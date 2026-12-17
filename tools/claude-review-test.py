@@ -104,7 +104,7 @@ find_schema = json.loads(re.search(r"FIND_SCHEMA: '(.+)'", workflow).group(1))
 assert set(find_schema["properties"]["findings"]["items"]["properties"]["severity"]["enum"]) == set(review.RANK)
 # A pull request with an earlier review gets the P1-only rule in both prompts and in the post job; the first one is the
 # one with no earlier mark, also when a rebase makes the diff whole again. A small slip in a fix is a nit.
-assert workflow.count("steps.diff.outputs.first != 'true' && env.LATER_RULE") == len(re.findall(r"id: find_", workflow))
+assert workflow.count("steps.diff.outputs.first != 'true' && env.LATER_RULE") == workflow.count("id: find_")
 assert "Report P1 findings only" in workflow.split("LATER_RULE: |", 1)[1][:400]
 assert 'if [ -n "$last" ]; then echo "first=false"' in workflow
 assert "first: ${{ steps.diff.outputs.first }}" in workflow and "FIRST: ${{ needs.review.outputs.first }}" in workflow
@@ -188,7 +188,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # An error that only mentions a limit is no exhausted plan: red, not skipped.
     assert probed("big", "big")[0] == 1
 # With none usable, no review runs, nothing fails, and the post job says the commits went unreviewed.
-assert "contains(fromJSON('[\"ffa\",\"personal\",\"personal_school\"]'), steps.probe.outputs.account)" in fail
+assert "if: steps.probe.outputs.account && steps.probe.outputs.account != 'none' &&" in fail
 assert "if: steps.probe.outputs.account == 'ffa'" in workflow
 assert "unusable: ${{ steps.probe.outputs.why }}" in workflow and "UNUSABLE: ${{ needs.review.outputs.unusable }}" in workflow
 # The job outlasts every run stalling to its limit, so the step that says why nobody reviewed still runs.

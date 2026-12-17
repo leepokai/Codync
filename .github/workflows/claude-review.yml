@@ -247,7 +247,7 @@ jobs:
             --strict-mcp-config
             --json-schema '${{ env.FIND_SCHEMA }}'
       - name: Fail when no account reviewed
-        if: contains(fromJSON('["ffa","personal","personal_school"]'), steps.probe.outputs.account) && steps.find_ffa.outcome != 'success' && steps.find_personal.outcome != 'success' && steps.find_personal_school.outcome != 'success'
+        if: steps.probe.outputs.account && steps.probe.outputs.account != 'none' && steps.find_ffa.outcome != 'success' && steps.find_personal.outcome != 'success' && steps.find_personal_school.outcome != 'success'
         env:
           FFA: ${{ env.HAS_FFA == 'true' && steps.find_ffa.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_FFA not set' }}
           PERSONAL: ${{ env.HAS_PERSONAL == 'true' && steps.find_personal.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_PERSONAL not set' }}

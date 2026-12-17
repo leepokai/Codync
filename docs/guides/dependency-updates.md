@@ -50,10 +50,11 @@ are version updates.
   ([build and dependency changes from outside](security-check.md#build-and-dependency-changes-from-outside)).
 - **Once we push to its branch, CI runs as ours**, with our secrets, and the walk runs its install scripts on this
   Mac. So the diff is read first (step 1 below).
-- `gradle/actions/setup-gradle`: from v6 its default cache (Enhanced) is a proprietary component under Gradle's
-  terms of use, and whether to accept it or use the MIT `cache-provider: basic` is the maintainer's decision, still
-  open. Dependabot only changes the pinned sha and its version comment, never the `with:` inputs, so a bump that
-  reaches v6 goes to the maintainer first (a terms change, step 2 below) and is not merged with the default cache.
+- `gradle/actions/setup-gradle` is on v6 with the MIT `cache-provider: basic` in every workflow that uses it
+  (the maintainer's choice). Dependabot only changes the pinned sha and its version comment, never the `with:`
+  inputs, so a bump within v6 keeps Basic and is processed like any other. The default Enhanced cache is a
+  proprietary component under Gradle's terms of use: it is never turned on, so a change that drops
+  `cache-provider: basic`, or a release that makes Enhanced the only choice, is not merged.
 
 ## Processing a Dependabot pull request
 

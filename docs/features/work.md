@@ -186,7 +186,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   level, and the chat's turn is held to it ([permissions](../architecture/permissions.md#who-talks-to-whom)). A question
   from a thread the user or an app started also leaves a row in the chat, a notice with `threadAsk: {taskId, title,
   app?: {label}, status, held?}` (`status`: `queued`, `working`, `done`, or `failed` when it closed unanswered, a host
-  restart included; `held`: the level the chat's turn was lowered to). When the chat's turn on such a question is
+  restart included; `held`: the level the chat's turn was lowered to). When the chat's turn on any question is
   stopped, or fails with no fallback agent left, before it answers, the question closes and its thread is told to go on
   without it (`ask_chat::unheard`). Counted in `chat_asked`
   and `chat_answered`. A thread whose choice card waits for the user in the chat (a pending decision card

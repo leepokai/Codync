@@ -146,7 +146,7 @@ A thread and its bot's chat:
   started (`ask_chat::may_ask`; a routine's run, a plan thread and a thread without a bot are refused,
   `not_handed_out`). The question carries the stricter of what the app's rule lets it do with that bot now and what
   its turn is held to (`ask_chat::level`), and the chat's turn runs at `min` of that and its own mode. An app's rule at
-  Read or Deny refuses it (`denied`), and so does a bot whose agent can't be held to it (`cant_hold`).
+  Read or Deny, or an app no longer let in there, refuses it (`denied`), and so does a bot whose agent can't be held to it (`cant_hold`).
 - **The chat's answer** (`answer_thread`) goes to any thread's open question, at the level of the chat's turn. An
   app gets what the chat says in its answer, which may come from the user's private chat with that bot. The chat can
   tell a thread the user or an app started nothing else (`users`).

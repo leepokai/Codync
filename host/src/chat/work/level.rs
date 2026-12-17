@@ -79,10 +79,15 @@ pub fn for_thread(own_ceiling: Access, entries_hold: Hold) -> Hold {
 
 /// The level `by` (none: this computer, Allow) holds on `owner` right now: `by.level` narrowed by any live access
 /// rule matching `by` on `owner`, so lowering or revoking a rule takes effect immediately while an `accessLimit`
-/// kept in `by.level` still holds.
+/// kept in `by.level` still holds. An app that was disconnected, expired or isn't let at `owner` any more: Deny.
 pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> Level {
     let Some(by) = by else { return Level::Allow };
     let Some(who) = by.sender() else { return by.level };
+    if let Sender::App(id) = &who
+        && !clients::reaches(&hub.store, id, &owner.id)
+    {
+        return Level::Deny;
+    }
     let rows = access::rows_for(hub, &who);
     let handle = hub.network.handle_of(&owner.id);
     access::on_bot_in(&rows, &who, owner, handle.as_deref()).min(by.level)

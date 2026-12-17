@@ -106,7 +106,7 @@ pub fn answered(hub: &Hub, cfg: &BotConfig, text: &str) -> bool {
     };
     let prompt = prompts::answer(&pending.title, &pending.task, &pending.question, text.trim());
     let access = hub.ceilings.access(&cfg.id);
-    let sent = hub.send_cmd(&pending.bot, Cmd::TaskAnswer { prompt, hops: pending.hops, access, row: None });
+    let sent = hub.send_cmd(&pending.bot, Cmd::TaskAnswer { prompt, hops: pending.hops, access, question: None });
     if let Err(error) = &sent {
         tracing::warn!(bot = pending.bot, error = format!("{error:#}"), "couldn't give a bot its thread's answer");
     }

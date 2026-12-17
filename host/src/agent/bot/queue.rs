@@ -30,8 +30,8 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Watchdog(s) if s.thread() == stuck.thread()));
                 self.enqueue(Queued::Watchdog(stuck), done_tx).await;
             }
-            Cmd::TaskAnswer { prompt, hops, access, row } => {
-                self.enqueue(Queued::TaskAnswer { prompt, hops, access, row }, done_tx).await;
+            Cmd::TaskAnswer { prompt, hops, access, question } => {
+                self.enqueue(Queued::TaskAnswer { prompt, hops, access, question }, done_tx).await;
             }
             Cmd::Send { lane, entry_id, mut text } => {
                 // What the user writes where a card waits answers it (a thread's too): the agent reads it.
@@ -479,22 +479,21 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::TaskAnswer { .. }) => {
-                    let Some(Queued::TaskAnswer { prompt, hops, access, row }) = self.queue.pop_front() else {
+                    let Some(Queued::TaskAnswer { prompt, hops, access, question }) = self.queue.pop_front() else {
                         unreachable!("front is a thread's answer")
                     };
                     self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
                     self.enforce_turn_turbo_boundary().await;
                     self.host_turn = Some(HostTurn::TaskAnswer);
-                    self.question_row.clone_from(&row);
+                    self.question = question;
                     match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
                         // A task this turn adds carries the chain on, as a report's turn does.
-                        Ok(()) => {
-                            self.hub.work.answering(&self.cfg.id, hops);
-                            if let Some(row) = row {
-                                work::ask_chat::taken(&self.hub, &row, self.lowered_to());
-                            }
-                        }
+                        Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
                         Err(e) => self.start_error(e, done_tx).await,
+                    }
+                    // Started by this agent or a fallback one; one that never started closed the question already.
+                    if let Some(question) = self.question.as_ref().filter(|_| self.turn.is_some()) {
+                        work::ask_chat::taken(&self.hub, question, self.lowered_to());
                     }
                     continue;
                 }
@@ -677,14 +676,14 @@ impl Actor {
     /// with a reply of its own.
     pub(super) fn end_host_turn(&mut self, answered: bool) -> Option<HostTurn> {
         let ended = self.host_turn.take();
-        let question = self.question_row.take();
+        let question = self.question.take();
         match ended {
             Some(HostTurn::FollowUp) => self.hub.routines.end_follow_up(&self.cfg.id),
             Some(HostTurn::TaskReport) => self.reports_over(answered),
             // One that ended by itself may still answer in a later turn (it asked the user first).
             Some(HostTurn::TaskAnswer) if !answered => {
-                if let Some(row) = question {
-                    work::ask_chat::unheard(&self.hub, &row);
+                if let Some(question) = question {
+                    work::ask_chat::unheard(&self.hub, &question);
                 }
             }
             Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::TaskAnswer) | None => {}

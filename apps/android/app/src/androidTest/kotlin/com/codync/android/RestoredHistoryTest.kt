@@ -452,7 +452,10 @@ class RestoredHistoryTest {
                 })
                 receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(thread, removed)))
                 if (mode == MovedEditReply.AwaitingReplacement) {
-                    applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 312))))
+                    events.send(buildJsonObject {
+                        put("type", "bot")
+                        put("bot", WireJson.encodeToJsonElement(Bot(BOT, "Bot", rev = 312)))
+                    })
                     state.first { it.threadDraftTask(BOT, task.id) == null }
                 } else {
                     events.send(workEvent(replacement, 312))

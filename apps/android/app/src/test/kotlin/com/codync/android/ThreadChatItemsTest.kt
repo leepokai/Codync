@@ -2,6 +2,9 @@ package com.codync.android
 
 import com.codync.android.core.Entry
 import com.codync.android.core.PendingSend
+import com.codync.android.core.TaskCard
+import com.codync.android.core.WorkStatus
+import com.codync.android.core.WorkTask
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -38,5 +41,26 @@ class ThreadChatItemsTest {
         assertEquals(listOf("told", "card", "reply", "mine", "n2"), rows(threadChatItems(entries, listOf(card, chatOnly), "thread-1", sends, live = false)))
         // A task no thread has taken has nothing of the chat's.
         assertEquals(listOf("told", "reply", "mine"), rows(threadChatItems(entries, listOf(card), null, emptyList(), live = false)))
+    }
+
+    @Test fun `a pending choice card pinned over the composer leaves the scrolling rows`() {
+        val reply = entry("reply", 30, "agent", data = buildJsonObject { put("text", "Done"); put("final", true) })
+        val waiting = entry("choice", 25, "notice", botId = "b", data = buildJsonObject {
+            put("decision", true); put("status", "pending"); putJsonObject("thread") { put("id", "thread-1") }
+        })
+        val task = WorkTask("task", status = WorkStatus.NeedsYou, thread = "thread-1", card = TaskCard("choice"))
+        assertEquals("choice", pinnedDecision(emptyList(), listOf(waiting), task)?.id)
+        assertEquals(listOf("reply"), rows(threadChatItems(listOf(reply), listOf(waiting), "thread-1", emptyList(), live = false, pinnedId = "choice")))
+
+        val own = entry("own", 35, "notice", data = buildJsonObject { put("decision", true); put("status", "pending") })
+        val answered = entry("answered", 36, "notice", data = buildJsonObject { put("decision", true); put("status", "answered") })
+        assertEquals("own", pinnedDecision(listOf(own, answered), emptyList(), task.copy(card = null))?.id)
+
+        // A rewound card is no card: neither the transcript's nor the chat's copy pins it.
+        val removed = entry("removed", 37, "notice", botId = "b", data = buildJsonObject {
+            put("decision", true); put("status", "pending"); put("removed", true)
+        })
+        assertEquals("own", pinnedDecision(listOf(own, removed), emptyList(), task.copy(card = null))?.id)
+        assertEquals(null, pinnedDecision(emptyList(), listOf(removed), WorkTask("task", status = WorkStatus.NeedsYou, thread = "thread-1", card = TaskCard("removed"))))
     }
 }

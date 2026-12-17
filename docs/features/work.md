@@ -330,7 +330,10 @@ chat's own queue: nothing here is a second copy of it.
   ([below](#asking-and-sharing-from-a-thread)), answered, downloaded and opened there. The desktop and the phones show a thread in the chat's form (desktop
   `ThreadChat`, iPhone `ThreadChatView`, Android `ThreadChat.kt`): each of these is the chat's own row, in time order
   among the thread's own entries, the same entry of the bot's chat, answered, downloaded and opened in the thread as in
-  the chat ([UI conventions](../design/ui-conventions.md)). The terminal's thread page draws each among the steps as
+  the chat ([UI conventions](../design/ui-conventions.md)). The one exception: the unanswered choice card the thread
+  waits on (the task's card in the bot's chat, or a plan thread's own latest one) is pinned over the thread's message
+  box, out of the scrolling rows, so it is visible without scrolling or opening the working line's steps; once answered
+  it is a row again. The terminal's thread page draws each among the steps as
   the chat draws it (`view::transcript::shared_entry_lines`), and a waiting card answers there with the chat's keys
   (`y` / `a` / `n` / `N`, `F1`…, `1`–`9`; `C` its agent's [sign-in](#fallbacks-and-sign-in)), the picked one first,
   else the newest; on a picked file or artifact `o` opens it and `f` saves it, and `↵` opens the chat at it.

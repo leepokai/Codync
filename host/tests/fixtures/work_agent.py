@@ -54,7 +54,8 @@ sent again, goes through.
 In a plan thread, words `PLAN:<step>` run steps in order: `write` asks to edit a file, `touch` writes `made.txt` without
 asking, `ls` and `rm` ask to run
 `ls -la` / `rm -rf src` (each answer, the option picked, in its reply), `memory` tries `edit_memory`, `add` tries
-`add_task`, `save` saves a plan (`save_plan`), `propose` proposes starting work (`propose_start_work`). Its reply:
+`add_task`, `save` saves a plan (`save_plan`), `propose` proposes starting work (`propose_start_work`), `longask` asks
+with twelve options of about two hundred characters each. Its reply:
 `Plan: <notes>`.
 
 `modes`: its sessions list Claude's modes (`default`, `auto`, `bypassPermissions`), opening in `auto`; each switch is
@@ -217,6 +218,12 @@ def hold(text, word="HOLD"):
 
 def ask():
     return said(chat_tool("request_decision", {"question": "Which?", "options": ["A", "B"]}), "Asked: ")[:90]
+
+
+def ask_long():
+    """A choice card too long for one screen: twelve options of about two hundred characters each."""
+    options = [f"Option {n}: " + "word " * 38 for n in range(1, 13)]
+    return said(chat_tool("request_decision", {"question": "Which?", "options": options}), "Asked: ")[:90]
 
 
 def elsewhere(kind, text):
@@ -547,6 +554,8 @@ def plan(text, session):
             notes.append(said(chat_tool("propose_start_work", {}), "Proposed: "))
         elif step == "ask":
             notes.append(ask())
+        elif step == "longask":
+            notes.append(ask_long())
     return "Plan: " + "; ".join(notes)
 
 

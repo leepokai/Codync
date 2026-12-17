@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
 import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, pinnedThreadDecision, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -512,6 +512,20 @@ test("a thread shows what it put in the chat where it came", () => {
   ]
   assert.deepEqual(threadEntries(own, chat, 'thread-1').rest.map((e) => e.id), ['c1', 't1', 'c2', 't2', 'c5'], 'answered cards too; the thread first at the same moment')
   assert.deepEqual(threadEntries(own, chat, 'thread-9').rest.map((e) => e.id), ['t1', 't2'])
+})
+
+test("a thread pins the unanswered choice card it waits on over its composer", () => {
+  const entry = (id: string, data: Entry['data'], createdAt = 0, botId = 'thread-1'): Entry => ({ id, seq: 1, botId, rev: 1, kind: 'notice', turn: 1, data, createdAt, updatedAt: 0 })
+  const waiting = entry('shared', { decision: true, status: 'pending', thread: { id: 'thread-1', title: 'Fix login' } }, 10, 'b')
+  const own = entry('own', { decision: true, status: 'pending' }, 20)
+  const answered = entry('answered', { decision: true, status: 'answered' }, 30)
+  assert.equal(pinnedThreadDecision([], [waiting], 'shared')?.id, 'shared')
+  assert.equal(pinnedThreadDecision([own, answered], [], undefined)?.id, 'own')
+  assert.equal(pinnedThreadDecision([answered], [], undefined), undefined)
+  // A rewound card is no card: neither the chat's copy nor the transcript's pins it.
+  const removed = entry('removed', { decision: true, status: 'pending', removed: true }, 40)
+  assert.equal(pinnedThreadDecision([own, removed], [], undefined)?.id, 'own')
+  assert.equal(pinnedThreadDecision([], [removed], 'removed'), undefined)
 })
 
 

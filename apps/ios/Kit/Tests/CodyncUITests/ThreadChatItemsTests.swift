@@ -24,6 +24,8 @@ private func entry(_ id: String, kind: String, data: String, at: Int64, botId: S
 
     #expect(ids(ChatItem.thread(transcript, chat: [card, chatOnly], threadId: "thread-1", working: true)) == ["told", "card", "reply"])
     #expect(ids(ChatItem.thread(transcript, chat: [card, chatOnly], threadId: "thread-1", working: false)) == ["told", "card", "reply", "mine"])
+    // The card pinned over the composer is outside the scrolling rows.
+    #expect(ids(ChatItem.thread(transcript, chat: [card, chatOnly], threadId: "thread-1", working: false, pinned: "card")) == ["told", "reply", "mine"])
     // A task no thread has taken has nothing of the chat's.
     #expect(ids(ChatItem.thread(transcript, chat: [card], threadId: nil, working: false)) == ["told", "reply", "mine"])
 }

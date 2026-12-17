@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotDraft
+import com.codync.android.core.Fallback
 import com.codync.android.core.GitState
 import com.codync.android.core.gitState
 import androidx.compose.ui.platform.LocalUriHandler
@@ -175,7 +176,7 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
     }
     // Only from a host that has fallbacks (its bots say).
     val list = draft.fallbacks ?: return
-    row { FallbackList(state, store, draft.login, list, bot, { change(draft.copy(fallbacks = it)) }) }
+    row { FallbackList(state, store, Fallback(draft.backend, model = draft.model, modelOptions = draft.modelOptions, loginProfile = draft.loginProfile), list, bot, { change(draft.copy(fallbacks = it)) }) }
     row {
         SwitchRow("Let the bot change its fallbacks", "It can set this list itself, for example when you ask it to.", draft.selfFallbacks != false,
             { change(draft.copy(selfFallbacks = it)) })

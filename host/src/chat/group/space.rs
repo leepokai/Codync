@@ -719,22 +719,62 @@ enum Reopen {
     Rejected,
 }
 
-/// A local departure is not the origin deleting the space. Only that origin may invite the computer back.
-fn reopen_left_space(hub: &Hub, space_id: &str, from_computer: &str) -> Reopen {
+/// A local departure is not the origin deleting the space. Only that origin, on the network the
+/// space was saved with, may invite the computer back. The same computer name on another network
+/// does not.
+fn reopen_left_space(
+    hub: &Hub,
+    space_id: &str,
+    from_computer: &str,
+    arrival_id: &str,
+    arrival_name: &str,
+    network_id: Option<&str>,
+) -> Reopen {
     if space_dissolved(hub, space_id) {
         return Reopen::Dissolved;
     }
     let Some(row) = hub.store.bot(&bot_id(space_id)).ok().flatten().filter(|row| row.deleted) else {
         return Reopen::Fresh;
     };
-    let saved_origin = row.config.shared_space.as_ref().map_or("", |space| space.origin.as_str());
-    if saved_origin.is_empty() || !from_computer.eq_ignore_ascii_case(saved_origin) {
+    let Some(space) = row.config.shared_space.as_ref() else {
+        return Reopen::Rejected;
+    };
+    if !network_keys_match(&space.network, arrival_id, arrival_name, network_id) {
+        return Reopen::Rejected;
+    }
+    if space.origin.is_empty() || !from_computer.eq_ignore_ascii_case(&space.origin) {
         return Reopen::Rejected;
     }
     if hub.store.purge_bot(&bot_id(space_id)).is_err() {
         return Reopen::Rejected;
     }
     Reopen::Purged
+}
+
+/// `saved` is this arrival: its slot id, its name, or the network id. An empty saved network
+/// matches nothing, so a row that lost its network cannot be reopened from whichever letter arrives.
+fn network_keys_match(saved: &str, arrival_id: &str, arrival_name: &str, network_id: Option<&str>) -> bool {
+    !saved.is_empty() && (saved == arrival_id || arrival_name.eq_ignore_ascii_case(saved) || network_id == Some(saved))
+}
+
+/// An existing space keeps the network it was saved with. A new one uses the network the letter
+/// names, or this arrival when the letter names none. `offered` is ignored when `saved` is set,
+/// so a participant cannot replace the room's network.
+fn stored_network(saved: Option<&str>, offered: &str, arrival: &str) -> String {
+    if let Some(saved) = saved.map(str::trim).filter(|network| !network.is_empty()) {
+        return saved.to_owned();
+    }
+    let offered = offered.trim();
+    if !offered.is_empty() {
+        return offered.to_owned();
+    }
+    arrival.to_owned()
+}
+
+/// A post that rode the notice budget (`wake: false`, `sync: true`). Starting the room from it
+/// would spend that higher budget on agent work.
+fn post_on_notice_budget(m: &Message) -> bool {
+    !m.wake && m.meta.as_ref().and_then(|meta| meta.get("sync")).and_then(Value::as_bool) == Some(true)
 }
 
 fn handle_sync(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
@@ -793,8 +833,10 @@ fn handle_sync(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
             capture(hub, "sync", "inbound", "wrong_network");
             return;
         }
-        // The origin deleting the space is permanent. A computer that only left can be invited again.
-        match reopen_left_space(hub, space_id, &m.from.computer) {
+        // The origin deleting the space is permanent. A computer that only left can be invited again,
+        // and only on the network that space was saved with.
+        let network_id = slot.node.network_id();
+        match reopen_left_space(hub, space_id, &m.from.computer, &slot.id, &slot.name, network_id.as_deref()) {
             Reopen::Dissolved => {
                 capture(hub, "sync", "inbound", "dissolved");
                 return;
@@ -855,10 +897,8 @@ fn handle_sync(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
         .as_str()
         .map(|s| s.trim().chars().take(MAX_DESC_LEN).collect::<String>())
         .unwrap_or_default();
-    let net_key = payload["network"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .map_or_else(|| slot.node.network_id().unwrap_or_else(|| slot.name.clone()), str::to_owned);
+    let offered = payload["network"].as_str().unwrap_or("");
+    let arrival_network = slot.node.network_id().unwrap_or_else(|| slot.name.clone());
 
     let cfg = if let Some(mut prev) = existing {
         let removed: Vec<String> = prev.members.iter().filter(|id| !local_members.contains(id)).cloned().collect();
@@ -866,9 +906,13 @@ fn handle_sync(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
         prev.description = description;
         prev.members = local_members;
         prev.remote_members = remote_members;
+        // The letter was checked against the saved network. Its own `network` field is not
+        // written: a participant must not move the room onto another network.
+        let network =
+            stored_network(prev.shared_space.as_ref().map(|space| space.network.as_str()), "", &arrival_network);
         prev.shared_space = Some(SharedSpace {
             space_id: space_id.to_owned(),
-            network: net_key,
+            network,
             origin: origin.to_owned(),
             editor: editor.clone(),
             version,
@@ -888,7 +932,7 @@ fn handle_sync(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
             "remoteMembers": remote_members,
             "sharedSpace": {
                 "spaceId": space_id,
-                "network": net_key,
+                "network": stored_network(None, offered, &arrival_network),
                 "origin": origin,
                 "editor": editor,
                 "version": version,
@@ -1030,6 +1074,12 @@ fn handle_post(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
     }
     if !is_origin(hub, &space) || !is_participant_computer(&space, &m.from.computer) {
         capture(hub, "post", "inbound", "unauthorized_peer");
+        return;
+    }
+    // A notice (`wake: false` and `sync: true`) is the higher budget. It must not start the room:
+    // that work is what the waking budget counts.
+    if post_on_notice_budget(m) {
+        capture(hub, "post", "inbound", "work_limited");
         return;
     }
     let Some(entry_id) = payload["entryId"].as_str().filter(|id| !id.is_empty() && id.len() <= 128) else {
@@ -1351,10 +1401,8 @@ fn part_count_ok(parts: u64) -> bool {
 }
 
 fn on_this_network(slot: &Slot, network: &str) -> bool {
-    network.is_empty()
-        || slot.node.network_id().as_deref() == Some(network)
-        || slot.name.eq_ignore_ascii_case(network)
-        || slot.id == network
+    let network_id = slot.node.network_id();
+    network.is_empty() || network_keys_match(network, &slot.id, &slot.name, network_id.as_deref())
 }
 
 /// How `agent` on `computer` may address `member` on this computer. A shared space's post is
@@ -1508,7 +1556,9 @@ async fn send_parts(
         let mut space = control.clone();
         space["part"] = json!(part);
         space["parts"] = json!(parts);
-        let meta = json!({"sync": true, META_KEY: space});
+        // A post starts a room turn, so it is not a notice. The receiver's work budget admits it.
+        // Sync, transcript and activity stay on the notice budget.
+        let meta = json!({"sync": control["kind"].as_str() != Some("post"), META_KEY: space});
         let mut letter =
             Letter::new(HANDLE, Address { agent: agent.to_owned(), computer: computer.to_owned() }, piece).meta(meta);
         letter.wake = false;
@@ -1666,16 +1716,16 @@ mod tests {
         let id = super::bot_id("s1");
         hub.store.save_bot(&space_row(&id)).expect("save");
         hub.store.delete_bot(&id).expect("leave");
-        assert!(matches!(super::reopen_left_space(&hub, "s1", "desk"), super::Reopen::Purged));
+        assert!(matches!(reopen(&hub, "s1", "desk", "net"), super::Reopen::Purged));
         assert!(hub.store.bot(&id).expect("read").is_none(), "the origin can save the space again");
 
         hub.store.save_bot(&space_row(&id)).expect("save again");
         hub.store.delete_bot(&id).expect("delete");
         super::mark_dissolved(&hub, "s1");
-        assert!(matches!(super::reopen_left_space(&hub, "s1", "desk"), super::Reopen::Dissolved));
+        assert!(matches!(reopen(&hub, "s1", "desk", "net"), super::Reopen::Dissolved));
         assert!(hub.store.bot(&id).expect("read").expect("row").deleted, "a dissolved space stays deleted");
 
-        assert!(matches!(super::reopen_left_space(&hub, "s1", "laptop"), super::Reopen::Dissolved));
+        assert!(matches!(reopen(&hub, "s1", "laptop", "net"), super::Reopen::Dissolved));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1685,9 +1735,53 @@ mod tests {
         let id = super::bot_id("s1");
         hub.store.save_bot(&space_row(&id)).expect("save");
         hub.store.delete_bot(&id).expect("leave");
-        assert!(matches!(super::reopen_left_space(&hub, "s1", "laptop"), super::Reopen::Rejected));
+        assert!(matches!(reopen(&hub, "s1", "laptop", "net"), super::Reopen::Rejected));
         assert!(hub.store.bot(&id).expect("read").expect("row").deleted, "the row stays until the origin invites");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_same_origin_on_another_network_cannot_reopen_a_space_this_computer_left() {
+        let (hub, dir) = test_hub();
+        let id = super::bot_id("s1");
+        hub.store.save_bot(&space_row(&id)).expect("save");
+        hub.store.delete_bot(&id).expect("leave");
+        assert!(matches!(reopen(&hub, "s1", "desk", "other-net"), super::Reopen::Rejected));
+        assert!(hub.store.bot(&id).expect("read").expect("row").deleted, "the row stays on its own network");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_saved_network_matches_the_arrival_that_owns_it() {
+        assert!(super::network_keys_match("net", "slot", "home", Some("net")));
+        assert!(super::network_keys_match("slot", "slot", "home", Some("other")));
+        assert!(super::network_keys_match("Home", "slot", "home", None));
+        assert!(!super::network_keys_match("net", "slot", "home", Some("other")));
+        assert!(!super::network_keys_match("", "slot", "home", Some("")));
+    }
+
+    #[test]
+    fn an_existing_space_keeps_its_network() {
+        assert_eq!(super::stored_network(Some("net-a"), "net-b", "arrival"), "net-a");
+        assert_eq!(super::stored_network(Some("  "), "net-b", "arrival"), "net-b");
+        assert_eq!(super::stored_network(None, "net-b", "arrival"), "net-b");
+        assert_eq!(super::stored_network(None, " ", "arrival"), "arrival");
+    }
+
+    #[test]
+    fn a_post_sent_as_a_notice_is_not_room_work() {
+        let mut notice = letter("lead", "desk", "space-bot", codync_network::Access::Allow, "hello");
+        notice.meta = Some(serde_json::json!({"sync": true}));
+        assert!(super::post_on_notice_budget(&notice));
+        notice.meta = Some(serde_json::json!({"sync": false}));
+        assert!(!super::post_on_notice_budget(&notice));
+        notice.wake = true;
+        notice.meta = Some(serde_json::json!({"sync": true}));
+        assert!(!super::post_on_notice_budget(&notice), "a waking letter already uses the work budget");
+    }
+
+    fn reopen(hub: &crate::hub::Hub, space_id: &str, from: &str, network_id: &str) -> super::Reopen {
+        super::reopen_left_space(hub, space_id, from, "slot", "home", Some(network_id))
     }
 
     #[test]

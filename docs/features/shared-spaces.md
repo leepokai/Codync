@@ -48,9 +48,12 @@ An empty `remoteMembers` list is omitted on the wire, not sent as `[]`.
 ## Letters (`host/src/chat/group/space.rs`)
 
 Sync does not wake an agent. Each letter is sent as `codync-group`
-(`chat::group::remote::HANDLE`), with `wake` false and `meta.sync` true, so the network guard
-admits it as a notice (`admit_notice`) instead of the waking burst. Inbound dispatch is
-`space::take`, before a remote group reply, from `chat::team::remote`.
+(`chat::group::remote::HANDLE`), with `wake` false. A roster sync, a transcript line and an
+activity update set `meta.sync` true, so the network guard admits them as notices
+(`admit_notice`) instead of the waking burst. A forwarded `post` leaves `sync` false: it starts
+a room turn, so the guard admits it on the work budget (five, then one every two minutes). A
+post that still arrives as a notice is dropped (`work_limited`) and does not start the room.
+Inbound dispatch is `space::take`, before a remote group reply, from `chat::team::remote`.
 
 `meta.codyncSpace` names the letter (`kind`, ids, `version`, `editor`, authors). The message text, and a
 sync's name, description and roster, ride in the body. A body is at most 64 KiB (`MAX_BODY`), so a
@@ -65,12 +68,13 @@ stays under the 16 KiB limit.
 |---|---|---|
 | `sync` | A current participant that created, edited, or left | Applies name, description and roster when `(version, editor)` is newer. Deletes the local copy only when `deleted` is true and the sender is the origin. |
 | `entry` | The origin, after a finished `user`, `agent` or `notice` line | Inserts it once (`add_entry_once`). A repeat is a no-op. Tool replies (`send_message`) are finished lines too, so they sync with the turn's own text. |
-| `post` | A computer that is not the origin, when its user sends | The origin inserts the user line, broadcasts it, and starts the room turn. |
+| `post` | A computer that is not the origin, when its user sends | The origin inserts the user line, broadcasts it, and starts the room turn. Admitted on the work budget, not the notice budget. |
 | `stop` | A computer that is not the origin, when its user presses Stop | The origin stops the room, the same as a local Stop. |
 | `activity` | The origin, when the room becomes busy or idle | Peers show that state, so Stop is available while the turn runs on another computer. |
 
 An inbound `sync` for a space this computer already has is applied only when it arrived on that
-space's network, the sender is still a participant, and `origin` is unchanged. A new space is
+space's network, the sender is still a participant, and `origin` is unchanged. The saved network
+stays as it was: a network named in the letter does not replace it. A new space is
 accepted only from its origin, on the network the letter names. A participant that is not the
 origin can still edit the roster, but a computer that was not in the space yet ignores that
 letter. The origin, once it has saved the edit, sends that computer the definition. With the
@@ -79,8 +83,9 @@ left with an empty copy. A letter the receiver refuses because its notice budget
 sent again after the wait that refusal names, so a long transcript is not dropped
 (`rate_limited` only if it is still refused after that). A space the origin deleted is not
 created again (`dissolved`). A computer that left on its own accepts a later definition from
-that origin. The roster must be non-empty and at most 32. An update that clears this computer's
-local members still applies: that is how a computer leaves. A sync that would create a space on a
+that origin when the letter arrives on the network the space was saved with. The same origin
+name on another network does not reopen it. The roster must be non-empty and at most 32. An
+update that clears this computer's local members still applies: that is how a computer leaves. A sync that would create a space on a
 computer that has none of the roster's bots is dropped (`no_local_member`). Creating or editing a
 space also refuses more than 32 members, local and remote together, so a roster is not saved on
 one computer and rejected on the others. Every remote member has to be on the space's network.

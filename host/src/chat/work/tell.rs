@@ -239,8 +239,9 @@ pub enum Passed {
     Told,
     /// The bot's question (`tell_thread`'s `reply`), which the thread's next message answers.
     Asked,
-    /// Another bot's answer to the `message_bot` request a routine's run sent (`super::thread_reply`), never kept.
-    Replied,
+    /// Another bot's answer to the thread's `message_bot` request (`super::thread_reply`), never kept. `here`: one of
+    /// this computer's own bots answered, so its own access row holds the turn that reads it (`level::from_own`).
+    Replied { here: bool },
 }
 
 impl Passed {
@@ -249,7 +250,8 @@ impl Passed {
         match self {
             Self::Told => json!({"text": text, "from": "host", "relay": true}),
             Self::Asked => json!({"text": text, "from": "host", "relay": true, "ask": true}),
-            Self::Replied => json!({"text": text, "from": "host", "botReply": true}),
+            Self::Replied { here: false } => json!({"text": text, "from": "host", "botReply": true}),
+            Self::Replied { here: true } => json!({"text": text, "from": "host", "botReply": true, "here": true}),
         }
     }
 
@@ -267,7 +269,7 @@ impl Passed {
     /// What a transcript entry's `data` the bot's chat posted is, if it posted it.
     pub fn of(data: &Value) -> Option<Self> {
         if data["botReply"] == true {
-            return Some(Self::Replied);
+            return Some(Self::Replied { here: data["here"] == true });
         }
         (data["relay"] == true).then(|| if data["ask"] == true { Self::Asked } else { Self::Told })
     }
@@ -299,7 +301,7 @@ fn pass_on(
             }
             post_to(hub, thread, data)
         }
-        Passed::Replied => post_to(hub, thread, data),
+        Passed::Replied { .. } => post_to(hub, thread, data),
     }
 }
 
@@ -324,7 +326,8 @@ fn resume(
     reopen(hub, owner, task, &mut thread)?;
     task.hops = hops;
     hub.work.carry(&thread.id, hops);
-    let passed = if task.kind == Kind::Plan || passed == Passed::Replied { passed } else { Passed::Told };
+    let passed =
+        if task.kind == Kind::Plan || matches!(passed, Passed::Replied { .. }) { passed } else { Passed::Told };
     pass_on(hub, &owner.id, task, &thread, text, passed, hold)?;
     Ok(Told::Reopened { kind: task.kind })
 }

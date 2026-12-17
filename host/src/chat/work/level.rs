@@ -4,6 +4,7 @@
 //! carries it (`Ceilings::carried`). This computer's own words carry none.
 
 use super::external::StartedBy;
+use super::tell::Passed;
 use crate::access::{self, Level, Sender};
 use crate::analytics::{self, Event};
 use crate::chat::team::Hold;
@@ -57,11 +58,12 @@ pub fn own_row(hub: &Hub, parties: &[Option<&StartedBy>]) -> Level {
 }
 
 /// Whether the message `data`, in a thread `by` started, is from another of this computer's own bots or threads
-/// ([`own_row`]), whatever the row was as it was sent. The host's own word that a thread ended isn't.
+/// ([`own_row`]), whatever the row was as it was sent. The host's own word that a thread ended isn't, nor is an answer
+/// from another computer, which goes by its network's rules.
 pub fn from_own(by: Option<&StartedBy>, data: &Value) -> bool {
     let from = &data[super::peer::FROM];
     let thread = from.is_object() && from["app"].is_null() && from["ended"] != true;
-    by.is_none() && (thread || data["botReply"] == true)
+    by.is_none() && (thread || Passed::of(data) == Some(Passed::Replied { here: true }))
 }
 
 /// What this computer's own row held the message `data` to; a word this host doesn't know is Ask.
@@ -271,6 +273,16 @@ mod tests {
         let mut data = json!({"text": "hi"});
         stamp(&mut data, Access::Auto);
         assert_eq!(data["level"], "auto");
+    }
+
+    #[test]
+    fn only_an_answer_from_this_computer_goes_by_its_own_row() {
+        assert!(from_own(None, &Passed::Replied { here: true }.data("fine")));
+        assert!(
+            !from_own(None, &Passed::Replied { here: false }.data("fine")),
+            "another computer's: its network's rules"
+        );
+        assert!(!from_own(Some(&app("x")), &Passed::Replied { here: true }.data("fine")), "an app's thread");
     }
 
     #[test]

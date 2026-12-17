@@ -21,9 +21,11 @@ impl Actor {
             Ok(()) => self.report_kept(Keeping::Adopted { idle: false }),
             Err(why) => {
                 tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept turn");
+                // Its agent was still at work on it and stops for the row alone: it goes on however old it is.
+                let lowered = matches!(why, Unkept::RowLowered);
                 self.drop_kept(&kept, why).await;
-                // An old turn is resumed only as any cut-off turn would be.
-                if super::inflight::resumable(&self.hub.store, &self.cfg.id) {
+                // Any other old turn is resumed only as a cut-off turn would be.
+                if lowered || super::inflight::resumable(&self.hub.store, &self.cfg.id) {
                     self.resume_interrupted(lane, done_tx).await;
                 }
             }

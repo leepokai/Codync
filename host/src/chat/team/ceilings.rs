@@ -98,6 +98,17 @@ impl Hold {
         Self { own: crate::access::stricter(self.own, Self::clamp_ceiling(own)), ..self }
     }
 
+    /// The hold of a turn held to `self` once a message that holds one to `other` joined it.
+    pub fn joined(self, other: Self) -> Self {
+        let stricter = crate::access::stricter;
+        Self {
+            own: stricter(self.own, other.own),
+            said: stricter(self.said, other.said),
+            carried: stricter(self.carried, other.carried),
+            conversation: self.conversation,
+        }
+    }
+
     pub fn access(self) -> Access {
         crate::access::stricter(self.own, self.carried)
     }
@@ -191,13 +202,6 @@ impl Ceilings {
     pub fn passes_on(&self, bot: &str) -> Access {
         let held = self.held(bot);
         crate::access::stricter(held.said, held.carried)
-    }
-
-    /// The message that holds a turn to `hold` joins `bot`'s running one, which covers it.
-    pub fn joined(&self, bot: &str, hold: Hold) {
-        if let Some(held) = self.holds.locked().get_mut(bot) {
-            held.said = crate::access::stricter(held.said, hold.said);
-        }
     }
 
     /// Whether `bot` works under a ceiling.
@@ -434,5 +438,18 @@ mod tests {
         // Deny in a message/thread hold clamps to Ask (fail closed, never unheld Allow).
         assert_eq!(Hold::message(Access::Deny).access(), Access::Ask);
         assert_eq!(Hold::thread(Access::Deny, Access::Allow).access(), Access::Ask);
+    }
+
+    /// An app's own words held to Ask join a turn at Auto (Ask for want of a sandbox): from then on the turn passes on
+    /// at Ask, and the hold a restart saves says so.
+    #[test]
+    fn a_message_that_joins_a_turn_holds_what_it_passes_on() {
+        let running = Hold::thread(Access::Auto, Access::Allow).under(Access::Ask);
+        let joined = running.joined(Hold::thread(Access::Ask, Access::Allow));
+        assert_eq!((joined.own, joined.said, joined.carried), (Access::Ask, Access::Ask, Access::Allow));
+        let ceilings = Ceilings::default();
+        ceilings.hold("t", joined);
+        assert_eq!(ceilings.passes_on("t"), Access::Ask);
+        assert_eq!(running.joined(Hold::FREE), running, "a message at the turn's level changes nothing");
     }
 }

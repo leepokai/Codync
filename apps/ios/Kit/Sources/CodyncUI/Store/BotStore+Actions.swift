@@ -238,6 +238,7 @@ extension BotStore {
         answer(entry, "edit", replay: false) { client in
             let back: RecallAnswer
             let reconnected: Bool
+            let moved: Bool
             let verifiedOn: ThreadDraftStamp?
             if let source {
                 let thread = source.thread
@@ -267,17 +268,22 @@ extension BotStore {
                 // A new stream may confirm the same mirror; its generation is not the reply's identity.
                 let current = try await self.readyForThreadWrite()
                 try checkMirror()
-                try checkTarget()
+                moved = self.bots[thread.botId] != nil && !self.isCurrentDraftTarget(thread)
+                if !moved { try checkTarget() }
                 reconnected = current.stream != link.stream
                 verifiedOn = reconnected ? nil : current.draftStamp
             } else {
                 back = try await client.recallQueued(botId: entry.botId, entryId: entry.id, draftMerged: merged)
                 reconnected = false
+                moved = false
                 verifiedOn = nil
             }
             guard !self.retired else { return }
-            let local = nonce.flatMap { self.localThreadSend($0, thread: entry.botId) }
-            if let nonce, self.threadRecallSends[nonce]?.entryId != entry.id || local == nil { return }
+            let local: Entry? = nonce.flatMap { nonce in
+                guard self.threadRecallSends[nonce]?.entryId == entry.id else { return nil }
+                return self.localThreadSend(nonce, thread: entry.botId)
+            }
+            if !moved, nonce != nil, local == nil { return }
             if let refused = back.refused {
                 if let local, let hold, !hold.previouslyHeld { self.releaseRefusedThreadRecall(local, nonce: hold.nonce) }
                 self.lastError = refused.message
@@ -286,22 +292,26 @@ extension BotStore {
             if source != nil, !back.hasPayload {
                 throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Incomplete recalled draft"))
             }
-            let alreadyInDraft = source.map { self.composerDraftRecalls[key]?.contains($0) == true } ?? false
-            if !alreadyInDraft {
-                var files = back.files(cached: Self.cachedAttachment)
-                if let local, let nonce {
-                    files = try self.threadRecallFiles(files, text: back.text, local: local, nonce: nonce)
+            if let source, moved {
+                try self.keepMovedThreadRecall(back, source: source, original: entry)
+            } else {
+                let alreadyInDraft = source.map { self.composerDraftRecalls[key]?.contains($0) == true } ?? false
+                if !alreadyInDraft {
+                    var files = back.files(cached: Self.cachedAttachment)
+                    if let local, let nonce {
+                        files = try self.threadRecallFiles(files, text: back.text, local: local, nonce: nonce)
+                    }
+                    if let source { self.rememberDraftRecall(source, verifiedOn: verifiedOn) }
+                    // What was pasted stays marked; the recalled words themselves are the user's own.
+                    let pasted = self.composerPasted[key] ?? []
+                    self.addComposerFiles(files, for: key, first: true)
+                    self.setComposerDraft(refill(back.text, keeping: self.composerDraft(for: key)), for: key)
+                    self.composerPasted[key] = pasted + back.pasted
+                } else if let source {
+                    self.rememberDraftRecall(source, verifiedOn: verifiedOn)
                 }
-                if let source { self.rememberDraftRecall(source, verifiedOn: verifiedOn) }
-                // What was pasted stays marked; the recalled words themselves are the user's own.
-                let pasted = self.composerPasted[key] ?? []
-                self.addComposerFiles(files, for: key, first: true)
-                self.setComposerDraft(refill(back.text, keeping: self.composerDraft(for: key)), for: key)
-                self.composerPasted[key] = pasted + back.pasted
-            } else if let source {
-                self.rememberDraftRecall(source, verifiedOn: verifiedOn)
+                Motion.animate { self.lastRecall = Recall(draftKey: key, reply: thread == nil ? back.replyTo : nil) }
             }
-            Motion.animate { self.lastRecall = Recall(draftKey: key, reply: thread == nil ? back.replyTo : nil) }
             if let local, let nonce {
                 self.settleThreadRecall(local, nonce: nonce, entryId: entry.id)
                 Analytics.shared.capture(.threadRecallSettledPendingSend)

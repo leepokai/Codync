@@ -516,7 +516,7 @@ private func confirmedQueuedSendKeepsItsRecalledDraftOnlyOnTheSameMirror(_ recon
 
 private enum ThreadEditRace: CaseIterable, Sendable {
     case eventBeforeSuccess, eventBeforeError, errorBeforeEvent, sendReplyBeforeEvent
-    case plainUnqueue, competingRecall, staleEvent, restoredMirror, obsoleteTask, incompleteReply
+    case plainUnqueue, competingRecall, staleEvent, restoredMirror, movedTask, incompleteReply
 }
 
 @MainActor @Test(arguments: ThreadEditRace.allCases)
@@ -564,7 +564,7 @@ private func onlyAConfirmedThreadEditReplacesThePendingSend(_ race: ThreadEditRa
         await fake.emit(#"{"type":"hello","hostId":"h1","rev":5,"catchUp":0}"#)
         try #require(await until { store.rosterIsCurrent && store.historyStream != stream })
         #expect(store.threadHistoryEpoch == epoch + 1)
-    } else if race == .obsoleteTask {
+    } else if race == .movedTask {
         await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":6,"work":[{"id":"i1","title":"Fix login","status":"working","thread":"new-thread","talk":true}]}}"#)
         try #require(await until { store.rev == 6 })
     }
@@ -585,7 +585,7 @@ private func onlyAConfirmedThreadEditReplacesThePendingSend(_ race: ThreadEditRa
 
     let success = #"{"text":"Original","attachments":[\#(attachment)]}"#
     switch race {
-    case .eventBeforeSuccess, .restoredMirror, .obsoleteTask: await fake.answerRecall(.success(success))
+    case .eventBeforeSuccess, .restoredMirror, .movedTask: await fake.answerRecall(.success(success))
     case .incompleteReply: await fake.answerRecall(.success(#"{"text":"Original"}"#))
     case .competingRecall: await fake.answerRecall(.success(#"{"refused":"gone"}"#))
     case .errorBeforeEvent: break
@@ -604,6 +604,16 @@ private func onlyAConfirmedThreadEditReplacesThePendingSend(_ race: ThreadEditRa
         #expect(store.outgoingFiles[nonce] == nil)
         #expect(store.composerDraft(for: thread.draftKey) == "Original\n\nNewer draft")
         #expect(store.composerFiles(for: thread.draftKey).map(\.data) == [file.data, draftFile.data])
+    } else if race == .movedTask {
+        let replacement = WorkThread(botId: thread.botId, taskId: thread.taskId, threadId: "new-thread")
+        let kept = try #require(store.movedThreadEdits(for: replacement).first)
+        #expect(kept.original == thread && kept.text == "Original")
+        #expect(kept.files.first?.id.uuidString.lowercased() == uploadId.lowercased())
+        #expect(store.localThreadSend(nonce, thread: thread.threadId) == nil)
+        #expect(store.outgoingFiles[nonce] == nil)
+        #expect(store.lastRecall == nil)
+        #expect(store.composerDraft(for: replacement.draftKey) == "Newer draft")
+        #expect(store.composerFiles(for: replacement.draftKey).map(\.id) == [draftFile.id])
     } else {
         try #require(await until { store.threadEntries[thread.threadId]?.last?.data.status == "failed" })
         #expect(store.lastRecall == nil)

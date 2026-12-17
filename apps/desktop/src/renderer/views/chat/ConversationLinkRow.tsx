@@ -10,15 +10,16 @@ import { useStore } from '../../store/context'
 import { OpenConversation } from './DetailsPanel'
 import { conversationSummary } from './conversation-state'
 
-/** The compact chat line for requests between this bot and another: who, never what. Opens their conversation. */
-export function ConversationLinkRow({ entries }: { entries: Entry[] }) {
+/** The compact line for requests between `botId` and another bot, in its chat or the thread of its that asked: who,
+ * never what. Opens their conversation. */
+export function ConversationLinkRow({ botId, entries }: { botId: string; entries: Entry[] }) {
   const tr = useTr()
   const store = useStore()
   const open = useContext(OpenConversation)
   const links = entries.map((e) => e.data.conversation!)
   const { id, name } = links.at(-1)!
   const conversation = store.bots.get(id)
-  const peer = conversation?.members.find((member) => member !== entries[0]!.botId)
+  const peer = conversation?.members.find((member) => member !== botId)
   const peerBot = peer ? store.bots.get(peer) : undefined
   const { lead, state, attention, failed } = conversationSummary(links, conversation)
   return (

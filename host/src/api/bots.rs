@@ -316,7 +316,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "history" => {
             let bot = str_arg(&b, "botId")?;
             let entries = if let Some(id) = b["entryId"].as_str() {
-                hub.store.entry(id).filter(|e| e.bot_id == bot && e.data["removed"] != true).into_iter().collect()
+                hub.store.read_entry(id)?.filter(|e| e.bot_id == bot && e.data["removed"] != true).into_iter().collect()
             } else {
                 let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
                 let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
@@ -760,4 +760,41 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         _ => return Ok(ControlFlow::Continue(b)),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Caller, call};
+    use crate::hub::Hub;
+    use crate::remote::identity::Identity;
+    use crate::store::Store;
+    use serde_json::json;
+    use std::ops::ControlFlow;
+
+    #[tokio::test]
+    async fn single_entry_history_distinguishes_missing_entries_from_read_errors() {
+        let temp = std::env::temp_dir().join(format!("codync-history-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&temp).unwrap();
+        let path = temp.join("test.db");
+        let hub = Hub::new(
+            Store::open(&path).unwrap(),
+            "host".into(),
+            Identity::load_or_create(&temp).unwrap(),
+            "token".into(),
+            0,
+        );
+        let request = json!({"botId": "bot", "entryId": "missing"});
+        let missing = call(&hub, &Caller::Local, "history", request.clone()).await;
+
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute("ALTER TABLE entries RENAME TO unavailable_entries", []).unwrap();
+        let failed = call(&hub, &Caller::Local, "history", request).await;
+
+        drop(db);
+        drop(hub);
+        common::remove_dir(&temp);
+        assert_eq!(missing.unwrap(), ControlFlow::Break(json!({"entries": []})));
+        let error = failed.expect_err("single-entry history should report a failed read");
+        assert!(error.downcast_ref::<rusqlite::Error>().is_some(), "{error:#}");
+    }
 }

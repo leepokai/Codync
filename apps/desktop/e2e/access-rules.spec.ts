@@ -57,3 +57,49 @@ test("the Network page groups the access rules, a session's level changes there,
     await browser.close()
   }
 })
+
+test("a rule from one outside app to another is added, changed and deleted on the Network page, and says it goes to an app", async () => {
+  test.setTimeout(60_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const [zed, cursor] = [`Zed ${stamp}`, `Cursor ${stamp}`]
+  const made: string[] = []
+  const between = async () =>
+    group(await api<View>(page, 'networkView', {}), 'app')?.rows.filter((r) => r.from === `app:${made[0]}` && r.to === `app:${made[1]}`).map((r) => r.access)
+  try {
+    for (const label of [zed, cursor]) {
+      made.push((await api<{ client: { id: string } }>(page, 'mcpClientCreate', { label, access: 'auto', scopes: ['threads', 'allThreads'] })).client.id)
+    }
+    await openPage(page, 'Network')
+    const settings = appPage(page)
+    await settings.locator('section', { hasText: 'Who may do what here' }).getByRole('button', { name: 'Add rule' }).click()
+    const sheet = page.locator('.network-sheet')
+    await sheet.locator('.value-row', { hasText: 'From' }).locator('.choice-picker').click()
+    await page.getByRole('menuitemradio', { name: zed, exact: true }).click()
+    await sheet.locator('.value-row', { hasText: 'To app' }).locator('.choice-picker').click()
+    // An app is never offered as its own receiver, and no bot stands among the apps.
+    await expect(page.getByRole('menuitemradio', { name: zed, exact: true })).toHaveCount(0)
+    await expect(page.getByRole('menuitemradio', { name: 'Any bot here', exact: true })).toHaveCount(0)
+    await page.getByRole('menuitemradio', { name: cursor, exact: true }).click()
+    await sheet.locator('.choice-row', { hasText: 'Ask for every request' }).click()
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/app-rule-sheet.png` })
+    await sheet.getByRole('button', { name: 'Add rule' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    const row = settings.locator('.settings-row', { hasText: `${zed} → ${cursor} App` })
+    await expect(row).toContainText('Ask for every request')
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/app-rule-row.png` })
+    await expect.poll(between).toEqual(['ask'])
+
+    await row.locator('.choice-picker').click()
+    await page.getByRole('menuitemradio', { name: 'Deny', exact: true }).click()
+    await expect.poll(between).toEqual(['deny'])
+    await row.getByRole('button', { name: 'Delete rule' }).click()
+    await expect(row).toHaveCount(0)
+    await expect.poll(between).toEqual([])
+  } finally {
+    for (const id of made) await api(page, 'mcpClientRevoke', { id }).catch(() => {})
+    await openPage(page, 'Bots').catch(() => {})
+    await browser.close()
+  }
+})

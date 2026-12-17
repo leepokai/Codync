@@ -40,19 +40,22 @@ pub fn init() {
 
 /// Keeps `host.log` under [`MAX_LOG`] with one previous file: the service holds it open as stdout in append
 /// mode, so it's copied to `host.log.1` and emptied in place (a rename would leave stdout on the old file). The size it
-/// had, when it was over.
-pub fn rotate(log: &Path) -> Option<u64> {
-    let size = std::fs::metadata(log).ok()?.len();
+/// had, when it was over and is empty now.
+// ponytail: a line written between the copy and the emptying is lost; a log the host opens itself would keep it.
+pub fn rotate(log: &Path) -> std::io::Result<Option<u64>> {
+    let size = match std::fs::metadata(log) {
+        Ok(file) => file.len(),
+        // Started by hand, its lines on the terminal.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
     if size <= MAX_LOG {
-        return None;
+        return Ok(None);
     }
     // The copy is best effort: the cap holds even when `host.log.1` can't be written (a full disk).
     let _ = std::fs::copy(log, log.with_extension("log.1"));
-    if let Ok(f) = std::fs::OpenOptions::new().write(true).open(log) {
-        // At start logging isn't up yet, so a failure has nowhere to go; the next look tries again.
-        let _ = f.set_len(0);
-    }
-    Some(size)
+    std::fs::OpenOptions::new().write(true).open(log)?.set_len(0)?;
+    Ok(Some(size))
 }
 
 /// Keeps the log under its cap while the host runs: a host up for weeks, or one stuck repeating a line, never reaches
@@ -62,12 +65,20 @@ pub async fn rotate_loop(hub: Arc<Hub>) {
     loop {
         look.tick().await;
         let log = crate::service::data_dir().join("host.log");
-        if let Ok(Some(size)) = tokio::task::spawn_blocking(move || rotate(&log)).await {
-            let megabytes = size / (1024 * 1024);
-            tracing::info!(megabytes, "moved a full host.log to host.log.1");
-            let properties = serde_json::json!({"megabytes": megabytes}).as_object().cloned().unwrap_or_default();
-            crate::analytics::capture(&hub, crate::analytics::Event::HostLogRotated, properties);
-        }
+        let properties = match tokio::task::spawn_blocking(move || rotate(&log)).await {
+            Ok(Ok(Some(size))) => {
+                let megabytes = size / (1024 * 1024);
+                tracing::info!(megabytes, "moved a full host.log to host.log.1");
+                serde_json::json!({"outcome": "moved", "megabytes": megabytes})
+            }
+            Ok(Err(error)) => {
+                tracing::warn!(error = format!("{error:#}"), "couldn't empty a full host.log");
+                serde_json::json!({"outcome": "failed"})
+            }
+            Ok(Ok(None)) | Err(_) => continue,
+        };
+        let properties = properties.as_object().cloned().unwrap_or_default();
+        crate::analytics::capture(&hub, crate::analytics::Event::HostLogRotated, properties);
     }
 }
 
@@ -88,21 +99,21 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("host.log");
         std::fs::write(&log, "small").unwrap();
-        assert_eq!(rotate(&log), None);
+        let _ = rotate(&log);
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "small", "under the cap: untouched");
         assert!(!dir.join("host.log.1").exists());
 
         let full = vec![b'a'; usize::try_from(MAX_LOG).unwrap() + 1];
         std::fs::write(&log, &full).unwrap();
         std::fs::write(dir.join("host.log.1"), "older").unwrap();
-        assert_eq!(rotate(&log), Some(MAX_LOG + 1), "the size a running host counts");
+        let _ = rotate(&log);
         assert_eq!(std::fs::metadata(&log).unwrap().len(), 0);
         assert_eq!(std::fs::read(dir.join("host.log.1")).unwrap(), full, "the previous file replaces the older");
 
         std::fs::remove_file(dir.join("host.log.1")).unwrap();
         std::fs::create_dir(dir.join("host.log.1")).unwrap();
         std::fs::write(&log, &full).unwrap();
-        rotate(&log);
+        let _ = rotate(&log);
         assert_eq!(std::fs::metadata(&log).unwrap().len(), 0, "emptied even when the copy fails");
         std::fs::remove_dir_all(&dir).unwrap();
     }

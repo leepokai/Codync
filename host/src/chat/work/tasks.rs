@@ -673,17 +673,6 @@ pub(super) fn load(store: &Store, bot: &str) -> Vec<Task> {
 
 /// One task at a time: one this host can't read (a source it no longer has) goes, not the whole box with it.
 fn decode(json: &str) -> Vec<Task> {
-    let (tasks, unread) = read(json);
-    // One line for the box, whatever it holds: a line per task, on each read while the host starts, once filled the
-    // log (#1117).
-    if let Some(error) = unread.first() {
-        tracing::warn!(count = unread.len(), error = format!("{error:#}"), "couldn't read some of a bot's tasks");
-    }
-    tasks
-}
-
-/// `json`'s tasks, and why for each one this host can't read.
-fn read(json: &str) -> (Vec<Task>, Vec<serde_json::Error>) {
     let all: Vec<Value> = serde_json::from_str(json)
         .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read a bot's box"))
         .unwrap_or_default();
@@ -692,7 +681,12 @@ fn read(json: &str) -> (Vec<Task>, Vec<serde_json::Error>) {
         .into_iter()
         .filter_map(|task| serde_json::from_value(task).map_err(|error| unread.push(error)).ok())
         .collect();
-    (tasks, unread)
+    // One line for the box, whatever it holds: a line per task, on each read while the host starts, once filled the
+    // log (#1117).
+    if let Some(error) = unread.first() {
+        tracing::warn!(count = unread.len(), error = format!("{error:#}"), "couldn't read some of a bot's tasks");
+    }
+    tasks
 }
 
 /// Changes `bot`'s box. One change at a time, so two can't write over each other.
@@ -1495,12 +1489,31 @@ mod tests {
 
     /// Issue #1117: a box full of tasks from before an update logged a line for each, on every read.
     #[test]
-    fn the_tasks_a_box_cant_read_are_told_once_with_their_count() {
+    fn the_tasks_a_box_cant_read_take_one_log_line() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let file = log.clone();
+        let logged = tracing_subscriber::fmt().with_ansi(false).with_writer(move || Lines(file.clone())).finish();
         let old = json!({"id": "old", "source": {"kind": "request"}});
-        let (tasks, unread) = read(&json!([old, old, old]).to_string());
-        assert!(tasks.is_empty());
-        assert_eq!(unread.len(), 3);
-        assert!(read("[]").1.is_empty());
+        tracing::subscriber::with_default(logged, || {
+            assert!(decode(&json!([old, old, old]).to_string()).is_empty());
+            assert!(decode("[]").is_empty());
+        });
+        let lines = String::from_utf8(log.locked().clone()).unwrap();
+        assert_eq!(lines.lines().count(), 1, "{lines}");
+    }
+
+    /// Where a test's log lines go.
+    struct Lines(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Lines {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.locked().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
 
     #[test]

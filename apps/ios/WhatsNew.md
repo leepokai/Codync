@@ -13,6 +13,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - thread 收到別的 thread 或外部 App 傳來的訊息時，會以引用顯示並寫明是誰傳的；那一輪因為對方權限較低而改用較嚴格的模式時也會寫出來。
 - 你或外部 App 開的 thread 問了 Bot 的聊天，聊天裡會留一列「訊息來自」，點了就打開那個 thread。
 - 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot，回覆會回到發問的那個 thread；兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
+- 「網路」頁的「誰能在這裡做什麼」現在也列出預設規則，例如任何 App、任何電腦，以及你自己的 thread 和 Bot 之間；改過的會寫出原本的預設。在電腦上更改。
 - Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會自動消失。
 - 同一個 routine 連續的執行，不論相隔多久（例如一天兩次），都會合併成一行並顯示次數，例如「Routine · Check in (13)」，上方時間是最近一次執行的時間。
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應訊息。
@@ -23,6 +24,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - A message from another thread or an outside app shows in a thread as a quote that says who sent it, and whether its turn ran in a stricter mode for it.
 - When a thread you or an outside app started asks the bot's chat, the chat keeps a "Message from" line that opens the thread.
 - Any thread but a plan thread can ask your other bots on this computer; the answer comes back to that thread, and the bots' conversation names it and opens it.
+- Network's "Who may do what here" now lists the defaults too, such as any app, any computer and between your own threads and bots, and says what a changed one came as. Change them on the computer.
 - When a bot moves to another agent or login, its old sign-in card and "Needs you" badge go away.
 - A routine's runs in a row now share one counted line however far apart they are (twice a day, say), such as "Routine · Check in (13)", under the time of its latest run.
 - The computer keeps answering when many bots work on long chats at once.

@@ -379,7 +379,17 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - **Account invariants**: `cloud:` rows apply only while this computer is in the Codync account
   (`assistantsAvailable`); `setAccessRules` refuses one above `deny` otherwise, and a state pull with no owner
   removes every cloud row above `deny` (`access::reset_cloud`), so the next account is asked again.
-- **App to app** (`app:X → app:Y`, a row with `toKind: "app"`): no row by default, and a row only lowers the sender's
+- **The defaults** are rows of their own, after the user's rules: `cloud:* → *` (deny), `session:* → *` (auto),
+  `app:* → *` (auto, what an app without a row gets) and `app:* → app:*` (allow, "As the sending app"); a network's is its
+  group's `defaultAccess` (auto, no `read`), and this computer's own row is the group `local` (allow). Each carries
+  `defaultLevel`, the level it comes with: the clients mark it **Default**, say **Default: …** once it was changed and
+  put it back by saving that level. The app group still lists a row per app; the ones the host filled in are
+  `inherited`, which the clients neither list nor send back (sent after the default moved, one would become the app's own level).
+  Deleting an app's own row makes it follow the default again. A host without `defaultLevel` keeps the older screen.
+- **This computer's own row** holds what the user's threads and bots send each other here, answers included. What the
+  user writes, work a chat hands to its threads and their reports don't follow it
+  ([default rules](../plans/trust-domains.md#default-rules)).
+- **App to app** (`app:X → app:Y`, a row with `toKind: "app"`): a row only lowers the sender's
   own level, in that direction. `deny` or `read` closes it altogether, answers to what Y asked X included; a message the
   other way still goes, and its sender hears at once that no answer can come back. The app group's `targets` are the
   apps a rule can name; a host that sends none can't take such a rule, so the clients don't offer one. The desktop and
@@ -412,16 +422,17 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - Clients: the cloud, session and app rows in one card, **Who may do what here**, each network's rows in its own
   card. Desktop Network page (`AccessRulesCard`, `AccessRuleSheet`: level, From, To bot); terminal UI MCP access sheet
   (cloud and session rows: ←/→ level, `a` adds one with the same three fields, `x` deletes one) and network sheet
-  (each network's rows, saved with `setNetworkRules`); iPhone and Android `NetworkSheet` (read-only), whose Network
-  page also shows when the table holds a rule of the user's (any row but one the host marks `default`). An app has
+  (each network's rows, saved with `setNetworkRules`); both also list and change the defaults (the desktop's restore button, `d` in the terminal UI); iPhone and Android `NetworkSheet` (read-only, the defaults too), whose Network
+  page also shows when the table holds a rule of the user's (any row but one the host marks `default`), or this computer's own row was changed. An app has
   one level on the clients (its row to any bot); a row for an app on one bot comes only from the API, and the desktop
   card deletes it.
 - Analytics: `access_migrated` once and `access_rules_changed` on every change, rows by kind and level
   (`cloud_auto`, …), never whom they name.
 - Verification: `host/src/access/tests.rs` (lookup, order, the older switch, a table saved as shown, the migration
   matrix), `host/tests/network_e2e.rs` (each network's rows, a bot's cloud switch, an agent held to Auto working as
-  Ask), `apps/desktop/e2e/access-rules.spec.ts` (the groups, a level change, a rule added and deleted),
-  `apps/maestro/access-rules.yaml` (the phones' card, read-only, for a rule of the user's alone).
+  Ask), `apps/desktop/e2e/access-rules.spec.ts` (the groups, a level change, a rule added and deleted, a rule between
+  two apps, a default changed and put back), `apps/desktop/e2e/network-rules.spec.ts` (a network's default),
+  `apps/maestro/access-rules.yaml` (the phones' card, read-only, for changed defaults alone).
 
 ### Ceilings: `auto` and `ask`
 

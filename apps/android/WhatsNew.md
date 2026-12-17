@@ -15,6 +15,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會消失。
 - 同一個 routine 連續的執行不論相隔多久都合併成一行並顯示次數。
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應。
+- 「網路」頁也列出預設規則，改過的會寫出原本的預設。
 - 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
 ### en-US
 - No limit of 3 fallbacks; reuse a login with another model.
@@ -24,6 +25,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - A routine's runs in a row share one counted line.
 - Stays responsive with many bots on long chats.
 - Very long model lists load instead of timing out.
+- Network lists the default rules.
 
 ## 2.64.0
 ### zh-Hant

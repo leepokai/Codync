@@ -689,6 +689,26 @@ async fn a_restart_sends_waiting_requests_again_and_wakes_the_sender_for_the_run
     f.shutdown().await;
 }
 
+/// A request still waiting as the host stopped isn't sent again once this computer's own row is closed: its sender hears
+/// why, and the recipient never reads it.
+#[tokio::test]
+async fn a_restart_doesnt_send_a_waiting_request_the_user_closed_meanwhile() {
+    let f = Fixture::new();
+    // The row holds what a hears back to Ask: its agent needs a mode that asks.
+    let modes =
+        json!({"modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Default"}]}});
+    std::fs::write(f.dir.join("a/modes.json"), modes.to_string()).unwrap();
+    f.message("BLOCK active message").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let queued = f.message("queued message").unwrap();
+    crate::access::set_local(&f.hub.store, crate::access::Level::Deny).unwrap();
+    let f = f.restart().await;
+    f.until(|| f.idle("a") && f.prompts_of("a").join("\n").contains("The user closed messages")).await;
+    assert!(f.ended(&queued, "failed"));
+    assert!(!f.prompts().join("\n").contains("queued message"), "b never heard it");
+    f.shutdown().await;
+}
+
 /// A reply that reached a busy sender waited in memory only: a restart lost it. Now its notice holds it until the
 /// sender's turn takes it, so the next host start relays it.
 #[tokio::test]

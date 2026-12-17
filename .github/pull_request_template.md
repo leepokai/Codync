@@ -13,7 +13,8 @@ It also fails a PR that changes a client's UI files and ticks the UI change item
 description: paste one, or write "N/A: <why>" on that item when nothing visible changes.
 A PR merges once CI passes, Greptile's confidence score on its latest commit is 4/5 or more (5/5 when it touches
 a sensitive path listed in tools/pr-gate.py), and every Greptile, Codex and Claude comment is answered: `Fixed in <sha>: …`, or `False positive: …` with evidence (a P2 may stay, with why), its thread then resolved.
-For a feature, reaching that is part of the PR.
+A PR from outside, a feature or large one above all, will very likely be closed and its approach used in a version of
+our own that credits it (CONTRIBUTING.md#pull-requests).
 
 A PR from outside the project fails CI when it changes dependencies or lockfiles, build scripts or settings, CI,
 git hooks or agent instructions (a version bump included): take those out and open an issue saying what you need

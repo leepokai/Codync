@@ -3041,19 +3041,90 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     assert!(finals.iter().all(|t| said.iter().any(|s| t.starts_with(s))), "(pass) says nothing: {finals:?}");
     task(&host, &bot, "Deploy", "done").await;
 
-    // Refused: from the chat itself, from a thread the user started, and answer_thread from a thread.
-    let ask = |id: &Value| json!({"botId": id, "name": "ask_chat", "arguments": {"question": "which?"}});
-    let refused = host.refused("chatCall", ask(&json!(bot))).await;
-    assert!(refused.contains("ask_chat is for a task your chat handed out"), "{refused}");
+    // One the chat handed out shows no row of its own there.
+    assert!(!history(&host, &bot).await.iter().any(|e| e["data"]["threadAsk"].is_object()));
+
+    // Refused: from the chat itself, and answer_thread from a thread.
+    let ask = json!({"botId": bot, "name": "ask_chat", "arguments": {"question": "which?"}});
+    let refused = host.refused("chatCall", ask).await;
+    assert!(refused.contains("ask_chat is for a thread"), "{refused}");
     host.call("startThread", json!({"botId": bot, "text": "Mine HOLD:mine"})).await;
     let mine = task(&host, &bot, "Mine HOLD:mine", "working").await;
-    let refused = host.refused("chatCall", ask(&mine["thread"])).await;
-    assert!(refused.contains("ask_chat is for a task your chat handed out"), "{refused}");
     let answer =
         json!({"botId": mine["thread"], "name": "answer_thread", "arguments": {"thread": mine["id"], "answer": "x"}});
     let refused = host.refused("chatCall", answer).await;
     assert!(refused.contains("answer_thread isn't available in a thread"), "{refused}");
     release(&host, &bot, "mine");
+}
+
+/// A thread the user opened asks its bot's chat too: the answer comes back to it, and the chat can tell it nothing else.
+#[tokio::test]
+async fn a_thread_the_user_opened_asks_the_chat_and_gets_the_answer() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "hello").await;
+    let text = "CHATQ:which provider?;";
+    host.call("startThread", json!({"botId": bot, "text": text})).await;
+    let done = wait("the answer in the thread", async || {
+        let row = task(&host, &bot, text, "done").await;
+        row["result"].as_str().is_some_and(|r| r.contains("Chat: which provider?")).then_some(row)
+    })
+    .await;
+
+    let prompts = logged(&host.workspace(&bot), "prompts.jsonl");
+    let question = prompts.iter().filter_map(|p| p["text"].as_str()).find(|t| t.contains("<thread_question"));
+    let question = question.expect("the chat's turn");
+    assert!(question.contains("which the user opened to work with you directly"), "{question}");
+    let rows: Vec<Value> = history(&host, &bot)
+        .await
+        .into_iter()
+        .map(|e| e["data"]["threadAsk"].clone())
+        .filter(Value::is_object)
+        .collect();
+    assert_eq!(rows, [json!({"taskId": done["id"], "title": text, "status": "done"})]);
+
+    // Its question answered, it is the user's thread again.
+    let more = json!({"botId": bot, "name": "answer_thread", "arguments": {"thread": done["id"], "answer": "x"}});
+    let refused = host.refused("chatCall", more).await;
+    assert!(refused.contains("one the user started"), "{refused}");
+}
+
+/// Stop in the chat while it works on the question: no answer can come, so the thread hears that and finishes.
+#[tokio::test]
+async fn a_question_whose_turn_the_user_stopped_leaves_no_thread_waiting() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "hello").await;
+    let text = "CHATQ:PAUSE:never;";
+    host.call("startThread", json!({"botId": bot, "text": text})).await;
+    let asked = async || {
+        let entries = history(&host, &bot).await;
+        entries.into_iter().map(|e| e["data"]["threadAsk"].clone()).find(Value::is_object)
+    };
+    wait("the chat's turn on it", async || asked().await.filter(|ask| ask["status"] == "working")).await;
+    host.call("stop", json!({"botId": bot})).await;
+    wait("the thread to go on", async || {
+        let row = task(&host, &bot, text, "done").await;
+        row["result"].as_str().is_some_and(|r| r.contains("no answer comes")).then_some(())
+    })
+    .await;
+    assert_eq!(asked().await.expect("its row")["status"], "failed");
+
+    // Work the chat handed out has no row there, and goes on all the same.
+    host.reply(&bot, "ADD Own|CHATQ:PAUSE:own;").await;
+    let prompts = host.workspace(&bot).join("prompts.jsonl");
+    wait_for_row(&host, &bot, "Own", |row| row["awaiting"] == "chat").await;
+    wait("the question's turn", async || {
+        let heard = std::fs::read_to_string(&prompts).unwrap_or_default();
+        heard.lines().any(|l| l.contains("thread_question") && l.contains("PAUSE:own")).then_some(())
+    })
+    .await;
+    host.call("stop", json!({"botId": bot})).await;
+    wait("the task to go on", async || {
+        let row = task(&host, &bot, "Own", "done").await;
+        row["result"].as_str().is_some_and(|r| r.contains("no answer comes")).then_some(())
+    })
+    .await;
 }
 
 #[tokio::test]

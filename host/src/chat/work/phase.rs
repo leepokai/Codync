@@ -171,7 +171,7 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
     let thread = task.thread.as_deref()?;
     let rt = hub.runtime(thread);
     let asked = hub.work.questions.locked().get(thread).map(|w| match w.on {
-        On::Chat => Await::Chat,
+        On::Chat(_) => Await::Chat,
         On::Thread { .. } => Await::Thread,
     });
     decide(Facts {

@@ -74,22 +74,22 @@ too, but falls back to a bubblewrap it ships (`codex-resources/bwrap`); Codync s
 | | macOS | Linux: bubblewrap | Linux: Landlock | Windows: MXC |
 | --- | --- | --- | --- | --- |
 | Backend | `sandbox-exec` with a deny-default profile; base rules vendored from Codex (`vendor/codex`, Apache-2.0, `UPSTREAM.md` names the commit) | The system `bwrap`, arguments ported from Codex's `codex-rs/linux-sandbox/src/bwrap.rs`: new user, PID and IPC namespaces, `--new-session`, `--die-with-parent`, `--cap-drop ALL`, a fresh `/dev` and `/proc` | The `landlock` crate, applied between `fork` and `exec` (`prctl` + `landlock_restrict_self` only) | Microsoft's `mxc-sdk` `ProcessContainer` (native PSEC), ported from Codex's `codex-rs/mxc-sandbox`; started by `exec` in a helper, which owns the container's job |
-| Rule order | Seatbelt applies the last matching rule: read-all, then each path rule from shallow to deep (the most specific wins), then locks last | Mounts shallow to deep: `--ro-bind / /`, then per path (hide, then lock, then write, then read at one depth) | Landlock only grants: rights are granted folder by folder down toward each path with a rule of its own | The more specific path wins (denied, read-only, writable); a rule follows the object that existed at the start |
+| Rule order | Seatbelt applies the last matching rule: read-all, then each path rule from shallow to deep (the most specific wins), then locks last | Mounts shallow to deep: `--ro-bind / /`, then per path (hide, then lock, then write, then read at one depth) | Landlock only grants: rights are granted folder by folder down toward each path with a rule of its own (one rule per path, the last: hidden, then writable, then readable) | The more specific path wins (denied, read-only, writable); a rule follows the object that existed at the start |
 | Locked paths | `deny file-write*` on the path, and `deny file-write-unlink file-write-create` on each folder between it and its writable root (no renaming `.git` away, no moving a ready-made folder in) | An existing one whose nearest rule is a writable one is bound read-only (a write fails at once; one inside a hidden folder stays hidden), unless that root sits inside another writable root it could be renamed out of; that one, one that doesn't exist yet, or a folder renamed away from it, is **put back after each turn** (`Snapshot`) | Can't be denied inside a writable root: copied before the tree starts and **put back after each turn** (`Snapshot::restore`, never following a symlink) | An existing one whose nearest rule is writable is read-only; a missing one whose folder exists is denied; one whose folder is missing, or renamed away, is **put back after each turn** (`Snapshot`, through folders held open so they can't be swapped) |
 | Hidden paths | `deny file-read* file-write*`, and no connecting to a hidden socket | A folder becomes an empty tmpfs (mode `000`, or `111` when something inside is revealed), a file `/dev/null`; for one that doesn't exist yet, the nearest folder above it, unless hidden itself (revealed or writable inside a hidden one counts as not), becomes a tmpfs with its entries bound back, then read-only (nothing made there later is seen, as with Landlock); a hidden path behind a symlink in a writable folder, or one that doesn't exist yet inside a writable folder (a read-only tmpfs there would stop every save), fails the wrap (as Codex) | Not granted; their siblings are granted one by one (a new entry made later beside a hidden path isn't readable; `ls` of a folder holding a hidden path fails) | Denied (at the first missing part); one inside a writable root fails the wrap (renaming a folder above it would reveal it) |
 | Unix sockets | Only inside writable roots, ordered with the path rules (a writable folder inside a hidden one keeps its sockets; a Docker socket elsewhere is a process outside) | Hidden sockets can't be reached (the host hides the container daemons' sockets and the user's runtime folder); on Linux 6.12+ abstract sockets made outside the tree can't be either (Landlock's abstract-socket scope, set before `bwrap` runs; it handles no file access, so `bwrap` still mounts) | Not limited by path; on Linux 6.12+ abstract sockets made outside the tree are scoped out | Not limited by path (named pipes and AF_UNIX not measured) |
 | Network off | No network rules | Codex's seccomp filter (no socket but a Unix one, none of the calls that use one; no `ptrace`, `process_vm_*`, `request_key`, `io_uring`), installed before `bwrap` runs, where Codex installs it in a second stage inside; on x86-64 every x32 call is refused first (no network namespace stands behind the filter) | TCP only, Linux 6.7+; older kernels refuse `Network::Off` | Egress, ingress and host loopback denied |
-| Also | `F_MAKECOMPRESSED`/`F_TRANSFEREXTENTS` fcntls and `TIOCSTI` denied | no `TIOCSTI` (a new session), no capabilities | `no_new_privs` | No junctions, symlinks or hard links made inside; no ICMP; clipboard and input injection blocked |
+| Also | `F_MAKECOMPRESSED`/`F_TRANSFEREXTENTS` fcntls, `TIOCSTI` and XPC service lookups (Codex's rule from its code; global services such as the keychain stay in reach) denied | no `TIOCSTI` (a new session), no capabilities; with the network on, Codex's VM-socket filter (`seccomp.rs`: no `AF_VSOCK` socket, no `io_uring`); under WSL2 its bridge to Windows (`/run/WSL`) and WSLg's second view of the distribution (`/mnt/wslg/distro`) hidden, as Codex does (not measured: no WSL2 machine) | `no_new_privs`; the same seccomp filter as bubblewrap (VM sockets off with the network on) and the same WSL paths hidden | No junctions, symlinks or hard links made inside; no ICMP; clipboard and input injection blocked |
 | Gaps (`Partial`) | none | locked paths that don't exist yet are put back, not refused; < 6.12 with the network on, abstract sockets (a session bus at an abstract address) stay reachable | always: locks restored, not blocked; < 5.19 moving files between folders fails; < 6.2 read-only files can be truncated; < 6.7 no network off; and why bubblewrap isn't used | locked paths whose folder is renamed or missing are put back, not refused; no links; in session 0 (service, SSH) PowerShell and x64-on-ARM64 programs can't start |
 | Unsupported | `sandbox-exec` missing, or the host itself is in a sandbox | (Landlock is tried next) | no Landlock (< 5.13, or turned off), and bubblewrap can't run either | The SDK's probe finds no process-container API, or none that denies paths (before Windows 11 24H2/25H2 with the August 2026 update) |
 
 Escape tests (`tests/escapes.rs`, run for real on macOS and Linux; Windows has its own, see [part 4](#4-windows-built)): writing the project works; writing outside the roots
 fails by any path, through a symlink too; git hooks (new, edited, through a symlink), `.git/config` (appended,
 replaced, through a hard link), renaming `.git` away and bringing in a new hooks folder, creating an agent's settings
-that don't exist yet (directly or by moving a folder in) all leave nothing behind; hidden files can't be read but
+that don't exist yet (directly or by moving a folder in), a hooks folder or lefthook config that doesn't exist yet, and a locked symlink swapped for a folder of the tree's all leave nothing behind (a locked path that is a symlink is locked as the link too, but on Windows, where a link can't be put back); hidden files can't be read but
 revealed ones can, a hidden folder made outside after the start stays unreadable (inside a revealed folder too), a locked file inside a hidden folder stays unreadable, and a revealed folder deep in a hidden one still resolves; secret-looking environment variables
 don't arrive; truncation (Linux 6.2+); a Unix socket outside the roots (macOS); a hidden socket (macOS, bubblewrap);
-existing locked files refused outright (bubblewrap); x32 sockets with the network off (bubblewrap, x86-64); a tree
+existing locked files refused outright (bubblewrap); x32 sockets with the network off (bubblewrap, x86-64); a VM socket with the network on (Linux); a tree
 killed with the thread that spawned it (bubblewrap's `--die-with-parent`, see below); network on and off; setup time. CI's Linux host job runs them
 under Landlock with the rest of the host's tests, then again under bubblewrap (installed, AppArmor's restriction
 lifted, `CODYNC_TEST_BUBBLEWRAP=1` so they fail instead of skipping).
@@ -159,13 +159,22 @@ policy:
   user's runtime folder (`XDG_RUNTIME_DIR`, `/run/user/<uid>`: the session bus, the service manager, keyrings and
   agents' sockets; `policy::runtime_dirs`; an agent whose login may be in the keyring gets the session's secret store
   alone, see below); other
-  agents' sign-in files (`footprint::others_credentials`: a Claude Code plan thread can't read `~/.codex/auth.json`);
+  agents' sign-in files (`footprint::others_credentials`: a Claude Code plan thread can't read `~/.codex/auth.json`, nor Antigravity's token files in `~/.gemini/antigravity-acp` and `~/.gemini/antigravity-cli`; Gemini CLI writes all of `~/.gemini`, so files there stay in its reach);
   on a plan's throwaway copy, the user's folder it was copied from (`plan::copied_from`: the agent plans on the copy
   and can't write the original by its absolute path);
 - locked: the agent's own settings and hooks in its state folder (Claude Code's `.claude.json` and Gemini's
   `trustedFolders.json` too: the MCP servers and trusted folders in them take effect outside the sandbox later; Claude
   works without writing `~/.claude.json`, which stays read only); git's global config, launchd/systemd/autostart
-  entries (`footprint::HOME_LOCKED` less the shell rc files);
+  entries (`footprint::HOME_LOCKED` less the shell rc files); and, read from the git config of the agent's folder as
+  it starts (`policy::lock_git`, `sandbox/git_config.rs`: git itself lists it, outside the sandbox), whatever of these
+  lies in a folder the agent writes: the hooks folder every `core.hooksPath` names (relative to the repository's top
+  folder, `~/` under the home, from any config file; locked whether or not it exists yet; one that holds a writable
+  folder, such as `core.hooksPath = .`, gets each of git's hooks locked instead), every config file git reads, every
+  file an `include.path` or `includeIf.*.path` names (whether or not it applies yet), and the worktree's
+  `config.worktree`. A config git can't read stops the start (`sandbox_start_failed`, `failure: git_config`); where
+  git isn't installed (on macOS, `/usr/bin/git` without the command line tools) nothing more is locked. git runs
+  once per agent start, off the host's async workers (`sandbox::ready`), not in the check that picks an outside
+  app's thread's profile;
 - shell rc files are **hidden, not only locked** (`policy::SHELL_RC`: `.zshrc`, `.zprofile`, `.zshenv`, `.zlogin`,
   `.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.config/fish`, `.config/zsh`, PowerShell's `profile.ps1`
   files; zsh's also under `ZDOTDIR` when the host's environment has it, PowerShell's also under the real Documents
@@ -251,7 +260,11 @@ agent can't call `updateBot` or act as another bot.
 
 **Outside apps' threads** (built 2026-12-15): a thread an app starts below Allow runs under `Profile::AppThread`, the
 plan policy with its folder and its repository's `.git` writable (a worktree's common one, only the folder that holds its
-`worktrees/<name>`, or the one above a subfolder) and `footprint::project_locked` locked in both, each submodule's `modules` too. It is host
+`worktrees/<name>`, or the one above a subfolder) and `footprint::project_locked` locked in both (in the project: `.git/hooks`,
+`.git/config`, `.git/config.worktree`, `.husky`, `.pre-commit-config.yaml`, lefthook's config under every name and
+extension it loads, `lefthook.yml` to `.config/lefthook-local.toml`, and its `.lefthook` and `.lefthook-local` script
+folders, editors' and agents' project settings; in the git folder: `hooks`, `config`, `config.worktree` and lefthook's
+`info/lefthook-remotes`), each submodule's `modules` too, and what the repository's git config names (above). It is host
 policy, not a setting: no API field or UI. Its token is of kind `app` (`sandbox::Grant`, signed with its kind), which
 also takes `workflowCall`; it gets no connectors, `composio`, `manage`, `team` or `routines` server. Where
 `unavailable_for` names a reason, or its locked paths are too large to copy where the kernel can't lock them
@@ -379,6 +392,9 @@ sandbox could stop the write:
   Linux have no Windows counterpart.
 
 ### 3. Bot Sandbox switch (next)
+
+Planned in full in [sandbox for outside sources](external-sandbox.md) (2026-12-15): the switch is on by default and
+gates outside sources, which run sandboxed whatever their level; that page supersedes the default below.
 
 `BotConfig.sandbox` (`{enabled, writable}`; default off); `hello` carries the probe (`sandbox: {support, reason}`).
 Bot settings on iOS, Android, desktop and the terminal get a Sandbox section: the switch, the writable folders (the
@@ -574,11 +590,11 @@ What MXC offers, and how the `Policy` maps onto it (sources: **docs** = MXC's `d
 
 | Policy | MXC | How it behaves | Source |
 | --- | --- | --- | --- |
-| Readable everywhere | `readonlyPaths` on each local drive's root (fixed, removable, RAM disk; `GetLogicalDrives`) | ProcessContainer is an allowlist; a read-only volume root covers everything under it, a writable one wouldn't. Network drives aren't readable unless named (as Codex: a dead share would stall the start) | docs (volume roots, upward traversal), Codex, VM |
+| Readable everywhere | `readonlyPaths` on each local drive's root (fixed, removable, RAM disk; `GetLogicalDrives`) | ProcessContainer is an allowlist; a read-only volume root covers everything under it, a writable one wouldn't. Network drives aren't readable unless named (as Codex: a dead share would stall the start); a removable drive with nothing in it (an empty card reader) is left out, as Codex leaves out a volume it can't open (not measured: the VM has no such drive) | docs (volume roots, upward traversal), Codex, VM |
 | `writable` | `readwritePaths` | Writes inside work; outside fail by any path (`..`, a junction) | docs, VM |
 | `locked`, existing, inside a writable root | `readonlyPaths` (the more specific path wins) | Appending, deleting and recreating, renaming the locked path itself, a hard link to it: all refused | Codex (carveouts), VM |
 | `locked`, missing, its folder exists | `deniedPaths` on it | Creating it, or moving a folder in under its name, is refused (a read-only rule on a missing path does nothing). The tree can't read it either, even if something outside makes it later, and reading it answers "access denied", not "not found" (part 2 checks the agents start with their missing settings denied) | VM |
-| `locked`, a folder above it missing, or renamed away | none: `Snapshot` puts it back after each turn | A rule follows the folder that existed at the start: `ren .git g`, then a new `.git\hooks\pre-commit`, works. Denying the missing folder instead would refuse `git init` where `.git\hooks` is locked. A locked path holding a junction or symlink fails the wrap: the restore couldn't make it again | VM |
+| `locked`, a folder above it missing, or renamed away | none: `Snapshot` puts it back after each turn | A rule follows the folder that existed at the start: `ren .git g`, then a new `.git\hooks\pre-commit`, works. Denying the missing folder instead would refuse `git init` where `.git\hooks` is locked. A locked path holding a junction or symlink fails the wrap: the restore couldn't make it again (so a locked path that is a link is locked where it points only, not as the link) | VM |
 | `hidden` | `deniedPaths` (at its first missing part when it doesn't exist yet; a denied path whose folder is missing fails the start with `0x80070003`) | Unreadable, also when made later outside; `dir` of it fails; a locked path inside stays denied | docs (`PSE_SUPPORT_FS_DENY`), VM |
 | `hidden` inside a writable root (a folder revealed between them too) | refused (`Unenforceable`) | Renaming a folder above it takes the rule along and the contents become readable (`ren a b & type b\keys\id` printed the key), and a read can't be undone | VM |
 | `readable` (revealed in a hidden folder) | `readonlyPaths` | Readable; a writable path inside a denied one is too | docs (writable), VM (read-only) |

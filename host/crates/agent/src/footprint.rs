@@ -41,8 +41,13 @@ const STATE_LOCKED: &[&str] = &[
 pub const PROJECT_LOCKED: &[&str] = &[
     ".git/hooks",
     ".git/config",
+    ".git/config.worktree",
+    ".git/info/lefthook-remotes",
     ".husky",
     ".pre-commit-config.yaml",
+    // Lefthook's script folders; its config files are `LEFTHOOK_CONFIGS`.
+    ".lefthook",
+    ".lefthook-local",
     ".vscode",
     ".idea",
     ".devcontainer",
@@ -57,8 +62,14 @@ pub const PROJECT_LOCKED: &[&str] = &[
     ".github/copilot-instructions.md",
 ];
 
-/// In a git folder itself (a project's common `.git`, which a worktree's commits write).
-pub const GIT_DIR_LOCKED: &[&str] = &["hooks", "config"];
+/// Lefthook's config files in a project, each with any of `LEFTHOOK_EXTENSIONS` (lefthook 2.3's `config/loader.go`).
+const LEFTHOOK_CONFIGS: &[&str] =
+    &["lefthook", ".lefthook", ".config/lefthook", "lefthook-local", ".lefthook-local", ".config/lefthook-local"];
+const LEFTHOOK_EXTENSIONS: &[&str] = &["yml", "yaml", "json", "jsonc", "toml"];
+
+/// In a git folder itself (a project's common `.git`, which a worktree's commits write): its hooks, its config and
+/// the main worktree's (`extensions.worktreeConfig`), and the remote configs lefthook keeps in `info`.
+pub const GIT_DIR_LOCKED: &[&str] = &["hooks", "config", "config.worktree", "info/lefthook-remotes"];
 
 /// In the home: what a login shell, launchd, systemd or git run or read later.
 pub const HOME_LOCKED: &[&str] = &[
@@ -84,6 +95,14 @@ const CREDENTIALS: &[(&str, &[&str])] = &[
     (".codex/auth.json", &["codex"]),
     (".gemini/oauth_creds.json", &["gemini", "antigravity"]),
     (".gemini/google_accounts.json", &["gemini", "antigravity"]),
+    // Antigravity's own logins stored as files (`AGY_*_FORCE_FILE_*`): its ACP server's folder (`agy` and the legacy
+    // `.par`) and the `agy` CLI's. A login profile's are in Codync's data folder, hidden whole.
+    (".gemini/antigravity-acp/antigravity-oauth-token", &["antigravity"]),
+    (".gemini/antigravity-acp/jetski-cli-oauth-token", &["antigravity"]),
+    (".gemini/antigravity-acp/acp_token.json", &["antigravity"]),
+    (".gemini/antigravity-acp/acp_business_token.json", &["antigravity"]),
+    (".gemini/antigravity-cli/antigravity-oauth-token", &["antigravity"]),
+    (".gemini/antigravity-cli/jetski-cli-oauth-token", &["antigravity"]),
     (".qwen/oauth_creds.json", &["qwen"]),
     (".local/share/opencode/auth.json", &["opencode"]),
     (".config/github-copilot", &["copilot"]),
@@ -268,8 +287,13 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
 /// Every [`PROJECT_LOCKED`] path in `root`, and [`GIT_DIR_LOCKED`] when `root` is a git folder itself.
 pub fn project_locked(root: &Path) -> Vec<PathBuf> {
     let git_dir = root.file_name().is_some_and(|n| n == ".git") || root.join("HEAD").is_file();
-    let names: &[&str] = if git_dir { GIT_DIR_LOCKED } else { PROJECT_LOCKED };
-    names.iter().map(|name| root.join(name)).collect()
+    if git_dir {
+        return GIT_DIR_LOCKED.iter().map(|name| root.join(name)).collect();
+    }
+    let lefthook = LEFTHOOK_CONFIGS
+        .iter()
+        .flat_map(|name| LEFTHOOK_EXTENSIONS.iter().map(move |extension| root.join(format!("{name}.{extension}"))));
+    PROJECT_LOCKED.iter().map(|name| root.join(name)).chain(lefthook).collect()
 }
 
 /// Claude Code's session settings: its own sandbox off, as Codync's holds the whole process.
@@ -406,6 +430,26 @@ mod tests {
         assert!(!others_credentials("antigravity", &agy.state).contains(&home.join(".gemini/oauth_creds.json")));
     }
 
+    /// Gemini CLI writes all of `~/.gemini` (it shares the folder), so nothing in it can be hidden from Gemini.
+    #[test]
+    fn antigravitys_token_files_are_hidden_from_agents_with_folders_of_their_own() {
+        let home = dirs::home_dir().expect("home");
+        let tokens = [
+            ".gemini/antigravity-acp/antigravity-oauth-token",
+            ".gemini/antigravity-acp/jetski-cli-oauth-token",
+            ".gemini/antigravity-acp/acp_token.json",
+            ".gemini/antigravity-acp/acp_business_token.json",
+        ]
+        .map(|token| home.join(token));
+        let claude = others_credentials("claude", &footprint("claude", &[]).state);
+        let codex = others_credentials("codex", &footprint("codex", &[]).state);
+        for token in &tokens {
+            assert!(claude.contains(token) && codex.contains(token), "{}", token.display());
+        }
+        let own = others_credentials("antigravity", &footprint("antigravity", &[]).state);
+        assert!(tokens.iter().all(|token| !own.contains(token)), "its own stay");
+    }
+
     #[test]
     fn an_agent_whose_login_may_be_in_the_keyring_says_so() {
         assert!(footprint("antigravity", &[]).keyring, "agy's default login");
@@ -425,7 +469,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("codync-footprint-{}", std::process::id()));
         std::fs::create_dir_all(dir.join(".git")).expect("dir");
         assert!(project_locked(&dir).contains(&dir.join(".git/hooks")));
-        assert_eq!(project_locked(&dir.join(".git")), [dir.join(".git/hooks"), dir.join(".git/config")]);
+        let git = project_locked(&dir.join(".git"));
+        assert!(git.contains(&dir.join(".git/hooks")) && git.contains(&dir.join(".git/config")));
+        assert!(git.contains(&dir.join(".git/config.worktree")), "the main worktree's own config");
+        assert!(git.contains(&dir.join(".git/info/lefthook-remotes")));
         std::fs::remove_dir_all(&dir).expect("clean");
+    }
+
+    #[test]
+    fn a_project_locks_every_name_lefthook_loads() {
+        let dir = Path::new("/p");
+        let locked = project_locked(dir);
+        for name in
+            ["lefthook.yml", ".lefthook.yaml", ".config/lefthook.toml", "lefthook-local.json", ".lefthook-local.jsonc"]
+        {
+            assert!(locked.contains(&dir.join(name)), "{name}");
+        }
+        assert!(locked.contains(&dir.join(".lefthook")) && locked.contains(&dir.join(".lefthook-local")));
     }
 }

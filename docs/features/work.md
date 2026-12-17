@@ -847,7 +847,7 @@ agent has no mode that can hold that ceiling). The levels and what runs at which
 host checks, a boundary, not a brake: unlike the limit below they can't be turned off. So the ceiling an app's thread
 works under (`Ceilings`) doesn't hold a thread's own `tell_thread` and `work_status` (`api::bots`).
 **Limit messages between threads** (`limits.threadMessages`, off by default, 20 a task) refuses a task's messages
-past that many. Analytics: `thread_messaged` (`fromApp`, `toApp`, `cant_hold`), `cross_domain_message`, `thread_wait_ended`.
+past that many. Analytics: `thread_messaged` (`fromApp`, `toApp`, `cant_hold`, `app_rule`), `cross_domain_message`, `thread_wait_ended`.
 
 When to talk is in the prompts: the chat queues two tasks that will change the same code (`after`), or says in each
 brief what the other is doing; a thread tells the others only when it changed something they must follow. Claude
@@ -1538,7 +1538,8 @@ every client (`toldLine`: desktop `shared/threads.ts`, CodyncKit `ThreadTold.swi
 `view/thread.rs`):
 
 - **Who**: **From thread …** (`fromThread`), **From <app>'s thread …** (`fromThread.app`), **From <app>** (an outside
-  app's own message, `mcp`), **From the chat** (`relay`, the chat's answer to its `ask_chat`). Where the host hides the
+  app's own message, `mcp`), **From the chat** (`relay`, the chat's answer to its `ask_chat`), **From another bot**
+  (`botReply`, the answer to its `message_bot`). Where the host hides the
   title (`titleHidden`) only the app shows, or **From another thread**. The host's own words (a new brief) have no line.
 - **Held to <level> for this turn**, only when the host says the turn was lowered (`held`: `ask`, `auto`); a client never
   works it out from `level`. Where the line doesn't fit, this half goes under it, whole.

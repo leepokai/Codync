@@ -225,6 +225,37 @@ fn a_table_is_checked_before_it_replaces_the_old_one() {
     );
 }
 
+#[test]
+fn a_row_between_two_apps_holds_one_direction_and_never_a_bot() {
+    let app = |id: &str| Sender::App(id.into());
+    let rows = vec![Row::new("app:x", "app:y", Level::Allow), Row::new("app:x", "*", Level::Read)];
+    assert!(check(&rows, false).is_ok());
+    assert_eq!(between_apps(&rows, &app("x"), &app("y")), Some(Level::Allow));
+    assert_eq!(between_apps(&rows, &app("y"), &app("x")), None, "the other way is its own row");
+    assert_eq!(between_apps(&rows, &app("x"), &app("z")), None, "a row to any bot names no app");
+    assert_eq!(level(&rows, &app("x"), &["y"]), Level::Read, "a bot by that id isn't the app");
+    assert_eq!(widest(&rows, &app("x")), Level::Read, "and it lets the app at no bot");
+    for (from, to) in
+        [("app:x", "app:x"), ("app:*", "app:y"), ("app:x", "app:*"), ("app:x", "app:"), ("session:*", "app:y")]
+    {
+        assert!(check(&[Row::new(from, to, Level::Ask)], true).is_err(), "{from} → {to}");
+    }
+    let computer = Row { network: Some("n".into()), ..Row::new("*@laptop", "app:y", Level::Ask) };
+    assert!(check(&[computer], true).is_err());
+    assert_eq!(counts(&rows)["app_to_app_allow"], 1);
+
+    let s = store();
+    let both = vec![Row::new("app:x", "app:y", Level::Deny), Row::new("app:y", "app:x", Level::Deny)];
+    change(&s, |rows| {
+        rows.extend(both);
+        rows.push(Row::new("app:x", "*", Level::Ask));
+        Ok(())
+    })
+    .unwrap();
+    assert!(forget(&s, Kind::App, "y").unwrap());
+    assert_eq!(load(&s), [Row::new("app:x", "*", Level::Ask)], "a disconnected app leaves no row either way");
+}
+
 /// What the settings before the table let `sender` do with a bot, for each tool class: whether a read, a message, a
 /// thread at `min`, the owner's work went through, and at what (the widest path).
 #[derive(Clone, Copy, Debug)]

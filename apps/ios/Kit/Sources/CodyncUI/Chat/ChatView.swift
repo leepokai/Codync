@@ -220,16 +220,17 @@ public struct ChatView: View {
         if let shown { reveal(shown) }
     }
 
-    /// The thread a row of this chat names, an older one read from the computer first. `opened` counts once it opens.
-    private func openThread(_ id: String, opened: AnalyticsEvent?) {
+    /// The thread a row of this chat names (its bot's, else `bot`'s), an older one read from the computer first. `opened` counts once it opens.
+    private func openThread(_ id: String, of bot: String? = nil, opened: AnalyticsEvent?) {
+        let owner = bot ?? botId
         Task {
             do {
-                guard let task = try await model.findTask(id, of: botId) else {
+                guard let task = try await model.findTask(id, of: owner) else {
                     model.lastError = L10n.tr("That thread is no longer here")
                     return
                 }
                 if let opened { Analytics.shared.capture(opened) }
-                pushedThread = PushedThread(botId: botId, task: task)
+                pushedThread = PushedThread(botId: owner, task: task)
             } catch {
                 model.lastError = error.localizedDescription
             }
@@ -288,7 +289,7 @@ public struct ChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationLinkRow(entries: entries) { openConversation($0) }
+            ConversationLinkRow(botId: botId, entries: entries) { openConversation($0) }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):
@@ -306,7 +307,8 @@ public struct ChatView: View {
                         openCall: { openCall = e },
                         openQuote: { showQuoted($0) },
                         openPlanThread: { openThread($0, opened: $1) },
-                        openGroupTask: { openGroupTask($0) })
+                        openGroupTask: { openGroupTask($0) },
+                        openAsker: { openThread($1, of: $0, opened: .outsideThreadOpened(.question)) })
                     .equatable()
             }
         }
@@ -509,8 +511,8 @@ struct ChatItem: Identifiable {
                 default: break
                 }
             }
-            // In a group each bot is its own author.
-            let author = e.kind == "user" ? "user" : e.kind == "agent" ? "agent:\(e.data.author ?? "")" : e.kind
+            // In a group each bot is its own author, and each thread of its that asks.
+            let author = e.kind == "user" ? "user" : e.kind == "agent" ? "agent:\(e.data.author ?? ""):\(e.data.fromThread?.taskId ?? "")" : e.kind
             out.append(ChatItem(id: id, kind: .entry(e, groupStart: author != lastAuthor)))
             lastAuthor = (author == "user" || e.kind == "agent") ? author : nil
         }

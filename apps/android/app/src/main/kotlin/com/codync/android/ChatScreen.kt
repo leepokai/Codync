@@ -378,10 +378,17 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                             // `quote_opened` shows `found: false` often.
                             Analytics.capture(AnalyticsEvent.QuoteOpened(items.any { (it as? ChatItem.Message)?.entry?.id == id }))
                             openQuote(id)
-                        }, openGroupTask = { link -> openGroupTask(state, link) })
+                        }, openGroupTask = { link -> openGroupTask(state, link) }, openAsker = { member, task ->
+                            state.bots.firstOrNull { it.id == member }?.let { asker ->
+                                store.openThread(asker, task) {
+                                    Analytics.capture(AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Question))
+                                    openMemberThread(member, task)
+                                }
+                            }
+                        })
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
-                is ChatItem.Conversation -> ConversationLinkRow(item.entries, state, store)
+                is ChatItem.Conversation -> ConversationLinkRow(bot.id, item.entries, state, store)
             }
             } }
         }

@@ -711,10 +711,13 @@ export interface EntryData {
    * thread was told). */
   from?: string
   /** user, in a thread: the thread that sent it (its task's id and title; `ended`: it ended without answering), `app`
-   * the outside app that started it, `titleHidden`: `title` is the host's stand-in and isn't shown. */
-  fromThread?: { taskId: string; title: string; ended?: boolean; titleHidden?: boolean; app?: { label: string } }
+   * the outside app that started it, `titleHidden`: `title` is the host's stand-in and isn't shown. agent, in a
+   * conversation between bots: the author's thread that asked, `botId` the bot whose work it is. */
+  fromThread?: { taskId: string; title: string; botId?: string; ended?: boolean; titleHidden?: boolean; app?: { label: string } }
   /** user, in a thread: the chat passed it on. */
   relay?: boolean
+  /** user, in a thread: another bot's answer to what the thread asked it. */
+  botReply?: boolean
   /** user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); none when it wasn't. */
   held?: string
   /** user: the outside app that wrote it over MCP (host `work::external`). */

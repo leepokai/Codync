@@ -12,19 +12,21 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 同一個登入可以再加一次，搭配還沒用過的模型；清單裡已用掉的模型會標示為無法選擇。
 - thread 收到別的 thread 或外部 App 傳來的訊息時，會以引用顯示並寫明是誰傳的；那一輪因為對方權限較低而改用較嚴格的模式時也會寫出來。
 - 你或外部 App 開的 thread 問了 Bot 的聊天，聊天裡會留一列「訊息來自」，點了就打開那個 thread。
-- 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot，回覆會回到發問的那個 thread。
+- 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot，回覆會回到發問的那個 thread；兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
 - Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會自動消失。
 - 同一個 routine 連續的執行，不論相隔多久（例如一天兩次），都會合併成一行並顯示次數，例如「Routine · Check in (13)」，上方時間是最近一次執行的時間。
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應訊息。
+- 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
 ### en-US
 - Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
 - Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
 - A message from another thread or an outside app shows in a thread as a quote that says who sent it, and whether its turn ran in a stricter mode for it.
 - When a thread you or an outside app started asks the bot's chat, the chat keeps a "Message from" line that opens the thread.
-- Any thread but a plan thread can ask your other bots on this computer; the answer comes back to that thread.
+- Any thread but a plan thread can ask your other bots on this computer; the answer comes back to that thread, and the bots' conversation names it and opens it.
 - When a bot moves to another agent or login, its old sign-in card and "Needs you" badge go away.
 - A routine's runs in a row now share one counted line however far apart they are (twice a day, say), such as "Routine · Check in (13)", under the time of its latest run.
 - The computer keeps answering when many bots work on long chats at once.
+- Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
 
 ## 2.64.0
 ### zh-Hant

@@ -128,12 +128,15 @@ export class OlderThreads {
   }
 
   /** Finds a bot's thread `taskId`, held or page by page through `ask` (the bot's `olderThreads`), and lists it: a chat's
-   *  row may open one the list hasn't paged to. False once it is gone. */
+   *  row may open one the list hasn't paged to. False once it is gone. Asked from the start again when the list starts
+   *  over meanwhile (the computer deleted old threads): a page from before may hold a thread that went. */
   async find(taskId: string, ask: (before: number | undefined) => Promise<unknown>): Promise<boolean> {
     if (this.shown.some((t) => t.id === taskId)) return true
+    const epoch = this.epoch
     let before: number | undefined
     for (;;) {
       const page = parseOlderThreads(await ask(before))
+      if (epoch !== this.epoch) return this.find(taskId, ask)
       const found = page.threads.find((t) => t.id === taskId)
       if (found) {
         this.kept.set(key(found), found)

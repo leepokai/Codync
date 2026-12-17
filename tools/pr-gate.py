@@ -89,6 +89,7 @@ SENSITIVE = (
     "tools/hooks/*", "osv-scanner.toml", "*.entitlements", "apps/desktop/resources/entitlements*",
     # The merge gate and security tooling.
     "tools/pr-gate*", "tools/commit-msg*", "tools/release-gate*", "tools/release-deploy*", "tools/pr-validation*", "tools/pr-security-scan*", "tools/pr-outside-files*",
+    "tools/security-scan*", "tools/semgrep/*", ".semgrepignore", ".gitleaks.toml",
     "tools/untrusted-vm*", "tools/pr-prove*", "tools/temp-home*", "tools/review-issue-pr/*", "docs/guides/security-check.md", "docs/guides/issue-pr-review.md",
     "SECURITY.md",
     # Secrets.

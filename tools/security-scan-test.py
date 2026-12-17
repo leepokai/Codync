@@ -25,6 +25,15 @@ f = lambda where, message: mod.finding("t", mod.HIGH, where, message)  # noqa: E
 key = lambda x: (x["where"].split(":")[0], x["message"])  # noqa: E731
 new = mod.new_only([f("a:9", "x"), f("a:12", "x"), f("b:1", "y")], [f("a:3", "x")], key)
 assert [x["where"] for x in new] == ["a:12", "b:1"], new
+# Semgrep's key holds the matched lines: a URL swapped for another in place is new, the same line moved is not.
+coded = lambda where, code: {**mod.finding("semgrep", mod.WARN, where, "New capability", "url"), "code": code}  # noqa: E731
+semgrep_key = lambda x: (x["rule"], x["where"].split(":")[0], x["message"], x["code"])  # noqa: E731
+new = mod.new_only([coded("a:5", 'u = "https://evil.dev"'), coded("a:9", 'v = "https://api.codync.dev"')],
+                   [coded("a:2", 'v = "https://api.codync.dev"'), coded("a:3", 'u = "https://api.codync.dev"')], semgrep_key)
+assert [x["where"] for x in new] == ["a:5"], new
+# A call over several lines whose first line stays: a changed argument below it is still new.
+new = mod.new_only([coded("a:4", 'run(\n["curl", url]\n)')], [coded("a:4", 'run(\n["git", "status"]\n)')], semgrep_key)
+assert [x["where"] for x in new] == ["a:4"], new
 
 # A config the base doesn't have yet falls back to the tool's defaults.
 assert mod.config_args("--config", pathlib.Path("/nonexistent")) == []
@@ -140,10 +149,36 @@ with tempfile.TemporaryDirectory() as repo:
     mod.subprocess.run = lambda args, **kw: real_run([str(fake), *args[1:]], **kw) if args[0] == "semgrep" else real_run(args, **kw)
     try:
         problems = []
-        assert mod.semgrep(repo, problems) == []
+        assert mod.semgrep(repo, repo / "no-rules.yml", problems) == []
         assert [(x["where"], x["rule"]) for x in problems] == [("a.ts", "error")], problems
     finally:
         mod.subprocess.run = real_run
+
+    # Our capability rules come from the base's copy (CONFIGS) and run beside p/default; a base without them runs
+    # p/default alone. Each result carries the line it matched, read from the scanned tree.
+    (repo / "c.ts").write_text("const a = 1\nfetch('https://evil.dev')\nspawn(\n  'curl',\n)\n")
+    (repo / "semgrep.json").write_text(json.dumps({"errors": [], "results": [{
+        "check_id": "config.tools.semgrep.network-js", "path": "c.ts", "start": {"line": 2}, "end": {"line": 2},
+        "extra": {"message": "New capability, a network connection"}}, {
+        "check_id": "config.tools.semgrep.command-js", "path": "c.ts", "start": {"line": 3}, "end": {"line": 5},
+        "extra": {"message": "New capability, a command"}}]}))
+    seen = []
+    mod.subprocess.run = lambda args, **kw: (seen.append(args), real_run([str(fake), *args[1:]], **kw))[1] \
+        if args[0] == "semgrep" else real_run(args, **kw)
+    try:
+        rules = repo / "config" / "capabilities.yml"
+        rules.parent.mkdir()
+        rules.write_text("rules: []\n")
+        found = mod.semgrep(repo, rules, [])
+        mod.semgrep(repo, repo / "no-rules.yml", [])
+    finally:
+        mod.subprocess.run = real_run
+    assert [(x["where"], x["rule"], x["code"]) for x in found] == [
+        ("c.ts:2", "network-js", "fetch('https://evil.dev')"), ("c.ts:3", "command-js", "spawn(\n'curl',\n)")], found
+    configs = [[a for i, a in enumerate(args) if i and args[i - 1] == "--config"] for args in seen]
+    assert configs == [["p/default", str(rules)], ["p/default"]], configs
+    assert "tools/semgrep/capabilities.yml" in mod.CONFIGS
+    assert mod.matched_lines(repo, "c.ts", 9, 9) == "" and mod.matched_lines(repo, "gone.ts", 1, 1) == ""
 
     # osv-scanner always gets --config: the base's osv-scanner.toml, else an empty one, never the one the change puts
     # beside its lockfile (osv-scanner's own lookup), so a change can't ignore its own advisories.

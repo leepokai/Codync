@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
+use tokio::time::{Instant, MissedTickBehavior};
 
 /// How often the runtime says it is alive, and how often the watchdog looks at most.
 const BEAT: Duration = Duration::from_secs(10);
@@ -20,6 +21,9 @@ const STALL: Duration = Duration::from_mins(5);
 /// A stall this soon after the watchdog's last restart only logs: a hang that comes back at start would otherwise
 /// restart the host, and resume its turns, every few minutes.
 const AGAIN: Duration = Duration::from_mins(30);
+/// A beat that came this late is the host falling behind its bots (`host_fell_behind`): every app and every agent's
+/// tool call waits as long, and `send_message` gives up soon after (#1117).
+const BEHIND: Duration = Duration::from_secs(5);
 /// Written, with the time, just before the abort. The next start reports it (`host_restarted_stuck`) and keeps the
 /// time as [`LAST`].
 const MARK: &str = "watchdog.restart";
@@ -83,18 +87,38 @@ pub fn start(hub: &Arc<Hub>, data: PathBuf, service: bool) {
     }
 }
 
-/// Beats for as long as the runtime and the hub's emit lock answer.
+/// Beats for as long as the runtime and the hub's emit lock answer. The first beat over [`BEHIND`] late is counted,
+/// once per host run: from when it was due, as blocked workers hold up the beat itself and not only the lock.
 async fn beat(hub: Weak<Hub>, stall: Duration) {
     let mut beat = tokio::time::interval(BEAT.min(stall / 2));
+    // One late beat per stall, not a burst of the ones it missed.
+    beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut told = false;
     loop {
-        beat.tick().await;
+        let due = beat.tick().await;
+        // ponytail: Windows' clock runs on while the computer sleeps, so there only the lock's wait counts, else each
+        // short sleep would be a stall; `QueryUnbiasedInterruptTime` would tell them apart.
+        let due = if cfg!(windows) { Instant::now() } else { due };
         let Some(hub) = hub.upgrade() else { return };
         // The lock every event leaves under: one that never comes free stops the beat too.
-        let emitted = tokio::task::spawn_blocking(move || drop(hub.emit_lock.locked())).await;
+        let lock = hub.clone();
+        let emitted = tokio::task::spawn_blocking(move || drop(lock.emit_lock.locked())).await;
+        if !told && let Some(seconds) = fell_behind(due.elapsed(), stall) {
+            told = true;
+            tracing::warn!(seconds, "the host fell behind its bots");
+            let properties = serde_json::Map::from_iter([("seconds".into(), seconds.into())]);
+            crate::analytics::capture(&hub, crate::analytics::Event::HostFellBehind, properties);
+        }
         if emitted.is_ok() && !hangs_for_test() {
             BEATEN.store(now_ms(), Ordering::Relaxed);
         }
     }
+}
+
+/// The seconds a beat this `late` kept everything else waiting, when the host fell behind. One as late as `stall` is a
+/// hang, which the watchdog restarts, or on Windows the computer's sleep in the middle of it.
+fn fell_behind(late: Duration, stall: Duration) -> Option<u64> {
+    (late >= BEHIND && late < stall).then_some(late.as_secs())
 }
 
 /// The watchdog's own thread, outside the runtime: looks at the last beat until the host has to restart.
@@ -151,6 +175,32 @@ mod tests {
         assert_eq!(verdict(now, now - 5 * minute, None, stall), Verdict::Restart);
         assert_eq!(verdict(now, now - 5 * minute, Some(now - 10 * minute), stall), Verdict::StuckAgain);
         assert_eq!(verdict(now, now - 5 * minute, Some(now - 31 * minute), stall), Verdict::Restart);
+    }
+
+    /// Not on Windows, where only the lock's wait counts (`beat`).
+    #[cfg(not(windows))]
+    #[tokio::test]
+    async fn a_runtime_that_comes_back_late_is_counted_once_and_a_hang_is_not() {
+        let data = std::env::temp_dir().join(format!("codync-watchdog-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&data).expect("a folder");
+        let store = crate::store::Store::open(Path::new(":memory:")).expect("a store");
+        let identity = crate::remote::identity::Identity::load_or_create(&data).expect("an identity");
+        let hub = Hub::new(store, "watchdog-unit".into(), identity, "test".into(), 0);
+        tokio::time::pause();
+        let beats = tokio::spawn(beat(Arc::downgrade(&hub), STALL));
+        // Three beats on time, a hang, then two late ones: the clock jumps as it does under blocked workers.
+        tokio::time::sleep(Duration::from_secs(25)).await;
+        for jump in [STALL + BEAT, Duration::from_secs(25), Duration::from_secs(40)] {
+            tokio::time::advance(jump).await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        beats.abort();
+        let sent = crate::analytics::tests::drained(&hub);
+        let late: Vec<_> = sent.iter().filter(|event| event["event"] == "host_fell_behind").collect();
+        assert_eq!(late.len(), 1, "{sent:?}");
+        // Due 9 s into the 25 s jump (10 s after the last beat, one of them slept).
+        assert_eq!(late[0]["properties"]["seconds"], 16, "{sent:?}");
+        let _ = std::fs::remove_dir_all(data);
     }
 
     #[test]

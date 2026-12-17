@@ -6,7 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
@@ -41,7 +41,7 @@ class GoogleSearchSettingsTest {
             }
             store = compose.computerStore(requireNotNull(accounts))
             compose.runOnIdle { requireNotNull(accounts).setForeground(true) }
-            compose.waitUntil(30_000) { store?.state?.value?.actualConnection is LinkState.Ready }
+            compose.waitUntil(30_000) { store.state.value.actualConnection is LinkState.Ready }
             assertTrue(runBlocking { requireNotNull(store).voiceStatus() }.googleSearch)
             compose.onNodeWithContentDescription("Engine:", substring = true).performClick()
             compose.onNodeWithText("Gemini", useUnmergedTree = true).performClick()

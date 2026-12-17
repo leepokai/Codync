@@ -205,4 +205,59 @@ with tempfile.TemporaryDirectory() as repo:
                             "--base", "no-such-rev", "--head", head], cwd=repo, capture_output=True, text=True)
     assert broke.returncode == 3, (broke.returncode, broke.stderr)
 
+# A pull request's scan leaves its result in the git folder, as canonical JSON the workflow can hash: the PR, its head,
+# the base commit and that branch on GitHub now, this script's blob and dev's, each tool's state, every finding with an id.
+with tempfile.TemporaryDirectory() as repo:
+    repo = pathlib.Path(repo)
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q", "-b", "dev")
+    (repo / "tools").mkdir()
+    (repo / "tools/security-scan.py").write_bytes(pathlib.Path(mod.__file__).read_bytes())
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "dev")
+    git("remote", "add", "origin", str(repo))
+    git("fetch", "-q", "origin", "dev")
+    dev = git("rev-parse", "dev")
+    cwd = os.getcwd()
+    os.chdir(repo)
+    try:
+        path = mod.result_path(7)
+        assert path == pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "codync-security-scan" / "pr-7.json", path
+        found = [mod.finding("gitleaks", mod.HIGH, "a.ts:3", "AWS key", "aws"), mod.finding("semgrep", mod.WARN, "b.ts", "did not finish: x", "error"),
+                 mod.finding("zizmor", mod.WARN, "-", "not installed", "missing"), mod.finding("semgrep", mod.WARN, "c.ts:1", "New capability", "url")]
+        found[3]["code"] = "fetch(x)"
+        result = mod.scan_result("7", "h" * 40, "m" * 40, "dev", dev, found, {"gitleaks": 0.1, "semgrep": 1.0}, 2)
+        assert (result["pr"], result["head"], result["base_branch"], result["base_commit"], result["base_live"]) == (7, "h" * 40, "dev", dev, dev), result
+        assert result["script"] == result["script_at_dev"], result
+        assert result["tools"] == {"gitleaks": "ran", "actionlint": "skipped", "zizmor": "missing", "semgrep": "partial", "osv-scanner": "skipped"}, result["tools"]
+        assert [f["id"] for f in result["findings"]] == ["S1", "S2", "S3", "S4"] and "code" not in result["findings"][3], result["findings"]
+        mod.write_result(path, {**result, "findings": [{**result["findings"][0], "message": "caf\u00e9"}]})
+        text = path.read_text()
+        assert text.isascii() and "\n" not in text and text.startswith('{"base_branch":"dev",'), text
+        assert json.loads(text)["findings"][0]["message"] == "caf\u00e9"
+        # The result names the commit the configs came from, not where origin/dev points by the end (another fetch
+        # may have moved it), so a scan on older configs reads as stale.
+        older = mod.scan_result("7", "h" * 40, "m" * 40, "dev", "o" * 40, [], {}, 0)
+        assert (older["base_commit"], older["base_live"]) == ("o" * 40, dev), older
+        # Each run writes its own partial file: one left by another scan of the same PR is neither used nor removed.
+        other = path.parent / "pr-7.partial"
+        other.write_text("another run")
+        mod.write_result(path, older)
+        assert json.loads(path.read_text())["base_commit"] == "o" * 40 and other.read_text() == "another run"
+        assert sorted(p.name for p in path.parent.iterdir()) == ["pr-7.json", "pr-7.partial"], list(path.parent.iterdir())
+        other.unlink()
+        # A scan that stops before its result (a head that moved off --head) leaves no file, not the last one.
+        mod.pull_request = lambda number, pinned: sys.exit(3)
+        try:
+            mod.main(["7", "--head", "x" * 40])
+            raise AssertionError("a moved head went on")
+        except SystemExit as stop:
+            assert stop.code == 3
+        assert not path.exists(), "an earlier result stayed behind"
+    finally:
+        os.chdir(cwd)
+
 print("security-scan: all checks passed")

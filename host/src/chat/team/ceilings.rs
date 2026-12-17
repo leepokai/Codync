@@ -195,8 +195,8 @@ impl Ceilings {
         let allowed = UNDER_CEILING.contains(&tool) || (!hold.conversation && MESSAGING_UNDER_CEILING.contains(&tool));
         if !allowed {
             bail!(
-                "{tool} isn't available in this turn: it works on text from another computer or an outside app the user \
-                 trusts less, and only reading and answering the user are. Tell the user what you would do instead."
+                "{tool} isn't available in this turn: it works on text from a computer the user trusts less, or from an \
+                 outside app, and only reading and answering the user are. Tell the user what you would do instead."
             );
         }
         Ok(())
@@ -327,7 +327,7 @@ mod tests {
         let ceilings = Ceilings::default();
         ceilings.set("a", Access::Ask);
         let refused = ceilings.check_tool("a", "message_bot").expect_err("its text would travel on");
-        assert!(refused.to_string().contains("an outside app the user trusts less"), "{refused}");
+        assert!(refused.to_string().contains("a computer the user trusts less"), "{refused}");
         assert!(ceilings.check_tool("a", "a_tool_added_later").is_err(), "held until it is listed");
         let refused = ceilings.check_tool("a", "save_routine").expect_err("it would run without the ceiling");
         assert!(refused.to_string().contains("save_routine isn't available"), "{refused}");

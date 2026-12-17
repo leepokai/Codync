@@ -368,8 +368,7 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<O
 
 /// `relay_connection_dead`: the relay didn't answer a ping; `woke`: the one sent on waking up.
 fn dead_event(hub: &Hub, address: &cloud::Address, woke: bool) {
-    let relay = if address.kind == cloud::RelayKind::Private { "private" } else { "codync" };
-    let properties = json!({"after": if woke { "sleep" } else { "silence" }, "relay": relay});
+    let properties = json!({"after": if woke { "sleep" } else { "silence" }, "relay": address.kind});
     let properties = properties.as_object().cloned().unwrap_or_default();
     crate::analytics::capture(hub, crate::analytics::Event::RelayConnectionDead, properties);
 }

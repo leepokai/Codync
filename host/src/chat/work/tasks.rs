@@ -673,16 +673,28 @@ pub(super) fn load(store: &Store, bot: &str) -> Vec<Task> {
 
 /// One task at a time: one this host can't read (a source it no longer has) goes, not the whole box with it.
 fn decode(json: &str) -> Vec<Task> {
+    let (tasks, unread) = read(json);
+    // One line for the box, whatever it holds: a line per task, on each read while the host starts, once filled the
+    // log (#1117).
+    if let Some((count, error)) = unread {
+        tracing::warn!(count, error = format!("{error:#}"), "couldn't read some of a bot's tasks");
+    }
+    tasks
+}
+
+/// `json`'s tasks, and how many this host can't read with why the first of them.
+fn read(json: &str) -> (Vec<Task>, Option<(usize, serde_json::Error)>) {
     let all: Vec<Value> = serde_json::from_str(json)
         .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read a bot's box"))
         .unwrap_or_default();
-    all.into_iter()
-        .filter_map(|task| {
-            serde_json::from_value(task)
-                .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read a task"))
-                .ok()
-        })
-        .collect()
+    let (mut tasks, mut unread) = (Vec::with_capacity(all.len()), None);
+    for task in all {
+        match serde_json::from_value(task) {
+            Ok(task) => tasks.push(task),
+            Err(error) => unread = Some(unread.map_or((1, error), |(count, first)| (count + 1, first))),
+        }
+    }
+    (tasks, unread)
 }
 
 /// Changes `bot`'s box. One change at a time, so two can't write over each other.
@@ -1481,6 +1493,16 @@ mod tests {
         ]);
         let kept: Vec<String> = decode(&saved.to_string()).into_iter().map(|t| t.id).collect();
         assert_eq!(kept, ["a", "c"]);
+    }
+
+    /// Issue #1117: a box full of tasks from before an update logged a line for each, on every read.
+    #[test]
+    fn the_tasks_a_box_cant_read_are_told_once_with_their_count() {
+        let old = json!({"id": "old", "source": {"kind": "request"}});
+        let (tasks, unread) = read(&json!([old, old, old]).to_string());
+        assert!(tasks.is_empty());
+        assert_eq!(unread.map(|(count, _)| count), Some(3));
+        assert!(read("[]").1.is_none());
     }
 
     #[test]

@@ -138,7 +138,8 @@ async fn an_apps_thread_runs_at_its_level_after_a_restart_too_and_says_who_start
     assert!(row.get("source").is_none(), "to an older app it is the user's thread");
     // Its turns are framed as the app's, and memory never takes them as the user's own words.
     let thread = hub.store.bot("thread-a").unwrap().unwrap().config;
-    let by = StartedBy { client: "a".into(), label: "App a".into(), level: Level::Ask, from: "app:a".into() };
+    let by =
+        StartedBy { client: "a".into(), label: "App a".into(), level: Level::Ask, from: "app:a".into(), limit: None };
     let mut data = json!({"text": "fix it"});
     by.mark(&mut data, "fix it");
     let e = hub.add_entry(&Lane::main("thread-a"), EntryKind::User, 1, &data).unwrap();

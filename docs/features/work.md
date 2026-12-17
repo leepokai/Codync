@@ -848,6 +848,8 @@ what to pass on.
   after its task ended reopens it. When the thread was stopped or is gone, the bot's chat takes the answer for the
   bot's own tasks and runs; for a thread the user or an app started it stays in the conversation
   (`run_replied`, `outcome: nowhere`).
+- A thread whose agent has no mode careful enough for an answer's level is told that one came and that it can't read it,
+  never the words, and stops waiting.
 - An outside app's thread asks as the app, under the app's rule for the bot it asks, in the app's own conversation with
   that bot; a held turn's request carries its level on
   ([who talks to whom](../architecture/permissions.md#who-talks-to-whom)).

@@ -26,6 +26,10 @@ use std::sync::Arc;
 const REPLIED: &str = "This is another bot's answer to the request you sent with message_bot from here, not the \
     user's words. Go on with your work with it; your last message is again what it came to.";
 
+/// Told to a thread whose agent can't work as carefully as another bot's answer needs.
+const CANT_HOLD: &str = "An answer to the request you sent with message_bot came, but your agent has no mode careful \
+    enough to read it here. Go on without it, and say in your last message that you couldn't read it.";
+
 /// The thread a request was asked from, as the request's message keeps it (`data.fromThread`).
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -143,7 +147,11 @@ pub fn answer(hub: &Arc<Hub>, asker: &Asker, request: &str, text: &str, hops: u8
     };
     let cfg = thread.as_deref().and_then(|t| hub.store.bot(t).ok().flatten()).map(|row| row.config);
     let told = if cfg.is_some_and(|cfg| !hub.ceilings.can_hold(&hub.store, &cfg, level)) {
-        close();
+        // It hears that the wait is over, never the words.
+        let words = Words { text: CANT_HOLD, level: Access::Allow, passed: Passed::Told, ..words };
+        if let Err(error) = tell::tell_closing(hub, bot, id, &words, close) {
+            tracing::info!(task = id, error = format!("{error:#}"), "couldn't tell a thread its answer can't be read");
+        }
         Err(anyhow!("its agent has no mode careful enough for the answer"))
     } else {
         tell::tell_closing(hub, bot, id, &words, close)
@@ -287,6 +295,21 @@ mod tests {
         assert!(waits(&hub, "thread-r"), "the bot's answer is still to come");
         assert!(answer(&hub, &asker("r"), "bot", "Rev replied", 1, Access::Allow));
         assert!(!waits(&hub, "thread-r"));
+    }
+
+    #[tokio::test]
+    async fn a_thread_that_cant_read_the_answer_hears_so_and_stops_waiting() {
+        let hub = boxed("working");
+        let thread = hub.store.bot("thread-1").expect("read").expect("saved").config;
+        hub.ceilings.note_modes(&thread, None);
+        sent(&hub, "thread-1", "q1");
+        let users = Asker { to_chat: false, ..asker("a") };
+        assert!(answer(&hub, &users, "q1", "Rev replied: secret", 1, Access::Ask));
+        assert!(!waits(&hub, "thread-1"));
+        let heard = hub.store.history("thread-1", i64::MAX, 5).expect("read");
+        let texts: Vec<&str> = heard.iter().filter_map(|e| e.data["text"].as_str()).collect();
+        assert!(texts.iter().any(|t| t.contains("no mode careful enough")), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.contains("secret")), "{texts:?}");
     }
 
     #[test]

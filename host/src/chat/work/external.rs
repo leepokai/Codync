@@ -29,6 +29,10 @@ pub struct StartedBy {
     /// started before it was kept: then an app's by its id, else none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub from: String,
+    /// The level the app itself held the call to (`accessLimit`, or a lower `approval`), when that was below its rule
+    /// for the bot then. Kept apart from `level`, so no later change of that rule undoes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Level>,
 }
 
 impl StartedBy {
@@ -36,6 +40,9 @@ impl StartedBy {
     /// `by` was made with), and that memory never takes it as the user's own words (`pasted`).
     pub fn mark(&self, data: &mut Value, text: &str) {
         data["mcp"] = json!({"label": self.label, "client": self.client, "from": self.from});
+        if let Some(limit) = self.limit {
+            data["mcp"][super::level::LIMIT] = limit.word().into();
+        }
         data["pasted"] = json!([text]);
         super::level::stamp(data, self.level.ceiling());
     }

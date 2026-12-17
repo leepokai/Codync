@@ -239,7 +239,7 @@ extension BotStore {
             let back: RecallAnswer
             let reconnected: Bool
             let moved: Bool
-            let verifiedOn: ThreadDraftStamp?
+            let confirmedLink: ThreadWriteLink?
             if let source {
                 let thread = source.thread
                 @MainActor func checkMirror() throws {
@@ -271,12 +271,12 @@ extension BotStore {
                 moved = self.bots[thread.botId] != nil && !self.isCurrentDraftTarget(thread)
                 if !moved { try checkTarget() }
                 reconnected = current.stream != link.stream
-                verifiedOn = reconnected ? nil : current.draftStamp
+                confirmedLink = current
             } else {
                 back = try await client.recallQueued(botId: entry.botId, entryId: entry.id, draftMerged: merged)
                 reconnected = false
                 moved = false
-                verifiedOn = nil
+                confirmedLink = nil
             }
             guard !self.retired else { return }
             let local: Entry? = nonce.flatMap { nonce in
@@ -292,9 +292,12 @@ extension BotStore {
             if source != nil, !back.hasPayload {
                 throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Incomplete recalled draft"))
             }
+            let keptKey: String?
             if let source, moved {
-                try self.keepMovedThreadRecall(back, source: source, original: entry)
+                keptKey = try self.keepMovedThreadRecall(back, source: source, original: entry)
             } else {
+                keptKey = nil
+                let verifiedOn = reconnected ? nil : confirmedLink?.draftStamp
                 let alreadyInDraft = source.map { self.composerDraftRecalls[key]?.contains($0) == true } ?? false
                 if !alreadyInDraft {
                     var files = back.files(cached: Self.cachedAttachment)
@@ -317,6 +320,9 @@ extension BotStore {
                 Analytics.shared.capture(.threadRecallSettledPendingSend)
             }
             if reconnected { self.captureAnalytics(.threadRecallRecoveredAfterReconnect) }
+            if let keptKey, let confirmedLink {
+                await self.snapshotMovedThreadRecallFiles(keptKey, link: confirmedLink)
+            }
         }
     }
 

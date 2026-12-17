@@ -452,7 +452,7 @@ public extension HostClient {
         return res.entry
     }
 
-    /// Bytes per `upload` call: base64 of it stays well under the channel's 1 MiB message.
+    /// Bytes per `upload` or `readUpload` chunk: base64 of it stays well under the channel's 1 MiB message.
     static let uploadChunk = 384 * 1024
 
     /// Uploads a message's `files` for its `send`: their upload ids, in order. Each attempt takes fresh ids, so a retry never
@@ -500,16 +500,36 @@ public extension HostClient {
 
     /// A sent file, fetched back in chunks.
     func readUpload(botId: String, id: String, threadWriteLink: Int? = nil) async throws -> Data {
-        struct Body: Encodable { var botId, uploadId: String; var offset: Int }
-        struct Res: Decodable { var data: String; var size: Int }
         var out = Data()
         repeat {
-            let res: Res = try await threadWrite("readUpload", Body(botId: botId, uploadId: id, offset: out.count), timeout: 60, link: threadWriteLink)
+            let res = try await readUploadChunk(botId: botId, id: id, offset: out.count, threadWriteLink: threadWriteLink)
             guard let chunk = Data(base64Encoded: res.data), !chunk.isEmpty else { break }
             out.append(chunk)
-            if out.count >= res.size { break }
+            if Int64(out.count) >= res.size { break }
         } while true
         return out
+    }
+
+    /// Fetches a recalled attachment in full on the confirmed link, or rejects it without returning partial bytes.
+    func readUpload(botId: String, id: String, threadWriteLink: Int?, expectedSize: Int64) async throws -> Data {
+        guard (0...Int64(OutgoingFile.maxSize)).contains(expectedSize) else { throw FileDownloadError.invalidMetadata }
+        let size = Int(expectedSize)
+        var out = Data()
+        repeat {
+            try Task.checkCancellation()
+            let res = try await readUploadChunk(botId: botId, id: id, offset: out.count, threadWriteLink: threadWriteLink)
+            try Task.checkCancellation()
+            let count = min(Self.uploadChunk, size - out.count)
+            guard res.size == expectedSize, res.data.utf8.count == ((count + 2) / 3) * 4,
+                  let chunk = Data(base64Encoded: res.data), chunk.count == count else { throw FileDownloadError.invalidChunk }
+            out.append(chunk)
+        } while out.count < size
+        return out
+    }
+
+    private func readUploadChunk(botId: String, id: String, offset: Int, threadWriteLink: Int?) async throws -> FileChunk {
+        struct Body: Encodable { var botId, uploadId: String; var offset: Int }
+        return try await threadWrite("readUpload", Body(botId: botId, uploadId: id, offset: offset), timeout: 60, link: threadWriteLink)
     }
 
     /// The user's name for this computer, empty for its hostname; answers the name every app shows now.

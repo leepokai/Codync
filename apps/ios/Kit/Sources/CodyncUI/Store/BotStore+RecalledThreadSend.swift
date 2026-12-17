@@ -1,5 +1,8 @@
 import CodyncKit
 import Foundation
+import os
+
+private let log = Logger(subsystem: "com.pokai.Codync", category: "RecalledThreadSend")
 
 struct RecalledThreadSend {
     enum State {
@@ -39,6 +42,7 @@ private let movedRecallPrefix = outboxPrefix + "moved-recall/"
 private struct SavedMovedThreadRecall: Codable {
     let source: ThreadDraftRecall
     let entry: Entry
+    var snapshots: [String: DraftFileSnapshot]? = nil
 }
 
 private struct EditedRetryRotation {
@@ -49,10 +53,11 @@ private struct EditedRetryRotation {
 
 extension BotStore {
     static func isRecalledOutboxKey(_ key: String) -> Bool { key.hasPrefix(outboxPrefix) }
+    static func isMovedThreadRecallKey(_ key: String) -> Bool { key.hasPrefix(movedRecallPrefix) }
 
     func restoreRecalledThreadOutbox(incomplete: [String: Set<UUID>], savedDraftFiles: [String: [SavedDraftFile]]) {
         let saved = storage.threadEditRetries[computer.id] ?? [:]
-        for (key, recalls) in composerDraftRecalls where Self.isRecalledOutboxKey(key) && !key.hasPrefix(movedRecallPrefix) {
+        for (key, recalls) in composerDraftRecalls where Self.isRecalledOutboxKey(key) && !Self.isMovedThreadRecallKey(key) {
             let retry = saved[key] ?? SavedThreadEditRetry(nonce: String(key.dropFirst(outboxPrefix.count)))
             let nonce = retry.nonce
             guard UUID(uuidString: nonce) != nil, let original = recalls.first,
@@ -127,12 +132,13 @@ extension BotStore {
         storage.composerDraftRecalls[computer.id] = composerDraftRecalls
     }
 
-    func keepMovedThreadRecall(_ answer: RecallAnswer, source: ThreadDraftRecall, original: Entry) throws {
+    func keepMovedThreadRecall(_ answer: RecallAnswer, source: ThreadDraftRecall, original: Entry) throws -> String {
         let uploadIds = answer.attachments.map(\.id)
         guard !answer.text.isEmpty || !uploadIds.isEmpty,
               original.data.text?.isEmpty != false || !answer.text.isEmpty,
               original.data.attachments.map({ $0.map(\.id) == uploadIds }) != false,
-              answer.attachments.allSatisfy({ UUID(uuidString: $0.id) != nil && $0.size >= 0 }) else {
+              Set(uploadIds.compactMap(UUID.init(uuidString:))).count == uploadIds.count,
+              answer.attachments.allSatisfy({ $0.size >= 0 }) else {
             throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Incomplete recalled draft"))
         }
         let key = movedRecallPrefix + UUID().uuidString
@@ -143,8 +149,40 @@ extension BotStore {
         let entry = Entry(id: key, seq: source.seq, botId: source.thread.threadId, rev: 0, kind: "user", turn: 0,
                           data: data, createdAt: Int64(Date.now.timeIntervalSince1970 * 1000), updatedAt: 0)
         let saved = SavedMovedThreadRecall(source: source, entry: entry)
-        composerDrafts[key] = String(decoding: try JSONEncoder().encode(saved), as: UTF8.self)
+        try persistMovedThreadRecall(saved)
+        composerDraftRecalls[key] = [source]
+        storage.composerDraftRecalls[computer.id] = composerDraftRecalls
+        return key
+    }
+
+    private func persistMovedThreadRecall(_ saved: SavedMovedThreadRecall) throws {
+        composerDrafts[saved.entry.id] = String(decoding: try JSONEncoder().encode(saved), as: UTF8.self)
         persistComposerDrafts()
+    }
+
+    func snapshotMovedThreadRecallFiles(_ key: String, link: ThreadWriteLink) async {
+        guard let encoded = composerDrafts[key], var saved = savedMovedThreadRecall(key, encoded) else { return }
+        for attachment in saved.entry.data.attachments ?? [] {
+            let expected = saved
+            let requireCurrent: @MainActor () async throws -> Void = {
+                try await self.requireMovedThreadRecall(expected, attachment: attachment, link: link)
+            }
+            do {
+                try await requireCurrent()
+                let bytes = try await readMovedThreadRecallUpload(attachment, saved: expected, link: link)
+                try await requireCurrent()
+                let snapshot = try await keepDraftFileSnapshot(bytes, name: attachment.name, for: key, requireCurrent: requireCurrent)
+                if saved.snapshots == nil { saved.snapshots = [:] }
+                saved.snapshots?[attachment.id] = snapshot
+                try persistMovedThreadRecall(saved)
+            } catch is CancellationError {
+                return
+            } catch is ThreadWriteLinkChanged {
+                return
+            } catch {
+                log.info("Couldn't keep a recalled attachment: \(error.localizedDescription, privacy: .private)")
+            }
+        }
     }
 
     private func preserveRecalledComposer(_ attempt: RecalledThreadSend, nonce: String) {
@@ -332,7 +370,7 @@ extension BotStore {
     }
 
     private func savedMovedThreadRecall(_ key: String, _ saved: String) -> SavedMovedThreadRecall? {
-        guard key.hasPrefix(movedRecallPrefix),
+        guard Self.isMovedThreadRecallKey(key),
               let recall = try? JSONDecoder().decode(SavedMovedThreadRecall.self, from: Data(saved.utf8)),
               recall.entry.id == key, recall.entry.botId == recall.source.thread.threadId,
               recall.entry.seq == recall.source.seq else { return nil }
@@ -341,7 +379,7 @@ extension BotStore {
 
     func discardMovedThreadEdit(_ id: String, for replacement: WorkThread) {
         guard let edit = movedThreadEdits(for: replacement).first(where: { $0.id == id }) else { return }
-        if id.hasPrefix(movedRecallPrefix) { return clearComposerDraft(id) }
+        if Self.isMovedThreadRecallKey(id) { return clearComposerDraft(id) }
         discard(edit.entry, in: edit.original)
     }
 
@@ -349,6 +387,9 @@ extension BotStore {
         guard let stamp = acceptedDraftStamp,
               let edit = movedThreadEdits(for: replacement).first(where: { $0.id == editId }),
               let file = edit.files.first(where: { $0.id == id }) else { throw CancellationError() }
+        if Self.isMovedThreadRecallKey(editId) {
+            return try await keptThreadRecallFile(id, key: editId, for: replacement, on: stamp)
+        }
         if !file.uploaded || !file.data.isEmpty || file.size == 0 { return file.data }
         let link = try await readyForThreadWrite()
         guard link.draftStamp == stamp else { throw CancellationError() }
@@ -358,6 +399,49 @@ extension BotStore {
               movedThreadEdits(for: replacement).contains(where: { $0.id == editId }) else { throw CancellationError() }
         guard file.size.map({ $0 == Int64(data.count) }) ?? !data.isEmpty else { throw FileDownloadError.invalidChunk }
         return data
+    }
+
+    private func keptThreadRecallFile(_ id: UUID, key: String, for replacement: WorkThread, on stamp: ThreadDraftStamp) async throws -> Data {
+        guard let encoded = composerDrafts[key], let saved = savedMovedThreadRecall(key, encoded) else { throw CancellationError() }
+        let matches = saved.entry.data.attachments?.filter { UUID(uuidString: $0.id) == id }
+        guard let matches, matches.count == 1, let attachment = matches.first else { throw CancellationError() }
+        let snapshot = saved.snapshots?[attachment.id]
+        let link = try await readyForThreadWrite()
+        guard link.draftStamp == stamp else { throw CancellationError() }
+        @MainActor func requireCurrent() async throws {
+            try await requireMovedThreadRecall(saved, attachment: attachment, link: link)
+            guard currentDraftTask(replacement)?.thread == replacement.threadId else { throw CancellationError() }
+        }
+        try await requireCurrent()
+        if attachment.size == 0 { return Data() }
+        if let snapshot {
+            let bytes = await draftFileSnapshotData(snapshot, size: attachment.size, for: key)
+            try await requireCurrent()
+            if let bytes, composerFiles(for: key).contains(where: { $0.id == snapshot.id }) { return bytes }
+        }
+        let bytes = try await readMovedThreadRecallUpload(attachment, saved: saved, link: link)
+        if let snapshot {
+            guard await Task.detached(priority: .utility, operation: { snapshot.matches(bytes) }).value else {
+                throw FileDownloadError.integrity
+            }
+        }
+        try await requireCurrent()
+        return bytes
+    }
+
+    private func requireMovedThreadRecall(_ saved: SavedMovedThreadRecall, attachment: Attachment, link: ThreadWriteLink) async throws {
+        try Task.checkCancellation()
+        let key = saved.entry.id
+        guard await stillHasThreadWriteGeneration(link), !Task.isCancelled, !unreadable, acceptedDraftStamp == link.draftStamp,
+              historyLinkGeneration == link.generation, matchesRecallScope(saved.source, thread: saved.source.thread),
+              let encoded = composerDrafts[key], let current = savedMovedThreadRecall(key, encoded),
+              current.source == saved.source, current.entry == saved.entry,
+              current.snapshots?[attachment.id] == saved.snapshots?[attachment.id] else { throw CancellationError() }
+    }
+
+    private func readMovedThreadRecallUpload(_ attachment: Attachment, saved: SavedMovedThreadRecall, link: ThreadWriteLink) async throws -> Data {
+        try await link.client.readUpload(botId: saved.source.thread.threadId, id: attachment.id,
+                                         threadWriteLink: link.generation, expectedSize: attachment.size)
     }
 
     func acceptsThreadSendRemoval(_ entry: Entry, nonce: String) -> Bool {

@@ -107,8 +107,14 @@ private struct EditFixture {
     }
 }
 
-@MainActor @Test(arguments: [false, true])
-func aConfirmedRecallFromAnotherDeviceStaysInDraftKeptAfterTheTaskMoves(awaitingReplacement: Bool) async throws {
+private enum KeptRecallFile: CaseIterable, Sendable {
+    case original, emptyWhileAwaitingReplacement, changedSnapshot, transientReadFailure, truncatedUpload
+
+    var bytes: Data { self == .emptyWhileAwaitingReplacement ? Data() : Data([4, 5, 6]) }
+}
+
+@MainActor @Test(arguments: KeptRecallFile.allCases)
+private func aConfirmedRecallFromAnotherDeviceStaysInDraftKeptAfterTheTaskMoves(_ result: KeptRecallFile) async throws {
     let fixture = EditFixture()
     defer { fixture.erase() }
     let fake = FakeRemote(.ready(.direct))
@@ -119,7 +125,10 @@ func aConfirmedRecallFromAnotherDeviceStaysInDraftKeptAfterTheTaskMoves(awaiting
     let quote = ReplyQuote(id: "quoted", author: "b1", text: "Quoted excerpt", artifact: "doc", part: true)
     let encodedQuote = String(decoding: try JSONEncoder().encode(quote), as: UTF8.self)
     let encodedText = String(decoding: try JSONEncoder().encode(text), as: UTF8.self)
-    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(originalRow(withAttachment: true))}"#)
+    let bytes = result.bytes
+    let upload = recalledAttachment.replacingOccurrences(of: #""size":3"#, with: #""size":\#(bytes.count)"#)
+    let row = originalRow(withAttachment: true).replacingOccurrences(of: recalledAttachment, with: upload)
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(row)}"#)
     try #require(await until { store.threadEntries[thread.threadId]?.first?.id == recalledEntryId })
     let original = try #require(store.threadEntries[thread.threadId]?.first)
     #expect(original.data.clientNonce == "old")
@@ -137,6 +146,7 @@ func aConfirmedRecallFromAnotherDeviceStaysInDraftKeptAfterTheTaskMoves(awaiting
     let tombstone = originalRow(status: "cancelled", removed: true, rev: 11)
         .replacingOccurrences(of: #""removed":true"#, with: #""removed":true,"recalled":1710000000000"#)
     await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(tombstone)}"#)
+    let awaitingReplacement = result == .emptyWhileAwaitingReplacement
     if awaitingReplacement {
         await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":12,"work":[]}}"#)
         try #require(await until { store.rev == 12 && store.currentDraftTask(thread) == nil })
@@ -144,11 +154,17 @@ func aConfirmedRecallFromAnotherDeviceStaysInDraftKeptAfterTheTaskMoves(awaiting
         await fake.emit(threadRoster(rev: 12, threadId: replacement.threadId))
         try #require(await until { store.rev == 12 && store.isCurrentDraftTarget(replacement) })
     }
+    let replacementFile = OutgoingFile(name: "host.txt", data: bytes.isEmpty ? Data() : fixture.file.data)
     store.setComposerDraft("Replacement typing", for: replacement.draftKey)
-    store.addComposerFiles([fixture.file], for: replacement.draftKey)
-    let localCopy = fixture.storage.draftFilesFolder(fixture.computer.id).appending(path: fixture.file.id.uuidString)
+    store.addComposerFiles([replacementFile], for: replacement.draftKey)
+    let localCopy = fixture.storage.draftFilesFolder(fixture.computer.id).appending(path: replacementFile.id.uuidString)
     try #require(await until { FileManager.default.fileExists(atPath: localCopy.path()) })
-    let answer = #"{"text":\#(encodedText),"attachments":[\#(recalledAttachment)],"replyTo":\#(encodedQuote)}"#
+    let readReply = #"{"data":"\#(bytes.base64EncodedString())","size":\#(bytes.count)}"#
+    let truncated = Data(bytes.dropLast())
+    let truncatedReply = #"{"data":"\#(truncated.base64EncodedString())","size":\#(bytes.count)}"#
+    await fake.setReadUpload(result == .truncatedUpload ? truncatedReply : readReply)
+    if result == .transientReadFailure { await fake.fail("readUpload", times: 1) }
+    let answer = #"{"text":\#(encodedText),"attachments":[\#(upload)],"replyTo":\#(encodedQuote)}"#
     await fake.answerRecall(.success(answer))
     try #require(await until { store.answering[original.id] == nil })
 
@@ -158,19 +174,34 @@ func aConfirmedRecallFromAnotherDeviceStaysInDraftKeptAfterTheTaskMoves(awaiting
     }
 
     let kept = try #require(store.movedThreadEdits(for: replacement).first)
-    #expect(store.composerDraftRecalls.isEmpty)
+    #expect(store.composerDraftRecalls[kept.id]?.first?.thread == thread)
     #expect(kept.original == thread && kept.text == text && kept.entry.seq == original.seq)
     #expect(kept.entry.data.replyTo == quote)
     #expect(store.lastRecall == nil && store.lastError == nil)
     #expect(store.recalledThreadSends.isEmpty)
     #expect(store.outgoingFiles.isEmpty)
     #expect(store.composerDraft(for: replacement.draftKey) == "Replacement typing")
-    #expect(store.composerFiles(for: replacement.draftKey).map(\.id) == [fixture.file.id])
+    #expect(store.composerFiles(for: replacement.draftKey).map(\.id) == [replacementFile.id])
     #expect(await fake.calls.filter { $0 == "recallQueuedForEdit" } == ["recallQueuedForEdit"])
+    let read = try #require(await fake.bodies["readUpload"])
+    #expect(read["botId"] == thread.threadId && read["uploadId"] == uploadId)
+    #expect(await fake.calls.filter { $0 == "readUpload" }.count == 1)
     #expect(await editWrites(fake).isEmpty)
+    let folder = fixture.storage.draftFilesFolder(fixture.computer.id)
+    let copy = fixture.storage.composerDraftFiles[fixture.computer.id]?[kept.id]?.first.map { saved in
+        #expect(saved.id.uuidString.lowercased() != uploadId)
+        return folder.appending(path: saved.id.uuidString)
+    }
+    if result == .transientReadFailure || result == .truncatedUpload {
+        #expect(copy == nil)
+    } else {
+        let snapshot = try #require(copy)
+        #expect(try Data(contentsOf: snapshot) == bytes)
+    }
     store.retire()
 
     let reopenedHost = FakeRemote(.ready(.direct))
+    await reopenedHost.refuse("readUpload", "unknown upload", status: 404)
     let reopened = try await fixture.open(reopenedHost, rev: 13, threadId: replacement.threadId)
     defer { if !reopened.retired { reopened.retire() } }
     let drafts = reopened.movedThreadEdits(for: replacement)
@@ -178,13 +209,13 @@ func aConfirmedRecallFromAnotherDeviceStaysInDraftKeptAfterTheTaskMoves(awaiting
     let draft = try #require(drafts.first)
     #expect(draft.original == thread && draft.text == text)
     #expect(draft.entry.data.replyTo == quote)
-    #expect(draft.entry.data.attachments == [Attachment(id: uploadId, name: "host.txt", size: 3)])
+    #expect(draft.entry.data.attachments == [Attachment(id: uploadId, name: "host.txt", size: Int64(bytes.count))])
     let file = try #require(draft.files.first)
     #expect(draft.files.count == 1)
     #expect(file.uploaded && file.data.isEmpty)
     #expect(file.id.uuidString.lowercased() == uploadId)
     #expect(reopened.composerDraft(for: replacement.draftKey) == "Replacement typing")
-    #expect(reopened.composerFiles(for: replacement.draftKey).map(\.data) == [fixture.file.data])
+    #expect(reopened.composerFiles(for: replacement.draftKey).map(\.data) == [replacementFile.data])
     #expect(reopened.threadEntries[thread.threadId]?.contains { $0.id.hasPrefix("local-") } != true)
     #expect(reopened.recalledThreadSends.isEmpty)
     #expect(!reopened.threadDraftBusy(replacement))
@@ -200,10 +231,32 @@ func aConfirmedRecallFromAnotherDeviceStaysInDraftKeptAfterTheTaskMoves(awaiting
     #expect(reopened.movedThreadEdits(for: otherTask).isEmpty)
     reopened.discardMovedThreadEdit(draft.id, for: otherTask)
 
-    await reopenedHost.setReadUpload(#"{"data":"BAUG","size":3}"#)
-    #expect(try await reopened.movedThreadEditFile(file.id, edit: draft.id, for: replacement) == Data([4, 5, 6]))
-    let read = try #require(await reopenedHost.bodies["readUpload"])
-    #expect(read["botId"] == thread.threadId && read["uploadId"] == uploadId)
+    if result == .changedSnapshot {
+        let snapshot = try #require(copy)
+        try Data([7, 8, 9]).write(to: snapshot, options: .atomic)
+    }
+    if result == .changedSnapshot || result == .transientReadFailure || result == .truncatedUpload {
+        if result == .truncatedUpload {
+            await reopenedHost.refuse("readUpload", nil)
+            await reopenedHost.setReadUpload(#"{"data":"\#(truncated.base64EncodedString())","size":\#(truncated.count)}"#)
+            await #expect(throws: FileDownloadError.invalidChunk) {
+                try await reopened.movedThreadEditFile(file.id, edit: draft.id, for: replacement)
+            }
+        } else {
+            await #expect(throws: HostError.http(404, "unknown upload")) {
+                try await reopened.movedThreadEditFile(file.id, edit: draft.id, for: replacement)
+            }
+            await reopenedHost.refuse("readUpload", nil)
+        }
+        #expect(reopened.movedThreadEdits(for: replacement).map(\.id) == [draft.id])
+        await reopenedHost.setReadUpload(readReply)
+        #expect(try await reopened.movedThreadEditFile(file.id, edit: draft.id, for: replacement) == bytes)
+        let fallback = try #require(await reopenedHost.bodies["readUpload"])
+        #expect(fallback["botId"] == thread.threadId && fallback["uploadId"] == uploadId)
+    } else {
+        #expect(try await reopened.movedThreadEditFile(file.id, edit: draft.id, for: replacement) == bytes)
+        #expect(await reopenedHost.calls.contains("readUpload") == false)
+    }
     #expect(await editWrites(reopenedHost).isEmpty)
     #expect(!(await reopenedHost.calls).contains("recallQueuedForEdit"))
     reopened.retire()
@@ -224,6 +277,9 @@ func aConfirmedRecallFromAnotherDeviceStaysInDraftKeptAfterTheTaskMoves(awaiting
     #expect(sameHost.movedThreadEdits(for: thread).isEmpty)
     #expect(fixture.storage.composerDraftRecalls[fixture.computer.id] == nil)
     #expect(fixture.storage.composerDrafts[fixture.computer.id] == [thread.draftKey: "Replacement typing"])
+    #expect(fixture.storage.composerDraftFiles[fixture.computer.id]?[kept.id] == nil)
+    if let copy { #expect(await until { !FileManager.default.fileExists(atPath: copy.path()) }) }
+    #expect(try Data(contentsOf: localCopy) == replacementFile.data)
 }
 
 private enum UnconfirmedMovedRecall: CaseIterable, Sendable {

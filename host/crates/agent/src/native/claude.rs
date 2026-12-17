@@ -29,7 +29,7 @@ pub struct Reader {
     streamed: HashSet<String>,
     /// Tool calls already started.
     started: HashSet<String>,
-    /// The context the main agent's latest model call sent, in tokens.
+    /// The context the main agent's latest model call sent, in tokens; none from a compaction until the next call.
     context: Option<u64>,
     /// Compactions reported so far, for the id of the one under way.
     compactions: u32,
@@ -78,7 +78,9 @@ impl Reader {
             }
             "system/compact_boundary" => {
                 self.summary = Some(summary_id(&line["compact_metadata"]).map_or(Summary::Next, Summary::Anchor));
-                self.compacted()
+                // The latest call sent the context from before the summary.
+                self.context = None;
+                self.compaction_ended()
             }
             "system/task_started" | "system/task_progress" | "system/task_updated" | "system/task_notification" => {
                 self.task(&kind, &line).map(Event::Task).into_iter().collect()
@@ -106,12 +108,12 @@ impl Reader {
             return vec![self.compaction(false)];
         }
         if line["compact_result"] == "failed" && self.compacting {
-            return self.compacted();
+            return self.compaction_ended();
         }
         Vec::new()
     }
 
-    fn compacted(&mut self) -> Vec<Event> {
+    fn compaction_ended(&mut self) -> Vec<Event> {
         if !self.compacting {
             self.compactions += 1;
         }

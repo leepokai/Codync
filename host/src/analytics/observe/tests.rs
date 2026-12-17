@@ -668,7 +668,7 @@ fn a_failed_network_call_reports_what_it_was_and_others_nothing() {
 fn a_voice_server_that_wasnt_saved_reports_why_never_what_it_said() {
     let (event, p) =
         observe(&Caller::Local, "setVoiceServer", &json!({"provider": "openai", "url": "http://x"})).unwrap();
-    let refused = crate::voice::ServerRefused::error("unreachable", "Can't reach your server.");
+    let refused = crate::analytics::Refused::error("unreachable", "Can't reach your server.");
     let reported = |error: &anyhow::Error| failed(event, p.clone(), error).map(|(e, p)| (e, Value::Object(p)));
     let with = |category: &str| {
         let props =
@@ -677,6 +677,22 @@ fn a_voice_server_that_wasnt_saved_reports_why_never_what_it_said() {
     };
     assert_eq!(reported(&refused), with("unreachable"));
     assert_eq!(reported(&anyhow::anyhow!("the vault is locked")), with("other"));
+}
+
+#[test]
+fn a_failed_voice_request_reports_its_provider_and_why_never_what_was_said() {
+    let b =
+        json!({"provider": "gemini", "model": "gemini-x", "voice": "Kore", "text": "secret plan", "audio": "UklGRg"});
+    let error = crate::analytics::Refused::error("timeout", "secret plan");
+    for (method, kind) in [("voiceTranscribe", "transcription"), ("voiceSpeak", "speech")] {
+        let (event, p) = observe(&Caller::Local, method, &b).expect("observed");
+        assert_eq!(answered(event, p.clone(), &json!({"text": "secret plan"})), None, "a success reports nothing");
+        let (event, p) = failed(event, p, &error).expect("reported");
+        let props =
+            json!({"provider": "gemini", "kind": kind, "client": "local", "outcome": "failed", "error": "timeout"});
+        assert_eq!((event.name(), Value::Object(p)), ("voice_request_failed", props));
+    }
+    assert!(observe(&Caller::Local, "voiceSpeak", &json!({"provider": "secret plan"})).is_none());
 }
 
 #[test]

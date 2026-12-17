@@ -92,6 +92,13 @@ impl Inner {
         conn.close(0u32.into(), b"stale");
     }
 
+    /// Closes every kept connection: the next call to each computer opens a new one.
+    pub(super) fn let_go(&self) {
+        for (_, conn) in locked(&self.conns).drain() {
+            conn.close(0u32.into(), b"slept");
+        }
+    }
+
     /// Opens a connection to `id`, one at a time per computer so two calls don't open two.
     async fn connect(self: &Arc<Self>, id: EndpointId) -> Result<Connection> {
         let dialing = locked(&self.dialing).entry(id).or_default().clone();
@@ -165,6 +172,28 @@ mod tests {
         assert_eq!(sent, Sent::Delivered);
         assert_eq!(inbox.recv().await.expect("a letter").body, "hello");
         assert!(!locked(&desk.inner.dialing).contains_key(&laptop.id()), "the desk never dialed the laptop");
+
+        desk.shutdown().await;
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn a_computer_that_slept_lets_its_connections_go_and_opens_new_ones() {
+        let root = std::env::temp_dir().join(format!("codync-network-slept-{}", wire::random_hex(8)));
+        let (desk, _) = Node::start(&root.join("desk"), &Connector::Private).await.expect("desk starts");
+        desk.create("desk").expect("a network");
+        let (laptop, _) = Node::start(&root.join("laptop"), &Connector::Private).await.expect("laptop starts");
+        laptop.join(&desk.invite().expect("an invite"), "laptop").await.expect("joined");
+        desk.peers().await.expect("the desk hears the laptop");
+        until("a connection", || laptop.inner.open(desk.id()).is_some()).await;
+        let before = laptop.inner.open(desk.id()).expect("a connection").stable_id();
+
+        laptop.inner.let_go();
+        assert!(laptop.inner.open(desk.id()).is_none());
+        laptop.inner.retry().await;
+        let after = laptop.inner.open(desk.id()).expect("a new connection");
+        assert_ne!(after.stable_id(), before);
 
         desk.shutdown().await;
         laptop.shutdown().await;

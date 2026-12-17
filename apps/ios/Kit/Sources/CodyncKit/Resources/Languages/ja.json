@@ -3023,5 +3023,20 @@
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Codync を入れたスマートフォンにも同じ通知が届くため、初期設定はオフです。チャットを開いている間は表示しません。",
   "Quiet updates": "サイレント更新",
   "Model list not loaded": "モデル一覧を読み込んでいません",
-  "Already in this list": "このリストに追加済み"
+  "Already in this list": "このリストに追加済み",
+  "Camera": "カメラ",
+  "Camera access is off": "カメラへのアクセスがオフです",
+  "Allow camera access in Settings to take a photo here.": "ここで写真を撮るには、設定でカメラへのアクセスを許可してください。",
+  "No camera": "カメラがありません",
+  "This device has no camera to take a photo with.": "このデバイスには写真を撮れるカメラがありません。",
+  "Couldn't start the camera": "カメラを起動できません",
+  "Close the camera and try again.": "カメラを閉じて、もう一度お試しください。",
+  "Close camera": "カメラを閉じる",
+  "Take photo": "写真を撮る",
+  "Camera options": "カメラのオプション",
+  "Front camera": "前面カメラ",
+  "Back camera": "背面カメラ",
+  "Flash": "フラッシュ",
+  "The photo is larger than 100 MB.": "写真が 100 MB を超えています。",
+  "Couldn't take the photo.": "写真を撮れませんでした。"
 }

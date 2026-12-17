@@ -42,6 +42,9 @@ function isFile(f: unknown): f is OutgoingFile {
   return typeof id === 'string' && typeof name === 'string' && data instanceof Uint8Array
 }
 
+const isBotDraft = (key: string, bot: string) => key === bot || key.startsWith(`${bot}/`)
+const isBotEdit = (edit: SavedThreadEdit, bot: string) => edit.recalls.some(({ botId }) => botId === bot)
+
 /**
  * The files of each message box's draft (by its draft key, as `ComposerDrafts` keeps its text), kept on `shelf` so
  * switching chats or reopening the app brings them back. Saved ones arrive a moment after start (`ready`); a saved
@@ -58,6 +61,7 @@ export class DraftFiles {
   private emptied = new Set<string>()
   // A retry can read back local additions that have since been removed from the composer.
   private touchedFiles = new Map<string, Set<string>>()
+  private removedBots = new Set<string>()
   private reading: Promise<void>
   get ready() { return this.reading }
   readonly savedThreadEdits = new Map<string, SavedThreadEdit>()
@@ -103,12 +107,19 @@ export class DraftFiles {
   private restore(rows: Array<[string, unknown]>) {
     const retrying = this.state === 'retrying'
     const writes = new Set(retrying ? this.touchedFiles.keys() : [])
+    const removedBots = [...this.removedBots]
     this.state = 'loaded'
     let lost = 0
     for (const [draft, saved] of rows) {
       if (draft.startsWith(editPrefix)) {
-        if (isThreadEdit(saved)) this.savedThreadEdits.set(draft.slice(editPrefix.length), saved)
-        else lost++
+        const slot = draft.slice(editPrefix.length)
+        if (!isThreadEdit(saved)) lost++
+        else if (removedBots.some((bot) => isBotEdit(saved, bot))) writes.add(draft)
+        else if (!this.savedThreadEdits.has(slot)) this.savedThreadEdits.set(slot, saved)
+        continue
+      }
+      if (removedBots.some((bot) => isBotDraft(draft, bot))) {
+        writes.add(draft)
         continue
       }
       if (this.emptied.has(draft)) continue
@@ -124,6 +135,7 @@ export class DraftFiles {
     }
     this.emptied.clear()
     this.touchedFiles.clear()
+    this.removedBots.clear()
     for (const draft of writes) void this.persist(draft)
     if (lost) this.onLost(lost)
     this.notify()
@@ -185,21 +197,19 @@ export class DraftFiles {
 
   /** The chat's draft files, including attachments saved for pending thread edits. */
   removeBot(bot: string) {
-    this.drop((draft) => draft === bot || draft.startsWith(`${bot}/`))
-    void this.ready.then(() => {
-      for (const [slot, edit] of this.savedThreadEdits) {
-        if (edit.recalls.some((recall) => recall.botId === bot)) void this.removeThreadEdit(slot)
-      }
-    })
+    if (this.retired) return
+    // Filter unread rows before publishing a successful load; leave new in-memory drafts alone.
+    if (this.shelf && !this.hasLoaded) this.removedBots.add(bot)
+    for (const draft of [...this.values.keys()]) if (isBotDraft(draft, bot)) this.set(draft, none)
+    for (const [slot, edit] of this.savedThreadEdits) {
+      if (!isBotEdit(edit, bot)) continue
+      this.savedThreadEdits.delete(slot)
+      void this.persist(editPrefix + slot)
+    }
   }
 
   clear() {
-    this.drop(() => true)
-  }
-
-  /** Now, and again once the saved ones are in, so none of them comes back. */
-  private drop(match: (draft: string) => boolean) {
-    const run = () => { for (const draft of [...this.values.keys()]) if (match(draft)) this.set(draft, none) }
+    const run = () => { for (const draft of [...this.values.keys()]) this.set(draft, none) }
     run()
     void this.ready.then(run)
   }
@@ -217,8 +227,8 @@ export class DraftFiles {
 
   private persist(draft: string) {
     if (!this.shelf) return
-    const files = this.values.get(draft)
-    return (files ? this.shelf.put(draft, files) : this.shelf.delete(draft)).then(() => true, () => {
+    const value = draft.startsWith(editPrefix) ? this.savedThreadEdits.get(draft.slice(editPrefix.length)) : this.values.get(draft)
+    return (value ? this.shelf.put(draft, value) : this.shelf.delete(draft)).then(() => true, () => {
       if (!this.retired) this.onSaveError()
       return false
     })

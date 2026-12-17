@@ -15,6 +15,10 @@ function shelf(saved: Array<[string, unknown]> = []) {
 }
 
 const file = (id: string): OutgoingFile => ({ id, name: `${id}.png`, data: new Uint8Array([1, 2, 3]) })
+const savedEdit = (nonce: string, botId: string): SavedThreadEdit => ({
+  nonce, text: 'Edited report', files: [file(nonce)], createdAt: 1,
+  recalls: [{ botId, taskId: 'task', threadId: 'thread', entryId: 'entry', seq: 1, computerId: 'computer', hostId: 'host' }],
+})
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 test('a draft keeps its files across reopening, apart from other drafts', async () => {
@@ -106,21 +110,76 @@ test('files added before the saved ones arrive go after them; a deleted bot take
 })
 
 test('deleting a bot clears its saved recalled edits and leaves other bots’ edit files', async () => {
-  const edit = (nonce: string, botId: string): SavedThreadEdit => ({
-    nonce, text: 'Edited report', files: [file(nonce)], createdAt: 1,
-    recalls: [{ botId, taskId: 'task', threadId: 'thread', entryId: 'entry', seq: 1, computerId: 'computer', hostId: 'host' }],
-  })
-  const kept = edit('kept', 'bot/other')
+  const kept = savedEdit('kept', 'bot/other')
   const { rows, disk } = shelf([
-    ['/recalled-thread-send/restored', edit('restored', 'bot')],
+    ['/recalled-thread-send/restored', savedEdit('restored', 'bot')],
     ['/recalled-thread-send/kept', kept],
   ])
   const drafts = new DraftFiles(disk, () => assert.fail('valid files'), () => assert.fail('save failed'))
   await drafts.ready
-  await drafts.keepThreadEdit('new', edit('new', 'bot'))
+  await drafts.keepThreadEdit('new', savedEdit('new', 'bot'))
   drafts.removeBot('bot')
   await settle()
   assert.deepEqual([...rows], [['/recalled-thread-send/kept', kept]])
+})
+
+test('confirmed bot deletion survives failed reads without undoing newer draft files', async () => {
+  const key = 'bot/thread/task'
+  const kept = savedEdit('kept', 'bot-other')
+  const { rows, disk } = shelf([
+    ['bot', [file('chat')]],
+    [key, [file('thread')]],
+    ['/recalled-thread-send/removed', { ...savedEdit('removed', 'bot'), kind: 'moved-recall' }],
+    ['bot-other', [file('other')]],
+    ['/recalled-thread-send/kept', kept],
+  ])
+  const load = disk.load
+  let reads = 0
+  disk.load = async () => {
+    if (++reads <= 2) throw new Error('shelf unavailable')
+    return load()
+  }
+  const lost: number[] = []
+  const drafts = new DraftFiles(disk, (n) => lost.push(n), () => assert.fail('save failed'))
+  drafts.removeBot('bot')
+  await drafts.ready
+  await drafts.retryLoad(() => true)
+  assert.deepEqual(lost, [0, 0])
+  assert.equal(rows.size, 5, 'failed reads cannot clear the shelf')
+
+  const retry = drafts.retryLoad(() => true)
+  const newer = [file('newer')]
+  await drafts.set(key, newer)
+  await retry
+  assert.deepEqual(drafts.get('bot'), [])
+  assert.deepEqual(drafts.get(key), newer)
+  assert.deepEqual([...drafts.savedThreadEdits], [['kept', kept]])
+  assert.deepEqual([...rows], [[key, newer], ['bot-other', [file('other')]], ['/recalled-thread-send/kept', kept]])
+})
+
+test('a retry resolving after retirement cannot erase files or edits from a reopened shelf', async () => {
+  const edit = savedEdit('old', 'bot')
+  const { rows, disk } = shelf([['bot', [file('old')]], ['/recalled-thread-send/old', edit]])
+  const load = disk.load
+  let finish!: (rows: Array<[string, unknown]>) => void
+  disk.load = async () => { throw new Error('shelf unavailable') }
+  const drafts = new DraftFiles(disk, () => {}, () => assert.fail('save failed'))
+  await drafts.ready
+  drafts.removeBot('bot')
+  disk.load = () => new Promise((resolve) => { finish = resolve })
+  const retry = drafts.retryLoad(() => true)
+  const snapshot = await load()
+  drafts.retire()
+
+  disk.load = load
+  const reopened = new DraftFiles(disk, () => assert.fail('valid files'), () => assert.fail('save failed'))
+  await reopened.ready
+  const newer = [file('newer')]
+  await reopened.set('bot', newer)
+  finish(snapshot)
+  await retry
+  assert.deepEqual([...rows], [['bot', newer], ['/recalled-thread-send/old', edit]])
+  assert.deepEqual([...drafts.savedThreadEdits], [])
 })
 
 test('a draft emptied before the saved files arrive stays empty', async () => {

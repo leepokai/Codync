@@ -1808,21 +1808,23 @@ async function storeWithUnreadableDraftClaim(t: TestContext, text = '') {
   const draftCalls: string[] = []
   const fixture = storeWithStream(t, async (method) => {
     if (/^(send|upload|recall|history)/.test(method)) draftCalls.push(method)
+    if (method === 'deleteBot') throw new HostError(409, 'Delete refused')
     return { ...hostHello, computerId: computer }
   }, computer)
   const { store, connect, send } = fixture
-  const saved: Array<[string, unknown]> = [
+  const saved = new Map<string, unknown>([
     [draftKey, [reportFile]],
     [`/recalled-thread-send/${nonce}`, { nonce, text, files: [reportFile], recalls: [origin], createdAt: 1 }],
-  ]
+  ])
   const attempts: Array<{ succeed: () => void; fail: () => void }> = []
   const lost: number[] = []
   const shelf = new DraftFiles({
     load: () => new Promise((resolve, reject) => {
-      attempts.push({ succeed: () => resolve(structuredClone(saved)), fail: () => reject(new Error('shelf unavailable')) })
+      const snapshot = structuredClone([...saved])
+      attempts.push({ succeed: () => resolve(snapshot), fail: () => reject(new Error('shelf unavailable')) })
     }),
-    put: async () => {},
-    delete: async () => {},
+    put: async (key, value) => { saved.set(key, value) },
+    delete: async (key) => { saved.delete(key) },
     clear: () => assert.fail('recovery must not erase the shelf'),
   }, (files) => lost.push(files), () => assert.fail('save failed'))
   store.draftFiles = shelf
@@ -1833,8 +1835,41 @@ async function storeWithUnreadableDraftClaim(t: TestContext, text = '') {
   await shelf.ready
   // This assertion uses the status the composer already rendered at the published head.
   assert.match(store.threadDraftStatus(draftKey) ?? '', /Couldn't restore the saved draft/)
-  return { ...fixture, thread, threadId, draftKey, nonce, shelf, attempts, lost, draftCalls }
+  return { ...fixture, thread, threadId, draftKey, nonce, shelf, saved, attempts, lost, draftCalls }
 }
+
+test('only a confirmed bot deletion filters recovered drafts on that shelf', async (t) => {
+  const { store, send, update, thread, threadId, draftKey, nonce, shelf, saved, attempts, draftCalls } =
+    await storeWithUnreadableDraftClaim(t, 'Keep this edit')
+  update('deleted', 131, 'idle')
+  saved.set('deleted', [reportFile])
+  saved.set('deleted/thread/task', [reportFile])
+  saved.set('/recalled-thread-send/deleted', {
+    nonce: 'deleted', text: 'Deleted edit', files: [reportFile], createdAt: 1,
+    recalls: [{ botId: 'deleted', taskId: 'task', threadId: 'deleted-thread', computerId: store.computer.id,
+      hostId: 'host', entryId: 'original', seq: 12 }],
+  })
+  store.composerDrafts.set('deleted', 'Deleted draft')
+  store.delete(store.bots.get(thread.botId)!)
+  await nextTurn()
+  assert.equal(store.lastError, 'Delete refused')
+  assert.equal(store.composerDrafts.get(draftKey), 'Keep this edit')
+  assert.ok(store.bots.has(thread.botId))
+
+  send({ type: 'bot', bot: { id: 'deleted', rev: 132, deleted: true } })
+  assert.equal(store.composerDrafts.get('deleted'), '')
+  const retry = store.retryThreadDraft(thread, threadId)
+  attempts[1]!.succeed()
+  await retry
+  assert.equal(shelf.hasLoaded, true)
+  assert.deepEqual(shelf.get('deleted'), [])
+  assert.deepEqual(shelf.get('deleted/thread/task'), [])
+  assert.deepEqual([...saved.keys()], [`/recalled-thread-send/${nonce}`])
+  assert.deepEqual([...shelf.savedThreadEdits.keys()], [nonce])
+  assert.deepEqual(store.threadEntriesOf('deleted-thread'), [])
+  assert.equal(store.threadEntriesOf(threadId)[0]?.data.text, 'Keep this edit')
+  assert.deepEqual(draftCalls, [])
+})
 
 test('an unreadable attachment-only draft claim is visible and can recover without sending', async (t) => {
   const { store, send, thread, threadId, draftKey, nonce, shelf, attempts, lost, draftCalls } = await storeWithUnreadableDraftClaim(t)

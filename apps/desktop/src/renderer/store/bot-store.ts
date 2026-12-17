@@ -2088,11 +2088,13 @@ export class BotStore extends BotSync {
   }
 
   delete(bot: Bot) {
-    this.clearDeletedBot(bot.id)
-    this.bots.delete(bot.id)
-    this.onRosterChanged?.()
-    this.changed()
-    this.perform((c) => c.call('deleteBot', { botId: bot.id }), true)
+    const epoch = this.mirrorEpoch
+    // The host's deletion event clears the bot and its drafts.
+    this.perform((c) => {
+      this.checkMirror(epoch)
+      if (this.currentEventStream?.client !== c) throw new Error(trNow('Try again'))
+      return c.call('deleteBot', { botId: bot.id })
+    }, true)
   }
 
   /** Creates a group chat (or opens the one these bots already share) and selects it. */

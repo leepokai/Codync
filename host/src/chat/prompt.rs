@@ -105,7 +105,7 @@ fn passed(bot: &BotConfig, data: &Value, asked: &Asked) -> String {
     match crate::chat::work::Passed::of(data).filter(|_| !bot.plain) {
         Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(asked, kind),
         Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(asked, kind),
-        Some(crate::chat::work::Passed::Replied) => crate::chat::work::run_reply::framed(asked),
+        Some(crate::chat::work::Passed::Replied) => crate::chat::work::thread_reply::framed(asked),
         // A message another thread of the bot sent this one (`work::peer`).
         None if !bot.plain => crate::chat::work::peer::framed(data, asked).unwrap_or_else(|| asked.plain()),
         None => asked.plain(),

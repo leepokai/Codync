@@ -102,6 +102,13 @@ pub enum Reply {
     Routines(String),
     /// A page of a bot's older threads (`olderThreads`), for that request (`older::ask`).
     OlderThreads(String, u64),
+    /// A page of `bot`'s older threads looked through for the thread of `task`, opened from the chat (`open_plan_thread`);
+    /// `asked`: from the row its question left there.
+    FindThread {
+        bot: String,
+        task: String,
+        asked: bool,
+    },
     /// `cancelFollowUp` for that bot: its row leaves the list once the host has dropped it.
     FollowUpCancelled(String),
     RoutineSaved,

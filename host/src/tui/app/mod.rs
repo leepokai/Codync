@@ -113,6 +113,8 @@ pub struct App {
     pub url: String,
     /// Whether the host is this computer's. Attached with `--url` nothing tells: a tunnel's address looks local.
     pub on_this_computer: bool,
+    /// Signing in can end in a browser on this computer's own screen, which is where this terminal is.
+    pub browser_sign_in: bool,
     /// This computer's host port (`--port`), which `I` installs the host on.
     pub port: u16,
     pub host: String,
@@ -243,6 +245,8 @@ pub struct App {
     /// How many days after it last ended a thread is deleted, 0 never (`None`: before `hello`, or an older host, which
     /// lists no older threads either).
     pub thread_keep_days: Option<u32>,
+    /// Older threads opened from a chat, past their bot's `work` (by bot): what their pages read.
+    pub found_threads: Vec<(String, WorkTask)>,
     /// How much this terminal toasts (`notify_level`).
     pub notification_level: crate::analytics::reported::LevelPick,
     /// The host filters by level and takes a bot's own.
@@ -283,6 +287,7 @@ impl App {
             tx,
             url,
             on_this_computer: true,
+            browser_sign_in: false,
             port: crate::service::DEFAULT_PORT,
             host: String::new(),
             home: String::new(),
@@ -358,6 +363,7 @@ impl App {
             auto_order: None,
             auto_resend: None,
             thread_keep_days: None,
+            found_threads: vec![],
             notification_level: notify_level::saved(),
             notification_levels: false,
             workflows: false,

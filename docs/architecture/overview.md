@@ -60,6 +60,9 @@ When a client needs data or behavior the host doesn't offer, add a host method o
 ## Host execution
 
 `api/` and `remote/channel.rs` share dispatch and caller checks. `hub.rs` coordinates actors and event publication; `store/` persists mutations and the global revision. Clients catch up from `rev`, then follow events. Duplicate sends are identified by `clientNonce`.
+An event that carries a bot is built whole (`hub/sync.rs`) under `Hub::emit_lock`, several times a second for a busy
+bot, so what it reads comes from an index (`Store::open`), never from a scan of a chat or of every bot's threads:
+while it reads, every other bot and API call waits.
 
 A relay link whose channel is busy (still sending a long catch-up) waits for room instead of closing; only one that stays unread for `LINK_STALL` closes (4008), and the device reconnects from its cursor.
 

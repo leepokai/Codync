@@ -314,7 +314,7 @@ pub async fn update(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
             return Err(invalid(format!("{key}: option must be one of the choices its inputRequest lists")));
         };
         // Marked as the app's choice, as its messages are: never taken for the user's words.
-        crate::chat::decision::respond(hub, &card.id, &option, Some(threads::by(me, target.level))).await?;
+        crate::chat::decision::respond(hub, &card.id, &option, Some(threads::by(me, Some(&cfg), target.level))).await?;
         answered += 1;
     }
     if answered > 0 {

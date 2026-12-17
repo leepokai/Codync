@@ -38,9 +38,9 @@ const UNDER_CEILING: [&str; 18] = [
 ];
 
 /// Messaging tools allowed in a turn held by its thread's own level or a message's level (not a conversation's or
-/// another computer's network rule): each carries the turn's level on (`docs/plans/trust-domains.md`). `message_bot`
-/// joins in Stage 2/3 once `chat::team` carries the turn's ceiling forward.
-const MESSAGING_UNDER_CEILING: [&str; 2] = ["ask_chat", "answer_thread"];
+/// another computer's network rule): each carries the turn's level on (`docs/plans/trust-domains.md`), `message_bot`
+/// only to this computer's bots.
+const MESSAGING_UNDER_CEILING: [&str; 3] = ["ask_chat", "answer_thread", "message_bot"];
 
 /// Whether a network rule leaves a bot free to use a mode that asks nothing, including Antigravity's Turbo.
 pub fn access_allows_automatic_approval(access: Access) -> bool {

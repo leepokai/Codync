@@ -112,7 +112,7 @@ export type AnalyticsEvent =
   /** A bot's fallbacks (or its threads') were put in another order in its settings form. */
   | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
-  | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
+  | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' | 'question' }
   /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. */
   | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean }
   | { event: 'group_task_opened'; found: boolean }

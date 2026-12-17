@@ -7,7 +7,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
 import java.util.UUID
@@ -52,8 +52,9 @@ class ImageViewerTest {
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = listOf(bot), connection = LinkState.Ready(HostRoute.Direct),
             historyEnd = mapOf(bot.id to HistoryEnd.Complete), entries = listOf(entry, reply))
         compose.setContent { Hosted { ChatScreen(state, store, {}) } }
-        // The list scrolls to its end as it first lays out: touches wait for that.
-        compose.waitForIdle()
+        // The list scrolls to its end as it first lays out, and the pictures, read off the main thread, move it as they
+        // take their placeholders' places: a tap under way then lands beside its picture. Touches wait for both.
+        compose.waitUntil(15_000) { drawn(thumbnail) && drawn(sharedCard) }
     }
 
     @After fun cleanup() {
@@ -62,6 +63,10 @@ class ImageViewerTest {
         compose.runOnUiThread { clipboard.clearPrimaryClip() }
     }
 
+    /** Whether `node`'s picture has taken its placeholder's place: the seeded blue, near its top left. */
+    private fun drawn(node: SemanticsNodeInteraction) =
+        node.captureToImage().asAndroidBitmap().let { it.getPixel((it.width * 0.3f).toInt(), (it.height * 0.3f).toInt()) } == blue
+    private val sharedCard get() = compose.onNode(hasContentDescription("$sharedName, ", substring = true))
     private val thumbnail get() = compose.onAllNodesWithContentDescription(name).onFirst()
     /** The open viewer's picture: drawn over the chat, so after its thumbnail. */
     private val picture get() = compose.onAllNodesWithContentDescription(name).onLast()
@@ -154,7 +159,7 @@ class ImageViewerTest {
 
     @Test fun aPictureABotSharedHasItsDownloadButtonByTheCloseButtonAndShowWhatItDid() {
         // The shared file's card is one element, "<name>, <size>", its download an action of it.
-        val card = compose.onNode(hasContentDescription("$sharedName, ", substring = true))
+        val card = sharedCard
         card.assert(SemanticsMatcher("has a Download action") { node ->
             node.config.getOrElse(SemanticsActions.CustomActions) { emptyList() }.any { it.label == "Download" } })
         card.performTouchInput { longClick() }

@@ -72,6 +72,9 @@ check(x.prompts['gate-fix:1'].includes('gh pr edit <n> --title'), 'the fix step 
 check(x.prompts['gate-fix:1'].includes('`Fixed in <sha>: ...`') && !x.prompts['gate-fix:1'].includes('\\`'), 'the fix step is told the reply form the gate accepts')
 // A rejected Greptile finding gets one call back, then our judgment stands: never a question for the user.
 check(x.prompts['gate-fix:1'].includes('end that thread reply with `@greptileai`') && x.prompts['gate-fix:1'].includes('Never ask the user to settle a disagreement'), 'the fix step is told how a rejected finding is settled')
+// On an outside pull request the same replies are posted and resolved, so its gate can pass too.
+x = await run({ ...outside, ship: true }, shipping)
+check(x.result.pr?.merged === true && x.prompts['gate-fix:1'].includes('in its thread and then resolve it') && x.prompts['gate-fix:1'].includes('gets no second one') && !x.prompts['gate-fix:1'].includes('post nothing'), `replies on an outside pull request are posted, once: ${x.result.next}`)
 x = await run({ change: 'ours' }, { ...shipping, 'gate-fix': { ...fixed, resolved: [] } })
 check(!x.result.pr?.merged && x.result.blocked?.includes('nothing there could be fixed'), `a gate nothing changed for stays held: ${x.result.next}`)
 

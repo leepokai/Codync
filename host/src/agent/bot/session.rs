@@ -142,9 +142,8 @@ impl Actor {
                 .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
                 .collect();
         let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
-        // A thread on the bot's own work or the user's gets neither `routines` nor `team`; a routine's run and a
-        // request keep both, as that turn had them in the chat (a run saves its progress, sets follow-ups and may ask a
-        // bot; an asked bot runs its own routine, and its `message_bot` is refused with why). The bot's chat in a group
+        // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
+        // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
         // is a chat of the bot's: both (there `message_bot` is refused, `work::acting_as`).
         let bots_own = !self.cfg.is_thread() || self.cfg.is_group_chat() || !self.task_source.own();
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
@@ -598,13 +597,12 @@ impl Actor {
     }
 }
 
-/// Whether a session of `cfg` gets Codync's built-in server `name`: `bots_own` for the bot's own work (routines,
-/// team), `composio` when the bot has its connector on, `memory` whether Codync's memory is on. A plan thread reads
+/// Whether a session of `cfg` gets Codync's built-in server `name`: `bots_own` for the bot's own routines, `composio` when the bot has its connector on, `memory` whether Codync's memory is on. A plan thread reads
 /// and plans: no routines, team or team management, and the computer only to look at it.
 fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memory: impl FnOnce() -> bool) -> bool {
     match name {
         "team" | "routines" | "manage" | "workflows" | "connectors" | "composio" if cfg.plan => false,
-        "team" | "routines" => bots_own,
+        "routines" => bots_own,
         "manage" => cfg.manage_team,
         "computer" => cfg.computer,
         "composio" => composio,
@@ -614,9 +612,9 @@ fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memo
 }
 
 /// Whether an outside app's sandboxed thread gets Codync's server `name`: one its token may call
-/// (`sandbox::Grant::allows`), never one that reaches the user's connectors or other bots.
+/// (`sandbox::Grant::allows`), never one that reaches the user's connectors.
 fn app_server(name: &str) -> bool {
-    matches!(name, "chat" | "memory" | "computer" | "workflows")
+    matches!(name, "chat" | "memory" | "computer" | "workflows" | "team")
 }
 
 /// Marks Codync's MCP servers seen once a session opened with them shows them under the agent (`ServerWatch`).

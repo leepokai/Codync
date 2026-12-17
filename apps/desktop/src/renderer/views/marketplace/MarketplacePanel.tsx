@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import type { Backend } from '@shared/models'
 import { HStack, VStack } from '../../components/Stack'
+import { IconButton } from '../../components/Controls'
+import { useAgentVisibility } from '../bots/agent-visibility'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { AgentTile, NodeNotice } from './AgentSheet'
@@ -35,6 +37,7 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
   onAgent: (backend: Backend, install?: boolean) => void
 }) {
   const tr = useTr()
+  const { isHidden, setHidden } = useAgentVisibility()
   return (
     <>
       <SetupNotices agents={agents} onOpen={(b) => (b ? onAgent(b, true) : onAddNode())} />
@@ -44,7 +47,12 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
           <Text tone="secondary">{query ? tr('No agents match “{query}”.').replaceAll('{query}', query) : tr('No agents yet.')}</Text>
         ) : (
           <div className="agent-grid">
-            {agents.map((b) => <AgentCard key={b.id} backend={b} onClick={() => onAgent(b)} />)}
+            {agents.map((b) => (
+              <HStack key={b.id} gap={4} className="agent-catalog-item">
+                <AgentCard backend={b} onClick={() => onAgent(b)} />
+                {isHidden(b.id) ? <IconButton title="Unhide" icon="eye" onClick={() => setHidden(b.id, false)} /> : null}
+              </HStack>
+            ))}
           </div>
         )}
       </div>

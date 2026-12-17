@@ -126,6 +126,10 @@ export const prefs = {
   foldedCardSections: pref<string[]>('foldedCardSections', []),
   /** Agents folded in a bot's Project agent settings, by agent id (every bot's): on this device only. */
   foldedProjectAgents: pref<string[]>('foldedProjectAgents', []),
+  /** Agents hidden from Login profiles and chat model choices, by computer and agent id. */
+  hiddenAgents: pref<string[]>('hiddenAgents', []),
+  /** Default CLI logins the host confirmed, even when its next startup cannot check them. */
+  knownDefaultAgentLogins: pref<string[]>('knownDefaultAgentLogins', []),
   usageIconStyle: pref<'character' | 'original'>('usageIconStyle', 'character'),
   /** The roster marks each bot with its agent's logo while the bots run more than one agent. */
   agentLogos: pref('showAgentLogos', true),

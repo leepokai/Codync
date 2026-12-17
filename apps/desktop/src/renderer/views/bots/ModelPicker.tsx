@@ -13,6 +13,7 @@ import type { ModelPick } from '@shared/models'
 import { CompactionMenu, CustomSizeDialog, compactionShown, type Compaction } from './CompactionMenu'
 import { modelChoices, type AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
+import { useAgentVisibility } from './agent-visibility'
 import './model-picker.css'
 
 /** The model setting that is its effort (how hard it thinks), listed in the panel's own column. */
@@ -43,7 +44,7 @@ export interface PickerStatus {
  * approved (right). Another model starts without settings.
  * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card.
  */
-export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, locked = null, status, trigger = 'chip', startOpen = false, children }: {
+export function ModelPicker({ backend, model, models, set, fast, seats, modes, chat = false, readOnly = false, compaction, locked = null, status, trigger = 'chip', startOpen = false, children }: {
   backend: string
   model: ModelPick
   models: AgentModelsState
@@ -52,6 +53,8 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   fast?: { on: boolean; set: (on: boolean) => void } | null
   /** What it may run on, the rail's. */
   seats: Seat[]
+  /** Chat offers only ready logins of the agents shown in Login profiles. */
+  chat?: boolean
   /** How it is approved, as the footer's menu. */
   modes?: { items: () => MenuItem[]; label: string; icon: string }
   /** Its permissions are Read only, not a choice (a plan thread): the footer says so in the place of `modes`. */
@@ -72,11 +75,15 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const tr = useTr()
   const store = useStore()
   const openExtensions = useContext(OpenExtensions)
+  const { visible, chatLogins } = useAgentVisibility()
   const [open, setOpen] = useState(startOpen)
   const [query, setQuery] = useState('')
   /** The footer's Custom size, while its dialog is open. */
   const [typing, setTyping] = useState<string | null>(null)
   const anchor = useRef<HTMLButtonElement>(null)
+  const checkedClient = useRef<typeof store.client>(null)
+  const choices = chat ? seats.filter((s) => s.backend === 'custom' || visible.some((b) => b.id === s.backend && chatLogins(b).includes(s.loginProfile ?? null))) : seats
+  const canPickModel = !chat || backend === 'custom' || choices.some((s) => s.on)
   const { value, options, modelOptions } = modelChoices(models.catalog, model.id, tr)
   const chosen = (o: ModelOption) => model.options[o.id] ?? o.default ?? o.values[0]?.id
   const effort = modelOptions.find(isEffort) ?? null
@@ -104,7 +111,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const listed = (models.catalog?.models.length ?? 0) > 0
   const custom = typed && !options.some((o) => o.id === typed || o.label === typed) ? typed : null
   const jump = (e: KeyboardEvent) => {
-    const at = (e.metaKey || e.ctrlKey) && /^[1-9]$/.test(e.key) ? found[Number(e.key) - 1] : undefined
+    const at = canPickModel && (e.metaKey || e.ctrlKey) && /^[1-9]$/.test(e.key) ? found[Number(e.key) - 1] : undefined
     if (!at) return
     e.preventDefault()
     choose(at.id)
@@ -113,11 +120,19 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const onSeat = seats.find((s) => s.on)
   const seatName = onSeat?.name ?? store.backendName(backend)
   // The rail's `+` adds a login profile of an agent that has them, else another agent.
-  const adds = store.hello?.backends.find((b) => b.id === backend)?.loginProfiles ? 'login' : 'agent'
+  const adds = !chat && store.hello?.backends.find((b) => b.id === backend)?.loginProfiles ? 'login' : 'agent'
   const running = [modelName, effortName].filter(Boolean).join(' · ')
   // The chip names a login beside the agent's default one too: what runs is that login's.
   const chipText = [onSeat?.login, running].filter(Boolean).join(' · ')
-  const toggle = () => (open ? close() : setOpen(true))
+  const toggle = () => {
+    if (open) return close()
+    setOpen(true)
+    // A cold host can answer hello before its default CLI sign-in checks finish.
+    if (chat && store.client && checkedClient.current !== store.client && store.hello?.backends.some((b) => b.installed && b.signedIn == null)) {
+      checkedClient.current = store.client
+      void store.refreshBackends()
+    }
+  }
   return (
     <>
       {trigger === 'chip' ? (
@@ -155,7 +170,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
         ) : null}
         <div className="model-picker-columns" onKeyDown={jump}>
           <div className="model-picker-rail" role="toolbar" aria-label={tr('Agent')}>
-            {seats.map((s) => (
+            {choices.map((s) => (
               <button key={s.key} className={`model-picker-agent${s.note ? ' resting' : ''}`} title={s.note ? `${s.name} · ${s.note}` : s.name} aria-label={s.name} aria-pressed={s.on} onClick={() => (s.on ? undefined : s.pick())}>
                 <AgentIcon registry={store.agentRegistry(s.backend)} size={18} />
                 {s.badge ? <span className="model-picker-badge">{s.badge}</span> : null}
@@ -173,7 +188,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
               </button>
             ) : null}
           </div>
-          <div className="model-picker-models">
+          {canPickModel ? <div className="model-picker-models">
             <label className="model-picker-search">
               <Icon name="magnifyingglass" size={12} color="var(--tertiary)" />
               <input autoFocus value={query} placeholder={tr('Search models')} aria-label={tr('Search models')} onChange={(e) => setQuery(e.target.value)} />
@@ -228,7 +243,13 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
               </DropdownMenu>
             ))}
             {children ? <div className="model-picker-extra">{children}</div> : null}
-          </div>
+          </div> : (
+            <div className="model-picker-models">
+              <Text size="callout" tone="secondary" className="model-picker-empty">
+                {backend ? running : tr('No agents yet.')}
+              </Text>
+            </div>
+          )}
         </div>
         {locked && (fast || modes || compaction) ? (
           <div className="model-picker-footer locked">

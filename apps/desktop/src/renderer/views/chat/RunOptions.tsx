@@ -60,6 +60,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
   const state = picks ? chatFallback(bot, now) : null
   return (
     <ModelPicker
+      chat
       backend={run.login.backend}
       model={run.model}
       models={running}
@@ -132,7 +133,7 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
     ? fallbackStatus(state, store.hello?.backends ?? [], name, now, tr, () => store.switchBack(botId, task.id), actions)
     : actions.length ? ownStatus(tr(follow.length ? 'Picked for this thread' : 'Settings picked for this thread'), actions) : null
   return (
-    <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status}
+    <ModelPicker chat backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status}
       readOnly={isPlan(task)} {...(footer ?? {})} />
   )
 }

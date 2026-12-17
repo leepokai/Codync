@@ -27,6 +27,7 @@ import { usePlugins } from './plugins'
 import { useTr } from '../../lib/use-language'
 import { pageIcon } from '../NavRail'
 import { fill } from '@shared/fill'
+import { useAgentVisibility } from '../bots/agent-visibility'
 
 /**
  * Extensions for the bots on one computer (the store in context): Agents, Connectors
@@ -40,6 +41,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   const app = useApp()
   const tr = useTr()
   const plugins = usePlugins(store)
+  const { configured } = useAgentVisibility()
   useScreenViewed('marketplace')
   const [search, setSearch] = useState('')
   const [catalog] = useState(() => new ConnectorCatalog<MarketConnector>(
@@ -58,19 +60,22 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   /** The agent sheet open; `install`: on its install's progress (from a notice). */
   const [agent, setAgent] = useState<{ backend: Backend; install: boolean } | null>(null)
   const [addingNode, setAddingNode] = useState(false)
-  const [section, setSection] = useState<ExtensionSection>(focus?.section ?? 'agents')
+  const [view, setView] = useState<ExtensionFocus>(focus ?? { section: 'agents' })
+  const { section } = view
   // Sent here from elsewhere (a bot's Add login profile…): that tab, over whatever sheet was open.
   useEffect(() => {
     if (!focus) return
-    setSection(focus.section)
+    setView(focus)
+    setSearch('')
     setAgent(null)
   }, [focus])
+  const showSection = (next: ExtensionSection) => setView({ section: next })
   const [showInstalled, setShowInstalled] = useState(false)
   const [showCredentials, setShowCredentials] = useState(false)
 
   const query = search.trim()
   const matches = (text: string | null | undefined) => (text ?? '').toLowerCase().includes(query.toLowerCase())
-  const allAgents = (store.hello?.backends ?? []).filter((b) => b.available || b.installed === true || b.curated === true)
+  const allAgents = (store.hello?.backends ?? []).filter((b) => b.available || b.installed === true || b.curated === true || configured(b))
   const agents = query ? allAgents.filter((b) => matches(b.name)) : allAgents
   const shownSkills = query ? skills.filter((s) => matches(s.name) || matches(s.description)) : skills
   const installedCount = plugins.installedConnectors.length + plugins.installedSkills.length
@@ -184,7 +189,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
       <div className="market-frame">
         {header}
         {searchField}
-        <ExtensionTabs selection={section} onChange={setSection} />
+        <ExtensionTabs selection={section} onChange={showSection} />
         <MarketPanel section={section} hostName={store.hostName} error={error ?? connectors.error}>
           {section === 'agents' ? (
             <AgentsPanel
@@ -195,7 +200,8 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
               onAgent={(backend, install = false) => setAgent({ backend, install })}
             />
           ) : section === 'logins' ? (
-            <LoginProfilesPanel agents={agents} query={query} focus={focus?.agent} focusLogin={focus?.loginProfile ?? undefined} onAgent={(backend) => setAgent({ backend, install: false })} />
+            <LoginProfilesPanel query={query} focus={view.agent} focusLogin={view.loginProfile ?? undefined}
+              onAdd={() => { setSearch(''); showSection('agents') }} onBack={() => showSection('logins')} onAgent={(backend) => setAgent({ backend, install: false })} />
           ) : section === 'connectors' ? (
             <ConnectorsPanel
               catalog={connectors}

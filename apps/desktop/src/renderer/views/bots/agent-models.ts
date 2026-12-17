@@ -61,6 +61,7 @@ export function useAgentModels(backend: string, loginProfile?: string | null, bo
     setFailure(null)
     setLoading(false)
     setScoped((prev) => (prev && prev.key === scopeKey ? prev : null))
+    if (!backend) return
     const client = store.client
     if (!online || !client) {
       if (!custom && !store.modelsFor(backend, profile)) {

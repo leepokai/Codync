@@ -21,6 +21,7 @@ import { ChatLog, useDockHeight } from './ChatLog'
 import { Composer } from './Composer'
 import { ModelPicker } from '../bots/ModelPicker'
 import { readySeats } from '../bots/seats'
+import { useAgentVisibility } from '../bots/agent-visibility'
 import { Option } from './RunOptions'
 import { useModeMenu } from '../bots/mode-menu'
 import { defaultFolder, modePlace, offersPlace, sentSetup, threadFolders } from './thread-folders'
@@ -82,13 +83,16 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   }, [store, bot])
   const [failed, setFailed] = useState('')
   const [browsing, setBrowsing] = useState(false)
-  const ready = (store.hello?.backends ?? []).filter((b) => b.available && b.signedIn !== false)
-  const backend = setup.backend ?? bot?.backend ?? ready.find((b) => b.id === 'claude')?.id ?? ready[0]?.id ?? ''
-  // Another agent than the bot's starts on its default login.
-  const loginProfile = setup.loginProfile !== undefined ? setup.loginProfile || null : backend === bot?.backend ? bot.loginProfile ?? null : null
-  const models = useAgentModels(backend, loginProfile, bot?.id ?? null)
+  const { visible, chatLogins } = useAgentVisibility()
   // A host that can't start a thread on a login is sent none: each agent stays on its default login, the bot's on its own.
   const logins = store.startsThreadsOnLogins
+  const ready = visible.flatMap((b) => chatLogins(b).filter((id) => logins || id === null).map((id) => ({ backend: b.id, loginProfile: id })))
+  const first = ready.find((login) => login.backend === 'claude') ?? ready[0]
+  const backend = setup.backend ?? bot?.backend ?? first?.backend ?? ''
+  const loginProfile = setup.loginProfile !== undefined ? setup.loginProfile || null
+    : bot ? (backend === bot.backend ? bot.loginProfile ?? null : null)
+    : setup.backend === undefined ? first?.loginProfile ?? null : null
+  const models = useAgentModels(backend, loginProfile, bot?.id ?? null)
   const seats = readySeats({
     backends: store.hello?.backends ?? [], on: { backend, loginProfile }, tr, profiles: logins,
     pick: (b, id) => change({ backend: b.id, ...(logins ? { loginProfile: id ?? '' } : {}), ...(b.id === backend ? {} : { model: undefined, approval: undefined }) }),
@@ -157,9 +161,14 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
 
   const send = (text: string, files: OutgoingFile[]) => {
     setFailed('')
+    if (!backend) {
+      const error = tr('No agents yet.')
+      setFailed(error)
+      return Promise.reject(new Error(error))
+    }
     // Without a bot, all it runs on goes with it: there is no bot's setup to fall back on.
     const asked = sentSetup(
-      { ...base, ...(own ? setup : bot ? { ...setup, model, approval } : { ...setup, backend, approval }) },
+      { ...base, ...(own ? setup : bot ? { ...setup, model, approval } : { ...setup, backend, ...(logins && loginProfile ? { loginProfile } : {}), approval }) },
       { offered: placeOn, plain: !bot, home, hostChooses: !!folder || ownFolders },
     )
     return store.startThread(bot?.id ?? null, text, asked, files).then(
@@ -185,7 +194,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
             <div className="intro-card">
               {bot ? <BotAvatar bot={bot} size={72} /> : <AgentIcon registry={store.agentRegistry(backend)} size={56} />}
               <Text as="h2" size="title2" weight="semibold" tone="text">
-                {heading ?? tr('New thread with {name}').replaceAll('{name}', () => bot ? bot.name : store.backendName(backend))}
+                {heading ?? (bot || backend ? tr('New thread with {name}').replaceAll('{name}', () => bot?.name ?? store.backendName(backend)) : tr('New thread'))}
               </Text>
             </div>
           }
@@ -201,7 +210,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
             {placeOn ? <Option title="Worktree mode" items={places} leading={<Icon name="arrow.triangle.branch" size={11} />} label={tr(PLACES.find((p) => p.id === place)?.label ?? 'Side by side')} /> : null}
             {/* The agent and its login are in the panel's rail; another agent starts from its own defaults. */}
             <ModelPicker
-              backend={backend} model={model} models={models} set={(m) => change({ model: m })} modes={ways} seats={seats}
+              chat backend={backend} model={model} models={models} set={(m) => change({ model: m })} modes={ways} seats={seats}
             />
           </> }} />
           {failed ? <Text as="div" size="caption" tone="danger" className="thread-start-failed" role="alert">{failed}</Text> : null}

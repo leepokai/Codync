@@ -538,7 +538,14 @@ fn told(
         return Err(invalid(format!("text is at most {MAX_BRIEF} bytes")));
     }
     *kind = the_bots(hub, bot, id)?;
-    Ok((id.to_owned(), tell::tell(hub, bot, id, words, now, passed, Ended::Reopen)?))
+    let to = tell::tell(hub, bot, id, words, now, passed, Ended::Reopen)?;
+    // The user had the chat say it: the thread's rounds count from this message, as from one they write there.
+    if users_words(hub, bot).is_some()
+        && let Some(thread) = tasks::thread_of_task(&hub.store, bot, id)
+    {
+        hub.work.answering(&thread, 1);
+    }
+    Ok((id.to_owned(), to))
 }
 
 fn status(hub: &Hub, bot: &str) -> Result<Value> {
@@ -685,6 +692,37 @@ mod tests {
         assert!(refuse_chat_only(&hub, "thread-1", TELL).is_err(), "a thread has its own, for its siblings (`peer`)");
         hub.ceilings.set("b1", codync_network::Access::Ask);
         assert!(hub.ceilings.check_tool("b1", TELL).is_err(), "it acts later: held under a ceiling");
+    }
+
+    /// The rounds count those without the user, so words the user had the chat pass on start them over; the chat's own
+    /// (a report's turn) don't.
+    #[tokio::test]
+    async fn words_the_user_had_the_chat_pass_on_start_a_threads_rounds_over() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        for status in ["working", "done"] {
+            let tasks = json!([{"id": "i1", "title": "Docs", "brief": "x", "status": status, "order": 1, "createdAt": 0,
+                "startedAt": 1, "thread": "thread-1"}]);
+            hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+            let say = || call_now(&hub, "b1", TELL, &json!({"thread": "i1", "text": "go on"})).expect("told");
+            hub.work.answering("thread-1", 8);
+            hub.set_runtime("b1", |r| r.message = None);
+            say();
+            assert_eq!(hub.work.hops("thread-1"), 8, "{status}: no word of the user's");
+            hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+            let typed = hub.add_entry(
+                &crate::store::Lane::main("b1"),
+                crate::store::EntryKind::User,
+                1,
+                &json!({"text": "go on"}),
+            );
+            hub.set_runtime("b1", |r| r.message = typed.map(|e| e.id));
+            say();
+            assert_eq!(hub.work.hops("thread-1"), 1, "{status}: the user's word");
+        }
     }
 
     #[test]

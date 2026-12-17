@@ -410,6 +410,7 @@ fn open_request(hub: &Hub, asked: Asked<'_>, session: Option<(&Session, String)>
         text: body,
         hops,
         level: codync_network::Access::Allow,
+        row: codync_network::Access::Allow,
         origin: origin.as_deref(),
         asker: asker.as_ref(),
     };
@@ -669,13 +670,14 @@ fn requested(
         text: &m.body,
         hops: m.hops,
         level: codync_network::Access::Allow,
+        row: codync_network::Access::Allow,
         origin: None,
         asker: None,
     };
     lifetime.entry = Some(super::conversation::open(hub, &conversation.id, &new)?);
     let who = format!("{peer}, an agent on another of the user's computers,");
     let prompt = request_prompt(&who, &peer, &from, &m.id, access, &m.body);
-    lifetime.deliver(&target.id, &conversation.id, access, prompt)
+    lifetime.deliver(&target.id, &conversation.id, super::Hold::message(access), prompt)
 }
 
 /// A letter that starts no turn: the bot's chat shows it.

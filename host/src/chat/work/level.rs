@@ -20,6 +20,10 @@ pub const FIELD: &str = "level";
 /// The field of an app's message (`data.mcp`) that says what the app itself held the call to (`StartedBy::limit`).
 pub const LIMIT: &str = "limit";
 
+/// The field of a message from another of this computer's bots or threads that says what this computer's own row held it
+/// to ([`Hold::row`]): it holds the turn that handles it, and isn't carried on.
+pub const ROW: &str = "rowLevel";
+
 /// Marks a message whose sender's turn was already carrying another party's ceiling: the recipient always carries it
 /// on too, even inside the same app.
 pub const CARRIED: &str = "carried";
@@ -27,6 +31,27 @@ pub const CARRIED: &str = "carried";
 /// Keeps `level` on the message `data`.
 pub fn stamp(data: &mut Value, level: Access) {
     data[FIELD] = Level::of(level).word().into();
+}
+
+/// Keeps what holds the turn that handles the message `data` on it: what its sender's turn carried, and this computer's
+/// own row.
+pub fn stamp_hold(data: &mut Value, hold: Hold) {
+    if hold.carried.is_ceiling() {
+        stamp(data, hold.carried);
+        data[CARRIED] = true.into();
+    }
+    if hold.row.is_ceiling() {
+        data[ROW] = Level::of(hold.row).word().into();
+    }
+}
+
+/// What this computer's own row held the message `data` to; a word this host doesn't know is Ask.
+fn row_of(data: &Value) -> Access {
+    let known = |word: &str| Level::parse(word).map_or(Access::Ask, Level::ceiling);
+    match &data[ROW] {
+        Value::Null => Access::Allow,
+        word => word.as_str().map_or(Access::Ask, known),
+    }
 }
 
 /// The level the message `data` carries: what it was stamped with; one from outside this computer that says none,
@@ -68,11 +93,12 @@ pub fn hold<'a>(by: Option<&StartedBy>, entries: impl IntoIterator<Item = &'a Va
     let own = by.and_then(StartedBy::sender);
     entries.into_iter().fold(Hold::FREE, |hold, data| {
         let level = of(data);
+        let row = access::stricter(hold.row, row_of(data));
         if own.is_some() && sender(data) == own {
             let limit = data["mcp"][LIMIT].as_str().and_then(Level::parse).map_or(Access::Allow, Level::ceiling);
-            Hold::thread(access::stricter(hold.own, level), access::stricter(hold.carried, limit))
+            Hold::thread(access::stricter(hold.own, level), access::stricter(hold.carried, limit)).with_row(row)
         } else {
-            Hold::thread(hold.own, access::stricter(hold.carried, level))
+            Hold::thread(hold.own, access::stricter(hold.carried, level)).with_row(row)
         }
     })
 }

@@ -529,6 +529,40 @@ async fn a_computer_no_rule_matches_works_under_auto() {
     laptop.wait_for(&lead, relayed).await;
 }
 
+/// The user's default for a network's computers: it applies where no rule matches, moves no rule, outlives a restart and
+/// goes back to Auto.
+#[tokio::test]
+async fn a_networks_default_is_set_kept_and_put_back() {
+    let (mut desk, laptop, reviewer, lead) = two_computers().await;
+    list_modes(&desk, "Reviewer", &["bypassPermissions", "default", "auto"]);
+    desk.call("updateBot", json!({"id": reviewer, "mode": "approveAll"})).await;
+    let rules = json!([{"fromComputer": "laptop", "fromAgent": "other", "toAgent": "*", "access": "allow"}]);
+    desk.call("setNetworkRules", json!({"rules": rules})).await;
+    let view = desk.call("setNetworkRules", json!({"defaultAccess": "deny"})).await;
+    let group = |view: &Value| {
+        view["accessRules"].as_array().unwrap().iter().find(|g| g["kind"] == "computer").expect("its group").clone()
+    };
+    assert_eq!(view["networks"][0]["rules"], rules, "no rule is added or moved");
+    assert_eq!((&group(&view)["defaultAccess"], &group(&view)["defaultLevel"]), (&json!("deny"), &json!("auto")));
+    assert!(desk.refused("setNetworkRules", json!({"defaultAccess": "read"})).await.contains("defaultAccess"));
+    desk.refused("setNetworkRules", json!({})).await;
+    laptop.call("send", json!({"botId": lead, "text": "TRY reviewer@desk review this"})).await;
+    let refused = laptop.wait_for(&lead, is_final).await;
+    assert!(refused["data"]["text"].as_str().unwrap().starts_with("Refused: "), "{refused}");
+
+    desk.restart(|_| {}).await;
+    assert_eq!(desk.rules().await, rules);
+    let view = desk.call("networkStatus", json!({})).await;
+    assert_eq!(view["networks"][0]["defaultAccess"], "deny", "kept");
+
+    let view = desk.call("setNetworkRules", json!({"defaultAccess": "auto"})).await;
+    assert_eq!((&view["networks"][0]["defaultAccess"], &view["networks"][0]["rules"]), (&json!("auto"), &rules));
+    // A rule that names the sender still comes first, and an older client's save leaves the default.
+    desk.call("setNetworkRules", json!({"defaultAccess": "ask"})).await;
+    let view = desk.call("setNetworkRules", json!({"rules": rules})).await;
+    assert_eq!(view["networks"][0]["defaultAccess"], "ask");
+}
+
 #[tokio::test]
 async fn a_network_saved_before_the_auto_default_keeps_its_computers_at_allow_once() {
     let (mut desk, _laptop, _, _) = two_computers().await;

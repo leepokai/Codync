@@ -19,6 +19,7 @@ pub(super) struct Inflight {
 impl Inflight {
     const FOLLOW_UP: &str = "follow_up";
     const HOLD: &str = "hold";
+    const ROW: &str = "row";
 
     /// The turn of `bot` that is marked as running, if one is.
     pub(super) fn load(store: &Store, bot: &str) -> Option<Self> {
@@ -45,6 +46,9 @@ impl Inflight {
                     let carried = Level::parse(parts.next()?)?.ceiling();
                     hold = Some(Hold::thread(said, carried));
                 }
+                Self::ROW => {
+                    hold = Some(hold?.with_row(Level::parse(parts.next()?)?.ceiling()));
+                }
                 _ => return None,
             }
         }
@@ -59,6 +63,9 @@ impl Inflight {
         }
         if let Some(hold) = self.hold.filter(|h| *h != Hold::FREE) {
             let _ = write!(out, " {} {} {}", Self::HOLD, Level::of(hold.said).word(), Level::of(hold.carried).word());
+            if hold.row != codync_network::Access::Allow {
+                let _ = write!(out, " {} {}", Self::ROW, Level::of(hold.row).word());
+            }
         }
         out
     }
@@ -98,6 +105,10 @@ mod tests {
         assert_eq!(Inflight::parse(&plain.mark()), Some(plain));
         let held = Inflight { started: 42, follow_up: None, hold: Some(Hold::thread(Access::Auto, Access::Ask)) };
         assert_eq!(held.mark(), "42 hold auto ask");
+        let row = Inflight { started: 42, follow_up: None, hold: Some(Hold::FREE.with_row(Access::Ask)) };
+        assert_eq!(row.mark(), "42 hold allow allow row ask");
+        assert_eq!(Inflight::parse(&row.mark()), Some(row));
+        assert_eq!(Inflight::parse("42 hold allow allow row sometimes"), None, "not resumed freer than it was");
         assert_eq!(Inflight::parse(&held.mark()), Some(held));
         let both = Inflight { started: 42, follow_up: Some(2), hold: Some(Hold::message(Access::Ask)) };
         assert_eq!(Inflight::parse(&both.mark()), Some(both));

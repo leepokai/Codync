@@ -60,18 +60,27 @@ pub struct Hold {
     /// The levels of other parties' messages the turn handles (docs/plans/trust-domains.md): what it sends on carries
     /// it, so a message never reaches further than its sender could.
     pub carried: Access,
+    /// This computer's own row (`access::local_level`), for a message from another of its bots or threads: it holds the
+    /// turn that handles the message and nothing that turn sends on, which the row holds again where it applies.
+    pub row: Access,
     /// Held by its conversation (another computer's network rule, or app X ⇄ bot B): stops at this turn, so
     /// [`MESSAGING_UNDER_CEILING`] stay refused and a restart doesn't resume it.
     pub conversation: bool,
 }
 
 impl Hold {
-    pub const FREE: Self =
-        Self { own: Access::Allow, said: Access::Allow, carried: Access::Allow, conversation: false };
+    pub const FREE: Self = Self {
+        own: Access::Allow,
+        said: Access::Allow,
+        carried: Access::Allow,
+        row: Access::Allow,
+        conversation: false,
+    };
 
     /// Held all through to `access` by a conversation or network rule: what it sends on carries it too.
     pub const fn all(access: Access) -> Self {
-        Self { own: access, said: access, carried: access, conversation: matches!(access, Access::Ask | Access::Auto) }
+        let conversation = matches!(access, Access::Ask | Access::Auto);
+        Self { own: access, said: access, carried: access, row: Access::Allow, conversation }
     }
 
     /// Clamps `Access::Deny` to `Access::Ask` so a message/thread hold never fails open as unheld.
@@ -84,13 +93,18 @@ impl Hold {
 
     /// Held by a message, report or question carried into a turn: messaging tools stay open and carry `access` on.
     pub const fn message(access: Access) -> Self {
-        Self { own: Access::Allow, said: Access::Allow, carried: Self::clamp_ceiling(access), conversation: false }
+        Self { carried: Self::clamp_ceiling(access), ..Self::FREE }
     }
 
     /// Held in a thread by its own app's words (`said`) and the others' messages it handles (`carried`).
     pub const fn thread(said: Access, carried: Access) -> Self {
         let said = Self::clamp_ceiling(said);
-        Self { own: said, said, carried: Self::clamp_ceiling(carried), conversation: false }
+        Self { own: said, said, carried: Self::clamp_ceiling(carried), ..Self::FREE }
+    }
+
+    /// Held by this computer's own row at `row` too.
+    pub const fn with_row(self, row: Access) -> Self {
+        Self { row: Self::clamp_ceiling(row), ..self }
     }
 
     /// Held by the thread's own level `own` too.
@@ -105,24 +119,33 @@ impl Hold {
             own: stricter(self.own, other.own),
             said: stricter(self.said, other.said),
             carried: stricter(self.carried, other.carried),
+            row: stricter(self.row, other.row),
             conversation: self.conversation,
         }
     }
 
     pub fn access(self) -> Access {
+        crate::access::stricter(self.without_row(), self.row)
+    }
+
+    /// The level of what the turn answers or reports: all that holds it but this computer's own row.
+    pub fn without_row(self) -> Access {
         crate::access::stricter(self.own, self.carried)
     }
 
-    /// Whether `self` is already at least as strict as `other` in both parts: then a message requiring `other` may
-    /// join a turn running under `self` without widening its permissions.
+    /// Whether `self` is already at least as strict as `other` in every part: then a message requiring `other` may
+    /// join a turn running under `self` without widening its permissions. A row holds the turn alone, so whatever
+    /// holds it as strictly covers one.
     pub fn covers(self, other: Self) -> bool {
-        crate::access::stricter(self.own, other.own) == self.own
-            && crate::access::stricter(self.carried, other.carried) == self.carried
+        let stricter = crate::access::stricter;
+        stricter(self.own, other.own) == self.own
+            && stricter(self.carried, other.carried) == self.carried
+            && stricter(self.access(), other.row) == self.access()
     }
 
     /// Whether this hold came from a message (or report/question), not a conversation rule.
     pub fn is_from_message(self) -> bool {
-        !self.conversation && self.carried.is_ceiling()
+        !self.conversation && crate::access::stricter(self.carried, self.row).is_ceiling()
     }
 }
 
@@ -140,6 +163,7 @@ impl Ceilings {
     /// What this computer's network rules allow the sender of the text `bot` works on next (a request, or replies).
     /// It stands until the next thing in the bot's queue, past the turn's end, so work the agent goes on with after
     /// a turn under a ceiling is held to it too.
+    #[cfg(test)]
     pub fn set(&self, bot: &str, access: Access) {
         self.hold(bot, Hold::all(access));
     }
@@ -204,6 +228,11 @@ impl Ceilings {
         crate::access::stricter(held.said, held.carried)
     }
 
+    /// The level what `bot`'s turn answers or reports goes back at ([`Hold::without_row`]).
+    pub fn answers_at(&self, bot: &str) -> Access {
+        self.held(bot).without_row()
+    }
+
     /// Whether `bot` works under a ceiling.
     pub fn holds(&self, bot: &str) -> bool {
         self.access(bot).is_ceiling()
@@ -224,8 +253,9 @@ impl Ceilings {
         let allowed = UNDER_CEILING.contains(&tool) || (!hold.conversation && MESSAGING_UNDER_CEILING.contains(&tool));
         if !allowed {
             bail!(
-                "{tool} isn't available in this turn: it works on text from a computer the user trusts less, or from an \
-                 outside app, and only reading and answering the user are. Tell the user what you would do instead."
+                "{tool} isn't available in this turn: the user's access rules hold it to a lower level because of where the \
+                 message it handles came from, and only reading and answering the user are. Tell the user what you would \
+                 do instead."
             );
         }
         Ok(())
@@ -356,7 +386,7 @@ mod tests {
         let ceilings = Ceilings::default();
         ceilings.set("a", Access::Ask);
         let refused = ceilings.check_tool("a", "message_bot").expect_err("its text would travel on");
-        assert!(refused.to_string().contains("a computer the user trusts less"), "{refused}");
+        assert!(refused.to_string().contains("the user's access rules hold it"), "{refused}");
         assert!(ceilings.check_tool("a", "a_tool_added_later").is_err(), "held until it is listed");
         let refused = ceilings.check_tool("a", "save_routine").expect_err("it would run without the ceiling");
         assert!(refused.to_string().contains("save_routine isn't available"), "{refused}");
@@ -451,5 +481,27 @@ mod tests {
         ceilings.hold("t", joined);
         assert_eq!(ceilings.passes_on("t"), Access::Ask);
         assert_eq!(running.joined(Hold::FREE), running, "a message at the turn's level changes nothing");
+    }
+
+    /// This computer's own row holds the turn that handles the message, and nothing that turn reports or answers.
+    #[test]
+    fn this_computers_own_row_holds_the_turn_and_isnt_carried_on() {
+        let ceilings = Ceilings::default();
+        ceilings.hold("t", Hold::FREE.with_row(Access::Ask));
+        assert_eq!(ceilings.access("t"), Access::Ask);
+        assert!(ceilings.check_tool("t", "add_task").is_err() && ceilings.check_tool("t", "ask_chat").is_ok());
+        assert_eq!((ceilings.carried("t"), ceilings.passes_on("t")), (Access::Allow, Access::Allow));
+        assert_eq!(ceilings.answers_at("t"), Access::Allow);
+        assert!(ceilings.held("t").is_from_message());
+        // Held by an app's words too, those are carried.
+        let both = Hold::message(Access::Auto).with_row(Access::Ask);
+        ceilings.hold("t", both);
+        assert_eq!((ceilings.access("t"), ceilings.answers_at("t")), (Access::Ask, Access::Auto));
+        let row = Hold::FREE.with_row(Access::Ask);
+        assert!(!Hold::FREE.covers(row) && Hold::message(Access::Ask).covers(row) && !row.covers(both));
+        assert_eq!(Hold::FREE.with_row(Access::Deny).access(), Access::Ask, "a hold never opens up");
+        assert_eq!(Hold::FREE.joined(row), row);
+        let caution = super::super::caution(Access::Ask);
+        assert!(!caution.contains("trusts less"), "a bot here isn't called a computer the user trusts less: {caution}");
     }
 }

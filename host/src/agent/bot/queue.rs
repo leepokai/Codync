@@ -30,8 +30,8 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Watchdog(s) if s.thread() == stuck.thread()));
                 self.enqueue(Queued::Watchdog(stuck), done_tx).await;
             }
-            Cmd::TaskAnswer { prompt, hops, access, question } => {
-                self.enqueue(Queued::TaskAnswer { prompt, hops, access, question }, done_tx).await;
+            Cmd::TaskAnswer { prompt, hops, hold, question } => {
+                self.enqueue(Queued::TaskAnswer { prompt, hops, hold, question }, done_tx).await;
             }
             Cmd::Send { lane, entry_id, mut text } => {
                 // What the user writes where a card waits answers it (a thread's too): the agent reads it.
@@ -485,10 +485,10 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::TaskAnswer { .. }) => {
-                    let Some(Queued::TaskAnswer { prompt, hops, access, question }) = self.queue.pop_front() else {
+                    let Some(Queued::TaskAnswer { prompt, hops, hold, question }) = self.queue.pop_front() else {
                         unreachable!("front is a thread's answer")
                     };
-                    self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
+                    self.hub.ceilings.hold(&self.cfg.id, hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.host_turn = Some(HostTurn::TaskAnswer);
                     self.question = question;
@@ -568,12 +568,14 @@ impl Actor {
                     // Another computer's text holds the turn to what its rules allow: what this one was asked with,
                     // and what its conversation's other side may do, whoever the turn answers.
                     let held = crate::chat::team::conversation::ceiling(&self.hub.store, &turn.lane.chat);
-                    let access = crate::access::stricter(turn.asked.access, held);
-                    if held.is_ceiling() {
-                        self.hub.ceilings.set(&self.cfg.id, access);
+                    let asked = turn.asked.hold;
+                    let hold = if held.is_ceiling() {
+                        let access = crate::access::stricter(asked.without_row(), held);
+                        crate::chat::team::Hold::all(access).with_row(asked.row)
                     } else {
-                        self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
-                    }
+                        asked
+                    };
+                    self.hub.ceilings.hold(&self.cfg.id, hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {
@@ -916,7 +918,7 @@ mod turbo_tests {
             lane,
             asked: Asked {
                 kind: TurnKind::Request,
-                access,
+                hold: crate::chat::team::Hold::message(access),
                 fallback: None,
                 request: None,
                 delivers: None,

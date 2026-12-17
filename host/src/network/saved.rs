@@ -27,12 +27,21 @@ pub struct Saved {
     /// default keeps each computer already in it at `allow` once, with a rule ([`kept_members`]).
     #[serde(default)]
     pub auto_default: bool,
+    /// What a computer no rule matches gets, once the user set it (`Network::DEFAULT_ACCESS` until then). A level this
+    /// host doesn't know is Deny.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "known_or_deny")]
+    pub default_access: Option<Access>,
+}
+
+fn known_or_deny<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Access>, D::Error> {
+    let word = Option::<serde_json::Value>::deserialize(from)?;
+    Ok(word.map(|word| serde_json::from_value(word).unwrap_or(Access::Deny)))
 }
 
 impl Saved {
     /// A network this computer creates or joins now.
     pub fn new(id: String, name: String, connector: Connector) -> Self {
-        Self { id, name, connector, rules: Vec::new(), auto_default: true }
+        Self { id, name, connector, rules: Vec::new(), auto_default: true, default_access: None }
     }
 }
 
@@ -97,8 +106,14 @@ pub fn migrate(store: &Store, data: &Path) -> Result<()> {
         return Ok(());
     }
     let connector = store.kv_get(FIRST_CONNECTOR).map_or(Ok(Connector::Public), |c| c.parse())?;
-    let first =
-        Saved { id: FIRST.into(), name: DEFAULT_NAME.into(), connector, rules: Vec::new(), auto_default: false };
+    let first = Saved {
+        id: FIRST.into(),
+        name: DEFAULT_NAME.into(),
+        connector,
+        rules: Vec::new(),
+        auto_default: false,
+        default_access: None,
+    };
     save(store, &[first])?;
     store.kv_delete(FIRST_CONNECTOR)
 }
@@ -181,6 +196,7 @@ mod tests {
             connector: Connector::Private,
             rules: Vec::new(),
             auto_default: false,
+            default_access: None,
         };
         assert_eq!(load(&store), std::slice::from_ref(&home));
         assert_eq!(store.kv_get(FIRST_CONNECTOR), None, "kept with the network now");

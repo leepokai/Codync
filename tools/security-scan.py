@@ -26,7 +26,7 @@ from pathlib import Path
 
 HIGH, WARN = "high", "warn"
 # Tool configs, always read from the base: a change can't tune the scan of itself.
-CONFIGS = [".gitleaks.toml", ".github/zizmor.yml", ".github/actionlint.yaml", ".semgrepignore", "osv-scanner.toml"]
+CONFIGS = [".gitleaks.toml", ".github/zizmor.yml", ".github/actionlint.yaml", ".semgrepignore", "osv-scanner.toml", "tools/semgrep/capabilities.yml"]
 WORKFLOW = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
 LOCKFILE = re.compile(r"(^|/)(package-lock\.json|Cargo\.lock|bun\.lock|pnpm-lock\.yaml|yarn\.lock|Package\.resolved|gradle\.lockfile|go\.sum|uv\.lock|poetry\.lock|requirements[^/]*\.txt)$")
 # Semgrep's p/default rules we leave out, each for its reason.
@@ -149,10 +149,12 @@ def zizmor(tree, files, config):
     return found
 
 
-def semgrep(tree, problems):
-    """Semgrep's findings; the files or rules it could not finish (its `errors`, or a failed run) go to `problems` as
-    warnings, so a partial scan never reads as a clean one."""
-    args = ["semgrep", "scan", "--config", "p/default", "--metrics", "off", "--json", "--quiet", "--disable-version-check"]
+def semgrep(tree, rules, problems):
+    """Semgrep's findings, from p/default and our own new-capability rules (`rules`, the base's copy; a base without
+    them runs p/default alone); the files or rules it could not finish (its `errors`, or a failed run) go to `problems`
+    as warnings, so a partial scan never reads as a clean one."""
+    args = ["semgrep", "scan", "--config", "p/default", *config_args("--config", rules), "--metrics", "off", "--json",
+            "--quiet", "--disable-version-check"]
     for rule in SEMGREP_EXCLUDED:
         args += ["--exclude-rule", rule]
     done = subprocess.run(args + ["."], cwd=tree, capture_output=True, text=True)
@@ -169,10 +171,24 @@ def semgrep(tree, problems):
         problems.append(finding("semgrep", WARN, where, f"did not finish: {message}", "error"))
     if done.returncode != 0 and not errors:
         problems.append(finding("semgrep", WARN, "-", f"exited {done.returncode}: {done.stderr.strip()[:300]}", "error"))
-    return [finding("semgrep", WARN, f"{x['path']}:{x['start']['line']}",
-                    x["extra"]["message"].strip().splitlines()[0][:200],
+    found = []
+    for x in out.get("results", []):
+        f = finding("semgrep", WARN, f"{x['path']}:{x['start']['line']}", x["extra"]["message"].strip().splitlines()[0][:200],
                     x["check_id"].rsplit(".", 1)[-1])
-            for x in out.get("results", [])]
+        # The line it matched, for the base/head comparison only (never printed): a URL or command swapped for another
+        # in place is a new finding, not the same one at the same count.
+        f["code"] = matched_line(tree, x["path"], x["start"]["line"])
+        found.append(f)
+    return found
+
+
+def matched_line(tree, path, line):
+    """The stripped text of `line` (1-based) in the tree's copy of `path`, or "" when it can't be read."""
+    try:
+        lines = (Path(tree) / path).read_text(errors="replace").splitlines()
+    except OSError:
+        return ""
+    return lines[line - 1].strip() if 0 < line <= len(lines) else ""
 
 
 def osv(tree, files, config):
@@ -282,8 +298,8 @@ def scan(base, head, honour_markers, config_ref):
                                              lambda f: (f["rule"], f["where"].split(":")[0], f["message"])), timings, problems)
         if changed:
             # Only the head's unfinished files are warnings: the base's don't touch the change.
-            found += tool("semgrep", lambda: both(lambda s: semgrep(trees[s], problems if s == "head" else []),
-                                                  lambda f: (f["rule"], f["where"].split(":")[0], f["message"])), timings, problems)
+            found += tool("semgrep", lambda: both(lambda s: semgrep(trees[s], config / "tools/semgrep/capabilities.yml", problems if s == "head" else []),
+                                                  lambda f: (f["rule"], f["where"].split(":")[0], f["message"], f["code"])), timings, problems)
         found += tool("osv-scanner", lambda: both(lambda s: osv(trees[s], locks_on[s], config / "osv-scanner.toml"),
                                                   lambda f: (f["where"], f["rule"])), timings, problems)
         found += new_only(lock_sources(trees["head"], locks_on["head"]), lock_sources(trees["base"], locks_on["base"]),

@@ -17,6 +17,7 @@ Each is pinned and tuned in the repository, every ignore with its reason next to
 | actionlint | Workflow mistakes, untrusted expressions in scripts, ShellCheck on `run:` | `.github/actionlint.yaml` | Blocks, when a workflow is staged | High |
 | zizmor | Workflow security: dangerous triggers, permissions, unpinned actions, template injection, persisted credentials, cache poisoning | `.github/zizmor.yml` | Blocks medium and up | Medium and up high, low a warning |
 | Semgrep (`p/default`) | Code patterns: command and shell injection, disabled TLS checks, insecure sockets, unsafe HTML | `.semgrepignore`, `SEMGREP_EXCLUDED` in the script | No | Warning |
+| Semgrep, our [capability rules](#new-capabilities) | A new capability: running a command, a network call or URL, the home folder, credential files, environment variables, the keychain, code built at runtime, a long base64 or hex string, decode-then-run | `tools/semgrep/capabilities.yml` (tests beside it, `semgrep --test tools/semgrep`) | No | Warning |
 | osv-scanner | Known vulnerabilities in the lockfiles a PR changes | `osv-scanner.toml` (each ignore with a reason and an expiry; always passed as `--config`, so a PR's own copy beside a lockfile is never read) | No | CVSS 7 and up high, the rest a warning |
 | Lockfile sources | A dependency fetched from git or a registry other than crates.io or npm | `TRUSTED_SOURCES` in the script | No | High |
 | Allow markers | An outside PR's `gitleaks:allow` / `secret-scan: allow` lines, which silence the secret checks | the script | No | Warning |
@@ -33,6 +34,31 @@ the item for the maintainer ([steps](issue-pr-review.md#steps)). CI's *Security 
 `pull_request`, read-only token, no secrets) runs the same script on every pull request: a high finding fails it, the
 warnings are in the run's summary and its SARIF in the run's artifacts. On an outside PR that run uses the PR's own copy
 of the script, so it is only a second opinion.
+
+### New capabilities
+
+`tools/semgrep/capabilities.yml` holds Codync's own Semgrep rules, fixed patterns with no AI in them, for JavaScript
+and TypeScript, Rust, Swift, Kotlin, Python and shell. Each flags code that gives the change a capability it should
+explain:
+
+- **Running other programs:** `child_process` (`spawn`, `exec*`), `execa` and similar modules, Rust's `Command::new`,
+  Swift's `Process()`, Kotlin's `ProcessBuilder` and `Runtime.exec`, Python's `subprocess` and `os.system`.
+- **Network:** a URL in code (loopback and the reserved example domains left out), `fetch`, sockets, HTTP clients.
+- **The home folder and credentials:** reading the home folder, a path to `~/.ssh`, `~/.aws`, `~/.netrc`, `~/.config/gh`
+  and the like, environment variables, the keychain or another credential store.
+- **Code that isn't in the diff:** `eval`, `new Function`, a dynamic `import()`, script engines and web view scripts,
+  a long base64 or hex string, and a decoded string handed to `eval`, `exec` or a shell.
+
+Like the rest of the scan they count only what a change adds over its base, so the tree's existing calls stay quiet;
+a line that changes (one URL or command swapped for another) counts as new. Every hit is a warning that reads "New
+capability, ...". **Answering one:** the author says in the PR description, for each, what it does and why the change
+needs it (which command and where its arguments come from, which host and what is sent, which variables, files or
+keychain items). The reviewer checks that answer against the code, and treats a warning with no good answer, or an
+answer the code contradicts, as a reason to hold the change. A capability the change doesn't need is removed, not
+explained. The rules themselves are tested by `semgrep --test tools/semgrep` in CI's *Security scan*: each fixture line
+marked `ruleid:` must match and each `ok:` line must not; a new rule gets fixture lines of both kinds. The scan reads the
+rules from the base like its other configs, and `tools/` is a path an outside pull request can't change
+([build and dependency changes](#build-and-dependency-changes-from-outside)).
 
 Left out on purpose: `cargo-deny` (it runs cargo on the PR's manifests, and a PR's `.cargo/config.toml` can make cargo
 run commands; the lockfile source check and osv-scanner cover what it would add), GitHub's dependency review (it needs

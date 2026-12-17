@@ -208,14 +208,14 @@ pub(super) fn named(args: &Value) -> Result<&str> {
 }
 
 /// What the host posts to a thread for its bot, as its transcript marks it: `from: host` and `relay`, with `ask` for
-/// a question; `botReply` for another bot's answer to a routine run's `message_bot` (`super::run_reply`).
+/// a question; `botReply` for another bot's answer to a routine run's `message_bot` (`super::thread_reply`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Passed {
     /// Words passed on (`tell_thread`), which the task keeps.
     Told,
     /// The bot's question (`tell_thread`'s `reply`), which the thread's next message answers.
     Asked,
-    /// Another bot's answer to the `message_bot` request a routine's run sent (`super::run_reply`), never kept.
+    /// Another bot's answer to the `message_bot` request a routine's run sent (`super::thread_reply`), never kept.
     Replied,
 }
 

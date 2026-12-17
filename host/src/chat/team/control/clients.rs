@@ -182,11 +182,18 @@ pub fn active(store: &Store) -> Vec<(String, String)> {
 
 /// Whether active, non-expired app `id` has `scope`.
 pub fn has_scope(store: &Store, id: &str, scope: Scope) -> bool {
+    working(store, id).is_some_and(|c| c.scopes.contains(&scope))
+}
+
+/// Whether active, non-expired app `id` may reach `bot` at all (its access rules then say how far).
+pub fn reaches(store: &Store, id: &str, bot: &str) -> bool {
+    working(store, id).is_some_and(|c| c.bots.iter().any(|b| b == "*" || b == bot))
+}
+
+/// App `id`, unless it was disconnected or its token expired.
+fn working(store: &Store, id: &str) -> Option<Client> {
     let now = now_ms();
-    load(store)
-        .into_iter()
-        .find(|c| c.id == id && c.revoked_at.is_none() && c.expires_at > now)
-        .is_some_and(|c| c.scopes.contains(&scope))
+    load(store).into_iter().find(|c| c.id == id && c.revoked_at.is_none() && c.expires_at > now)
 }
 
 /// `mcpClients`: every app, without its token, with its level and what it did lately.

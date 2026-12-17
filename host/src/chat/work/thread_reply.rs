@@ -1,76 +1,126 @@
-//! A routine's run asks another bot (`message_bot`, which a run calls as its bot: `tools::acting_as`): the answer
-//! comes back to the run's own thread, never to the bot's chat. While a request it sent is open its task waits for the
-//! answer as for `ask_chat` (`ask_chat::waits`), so its result isn't posted before it; the routine's time limit still
-//! counts, from the run's start (`sources::watch`). The answer reaches it as a message at its next step, or as a turn
-//! of its own. One that comes once the run has ended (past its time limit, cut off by a restart) reopens it as a
-//! message does (`tell`'s `Ended::Reopen`), and what it comes to then is reported to the chat (`sources::run_over`).
-//! A run that was stopped can't take it: the answer goes to the bot's chat, as before, so the sender always hears.
+//! A thread asks another bot (`message_bot`, which a thread calls as its bot: `tools::acting_as`): the answer comes back
+//! to that thread, never to the bot's chat. While a request it sent is open its task waits for the answer as for
+//! `ask_chat` (`ask_chat::waits`), so its result isn't posted before it; a routine's time limit still counts, from the
+//! run's start (`sources::watch`). The answer reaches it as a message at its next step, or as a turn of its own, held to
+//! the level it came with. One that comes once its task has ended (past a run's time limit, cut off by a restart)
+//! reopens it as a message does (`tell`'s `Ended::Reopen`). When the thread can't take it (stopped, or gone), the bot's
+//! chat does for work of the bot's own and its routines; a thread the user or an app started is theirs, so the answer
+//! stays in the two bots' conversation.
 
 use super::tasks;
 use super::tell::{self, Ended, Passed, Words};
 use crate::LockExt;
+use crate::access::Level;
 use crate::analytics::{self, Event};
 use crate::chat::prompt::Asked;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use serde::Serialize;
-use serde_json::json;
+use crate::store::BotConfig;
+use anyhow::anyhow;
+use codync_network::Access;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::sync::Arc;
 
-/// Said with another bot's answer in the run's thread.
-const REPLIED: &str = "This is another bot's answer to the request you sent with message_bot during this run, not \
-    the user's words. Go on with your run with it; your last message is again the run's result.";
+/// Said with another bot's answer in the thread.
+const REPLIED: &str = "This is another bot's answer to the request you sent with message_bot from here, not the \
+    user's words. Go on with your work with it; your last message is again what it came to.";
+
+/// The thread a request was asked from, as the request's message keeps it (`data.fromThread`).
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Asker {
+    pub task_id: String,
+    pub title: String,
+    /// The bot whose thread it is.
+    pub bot_id: String,
+    /// The outside app that started it, as `peer` names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<Value>,
+    /// Its bot's chat takes an answer the thread can't: work of the bot's own, or a routine's run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub to_chat: bool,
+}
+
+impl Asker {
+    /// Who asks, as the bot asked reads it. `name`: the thread's bot, or the app.
+    pub fn who(asker: Option<&Self>, name: &str) -> String {
+        match asker {
+            None => format!("Another Codync bot, {name},"),
+            Some(Self { title, app: None, .. }) => format!("Another Codync bot, {name}, in its thread \"{title}\","),
+            Some(Self { title, .. }) => {
+                format!("{name}, an outside app the user connected, in a thread it started, \"{title}\",")
+            }
+        }
+    }
+}
 
 /// Where an answer went: `run_replied`'s `outcome`.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 enum Went {
-    /// To the run while it works, at its next step or as its next turn.
-    Run,
-    /// It had ended: the answer reopened it.
+    /// To the thread while it works, at its next step or as its next turn.
+    #[serde(rename = "run")]
+    Thread,
+    /// Its task had ended: the answer reopened it.
     Reopened,
-    /// It couldn't take it (stopped, or gone): the answer went to the bot's chat.
+    /// It couldn't take it: the answer went to the bot's chat.
     Chat,
+    /// It couldn't take it, and it isn't the chat's: the answer stays in the conversation.
+    Nowhere,
 }
 
-/// The routine run whose thread `turn` is: its task's id. None for a bot's chat, a group chat or any other thread.
-pub fn asking(hub: &Hub, turn: &str) -> Option<String> {
+/// Whether thread `cfg` may ask other bots: any that works for its bot, the user or an app. A plan thread only plans,
+/// and a thread without a bot has none to ask as.
+pub fn may_ask(cfg: &BotConfig) -> bool {
+    cfg.is_thread() && !cfg.is_group_chat() && !cfg.plan && !cfg.plain
+}
+
+/// The thread `turn` is, to ask another bot from. None for a bot's chat or a group chat.
+pub fn asking(hub: &Hub, turn: &str) -> Option<Asker> {
     let cfg = hub.store.bot(turn).ok()??.config;
-    if !cfg.is_thread() || cfg.is_group_chat() {
+    if !may_ask(&cfg) {
         return None;
     }
     let task = super::task_of(&hub.store, &cfg)?;
-    task.source.is_routine().then_some(task.id)
+    Some(Asker {
+        to_chat: !task.source.is_user(),
+        app: task.started_by.as_ref().map(super::peer::app),
+        task_id: task.id,
+        title: task.title,
+        bot_id: cfg.owner().to_owned(),
+    })
 }
 
 /// `thread` sent `request`, which it waits for the answer to. Called before the request can be answered, so an answer
 /// that comes at once still finds it.
 pub fn sent(hub: &Hub, thread: &str, request: &str) {
-    hub.work.run_asks.locked().entry(thread.to_owned()).or_default().insert(request.to_owned());
+    hub.work.bot_asks.locked().entry(thread.to_owned()).or_default().insert(request.to_owned());
 }
 
-/// At host start: the run `task` of `bot` still waits for `request`, which the last process left open.
-pub fn rewait(hub: &Hub, bot: &str, task: &str, request: &str) {
-    let run = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == task && t.status == tasks::Status::Working);
-    if let Some(thread) = run.and_then(|t| t.thread) {
+/// At host start: `asker`'s thread, when it still works, waits for `request`, which the last process left open.
+pub fn rewait(hub: &Hub, asker: &Asker, request: &str) {
+    let tasks = tasks::load(&hub.store, &asker.bot_id);
+    let task = tasks.into_iter().find(|t| t.id == asker.task_id && t.status == tasks::Status::Working);
+    if let Some(thread) = task.and_then(|t| t.thread) {
         sent(hub, &thread, request);
     }
 }
 
 /// Whether `thread` waits for an answer to a request it sent.
 pub(crate) fn waits(hub: &Hub, thread: &str) -> bool {
-    hub.work.run_asks.locked().contains_key(thread)
+    hub.work.bot_asks.locked().contains_key(thread)
 }
 
 /// `thread`'s task ended: it waits for nothing now, and an answer that comes later reopens it.
 pub(super) fn forget(hub: &Hub, thread: &str) {
-    hub.work.run_asks.locked().remove(thread);
+    hub.work.bot_asks.locked().remove(thread);
 }
 
 /// `thread` waits no more for `request`: it was answered, or never went out. One it never waited for (a session's)
 /// leaves the others waiting.
 pub fn closed(hub: &Hub, thread: &str, request: &str) {
-    let mut open = hub.work.run_asks.locked();
+    let mut open = hub.work.bot_asks.locked();
     if let Some(requests) = open.get_mut(thread) {
         requests.remove(request);
         if requests.is_empty() {
@@ -79,37 +129,49 @@ pub fn closed(hub: &Hub, thread: &str, request: &str) {
     }
 }
 
-/// Hands `text`, another bot's answer to `request` `hops` into its chain, to the run `task` of `bot`; `held` when a
-/// network rule holds the answer to a ceiling, so `text` only says it went to the chat. False when the run can't take
-/// it (stopped, or gone): the caller sends it to the bot's chat instead.
-pub fn answer(hub: &Arc<Hub>, bot: &str, task: &str, request: &str, text: &str, hops: u8, held: bool) -> bool {
-    let thread = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == task).and_then(|t| t.thread);
-    let words =
-        Words { text, now: true, passed: Passed::Replied, ended: Ended::Reopen, level: codync_network::Access::Allow };
+/// Hands `text`, another bot's answer to `request` `hops` into its chain, to `asker`'s thread, whose turn on it is held
+/// to `level`. False when the thread can't take it and its bot's chat should.
+pub fn answer(hub: &Arc<Hub>, asker: &Asker, request: &str, text: &str, hops: u8, level: Access) -> bool {
+    let (bot, id) = (asker.bot_id.as_str(), asker.task_id.as_str());
+    let task = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
+    let thread = task.as_ref().and_then(|t| t.thread.clone());
+    let words = Words { text, now: true, passed: Passed::Replied, ended: Ended::Reopen, level };
     let close = || {
         if let Some(thread) = &thread {
             closed(hub, thread, request);
         }
     };
-    let went = match tell::tell_closing(hub, bot, task, &words, close) {
+    let cfg = thread.as_deref().and_then(|t| hub.store.bot(t).ok().flatten()).map(|row| row.config);
+    let told = if cfg.is_some_and(|cfg| !hub.ceilings.can_hold(&hub.store, &cfg, level)) {
+        close();
+        Err(anyhow!("its agent has no mode careful enough for the answer"))
+    } else {
+        tell::tell_closing(hub, bot, id, &words, close)
+    };
+    let went = match told {
         Ok(told) => {
             // A request it sends next is one more round of the chain (`limit::hops`).
             if let Some(thread) = &thread {
                 hub.work.chain.locked().entry(thread.clone()).and_modify(|at| *at = (*at).max(hops)).or_insert(hops);
             }
-            if matches!(told, tell::Told::Reopened { .. }) { Went::Reopened } else { Went::Run }
+            if matches!(told, tell::Told::Reopened { .. }) { Went::Reopened } else { Went::Thread }
         }
         Err(error) => {
-            tracing::info!(task, error = format!("{error:#}"), "a run couldn't take its answer: it goes to the chat");
-            Went::Chat
+            tracing::info!(task = id, error = format!("{error:#}"), "a thread couldn't take a bot's answer");
+            if asker.to_chat { Went::Chat } else { Went::Nowhere }
         }
     };
-    let properties = json!({"outcome": went, "held": held});
+    let source = task.as_ref().map(super::ask_chat::asker);
+    let properties = json!({"outcome": went, "held": level.is_ceiling(), "source": source});
     analytics::capture(hub, Event::RunReplied, properties.as_object().cloned().unwrap_or_default());
+    let by = task.as_ref().and_then(|t| t.started_by.as_ref());
+    if matches!(went, Went::Thread | Went::Reopened) {
+        super::level::record_cross_domain(hub, None, by, "answer", Level::of(level), "sent");
+    }
     went != Went::Chat
 }
 
-/// Another bot's answer (`text`, its `<bot_reply>` words) as the run's thread hears it.
+/// Another bot's answer (`text`, its `<bot_reply>` words) as the thread hears it.
 pub fn framed(text: &Asked) -> String {
     text.within(Element::new(Tag::BotReply)).ours(REPLIED).to_string()
 }
@@ -119,8 +181,6 @@ mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::work::phase::{self, Await, Phase};
-    use crate::store::BotConfig;
-    use serde_json::Value;
 
     /// `b1`'s box: a routine's run at `status` on `thread-r`, and the bot's own task on `thread-1`.
     fn boxed(status: &str) -> Arc<Hub> {
@@ -140,16 +200,21 @@ mod tests {
         hub
     }
 
+    fn asker(task: &str) -> Asker {
+        let title = if task == "r" { "Nightly" } else { "Docs" };
+        Asker { task_id: task.into(), title: title.into(), bot_id: "b1".into(), app: None, to_chat: true }
+    }
+
     fn posted(hub: &Hub, thread: &str) -> Vec<Value> {
         let entries = hub.store.history(thread, i64::MAX, 20).expect("read");
         entries.into_iter().map(|e| e.data).filter(|d| Passed::of(d) == Some(Passed::Replied)).collect()
     }
 
     #[test]
-    fn only_a_routines_run_asks_for_its_thread() {
+    fn only_a_routines_bot_asks_for_its_thread() {
         let hub = boxed("working");
-        assert_eq!(asking(&hub, "thread-r").as_deref(), Some("r"));
-        assert_eq!(asking(&hub, "thread-1"), None, "the bot's own task: its chat asks");
+        assert_eq!(asking(&hub, "thread-r").expect("a run").task_id, "r");
+        assert_eq!(asking(&hub, "thread-1"), Some(asker("a")), "the bot's own task");
         assert_eq!(asking(&hub, "b1"), None, "the bot's chat");
     }
 
@@ -163,12 +228,12 @@ mod tests {
         assert_eq!(phase::of(&hub, &run), Some(Phase::Awaiting(Await::Bot)), "its row says so");
         assert!(phase::busy(&hub, "thread-r"));
         let fine = "Rev replied to your message_bot request q1 (\"look\"):\n\nfine";
-        assert!(answer(&hub, "b1", "r", "q1", fine, 3, false));
+        assert!(answer(&hub, &asker("r"), "q1", fine, 3, Access::Allow));
         assert!(waits(&hub, "thread-r"), "one more answer to come");
         assert_eq!(posted(&hub, "thread-r")[0]["text"], fine);
         assert_eq!(hub.work.hops("thread-r"), 3, "a request it sends next is one more round");
         let gone = "Ana couldn't finish your message_bot request q2 (\"x\"): gone";
-        assert!(answer(&hub, "b1", "r", "q2", gone, 1, false));
+        assert!(answer(&hub, &asker("r"), "q2", gone, 1, Access::Allow));
         assert!(!waits(&hub, "thread-r"));
         assert_eq!(hub.work.hops("thread-r"), 3, "the chain's count never goes back");
     }
@@ -184,7 +249,7 @@ mod tests {
         let (answering, runtime) = (hub.clone(), tokio::runtime::Handle::current());
         let answered = std::thread::spawn(move || {
             let _runtime = runtime.enter();
-            answer(&answering, "b1", "r", "q1", "Rev replied", 1, false)
+            answer(&answering, &asker("r"), "q1", "Rev replied", 1, Access::Allow)
         });
         // It can't post while the box is locked: all that time the run still waits.
         for _ in 0..20 {
@@ -201,33 +266,36 @@ mod tests {
     #[tokio::test]
     async fn an_ended_run_is_reopened_and_a_stopped_one_leaves_it_to_the_chat() {
         let hub = boxed("failed");
-        assert!(answer(&hub, "b1", "r", "q1", "Rev replied", 1, false));
+        assert!(answer(&hub, &asker("r"), "q1", "Rev replied", 1, Access::Allow));
         let run = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "r").expect("the run");
         assert_eq!((run.status, run.restarted), (tasks::Status::Working, true), "it goes on in its session");
         assert_eq!(posted(&hub, "thread-r").len(), 1);
 
         let hub = boxed("stopped");
-        assert!(!answer(&hub, "b1", "r", "q1", "Rev replied", 1, false), "the chat takes it");
+        assert!(!answer(&hub, &asker("r"), "q1", "Rev replied", 1, Access::Allow), "the chat takes it");
         assert_eq!(posted(&hub, "thread-r").len(), 0);
+        let users = Asker { to_chat: false, ..asker("r") };
+        let kept = answer(&hub, &users, "q1", "Rev replied", 1, Access::Allow);
+        assert!(kept, "the user's own thread: its bot's chat never hears of it");
     }
 
     #[tokio::test]
     async fn an_answer_it_never_waited_for_leaves_the_others_waiting() {
         let hub = boxed("working");
         sent(&hub, "thread-r", "bot");
-        assert!(answer(&hub, "b1", "r", "session", "A session replied", 1, false));
+        assert!(answer(&hub, &asker("r"), "session", "A session replied", 1, Access::Allow));
         assert!(waits(&hub, "thread-r"), "the bot's answer is still to come");
-        assert!(answer(&hub, "b1", "r", "bot", "Rev replied", 1, false));
+        assert!(answer(&hub, &asker("r"), "bot", "Rev replied", 1, Access::Allow));
         assert!(!waits(&hub, "thread-r"));
     }
 
     #[test]
     fn a_working_run_waits_again_after_a_restart_and_an_ended_one_doesnt() {
         let hub = boxed("working");
-        rewait(&hub, "b1", "r", "q1");
+        rewait(&hub, &asker("r"), "q1");
         assert!(waits(&hub, "thread-r"));
         let hub = boxed("failed");
-        rewait(&hub, "b1", "r", "q1");
+        rewait(&hub, &asker("r"), "q1");
         assert!(!waits(&hub, "thread-r"), "its answer reopens it");
     }
 

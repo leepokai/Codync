@@ -442,7 +442,8 @@ less trusted computer said isn't acted on freely one bot further.
   `UNDER_CEILING`, checked once for every server at the API against the calling turn, `Ceilings::check_tool`):
   messages, files, choice cards and reactions to the user, artifacts, and the listings and reads (bots, team, agents, routines, progress, dev
   servers and their logs, work, memory). Everything else is refused, and so is any tool added later until
-  it is listed: routines, follow-ups, `message_bot`, new tasks, the bot's name, instructions, skills,
+  it is listed: routines, follow-ups, `message_bot` (a turn held by a thread's or a message's level may call it,
+  [permissions](../architecture/permissions.md#host-tools-under-a-ceiling)), new tasks, the bot's name, instructions, skills,
   fallbacks and memory, dev servers, and `manage`. What a bot's mode that asks nothing would wave through for work
   that outlives the turn shows its card (`Ceilings::approves_by_itself`).
 - A turn under a ceiling isn't resumed after a host restart: the ceiling lives in memory, so the turn that picked it

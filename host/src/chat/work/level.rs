@@ -8,6 +8,7 @@ use crate::access::{self, Level, Sender};
 use crate::analytics::{self, Event};
 use crate::chat::team::Hold;
 use crate::chat::team::control::access::Scope;
+use crate::chat::team::control::clients;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use codync_network::Access;
@@ -87,10 +88,26 @@ pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> 
     access::on_bot_in(&rows, &who, owner, handle.as_deref()).min(by.level)
 }
 
+/// The level `by`'s rules give it on `target`, another bot than the `owner` of its thread `thread`, as the app's own
+/// `message_bot` is held: not its rule for `owner`, unless the thread, or its running turn, was held below that rule
+/// (`accessLimit`), which then holds here too. An app that was disconnected, or isn't let at `target`, reaches nothing.
+pub fn on_other_bot(hub: &Hub, owner: &BotConfig, target: &BotConfig, by: &StartedBy, thread: &str) -> Level {
+    let Some(who) = by.sender() else { return Level::Deny };
+    if let Sender::App(id) = &who
+        && !clients::reaches(&hub.store, id, &target.id)
+    {
+        return Level::Deny;
+    }
+    let rows = access::rows_for(hub, &who);
+    let rule = |bot: &BotConfig| access::on_bot_in(&rows, &who, bot, hub.network.handle_of(&bot.id).as_deref());
+    let limit = by.level.min(Level::of(hub.ceilings.held(thread).said));
+    if limit < rule(owner) { rule(target).min(limit) } else { rule(target) }
+}
+
 /// Whether `by`'s outside app has the `allThreads` scope on this host.
 pub fn has_all_threads(hub: &Hub, by: &StartedBy) -> bool {
     let Some(Sender::App(id)) = by.sender() else { return false };
-    crate::chat::team::control::clients::has_scope(&hub.store, &id, Scope::AllThreads)
+    clients::has_scope(&hub.store, &id, Scope::AllThreads)
 }
 
 /// What trust domain `by` belongs to, for `cross_domain_message` analytics.

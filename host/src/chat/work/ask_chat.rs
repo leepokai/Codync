@@ -211,7 +211,7 @@ pub async fn ask(hub: &Arc<Hub>, thread: &str, args: &Value) -> Result<Value> {
 }
 
 /// Whose thread `task` is: `chat_asked`'s `from`.
-fn asker(task: &Task) -> &'static str {
+pub(super) fn asker(task: &Task) -> &'static str {
     if task.started_by.is_some() { "app" } else { task.source.kind() }
 }
 
@@ -294,9 +294,9 @@ fn level(hub: &Hub, thread: &str, owner: &BotConfig, task: &Task) -> Result<Acce
 }
 
 /// Whether `thread` has a question no one answered yet, to its chat, another thread or, from a routine's run, another
-/// bot (`run_reply`): its task waits for the answer.
+/// bot (`thread_reply`): its task waits for the answer.
 pub fn waits(hub: &Hub, thread: &str) -> bool {
-    hub.work.questions.locked().contains_key(thread) || super::run_reply::waits(hub, thread)
+    hub.work.questions.locked().contains_key(thread) || super::thread_reply::waits(hub, thread)
 }
 
 /// Where `answer_thread` went: `thread_answered`'s `outcome`.

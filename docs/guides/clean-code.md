@@ -5,6 +5,10 @@ Rules every change follows, in every part of the repository (host, iOS, desktop,
 ## Before writing code
 
 - **Reuse first.** Search for an existing helper, type, component or pattern before adding one (`LockExt`, `Motion`, `Controls.swift`, `components/`, store methods). A second copy of logic that already exists is a bug waiting to diverge.
+- **Merge the duplicates you find.** When the same logic already exists twice, extract the shared part once, move every caller to it and delete the copies. What really differs stays with each caller, passed in as a parameter or a small function, never as flags that switch behavior inside one big function. Example: in `host/crates/sandbox/src/seccomp.rs`, `network_off` and `vm_sockets_off` each built their own `socket`/`socketpair` rule; now both call `refuse_sockets` with their own operator and address family, and each keeps the rest of its filter.
+  - Merge only what would change for the same reason. Code that merely looks alike stays apart.
+  - Product logic repeated across clients moves into the host: [host owns the logic](../architecture/overview.md#host-owns-the-logic).
+  - Inside your change's area, merge in the same pull request, as its own `refactor` commit with behavior unchanged and tests covering it. Do it while writing the change: `/simplify` later touches only the diff's own lines. Outside that area, leave the code alone and name the duplicate in the pull request's Notes.
 - **Build only what is asked.** No speculative options, config for values that never change, or scaffolding "for later". No protocol/trait/interface with one implementation unless it is the test seam.
 - **Fix the root cause** in the shared function every caller goes through, not a guard at the one call site the bug report names.
 

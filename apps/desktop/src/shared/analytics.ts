@@ -130,6 +130,9 @@ export type AnalyticsEvent =
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
       /** Gemini's Google Search was on; `searches`: answers with its suggestions (never the query). */
       google_search?: true; searches?: number }
+  /** Dictation with a provider: the open microphone's first sound came late (`SOUND_LATE_MS`). `pill_shown`: the pill already
+   * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the pill waited for the sound. */
+  | { event: 'dictation_sound_late'; delay_ms: number; pill_shown: boolean }
   | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
   /** A disconnected SSH computer's connection attempt reached a step it no longer shows. */
   | { event: 'ssh_step_after_disconnect' }

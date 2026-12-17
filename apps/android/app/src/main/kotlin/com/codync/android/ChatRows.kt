@@ -87,18 +87,18 @@ internal fun List<ChatItem>.rowOf(target: String?): Int? =
             (row is ChatItem.Conversation && row.entries.any { it.id == target })
     }.takeIf { it >= 0 }
 
-/** The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs, which
- *  start a moment more or less than an hour apart, stay together. */
-private const val ROUTINE_RUN_GAP_MS = 65 * 60_000L
+private const val HOUR_MS = 3_600_000L
 
 /** Chat-visible entries plus time separators (gaps over an hour) and author grouping. Requests in a row in one
- *  conversation between bots are one line, and so are one routine's runs in a row (up to [ROUTINE_RUN_GAP_MS] apart,
- *  with no separator between them). While the bot is [busy], queued
+ *  conversation between bots are one line, and so are one routine's runs in a row however far apart: the line stands
+ *  where its latest run would, with that run's separator before it. While the bot is [busy], queued
  *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. */
 internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false): List<ChatItem> {
     val out = mutableListOf<ChatItem>()
     var last: Long? = null
     var author: String? = null
+    // What came before the routine line at the end of `out`, for its separator.
+    var beforeLine: Long? = null
     val shown = if (busy) entries.filterNot(Entry::isQueued) else entries
     val slots: List<Pair<Long, Any>> = shown.map { it.createdAt to it } +
         pending.filter { send -> entries.none { it.clientNonce == send.nonce } }.map { it.createdAt to it }
@@ -106,22 +106,25 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
         val id = when (slot) { is Entry -> slot.clientNonce?.takeIf { slot.kind == "user" && it.isNotEmpty() }?.let { "user-$it" } ?: slot.id
             else -> "user-" + (slot as PendingSend).nonce }
         val previous = out.lastOrNull() as? ChatItem.Message
-        if (slot is Entry && previous != null && slot.routineRun != null && previous.entry.routineRun == slot.routineRun &&
-            at - previous.entry.createdAt <= ROUTINE_RUN_GAP_MS) {
+        if (slot is Entry && previous != null && slot.routineRun != null && previous.entry.routineRun == slot.routineRun) {
             out[out.lastIndex] = previous.copy(entry = slot, runs = previous.runs + 1)
+            val before = out.getOrNull(out.lastIndex - 1)
+            if (before is ChatItem.Separator) out[out.lastIndex - 1] = before.copy(at = at)
+            else if (beforeLine.let { it == null || at - it > HOUR_MS }) out.add(out.lastIndex, ChatItem.Separator("sep-${previous.id}", at))
             last = at
             continue
         }
+        if ((slot as? Entry)?.routineRun != null) beforeLine = last
         val conversation = (slot as? Entry)?.conversationLink?.id
         val run = out.lastOrNull() as? ChatItem.Conversation
         if (conversation != null && run != null && run.entries.first().conversationLink?.id == conversation) {
-            out[out.lastIndex] = run.copy(entries = run.entries + slot as Entry)
+            out[out.lastIndex] = run.copy(entries = run.entries + slot)
             last = at
             continue
         }
-        if (last == null || at - last > 3_600_000) { out += ChatItem.Separator("sep-$id", at); author = null }
+        if (last == null || at - last > HOUR_MS) { out += ChatItem.Separator("sep-$id", at); author = null }
         last = at
-        if (conversation != null) { out += ChatItem.Conversation(id, listOf(slot as Entry)); author = null; continue }
+        if (conversation != null) { out += ChatItem.Conversation(id, listOf(slot)); author = null; continue }
         when (slot) {
             is Entry -> {
                 val who = when (slot.kind) { "user" -> "user"; "agent" -> "agent:" + slot.data.text("author").orEmpty(); else -> slot.kind }
@@ -161,7 +164,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (group && groupStart) entry.data.text("author").let { author ->
                 // The other side of a conversation may not be a bot of this computer.
-                AuthorLabel(author, state, chat?.conversation?.peer?.takeIf { it.id == author }?.name)
+                AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name)
             }
             AgentBubble(entry, state, store, openTrace, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
@@ -178,7 +181,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         } else if (entry.data["connectionRequest"] is JsonObject) Box(Modifier.padding(top = 12.dp)) {
             ConnectionRequestCard(entry, state, store, connect.openApp, connect.install)
         } else if (entry.data["newSession"]?.jsonPrimitive?.booleanOrNull == true) Box(Modifier.padding(top = 10.dp)) {
-            SessionDivider(entry.text ?: "New session")
+            SessionDivider(entry.text)
         } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
             val change = entry.data["agentSwitch"] as JsonObject
             // A switch the user made is a divider of its own.

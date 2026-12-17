@@ -1,6 +1,6 @@
 // Makes the bot `thread-settings.yaml` opens, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed with
-// `-e`): on Kimi Code, with Gemini CLI as its fallback: an agent the + under Threads' fallbacks never picks (it takes an
-// installed one), so its new step is one the host keeps even with only Claude Code and Codex signed in here. `STEP=on`
+// `-e`): on Kimi Code, with Gemini CLI as its fallback; the flow adds the first available agent outside the threads' chain
+// under Threads' fallbacks. `STEP=on`
 // checks the threads start on the bot's own agent and fallbacks; `STEP=picked`, the threads on Claude Code while the chat stays on Kimi Code; `STEP=added`, one more threads'
 // fallback while the chat's chain stays as it was; `STEP=off`, no threads' agent or chain. `CLEANUP`, when the flow completes, deletes the bot.
 const api = (method, body) => {
@@ -19,7 +19,7 @@ if (typeof CLEANUP !== 'undefined') {
   const expected = {
     on: /^threads on kimi \[gemini\], chat \[gemini\]$/,
     picked: /^threads on claude \[gemini\], chat \[gemini\]$/,
-    added: /^threads on claude \[gemini,[^\]]+\], chat \[gemini\]$/,
+    added: new RegExp(`^threads on claude \\[gemini,${output.add.id}\\], chat \\[gemini\\]$`),
     off: /^threads on none \[\], chat \[gemini\]$/,
   }[STEP]
   // The details sheet saves a moment after the tap (its autosave waits for edits to settle): read until it lands.
@@ -35,10 +35,14 @@ if (typeof CLEANUP !== 'undefined') {
   }
   output.threadSteps = steps
 } else {
+  const used = ['claude', 'gemini']
+  const add = api('hello', {}).backends.find((b) => b.available && b.id !== 'custom' && used.indexOf(b.id) === -1)
+  if (!add) throw new Error('no available agent outside the threads chain for + to offer')
   const name = `Threads check ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {
     name, backend: 'kimi', connectors: [], skills: [], notify: false,
     fallbacks: [{ backend: 'gemini', model: null, modelOptions: {} }],
   }).bot
   output.bot = { name, id: bot.id }
+  output.add = { id: add.id, name: add.name }
 }

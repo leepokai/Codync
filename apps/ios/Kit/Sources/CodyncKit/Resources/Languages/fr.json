@@ -2777,6 +2777,7 @@
   "Refuse the bot's requests to other bots while this many wait to start.": "Refuser les demandes du bot à d’autres bots tant que ce nombre attend de démarrer.",
   "From thread {name}": "Du fil « {name} »",
   "Waiting for another thread": "En attente d’un autre fil",
+  "Waiting for another bot": "En attente d’un autre bot",
   "Limit messages between threads": "Limiter les messages entre fils",
   "One task's thread can't send the bot's other threads more than this many messages.": "Le fil d’une tâche ne peut pas envoyer plus de messages que ce nombre aux autres fils du bot.",
   "Limit waiting tasks": "Limiter les tâches en attente",
@@ -3035,5 +3036,7 @@
   "The original message was already sent. Your draft was kept.": "Le message d’origine avait déjà été envoyé. Votre brouillon a été conservé.",
   "The original message was taken back again. Tap Send to send your edits.": "Le message d’origine a de nouveau été retiré de la file d’attente. Touchez Envoyer pour envoyer vos modifications.",
   "Couldn't confirm the original message. Your message was kept.": "Impossible de vérifier le message d’origine. Votre message a été conservé.",
-  "The original message was taken back again. Tap Resend to send your edits.": "Le message d’origine a de nouveau été retiré de la file d’attente. Touchez Renvoyer pour envoyer vos modifications."
+  "The original message was taken back again. Tap Resend to send your edits.": "Le message d’origine a de nouveau été retiré de la file d’attente. Touchez Renvoyer pour envoyer vos modifications.",
+  "Model list not loaded": "Liste des modèles non chargée",
+  "Already in this list": "Déjà dans cette liste"
 }

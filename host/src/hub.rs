@@ -318,6 +318,7 @@ impl Hub {
                 self.spawn_bot(row.config);
             }
         }
+        crate::chat::work::ask_chat::expire(self);
         crate::chat::work::restore(self, &left_queued, &deferred_cards);
         crate::agent::fallback::resend::arm_all(self);
         crate::agent::fallback::watch_rests(self);
@@ -730,7 +731,7 @@ impl Hub {
         set: &[(String, String)],
         notices: &[(&str, Value)],
     ) -> Result<Vec<Entry>> {
-        let updated = self.store.update_entries_kv(entries, delete, set, notices)?;
+        let updated = self.store.update_entries_kv_with_notices(entries, delete, set, notices)?;
         for entry in &updated {
             let _ = self.events.send(entry_event(entry));
         }

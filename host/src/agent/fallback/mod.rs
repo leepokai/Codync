@@ -24,9 +24,6 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 
-/// Most fallbacks a bot has.
-pub const MAX_FALLBACKS: usize = 3;
-
 /// How many steps the bot's chain has, its own agent included.
 pub fn steps(cfg: &BotConfig) -> usize {
     1 + cfg.fallbacks.len()
@@ -302,14 +299,9 @@ pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) {
     resend::signed_in(hub, |l| login::backend_of(l) == backend && login::login_profile(l) == login_profile);
 }
 
-/// Saved fallbacks are at most `MAX_FALLBACKS`, each a known agent or a custom command, and no step twice (the bot's
-/// own included): an agent appears again on another of its login profiles, or on the same one with another model.
+/// Saved fallbacks, as many as the user likes, are each a known agent or a custom command, and no step twice (the
+/// bot's own included): an agent appears again on another of its login profiles, or on the same one with another model.
 pub fn check(cfg: &BotConfig) -> Result<()> {
-    // A thread's head may be a login its bot's chain doesn't have: every step of that chain is behind it (`chain`).
-    let max = MAX_FALLBACKS + usize::from(cfg.thread_of.is_some());
-    if cfg.fallbacks.len() > max {
-        bail!("a bot has at most {MAX_FALLBACKS} fallbacks");
-    }
     let mut seen = HashSet::from([key(cfg, 0)]);
     for f in &cfg.fallbacks {
         let custom = f.command.as_deref().is_some_and(|c| !c.trim().is_empty());
@@ -518,7 +510,8 @@ mod tests {
         assert!(check(&bot(&[("codex", None), ("codex", Some("o3"))])).is_ok());
         assert!(check(&bot(&[("codex", None), ("codex", Some("default"))])).is_err(), "default is no model");
         assert!(check(&bot(&[("no-such-agent", None)])).is_err());
-        assert!(check(&bot(&[("codex", None), ("gemini", None), ("cursor", None), ("qwen", None)])).is_err());
+        let five = [("codex", None), ("gemini", None), ("cursor", None), ("qwen", None), ("codex", Some("o3"))];
+        assert!(check(&bot(&five)).is_ok(), "no limit on how many");
     }
 
     #[test]

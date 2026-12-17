@@ -2777,6 +2777,7 @@
   "Refuse the bot's requests to other bots while this many wait to start.": "この数の依頼が開始待ちの間、他のボットへの依頼を断ります。",
   "From thread {name}": "スレッド「{name}」から",
   "Waiting for another thread": "別のスレッドの返答を待っています",
+  "Waiting for another bot": "別の Bot の返答を待っています",
   "Limit messages between threads": "スレッド間のメッセージを制限",
   "One task's thread can't send the bot's other threads more than this many messages.": "1つのタスクのスレッドがボットの他のスレッドに送れるメッセージはこの数までです。",
   "Limit waiting tasks": "待機中のタスクを制限",
@@ -3035,5 +3036,7 @@
   "The original message was already sent. Your draft was kept.": "元のメッセージはすでに送信されていました。下書きは保存されています。",
   "The original message was taken back again. Tap Send to send your edits.": "元のメッセージをもう一度キューから取り消しました。「送信」をタップすると編集内容を送信できます。",
   "Couldn't confirm the original message. Your message was kept.": "元のメッセージの状態を確認できませんでした。メッセージは保存されています。",
-  "The original message was taken back again. Tap Resend to send your edits.": "元のメッセージをもう一度キューから取り消しました。「再送信」をタップすると編集内容を送信できます。"
+  "The original message was taken back again. Tap Resend to send your edits.": "元のメッセージをもう一度キューから取り消しました。「再送信」をタップすると編集内容を送信できます。",
+  "Model list not loaded": "モデル一覧を読み込んでいません",
+  "Already in this list": "このリストに追加済み"
 }

@@ -17,7 +17,7 @@ const env = {
 const github = { type: "github", id: "7", verified: true };
 
 /** Stubs every upstream call and records the ones with effects: join, role, notify. */
-function stub({ connections = [github] as object[], prs = 0, issues = 0, held = [] as string[], member = true } = {}) {
+function stub({ connections = [github] as object[], prs = 0, issues = 0, held = [] as string[], member = true, commits = [] as string[], found = [] as string[], broken = "" } = {}) {
   const calls: string[] = [];
   globalThis.fetch = (async (input: string, init?: RequestInit) => {
     const url = String(input);
@@ -30,12 +30,20 @@ function stub({ connections = [github] as object[], prs = 0, issues = 0, held = 
       return Response.json(good ? { access_token: "gho" } : { error: "bad_verification_code" });
     }
     if (url === "https://api.github.com/user") return Response.json({ id: 7 });
+    if (url.endsWith("/user/9")) return Response.json({ login: "nine" });
     if (url.endsWith("/user/7")) return Response.json({ login: "octo" });
+    if (url.includes("/pulls/30/commits?")) return Response.json(commits.map((message) => ({ commit: { message } })));
+    if (url.endsWith("/commits/m30")) return Response.json({ commit: { message: "merge\n\nCo-authored-by: Ten <10+ten@users.noreply.github.com>" } });
+    if (url.includes("/search/commits")) {
+      assert.match(decodeURIComponent(url), /repo:leepokai\/Codync author:leepokai "7"/);
+      return Response.json({ items: found.map((message) => ({ commit: { message } })) });
+    }
     if (url.includes("/search/issues")) {
       const q = decodeURIComponent(url);
       assert.match(q, /repo:leepokai\/Codync .* author:octo/);
       return Response.json({ total_count: q.includes("is:pr is:merged") ? prs : issues });
     }
+    if (broken && url.endsWith(`/guilds/guild/members/${broken}`)) return new Response("down", { status: 503 });
     if (url.endsWith("/guilds/guild/members/42") && method === "PUT") {
       assert.equal(JSON.parse(String(init?.body)).access_token, "user");
       calls.push("join");
@@ -131,7 +139,7 @@ const hook = async (event: string, payload: object, secret = "hook") => {
 };
 const pr = (merged: boolean, id = 7) => ({
   action: "closed",
-  pull_request: { number: 12, merged, html_url: "https://github.com/leepokai/Codync/pull/12", user: { id, login: "octo" } },
+  pull_request: { number: 12, merged, base: { ref: "dev" }, html_url: "https://github.com/leepokai/Codync/pull/12", user: { id, login: "octo" } },
 });
 
 calls = stub();
@@ -152,6 +160,49 @@ assert.deepEqual(calls, []);
 calls = stub({ member: false });
 assert.equal(await hook("pull_request", pr(true)), 204);
 assert.deepEqual(calls, []);
+
+// Our pull request merged into dev credits its co-authors: only the numeric noreply address counts. A linked one
+// gets Contributor at once; every one is remembered for when they link.
+const ours = (base = "dev", login = "leepokai") => ({
+  action: "closed",
+  pull_request: { number: 30, merged: true, merge_commit_sha: "m30", base: { ref: base }, html_url: "https://github.com/leepokai/Codync/pull/30", user: { id: 1, login } },
+});
+const credit = [
+  "fix: a thing\n\nCo-authored-by: Someone Else <7+renamed@users.noreply.github.com>",
+  "fix: more\n\nCo-authored-by: octo <octo@users.noreply.github.com>\nCo-authored-by: Nine <9+nine@users.noreply.github.com>\nCo-authored-by: Claude <noreply@anthropic.com>",
+];
+links.clear();
+links.set("github:7", "42");
+calls = stub({ commits: credit });
+assert.equal(await hook("pull_request", ours("main")), 204);
+assert.equal(await hook("pull_request", ours("dev", "octo")), 204);
+assert.deepEqual(calls, []);
+assert.equal(links.get("coauthor:7"), undefined);
+assert.equal(await hook("pull_request", ours()), 204);
+assert.deepEqual(calls, ["role contributor", "notify <@42> ([octo](https://github.com/octo)) earned Contributor with [co-author of PR #30](https://github.com/leepokai/Codync/pull/30)"]);
+assert.equal(links.get("coauthor:7"), "30");
+assert.equal(links.get("coauthor:9"), "30");
+assert.equal(links.get("coauthor:10"), "30");
+
+// One member's failed award keeps every credit and the others' roles; the delivery still fails, so it can be redelivered.
+links.clear();
+links.set("github:9", "43");
+links.set("github:7", "42");
+calls = stub({ commits: [credit[1], credit[0]], broken: "43" });
+assert.equal(await hook("pull_request", ours()), 502);
+assert.deepEqual(calls.map((call) => call.split(" ")[0]), ["role", "notify"]);
+assert.deepEqual(["7", "9", "10"].map((id) => links.get(`coauthor:${id}`)), ["30", "30", "30"]);
+
+// Linking later: the remembered credit earns Contributor, and so does a credit only the commit search finds.
+links.delete("github:7");
+calls = stub({ held: ["reporter"] });
+assert.match((await discordCallback()).text, /You're a Contributor</);
+links.clear();
+calls = stub({ found: ["Co-authored-by: Octo <7+octo@users.noreply.github.com>"] });
+assert.match((await discordCallback()).text, /You're a Contributor</);
+links.clear();
+calls = stub({ found: ["Co-authored-by: Octo <77+octo@users.noreply.github.com>"] });
+assert.match((await discordCallback()).text, /You're in, @octo/);
 
 // Release notes: linked logins become mentions, only for notes signed with the mentions secret.
 links.clear();

@@ -55,7 +55,7 @@ The same rows govern the messaging tools (`list_bots`, `message_bot`, `check_inb
 its row and its bots, never the session's: an app given some bots lists and writes to no other computer, session
 or cloud assistant, and writes to a cloud assistant or answers another computer only at `ask` or more for it.
 
-**The sandbox.** A thread an app starts below Allow runs in the OS sandbox ([Codync sandbox](../plans/codync-sandbox.md),
+**The sandbox.** A thread an app starts below Allow runs in the OS sandbox ([Codync sandbox](codync-sandbox.md),
 `sandbox::Profile::AppThread`): its folder (and its repository's `.git`, where its commits go) writable, what git,
 editors and agents run later locked in it, Codync's data folder and the user's credentials hidden. Its Codync servers (`chat`,
 `memory`, `computer`, `workflows`; no connectors, `composio`, `manage`, `team` or `routines`) call the host with a
@@ -65,9 +65,11 @@ it (`sandbox::unavailable_in`: no sandbox on this computer, a folder it can't ho
 Landlock or Windows, locked folders too large to copy), an Auto thread's turns run at Ask (`work::ceiling_of`;
 `app_thread_ask_without_sandbox`), where the user approves each request.
 
-A thread keeps the level it was started at, which is also the ceiling its turns run under; an app may act only on
-threads at or below its level, and every thread that isn't an app's counts as Allow. How each level is reached and
-what runs at which level, with examples: [permissions](../architecture/permissions.md). **Approval cards are never answered through MCP**:
+A thread keeps the level it was started at, which is also its own ceiling. Actions that steer, stop or answer cards on
+a thread still require the thread's level to be at or below the caller's (`threads::resolve_to_act`); `thread_send`
+delivers to any visible thread under `min(caller level, recipient mode)`, stamping `data.mcp` and `data.level` and
+framing the message as `<outside_app>` (refused `cant_hold` when the recipient's agent cannot hold that ceiling). How
+each level is reached and what runs at which level, with examples: [permissions](../architecture/permissions.md). **Approval cards are never answered through MCP**:
 `thread_pending` lists them so the app can tell the user, but only choice cards (`decision`) can be answered.
 
 ## Tools
@@ -81,7 +83,7 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
 - **Order of checks** (`control::call`): the principal is live → rate limit (60 calls a minute per app, and per session
   for sessions on this computer without a token; first so a flood costs nothing) → level ceiling → read-only refusal → class and scope → bot, folder and no-bot
   allowances → the tool.
-- **Refusals** carry a code: `capability_denied`, `mode_escalation_denied`, `not_found` (also for a thread the
+- **Refusals** carry a code: `capability_denied`, `mode_escalation_denied`, `cant_hold`, `not_found` (also for a thread the
   caller can't see, including one on a bot it may no longer use: hidden, or out of its bots or the cloud's reach), `invalid_request`, `rate_limited`, `revoked`, `expired`.
 - **Idempotency**: `thread_launch`, `thread_send`, `routine_run` and `workflow_run` take `clientRequestId`. The same
   id from the same principal and tool returns the first result with `replayed: true` (kept 7 days: an older one counts as

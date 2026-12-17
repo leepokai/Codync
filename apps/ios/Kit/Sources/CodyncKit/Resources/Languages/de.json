@@ -2777,6 +2777,7 @@
   "Refuse the bot's requests to other bots while this many wait to start.": "Anfragen des Bots an andere Bots ablehnen, solange so viele auf ihren Start warten.",
   "From thread {name}": "Aus Thread „{name}“",
   "Waiting for another thread": "Wartet auf einen anderen Thread",
+  "Waiting for another bot": "Wartet auf einen anderen Bot",
   "Limit messages between threads": "Nachrichten zwischen Threads begrenzen",
   "One task's thread can't send the bot's other threads more than this many messages.": "Der Thread einer Aufgabe kann den anderen Threads des Bots nicht mehr als so viele Nachrichten senden.",
   "Limit waiting tasks": "Wartende Aufgaben begrenzen",
@@ -3035,5 +3036,7 @@
   "The original message was already sent. Your draft was kept.": "Die ursprüngliche Nachricht wurde bereits gesendet. Dein Entwurf wurde behalten.",
   "The original message was taken back again. Tap Send to send your edits.": "Die ursprüngliche Nachricht wurde erneut aus der Warteschlange genommen. Tippe auf „Senden“, um deine Änderungen zu senden.",
   "Couldn't confirm the original message. Your message was kept.": "Die ursprüngliche Nachricht konnte nicht überprüft werden. Deine Nachricht wurde behalten.",
-  "The original message was taken back again. Tap Resend to send your edits.": "Die ursprüngliche Nachricht wurde erneut aus der Warteschlange genommen. Tippe auf „Erneut senden“, um deine Änderungen zu senden."
+  "The original message was taken back again. Tap Resend to send your edits.": "Die ursprüngliche Nachricht wurde erneut aus der Warteschlange genommen. Tippe auf „Erneut senden“, um deine Änderungen zu senden.",
+  "Model list not loaded": "Modellliste nicht geladen",
+  "Already in this list": "Bereits in dieser Liste"
 }

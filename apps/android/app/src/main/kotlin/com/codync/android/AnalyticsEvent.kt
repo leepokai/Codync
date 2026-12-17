@@ -238,6 +238,13 @@ internal sealed class AnalyticsEvent(val name: String) {
             mapOf("outcome" to JsonPrimitive(if (failure == null) "played" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
     }
     /**
+     * Dictation's microphone took [delayMs] to deliver its first sound while the pill already ran: what was said meanwhile
+     * was lost (iOS `dictationSoundLate`).
+     */
+    data class DictationSoundLate(val delayMs: Long) : AnalyticsEvent("dictation_sound_late") {
+        override val properties get() = mapOf("delay_ms" to JsonPrimitive(delayMs), "pill_shown" to JsonPrimitive(true))
+    }
+    /**
      * Something another app shared went to a bot (`ShareToBot`), was held for its offline computer, or failed ([error]
      * set only then): how many files, whether it had text, whether the bot came from Recent. Never names or content.
      */

@@ -1,11 +1,11 @@
 //! A model picked in a thread (`setThreadModel`) and its bot's Thread settings, as a pick in a bot's chat makes the
 //! bot's own (`chat::chat_model`): with them on, the pick becomes the threads' agent, first of their chain, with the
 //! settings picked (a step the chain has keeps its command), and the agent that led them first behind it, the rest
-//! after, without the pick's login (`chain::behind_step`), at most [`MAX_FALLBACKS`]; new threads start on it. While
+//! after, without the pick's login (`chain::behind_step`); new threads start on it. While
 //! Thread settings are off a pick stays the thread's own: no default or chain changes, and the bot's chat's never does.
 //! Either way a pick that runs out of usage falls back along the chain as any thread does.
 
-use crate::agent::fallback::{MAX_FALLBACKS, chain, step_login};
+use crate::agent::fallback::{chain, step_login};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Fallback};
 use anyhow::Result;
@@ -36,8 +36,7 @@ fn led(owner: &BotConfig, head: &BotConfig) -> Option<(Fallback, Vec<Fallback>)>
     if agent == steps[0] {
         return None;
     }
-    let mut behind = chain::behind_step(steps, &agent);
-    behind.truncate(MAX_FALLBACKS);
+    let behind = chain::behind_step(steps, &agent);
     Some((agent, behind))
 }
 

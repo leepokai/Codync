@@ -106,11 +106,10 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     })
     return () => controller.abort()
   }, [store, bot.id, task.id, task.status, historyStream])
-  const [artifactId, setArtifactId] = useState<string | null>(null)
   const sidePanelKey = `${bot.id}/thread/${task.id}`
   const view = useRef<HTMLDivElement>(null)
   const panel = useSidePanel(view, keepsPanel ? sidePanelKey : null)
-  const { pane, change: changePanel } = panel
+  const { pane, change: changePanel, openArtifact, artifact: artifactId } = panel
   const setPane = (next: Pane) => changePanel({ pane: next })
   // Its terminals end when the thread leaves the window, and their tabs with them; its other tabs stay for next time.
   const left = useRef(pane)
@@ -157,11 +156,6 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   }, [hasPlan])
   const openThread = useContext(OpenThread)
   const openTask = openThread ? (taskId: string) => openThread({ computerId: store.computer.id, botId: bot.id }, taskId) : undefined
-  // An artifact opens over the conversation, so the panel stops covering it.
-  const openArtifact = (id: string) => {
-    setArtifactId(id)
-    panel.uncover()
-  }
 
   const row = (it: ChatItem) => {
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
@@ -170,7 +164,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     const start = it.kind === 'entry' && it.groupStart
     const cls = start ? 'chat-row group-start' : 'chat-row'
     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
-    if (e.botId === bot.id) return <ChatRow entry={e} groupStart={start} chat={bot} openArtifact={setArtifactId} />
+    if (e.botId === bot.id) return <ChatRow entry={e} groupStart={start} chat={bot} openArtifact={openArtifact} />
     if (e.id === told?.id) return <div className="chat-row group-start"><Told entry={e} /></div>
     // What the host told it later (a new brief) reads as a quote, not as something the user typed.
     if (isTold(e)) return <ToldQuote entry={e} />
@@ -191,7 +185,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
         </VStack>
       )
     }
-    if (e.kind === 'agent') return <VStack align="flex-start" gap={4} className={cls}><AgentBubble entry={e} plain openArtifact={setArtifactId} /></VStack>
+    if (e.kind === 'agent') return <VStack align="flex-start" gap={4} className={cls}><AgentBubble entry={e} plain openArtifact={openArtifact} /></VStack>
     return <ChatRow entry={e} groupStart={start} chat={bot} />
   }
 
@@ -299,7 +293,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
             </>
           )}
         </div>
-        {artifactId ? <ArtifactView botId={bot.id} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
+        {artifactId ? <ArtifactView botId={bot.id} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} /> : null}
       </div>
       {panel.frame ? <ChatSidePanel {...panel.frame}>
         {bot.plain ? <div className="details-panel"><div className="details-page"><div className="details-panes">

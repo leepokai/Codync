@@ -6,11 +6,20 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.64.3
+### zh-Hant
+- 備用 agent 不再限制最多 3 個，Bot 的設定和 Thread 設定裡都能加任意多個。
+- 同一個登入可以再加一次，搭配還沒用過的模型；清單裡已用掉的模型會標示為無法選擇。
+### en-US
+- Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
+- Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
+
 ## 2.64.0
 ### zh-Hant
 - Bot 設定裡的備用 agent 改成按住整列拖曳排序，每列直接有垃圾桶可以刪除；「使用中」標記會跟著那個 agent 移動。
 - Windows 11 上的計畫 thread 現在也由作業系統沙箱保持唯讀。計畫模式只在沙箱保得住 agent 的電腦和 agent 上提供（Mac、Windows 11、大部分 Linux；Hermes、Cline 等會把工作交給其他程式的 agent 不提供）：其他地方不再用 agent 的唯讀模式或複本代替，「計畫」選項會標示無法使用並說明原因。
 - Artifact 頁面的內容現在會延伸到頂部標題列下方，往下捲時在標題列後面模糊淡出，跟聊天一樣；一打開時頁面最上方仍完整顯示在標題列下面。
+- 同一個 routine 連續的執行，不論相隔多久（例如一天兩次），都會合併成一行並顯示次數，例如「Routine · Check in (13)」，上方時間是最近一次執行的時間。
 - 重送 thread 訊息時，舊版 Host 若無法確認原本的 thread，App 會保留訊息和附件並提示你更新。
 - 電腦從備份還原後，App 會重新載入 Bot 清單與聊天紀錄，並保留草稿。尚未確認送出的 thread 訊息即使被移除，仍可連同附件重送。
 - 電腦從備份還原後，App 重新連線時，資料庫會顯示還原的 Artifact 標題。
@@ -20,6 +29,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Reorder a bot's fallbacks by touching and holding a row and dragging it; each row has its own trash button, and "In use" stays with its agent.
 - On Windows 11, plan threads are now held read only by the OS sandbox too. Plan mode is offered only where the sandbox holds the agent (a Mac, Windows 11, most Linux computers; not for agents that hand work to other programs, such as Hermes and Cline): elsewhere it no longer falls back to the agent's read-only mode or a copy, and the Plan item shows it's unavailable and says why.
 - An open artifact now runs under its title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page still shows in full below the bar.
+- A routine's runs in a row now share one counted line however far apart they are (twice a day, say), such as "Routine · Check in (13)", under the time of its latest run.
 - If an older Host can't verify the original thread during a resend, the app keeps the message and its files and shows how to update.
 - After a backup restore, the app reloads the bot list and chats and keeps your drafts. Unconfirmed thread messages and files stay available to retry even if the message was removed on the computer.
 - After a backup restore, the Library shows the restored artifact titles when the app reconnects.

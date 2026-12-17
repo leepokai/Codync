@@ -36,6 +36,9 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
+    /// (`watchdog::fell_behind`).
+    HostFellBehind,
     /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
     /// on the same port; once per host run.
     LocalTokenRejected,
@@ -242,8 +245,8 @@ pub enum Event {
     OwnFolderSaveFailed,
     /// Codync started summarizing a bot's chat (`agent::bot::compaction`).
     ContextCompacted,
-    /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized
-    /// (`reason`: `analytics::CompactionFailure`).
+    /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized, or Claude
+    /// Code's compaction left no summary (`reason`: `analytics::CompactionFailure`).
     ContextCompactionFailed,
     UsageReadFailed,
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
@@ -362,6 +365,10 @@ pub enum Event {
     /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
     /// Codex on a config provider that needs no ChatGPT login wrongly said so, fixed in 2.58.1).
     SignInAskedBeforeFirst,
+    /// A bot's sign-in card waited on an agent the bot no longer runs as its own, and was cancelled (`agent`: the
+    /// card's; `stage`: `switched` when the bot moved to another agent or login, `answered` when its own agent answered
+    /// with the card still there, which is bug #1118, fixed in 2.64.3).
+    StaleSignInCard,
     ConnectionRequestExpired,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
@@ -412,6 +419,9 @@ pub enum Event {
     ThreadReplied,
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
+    /// A message crossed trust domains (`from`, `to`: `local` | `app` | `session` | `cloud`; `via`: `tell` |
+    /// `ask_chat` | `request` | `answer` | `thread_send`; `level`; `outcome`: `sent` | `refused` | `cant_hold`).
+    CrossDomainMessage,
     /// A thread was told its changes would conflict with another thread's (`files`).
     ThreadOverlapNoticed,
     /// Looking for threads whose changes conflict failed for a thread (`stage`), once a host run.
@@ -529,6 +539,8 @@ pub enum Event {
     FileShared,
     /// A voice note played from its start, or failed to (`outcome`).
     VoiceNotePlayed,
+    /// Dictation's open microphone delivered its first sound late (`delay_ms`, `pill_shown`).
+    DictationSoundLate,
     /// A shared PDF or text file shown in the app, or why it couldn't be (`kind`, `outcome`).
     FilePreviewOpened,
     /// A bot's `send_message` or `send_file` with `reply_to` (`tool`), quoted or sent without it (`outcome`).
@@ -676,6 +688,7 @@ impl Event {
             Self::MovedThreadEditOpened => "moved_thread_edit_opened",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::HostFellBehind => "host_fell_behind",
             Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
@@ -837,6 +850,7 @@ impl Event {
             Self::ConnectorHealthChanged => "connector_health_changed",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
+            Self::StaleSignInCard => "stale_sign_in_card",
             Self::ConnectionRequestExpired => "connection_request_expired",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
@@ -855,6 +869,7 @@ impl Event {
             Self::WorkTold => "work_told",
             Self::ThreadReplied => "thread_replied",
             Self::ThreadMessaged => "thread_messaged",
+            Self::CrossDomainMessage => "cross_domain_message",
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
             Self::ThreadOverlapFailed => "thread_overlap_failed",
             Self::ThreadWaitEnded => "thread_wait_ended",
@@ -916,6 +931,7 @@ impl Event {
             Self::VoiceNoteSent => "voice_note_sent",
             Self::FileShared => "file_shared",
             Self::VoiceNotePlayed => "voice_note_played",
+            Self::DictationSoundLate => "dictation_sound_late",
             Self::FilePreviewOpened => "file_preview_opened",
             Self::BotQuoted => "bot_quoted",
             Self::CredentialSaved => "credential_saved",

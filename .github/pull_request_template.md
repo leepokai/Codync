@@ -11,9 +11,14 @@ Screenshots and logs: mask every token, key, recovery code, OAuth code and email
 CI fails a PR that commits images or videos outside the asset folders, or carries a secret here or in its added lines.
 It also fails a PR that changes a client's UI files and ticks the UI change item with no image or video in this
 description: paste one, or write "N/A: <why>" on that item when nothing visible changes.
-A PR merges once CI passes, Greptile's confidence score on its latest commit is 4/5 or more (5/5 when it touches
-a sensitive path listed in tools/pr-gate.py), and every Greptile, Codex and Claude comment is answered: `Fixed in <sha>: …`, or `False positive: …` with evidence (a P2 may stay, with why), its thread then resolved.
-For a feature, reaching that is part of the PR.
+A PR that is merged itself needs CI to pass, a Greptile confidence score of 4/5 or more on its latest commit (5/5 when
+it touches a sensitive path listed in tools/pr-gate.py), and every Greptile, Codex and Claude comment answered: `Fixed in <sha>: …`, or `False positive: …` with evidence (a P2 may stay, with why), its thread then resolved.
+A PR from outside, a small fix included, will very likely be closed and its approach used in a version of
+our own that credits it (CONTRIBUTING.md#pull-requests).
+
+A PR from outside the project fails CI when it changes dependencies or lockfiles, build scripts or settings, CI,
+git hooks or agent instructions (a version bump included): take those out and open an issue saying what you need
+(CONTRIBUTING.md#build-and-dependency-changes).
 
 CI fails a PR into dev whose title isn't a Conventional Commit subject (`fix(host): keep the queue`, 72 characters
 at most).

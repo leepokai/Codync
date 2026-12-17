@@ -2777,6 +2777,7 @@
   "Refuse the bot's requests to other bots while this many wait to start.": "Отклонять запросы бота другим ботам, пока столько ждут начала.",
   "From thread {name}": "Из треда «{name}»",
   "Waiting for another thread": "Ждёт другой тред",
+  "Waiting for another bot": "Ждёт другого бота",
   "Limit messages between threads": "Ограничить сообщения между тредами",
   "One task's thread can't send the bot's other threads more than this many messages.": "Тред одной задачи не может отправить другим тредам бота больше этого числа сообщений.",
   "Limit waiting tasks": "Ограничить ожидающие задачи",
@@ -3035,5 +3036,7 @@
   "The original message was already sent. Your draft was kept.": "Исходное сообщение уже было отправлено. Черновик сохранён.",
   "The original message was taken back again. Tap Send to send your edits.": "Исходное сообщение снова убрано из очереди. Нажмите «Отправить», чтобы отправить изменения.",
   "Couldn't confirm the original message. Your message was kept.": "Не удалось проверить исходное сообщение. Ваше сообщение сохранено.",
-  "The original message was taken back again. Tap Resend to send your edits.": "Исходное сообщение снова убрано из очереди. Нажмите «Отправить снова», чтобы отправить изменения."
+  "The original message was taken back again. Tap Resend to send your edits.": "Исходное сообщение снова убрано из очереди. Нажмите «Отправить снова», чтобы отправить изменения.",
+  "Model list not loaded": "Список моделей не загружен",
+  "Already in this list": "Уже есть в этом списке"
 }

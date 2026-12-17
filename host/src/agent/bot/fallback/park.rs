@@ -117,7 +117,9 @@ impl Actor {
         let reason = self.relay.stopped.map(|(r, _)| r);
         // On another model of its own login too, while its own model's limit is used up (`settle_model`).
         let other_model = self.cfg.model != fallback::effective(&self.base, step).model;
-        let on = (step > 0 || other_model).then(|| same.unwrap_or_else(|| AgentStep::new(&self.cfg, step, reason)));
+        // Its place as it is now: two steps of one agent on one login and model (two commands) aren't told apart above.
+        let on = (step > 0 || other_model)
+            .then(|| same.map_or_else(|| AgentStep::new(&self.cfg, step, reason), |s| AgentStep { step, ..s }));
         self.hub.set_runtime(&bot, |r| r.agent_step = on);
     }
 

@@ -18,6 +18,11 @@ appId: com.pokai.Codync.ios.dev
     commands:
       - openLink: ${LINK}
       - runFlow: open-link-answer.yaml
+      # The first try's question can come up late, under the second's: answered too.
+      - runFlow:
+          when:
+            notVisible: ${EXPECT}
+          file: open-link-answer.yaml
 - extendedWaitUntil:
     visible: ${EXPECT}
     timeout: 20000

@@ -727,7 +727,7 @@ enum class ThreadPhase(val wire: String) {
 @Serializable
 enum class ThreadAwaiting(val wire: String) {
     @SerialName("user") User("user"), @SerialName("chat") Chat("chat"), @SerialName("thread") Thread("thread"),
-    @SerialName("resend") Resend("resend");
+    @SerialName("bot") Bot("bot"), @SerialName("resend") Resend("resend");
 
     companion object {
         fun of(wire: String?): ThreadAwaiting? = entries.firstOrNull { it.wire == wire }

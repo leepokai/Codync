@@ -37,9 +37,13 @@ the GitHub roles.
 
 `.github/workflows/contributor.yml` comments the link on a contributor's first merged pull request and first
 issue, and on our pull request into `dev` that first credits someone as co-author (`tools/contributor-invite.mjs`). The
-maintainer, bots and anyone who was credited or had a pull request merged before get no comment. The run's notice and
-summary count each outcome without names, and the run fails when an invite did; a rerun skips who was already invited
-there. The workflow runs from the default branch (`main`), so a change to it or the script works once released. A credit
+maintainer and bots get no comment, nor does a co-author who was credited or had a pull request merged before. Someone
+credited first whose own first pull request merges later does get the comment again, on that pull request. The run's
+notice and summary count each outcome without names, and the run fails when an invite did; a rerun skips who was already
+invited there. The co-author job runs one at a time per pull request, and GitHub keeps only one run waiting: starting a
+third cancels the waiting one, so if that was the real run and the newer one a dry run, run it again. It can miss a
+credit in a pull request of ours with more than 250 commits (GitHub's API lists no more) or one merged by rebase (its
+commits get new ids, so the credit looks like an earlier one); we use merge commits. The workflow runs from the default branch (`main`), so a change to it or the script works once released. A credit
 that merged before the workflow had this counts as invited the next time that person is credited, so invite them from
 *Actions → contributor → Run workflow* with the number of the pull request that first credited them (a dry run by
 default, whose log names who would be invited). The onboarding Server Guide has a "Link your GitHub" to-do that leads to

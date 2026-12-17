@@ -180,8 +180,15 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   doesn't depend on it, or ends its turn: a turn that ends while its question is open doesn't end the task, which
   waits for the answer (phase `awaiting`, `chat`; the agent's `Held::Question`) and goes on with it in the same
   session. `answer_thread` closes the question first, so the turn it starts never finds it still open. An answer to a
-  task that ended is refused (`ended`). Only for the bot's own tasks, one question at a time a thread (a second is
-  refused, `busy`); it goes when its task ends or is set aside, and with the host process. Counted in `chat_asked`
+  task that ended is refused (`ended`). For a task the chat handed out and a thread the user or an
+  outside app started, one question at a time a thread (a second is
+  refused, `busy`); it goes when its task ends or is set aside, and with the host process. An app's question carries its
+  level, and the chat's turn is held to it ([permissions](../architecture/permissions.md#who-talks-to-whom)). A question
+  from a thread the user or an app started also leaves a row in the chat, a notice with `threadAsk: {taskId, title,
+  app?: {label}, status, held?}` (`status`: `queued`, `working`, `done`, or `failed` when it closed unanswered, a host
+  restart included; `held`: the level the chat's turn was lowered to). When the chat's turn on any question is
+  stopped, or fails with no fallback agent left, before it answers, the question closes and its thread is told to go on
+  without it (`ask_chat::unheard`). Counted in `chat_asked`
   and `chat_answered`. A thread whose choice card waits for the user in the chat (a pending decision card
   of its own; an approval, a usage limit or a sign-in doesn't count) and has no question open refuses a plain `answer_thread` (`awaits_user`): before 2.58.3 the words were passed on as told and
   the call returned `working` while the card kept waiting, so the chat stopped the task and started a new one, losing
@@ -784,8 +791,7 @@ these names (the chat's are unchanged):
 
 Every working thread of one bot takes part, whoever started it: the bot's chat (`add_task`), the user, or an outside
 app over [MCP](mcp-access.md) that picked this bot, or a routine's run. Not a plan thread (it only reads), another
-bot's threads (a thread the bot handed out reaches another bot through its chat, `ask_chat`; an outside app's
-thread can't call it: its ceiling holds it back, and its task isn't the chat's), and never
+bot's threads (a thread reaches another bot through its own bot's chat, `ask_chat`), and never
 threads without a bot, which don't talk to each other at all (`peer::takes_part`; refused as `excluded`).
 
 Each thread works at its domain level (`work::level::domain_on_owner`, combined with its turn's carried ceiling): an
@@ -1614,7 +1620,7 @@ known after its earlier task is gone (`known`) (`worktree.rs`), how a bot stands
 (`dispatch.rs`), the watchdog's signals (looping, failing, quiet, a card overdue), its hourly hold and its reasons,
 only the bot's own tasks watched, a wake-up dropped once its task moved on and its analytics (`watch.rs`), the host
 watchdog's verdict, a computer that slept and the mark reported once (`watchdog.rs`), `recall_task` by id, query and
-latest, its pages of steps and 30 days (`recall.rs`), `ask_chat` refused outside a handed-out task and while a question waits, its answer passed on as words and closing it, and its end with its task (`ask_chat.rs`), a task ended over a week ago leaving the box for the archive
+latest, its pages of steps and 30 days (`recall.rs`), `ask_chat` refused in a routine's run and a plan thread and while a question waits, its answer passed on as words and closing it, and its end with its task (`ask_chat.rs`), a task ended over a week ago leaving the box for the archive
 at host start (`mod.rs`), the archive, parked threads coming back in their session, `threadKeepDays`, paging and an
 older host's past tasks (`archive.rs`, `store/archive.rs`), the terminal's Delete old threads choices and older pages
 (`tui/app/thread_keep.rs`, `tui/manage/older.rs`), the user's words a dropped turn gave back heard once (`thread.rs`), the agent a new thread starts on (`agent/fallback/mod.rs`), a thread's held message sent again however

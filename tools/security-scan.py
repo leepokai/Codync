@@ -341,7 +341,9 @@ def sarif(findings):
 
 
 def pull_request(number, pinned):
-    """The PR's merge base with its base branch and its head, fetched without a checkout."""
+    """The PR's merge base with its base branch, its head, its base branch and that branch's commit, fetched without a
+    checkout. The commit is resolved once, here: the configs come from it and the result names it, even if another
+    fetch moves `origin/<branch>` while the scan runs."""
     about = json.loads(subprocess.run(["gh", "pr", "view", number, "--json", "headRefOid,baseRefName"],
                                       check=True, capture_output=True, text=True).stdout)
     head = about["headRefOid"]
@@ -350,8 +352,9 @@ def pull_request(number, pinned):
         sys.exit(3)
     # dev too: the result names dev's copy of this script, whatever the PR's base.
     git("fetch", "-q", "origin", *sorted({about["baseRefName"], "dev"}), f"pull/{number}/head")
-    base = f"origin/{about['baseRefName']}"
-    return git("merge-base", base, head).strip(), head, base
+    branch = about["baseRefName"]
+    base = git("rev-parse", f"origin/{branch}").strip()
+    return git("merge-base", base, head).strip(), head, branch, base
 
 
 def result_path(number):
@@ -370,15 +373,14 @@ def tool_states(findings, timings):
     return states
 
 
-def scan_result(number, head, base, config_ref, findings, timings, code):
+def scan_result(number, head, base, branch, config_ref, findings, timings, code):
     """The machine-readable result of a pull request's scan. A key the workflow checks, each from git itself: the
     configs' base commit against its branch on GitHub now (a stale base), and this script's blob against dev's copy (a scan
     that didn't run dev's script)."""
-    branch = config_ref.removeprefix("origin/")
     live = git("ls-remote", "origin", f"refs/heads/{branch}").split()
     return {
         "pr": int(number), "head": head, "merge_base": base, "base_branch": branch,
-        "base_commit": git("rev-parse", config_ref).strip(), "base_live": live[0] if live else "",
+        "base_commit": config_ref, "base_live": live[0] if live else "",
         "script": git("hash-object", __file__).strip(),
         "script_at_dev": git("rev-parse", "origin/dev:tools/security-scan.py").strip(),
         "tools": tool_states(findings, timings), "exit": code,
@@ -388,11 +390,13 @@ def scan_result(number, head, base, config_ref, findings, timings, code):
 
 
 def write_result(path, result):
-    """Canonical JSON (sorted keys, no spaces, ASCII only), so the workflow can compare its hash with the file's."""
+    """Canonical JSON (sorted keys, no spaces, ASCII only), so the workflow can compare its hash with the file's. Written
+    to a file of this run's own and moved into place, so two scans of the same PR never write into each other's file:
+    the last to finish leaves its whole result."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_suffix(".partial")
-    partial.write_text(json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=True))
-    partial.replace(path)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f"{path.stem}.", suffix=".partial", delete=False) as partial:
+        partial.write(json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=True))
+    Path(partial.name).replace(path)
 
 
 def option(args, name):
@@ -404,7 +408,7 @@ def main(args):
     if args and args[0].isdigit():
         result = result_path(args[0])
         result.unlink(missing_ok=True)
-        base, head, config_ref = pull_request(args[0], option(args, "--head"))
+        base, head, branch, config_ref = pull_request(args[0], option(args, "--head"))
         honour_markers = False
     elif option(args, "--base") and option(args, "--head"):
         config_ref, head = git("rev-parse", option(args, "--base")).strip(), git("rev-parse", option(args, "--head")).strip()
@@ -425,7 +429,7 @@ def main(args):
     if path := option(args, "--sarif"):
         Path(path).write_text(json.dumps(sarif(findings), indent=1))
     if result:
-        write_result(result, scan_result(args[0], head, base, config_ref, findings, timings, code))
+        write_result(result, scan_result(args[0], head, base, branch, config_ref, findings, timings, code))
         print(f"result: {result}")
     return code
 

@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -145,7 +146,7 @@ import com.kyant.shapes.Capsule
             note?.let { Text(it, style = Type.caption, color = Palette.secondary) }
             detail?.let { Text(it, style = Type.caption, color = Palette.tertiary) }
         }
-        Text(tr(level), style = Type.body, color = Palette.secondary)
+        Text(tr(level), style = Type.body, color = Palette.secondary, textAlign = TextAlign.End)
     }
 }
 

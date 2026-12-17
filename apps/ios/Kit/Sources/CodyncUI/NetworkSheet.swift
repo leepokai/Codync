@@ -126,7 +126,7 @@ private struct AccessRuleRow: View {
                 if let detail { Text(detail).font(.caption).foregroundStyle(Palette.tertiary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 12)
-            Text(L10n.tr(level)).foregroundStyle(Palette.secondary)
+            Text(L10n.tr(level)).foregroundStyle(Palette.secondary).multilineTextAlignment(.trailing)
         }
         .accessibilityElement(children: .combine)
     }

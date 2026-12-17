@@ -93,7 +93,7 @@ pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
             let mut data = e.data.clone();
             data["status"] = "failed".into();
             hub.set_entry(&e.id, &data);
-            peer::undelivered(hub, &e.bot_id, &data, peer::Undelivered::Restart);
+            peer::undelivered(hub, &e.bot_id, std::slice::from_ref(&data), peer::Undelivered::Restart);
         }
         analytics::queued_message_restored(hub, outcome);
     }

@@ -36,6 +36,10 @@ pub const STATUS: &str = "work_status";
 /// ([`named`]).
 pub const FROM: &str = "fromThread";
 
+/// The field of such a message's `data` that holds the id of the task it was sent to: the thread it waits in may work
+/// on another by the time it is dropped ([`undelivered`]).
+const TO: &str = "toTask";
+
 /// How a thread's wait for another thread ended: `thread_wait_ended`'s `outcome`.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -273,7 +277,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
                 return Err(refused("cant_hold", why));
             }
         }
-        let mut data = json!({"text": text, "from": "host", FROM: from});
+        let mut data = json!({"text": text, "from": "host", FROM: from, TO: id});
         if level.is_ceiling() || sender_by.is_some() {
             msg_level::stamp(&mut data, level);
         }
@@ -536,20 +540,28 @@ pub enum Undelivered {
     Stop,
 }
 
-/// The message `data` that waited for thread `to` never went out: the thread that sent it hears so, while its own task
-/// works. A wait for an answer that a Stop cuts off is told by [`gone`]; a restart forgot the wait itself.
-pub fn undelivered(hub: &Arc<Hub>, to: &str, data: &Value, after: Undelivered) {
-    let Some(sender) = data[FROM]["taskId"].as_str().filter(|_| data[FROM]["ended"] != true) else { return };
-    if after == Undelivered::Stop && data["ask"] == true {
-        return;
+/// The messages `dropped` that waited for thread `to` never went out: each thread that sent any hears so once, while its
+/// own task works. A wait for an answer that a Stop cuts off is told by [`gone`]; a restart forgot the wait itself.
+pub fn undelivered(hub: &Arc<Hub>, to: &str, dropped: &[Value], after: Undelivered) {
+    let mut senders = std::collections::HashSet::new();
+    for data in dropped {
+        let Some(sender) = data[FROM]["taskId"].as_str().filter(|_| data[FROM]["ended"] != true) else { continue };
+        let Some(target) = data[TO].as_str() else { continue };
+        if !(after == Undelivered::Stop && data["ask"] == true) && senders.insert(sender) {
+            tell_undelivered(hub, to, sender, target, after);
+        }
     }
+}
+
+/// [`undelivered`] for the task `sender`, whose message to the task `target` waited for thread `to`.
+fn tell_undelivered(hub: &Arc<Hub>, to: &str, sender: &str, target: &str, after: Undelivered) {
     let Some(owner) = hub.store.bot(to).ok().flatten().map(|row| row.config.owner().to_owned()) else { return };
     // Under the box's lock: a Stop that takes the sender's task too is saved by now.
     let _g = hub.work.boxes.locked();
     let tasks = tasks::load(&hub.store, &owner);
     let sender = tasks.iter().find(|t| t.id == sender && t.status == Status::Working);
     let told = sender.is_some_and(|sender| {
-        let target = tasks.iter().rfind(|t| t.thread.as_deref() == Some(to));
+        let target = tasks.iter().find(|t| t.id == target);
         let mut from = target.map_or_else(|| json!({"taskId": "", "title": ""}), |t| named(hub, sender, t));
         from["ended"] = true.into();
         let text =
@@ -946,7 +958,9 @@ mod tests {
     async fn a_thread_hears_at_host_start_that_its_queued_message_never_arrived() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         let queued = |to: &str, from: &str| {
-            let data = json!({"text": "hi", "from": "host", "status": "queued", "ask": true, FROM: {"taskId": from}});
+            let task = if to == "thread-4" { "d" } else { "c" };
+            let data = json!({"text": "hi", "from": "host", "status": "queued", "ask": true, FROM: {"taskId": from},
+                TO: task});
             let entry = hub.add_entry(&crate::store::Lane::main(to), crate::store::EntryKind::User, 1, &data);
             entry.expect("saved")
         };
@@ -958,9 +972,14 @@ mod tests {
         crate::chat::messages::hand_on_queued(&hub, left);
         assert_eq!(never_read(&hub, "thread-1"), ["d"]);
         assert_eq!(never_read(&hub, "thread-4"), Vec::<String>::new(), "its task ended: nothing wakes it");
-        let notice = json!({"text": "x", FROM: {"taskId": "a", "ended": true}});
-        undelivered(&hub, "thread-4", &notice, Undelivered::Restart);
+        let notice = json!({"text": "x", FROM: {"taskId": "a", "ended": true}, TO: "d"});
+        undelivered(&hub, "thread-4", &[notice], Undelivered::Restart);
         assert_eq!(never_read(&hub, "thread-1").len(), 1, "a notice that never arrived is told no one");
+
+        // `w` gave way: its task has no thread now, and is named all the same; two messages are one notice.
+        let to_w = json!({"text": "x", FROM: {"taskId": "b"}, TO: "w"});
+        undelivered(&hub, "thread-4", &[to_w.clone(), to_w], Undelivered::Stop);
+        assert_eq!(never_read(&hub, "thread-2"), ["w"]);
     }
 
     #[tokio::test]

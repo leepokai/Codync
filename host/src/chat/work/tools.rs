@@ -194,7 +194,7 @@ fn call_now(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Valu
     match name {
         ADD => add(hub, chat, args),
         "steer_task" => steer_task(hub, bot, users_words(hub, chat), args),
-        TELL => tell(hub, bot, args),
+        TELL => tell(hub, bot, users_words(hub, chat).is_some(), args),
         "work_status" => status(hub, bot),
         "recall_task" => recall::call(hub, bot, args),
         _ => bail!("unknown work tool: {name}"),
@@ -467,10 +467,18 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, words: Option<String>, args: &Value) ->
     Ok(answer)
 }
 
-fn tell(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
+/// `tell_thread` from a chat of `bot`'s. `by_user`: its turn answers the user there ([`users_words`]).
+fn tell(hub: &Arc<Hub>, bot: &str, by_user: bool, args: &Value) -> Result<Value> {
     let (now, reply) = (args["now"] == true, args["reply"] == true);
     let mut kind = None;
     let told = told(hub, bot, args, now, if reply { Passed::Asked } else { Passed::Told }, &mut kind);
+    // The words went out by now: a count that can't be saved is no reason to have the chat send them again.
+    if by_user
+        && let Ok((id, _)) = &told
+        && let Err(error) = tell::starts_over(hub, bot, id)
+    {
+        tracing::warn!(bot, task = id, error = format!("{error:#}"), "couldn't start a thread's rounds over");
+    }
     let mut properties = match &told {
         Ok((_, to)) => json!({"outcome": "told", "to": to.to(), "now": now, "reply": reply}),
         Err(error) => {
@@ -539,12 +547,6 @@ fn told(
     }
     *kind = the_bots(hub, bot, id)?;
     let to = tell::tell(hub, bot, id, words, now, passed, Ended::Reopen)?;
-    // The words went out by now: a count that can't be saved is no reason to have the chat send them again.
-    if users_words(hub, bot).is_some()
-        && let Err(error) = tell::starts_over(hub, bot, id)
-    {
-        tracing::warn!(bot, task = id, error = format!("{error:#}"), "couldn't start a thread's rounds over");
-    }
     Ok((id.to_owned(), to))
 }
 
@@ -703,6 +705,9 @@ mod tests {
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
         hub.store.save_bot(&thread).expect("saved");
+        let group = crate::chat::group::chats::id("g1", "b1");
+        let chat = BotConfig { thread_of: Some("b1".into()), ..bot(&group, "Mika", "/tmp") };
+        hub.store.save_bot(&chat).expect("saved");
         for status in ["waiting", "working", "done"] {
             let mut task = json!({"id": "i1", "title": "Docs", "brief": "x", "status": status, "order": 1,
                 "createdAt": 0, "hops": 8});
@@ -711,14 +716,14 @@ mod tests {
                 task["thread"] = "thread-1".into();
             }
             let tasks = json!([task]).to_string();
-            let say = || {
+            let say = |chat: &str| {
                 hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks).expect("saved");
                 hub.work.answering("thread-1", 8);
-                call_now(&hub, "b1", TELL, &json!({"thread": "i1", "text": "go on"})).expect("told");
+                call_now(&hub, chat, TELL, &json!({"thread": "i1", "text": "go on"})).expect("told");
                 (hub.work.hops("thread-1"), tasks::load(&hub.store, "b1")[0].hops)
             };
             hub.set_runtime("b1", |r| r.message = None);
-            assert_eq!(say().0, 8, "{status}: no word of the user's");
+            assert_eq!(say("b1").0, 8, "{status}: no word of the user's");
             let typed = hub.add_entry(
                 &crate::store::Lane::main("b1"),
                 crate::store::EntryKind::User,
@@ -728,7 +733,8 @@ mod tests {
             hub.set_runtime("b1", |r| r.message = typed.map(|e| e.id));
             // A waiting task has no thread yet: it starts in the count saved with it (`dispatch::begin`).
             let thread = if status == "waiting" { 8 } else { 1 };
-            assert_eq!(say(), (thread, 1), "{status}: the user's word");
+            assert_eq!(say("b1"), (thread, 1), "{status}: the user's word");
+            assert_eq!(say(&group).0, 8, "{status}: a group's turn isn't the user's word, whatever b1's chat answers");
         }
     }
 

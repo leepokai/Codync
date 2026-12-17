@@ -3238,6 +3238,7 @@ async fn a_thread_hears_that_its_message_was_never_read_when_the_other_one_is_st
     let oauth = task(&host, &bot, "OAuth", "working").await;
     let tell = json!({"botId": oauth["thread"], "name": "tell_thread",
         "arguments": {"thread": refactor["id"], "text": "the API moved"}});
+    host.call("chatCall", tell.clone()).await;
     host.call("chatCall", tell).await;
     host.reply(&bot, "STEER stop|Refactor").await;
     task(&host, &bot, "Refactor", "stopped").await;

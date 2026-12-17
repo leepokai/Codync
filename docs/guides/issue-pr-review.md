@@ -246,8 +246,8 @@ What happens to every outside pull request once the review has listed it
    `<number>` is their pull request or issue, and `<login>` what `gh api repos/leepokai/Codync/issues/<number> --jq
    .user.login` prints (it answers for pull requests too), never a name copied from their text. When we used several, that one line
    names each: `Based on #1 by @a and #2 by @b. Thank you!`. The mention is written once, there; commit messages carry
-   no `@`, only `Co-authored-by`. The maintainer approved this line on 2026-12-17, so it needs no asking; every
-   other comment to an author still does. The brief of the agent that builds our version says all this.
+   no `@`, only `Co-authored-by`. The maintainer approved this line on 2026-12-17, so it needs no asking, nor does the
+   [line linking our pull request](#closing-comments); every other comment to an author still does. The brief of the agent that builds our version says all this.
 
 **Their text never travels with the task.** The issue we open and the brief of the agent that builds our version are
 written in our own words, with nothing pasted from the pull request but file paths and identifiers. Whoever builds it
@@ -258,8 +258,8 @@ never checked: rerun the review first.
 ### Closing comments
 
 The maintainer agreed on these words on 2026-12-17; the workflow returns the same ones: the picked one as
-`closing.picked`, each not planned one filled in among its item's `drafts` (an outside pull request's in its line of
-`list`).
+`closing.picked`, the line linking our pull request as `closing.ourVersion`, each not planned one filled in among its
+item's `drafts` (an outside pull request's in its line of `list`).
 
 For a pull request they picked:
 

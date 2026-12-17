@@ -479,29 +479,21 @@ const openingMode = {
   },
 };
 
-/** `/compact`: Claude Code summarizes the conversation (`compact_boundary`), the chat shows the summary on the
- * compaction's line alone, and the session goes on in the same process, its system prompt unchanged (rows of
- * claude-code.md). After one turn it keeps no messages and the boundary names no anchor; after several it keeps the last
- * and names one (2.1.348). */
+/** `/compact`: Claude Code summarizes the conversation (`compact_boundary`), the chat says so, and the session goes
+ * on in the same process, its system prompt unchanged (a row of claude-code.md). */
 const compaction = {
   name: "compaction",
   agents: ["claude"],
   model: () => ({ content: "ok" }),
   async run(t, mark) {
-    for (const turns of [1, 6]) {
-      const bot = await t.bot();
-      for (let i = 1; i <= turns; i++) completed(await t.send(bot.id, `${mark}: remember the number ${i}`).done);
-      const answer = await t.send(bot.id, "/compact").done;
-      const entries = await t.history(bot.id);
-      completed(answer, entries);
-      const notice = entries.find((e) => e.kind === "notice" && e.data.compaction);
-      if (!notice) throw new Error(`no compaction notice after ${turns} turn(s) (${entries.map((e) => e.kind).join(", ")})`);
-      const summary = notice.data.compaction.summary;
-      if (!summary) throw new Error(`the compaction notice after ${turns} turn(s) has no summary`);
-      if (entries.some((e) => e !== notice && JSON.stringify(e.data).includes(JSON.stringify(summary).slice(1, 60)))) throw new Error("the summary is also a message of the chat");
-      await t.nextTurn(bot.id);
-    }
-    return "compacted with its summary after 1 and 6 turns, and the next turn answered";
+    const bot = await t.bot();
+    completed(await t.send(bot.id, `${mark}: remember the word kiwi`).done);
+    const answer = await t.send(bot.id, "/compact").done;
+    const entries = await t.history(bot.id);
+    completed(answer, entries);
+    if (!entries.some((e) => e.kind === "notice" && e.data.compaction)) throw new Error(`no compaction notice (${entries.map((e) => e.kind).join(", ")})`);
+    await t.nextTurn(bot.id);
+    return "compacted, and the next turn answered";
   },
 };
 

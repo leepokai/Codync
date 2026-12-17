@@ -1,8 +1,8 @@
 # Dependency updates
 
 Every dependency stays on its latest stable release, majors included. [Dependabot](https://docs.github.com/en/code-security/dependabot)
-opens the pull requests every week (`.github/dependabot.yml`), and a bot of ours finishes each one like
-[a change of our own](after-code-change.md) and merges it into `dev`.
+opens the pull requests every week (`.github/dependabot.yml`; a [security update](#security-updates) at once), and a
+bot of ours finishes each one like [a change of our own](after-code-change.md) and merges it into `dev`.
 
 ## What Dependabot opens
 
@@ -16,7 +16,8 @@ opens the pull requests every week (`.github/dependabot.yml`), and a bot of ours
 | github-actions | `/` (`.github/workflows/`) | `ci(deps)` |
 
 - **When**: every Monday at 06:00 Asia/Taipei (Sunday 22:00 UTC). A routine that processes them runs a few hours later.
-- **Into `dev`** (`target-branch: dev`), never `main`.
+- **Into `dev`** (`target-branch: dev`), never `main`; a security update opens on `main` and is
+  [moved to `dev`](#security-updates) at once.
 - **Grouped**: one pull request per folder for all its minor and patch updates (the `minor` group); each major update
   is a pull request of its own, so its migration has room. At most 5 open pull requests per folder.
 - **Cooldown**: Dependabot offers a release only once it is 7 days old. A freshly published version is the one most

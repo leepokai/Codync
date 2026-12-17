@@ -418,6 +418,9 @@ x = await run('issue 91', { ...issue, 'judge:': { ...bug, drafts: { ...bug.draft
 check(postedWith(x, 'post:issue#91').includes(`--sha256 ${createHash('sha256').update(x.comment.text).digest('hex')}`) && !x.comment.text.includes('\r'), 'the hash is of the text as UTF-8')
 x = await run('pr 92', { ...pr, 'security:': { ...clean, facts: { ...facts, external: false } } })
 check(x.outcome === 'merged' && !x.ran('post:') && !x.results[0].comments.length, 'our own PR has no author to thank')
+// Our own already fixed PR gets no comment either, so nothing closes it but the session.
+x = await run('pr 92', { ...pr, 'security:': { ...clean, facts: { ...facts, external: false } }, 'judge:': { ...bug, status: 'superseded', status_evidence: '#700' } })
+check(x.outcome === 'close' && !x.ran('post:') && x.results[0].next.includes('gh pr close'), `our own PR that dev already covers is still closed: ${x.results[0].next}`)
 x = await run('issue 93', issue)
 for (const p of ['judge:issue#93', 'confirm:issue#93']) check(x.prompts[p].includes('nobody reading it first') && x.prompts[p].includes('Never describe a security hole') && x.prompts[p].includes('latest question'), `${p} knows its comment is posted as written`)
 

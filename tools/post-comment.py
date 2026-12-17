@@ -61,7 +61,8 @@ def text_problem(text, sha256=None):
         return "the comment is empty"
     if sha256 and hashlib.sha256(text.encode()).hexdigest() != sha256:
         return "the text is not the one that was written (--sha256)"
-    found = [kind for line in text.splitlines() for kind in load_validation().secrets(line)]
+    secrets = load_validation().secrets
+    found = [kind for line in text.splitlines() for kind in secrets(line)]
     if found:
         return f"it holds a secret ({', '.join(found)})"
     if LOCAL_PATH.search(text):

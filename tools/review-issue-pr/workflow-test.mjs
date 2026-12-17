@@ -299,7 +299,7 @@ check(x.outcome === 'merged' && x.ran('security:code') && x.passed['after-code-c
 
 // Early exit: already fixed, superseded or obsolete closes with a comment, no worktree.
 x = await runMerge('pr 48', { ...pr, 'judge:': { ...bug, status: 'superseded', status_evidence: '#700' } })
-check(x.outcome === 'close' && !x.ran('confirm:') && postedWith(x, 'post:pr#48').includes(`--kind fixed`) && postedWith(x, 'post:pr#48').includes('--close completed'), `superseded closes: ${x.outcome}`)
+check(x.outcome === 'close' && !x.ran('confirm:') && postedWith(x, 'post:pr#48').includes('--kind fixed') && postedWith(x, 'post:pr#48').includes('--close completed'), `superseded closes: ${x.outcome}`)
 check(x.prompts['post:pr#48'].includes('First check the evidence') && x.prompts['post:pr#48'].includes('"#700"') && x.models['post:pr#48'] === 'opus', 'what the judge read is checked before the comment says it')
 check(x.prompts['judge:pr#48'].includes('An open PR never supersedes'), 'only merged work supersedes an item')
 x = await runMerge('issue 53', { ...issue, 'judge:': { ...bug, status: 'already_fixed', status_evidence: 'abc123' } })

@@ -891,6 +891,7 @@ class RestoredHistoryTest {
                 val replacement = requireNotNull(crashDrafts).single()
                 assertTrue(replacement.nonce != held.nonce)
                 assertEquals(mapOf(held.nonce to entryId), replacement.priorThreadSends)
+                assertEquals(setOf(held.nonce), replacement.priorThreadRemovals)
                 assertEquals(held.files, replacement.files)
                 assertEquals(held, state.value.threadAttempt(held.nonce))
                 assertEquals(ThreadSendEvidence.Removed(entryId), state.value.threadSendEvidence[held.nonce])
@@ -1017,6 +1018,7 @@ class RestoredHistoryTest {
             withHistoryStream(308, 0) {
                 val sync = requireNotNull(state.first { it.threadRetrySync() != null }.threadRetrySync())
                 val calls = mutableListOf<String>()
+                var insertNewer = newerComposer
                 val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
                     val request = payload().jsonObject
                     calls += method
@@ -1027,34 +1029,57 @@ class RestoredHistoryTest {
                         }
                         "history" -> {
                             assertEquals(body("botId" to original.botId, "entryId" to failed.id), request)
-                            if (newerComposer) updateDraft(newer)
+                            if (insertNewer) {
+                                insertNewer = false
+                                updateDraft(newer)
+                            }
                             page(failed)
                         }
                         else -> error("Recovery must not send or upload: $method")
                     }
                 }
-                retryThreadSend(task.id, state.value.threadSends.getValue(task.id).single()) { link }
-                actions[threadDraftSendKey(draft.botId)]?.join()
-                assertEquals(listOf("threadEntries", "history"), calls)
-                val after = state.value
-                val recovered = if (newerComposer) {
-                    assertEquals(newer, after.drafts[draft.botId])
-                    val pending = after.threadSends.getValue(task.id).single()
-                    assertEquals(SendStatus.Failed, pending.status)
-                    assertEquals(held.nonce, pending.nonce)
-                    assertEquals(remaining, pending.files)
-                    assertNull(after.lastRecall)
-                    requireNotNull(after.threadAttempt(held.nonce))
-                } else {
-                    assertNull(after.threadSends[task.id])
-                    assertNull(after.threadAttempt(held.nonce))
-                    assertEquals(draft.botId, after.lastRecall?.draftKey)
-                    after.drafts.getValue(draft.botId).also { assertTrue(it.nonce != held.nonce) }
+                suspend fun retry() {
+                    calls.clear()
+                    retryThreadSend(task.id, state.value.threadSends.getValue(task.id).single()) { link }
+                    actions[threadDraftSendKey(draft.botId)]?.join()
+                    assertEquals(listOf("threadEntries", "history"), calls)
                 }
+                retry()
+                if (newerComposer) {
+                    repeat(2) { index ->
+                        if (index > 0) retry()
+                        val after = state.value
+                        assertEquals(newer, after.drafts[draft.botId])
+                        val pending = after.threadSends.getValue(task.id).single()
+                        assertEquals(SendStatus.Failed, pending.status)
+                        assertEquals(held.nonce, pending.nonce)
+                        assertEquals(held.files, pending.files)
+                        assertNull(after.lastRecall)
+                        assertEquals(held, after.threadAttempt(held.nonce))
+                    }
+                    draftWriter?.join()
+                    assertEquals(setOf(newer, held), withContext(Dispatchers.IO) { requireNotNull(draftBook).read().toSet() })
+                    editDraft(draft.botId, "")
+                    retry()
+                }
+                val after = state.value
+                assertNull(after.threadSends[task.id])
+                assertNull(after.threadAttempt(held.nonce))
+                assertEquals(draft.botId, after.lastRecall?.draftKey)
+                val recovered = after.drafts.getValue(draft.botId)
+                assertTrue(recovered.nonce != held.nonce)
                 assertEquals(held.text, recovered.text)
                 assertEquals(remaining, recovered.files)
                 assertEquals(held.pasted, recovered.pasted)
                 assertEquals(held.threadRecalls, recovered.threadRecalls)
+                assertEquals(mapOf(held.nonce to failed.id), recovered.priorThreadSends)
+                assertEquals(held.files.size, recovered.threadRepairFileCount)
+                calls.clear()
+                sendToThread(BOT, task.id, original.botId, draft.botId, recovered.text, acceptedLink = { link })
+                actions[threadDraftSendKey(draft.botId)]?.join()
+                assertTrue(calls.isEmpty())
+                assertEquals(THREAD_DRAFT_MISSING_FILES, state.value.threadDraftNotice?.message)
+                assertEquals(recovered, state.value.drafts[draft.botId])
                 draftWriter?.join()
                 withContext(Dispatchers.IO) {
                     assertEquals(after.drafts, requireNotNull(draftBook).recover(emptySet()).associateBy { it.botId })
@@ -1098,6 +1123,136 @@ class RestoredHistoryTest {
                 assertNull(state.value.drafts[draft.botId])
                 draftWriter?.join()
                 assertTrue(withContext(Dispatchers.IO) { requireNotNull(draftBook).read().isEmpty() })
+            }
+        }
+
+    @Test fun aRepairedEditRechecksBothAttemptIdentitiesAfterRelaunchBeforeSending() =
+        withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            val earlier = editReceipt(original, draft.nonce, "queued").copy(id = "earlier-edit", seq = 32, rev = 307)
+            val next = UUID.randomUUID().toString()
+            val failed = editReceipt(original, next, "failed")
+            withHistoryStream(308, 0) {
+                val sync = requireNotNull(state.first { it.threadRetrySync() != null }.threadRetrySync())
+                val held = draft.asThreadAttempt(40)
+                mutableState.update { it.copy(drafts = mapOf(held.botId to held)).restoringThreadAttempts() }
+                val removed = earlier.copy(rev = 308, data = JsonObject(earlier.data + ("removed" to JsonPrimitive(true))))
+                receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(original.botId, removed)))
+                mutableState.update { it.retryingThreadSend(task.id, held.nonce).preparingThreadRetry(task.id, held.nonce, sync, next) }
+                val later = requireNotNull(state.value.threadAttempt(next))
+                assertEquals(setOf(draft.nonce), later.priorThreadRemovals)
+                restoreEditWithMissingAttachment(later, failed)
+                val checked = mutableListOf<String>()
+                val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
+                    val request = payload().jsonObject
+                    when (method) {
+                        "threadEntries" -> page()
+                        "history" -> {
+                            val entryId = requireNotNull(request.text("entryId"))
+                            checked += entryId
+                            if (entryId == failed.id) page(failed) else page()
+                        }
+                        else -> error("Repair must not write: $method")
+                    }
+                }
+                retryThreadSend(task.id, state.value.threadSends.getValue(task.id).single()) { link }
+                actions[threadDraftSendKey(draft.botId)]?.join()
+                assertEquals(listOf(earlier.id, failed.id), checked)
+                assertTrue(state.value.threadSends.isEmpty())
+                draftWriter?.join()
+            }
+
+            val parent = Job()
+            val fresh = AppStore(application, local, state.value.computer, local.contextId, 0, parent, {}, {})
+            try {
+                fresh.open()
+                fresh.applyMirrorBatch(listOf(hello(308), MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 306, work = listOf(task)))))
+                fresh.refresh()
+                fresh.watchThread(original.botId)
+                fresh.mutableState.update { it.copy(threadEntries = mapOf(original.botId to emptyList())) }
+                fresh.withHistoryStream(308, 0) {
+                    val sync = requireNotNull(fresh.state.first { it.threadRetrySync() != null }.threadRetrySync())
+                    val repaired = fresh.state.value.drafts.getValue(draft.botId)
+                    val prior = mapOf(draft.nonce to earlier.id, next to failed.id)
+                    assertEquals(prior, repaired.priorThreadSends)
+                    assertEquals(setOf(draft.nonce), repaired.priorThreadRemovals)
+                    assertEquals(2, repaired.files.size)
+                    val replacement = OutgoingFile("", "replacement.txt", 4, "replacement-upload")
+                    fresh.addDraftFiles(draft.botId, listOf(replacement))
+                    val ready = fresh.state.value.drafts.getValue(draft.botId)
+
+                    suspend fun submit(link: ThreadDraftLink) {
+                        fresh.sendToThread(BOT, task.id, original.botId, draft.botId, ready.text, acceptedLink = { link })
+                        fresh.actions[threadDraftSendKey(draft.botId)]?.join()
+                    }
+                    val accepted = earlier.copy(data = JsonObject(earlier.data + ("status" to JsonPrimitive("sent"))))
+                    val sending = earlier.copy(data = JsonObject(earlier.data + ("steering" to JsonPrimitive(true))))
+                    val malformed = JsonObject(emptyMap())
+                    for (exact in listOf(page(earlier), page(accepted), page(sending), page(earlier.copy(botId = "wrong-thread")),
+                        page(earlier.copy(id = "wrong-id")), page(earlier.copy(data = failed.data)), malformed, null)) {
+                        val calls = mutableListOf<String>()
+                        submit(ThreadDraftLink(sync, { true }) { method, _, payload ->
+                            val request = payload().jsonObject
+                            calls += method
+                            when (method) {
+                                "threadEntries" -> page(failed)
+                                "history" -> {
+                                    assertEquals(earlier.id, request.text("entryId"))
+                                    exact ?: throw IOException("Read interrupted")
+                                }
+                                else -> error("A hold must not send or upload: $method")
+                            }
+                        })
+                        assertEquals(listOf("threadEntries", "history"), calls)
+                        assertEquals(ready, fresh.state.value.drafts[draft.botId])
+                        assertTrue(fresh.state.value.threadSends.isEmpty())
+                    }
+
+                    var writes = 0
+                    var restoredDuringUpload = false
+                    var restoreOnUpload = true
+                    val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
+                        val request = payload().jsonObject
+                        when (method) {
+                            "threadEntries" -> if (restoredDuringUpload) page(accepted, failed) else page(failed)
+                            "history" -> page()
+                            "uploadToExpectedThread" -> {
+                                restoredDuringUpload = restoreOnUpload
+                                JsonObject(emptyMap())
+                            }
+                            "sendToExpectedThread" -> {
+                                val saved = withContext(Dispatchers.IO) { DraftBook(local.directory, id).read().single() }
+                                assertEquals(prior, saved.priorThreadSends)
+                                assertEquals(setOf(draft.nonce), saved.priorThreadRemovals)
+                                assertEquals(ready.nonce, request.text("clientNonce"))
+                                val attachments = request.getValue("attachments").jsonArray
+                                assertEquals(3, attachments.size)
+                                assertEquals("original-upload", attachments.first().jsonPrimitive.content)
+                                assertEquals(replacement.upload, attachments.last().jsonPrimitive.content)
+                                writes++
+                                buildJsonObject { put("entry", WireJson.encodeToJsonElement(editReceipt(original, ready.nonce, "queued")
+                                    .copy(id = "repaired-send", seq = 35, rev = 309))) }
+                            }
+                            else -> error("Unexpected call: $method")
+                        }
+                    }
+                    submit(link)
+                    assertEquals(0, writes)
+                    assertEquals(THREAD_DRAFT_READY, fresh.state.value.threadDraftNotice?.message)
+                    submit(link)
+                    assertEquals(0, writes)
+                    assertEquals(THREAD_DRAFT_ALREADY_SENT, fresh.state.value.threadDraftNotice?.message)
+                    assertEquals(prior, fresh.state.value.drafts[draft.botId]?.priorThreadSends)
+
+                    restoreOnUpload = false
+                    restoredDuringUpload = false
+                    submit(link)
+                    assertEquals(1, writes)
+                    assertNull(fresh.state.value.drafts[draft.botId])
+                }
+            } finally {
+                fresh.retire(unregister = false)
+                parent.cancel()
             }
         }
 

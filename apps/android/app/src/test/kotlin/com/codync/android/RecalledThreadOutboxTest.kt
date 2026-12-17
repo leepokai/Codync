@@ -145,15 +145,15 @@ class RecalledThreadOutboxTest {
         for (rows in listOf(emptyList(), listOf(failed), listOf(earlier), listOf(failed.copy(rev = 10), earlier),
             listOf(failed, earlier.copy(id = "unknown-entry")), listOf(failed, earlier.copy(botId = "replacement")),
             exact + receipt("pending"), exact + receipt("sending", nonce = prior).copy(id = earlier.id, rev = 12))) {
-            assertEquals(store, store.recoveringIncompleteThreadEdit(task.id, send, saved, sync, rows, readable))
+            assertEquals(store, store.recoveringIncompleteThreadEdit(task.id, send, saved, sync, ThreadRepairReceipts(rows), readable))
         }
         for (state in listOf(store.connected(), store.connected("other-host"), store.resetConversationHistory(),
             store.copy(threadEntries = mapOf(thread to listOf(receipt("pending").copy(rev = 12)))),
             store.copy(bots = listOf(bot.copy(work = listOf(task.copy(thread = "replacement"))))),
             store.holdingThreadSend(task.id, send.copy(status = SendStatus.Sending)))) {
-            assertEquals(state, state.recoveringIncompleteThreadEdit(task.id, send, saved, sync, exact, readable))
+            assertEquals(state, state.recoveringIncompleteThreadEdit(task.id, send, saved, sync, ThreadRepairReceipts(exact), readable))
         }
-        val recovered = store.recoveringIncompleteThreadEdit(task.id, send, saved, sync, exact, readable)
+        val recovered = store.recoveringIncompleteThreadEdit(task.id, send, saved, sync, ThreadRepairReceipts(exact), readable)
         assertNull(recovered.threadAttempt(saved.nonce))
         assertNull(recovered.threadSends[task.id])
         val restored = recovered.drafts.getValue(target.draftKey)
@@ -162,8 +162,37 @@ class RecalledThreadOutboxTest {
         assertEquals(draft.pasted, restored.pasted)
         assertEquals(draft.threadRecalls, restored.threadRecalls)
         assertTrue(restored.nonce != draft.nonce)
-        assertTrue(restored.priorThreadSends.isEmpty())
+        assertEquals(mapOf(prior to earlier.id, saved.nonce to failed.id), restored.priorThreadSends)
+        assertEquals(saved.files.size, restored.threadRepairFileCount)
         assertNull(restored.threadEditFailure)
+    }
+
+    @Test fun `a saved explicit removal still needs a successful exact miss and no active copy`() {
+        val prior = UUID.randomUUID().toString()
+        val earlier = receipt("queued", nonce = prior).copy(id = "older", seq = 2, rev = 10)
+        val saved = attempt.copy(priorThreadSends = mapOf(prior to earlier.id), priorThreadRemovals = setOf(prior))
+        val failed = receipt("failed")
+        val store = reopened(saved).connected()
+        val sync = requireNotNull(store.threadRetrySync())
+        val send = store.threadSends.getValue(task.id).single()
+        val readable = saved.files.drop(1)
+        val exact = ThreadRepairReceipts(listOf(failed), setOf(earlier.id))
+        for (receipts in listOf(exact.copy(absentIds = emptySet()), exact.copy(rows = listOf(failed, earlier)),
+            exact.copy(rows = listOf(failed, earlier.copy(botId = "wrong-thread"))))) {
+            assertEquals(store, store.recoveringIncompleteThreadEdit(task.id, send, saved, sync, receipts, readable))
+        }
+        val legacy = saved.copy(priorThreadRemovals = emptySet())
+        val withoutProof = store.copy(drafts = mapOf(legacy.botId to legacy))
+        assertEquals(withoutProof, withoutProof.recoveringIncompleteThreadEdit(task.id, send, legacy, sync, exact, readable))
+
+        val composer = store.recoveringIncompleteThreadEdit(task.id, send, saved, sync, exact, readable).drafts.getValue(target.draftKey)
+        val reloaded = reopened(composer).connected()
+        val repaired = reloaded.drafts.getValue(target.draftKey)
+        assertEquals(mapOf(prior to earlier.id, saved.nonce to failed.id), repaired.priorThreadSends)
+        assertEquals(setOf(prior), repaired.priorThreadRemovals)
+        assertTrue(reloaded.hasClearPriorThreadReceipts(repaired, target, exact))
+        assertFalse(reloaded.copy(threadEntries = mapOf(thread to listOf(earlier)))
+            .hasClearPriorThreadReceipts(repaired, target, exact))
     }
 
     @Test fun `only the replacement of the same task can review the original text and files without a pending row`() {
@@ -231,6 +260,7 @@ class RecalledThreadOutboxTest {
         val fresh = prepared.threadSends.getValue(task.id).single()
         assertEquals(candidate, fresh.nonce)
         assertEquals(draft.files, prepared.threadAttempt(candidate)?.files)
+        assertEquals(setOf(draft.nonce), prepared.threadAttempt(candidate)?.priorThreadRemovals)
         val reset = prepared.resetConversationHistory()
         val reverted = reset.restoringUnsentThreadRetry(task.id, fresh, original, attempt, sync, removal)
         assertEquals(listOf(original), reverted.threadSends[task.id])

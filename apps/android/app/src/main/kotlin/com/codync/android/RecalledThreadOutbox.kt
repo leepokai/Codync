@@ -55,23 +55,22 @@ internal suspend fun ComposerDraft.readableThreadEditFiles(directory: File): Lis
 }
 
 internal fun AppState.recoveringIncompleteThreadEdit(taskId: String, send: PendingSend, saved: ComposerDraft,
-    sync: ThreadRetrySync, rows: List<Entry>, readable: List<OutgoingFile>): AppState {
+    sync: ThreadRetrySync, receipts: ThreadRepairReceipts, readable: List<OutgoingFile>): AppState {
     val attempt = threadAttempt(send.nonce) ?: return this
     val target = attempt.threadSendTarget ?: return this
     if (attempt != saved.copy(threadEditFailure = attempt.threadEditFailure) || threadRetrySync() != sync ||
         taskId != target.taskId || send.botId != target.botId || send.expectedThreadId != target.threadId ||
         target.threadId !in threadEntries || send.status != SendStatus.Failed ||
         send !in threadSends[taskId].orEmpty() || send.nonce in threadEdits ||
-        readable == attempt.files || (attempt.text.isBlank() && readable.isEmpty()) ||
-        !hasFailedEditReceipts(attempt, rows)) return this
+        readable == attempt.files || !hasClearPriorThreadReceipts(attempt, target, receipts)) return this
+    val failed = receipts.rows.singleOrNull { canRetryFailedEdit(attempt, it, receipts.rows) } ?: return this
+    if (!hasClearThreadReceipt(target, send.nonce, failed.id, confirmedRemoval = false, receipts)) return this
 
     val composer = drafts[target.draftKey]
-    if (composer != null && (composer.text.isNotEmpty() || composer.files.isNotEmpty())) {
-        // Keep the older edit in its separate outbox row instead of replacing the composer.
-        return holdingThreadSend(taskId, send.copy(files = readable, error = null))
-            .copy(drafts = drafts + (attempt.botId to attempt.copy(files = readable)))
-    }
-    val recovered = ComposerDraft(target.draftKey, attempt.text, readable, pasted = attempt.pasted, threadRecalls = attempt.threadRecalls)
+    if (composer != null && (composer.text.isNotEmpty() || composer.files.isNotEmpty() || composer.threadRecalls.isNotEmpty())) return this
+    val recovered = ComposerDraft(target.draftKey, attempt.text, readable, pasted = attempt.pasted, threadRecalls = attempt.threadRecalls,
+        priorThreadSends = attempt.priorThreadSends + (send.nonce to failed.id), priorThreadRemovals = attempt.priorThreadRemovals,
+        threadRepairFileCount = maxOf(attempt.threadRepairFileCount ?: 0, attempt.files.size))
     return withoutThreadSend(taskId, send.nonce).let {
         it.copy(drafts = it.drafts + (recovered.botId to recovered), lastRecall = Recall(target.draftKey, null))
     }

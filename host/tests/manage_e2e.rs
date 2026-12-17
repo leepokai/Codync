@@ -116,6 +116,131 @@ async fn a_change_whose_card_went_stale_is_refused_when_allowed() {
     assert_eq!(dev_bot["description"], "Reviews code.");
 }
 
+/// A manager can pass only a subset of its own skills and connectors (on create or update, clearing with `[]` and
+/// keeping omitted lists on update); an unowned id is refused before any card, and a reach id revoked while the card
+/// waits is refused under the store write lock when allowed.
+#[tokio::test]
+async fn a_manager_cant_pass_skills_or_connectors_they_dont_have() {
+    let host = Host::start().await;
+    let lead = host.fixture_bot("Lead", "team_agent.py", "").await;
+    host.call(
+        "updateBot",
+        json!({"id": lead, "manageTeam": true,
+            "skills": ["skill-a", "skill-b"], "connectors": ["conn-a", "conn-b"]}),
+    )
+    .await;
+
+    let args = json!({"name": "Scout", "skills": ["skill-b"], "connectors": ["conn-a"]});
+    let reply = manage(&host, &lead, "create_bot", &args, "allow", |detail| {
+        assert!(detail.contains("Skills: skill-b"), "{detail}");
+        assert!(detail.contains("Connectors: conn-a"), "{detail}");
+    })
+    .await;
+    let made: Value = serde_json::from_str(reply.strip_prefix("Done: ").unwrap_or_else(|| panic!("{reply}"))).unwrap();
+    let scout_id = made["bot"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(made["bot"]["skills"], json!(["skill-b"]));
+    assert_eq!(made["bot"]["connectors"], json!(["conn-a"]));
+
+    let inherited = json!({"name": "Inherit"});
+    host.call("send", json!({"botId": lead, "text": format!("MANAGE create_bot {inherited}")})).await;
+    let inherited_card = wait(&host, &lead, |e| {
+        e["kind"] == "permission"
+            && e["data"]["status"] == "pending"
+            && e["data"]["detail"].as_str().is_some_and(|d| d.contains("Name: Inherit"))
+    })
+    .await;
+    let detail = inherited_card["data"]["detail"].as_str().unwrap();
+    assert!(detail.contains("Skills: skill-a, skill-b"), "{detail}");
+    assert!(detail.contains("Connectors: conn-a, conn-b"), "{detail}");
+    host.call("respondPermission", json!({"entryId": inherited_card["id"], "optionId": "allow"})).await;
+    let reply = wait(&host, &lead, |e| {
+        e["kind"] == "agent" && e["data"]["final"] == true && e["turn"] == inherited_card["turn"]
+    })
+    .await;
+    let reply = reply["data"]["text"].as_str().unwrap().to_owned();
+    let made: Value = serde_json::from_str(reply.strip_prefix("Done: ").unwrap_or_else(|| panic!("{reply}"))).unwrap();
+    assert_eq!(made["bot"]["skills"], json!(["skill-a", "skill-b"]));
+    assert_eq!(made["bot"]["connectors"], json!(["conn-a", "conn-b"]));
+
+    // update_bot: subset updates, empty list clears, omitted keeps target's current lists.
+    let update = json!({"botId": scout_id, "skills": ["skill-a"], "connectors": []});
+    let reply = manage(&host, &lead, "update_bot", &update, "allow", |detail| {
+        assert!(detail.contains("Skills: skill-a"), "{detail}");
+        assert!(detail.contains("Connectors: (none)"), "{detail}");
+    })
+    .await;
+    let updated: Value =
+        serde_json::from_str(reply.strip_prefix("Done: ").unwrap_or_else(|| panic!("{reply}"))).unwrap();
+    assert_eq!(updated["bot"]["skills"], json!(["skill-a"]));
+    assert_eq!(updated["bot"]["connectors"], json!([]));
+
+    let rename = json!({"botId": scout_id, "name": "Scout 2"});
+    let reply = manage(&host, &lead, "update_bot", &rename, "allow", |detail| {
+        assert_eq!(detail, "Name: Scout 2");
+    })
+    .await;
+    let kept: Value = serde_json::from_str(reply.strip_prefix("Done: ").unwrap_or_else(|| panic!("{reply}"))).unwrap();
+    assert_eq!(kept["bot"]["skills"], json!(["skill-a"]));
+    assert_eq!(kept["bot"]["connectors"], json!([]));
+
+    host.call(
+        "send",
+        json!({"botId": lead, "text": "MANAGE create_bot {\"name\": \"Escalate\", \"skills\": [\"skill-c\"]}"}),
+    )
+    .await;
+    let refused = wait(&host, &lead, |e| {
+        e["kind"] == "agent"
+            && e["data"]["final"] == true
+            && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Refused: "))
+    })
+    .await;
+    assert!(
+        refused["data"]["text"].as_str().unwrap().contains("skills can only include an id you already have"),
+        "{refused}"
+    );
+    let sync = host.snapshot().await;
+    assert!(!sync["bots"].as_array().unwrap().iter().any(|b| b["name"] == "Escalate"), "no bot was made");
+
+    // Revoked while the approval card waits: rechecked under the store write lock on both create_bot and update_bot.
+    let create_revoked = json!({"name": "RevokedChild", "skills": ["skill-b"]});
+    host.call("send", json!({"botId": lead, "text": format!("MANAGE create_bot {create_revoked}")})).await;
+    let card = wait(&host, &lead, |e| {
+        e["kind"] == "permission"
+            && e["data"]["status"] == "pending"
+            && e["data"]["detail"].as_str().is_some_and(|d| d.contains("Name: RevokedChild"))
+    })
+    .await;
+    host.call("updateBot", json!({"id": lead, "skills": ["skill-a"]})).await;
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    let reply =
+        wait(&host, &lead, |e| e["kind"] == "agent" && e["data"]["final"] == true && e["turn"] == card["turn"]).await;
+    let text = reply["data"]["text"].as_str().unwrap();
+    assert!(text.starts_with("Refused: ") && text.contains("skills can only include an id you already have"), "{text}");
+
+    let update_revoked = json!({"botId": scout_id, "connectors": ["conn-b"]});
+    host.call("send", json!({"botId": lead, "text": format!("MANAGE update_bot {update_revoked}")})).await;
+    let card = wait(&host, &lead, |e| {
+        e["kind"] == "permission"
+            && e["data"]["status"] == "pending"
+            && e["data"]["detail"].as_str().is_some_and(|d| d.contains("Connectors: conn-b"))
+    })
+    .await;
+    host.call("updateBot", json!({"id": lead, "connectors": ["conn-a"]})).await;
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    let reply =
+        wait(&host, &lead, |e| e["kind"] == "agent" && e["data"]["final"] == true && e["turn"] == card["turn"]).await;
+    let text = reply["data"]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("Refused: ") && text.contains("connectors can only include an id you already have"),
+        "{text}"
+    );
+
+    let sync = host.snapshot().await;
+    assert!(!sync["bots"].as_array().unwrap().iter().any(|b| b["name"] == "RevokedChild"), "no revoked child was made");
+    let scout = sync["bots"].as_array().unwrap().iter().find(|b| b["id"] == scout_id).unwrap();
+    assert_eq!(scout["connectors"], json!([]), "revoked connector was not written back");
+}
+
 /// A change whose wait ends without an answer ends its card too, and changes nothing.
 #[tokio::test]
 async fn a_card_ends_when_its_turn_stops_or_its_call_is_dropped() {

@@ -274,6 +274,41 @@ async fn compacting_too_often_turns_into_a_rollover_the_user_can_edit_or_turn_do
     assert!(!host.prompts(&bot).last().unwrap().contains("<handoff>"));
 }
 
+/// What a compaction left is what the agent reports after it, never the size from before: a conversation that fills up
+/// again several turns later is compacted again, not started over.
+#[tokio::test]
+async fn a_conversation_that_fills_up_again_is_compacted_again() {
+    let host = Host::start().await;
+    let bot = early_bot(&host, "Long", "claude").await;
+    host.reply(&bot, "USAGE 200974 SIZE 1000000").await;
+    notice(&host, &bot, "compaction").await;
+    for used in [59_000, 80_000, 110_000, 140_000, 170_000, 201_000] {
+        host.reply(&bot, &format!("USAGE {used} SIZE 1000000")).await;
+    }
+    reaches_agent(&host, &bot, "next").await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    assert!(!entries.iter().any(|e| e["data"]["handoff"].is_object()), "a new conversation was offered: {history}");
+    assert_eq!(compactions(&host, &bot), 2);
+    assert_eq!(host.requests(&bot, "session/new").len(), 1, "the same conversation");
+}
+
+/// The user's own `/compact` is a turn of the chat, which ends with no use reported: it isn't still as full as before.
+#[tokio::test]
+async fn the_users_own_compaction_is_not_followed_by_a_new_conversation() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("By hand", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "USAGE 210000 SIZE 1000000").await;
+    host.call("updateBot", json!({"id": bot, "compaction": "early"})).await;
+    host.reply(&bot, "COMPACT_NOW").await;
+    reaches_agent(&host, &bot, "next").await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    assert!(entries.iter().any(|e| e["data"]["compaction"].is_object()), "it compacted: {history}");
+    assert!(!entries.iter().any(|e| e["data"]["handoff"].is_object()), "a new conversation was offered: {history}");
+    assert_eq!(host.requests(&bot, "session/new").len(), 1, "the same conversation");
+}
+
 #[tokio::test]
 async fn turning_summaries_off_withdraws_a_fresh_conversation_already_drafted() {
     let host = Host::start().await;

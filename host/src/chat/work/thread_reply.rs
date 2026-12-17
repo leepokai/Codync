@@ -271,6 +271,8 @@ mod tests {
         })
         .expect("saved");
         assert_eq!(turn("thread-1", &json!({"text": "Docs", "from": "host"})), 4, "its task came from a chain");
+        assert_eq!(turn("thread-1", &json!({"text": "go on"})), 0);
+        assert_eq!(turn("thread-1", &json!({"text": "Report.", "from": "host"})), 0, "the old count stays gone");
     }
 
     /// A run whose turn ends as its answer comes must find the wait or the answer, never neither: it would end with a

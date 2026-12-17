@@ -310,7 +310,7 @@ async fn the_refresh_loop_leaves_reading_the_saved_registry_to_its_task_and_list
     registry::set_cache(Some(json!({"agents": [{"id": "saved"}]})));
     let moment = std::time::Duration::from_millis(50);
 
-    let refresh = registry::refresh_loop();
+    let refresh = registry::refresh_loop(|_| {});
     let early = tokio::time::timeout(moment, registry::first_download()).await;
     // Dropped at the first of the two to end, so the loop's download never gets to replace the registry.
     let waited = tokio::select! {

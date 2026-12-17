@@ -325,6 +325,40 @@ host finds them missing.
 | 4 | `networkView` `accessRules`, the group of `kind: "app"` | a row `{from: "app:X", to: "app:Y", access, levels, label, toLabel, toKind: "app"}`; the group's `targets: [{id: "app:Y", label}]` | a rule between two apps, and the apps a new one can name |
 | 4 | `setAccessRules {rows}` | `{from: "app:X", to: "app:Y", access}` among the whole table's rows | writes it: on the computer only, as every row; one app on each side, not the same one, never `*` |
 
+### Default rules
+
+**Being built** (the fields are settled). Decided by the owner on 2026-12-17: the built-in defaults show in the access
+rules, can be changed and put back; an app without a level of its own follows the Any app default, one with its own
+stays; the default for other computers can be changed; so can this computer's own row, Allow by default. All fields are
+additive.
+
+| Where | Shape | Means |
+|---|---|---|
+| `networkView` `accessRules`: a default row (`cloud:* → *`, `session:* → *`, `app:* → app:*`, `app:* → *`) | `defaultLevel` beside `access` | always listed, last in its group; putting it back is `setAccessRules` with the row at `defaultLevel`. `default: true`: it is at it now |
+| the same, `app:* → *` | `defaultLevel: "auto"`, `label: "Any app"` | what an app without a row gets; the English label is for clients that don't know `app:*` |
+| the same, `app:* → app:*` | `defaultLevel: "allow"`, `label` and `toLabel` `"Any app"`, `toKind: "app"` | what a pair of apps without a row gets; `allow` is "as the sending app", holding nothing more |
+| the same, `app:X → *` | `inherited: true` | the table has no such row: the host filled in what X inherits. New clients don't list it; older ones do |
+| a group of `kind: "computer"` | `defaultAccess` (there today), `defaultLevel: "auto"`, `levels` | what a computer no row matches gets in that network; no `read` |
+| a new group `{kind: "local"}` | `access`, `defaultLevel: "allow"`, `levels` (all five), `detail`, `rows: []` | this computer's own row. `detail`: English, what it covers and what it doesn't. No rows, since older clients send back every row they get |
+| `setAccessRules {rows?, local?}` | `local`: a level | sets this computer's own row; either may be left out and stays as it was |
+| `setNetworkRules {network, rules?, defaultAccess?}` | `defaultAccess`: `deny`, `ask`, `auto`, `allow` | sets the network's default; either may be left out and stays as it was. `networkView`'s `networks[].defaultAccess` follows |
+| a message in a thread (`data`) | `rowLevel`: `ask`, `auto` | this computer's own row holds the turn that handles it; not for show by itself (`held` is) |
+
+- **Deleting** an app's own row (`app:X → *`) makes it follow the default again.
+- **A filled-in row is never saved.** A client sends the whole table back, so the host skips an `app:X → *` the table
+  doesn't have whose level is what X inherited before the save; at any other level it is the user's. It goes by its own
+  table, never by an `inherited` a client sends. Rows an older client wrote out already stay as they are: they can't be
+  told from the user's own, and dropping one would widen that app once the default is raised. They show as rules, and
+  deleting one makes the app follow the default.
+- **This computer's own row** holds messages between its threads (`tell_thread`), from a thread to its bot's chat
+  (`ask_chat`) and between its bots (`message_bot`), answers included, at `min(row, the recipient's own mode)`. Read and
+  Deny refuse when sent. It holds only the turn that handles the message: that turn's reports and answers to its own
+  chat don't carry it. Not covered: what the user writes, work a chat hands to its threads and tells them, a thread's
+  report, `answer_thread`, group chats, and the host's own notices.
+- **What can't be read is never wider**: a table, a network default or a local row the host can't read counts as Deny.
+- `setAccessRules`, `setNetworkRules` and `mcpClientUpdate` are for this computer only (`devices::LOCAL_ONLY`): no
+  phone, outside app or bot changes a level.
+
 ## Analytics
 
 Feature use only, never content:

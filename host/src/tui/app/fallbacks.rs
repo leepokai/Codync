@@ -57,10 +57,7 @@ impl App {
                     .map_or(1, |m| m.as_ref().map_or(1, |l| l.len() + 1))
                 {
                     self.cycle_step_model(&mut step);
-                    if same_step(&step, &original) {
-                        break;
-                    }
-                    if !taken.iter().any(|t| same_step(t, &step)) {
+                    if !same_step(&step, &original) && !taken.iter().any(|t| same_step(t, &step)) {
                         chain_mut(f)[at] = step;
                         break;
                     }
@@ -461,6 +458,12 @@ mod tests {
         // Every login's models used: "+ add" hides.
         assert!(!app.can_add_fallback(&f, true), "nothing left to add");
         f.fallbacks.truncate(1);
+        // Claude Code lists its default as a model too: Space goes past it, not stuck on the same step.
+        app.models.insert(("claude".into(), Some("a1".into())), listed(&["default", "haiku"]));
+        f.fallbacks[0] = Fallback { backend: "claude".into(), login_profile: Some("a1".into()), ..Fallback::default() };
+        f.sub = 0;
+        app.fallback_key(&mut f, key(' '));
+        assert_eq!(on(&f).1.as_deref(), Some("haiku"), "past the listed default");
         f.fallbacks[0] = Fallback { backend: "claude".into(), login_profile: Some("a1".into()), ..Fallback::default() };
         let cfg = |f: &Form| {
             let mut cfg: crate::store::BotConfig = serde_json::from_value(

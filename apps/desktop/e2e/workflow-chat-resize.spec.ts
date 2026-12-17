@@ -1,5 +1,5 @@
 import { test, expect, type Locator } from '@playwright/test'
-import { api, attach, holdTask, openPage, setPref, setViewport, sidePanel, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, dragEdge, holdTask, openPage, setPref, setViewport, sidePanel, withPrefs, workBot } from './sandbox.ts'
 
 // The window's list at its default width, shown, so the page beside it is as wide as in an ordinary window.
 const LAYOUT = { desktopSidebarWidth: 266, listHidden: false, detailsPanelWidth: 360 }
@@ -8,12 +8,7 @@ const shownWidth = async (panel: Locator) => (await panel.boundingBox())!.width
 
 /** Drags the side panel's edge by `dx` (to the left is wider) and waits for the panel to stop. */
 async function drag(panel: Locator, dx: number) {
-  const { mouse } = panel.page()
-  const handle = (await panel.locator('.resize-handle').boundingBox())!
-  await mouse.move(handle.x + 1, handle.y + 200)
-  await mouse.down()
-  await mouse.move(handle.x + 1 + dx, handle.y + 200, { steps: 8 })
-  await mouse.up()
+  await dragEdge(panel.locator('.resize-handle'), dx)
   let last = -1
   await expect.poll(async () => { const now = await shownWidth(panel); const same = now === last; last = now; return same }).toBe(true)
 }

@@ -347,6 +347,17 @@ export async function dragRow(page: Page, held: string, target: string) {
   await page.mouse.up()
 }
 
+/** Drags the resize handle `handle` (a list's or a panel's edge) by `dx`. */
+export async function dragEdge(handle: Locator, dx: number) {
+  const { mouse } = handle.page()
+  const box = (await handle.boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + 200]
+  await mouse.move(x, y)
+  await mouse.down()
+  await mouse.move(x + dx, y, { steps: 8 })
+  await mouse.up()
+}
+
 /** The side panel shown (a hidden one stays in the page, inert). */
 export const sidePanel = (page: Page) => page.locator('.side-panel:not([inert])').filter({ visible: true })
 

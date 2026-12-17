@@ -4,8 +4,8 @@
 //! billing extension, Antigravity's ACP `/usage` command or its IDE's language server), or its files on this computer
 //! (OpenCode's database, Vibe's session logs, the `JetBrains` IDE quota file).
 //!
-//! Cursor is the one exception: its saved CLI or app login reads Cursor's dashboard service (the weekly unified
-//! allowance) or the website's usage summary (legacy monthly plans), with the user's own token, which is never logged.
+//! Cursor and Devin are the exceptions: their saved logins read Cursor's dashboard or website usage service and
+//! Devin's account service, with the user's own tokens, which are never logged.
 //!
 //! Each agent's module reads it and returns [`Window`]s. Which agents to read, how often, and what to keep and show
 //! are the app's. Readers that start the agent's ACP server, or that report how a check ended, take the app as [`App`].
@@ -17,6 +17,7 @@ pub mod claude;
 pub mod codex;
 pub mod copilot;
 pub mod cursor;
+pub mod devin;
 pub mod grok;
 pub mod hermes;
 pub mod junie;

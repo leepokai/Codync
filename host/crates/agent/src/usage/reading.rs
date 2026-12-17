@@ -21,6 +21,10 @@ pub enum Stage {
     NoCommand,
     /// The agent refused the request or closed on it.
     Prompt,
+    /// Its saved login couldn't be read or isn't in the shape this crate knows.
+    Credentials,
+    /// Its account service didn't answer or refused the request.
+    Request,
     /// It didn't finish in time (a signed-out agent waits here).
     Timeout,
     /// Its report wasn't one this crate can read: the agent's format changed.

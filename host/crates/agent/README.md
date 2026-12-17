@@ -32,7 +32,7 @@ agents, as a standalone crate.
 - **Nothing left running.** Each agent's whole process tree is owned and stopped with it: a session of its own on
   Unix, a job object on Windows.
 - **More than one login.** Several accounts of the same agent side by side, each in a folder of its own; the
-  agent's own CLI signs in, and this crate never reads or stores a token.
+  agent's own CLI signs in; sign-in never needs this crate to read or store a token.
 - **Plan limits.** With the `usage` feature, each agent's plan usage the way the agent itself reports it.
 
 ## Architecture
@@ -202,7 +202,7 @@ has its module and its own `collect`:
 | Files on this computer | OpenCode (its database), Mistral Vibe (its session logs), Junie (the `JetBrains` IDE quota file) |
 | The agent's CLI | Claude Code (`claude -p /usage`), Amp (`amp usage`), Auggie (`auggie account status`), Hermes (`hermes usage`), Kilo (`kilo profile`), Kiro (`kiro-cli` `/usage`), oh-my-pi (`omp usage`), Kimi Code (its `kimi` screen, in a terminal) |
 | The agent's own server, which asks its provider with its own login | Codex (`codex app-server`), GitHub Copilot (its headless server), Grok Build (its ACP billing extension), Google Antigravity (its ACP `/usage` command, or the running app's language server) |
-| The provider's service | Cursor: its saved CLI or app login's token goes to Cursor's dashboard service, or to cursor.com's usage summary for legacy plans. This is the only reader that sends an agent's login anywhere, and the token is never logged |
+| The provider's service | Cursor and Devin: their saved logins go to Cursor's dashboard service (or cursor.com's usage summary for legacy plans) and Devin's account service. These are the only readers that send an agent's login anywhere, and the tokens are never logged |
 
 A reader returns `None` when it has no reading this time (the CLI isn't installed, it's signed out, its report changed);
 Copilot's returns an `Outcome`, which can also be a skip, as it starts its server at most every 30 minutes. The blocking ones (files, Kimi's terminal) are plain functions to run off the async workers. Which agents
@@ -226,9 +226,10 @@ let opencode = tokio::task::spawn_blocking(usage::opencode::collect).await;
 ```
 
 The readers that start an agent's ACP server (Antigravity, Grok Build) or tell how a check ended (those and Copilot,
-Auggie, Hermes, Kilo) take the app as `usage::App`: it starts the agent the way the app does (its keys and login), keeps
-the one session an agent's readings share, and is told where a failing check stopped (`Stage`), so a changed report
-format shows up as `Stage::Parse`. `usage::busy` says whether an agent is being read already: one is read at a time.
+Auggie, Hermes, Kilo, Devin) take the app as `usage::App`: it starts the agent the way the app does (its keys and
+login), keeps the one session an agent's readings share, and is told where a failing check stopped (`Stage`), so a
+changed report format shows up as `Stage::Parse`. `usage::busy` says whether an agent is being read already: one is
+read at a time.
 
 ## Accounts
 
@@ -237,8 +238,8 @@ accounts. It is the part of [Codync](https://github.com/leepokai/Codync)'s login
 themselves, with no app in it.
 
 An account is a folder (its slot) the agent keeps its login in, and the agent's own variables point a process at it.
-The login the computer already has stays where it is. The agent's own CLI signs in and out: this crate never reads a
-token to use it, never stores one, and never asks a provider who an account is.
+The login the computer already has stays where it is. The agent's own CLI signs in and out: this module never reads a
+token to sign in or out, never stores one, and never asks a provider who an account is.
 
 | Agent | Points at the slot | Signs in | Shared with the user's setup |
 |---|---|---|---|

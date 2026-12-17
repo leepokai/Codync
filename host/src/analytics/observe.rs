@@ -101,6 +101,13 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("on".into(), on.into());
             Event::SettingChanged
         }
+        // Reported only when it fails (`failed`). Never the audio, the text, the model or the voice.
+        "voiceTranscribe" | "voiceSpeak" => {
+            let provider = crate::voice::Provider::parse(b["provider"].as_str()?).ok()?;
+            p.insert("provider".into(), serde_json::json!(provider));
+            p.insert("kind".into(), (if method == "voiceSpeak" { "speech" } else { "transcription" }).into());
+            Event::VoiceRequestFailed
+        }
         "createBot" => {
             let group = b["kind"] == "group";
             p.insert("kind".into(), (if group { "group" } else { "bot" }).into());
@@ -557,7 +564,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
                 p.insert(key.into(), answer[key].clone());
             }
         }
-        Event::ConnectorSignInEnded => return None,
+        Event::ConnectorSignInEnded | Event::VoiceRequestFailed => return None,
         Event::ConnectorHealthChanged if answer["changed"] != true => return None,
         Event::ConnectorHealthChanged => {
             for key in ["state", "from", "status", "connector"] {
@@ -590,7 +597,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
 }
 
 /// What a failed call reports: a `network*` call's failure keeps what it was (`via` or
-/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a team
+/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a voice request (`voice_request_failed`), a team
 /// change, an artifact publish and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
 /// failures report nothing.
 pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) -> Option<(Event, Map<String, Value>)> {
@@ -625,12 +632,14 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         // `empty`, `too_long`: the name it was given.
         // An artifact's `input` (no path or title), `unknown_artifact` (an id it doesn't have), `unreadable` (the HTML
         // file).
+        // A voice request's `timeout`, `unreachable`, `refused` (answered with an error).
         Event::LoginProfileChanged
         | Event::WorkMessaged
         | Event::ThreadModelSwitched
         | Event::ThreadOptionsSet
         | Event::ThreadRenamed
         | Event::ArtifactPublished
+        | Event::VoiceRequestFailed
         | Event::TeamManaged => Some(refused(event, p, crate::analytics::category(error))),
         Event::SettingChanged if p.get("setting").and_then(Value::as_str) == Some(VOICE_SERVER) => {
             Some(refused(event, p, crate::analytics::category(error)))

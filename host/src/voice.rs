@@ -6,8 +6,7 @@
 mod keys;
 mod server;
 
-pub use server::Refused as ServerRefused;
-
+use crate::analytics::{Refused, category};
 use crate::remote::managed::is_managed;
 use crate::store::Store;
 use anyhow::{Result, anyhow, bail};
@@ -19,6 +18,10 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// Writing out or reading aloud takes a model longer than the other requests.
+const GENERATE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The apps wait 60 s for a transcription: ending just before them, the user gets this computer's answer.
+const TRANSCRIBE_TIMEOUT: Duration = Duration::from_secs(55);
 /// Speech to text: keep the speaker's language and script, and coding terms as written.
 const TRANSCRIBE_HINT: &str = "Keep the speaker's language and script. Keep code, file and product names as written.";
 
@@ -108,34 +111,38 @@ fn checked(s: &str) -> Result<&str> {
     if ok { Ok(s) } else { bail!("`{s}` isn't a model or voice name") }
 }
 
-/// A request nobody answered, apart from one answered with an error (`refused`).
-#[derive(Debug)]
-struct Unreachable(&'static str);
-
-impl std::fmt::Display for Unreachable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Can't reach {}.", self.0)
-    }
+/// A request nobody answered: too late (`timeout`), or the connection failed (`unreachable`).
+fn unanswered(who: &str, error: &reqwest::Error) -> anyhow::Error {
+    let category = if error.is_timeout() { "timeout" } else { "unreachable" };
+    Refused::error(category, format!("Can't reach {who}."))
 }
-
-impl std::error::Error for Unreachable {}
 
 /// An answer that isn't a success, as an error: the provider's own message ("Incorrect API key provided…")
 /// says what to fix.
 fn refused(who: &str, status: StatusCode, body: &[u8]) -> anyhow::Error {
     let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
-    anyhow!(v["error"]["message"].as_str().map_or_else(|| format!("{who} answered {status}."), str::to_owned))
+    let message = v["error"]["message"].as_str().map_or_else(|| format!("{who} answered {status}."), str::to_owned);
+    Refused::error("refused", message)
 }
 
-/// `who` answers: the provider, or the user's own server (`Access::name`).
-async fn send(who: &'static str, req: reqwest::RequestBuilder) -> Result<Value> {
-    let res = req.timeout(TIMEOUT).send().await.map_err(|_| Unreachable(who))?;
+/// The body of `who`'s answer: the provider, or the user's own server (`Access::name`). A request without a time
+/// limit of its own gets `TIMEOUT`.
+async fn answer(who: &str, req: reqwest::RequestBuilder) -> Result<Vec<u8>> {
+    let (client, req) = req.build_split();
+    let mut req = req.map_err(|e| unanswered(who, &e))?;
+    req.timeout_mut().get_or_insert(TIMEOUT);
+    let res = client.execute(req).await.map_err(|e| unanswered(who, &e))?;
     let status = res.status();
-    let body = res.bytes().await.unwrap_or_default();
+    let body = res.bytes().await;
     if !status.is_success() {
-        return Err(refused(who, status, &body));
+        return Err(refused(who, status, &body.unwrap_or_default()));
     }
-    Ok(serde_json::from_slice(&body).unwrap_or(Value::Null))
+    Ok(body.map_err(|e| unanswered(who, &e))?.into())
+}
+
+/// `answer`, read as JSON.
+async fn send(who: &str, req: reqwest::RequestBuilder) -> Result<Value> {
+    Ok(serde_json::from_slice(&answer(who, req).await?).unwrap_or(Value::Null))
 }
 
 /// A credential for one call's audio session: an `OpenAI` client secret (10 minutes)
@@ -227,21 +234,21 @@ pub async fn set_key(store: &Store, p: Provider, key: &str) -> Result<Value> {
 /// must not hold the address and never goes to `OpenAI` (the user adds an `OpenAI` key again).
 pub async fn set_server(store: &Store, p: Provider, url: &str) -> Result<Value> {
     if p != Provider::OpenAi {
-        return Err(ServerRefused::error("unsupported", "Only the OpenAI engine can use another server."));
+        return Err(Refused::error("unsupported", "Only the OpenAI engine can use another server."));
     }
     if is_managed(store) {
-        return Err(ServerRefused::error("unsupported", "A cloud computer's OpenAI key works with OpenAI only."));
+        return Err(Refused::error("unsupported", "A cloud computer's OpenAI key works with OpenAI only."));
     }
     let url = server::parse(url)?;
     if url.is_some()
         && let Some(key) = keys::own(store, p)?
     {
         check(store, p, &Access::direct(p, &key, url.clone())).await.map_err(|e| {
-            if e.is::<Unreachable>() {
-                return ServerRefused::error("unreachable", e.to_string());
+            if matches!(category(&e), "timeout" | "unreachable") {
+                return Refused::error("unreachable", e.to_string());
             }
             let why = e.to_string();
-            ServerRefused::error(
+            Refused::error(
                 "refused",
                 format!(
                     "The saved key doesn't work with this server ({}). Remove the key, save the server, then add the server's key.",
@@ -482,7 +489,8 @@ pub async fn transcribe(store: &Store, p: Provider, model: &str, audio: &str) ->
                 {"text": format!("Transcribe this audio exactly as spoken. {TRANSCRIBE_HINT} {} Reply with the transcript only; reply with nothing if there is no speech.", names_hint(&names))},
                 {"inlineData": {"mimeType": "audio/wav", "data": audio}},
             ]}]});
-            let v = send(access.name(p), gemini_generate(&access, model).json(&body)).await?;
+            let req = gemini_generate(&access, model).timeout(TRANSCRIBE_TIMEOUT).json(&body);
+            let v = send(access.name(p), req).await?;
             v["candidates"][0]["content"]["parts"]
                 .as_array()
                 .into_iter()
@@ -506,20 +514,9 @@ pub async fn speak(store: &Store, p: Provider, model: &str, voice: &str, text: &
             // A compatible server answers WAV, so it needs no AAC encoder; every client plays both.
             let format = if access.upstream == Upstream::Compatible { "wav" } else { "aac" };
             let body = json!({"model": model, "voice": voice, "input": text, "response_format": format});
-            let who = access.name(p);
-            let res = access
-                .request(p, Method::POST, "/v1/audio/speech")
-                .json(&body)
-                .timeout(TIMEOUT * 4)
-                .send()
-                .await
-                .map_err(|_| Unreachable(who))?;
-            let status = res.status();
-            let bytes = res.bytes().await.map_err(|_| anyhow!("{who} sent no audio."))?;
-            if !status.is_success() {
-                return Err(refused(who, status, &bytes));
-            }
-            Ok(json!({"audio": STANDARD.encode(&bytes), "format": format}))
+            let req = access.request(p, Method::POST, "/v1/audio/speech").json(&body).timeout(GENERATE_TIMEOUT);
+            let audio = answer(access.name(p), req).await?;
+            Ok(json!({"audio": STANDARD.encode(audio), "format": format}))
         }
         Provider::Gemini => {
             let body = json!({
@@ -545,7 +542,7 @@ pub async fn speak(store: &Store, p: Provider, model: &str, voice: &str, text: &
 fn gemini_generate(access: &Access, model: &str) -> reqwest::RequestBuilder {
     access
         .request(Provider::Gemini, Method::POST, &format!("/v1beta/models/{model}:generateContent"))
-        .timeout(TIMEOUT * 4)
+        .timeout(GENERATE_TIMEOUT)
 }
 
 /// 16-bit mono PCM wrapped in a WAV header (Gemini speech is raw PCM).
@@ -571,6 +568,7 @@ fn wav(pcm: &[u8], rate: u32) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analytics::category;
 
     #[test]
     fn status_says_calls_can_use_google_search() {
@@ -589,6 +587,73 @@ mod tests {
             axum::serve(listener, Router::new().route("/v1/models", routing::get(list))).await.unwrap();
         });
         url
+    }
+
+    /// A scripted provider: request `n` gets `answers[n]`, as (seconds it takes, status, `Retry-After`). The
+    /// seconds pass on tokio's clock only, so no test waits for them. Also returns how many requests arrived.
+    async fn provider(
+        answers: &'static [(u64, u16, Option<&'static str>)],
+    ) -> (Access, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use axum::{Json, Router, http::HeaderMap};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let hits = std::sync::Arc::new(AtomicUsize::new(0));
+        let seen = hits.clone();
+        let answer = move || {
+            let (takes, status, retry_after) = answers[seen.fetch_add(1, Ordering::SeqCst)];
+            async move {
+                if takes > 0 {
+                    tokio::time::pause();
+                    tokio::time::advance(Duration::from_secs(takes)).await;
+                    tokio::time::resume();
+                }
+                let mut headers = HeaderMap::new();
+                if let Some(value) = retry_after {
+                    headers.insert("retry-after", value.parse().unwrap());
+                }
+                let said = if status == 200 { json!({"text": "hello"}) } else { json!({"error": {"message": "No."}}) };
+                (StatusCode::from_u16(status).unwrap(), headers, Json(said))
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, Router::new().fallback(answer)).await.unwrap() });
+        (Access::direct(Provider::OpenAi, "key", Some(url)), hits)
+    }
+
+    #[tokio::test]
+    async fn gemini_may_take_longer_than_the_default_timeout() {
+        let (access, _) = provider(&[(16, 200, None)]).await;
+        let v = send("Gemini", gemini_generate(&access, "gemini-x")).await.unwrap();
+        assert_eq!(v["text"], "hello");
+    }
+
+    #[tokio::test]
+    async fn a_failed_request_is_a_timeout_a_dead_connection_or_a_refusal() {
+        let models = |access: &Access| access.request(Provider::OpenAi, Method::GET, "/v1/models");
+        let (slow, _) = provider(&[(16, 200, None)]).await;
+        let late = send("OpenAI", models(&slow)).await.unwrap_err();
+        assert_eq!((late.to_string().as_str(), category(&late)), ("Can't reach OpenAI.", "timeout"));
+        let (refusing, _) = provider(&[(0, 401, None)]).await;
+        let refused = send("OpenAI", models(&refusing)).await.unwrap_err();
+        assert_eq!((refused.to_string().as_str(), category(&refused)), ("No.", "refused"));
+        let dead = Access::direct(Provider::OpenAi, "key", Some("http://127.0.0.1:9".to_owned()));
+        assert_eq!(category(&send("OpenAI", models(&dead)).await.unwrap_err()), "unreachable");
+    }
+
+    /// Read as an empty answer, it would lose what was said without a word.
+    #[tokio::test]
+    async fn an_answer_cut_off_halfway_is_a_failure() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.read(&mut [0; 4096]).await.unwrap();
+            socket.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 99\r\n\r\n{\"text\": \"hel").await.unwrap();
+        });
+        let access = Access::direct(Provider::OpenAi, "key", Some(url));
+        let cut = send("OpenAI", access.request(Provider::OpenAi, Method::GET, "/v1/models")).await.unwrap_err();
+        assert_eq!(category(&cut), "unreachable");
     }
 
     #[tokio::test]
@@ -643,10 +708,6 @@ mod tests {
             (&defaults["transcribe"], &defaults["speech"]),
             (&json!("whisper-large-v3"), &json!("whisper-large-v3"))
         );
-    }
-
-    fn category(error: &anyhow::Error) -> &'static str {
-        error.downcast_ref::<ServerRefused>().expect("a categorized refusal").category
     }
 
     /// A cloud computer's keeper sends the key to `OpenAI` only: no server is taken or shown, even one left saved.

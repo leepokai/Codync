@@ -317,6 +317,9 @@ shows the provider's name next to the dots whenever audio leaves the device.
   `voiceSession {provider, model, voice}` → `{credential}`, `voiceModels {provider}` → `{models,
   transcribe, speech}`, `voiceTranscribe {provider, model, audio}` (base64 16 kHz WAV) → `{text}`,
   `voiceSpeak {provider, model, voice, text}` → `{audio, format}`.
+- **Time limits.** The host gives the provider 15 s to answer, OpenAI transcription included; Gemini transcription
+  gets 55 s, just under the 60 s every app waits for it, and text to speech 60 s (the apps wait 90 s). A request that
+  fails reports `voice_request_failed` ([analytics events](../reference/analytics-events.md)).
 - The long-lived key is used for minting a short-lived credential at call start (OpenAI
   `POST /v1/realtime/client_secrets`, 10 minutes; Gemini `POST v1alpha/auth_tokens`, one use) and
   listing models. The client's audio session only ever sees that credential.

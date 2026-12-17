@@ -305,6 +305,7 @@ impl Actor {
                         e.data["status"] = "cancelled".into();
                         self.hub.set_entry(&entry_id, &e.data);
                         work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
+                        work::peer::undelivered(&self.hub, &self.cfg.id, &e.data, work::peer::Undelivered::Stop);
                     }
                 }
                 _ => {}

@@ -400,6 +400,8 @@ pub enum Event {
     ThreadOverlapFailed,
     /// A thread's wait for another thread's answer ended.
     ThreadWaitEnded,
+    /// A thread's message never reached the thread it was for (`after`, `told`: whether the sender heard so).
+    ThreadMessageUndelivered,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
@@ -817,6 +819,7 @@ impl Event {
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
             Self::ThreadOverlapFailed => "thread_overlap_failed",
             Self::ThreadWaitEnded => "thread_wait_ended",
+            Self::ThreadMessageUndelivered => "thread_message_undelivered",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
             Self::RunReplied => "run_replied",

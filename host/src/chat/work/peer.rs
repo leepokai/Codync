@@ -526,6 +526,50 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool)
     }
 }
 
+/// What ended before a thread's message reached thread `to` (`thread_message_undelivered`'s `after`).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Undelivered {
+    /// The host restarted and `to`'s task no longer takes it.
+    Restart,
+    /// `to` was stopped, or gave way to another task.
+    Stop,
+}
+
+/// The message `data` that waited for thread `to` never went out: the thread that sent it hears so, while its own task
+/// works. A wait for an answer that a Stop cuts off is told by [`gone`]; a restart forgot the wait itself.
+pub fn undelivered(hub: &Arc<Hub>, to: &str, data: &Value, after: Undelivered) {
+    let Some(sender) = data[FROM]["taskId"].as_str().filter(|_| data[FROM]["ended"] != true) else { return };
+    if after == Undelivered::Stop && data["ask"] == true {
+        return;
+    }
+    let Some(owner) = hub.store.bot(to).ok().flatten().map(|row| row.config.owner().to_owned()) else { return };
+    // Under the box's lock: a Stop that takes the sender's task too is saved by now.
+    let _g = hub.work.boxes.locked();
+    let tasks = tasks::load(&hub.store, &owner);
+    let sender = tasks.iter().find(|t| t.id == sender && t.status == Status::Working);
+    let told = sender.is_some_and(|sender| {
+        let target = tasks.iter().rfind(|t| t.thread.as_deref() == Some(to));
+        let mut from = target.map_or_else(|| json!({"taskId": "", "title": ""}), |t| named(hub, sender, t));
+        from["ended"] = true.into();
+        let text =
+            "It ended or was stopped before it read your message, so nothing was done with it. Go on without it.";
+        let notice = json!({"text": text, "from": "host", FROM: from});
+        let posted = thread_of(&hub.store, sender).and_then(|thread| post_to(hub, &thread, notice));
+        if let Err(error) = &posted {
+            tracing::warn!(
+                thread = to,
+                error = format!("{error:#}"),
+                "couldn't tell a thread its message never arrived"
+            );
+        }
+        posted.is_ok()
+    });
+    let properties = json!({"after": after, "told": told});
+    let properties = properties.as_object().cloned().unwrap_or_default();
+    analytics::capture(hub, Event::ThreadMessageUndelivered, properties);
+}
+
 /// `asked`, a message of `data` another thread sent, as the thread that got it hears it. None for any other message.
 pub fn framed(data: &Value, asked: &crate::chat::prompt::Asked) -> Option<String> {
     let from = &data[FROM];
@@ -889,6 +933,34 @@ mod tests {
         say(&hub, "thread-1", "c", true).expect("asked another");
         told_gone(&hub, &config(&hub, "thread-1"), "thread-2", notice());
         assert!(waits("thread-1"), "a second notice of the first one's end leaves the new wait");
+    }
+
+    /// `thread`'s words that a sibling ended before it read what it was sent.
+    fn never_read(hub: &Hub, thread: &str) -> Vec<String> {
+        let got = hub.store.history(thread, i64::MAX, 20).expect("its transcript");
+        let ended = got.into_iter().filter(|e| e.data[FROM]["ended"] == true);
+        ended.map(|e| e.data[FROM]["taskId"].as_str().unwrap_or_default().to_owned()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_thread_hears_at_host_start_that_its_queued_message_never_arrived() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let queued = |to: &str, from: &str| {
+            let data = json!({"text": "hi", "from": "host", "status": "queued", "ask": true, FROM: {"taskId": from}});
+            let entry = hub.add_entry(&crate::store::Lane::main(to), crate::store::EntryKind::User, 1, &data);
+            entry.expect("saved")
+        };
+        hub.store
+            .save_bot(&BotConfig { thread_of: Some("b1".into()), ..bot("thread-4", "Mika", "/tmp") })
+            .expect("saved");
+        // `d` has ended: `a` still works, and `d`'s own message to `c`, whose actor is gone too, has no one to tell.
+        let left = vec![queued("thread-4", "a"), queued("thread-3", "d")];
+        crate::chat::messages::hand_on_queued(&hub, left);
+        assert_eq!(never_read(&hub, "thread-1"), ["d"]);
+        assert_eq!(never_read(&hub, "thread-4"), Vec::<String>::new(), "its task ended: nothing wakes it");
+        let notice = json!({"text": "x", FROM: {"taskId": "a", "ended": true}});
+        undelivered(&hub, "thread-4", &notice, Undelivered::Restart);
+        assert_eq!(never_read(&hub, "thread-1").len(), 1, "a notice that never arrived is told no one");
     }
 
     #[tokio::test]

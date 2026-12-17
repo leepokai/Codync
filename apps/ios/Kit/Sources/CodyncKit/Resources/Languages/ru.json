@@ -3039,6 +3039,7 @@
   "Quiet updates": "Тихие обновления",
   "Couldn't confirm the original message. Your draft was kept.": "Не удалось проверить исходное сообщение. Черновик сохранён.",
   "Couldn't send the files. Your draft was kept.": "Не удалось отправить файлы. Черновик сохранён.",
+  "Some draft files are missing. Attach them again before sending.": "В черновике не хватает некоторых файлов. Прикрепите их снова перед отправкой.",
   "Original message checked. Tap Send to send your edits.": "Исходное сообщение проверено. Нажмите «Отправить», чтобы отправить изменения.",
   "The original message was already sent. Your draft was kept.": "Исходное сообщение уже было отправлено. Черновик сохранён.",
   "The original message was taken back again. Tap Send to send your edits.": "Исходное сообщение снова убрано из очереди. Нажмите «Отправить», чтобы отправить изменения.",

@@ -3039,6 +3039,7 @@
   "Quiet updates": "靜默更新",
   "Couldn't confirm the original message. Your draft was kept.": "無法確認原訊息的狀態。已保留草稿。",
   "Couldn't send the files. Your draft was kept.": "無法傳送檔案。已保留草稿。",
+  "Some draft files are missing. Attach them again before sending.": "草稿缺少部分檔案。請重新新增這些檔案後再傳送。",
   "Original message checked. Tap Send to send your edits.": "已核對原訊息。點一下「傳送」以傳送編輯後的內容。",
   "The original message was already sent. Your draft was kept.": "原訊息已傳送。已保留草稿。",
   "The original message was taken back again. Tap Send to send your edits.": "已再次撤回佇列中的原訊息。點一下「傳送」以傳送編輯後的內容。",

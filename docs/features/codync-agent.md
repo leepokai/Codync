@@ -155,7 +155,8 @@ reads the models of one only when a bot has run on it ([model selection](marketp
   `<data dir>/node/<version>`. `node::npm` (`codync-host npm …`) runs npm on the computer's Node, else on Codync's,
   whose global installs go to `<data dir>/node/global` so they outlive a Node update. Older Codync Nodes are removed.
 - **A registry build** (`registry.rs`): fetched only when it is tried. The registry JSON is refreshed once a day
-  (`refresh_loop`; a failed refresh keeps the cached copy) and is **untrusted input**: an id, version or command
+  (`refresh_loop`; a failed refresh keeps the cached copy; with none, as on a new host that
+  starts offline, it is tried again after 5 s, then twice as long each time, up to every 10 minutes) and is **untrusted input**: an id, version or command
   becomes a path, so each must be one plain path component or a relative path that stays inside its folder. A build
   is one of three kinds (`launch_kind`), tried in this order:
 

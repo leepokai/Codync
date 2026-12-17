@@ -8,6 +8,7 @@
 use crate::LockExt;
 use crate::shell;
 use anyhow::{Context, Result, anyhow, bail};
+use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -15,10 +16,16 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 const URL: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 /// Upstream updates hourly; once a day is plenty for picking agents.
 const REFRESH_EVERY: Duration = Duration::from_hours(24);
+
+/// The wait after the first failed download when there is no saved copy: without one, the agents that need a registry
+/// build can't be installed. It doubles with every failure, up to [`RETRY_AT_MOST`].
+const RETRY_AFTER: Duration = Duration::from_secs(5);
+const RETRY_AT_MOST: Duration = Duration::from_mins(10);
 
 static CACHE: Mutex<Option<Value>> = Mutex::new(None);
 
@@ -75,36 +82,98 @@ pub(crate) async fn first_download() {
     }
 }
 
-/// Keeps the registry fresh. The first download counts as running from this call on, not from the first poll, until
-/// a saved copy turns out to make waiting for it needless.
-pub fn refresh_loop() -> impl Future<Output = ()> + Send {
-    FIRST_DOWNLOAD.send_replace(true);
-    refresh_forever()
+/// What became of a first download that failed, with no saved copy to answer from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstDownload {
+    /// The first try failed; more follow.
+    Failed(DownloadError),
+    /// A later try, the `attempts`th, got it `waited` after the first began.
+    Recovered { attempts: u32, waited: Duration },
 }
 
-async fn refresh_forever() {
-    match tokio::task::spawn_blocking(agents).await {
-        Ok(saved) if !saved.is_empty() => {
-            FIRST_DOWNLOAD.send_replace(false);
+/// Why a registry download failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DownloadError {
+    Timeout,
+    Connect,
+    Status,
+    Other,
+}
+
+impl DownloadError {
+    fn of(error: &anyhow::Error) -> Self {
+        match error.downcast_ref::<reqwest::Error>() {
+            Some(e) if e.is_timeout() => Self::Timeout,
+            Some(e) if e.is_connect() => Self::Connect,
+            Some(e) if e.is_status() => Self::Status,
+            _ => Self::Other,
         }
-        Ok(_) => {}
-        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't read the saved ACP registry"),
     }
+}
+
+/// Keeps the registry fresh, and tells `report` about a first download that failed. The first download counts as
+/// running from this call on, not from the first poll, until a saved copy turns out to make waiting for it needless.
+pub fn refresh_loop(report: impl Fn(FirstDownload) + Send) -> impl Future<Output = ()> + Send {
+    FIRST_DOWNLOAD.send_replace(true);
+    keep_fresh(fetch, report)
+}
+
+async fn keep_fresh<D: Future<Output = Result<Value>> + Send>(
+    download: impl Fn() -> D + Send,
+    report: impl Fn(FirstDownload) + Send,
+) {
+    let mut has_copy = match tokio::task::spawn_blocking(agents).await {
+        Ok(saved) => !saved.is_empty(),
+        Err(error) => {
+            tracing::warn!(error = format!("{error:#}"), "couldn't read the saved ACP registry");
+            false
+        }
+    };
+    if has_copy {
+        FIRST_DOWNLOAD.send_replace(false);
+    }
+    let began = Instant::now();
+    let mut failures = 0;
     loop {
-        match fetch().await {
+        let wait = match download().await {
             Ok(v) => {
                 if let Err(error) = tokio::fs::write(cache_file(), v.to_string()).await {
                     tracing::warn!(error = format!("{error:#}"), "couldn't cache the ACP registry");
                 }
                 *CACHE.locked() = Some(v);
+                if !has_copy && failures > 0 {
+                    report(FirstDownload::Recovered { attempts: failures + 1, waited: began.elapsed() });
+                }
+                has_copy = true;
+                REFRESH_EVERY
+            }
+            Err(error) if has_copy => {
+                tracing::info!(error = format!("{error:#}"), "ACP registry refresh failed; using the cached copy");
+                REFRESH_EVERY
             }
             Err(error) => {
-                tracing::info!(error = format!("{error:#}"), "ACP registry refresh failed; using the cached copy");
+                if failures == 0 {
+                    report(FirstDownload::Failed(DownloadError::of(&error)));
+                }
+                failures += 1;
+                let wait = retry_after(failures);
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    retry_secs = wait.as_secs(),
+                    "ACP registry download failed, with no saved copy"
+                );
+                wait
             }
-        }
+        };
         FIRST_DOWNLOAD.send_replace(false);
-        tokio::time::sleep(REFRESH_EVERY).await;
+        tokio::time::sleep(wait).await;
     }
+}
+
+/// How long to wait after the `failures`th failed download in a row.
+fn retry_after(failures: u32) -> Duration {
+    RETRY_AFTER.saturating_mul(2u32.saturating_pow(failures.saturating_sub(1))).min(RETRY_AT_MOST)
 }
 
 async fn fetch() -> Result<Value> {
@@ -508,6 +577,73 @@ fn chmod_x(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Runs the refresh loop for `time` of a paused clock, from `saved`, with downloads that fail `failing` times and
+    /// then answer one agent. Answers when each download began, what was reported, and the agents known at the end.
+    async fn refresh_for(
+        time: Duration,
+        saved: Option<Value>,
+        failing: usize,
+    ) -> (Vec<Duration>, Vec<FirstDownload>, Vec<Value>) {
+        let _cache = crate::backends::TestSearchPath::set(std::env::temp_dir());
+        std::fs::create_dir_all(&crate::setup::get().data_dir).expect("the data folder");
+        let _ = std::fs::remove_file(cache_file());
+        set_cache(saved);
+        tokio::time::pause();
+        let (began, tries, reports) = (Instant::now(), Mutex::new(Vec::new()), Mutex::new(Vec::new()));
+        let download = || {
+            let mut tries = tries.locked();
+            tries.push(began.elapsed());
+            let fails = tries.len() <= failing;
+            async move {
+                if fails {
+                    bail!("no network")
+                }
+                Ok(json!({"agents": [{"id": "fetched"}]}))
+            }
+        };
+        let refresh = keep_fresh(download, |report| reports.locked().push(report));
+        assert!(tokio::time::timeout(time, refresh).await.is_err(), "the loop never ends");
+        let known = agents();
+        let _ = std::fs::remove_file(cache_file());
+        set_cache(None);
+        (tries.into_inner().expect("tries"), reports.into_inner().expect("reports"), known)
+    }
+
+    /// A new host whose first download failed kept every agent that needs a registry build from being installed for a
+    /// day, when the next download was due.
+    #[tokio::test]
+    async fn a_failed_first_download_is_tried_again_soon() {
+        let (tries, reports, known) = refresh_for(Duration::from_mins(1), None, 2).await;
+        assert_eq!(known, [json!({"id": "fetched"})], "tried at {tries:?}");
+        assert_eq!(tries.len(), 3, "once it has the registry, the next download is a day away: {tries:?}");
+        assert!(
+            matches!(
+                reports[..],
+                [FirstDownload::Failed(DownloadError::Other), FirstDownload::Recovered { attempts: 3, .. }]
+            ),
+            "{reports:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_network_the_tries_spread_out_to_one_every_ten_minutes() {
+        let (tries, reports, _) = refresh_for(REFRESH_EVERY, None, usize::MAX).await;
+        let waits: Vec<_> = tries.windows(2).map(|pair| pair[1].saturating_sub(pair[0]).as_secs()).collect();
+        assert_eq!(waits[..9], [5, 10, 20, 40, 80, 160, 320, 600, 600]);
+        assert!(waits[9..].iter().all(|wait| *wait == 600), "{waits:?}");
+        assert!(tries.len() <= 160, "{} downloads in a day", tries.len());
+        assert_eq!(reports, [FirstDownload::Failed(DownloadError::Other)], "reported once, not at every try");
+    }
+
+    #[tokio::test]
+    async fn with_a_saved_copy_a_failed_refresh_waits_for_the_next_day() {
+        let saved = json!({"agents": [{"id": "saved"}]});
+        let (tries, reports, known) =
+            refresh_for(REFRESH_EVERY.saturating_sub(Duration::from_secs(1)), Some(saved), 1).await;
+        assert_eq!((tries.len(), reports.len()), (1, 0));
+        assert_eq!(known, [json!({"id": "saved"})]);
+    }
 
     #[test]
     fn npx_command_is_quoted() {

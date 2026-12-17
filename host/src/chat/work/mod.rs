@@ -510,15 +510,15 @@ pub fn began(hub: &Hub, cfg: &BotConfig) {
 }
 
 /// A turn of thread `cfg` starts on `messages`: one the user or an app wrote starts a new chain. Any other goes on in
-/// the one it is in (`thread_reply::answer`), at least as far as its task was when it was added.
+/// the one it is in (`thread_reply::answer`, `tell::resume`); a task's first, in the one it was added in (`dispatch::begin`, or here after a host restart).
 pub fn thread_turn_starts(hub: &Hub, cfg: &BotConfig, messages: &[String]) {
     if !cfg.is_thread() {
         return;
     }
     if messages.iter().filter_map(|id| hub.store.entry(id)).any(|e| e.data["from"] != "host") {
-        hub.work.answered(&cfg.id);
+        hub.work.answering(&cfg.id, 0);
     } else if let Some(task) = task_of(&hub.store, cfg) {
-        hub.work.carry(&cfg.id, task.hops);
+        hub.work.chain.locked().entry(cfg.id.clone()).or_insert(task.hops);
     }
 }
 

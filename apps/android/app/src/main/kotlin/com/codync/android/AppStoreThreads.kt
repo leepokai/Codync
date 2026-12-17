@@ -670,7 +670,7 @@ internal fun AppStore.openThread(bot: Bot, taskId: String, open: () -> Unit) {
     if (now.withOlder(bot).work.any { it.id == taskId }) return open()
     action("openThread") {
         val found = if (threadKeepDays(now.hello) == null) null
-        else findOlderThread(taskId) { before ->
+        else findOlderThread(taskId, { state.value.olderThreadsGeneration }) { before ->
             hostQuery("olderThreads", buildJsonObject { put("botId", bot.id); before?.let { put("before", it) } })
         }
         if (found == null) return@action mutableState.update { it.copy(error = "That thread is no longer here") }
@@ -680,11 +680,14 @@ internal fun AppStore.openThread(bot: Bot, taskId: String, open: () -> Unit) {
     }
 }
 
-/** The older thread [taskId], page by page through [query] (the host's `olderThreads`); null once none are left. */
-internal suspend fun findOlderThread(taskId: String, query: suspend (before: Long?) -> JsonElement): OlderThread? {
+/** The older thread [taskId], page by page through [query] (the host's `olderThreads`); null once none are left.
+ *  Asked from the start again when the list was dropped meanwhile ([generation]): a page from before may hold a thread that went. */
+internal suspend fun findOlderThread(taskId: String, generation: () -> Int, query: suspend (before: Long?) -> JsonElement): OlderThread? {
+    val asked = generation()
     var before: Long? = null
     while (true) {
         val page = OlderThreads.decode(query(before).jsonObject)
+        if (generation() != asked) return findOlderThread(taskId, generation, query)
         page.threads.firstOrNull { it.task.id == taskId }?.let { return it }
         val next = page.before
         if (!page.more || next == null || next == before) return null

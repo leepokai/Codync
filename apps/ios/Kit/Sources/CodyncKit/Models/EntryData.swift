@@ -111,6 +111,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var fromThread: ThreadSender?
     /// user, in a thread: the chat passed it on.
     public var relay: Bool?
+    /// user, in a thread: another bot's answer to what the thread asked it.
+    public var botReply: Bool?
     /// user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); nil when it wasn't.
     public var held: String?
     /// notice in a bot's chat: a thread asked the chat something (`ThreadAsk.swift`).
@@ -329,6 +331,8 @@ public extension EntryData {
 public struct ThreadSender: Codable, Hashable, Sendable {
     public var taskId: String
     public var title: String
+    /// The bot whose work the thread is, on a message in a conversation between bots.
+    public var botId: String?
     /// `title` is the host's stand-in for one the reader may not see: it never shows.
     public var titleHidden: Bool?
     /// The outside app that started the thread.

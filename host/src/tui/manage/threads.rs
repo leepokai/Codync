@@ -424,10 +424,10 @@ impl ThreadSheet {
         }
     }
 
-    /// `tab` (`up`) or `⇧tab`: the pick moves to the next line of what the thread put in the chat, up or down; the
-    /// first press picks the newest.
+    /// `tab` (`up`) or `⇧tab`: the pick moves to the next line `↵` opens something from (`App::pickable`), up or down;
+    /// the first press picks the newest.
     pub(in crate::tui) fn step_pick(&mut self, app: &App, up: bool) {
-        let lines: Vec<&str> = app.shared(&self.bot, &self.thread).into_iter().map(|e| e.id.as_str()).collect();
+        let lines: Vec<&str> = app.pickable(&self.bot, &self.thread).into_iter().map(|e| e.id.as_str()).collect();
         let at = self.pick.as_deref().and_then(|p| lines.iter().position(|id| *id == p));
         let next = match at {
             Some(at) if up => at.saturating_sub(1),
@@ -447,6 +447,14 @@ impl App {
     /// What `thread` put in `bot`'s chat that its page shows (`is_shared`), oldest first.
     pub fn shared(&self, bot: &str, thread: &str) -> Vec<&Entry> {
         self.lane(bot).into_iter().filter(|e| e.data["thread"]["id"] == thread && is_shared(e)).collect()
+    }
+
+    /// What `thread`'s page picks with `tab`, oldest first: what it put in `bot`'s chat, and its requests to other bots.
+    pub fn pickable(&self, bot: &str, thread: &str) -> Vec<&Entry> {
+        let asked = self.thread_entries.of(thread).filter(|e| e.conversation_link().is_some());
+        let mut lines: Vec<&Entry> = self.shared(bot, thread).into_iter().chain(asked).collect();
+        lines.sort_by_key(|e| e.created_at);
+        lines
     }
 
     /// What `s`'s thread put in its bot's chat, and the choice cards of its own transcript (a plan thread's), that
@@ -1390,22 +1398,26 @@ impl App {
     }
 
     fn leave_thread(&mut self, mut s: ThreadSheet, entry: Option<&str>) -> Option<Overlay> {
-        let pending = if let Some(id) = entry {
-            let Some(row) = self.shared(&s.bot, &s.thread).into_iter().find(|row| row.id == id) else {
+        let picked = if let Some(id) = entry {
+            let Some(row) = self.pickable(&s.bot, &s.thread).into_iter().find(|row| row.id == id) else {
                 s.pick = None;
                 return Some(Overlay::Thread(s));
             };
-            row.pending()
+            Some((id, row.pending(), row.conversation_link().map(|(conversation, ..)| conversation.to_owned())))
         } else {
-            false
+            None
         };
-        if entry.is_some() && self.keep_thread_overlays() {
+        if picked.is_some() && self.keep_thread_overlays() {
             return Some(Overlay::Thread(s));
         }
         self.forget_closed_thread(&s.bot, &s.thread);
-        if let Some(entry) = entry {
+        if let Some((id, pending, conversation)) = picked {
             self.overlays.clear();
-            self.show_chat(&s.bot, (!pending).then(|| entry.to_owned()));
+            if let Some(conversation) = conversation {
+                self.open_conversation(&conversation);
+            } else {
+                self.show_chat(&s.bot, (!pending).then(|| id.to_owned()));
+            }
         }
         None
     }
@@ -4084,6 +4096,33 @@ mod tests {
         assert!(matches!(app.overlays.last(), Some(Overlay::Confirm(_))));
         key(&mut app, 'd');
         assert!(app.overlays.is_empty());
+    }
+
+    #[tokio::test]
+    async fn what_a_thread_asked_another_bot_opens_their_conversation_after_discarding_a_draft() {
+        let mut app = test_app();
+        let work = json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true}]);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "A ⇄ Reviewer", "kind": "group",
+            "members": ["a"], "conversation": {"peer": {"id": "r", "name": "Reviewer"}}}})));
+        let own = app.bots["a"].work[0].clone();
+        app.open_thread("a", &own);
+        let asked = json!({"id": "ask", "botId": "thread-1", "seq": 1, "rev": 1, "kind": "notice", "turn": 1,
+            "data": {"text": "Messaged Reviewer", "conversation": {"id": "c", "name": "Reviewer", "status": "sent"}}});
+        app.on_msg(Msg::Event(json!({"type": "threadEntry", "thread": "thread-1", "entry": asked})));
+        key(&mut app, 'i');
+        key(&mut app, 'x');
+        app.on_key(KeyEvent::from(KeyCode::Esc));
+        app.on_key(KeyEvent::from(KeyCode::Tab));
+        assert_eq!(sheet(&app).pick.as_deref(), Some("ask"));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Confirm(_))));
+        app.on_key(KeyEvent::from(KeyCode::Esc));
+        assert_eq!(sheet(&app).draft.text, "x");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        key(&mut app, 'd');
+        assert!(app.overlays.is_empty());
+        assert_eq!(app.selected.as_deref(), Some("c"));
     }
 
     #[tokio::test]

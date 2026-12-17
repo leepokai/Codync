@@ -370,7 +370,7 @@ struct ThreadChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationLinkRow(entries: entries) { id in
+            ConversationLinkRow(botId: botId, entries: entries) { id in
                 Analytics.shared.capture(.conversationOpened(found: model.bots[id] != nil))
                 if model.bots[id] != nil { pushedChat = PushedChat(id: id) }
             }

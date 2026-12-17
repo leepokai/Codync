@@ -327,6 +327,7 @@
     "event:hello.network.accessRules[].rows[].levels[]": "string",
     "event:hello.network.accessRules[].rows[].to": "string",
     "event:hello.network.accessRules[].rows[].toLabel": "null",
+    "event:hello.network.accessRules[].targets": "array",
     "event:hello.network.assistants": "bool",
     "event:hello.network.assistantsAvailable": "bool",
     "event:hello.network.cloudAssistants": "array",

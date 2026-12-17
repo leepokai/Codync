@@ -250,6 +250,12 @@ impl App {
                     self.open_thread_ask(&id, task);
                 }
             }
+            // `o`: the thread that asked (`↵` replies, as on any message).
+            KeyCode::Char('o') if picked.as_ref().and_then(Entry::asking_thread).is_some() => {
+                if let Some((bot, task)) = picked.as_ref().and_then(Entry::asking_thread) {
+                    self.open_thread_ask(bot, task);
+                }
+            }
             KeyCode::Enter if picked.as_ref().and_then(Entry::plan_thread).is_some() => {
                 if let Some(plan) = picked.as_ref().and_then(Entry::plan_thread) {
                     self.open_plan_thread(&id, plan);

@@ -145,4 +145,15 @@ test('a thread past its bot\'s work is found page by page and listed', async () 
   assert.equal(await older.find('old', ask), true)
   assert.equal(asked.length, 2, 'held: nothing asked')
   assert.equal(await older.find('gone', ask), false)
+
+  // The computer deletes it while a page is on its way: that page counts for nothing.
+  const cleaned = new OlderThreads(() => {})
+  let pages = 0
+  const deleted = async () => {
+    if (pages++) return { threads: [], more: false }
+    cleaned.reset()
+    return { threads: [{ id: 'old', title: 'old', status: 'done', botId: 'b1', endedAt: 100 }], more: false }
+  }
+  assert.equal(await cleaned.find('old', deleted), false)
+  assert.deepEqual(cleaned.shown, [])
 })

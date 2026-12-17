@@ -255,7 +255,17 @@ def ask_bot(words):
 def tell_sibling(thread, words, reply=False):
     result = chat_tool("tell_thread", {"thread": thread, "text": words, "reply": reply})
     log("peer.jsonl", result)
-    return said(result, "Sent: ")[:60]
+    return said(result, "Sent: ")[:200 if result.get("isError") else 60]
+
+
+def ask_sibling(words):
+    """`PEERQ:<title>;`: asks the working thread listed with that title or app."""
+    sibling = re.search(r"PEERQ:([^;]+);", words)
+    if not sibling:
+        return []
+    listed = json.loads(chat_tool("work_status", {})["content"][0]["text"])["working"]
+    thread = next(line.split(" · ")[0] for line in listed.splitlines() if sibling.group(1) in line)
+    return [tell_sibling(thread, "what will you change?", reply=True)]
 
 
 def heard_sibling(text):
@@ -281,11 +291,7 @@ def work(text, session):
         result = chat_tool("ask_chat", {"question": asked.group(1)})
         log("ask_chat.jsonl", result)
         notes.append(said(result, "Chat said: ")[:120])
-    sibling = re.search(r"PEERQ:([^;]+);", brief)
-    if sibling:
-        listed = json.loads(chat_tool("work_status", {})["content"][0]["text"])["working"]
-        thread = next(line.split(" · ")[0] for line in listed.splitlines() if sibling.group(1) in line)
-        notes.append(tell_sibling(thread, "what will you change?", reply=True))
+    notes.extend(ask_sibling(brief))
     notes.extend(ask_bot(brief))
     if "ASK" in brief:
         notes.append(ask())
@@ -468,6 +474,7 @@ def thread(text, session):
     if any("NEST" in word for word in words):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
     notes.extend(ask_bot(joined_words))
+    notes.extend(ask_sibling(joined_words))
     asked = re.search(r"CHATQ:([^;]+);", joined_words)
     if asked:
         notes.append(said(chat_tool("ask_chat", {"question": asked.group(1)}), "Chat said: ")[:120])

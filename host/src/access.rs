@@ -2,8 +2,9 @@
 //! rows `{from, to, access}`, the first that matches deciding. `from` is a cloud assistant (`cloud:*`,
 //! `cloud:<clientId>`), a coding agent's session here (`session:*`, `session:<address>`), an outside app with a
 //! token (`app:<id>`), or an agent on another computer (`<agent>@<computer>` or `*`, with its network); `to` is one
-//! of this computer's bots (its id or address) or sessions, or `*`. Each network's rows are its node's rules
-//! (`Node::set_rules`), so the network crate checks them as before.
+//! of this computer's bots (its id or address) or sessions, or `*`; or, from one app, another app (`app:<id>`): how far
+//! the first one's messages go in the threads the second started ([`between_apps`]). Each network's rows are its node's
+//! rules (`Node::set_rules`), so the network crate checks them as before.
 
 pub mod api;
 pub mod migrate;
@@ -189,6 +190,11 @@ impl Row {
         Rule::new(self.access.access(), &self.from, &self.to)
     }
 
+    /// The app `to` names, in a row between two apps. Such a row never matches a bot.
+    pub fn to_app(&self) -> Option<&str> {
+        self.to.strip_prefix(Kind::App.prefix())
+    }
+
     fn fits(&self, sender: &Sender, names: &[&str]) -> bool {
         let (kind, id) = sender.parts();
         let who = self.who();
@@ -212,6 +218,11 @@ impl Row {
         let kind = self.kind();
         ensure!(!self.who().is_empty(), "a rule names whom it is from");
         ensure!(kind.levels().contains(&self.access), "a {} rule can't be {}", kind.word(), self.access.word());
+        if let Some(to) = self.to_app() {
+            let named = |id: &str| !id.is_empty() && id != ANY;
+            ensure!(kind == Kind::App && named(self.who()) && named(to), "a rule to an app names one app on each side");
+            ensure!(!self.who().eq_ignore_ascii_case(to), "a rule between apps names two of them");
+        }
         if kind == Kind::Computer {
             ensure!(self.network.is_some(), "another computer's rule names its network");
             return self.rule().map(drop);
@@ -274,11 +285,24 @@ pub fn level(rows: &[Row], sender: &Sender, names: &[&str]) -> Level {
     rows.iter().find(|r| r.fits(sender, names)).map_or_else(|| sender.default_level(), |r| r.access)
 }
 
+/// How far messages of `from` go in the threads `to` started: the level of the row between the two apps, one direction
+/// each. None: no row, which holds them to nothing more than the apps' own rules do.
+pub fn between_apps(rows: &[Row], from: &Sender, to: &Sender) -> Option<Level> {
+    let (Sender::App(from), Sender::App(to)) = (from, to) else { return None };
+    let named = |r: &&Row| {
+        r.kind() == Kind::App
+            && r.who().eq_ignore_ascii_case(from)
+            && r.to_app().is_some_and(|app| app.eq_ignore_ascii_case(to))
+    };
+    rows.iter().find(named).map(|r| r.access)
+}
+
 /// The most `sender` may do with any agent here: what lets a call in at all, before each agent's own row narrows it.
 pub fn widest(rows: &[Row], sender: &Sender) -> Level {
     let (kind, id) = sender.parts();
     let named =
         rows.iter().filter(|r| r.kind() == kind && r.to != ANY && (r.who() == ANY || r.who().eq_ignore_ascii_case(id)));
+    let named = named.filter(|r| r.to_app().is_none());
     named.map(|r| r.access).fold(level(rows, sender, &[]), Level::max)
 }
 
@@ -365,7 +389,7 @@ pub fn forget(store: &Store, kind: Kind, id: &str) -> Result<bool> {
     change(store, |rows| {
         let before = rows.len();
         rows.retain(|r| match kind {
-            Kind::App => !(r.kind() == Kind::App && r.who() == id),
+            Kind::App => !(r.kind() == Kind::App && r.who() == id || r.to_app() == Some(id)),
             _ => !(r.kind() != Kind::Computer && r.to == id),
         });
         Ok(rows.len() != before)
@@ -403,7 +427,8 @@ pub fn check(rows: &[Row], cloud_available: bool) -> Result<()> {
 pub fn counts(rows: &[Row]) -> serde_json::Map<String, Value> {
     let mut out = serde_json::Map::new();
     for r in rows {
-        let key = format!("{}_{}", r.kind().word(), r.access.word());
+        let kind = if r.to_app().is_some() { "app_to_app" } else { r.kind().word() };
+        let key = format!("{kind}_{}", r.access.word());
         let n = out.get(&key).and_then(Value::as_u64).unwrap_or_default() + 1;
         out.insert(key, n.into());
     }

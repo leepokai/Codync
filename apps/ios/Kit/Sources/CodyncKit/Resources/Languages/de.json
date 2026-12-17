@@ -2780,6 +2780,7 @@
   "From {app}": "Von {app}",
   "From {app}'s thread {name}": "Aus dem Thread „{name}“ von {app}",
   "From another thread": "Aus einem anderen Thread",
+  "From another bot": "Von einem anderen Bot",
   "Held to {level} for this turn": "In dieser Runde mit „{level}“ bearbeitet",
   "Answer held to {level}": "Mit „{level}“ beantwortet",
   "Waiting for another thread": "Wartet auf einen anderen Thread",

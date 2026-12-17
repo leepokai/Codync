@@ -548,6 +548,15 @@ impl Entry {
         (self.kind == Kind::Notice).then(|| self.data["threadAsk"]["taskId"].as_str()).flatten()
     }
 
+    /// In a conversation between bots, the author's thread that asked, which `↵` opens: its bot's and its task's ids;
+    /// none where the host hides which it is.
+    pub fn asking_thread(&self) -> Option<(&str, &str)> {
+        let from = &self.data["fromThread"];
+        (self.kind == Kind::Agent && from["titleHidden"] != true)
+            .then(|| Some((from["botId"].as_str()?, from["taskId"].as_str()?)))
+            .flatten()
+    }
+
     /// A message of the user's waiting for its turn: it shows above the composer, not in the chat.
     pub fn queued(&self) -> bool {
         self.kind == Kind::User && self.data["status"] == "queued"

@@ -356,7 +356,14 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 | `app:<id>` | an outside app with a token ([MCP access](mcp-access.md)) | `auto` | all five |
 | `<agent>@<computer>`, `*` (with `network`) | an agent on another computer in that network | the network's (`auto`) | `deny`, `ask`, `auto`, `allow`; to a session's mailbox `deny` or delivered (`allow`) |
 
-- `to` is a bot's id or address, a session's address, or `*`. Writing *to* a cloud assistant (`x@cloud`) is always
+- **Between two apps**: a row `app:X → app:Y` says how far X's messages go in the threads Y started on this
+  computer's bots (`access::between_apps`), one direction each. Without one they go through: the turn that handles one
+  runs at the lower of X's level and Y's thread's own ([message levels](../architecture/permissions.md#message-levels)).
+  A row only makes that stricter, and `read` or `deny` closes the direction: X's threads' `tell_thread` (analytics
+  `thread_messaged` `app_rule`), their answers to Y's, and X's own `thread_send`, `thread_steer`, `thread_interrupt` and
+  answers to cards there. Y then can't ask X's thread for an answer (`reply`) either, refused at once. Each side names
+  one app, never `*` or the same one. `*` as `to` still means any bot, and never an app.
+- `to` is a bot's id or address, a session's address, another app (above), or `*`. Writing *to* a cloud assistant (`x@cloud`) is always
   allowed, no row (its mailbox is read from the cloud).
 - **One scale**, `deny < read < ask < auto < allow`, the same on every path: `read` lists and reads (`list_bots`,
   `thread_list`, `thread_read`, `thread_wait`, `worker_capabilities`, its own mailbox) and sends nothing;
@@ -376,7 +383,10 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   group per network with its `network`, `name` and `defaultAccess`), each with the `levels` a new row can take and
   its `rows`, each row with its own `levels`, `label` (`chatgpt@cloud`, an app's name) and `toLabel` (a bot's
   name) and `default` (a catch-all at its kind's default, `Kind::default_level`: no rule of the user's); the cloud
-  and session groups always show their catch-all, the app group a row per app.
+  and session groups always show their catch-all, the app group a row per app. A row between two apps has
+  `toKind: "app"` and the other app's name as `toLabel`, and the app group lists the apps a new one can name
+  (`targets: [{id: "app:<id>", label}]`). A client from before them shows such a row by its names and saves it back as it
+  was. Revoking an app removes its rows on either side.
   `setAccessRules {rows}` replaces the whole table (loopback only: the desktop app and the terminal UI), save the
   rows of a network whose node didn't start, which the apps don't see and which stay; a row naming a bot by its
   address is saved under the bot's id, and a row to a session's mailbox at a ceiling as `deny`

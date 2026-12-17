@@ -121,6 +121,8 @@ enum Keys {
     },
     SendingReference,
     BlockedReference(ThreadNavigationBlock),
+    /// What the thread asked another bot is picked: `↵` opens their conversation.
+    Conversation,
     /// A link of the heading is picked.
     Link,
     /// The page's, with `tab` when it has such entries.
@@ -187,6 +189,7 @@ fn thread_keys(
         }
         Keys::SendingReference => return format!(" {} · esc clears pick", ThreadNavigationBlock::Sending.label()),
         Keys::BlockedReference(block) => return format!(" {} · q back · esc clears pick", block.label()),
+        Keys::Conversation => return format!(" {} · tab ⇧tab {} · esc", tr("↵ opens"), tr("another")),
         Keys::Link => return format!(" {} · l {} · esc", tr("↵ opens"), tr("another")),
         Keys::Reading { lines } => lines,
     };
@@ -362,7 +365,7 @@ pub(super) fn thread_details(
     let top = inner.y + 2 + u(shown);
     hline(buf, inner.x, top, inner.width, t.dim.patch(t.panel));
     let foot = inner.bottom() - 1;
-    let shared = app.shared(&s.bot, &s.thread);
+    let pickable = app.pickable(&s.bot, &s.thread);
     let keys = if s.typing && (replaying || !talks) {
         Keys::EditingLocally
     } else if s.typing {
@@ -373,11 +376,15 @@ pub(super) fn thread_details(
         Keys::SendingReference
     } else if let Some(block) = block.filter(|_| s.pick.is_some()) {
         Keys::BlockedReference(block)
-    } else if let Some(e) = shared.iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
-        let opens = e.artifact().is_some();
-        Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
+    } else if let Some(e) = pickable.iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
+        if e.conversation_link().is_some() {
+            Keys::Conversation
+        } else {
+            let opens = e.artifact().is_some();
+            Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
+        }
     } else {
-        Keys::Reading { lines: !shared.is_empty() }
+        Keys::Reading { lines: !pickable.is_empty() }
     };
     put(
         buf,
@@ -544,12 +551,16 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
                 picked = Some(out.len());
             }
             out.extend(shared_entry_lines(app, b, e, width));
-        } else if e.kind == Kind::Decision
+        } else if (e.kind == Kind::Decision || e.conversation_link().is_some())
             && let Some(b) = app.bots.get(&s.bot)
         {
-            // A plan thread's own card (its start card, its questions): drawn and answered as the chat's.
+            // A plan thread's own card (its start card, its questions), and what it asked another bot: drawn and
+            // answered as the chat's.
             if !out.is_empty() {
                 out.push(Line::default());
+            }
+            if s.pick.as_ref() == Some(&e.id) {
+                picked = Some(out.len());
             }
             out.extend(shared_entry_lines(app, b, e, width));
         } else if e.told() {
@@ -602,7 +613,7 @@ fn told_line(data: &serde_json::Value) -> Vec<String> {
 }
 
 /// Who told the thread. A title the host hides never shows.
-fn told_by(data: &serde_json::Value) -> Option<String> {
+pub(super) fn told_by(data: &serde_json::Value) -> Option<String> {
     let from = &data["fromThread"];
     let app = from["app"]["label"].as_str().or_else(|| data["mcp"]["label"].as_str());
     let title = from["title"].as_str().filter(|_| from["titleHidden"] != true);
@@ -611,6 +622,7 @@ fn told_by(data: &serde_json::Value) -> Option<String> {
         (Some(app), None) => fill(&tr("From {app}"), &[("app", app)]),
         (None, Some(title)) => fill(&tr("From thread {name}"), &[("name", title)]),
         (None, None) if from.is_object() => tr("From another thread").into_owned(),
+        (None, None) if data["botReply"] == true => tr("From another bot").into_owned(),
         (None, None) if data["relay"] == true => tr("From the chat").into_owned(),
         (None, None) => return None,
     })
@@ -1198,6 +1210,7 @@ mod tests {
         assert_eq!(line(json!({"level": "ask", "held": "sometimes", "mcp": {"label": "Cursor"}})), "From Cursor");
         assert_eq!(line(json!({"mcp": {"label": "Cursor"}, "status": "queued"})), "From Cursor · Queued");
         assert_eq!(line(json!({"from": "host", "relay": true})), "From the chat");
+        assert_eq!(line(json!({"from": "host", "botReply": true})), "From another bot");
         assert_eq!(line(json!({"from": "host"})), "");
     }
 }

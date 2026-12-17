@@ -46,16 +46,19 @@ export const isTold = (e: Entry) => e.kind === 'user' && (e.data.from === 'host'
  * this app doesn't know). */
 export const heldLevel = (held: unknown): string | null => (held === 'ask' ? 'Ask' : held === 'auto' ? 'Auto' : null)
 
-/** Who told the thread `e`, through `tr`; null where nothing says (the host's own words: a new brief). A title the host
- * hides never shows. */
+/** Which thread wrote a message, through `tr`. A title the host hides never shows. */
+export function threadSource(from: NonNullable<Entry['data']['fromThread']>, tr: (s: string) => string): string {
+  const app = from.app?.label
+  if (from.titleHidden) return app ? fill(tr('From {app}'), { app }) : tr('From another thread')
+  return app ? fill(tr("From {app}'s thread {name}"), { app, name: from.title }) : fill(tr('From thread {name}'), { name: from.title })
+}
+
+/** Who told the thread `e`, through `tr`; null where nothing says (the host's own words: a new brief). */
 function toldBy(e: Entry, tr: (s: string) => string): string | null {
   const { fromThread: from, mcp } = e.data
-  if (from) {
-    const app = from.app?.label
-    if (from.titleHidden) return app ? fill(tr('From {app}'), { app }) : tr('From another thread')
-    return app ? fill(tr("From {app}'s thread {name}"), { app, name: from.title }) : fill(tr('From thread {name}'), { name: from.title })
-  }
+  if (from) return threadSource(from, tr)
   if (mcp) return fill(tr('From {app}'), { app: mcp.label })
+  if (e.data.botReply) return tr('From another bot')
   return e.data.relay ? tr('From the chat') : null
 }
 

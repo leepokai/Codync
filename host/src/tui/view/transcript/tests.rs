@@ -204,6 +204,32 @@ fn a_threads_question_leaves_a_line_that_opens_the_thread() {
 }
 
 #[test]
+fn a_conversation_names_the_thread_that_asked_and_opens_it() {
+    let app = app_with_bots();
+    let mut talk = app.bots["a"].clone();
+    talk.group = true;
+    let render = |from: serde_json::Value| {
+        let mut asked = link_entry("completed");
+        asked.kind = Kind::Agent;
+        asked.data = serde_json::json!({"text": "Is it safe?", "final": true, "author": "a", "fromThread": from});
+        let mut out = Built::default();
+        entry_lines(&mut out, &app, &talk, &asked, &HashMap::new(), 80);
+        (out.lines[0].to_string(), out.buttons)
+    };
+    let (line, buttons) = render(serde_json::json!({"taskId": "t1", "title": "Fix login", "botId": "a"}));
+    assert!(line.starts_with(" Egan ") && line.ends_with(" ↪ From thread Fix login ›"), "{line}");
+    let [(0, x, wide, Click::ThreadAsk { bot, task })] = buttons.as_slice() else { panic!("no way to the thread") };
+    assert_eq!((bot.as_str(), task.as_str(), usize::from(x + wide)), ("a", "t1", w(&line)));
+    let cursor = serde_json::json!({"label": "Cursor"});
+    let (line, _) = render(serde_json::json!({"taskId": "t1", "title": "Notes", "botId": "a", "app": cursor}));
+    assert!(line.ends_with(" ↪ From Cursor's thread Notes ›"), "{line}");
+    let hidden = serde_json::json!({"taskId": "t1", "title": "Notes", "botId": "a", "titleHidden": true});
+    let (line, buttons) = render(hidden);
+    assert!(line.ends_with(" ↪ From another thread") && buttons.is_empty(), "{line}");
+    assert!(!render(serde_json::Value::Null).0.contains('↪'), "the chat's own question says nothing");
+}
+
+#[test]
 fn memory_lines_and_kept_handoffs_stay_out_of_the_chat() {
     let app = app_with_bots();
     let mut line = link_entry("completed");

@@ -22,7 +22,8 @@ import { closeView, multiView, PANEL_VIEWS, showView, type PanelPane as Pane } f
 import { buildChat, type ChatItem } from './chat-items'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { SideChat } from './ChatView'
-import { DetailsPanel, OpenPanelPlan, showPanelView } from './DetailsPanel'
+import { ConversationLinkRow } from './ConversationLinkRow'
+import { DetailsPanel, OpenConversation, OpenPanelPlan, showPanelView } from './DetailsPanel'
 import { ChatLog, useDockHeight } from './ChatLog'
 import { BackgroundCapsule } from './BackgroundCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
@@ -50,7 +51,7 @@ import { PLAN_VIEW, PlanPanel } from './PlanPanel'
 import { PlanLines } from './PlanLines'
 import { PlanNotice } from './PlanNotice'
 import { lastQueued } from './queued-messages'
-import { OpenThread } from '../NavRail'
+import { OpenBot, OpenThread } from '../NavRail'
 import { Icon } from '../../components/Icon'
 import { MovedThreadEdits } from './MovedThreadEdits'
 import './chat.css'
@@ -170,9 +171,21 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const openThread = useContext(OpenThread)
   const openTask = openThread ? (taskId: string) => openThread({ computerId: store.computer.id, botId: bot.id }, taskId) : undefined
 
+  // A conversation with another bot opens as a tab of the bot's panel: the one the thread is in, else its own.
+  const inPanel = useContext(OpenConversation)
+  const openBot = useContext(OpenBot)
+  const openConversation = (id: string) => {
+    if (bot.plain) openBot?.({ computerId: store.computer.id, botId: id })
+    else inPanel(id)
+    if (!openPanelPlan) changePanel({ open: true })
+  }
+
   const row = (it: ChatItem) => {
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
     if (it.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
+    if (it.kind === 'conversation') {
+      return <div className="chat-row notice"><OpenConversation.Provider value={openConversation}><ConversationLinkRow botId={bot.id} entries={it.entries} /></OpenConversation.Provider></div>
+    }
     const e = it.entry
     const start = it.kind === 'entry' && it.groupStart
     const cls = start ? 'chat-row group-start' : 'chat-row'

@@ -114,3 +114,13 @@ a change of our own from a worktree of `origin/dev`: the version in every place 
 `xcodegen generate --spec apps/project.yml`, the packages resolved again
 (`xcodebuild -resolvePackageDependencies -project apps/Codync.xcodeproj`, which rewrites the tracked
 `Package.resolved`), the release notes read as in steps 1 and 2 above, then steps 5 and 6.
+
+## Peer ranges held open
+
+- **`web/` on ESLint 10.** `eslint-config-next` bundles `eslint-plugin-react` 7.37, `eslint-plugin-import` 2.32 and
+  `eslint-plugin-jsx-a11y` 6.10, whose `eslint` peer range stops at 9. `web/package.json`'s `overrides` point those
+  three plugins' `eslint` at ours (`$eslint`), so `npm ci` resolves. Every rule the site's config turns on runs on 10;
+  a few it leaves off (`react/jsx-equals-spacing`, `react/jsx-tag-spacing`, `react/jsx-curly-spacing`,
+  `react/jsx-one-expression-per-line`, `import/order`) call APIs ESLint 10 removed and crash, so they stay off
+  (`web/eslint.config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
+  the overrides and that comment in the same pull request.

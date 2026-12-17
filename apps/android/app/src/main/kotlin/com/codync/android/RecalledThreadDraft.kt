@@ -9,6 +9,7 @@ import com.codync.android.core.ReplyQuote
 import com.codync.android.core.SendStatus
 import com.codync.android.core.ThreadSendOutcome
 import com.codync.android.core.WorkTask
+import com.codync.android.core.isToldToThread
 import com.codync.android.core.threadDraftKey
 import java.io.IOException
 import java.util.UUID
@@ -22,16 +23,18 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 @Serializable
 data class ThreadDraftTarget(val computerId: String, val hostId: String, val botId: String, val taskId: String, val threadId: String)
 
-// Only the original entry survives a relaunch; a new stream must confirm its delivery again.
+// The recalled entry survives a relaunch, but its stream confirmation does not.
 @Serializable
 data class ThreadDraftRecall(val target: ThreadDraftTarget, val entryId: String, val seq: Long,
     @Transient internal val recalledOn: ThreadRetrySync? = null, @Transient internal val checkedOn: ThreadRetrySync? = null,
@@ -44,6 +47,7 @@ internal const val THREAD_DRAFT_ALREADY_SENT = "The original message was already
 internal const val THREAD_DRAFT_READY = "Draft kept. Tap Send again."
 internal const val THREAD_EDIT_UPDATE_REQUIRED = "Update Codync on that computer."
 private const val THREAD_DRAFT_RETRY_READY = "Message kept. Tap Resend again."
+internal const val THREAD_DRAFT_MISSING_FILES = "Some draft files are missing. Attach them again before sending."
 
 internal fun AppState.threadDraftTarget(botId: String, taskId: String, threadId: String): ThreadDraftTarget? {
     val host = historyHostId?.takeIf { it.isNotBlank() } ?: return null
@@ -83,6 +87,11 @@ internal fun AppStore.sendRecalledThreadDraft(
     if (draft.text != text || draft.threadRecalls.isEmpty()) return@action
     withThreadDraftCheck(botId, taskId, threadId, key, draft.threadRecalls, acceptedLink,
         stillCurrent = { it.drafts[key] == draft }) { check ->
+        val repaired = draft.repairedThreadEdit
+        if (repaired && draft.readableThreadEditFiles(local.directory) != draft.files) {
+            throw ThreadDraftBlocked(THREAD_DRAFT_MISSING_FILES)
+        }
+        if (repaired) check.readClearPriorReceipts(draft)
         val recalls = draft.threadRecalls.map { check.confirm(it) }
         if (recalls != draft.threadRecalls) {
             updateDraft(draft.copy(threadRecalls = recalls))
@@ -97,13 +106,16 @@ internal fun AppStore.sendRecalledThreadDraft(
             files = draft.files, pasted = draft.pasted, expectedThreadId = threadId)
         val attempt = draft.asThreadAttempt(send.createdAt).copy(threadSendOn = check.sync)
         var dispatched = false
+        var receipts: ThreadRepairReceipts? = null
         val outcome = try {
             writeCheckedThreadDraft(send, taskId, check, prepareSend = {
                 check.requireCurrent()
+                if (repaired) receipts = check.readClearPriorReceipts(draft)
                 check(state.value.threadAttempt(send.nonce) == null)
                 updateDraft(attempt)
                 requireSavedDraft(attempt)
             }) {
+                receipts?.let { check.requireClearPriorReceipts(draft, it) }
                 lastSentNonce = send.nonce
                 mutableState.update { it.copy(drafts = it.drafts - key).holdingThreadSend(taskId, send) }
                 dispatched = true
@@ -135,7 +147,8 @@ internal fun AppStore.retryRecalledThreadDraft(
         withThreadDraftCheck(send.botId, taskId, thread, key, saved.threadRecalls, acceptedLink, ::held) { check ->
             if (check.recoverIncompleteEdit(taskId, send, saved)) return@withThreadDraftCheck
             check.requireCurrent()
-            if (saved.priorThreadSends.isNotEmpty() && check.readRetryReceipts(saved) == null) return@withThreadDraftCheck
+            val repaired = saved.repairedThreadEdit
+            if (saved.priorThreadSends.isNotEmpty() && check.readCheckedRetryReceipts(saved) == null) return@withThreadDraftCheck
             val recalls = saved.threadRecalls.map { check.confirm(it) }
             if (recalls != saved.threadRecalls) {
                 updateDraft(requireNotNull(state.value.threadAttempt(send.nonce)).copy(threadRecalls = recalls))
@@ -146,16 +159,21 @@ internal fun AppStore.retryRecalledThreadDraft(
             var removal: ThreadSendEvidence.Removed? = null
             var previous = saved
             var failed: Entry? = null
+            var receipts: ThreadRepairReceipts? = null
             var dispatched = false
             val outcome = try {
                 writeCheckedThreadDraft(send, taskId, check, prepareSend = {
                     check.requireCurrent()
-                    val rows = check.readRetryReceipts(requireNotNull(state.value.threadAttempt(send.nonce)))
+                    val checked = check.readCheckedRetryReceipts(requireNotNull(state.value.threadAttempt(send.nonce)))
                         ?: throw ThreadDraftBlocked(THREAD_DRAFT_UNCONFIRMED)
+                    receipts = checked
                     val prepared = mutableState.updateAndGet { current ->
                         removal = current.threadSendEvidence[send.nonce] as? ThreadSendEvidence.Removed
                         previous = requireNotNull(current.threadAttempt(send.nonce))
-                        failed = rows.firstOrNull { current.canRetryFailedEdit(previous, it, rows) }
+                        failed = checked.rows.firstOrNull { current.canRetryFailedEdit(previous, it, checked.rows) }
+                        if (repaired) {
+                            check.requireClearRetryReceipt(previous, removal, failed, checked, current)
+                        }
                         current.retryingThreadSend(taskId, send.nonce)
                             .preparingThreadRetry(taskId, send.nonce, check.sync, fresh, failed)
                     }
@@ -163,6 +181,11 @@ internal fun AppStore.retryRecalledThreadDraft(
                     persistDrafts()
                     requireSavedDraft(requireNotNull(prepared.threadAttempt(attempt.nonce)))
                 }) {
+                    if (repaired) {
+                        val checked = requireNotNull(receipts)
+                        check.requireClearPriorReceipts(previous, checked)
+                        if (attempt.nonce == fresh) check.requireClearRetryReceipt(previous, removal, failed, checked)
+                    }
                     if (attempt.nonce == fresh && removal == null &&
                         failed?.let { state.value.canRetryFailedEdit(previous, it) } != true) {
                         throw ThreadDraftBlocked(THREAD_DRAFT_UNCONFIRMED)
@@ -275,32 +298,117 @@ private class ThreadDraftCheck(private val store: AppStore, private val target: 
     suspend fun recoverIncompleteEdit(taskId: String, send: PendingSend, saved: ComposerDraft): Boolean {
         if (saved.readableThreadEditFiles(store.local.directory) == saved.files) return false
         if (store.state.value.threadAttempt(send.nonce) == null) return true
-        val rows = readRetryReceipts(saved) ?: return true
+        val receipts = readRepairReceipts(saved.retryIdentities())
+        if (!acceptRetryReceipts(saved.nonce, receipts.rows)) return true
         val readable = saved.readableThreadEditFiles(store.local.directory)
         store.historyChanges.withLock {
             currentCoroutineContext().ensureActive()
             if (store.state.value.threadAttempt(send.nonce) == null) return true
             requireCurrent()
-            val before = store.state.value
-            val after = store.updateThreadReceipts { it.recoveringIncompleteThreadEdit(taskId, send, saved, sync, rows, readable) }
-            if (before === after) throw ThreadDraftBlocked(THREAD_DRAFT_UNCONFIRMED)
+            val after = store.updateThreadReceipts { it.recoveringIncompleteThreadEdit(taskId, send, saved, sync, receipts, readable) }
+            if (after.threadAttempt(send.nonce) != null && after.drafts[target.draftKey] == null) {
+                throw ThreadDraftBlocked(THREAD_DRAFT_UNCONFIRMED)
+            }
             Analytics.capture(AnalyticsEvent.DraftFilesRestoreFailed(saved.files.size - readable.size))
-            store.showThreadDraftNotice(target.draftKey, if (after.threadAttempt(send.nonce) == null) THREAD_DRAFT_READY else THREAD_DRAFT_RETRY_READY)
+            store.showThreadDraftNotice(target.draftKey, THREAD_DRAFT_MISSING_FILES)
         }
         return true
     }
 
-    suspend fun readRetryReceipts(attempt: ComposerDraft): List<Entry>? {
-        suspend fun accept(rows: List<Entry>) = store.historyChanges.withLock {
+    suspend fun readClearPriorReceipts(draft: ComposerDraft): ThreadRepairReceipts =
+        readRepairReceipts(draft.priorThreadSends).also { requireClearPriorReceipts(draft, it) }
+
+    fun requireClearPriorReceipts(draft: ComposerDraft, receipts: ThreadRepairReceipts) {
+        requireCurrent()
+        val state = store.state.value
+        if (target.threadId !in state.threadEntries || !state.hasClearPriorThreadReceipts(draft, target, receipts)) {
+            val sent = receipts.rows.any { row ->
+                val nonce = row.clientNonce
+                nonce != null && draft.priorThreadSends[nonce] == row.id && !row.isQueued && row.confirmsThreadSend(target.threadId, nonce)
+            }
+            throw ThreadDraftBlocked(if (sent) THREAD_DRAFT_ALREADY_SENT else THREAD_DRAFT_UNCONFIRMED)
+        }
+    }
+
+    fun requireClearRetryReceipt(attempt: ComposerDraft, removal: ThreadSendEvidence.Removed?, failed: Entry?,
+        receipts: ThreadRepairReceipts, state: AppState = store.state.value) {
+        val entryId = removal?.entryId ?: failed?.id ?: return
+        if (!state.hasClearThreadReceipt(target, attempt.nonce, entryId, removal != null, receipts)) {
+            throw ThreadDraftBlocked(THREAD_DRAFT_UNCONFIRMED)
+        }
+    }
+
+    suspend fun readCheckedRetryReceipts(attempt: ComposerDraft): ThreadRepairReceipts? {
+        if (!attempt.repairedThreadEdit) return readRetryReceipts(attempt)?.let { ThreadRepairReceipts(it) }
+        val receipts = readRepairReceipts(attempt.retryIdentities())
+        if (!acceptRetryReceipts(attempt.nonce, receipts.rows)) return null
+        requireClearPriorReceipts(attempt, receipts)
+        return receipts
+    }
+
+    private fun ComposerDraft.retryIdentities(): Map<String, String?> {
+        val removed = store.state.value.threadSendEvidence[nonce] as? ThreadSendEvidence.Removed
+        return priorThreadSends + (nonce to (removed?.entryId ?: threadEditFailure?.entryId))
+    }
+
+    private suspend fun readRepairReceipts(identities: Map<String, String?>): ThreadRepairReceipts {
+        val noncesById = identities.entries.mapNotNull { (nonce, id) -> id?.let { it to nonce } }.toMap()
+        fun relevant(row: Entry) = row.id in noncesById || row.clientNonce?.let { it in identities } == true
+        suspend fun read(method: String, request: JsonObject): List<Entry> {
+            val response = write(method, 20_000) { request }.jsonObject
             currentCoroutineContext().ensureActive()
             requireCurrent()
-            val state = store.updateThreadReceipts(streamReceipt = true) {
-                it.receivingThreadRetryHistory(target.threadId, attempt.nonce, rows)
+            response["thread"]?.let { require(it.jsonObject["id"] == JsonPrimitive(target.threadId)) }
+            val entries = response.getValue("entries").jsonArray.map { Entry.decode(it.jsonObject) }
+            require(entries.all { it.botId == target.threadId && it.isPersistedThreadRow() })
+            require(entries.map { it.id }.distinct().size == entries.size)
+            for (row in entries) {
+                val nonce = row.clientNonce
+                val expectedNonce = noncesById[row.id]
+                require(expectedNonce == null || expectedNonce == nonce)
+                if (relevant(row)) {
+                    require(row.kind == "user" && !row.isToldToThread &&
+                        row.data["clientNonce"] == JsonPrimitive(nonce) &&
+                        listOf("removed", "steering", "planFeedbackSending").all {
+                            row.data[it] in listOf(null, JsonNull, JsonPrimitive(false), JsonPrimitive(true))
+                        })
+                }
             }
-            state.threadAttempt(attempt.nonce) != null
+            return entries
         }
+        var page = read("threadEntries", body("botId" to target.botId, "threadId" to target.threadId))
+        val limit = 500
+        require(page.size <= limit)
+        val rows = page.filterTo(mutableListOf(), ::relevant)
+        val unresolvedNonces = identities.filterValues { it == null }.keys
+        while (page.size == limit && unresolvedNonces.any { nonce -> rows.none { it.clientNonce == nonce } }) {
+            val before = page.minOf { it.seq }
+            page = read("history", buildJsonObject { put("botId", target.threadId); put("beforeSeq", before); put("limit", limit) })
+            require(page.size <= limit && page.all { it.seq < before })
+            page.filterTo(rows, ::relevant)
+        }
+        val absent = mutableSetOf<String>()
+        for (entryId in noncesById.keys) {
+            if (rows.any { it.id == entryId }) continue
+            val exact = read("history", body("botId" to target.threadId, "entryId" to entryId))
+            require(exact.isEmpty() || exact.single().id == entryId)
+            if (exact.isEmpty()) absent += entryId else rows += exact
+        }
+        return ThreadRepairReceipts(rows, absent)
+    }
+
+    private suspend fun acceptRetryReceipts(nonce: String, rows: List<Entry>) = store.historyChanges.withLock {
+        currentCoroutineContext().ensureActive()
+        requireCurrent()
+        val state = store.updateThreadReceipts(streamReceipt = true) {
+            it.receivingThreadRetryHistory(target.threadId, nonce, rows)
+        }
+        state.threadAttempt(nonce) != null
+    }
+
+    private suspend fun readRetryReceipts(attempt: ComposerDraft): List<Entry>? {
         val rows = entriesOf(write("threadEntries", 20_000) { body("botId" to target.botId, "threadId" to target.threadId) }).toMutableList()
-        if (!accept(rows)) return null
+        if (!acceptRetryReceipts(attempt.nonce, rows)) return null
         val currentRemoval = store.state.value.threadSendEvidence[attempt.nonce] as? ThreadSendEvidence.Removed
         val known = listOfNotNull(currentRemoval?.entryId, attempt.threadEditFailure?.entryId)
         for (entryId in (attempt.priorThreadSends.values + known).distinct()) {
@@ -309,7 +417,7 @@ private class ThreadDraftCheck(private val store: AppStore, private val target: 
             val matches = earlier.filter { it.id == entryId }
             if (matches.isNotEmpty()) {
                 rows += matches
-                if (!accept(rows)) return null
+                if (!acceptRetryReceipts(attempt.nonce, rows)) return null
             }
         }
         requireCurrent()

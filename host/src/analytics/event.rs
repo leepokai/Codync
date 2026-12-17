@@ -17,6 +17,8 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// The relay stopped answering on a connection that looked open (`after`, `relay`).
+    RelayConnectionDead,
     /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
     /// on the same port; once per host run.
     LocalTokenRejected,
@@ -627,6 +629,7 @@ impl Event {
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::RelayConnectionDead => "relay_connection_dead",
             Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",

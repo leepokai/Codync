@@ -14,7 +14,7 @@ use crate::hub::Hub;
 use crate::remote::channel::{self, ChannelKind, Out, Transport};
 use crate::remote::crypto::{self, b64};
 use crate::remote::{cloud, owner};
-use crate::store::DeviceSource;
+use crate::store::{DeviceSource, now_ms};
 use anyhow::{Context, Result, anyhow, bail};
 use futures::{SinkExt as _, StreamExt as _};
 use serde_json::{Value, json};
@@ -31,14 +31,14 @@ use tokio_tungstenite::tungstenite::{self, Message, client::IntoClientRequest as
 use tracing::Instrument as _;
 
 mod delivery;
+mod pulse;
 use delivery::{hook_item, mailbox_item};
+use pulse::{Look, Pulse};
 
 const PATH: &str = "/v1/relay/host?v=1";
 /// Must be exactly this string: the relay answers it without waking up.
 const PING: &str = r#"{"t":"ping"}"#;
-const PING_EVERY: Duration = Duration::from_secs(30);
-/// Nothing heard for this long (not even a pong): the socket is dead.
-const SILENT: Duration = Duration::from_secs(90);
+const PING_EVERY: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
 const STATE_WAIT: Duration = Duration::from_secs(10);
 const STATE_EVERY: Duration = Duration::from_mins(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -292,14 +292,16 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<O
         ping.reset();
         let mut poll = tokio::time::interval(STATE_EVERY);
         poll.reset();
-        let mut heard = Instant::now();
+        let mut look = tokio::time::interval(pulse::LOOK_EVERY);
+        look.reset();
+        let mut pulse = Pulse::new(now_ms());
         loop {
             tokio::select! {
                 // Links first: a pairing answer and its `4100` go out before the ACL that ends the offer.
                 biased;
                 Some((link, out)) = s.outs.next() => s.link_out(link, out).await?,
                 msg = stream.next() => {
-                    heard = Instant::now();
+                    pulse.heard();
                     match msg {
                         None => return Ok(None),
                         Some(Err(e)) => return Err(e).context("relay socket"),
@@ -334,15 +336,21 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<O
                     if !owner::wants_relay(hub, address) {
                         return Ok(None);
                     }
-                    if heard.elapsed() > SILENT {
-                        bail!("the relay stopped answering");
-                    }
-                    s.sink.send(Message::Text(PING.into())).await?;
+                    s.ping(&mut pulse).await?;
                     // The state pull failed on this connection: account devices stay out until one works.
                     if !hub.cloud_synced.load(Ordering::Acquire) && s.pulls.is_empty() {
                         s.pull();
                     }
                 }
+                _ = look.tick() => match pulse.look(now_ms(), Instant::now()) {
+                    Look::Fine => {}
+                    // Its relay may have let this connection go meanwhile, and nothing says so: ask.
+                    Look::Woke => s.ping(&mut pulse).await?,
+                    Look::Dead { woke } => {
+                        dead_event(hub, address, woke);
+                        bail!("the relay stopped answering");
+                    }
+                },
                 // Also without an owner: a claim whose `cloud.changed` never arrived is picked up here.
                 _ = poll.tick() => s.pull(),
                 Some(_) = s.pulls.join_next() => s.deliver_held().await?,
@@ -356,6 +364,14 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<O
         *outage = None;
     }
     ended
+}
+
+/// `relay_connection_dead`: the relay didn't answer a ping; `woke`: the one sent on waking up.
+fn dead_event(hub: &Hub, address: &cloud::Address, woke: bool) {
+    let relay = if address.kind == cloud::RelayKind::Private { "private" } else { "codync" };
+    let properties = json!({"after": if woke { "sleep" } else { "silence" }, "relay": relay});
+    let properties = properties.as_object().cloned().unwrap_or_default();
+    crate::analytics::capture(hub, crate::analytics::Event::RelayConnectionDead, properties);
 }
 
 /// A state pull on the current connection; success lets account devices in. A private relay
@@ -399,6 +415,14 @@ struct Session {
 impl Session {
     async fn send(&mut self, v: &Value) -> Result<()> {
         self.sink.send(Message::Text(v.to_string().into())).await.context("relay socket")
+    }
+
+    /// Asks the relay for a sign of life ([`Pulse`]). Sending waits no longer than the answer may: a dead socket whose
+    /// buffer is full takes nothing more.
+    async fn ping(&mut self, pulse: &mut Pulse) -> Result<()> {
+        pulse.pinged(Instant::now());
+        let sent = timeout(pulse::ANSWER, self.sink.send(Message::Text(PING.into()))).await;
+        sent.map_err(|_| anyhow!("the relay takes no more data"))?.context("relay socket")
     }
 
     fn pull(&mut self) {

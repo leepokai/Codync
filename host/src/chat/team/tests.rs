@@ -724,7 +724,7 @@ async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
         from_name: "c".into(),
         outcome: Ok(text.into()),
         hops: 1,
-        access: Access::Allow,
+        hold: Hold::FREE,
         entry: None,
     };
     let read = |text: &str| f.prompts_of("a").iter().any(|prompt| prompt.contains(text));
@@ -740,10 +740,9 @@ async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
     f.shutdown().await;
 }
 
-/// A routine run's answer that a network rule holds to a ceiling goes to the chat as before, whose reply turn works
-/// under it; the run's thread is only told where it went, never given the answer.
+/// An answer that comes at a level goes to the thread that asked, marked with it: the turn that reads it is held to it.
 #[tokio::test]
-async fn a_runs_answer_under_a_ceiling_goes_to_the_chat() {
+async fn an_answer_at_a_level_goes_to_the_thread_marked_with_it() {
     let f = Fixture::new();
     let thread = BotConfig { thread_of: Some("a".into()), ..f.hub.store.bot("a").unwrap().unwrap().config };
     let thread = BotConfig { id: "thread-r".into(), ..thread };
@@ -752,15 +751,14 @@ async fn a_runs_answer_under_a_ceiling_goes_to_the_chat() {
         "startedAt": 1, "thread": "thread-r", "source": {"kind": "routine", "id": "n", "run": "n1"}}]);
     f.hub.store.kv_set("work.a", &run.to_string()).unwrap();
     let reply = BotReply { outcome: Ok("SECRET pong".into()), ..BotReply::with_access(Access::Ask) };
-    send_reply(&f.hub, "a", None, Some("r"), reply);
-    let told = || -> Vec<String> {
+    let asker = thread_reply::asking(&f.hub, "thread-r").expect("the run");
+    send_reply(&f.hub, "a", None, Some(&asker), reply);
+    let told = || {
         let history = f.hub.store.history("thread-r", i64::MAX, 20).unwrap();
-        history.iter().filter_map(|e| e.data["text"].as_str().map(str::to_owned)).collect()
+        history.into_iter().map(|e| e.data).find(|d| d["text"].as_str().is_some_and(|t| t.contains("SECRET pong")))
     };
-    f.until(|| !told().is_empty()).await;
-    let told = told();
-    assert!(told.iter().any(|t| t.contains("went to your chat")), "{told:?}");
-    assert!(!told.iter().any(|t| t.contains("SECRET")), "the run never reads it: {told:?}");
+    f.until(|| told().is_some()).await;
+    assert_eq!(told().unwrap()["level"], "ask");
     f.shutdown().await;
 }
 
@@ -779,7 +777,7 @@ async fn a_runs_refused_request_leaves_it_waiting_for_nothing() {
     f.hub.stop_actor("b");
     let sent = call(&f.hub, "a", "thread-r", "message_bot", &json!({"botId": "b", "message": "ping"}));
     assert!(sent.is_err_and(|e| e.to_string().contains("isn't running")));
-    assert!(!crate::chat::work::run_reply::waits(&f.hub, "thread-r"), "it waits for nothing");
+    assert!(!thread_reply::waits(&f.hub, "thread-r"), "it waits for nothing");
     f.shutdown().await;
 }
 
@@ -805,7 +803,7 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
         from_name: "b".into(),
         outcome: Ok("pong from b".into()),
         hops: 1,
-        access: Access::Allow,
+        hold: Hold::FREE,
         entry: Some(notice.id.clone()),
     };
     send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
@@ -846,7 +844,7 @@ async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
         from_name: "b".into(),
         outcome: Ok("reply".into()),
         hops: 0,
-        access: Access::Allow,
+        hold: Hold::FREE,
         entry: Some(notice.id.clone()),
     };
     // Another bot's mark, so a's own running turn doesn't overwrite it.

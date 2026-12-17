@@ -358,13 +358,16 @@ impl Actor {
             }
             let ready = match sandbox {
                 crate::sandbox::Profile::Off => None,
-                profile => Some(crate::sandbox::ready(
-                    &self.hub,
-                    profile,
-                    &self.cfg,
-                    &mut env,
-                    crate::chat::work::plan::copied_from(&self.hub.store, &self.cfg).as_deref(),
-                )?),
+                profile => Some(
+                    crate::sandbox::ready(
+                        &self.hub,
+                        profile,
+                        &self.cfg,
+                        &mut env,
+                        crate::chat::work::plan::copied_from(&self.hub.store, &self.cfg).as_deref(),
+                    )
+                    .await?,
+                ),
             };
             let policy = ready.as_ref().map(|r| &r.policy);
             let mut conn = start_first(&self.hub, &self.cfg, candidates, &env, |candidate, env, fallback_left| {

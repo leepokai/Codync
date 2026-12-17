@@ -421,7 +421,7 @@ impl Actor {
             && let Some(locks) = conn.locks.clone()
             && let Some(UnpreparedReopen::Retire { deferred_lock_retry, .. }) = conn.unprepared_reopen.as_mut()
         {
-            *deferred_lock_retry = Some(sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(reason)).await);
+            *deferred_lock_retry = Some(sandbox::restore(&self.hub, &self.cfg, locks, Ran::Thread(reason)).await);
         }
     }
 
@@ -487,7 +487,7 @@ impl Actor {
     async fn agent_disconnected(&mut self, repair: Option<LockRepair>) {
         self.background_lost();
         if let Some((locks, reason)) = repair {
-            sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(reason)).await;
+            sandbox::restore(&self.hub, &self.cfg, locks, Ran::Thread(reason)).await;
         }
         self.sync_independent_reply();
     }
@@ -495,7 +495,7 @@ impl Actor {
     /// Puts back the locked paths the agent's sandbox couldn't block.
     pub(super) async fn restore_locked(&self, reason: LockRestoreReason) {
         if let Some(locks) = self.conn.as_ref().and_then(|c| c.locks.clone()) {
-            sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(reason)).await;
+            sandbox::restore(&self.hub, &self.cfg, locks, Ran::Thread(reason)).await;
         }
     }
 

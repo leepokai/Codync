@@ -25,6 +25,7 @@ mod dispatch;
 pub mod external;
 mod fill;
 mod leftovers;
+pub mod level;
 mod overlap;
 pub mod peer;
 mod phase;
@@ -127,6 +128,16 @@ pub struct Report {
     /// What the user wrote to its thread since its last report, word for word: not the thread's words.
     #[serde(default)]
     pub told: Vec<String>,
+    /// The carried level of the turn that wrote this report (`docs/plans/trust-domains.md`): none for this computer's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<crate::access::Level>,
+}
+
+impl Report {
+    /// The ceiling the bot's chat turn for this report runs under (`Allow` when none).
+    pub fn access(&self) -> codync_network::Access {
+        self.level.map_or(codync_network::Access::Allow, crate::access::Level::ceiling)
+    }
 }
 
 /// How a thread's turn ended (from its actor).
@@ -281,12 +292,11 @@ pub fn reporting_to(store: &Store, bot: &str, group: &str) -> bool {
 
 /// `bot`'s thread bots, without its group chats (`chat::group::chats`), which aren't the box's.
 pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
-    let rows = store.thread_bots().unwrap_or_else(|error| {
+    let rows = store.thread_bots_of(bot).unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't list threads");
         Vec::new()
     });
-    let mut threads: Vec<BotConfig> =
-        rows.into_iter().map(|r| r.config).filter(|c| c.in_box() && c.thread_of.as_deref() == Some(bot)).collect();
+    let mut threads: Vec<BotConfig> = rows.into_iter().map(|r| r.config).filter(BotConfig::in_box).collect();
     threads.sort_by_key(|c| c.created_at);
     threads
 }
@@ -430,14 +440,15 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
 }
 
 pub(crate) fn pending_report(
-    store: &Store,
+    hub: &Hub,
     cfg: &BotConfig,
     why: SettleWhy,
     due: std::time::Instant,
     deferred_by_workflow: bool,
 ) -> Option<PendingReport> {
-    let task = task_of(store, cfg)?;
-    Some(PendingReport::new(&task, why, due, deferred_by_workflow))
+    let task = task_of(&hub.store, cfg)?;
+    let carried = hub.ceilings.carried(&cfg.id);
+    Some(PendingReport::new(&task, why, due, deferred_by_workflow, carried))
 }
 
 /// The project folder the task of thread `cfg` was set to work in, when it names one.
@@ -542,6 +553,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, turn: Option<
         let Some(task) = tasks::of_thread_mut(tasks, &cfg.id) else {
             return Ok(None);
         };
+        let carried = hub.ceilings.carried(&cfg.id);
         match &outcome {
             Outcome::Waiting { text } => {
                 // The turn asked for the report left work running instead: its report comes once that ends.
@@ -562,9 +574,9 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, turn: Option<
             {
                 let why = SettleWhy::NoText;
                 if recovering {
-                    pending = Some(PendingReport::new(task, why, std::time::Instant::now(), false));
-                } else if ask_for_report(hub, cfg, why) {
-                    task.settling = Some(Settling::now(why));
+                    pending = Some(PendingReport::new(task, why, std::time::Instant::now(), false, carried));
+                } else if ask_for_report(hub, cfg, why, carried) {
+                    task.settling = Some(Settling::now(why, carried));
                     settled = Some(why);
                 }
                 if pending.is_some() || settled.is_some() {
@@ -575,7 +587,9 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, turn: Option<
             _ => {}
         }
         asked = task.settling.map(|s| s.why);
-        Ok(end_claimed(tasks, &cfg.id, outcome))
+        let mut ended = end_claimed(tasks, &cfg.id, outcome);
+        stamp_report_level(tasks, &mut ended, carried);
+        Ok(ended)
     });
     let deferred = pending.is_some();
     if deferred {
@@ -633,8 +647,12 @@ fn settle_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy, pending: Optio
         if pending.is_some_and(|report| !report.matches(task) || thread::unheard(&hub.store, &cfg.id)) {
             return Ok(false);
         }
-        task.settling = Some(Settling::now(why));
-        let data = queued_report(why, task);
+        let carried = crate::access::stricter(
+            hub.ceilings.carried(&cfg.id),
+            pending.and_then(|report| report.carried).unwrap_or(codync_network::Access::Allow),
+        );
+        task.settling = Some(Settling::now(why, carried));
+        let data = queued_report(why, task, carried);
         save_report_request(hub, cfg, bot, &tasks, &data)?;
         Ok(true)
     })();
@@ -663,7 +681,10 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
             .and_then(|task| task.settling)
             .filter(|s| s.overdue(phase::busy(hub, thread), now_ms()));
         let Some(settling) = late else { return Ok(None) };
-        Ok(end_claimed(tasks, thread, Outcome::Done(None)).map(|over| (over, settling.why)))
+        let carried = hub.ceilings.carried(thread);
+        let mut over = end_claimed(tasks, thread, Outcome::Done(None));
+        stamp_report_level(tasks, &mut over, carried);
+        Ok(over.map(|over| (over, settling.why)))
     });
     match ended {
         Ok(Some((over, why))) => {
@@ -686,13 +707,18 @@ pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
     task_of(store, cfg).is_some()
 }
 
-fn report_message(why: SettleWhy) -> Value {
+fn report_message(why: SettleWhy, carried: codync_network::Access) -> Value {
     let (said, told) = prompts::settle(why);
-    json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told})
+    let mut data = json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told});
+    if carried.is_ceiling() {
+        level::stamp(&mut data, carried);
+        data[level::CARRIED] = true.into();
+    }
+    data
 }
 
-fn queued_report(why: SettleWhy, task: &Task) -> Value {
-    let mut data = report_message(why);
+fn queued_report(why: SettleWhy, task: &Task, carried: codync_network::Access) -> Value {
+    let mut data = report_message(why, carried);
     data["status"] = json!("queued");
     data["workReport"] = json!({"task": task.id, "startedAt": task.started_at});
     data
@@ -712,8 +738,8 @@ fn save_report_request(hub: &Arc<Hub>, cfg: &BotConfig, bot: &str, tasks: &[Task
 }
 
 /// Posts the host's request for thread `cfg`'s report (`why`) in its thread. Whether it could.
-fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
-    if let Err(error) = thread::post_to(hub, cfg, report_message(why)) {
+fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy, carried: codync_network::Access) -> bool {
+    if let Err(error) = thread::post_to(hub, cfg, report_message(why, carried)) {
         host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
         return false;
     }
@@ -733,6 +759,23 @@ fn settled_event(hub: &Hub, cfg: &BotConfig, why: SettleWhy, action: &str) {
 type Over = (Task, Option<Worktree>);
 
 /// [`end`], with the ended task's worktree claimed.
+/// Keeps a turn's carried ceiling on the report of an ended task (both the returned snapshot and the saved box row).
+fn stamp_report_level(tasks: &mut [Task], ended: &mut Option<Over>, carried: codync_network::Access) {
+    if !carried.is_ceiling() {
+        return;
+    }
+    let Some((task, _)) = ended.as_mut() else { return };
+    let lvl = Some(crate::access::Level::of(carried));
+    if let Some(report) = &mut task.report {
+        report.level = lvl;
+    }
+    if let Some(saved) = tasks.iter_mut().find(|t| t.id == task.id)
+        && let Some(report) = &mut saved.report
+    {
+        report.level = lvl;
+    }
+}
+
 fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Over> {
     let mut task = end(tasks, thread, outcome)?;
     let worktree = worktree::claim(tasks, &task.id);
@@ -823,6 +866,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
         hops: task.hops,
         worktree: None,
         told: std::mem::take(&mut task.told),
+        level: None,
     });
     Some(task.clone())
 }
@@ -1074,11 +1118,15 @@ fn ask_again(hub: &Arc<Hub>, bot: &str, cfg: &BotConfig) {
         if crate::agent::bot::resumable(&hub.store, &cfg.id) || thread::unheard(&hub.store, &cfg.id) {
             return Ok(());
         }
-        task.settling = Some(Settling::now(settling.why));
+        let carried = crate::access::stricter(
+            hub.ceilings.carried(&cfg.id),
+            settling.carried.unwrap_or(codync_network::Access::Allow),
+        );
+        task.settling = Some(Settling::now(settling.why, carried));
         if hub.store.queued_report_request(&cfg.id, &task.id, task.started_at)? {
             return hub.store.kv_set(&tasks::key(bot), &serde_json::to_string(&tasks)?);
         }
-        let data = queued_report(settling.why, task);
+        let data = queued_report(settling.why, task, carried);
         save_report_request(hub, cfg, bot, &tasks, &data)
     })();
     if let Err(error) = asked {
@@ -1252,7 +1300,7 @@ mod tests {
     #[test]
     fn a_report_that_only_points_back_starts_with_what_the_round_said() {
         let said = "The build passed: 412 tests, 0 failures, artifacts in dist/.".to_owned();
-        let asked = Some(Settling::now(SettleWhy::BackgroundEnded));
+        let asked = Some(Settling::now(SettleWhy::BackgroundEnded, codync_network::Access::Allow));
         let mut tasks =
             [Task { progress: Some(said.clone()), settling: asked, ..working("a", "t1") }, working("b", "t2")];
         let done = end(&mut tasks, "t1", Outcome::Done(Some("See above.".into()))).expect("ended");
@@ -1358,7 +1406,7 @@ mod tests {
         hub.store.save_bot(&thread).unwrap();
         put_working_for_test(&hub.store, "b1", &thread.id);
         let mut receiver = hub.attach_bot_for_test(&thread.id);
-        let report = pending_report(&hub.store, &thread, SettleWhy::BackgroundEnded, Instant::now(), true).unwrap();
+        let report = pending_report(&hub, &thread, SettleWhy::BackgroundEnded, Instant::now(), true).unwrap();
         let connection = rusqlite::Connection::open(&db).unwrap();
         connection
             .execute_batch(
@@ -1413,7 +1461,8 @@ mod tests {
         let hub = hub();
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
         hub.set_runtime("b1", |rt| rt.status = crate::hub::BotStatus::Working);
-        let late = Settling { at: now_ms() - phase::SETTLE_DEADLINE_MS, why: SettleWhy::BackgroundEnded };
+        let late =
+            Settling { at: now_ms() - phase::SETTLE_DEADLINE_MS, why: SettleWhy::BackgroundEnded, carried: None };
         let task = Task { settling: Some(late), ..working("i1", "thread-1") };
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
         hub.set_runtime("thread-1", |rt| rt.status = crate::hub::BotStatus::Working);
@@ -1436,7 +1485,7 @@ mod tests {
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
         hub.store.save_bot(&thread).expect("saved");
-        let old = Settling { at: 1, why: SettleWhy::BackgroundEnded };
+        let old = Settling { at: 1, why: SettleWhy::BackgroundEnded, carried: Some(codync_network::Access::Ask) };
         let task = Task { settling: Some(old), ..working("i1", "thread-1") };
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
         let asked = || {
@@ -1447,6 +1496,10 @@ mod tests {
         let settling = tasks::load(&hub.store, "b1")[0].settling.expect("still asked");
         assert_eq!((asked(), settling.why), (1, SettleWhy::BackgroundEnded));
         assert!(settling.at > 1, "its deadline counts from now");
+        assert_eq!(settling.carried, old.carried);
+        let transcript = hub.store.history("thread-1", i64::MAX, 10).unwrap();
+        assert_eq!(transcript[0].data[level::FIELD], "ask");
+        assert_eq!(transcript[0].data[level::CARRIED], true);
     }
 
     #[tokio::test]
@@ -1478,7 +1531,7 @@ mod tests {
     fn a_routine_run_asked_for_its_report_fails_without_one_and_only_a_joined_progress_counts() {
         let routine: Source =
             serde_json::from_value(json!({"kind": "routine", "id": "r", "run": "u"})).expect("a routine run");
-        let asked = Some(Settling::now(SettleWhy::BackgroundEnded));
+        let asked = Some(Settling::now(SettleWhy::BackgroundEnded, codync_network::Access::Allow));
         let mut tasks = [
             Task { source: routine.clone(), ..working("a", "t1") },
             Task { source: routine, settling: asked, ..working("b", "t2") },

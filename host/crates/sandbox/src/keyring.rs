@@ -84,6 +84,25 @@ fn session_bus() -> Option<OsString> {
     })
 }
 
+/// Whether this session's bus listens on an abstract socket (`unix:abstract=…`, from an older or non-systemd session,
+/// or `unix:tmpdir=` resolved by `dbus-daemon`): it has no path, so hiding the runtime folder doesn't hide it.
+pub(crate) fn bus_is_abstract() -> bool {
+    session_bus().is_some_and(|address| is_abstract(&address.to_string_lossy()))
+}
+
+/// Whether a tree under `policy` with no keyring proxy keeps abstract sockets in reach: only one that needs the keyring,
+/// and only when the bus is at an abstract address (its one way to the Secret Service); any other keeps the scope.
+pub(crate) fn keeps_abstract_bus(policy: &crate::Policy) -> bool {
+    policy.keyring && bus_is_abstract()
+}
+
+/// Whether one of the bus `address`'s entries (`;`-separated, keys `,`-separated) is an abstract Unix socket.
+fn is_abstract(address: &str) -> bool {
+    address.split(';').any(|entry| {
+        entry.strip_prefix("unix:").is_some_and(|keys| keys.split(',').any(|key| key.starts_with("abstract=")))
+    })
+}
+
 fn bin() -> Option<PathBuf> {
     SYSTEM_BINS.iter().map(PathBuf::from).find(|p| p.is_file())
 }
@@ -149,4 +168,18 @@ fn spawn(bin: &Path, bus: &OsString, dir: &Path) -> Result<Proxy, Error> {
         return Err(Error::Unsupported("the keyring proxy didn't start".into()));
     }
     Ok(Proxy { child, dir: dir.to_path_buf(), _alive: alive })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_abstract_bus_address_is_told_from_a_path() {
+        assert!(is_abstract("unix:abstract=/tmp/dbus-AbC,guid=0123"));
+        assert!(is_abstract("unix:path=/run/user/1000/bus;unix:guid=1,abstract=/tmp/dbus-x"));
+        assert!(!is_abstract("unix:path=/run/user/1000/bus"));
+        assert!(!is_abstract("unix:path=/tmp/abstract=odd"));
+        assert!(!is_abstract("tcp:host=localhost,port=1"));
+    }
 }

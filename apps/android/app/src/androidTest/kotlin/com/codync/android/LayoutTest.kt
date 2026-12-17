@@ -9,7 +9,7 @@ import android.graphics.Bitmap
 import java.io.File
 import androidx.compose.ui.test.*
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import com.codync.android.core.*
 import org.junit.Assert.*

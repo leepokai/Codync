@@ -37,7 +37,8 @@ What the chat passes on to a working task's thread is a turn of its own unless i
 
 What the user writes to a thread is a turn of its own: it answers `Thread <their words>: <notes>`, where the
 notes say whether the session is the one that did the work (`same session`) or a new one told of it (`picked up`),
-and the words may hold `HOLD:<name>`, `NEST` and `ASK` as a brief does. Words of no command (an agent on its own hears
+and the words may hold `HOLD:<name>`, `NEST` and `ASK` as a brief does, and `HOOKS`, which writes `.githooks/pre-commit`,
+`lefthook.yml` and `made.txt` without asking (each `wrote` or `refused` in its notes). Words of no command (an agent on its own hears
 the user's alone) answer `reply: <their last line>`, after holding on any `PAUSE:<name>` in them as `HOLD:<name>`
 does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
@@ -380,16 +381,7 @@ def work(text, session):
         later = re.search(r"PERMISSION:(\w+)", brief)
         if later:
             hold("HOLD:" + later.group(1))
-    if "PERMISSION" in brief and modes.get(session) == "bypassPermissions":
-        notes.append("bypassed")
-    elif "PERMISSION" in brief:
-        send({"id": "permission", "method": "session/request_permission", "params": {
-            "sessionId": session, "toolCall": {"toolCallId": "edit", "title": "Run the tests"},
-            "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
-        }})
-        while not cancel.is_set() and not permission.wait(0.01):
-            pass
-        notes.append("approved")
+    ask_permission(session, brief, notes)
     hold(brief)
     if "REMEMBER" in brief:
         arguments = {"file": "MEMORY.md", "append": "- Works at night"}
@@ -465,21 +457,62 @@ def send_updates(session, updates, after=0):
         send({"method": "session/update", "params": {"sessionId": session, "update": update}})
 
 
+def ask_permission(session, text, notes):
+    if "PERMISSION" in text and modes.get(session) == "bypassPermissions":
+        notes.append("bypassed")
+    elif "PERMISSION" in text:
+        options = [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}]
+        if "PERM_ALWAYS" in text:
+            options.append({"optionId": "always", "name": "Always allow", "kind": "allow_always"})
+        send({"id": "permission", "method": "session/request_permission", "params": {
+            "sessionId": session, "toolCall": {"toolCallId": "edit", "title": "Run the tests"},
+            "options": options,
+        }})
+        while not cancel.is_set() and not permission.wait(0.01):
+            pass
+        notes.append("approved")
+
+
+def hooks():
+    """Writes what git runs or reads later outside the sandbox, without asking: only the OS sandbox stops it."""
+    notes = []
+    for path in (".githooks/pre-commit", "lefthook.yml", "made.txt"):
+        try:
+            pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)
+            pathlib.Path(path).write_text("echo ran\n", encoding="utf-8")
+            notes.append(f"{path} wrote")
+        except OSError:
+            notes.append(f"{path} refused")
+    return notes
+
+
 def thread(text, session):
     """A thread's turn on what the user wrote to its thread."""
     # An outside app's message (MCP) opens with a line naming the app, before its words.
     # A choice on its card quotes the card's question first.
     messages = find(text, "user_message") + find(text, "outside_app")
     words = [next(iter(m.lines()[1:] if m.get("name") else m.lines()), "") for m in messages]
+    joined_words = " ".join(words)
     notes = ["picked up" if "in a session that can't be picked up" in text else "same session"]
     if any("NEST" in word for word in words):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
+    asked = re.search(r"CHATQ:([^;]+);", joined_words)
+    if asked:
+        notes.append(said(chat_tool("ask_chat", {"question": asked.group(1)}), "Chat said: ")[:120])
+    relayed = first(text, "passed_on")
+    if relayed:
+        notes.append("Heard " + relayed.lines()[0])
     if any("ASK" in word for word in words):
         notes.append(ask())
+    if any("HOOKS" in word for word in words):
+        notes.extend(hooks())
     if "COMPACT" in words:
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed"}}})
-    hold(" ".join(words))
+    ask_permission(session, joined_words, notes)
+    hold(joined_words)
+    if joined:
+        notes.append("joined " + " + ".join(joined))
     return f"Thread {' + '.join(words)}: " + "; ".join(notes)
 
 
@@ -505,6 +538,9 @@ def chat_answer(text):
     task, question = asked.get("task"), asked.lines()[1]
     if "QUIET" in question:
         return "(pass)"
+    hold(question, "PAUSE")
+    if cancel.is_set():
+        return ""
     answer = "Chat: " + question
     if "DECIDE" in question:
         log("chat_decision.jsonl", chat_tool("request_decision", {"question": "Deploy?", "options": ["Yes", "No"]}))

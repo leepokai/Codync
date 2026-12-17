@@ -197,7 +197,13 @@ impl Hub {
                 crate::chat::work::bot_changed(self, &cfg);
             }
             crate::chat::group::chats::follow(self, &cfg);
-            self.reconfigure(&id, cfg)?;
+            self.reconfigure(&id, cfg.clone())?;
+        }
+        // Once every step that can fail is done, so a card is never cancelled with its messages left unsent, and after
+        // the actor has its new agent, so they don't go to the one the bot left.
+        let held = crate::market::agent_sign_in::agent_changed(self, &before, &cfg);
+        if let Err(error) = crate::market::agent_sign_in::send_again(self, held.iter().map(String::as_str)) {
+            tracing::warn!(bot = %id, error = format!("{error:#}"), "couldn't send held messages again");
         }
         self.emit_bot(&id);
         crate::usage::bots_changed(self);
@@ -292,7 +298,7 @@ impl Hub {
         // The rest goes only once its row is gone: a delete that fails leaves a live bot as it was, still under its
         // ceiling, running its routines and closed to cloud assistants (#715).
         self.end_turn(id);
-        self.ceilings.set(id, codync_network::Access::Allow);
+        self.ceilings.forget(id);
         crate::chat::group::stop(self, id);
         if let Some(group) = row.as_ref().filter(|row| row.config.is_group()) {
             for member in &group.config.members {

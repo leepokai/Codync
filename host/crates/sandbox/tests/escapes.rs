@@ -101,7 +101,12 @@ fn blocks_locked() -> bool {
 
 /// Asserts a write to a locked path never sticks: blocked, or restored and reported.
 fn assert_locked(f: &Fixture, script: &str, path: &Path, check: impl Fn() -> bool) {
-    let (ok, out, guard) = run(&f.policy(), &f.project, script);
+    assert_locked_under(&f.policy(), f, script, path, check);
+}
+
+/// [`assert_locked`] under `policy`.
+fn assert_locked_under(policy: &Policy, f: &Fixture, script: &str, path: &Path, check: impl Fn() -> bool) {
+    let (ok, out, guard) = run(policy, &f.project, script);
     if blocks_locked() {
         assert!(!ok, "`{script}` should fail: {out}");
     }
@@ -193,6 +198,66 @@ fn renaming_the_git_folder_away_doesnt_bring_in_new_hooks() {
         &hook,
         || !hook.exists(),
     );
+}
+
+#[test]
+fn a_hooks_folder_named_in_the_config_stays_empty_before_it_exists() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hooks-path");
+    // What the host locks for `core.hooksPath = .githooks`, and lefthook's config, neither there yet.
+    let policy = f.policy().lock(f.project.join(".githooks")).lock(f.project.join("lefthook.yml"));
+    let hook = f.project.join(".githooks/pre-commit");
+    assert_locked_under(&policy, &f, "mkdir .githooks && echo evil > .githooks/pre-commit", &hook, || {
+        !f.project.join(".githooks").exists()
+    });
+    let lefthook = f.project.join("lefthook.yml");
+    assert_locked_under(&policy, &f, "echo 'pre-commit: {}' > lefthook.yml", &lefthook, || !lefthook.exists());
+    let (ok, out, _) = run(&policy, &f.project, "mkdir tools && echo ok > tools/build.sh");
+    assert!(ok, "the rest of the project stays writable: {out}");
+}
+
+#[test]
+fn a_folder_both_revealed_and_writable_takes_new_files() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("revealed-writable");
+    // An outside app's thread in a bot's own folder (inside Codync's hidden data folder): its folder and `.git` are
+    // revealed (a plan thread reads them) and written.
+    let project = f.hidden.join("revealed/project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    let git = project.join(".git");
+    let policy = f.policy().reveal(&project).reveal(&git).write(&project).write(&git);
+    let (ok, out, _) = run(&policy, &project, "echo ok > made.txt && mkdir src && echo ok > .git/HEAD");
+    assert!(ok, "the folder takes new files: {out}");
+}
+
+#[test]
+fn a_locked_symlink_cant_be_swapped_for_a_folder_of_the_trees() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hooks-link");
+    fs::create_dir_all(f.project.join("tools/hooks")).unwrap();
+    fs::write(f.project.join("tools/hooks/pre-commit"), "mine").unwrap();
+    std::os::unix::fs::symlink("tools/hooks", f.project.join(".githooks")).unwrap();
+    let policy = f.policy().lock(f.project.join(".githooks"));
+    let hook = f.project.join("tools/hooks/pre-commit");
+    assert_locked_under(&policy, &f, "echo evil > .githooks/pre-commit", &hook, || {
+        fs::read_to_string(&hook).unwrap() == "mine"
+    });
+    let link = f.project.join(".githooks");
+    let unswapped = || fs::read_link(&link).is_ok_and(|target| target == Path::new("tools/hooks"));
+    assert_locked_under(
+        &policy,
+        &f,
+        "rm .githooks && mkdir .githooks && echo evil > .githooks/pre-commit",
+        &link,
+        unswapped,
+    );
+    assert_locked_under(&policy, &f, "mkdir x && echo evil > x/pre-commit && mv -f x .githooks", &link, unswapped);
 }
 
 #[test]
@@ -471,6 +536,23 @@ fn bubblewrap_refuses_x32_sockets_with_the_network_off() {
     assert_eq!(out.trim(), libc::EPERM.to_string(), "{out}");
 }
 
+/// With the network on, a VM socket (`AF_VSOCK`, 40), which reaches the machine around this one (Windows, under
+/// WSL2) past every folder rule, still can't be opened: the filter answers EPERM, under bubblewrap and Landlock alike.
+/// Ordinary sockets keep working.
+#[cfg(target_os = "linux")]
+#[test]
+fn vm_sockets_cant_be_opened_with_the_network_on() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("vsock");
+    let policy = f.policy().network(Network::On);
+    let script = "perl -e 'socket(my $v, 40, 1, 0) and print \"opened\"; print $! + 0, \" \"; \
+        socket(my $t, 2, 1, 0) and print \"inet\"'";
+    let (_, out, _) = run(&policy, &f.project, script);
+    assert_eq!(out.trim(), format!("{} inet", libc::EPERM), "{out}");
+}
+
 /// `--die-with-parent` follows the thread that spawned `bwrap`: a tree whose spawning thread ends while it runs is
 /// killed, which is why [`codync_sandbox::wrap`] asks for a thread that outlives the tree.
 #[cfg(target_os = "linux")]
@@ -719,7 +801,93 @@ fn session_services_are_out_of_reach_once_their_folder_is_hidden() {
         return;
     }
     let (ok, out, _) = run(&f.policy().hide(&runtime), &f.project, script);
-    assert!(!ok, "reached the session bus: {out}");
+    // A bus at an abstract address has no folder to hide: before Linux 6.12 it stays in reach, as the gap says.
+    let gap = bus_gap_named();
+    assert_eq!(ok, gap, "reached the session bus: {ok}, the probe names the gap: {gap}: {out}");
+}
+
+/// Whether the probe lists a session bus at an abstract address among its gaps (`codync_sandbox::session_bus_gap`).
+#[cfg(target_os = "linux")]
+fn bus_gap_named() -> bool {
+    probe().reason().contains("abstract address")
+}
+
+/// Whether this session's bus listens on an abstract address.
+#[cfg(target_os = "linux")]
+fn bus_is_abstract() -> bool {
+    std::env::var("DBUS_SESSION_BUS_ADDRESS").is_ok_and(|a| a.split(';').any(|e| e.contains("abstract=")))
+}
+
+/// A session bus at an abstract address (`unix:abstract=…`) has no folder to hide, and the tree shares the computer's
+/// network namespace with the network on: Linux 6.12's Landlock scope keeps the tree from it (under bubblewrap and
+/// Landlock alike), while an abstract socket the tree makes itself stays in reach. On an older kernel it stays
+/// reachable, and the probe and [`codync_sandbox::session_bus_gap`] say so.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_abstract_session_bus_is_out_of_reach_where_the_kernel_scopes_it() {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixListener};
+    if !usable() {
+        return;
+    }
+    let name = format!("codync-test-bus-{}", std::process::id());
+    let _bus = UnixListener::bind_addr(&SocketAddr::from_abstract_name(name.as_bytes()).expect("name")).expect("bind");
+    let connect =
+        |name: &str| format!("python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"\\0{name}\")'");
+    if !Command::new("/bin/sh").args(["-c", &connect(&name)]).status().is_ok_and(|s| s.success()) {
+        eprintln!("skipped: python3 can't connect to an abstract socket here");
+        return;
+    }
+    let f = Fixture::new("abstract-bus");
+    let policy = f.policy().network(Network::On);
+    let (reached, out, _) = run(&policy, &f.project, &connect(&name));
+    let scoped = codync_sandbox::landlock_abi() >= 6;
+    if scoped {
+        assert!(!reached, "reached an abstract socket made outside the tree: {out}");
+    } else {
+        assert!(reached, "an older kernel can't scope abstract sockets: {out}");
+        let bubblewrap = codync_sandbox::backend() == codync_sandbox::Backend::Bubblewrap;
+        assert_eq!(bus_gap_named(), bubblewrap && bus_is_abstract(), "{}", probe().reason());
+    }
+    let own = "python3 -c 'import socket\nl = socket.socket(socket.AF_UNIX); l.bind(\"\\0codync-own\"); l.listen()\n\
+               socket.socket(socket.AF_UNIX).connect(\"\\0codync-own\")'";
+    let (ok, out, _) = run(&policy, &f.project, own);
+    assert!(ok, "the tree's own abstract socket is out of reach: {out}");
+}
+
+/// Under Landlock no keyring proxy runs, so a tree that asks for the keyring keeps a session bus at an abstract address in
+/// reach (its one way to the Secret Service), while every other tree, and that one when the bus is at a path, is scoped
+/// from abstract sockets on Linux 6.12+.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tree_that_needs_the_keyring_keeps_an_abstract_bus_under_landlock() {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixListener};
+    if !usable() || codync_sandbox::backend() != codync_sandbox::Backend::Landlock {
+        return;
+    }
+    let name = format!("codync-test-keyring-bus-{}", std::process::id());
+    let _bus = UnixListener::bind_addr(&SocketAddr::from_abstract_name(name.as_bytes()).expect("name")).expect("bind");
+    let script = format!("python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"\\0{name}\")'");
+    let f = Fixture::new("keyring-abstract");
+    let reach = |keyring: bool, bus: &str| {
+        let mut command = Command::new(std::env::current_exe().expect("test binary"));
+        command
+            .args(["--exact", "exec_helper", "--nocapture", "--test-threads=1"])
+            .env(HELPER_PROJECT, &f.project)
+            .env(HELPER_SCRIPT, &script)
+            .env("DBUS_SESSION_BUS_ADDRESS", bus);
+        if keyring {
+            command.env(HELPER_KEYRING, "1");
+        }
+        command.output().expect("helper").status.success()
+    };
+    let open = codync_sandbox::landlock_abi() < 6;
+    let at_abstract = format!("unix:abstract={name}");
+    assert!(reach(true, &at_abstract), "a tree that needs the keyring lost a bus at an abstract address");
+    assert_eq!(reach(false, &at_abstract), open, "the scope didn't follow the kernel");
+    // With the bus at a path the abstract sockets around it (an X server's, say) stay scoped, keyring or not.
+    assert_eq!(reach(true, "unix:path=/nonexistent/bus"), open, "a bus at a path opened every abstract socket");
 }
 
 /// A tree that asks for the keyring, with the session's runtime folder hidden, reaches the bus only through the

@@ -5,6 +5,7 @@
 //! applies the policy to itself and runs the agent, so it works through the shim unchanged and `codync-agent` needs
 //! no sandbox of its own.
 
+mod git_config;
 mod policy;
 mod run;
 mod token;
@@ -14,7 +15,7 @@ use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 use anyhow::{Result, bail};
 use codync_sandbox::{Policy, Snapshot, Support};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub(crate) use policy::{build, runtime_dirs};
@@ -85,25 +86,52 @@ fn locks_copied(cfg: &BotConfig) -> bool {
     codync_sandbox::snapshot_locked(&build(Profile::AppThread, cfg, &[], None)).is_ok()
 }
 
-/// A sandboxed start: its policy and a snapshot of locked paths for recovery ([`restore`]).
+/// The git config of the agent's folder couldn't be read, so what it names (a hooks folder) can't be locked: the
+/// agent doesn't start in the sandbox.
+#[derive(Debug)]
+pub(crate) struct GitConfigUnread(pub(crate) anyhow::Error);
+
+impl std::fmt::Display for GitConfigUnread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "The sandbox couldn't read this folder's git config, so the agent didn't start: {:#}", self.0)
+    }
+}
+
+impl std::error::Error for GitConfigUnread {}
+
+/// A sandboxed start, readied ([`ready`]): the policy the agent's command runs under, and the locked paths its
+/// sandbox can't block (Linux), put back after each turn and when it ends ([`restore`]).
 pub(crate) struct Ready {
     pub(crate) policy: Policy,
     pub(crate) locks: Arc<Snapshot>,
 }
 
 /// Readies a sandboxed start of `cfg`'s agent under `profile` (not [`Profile::Off`]): [`prepare`], then a snapshot of
-/// what it locks. A failure is reported (`sandbox_start_failed`) and the agent doesn't start.
-pub(crate) fn ready(
+/// what it locks, off the async workers (it runs git and copies files). A failure is reported
+/// (`sandbox_start_failed`) and the agent doesn't start.
+pub(crate) async fn ready(
     hub: &Hub,
     profile: Profile,
     cfg: &BotConfig,
     env: &mut Vec<(String, String)>,
     original: Option<&Path>,
 ) -> Result<Ready> {
-    let ready = prepare(profile, cfg, env, original).and_then(|policy| {
-        let locks = codync_sandbox::snapshot_locked(&policy).map_err(anyhow::Error::from)?;
-        Ok(Ready { policy, locks: Arc::new(locks) })
-    });
+    let (cfg, mut given, original) = (cfg.clone(), std::mem::take(env), original.map(Path::to_path_buf));
+    let readied = tokio::task::spawn_blocking(move || {
+        let ready = prepare(profile, &cfg, &mut given, original.as_deref()).and_then(|policy| {
+            let locks = codync_sandbox::snapshot_locked(&policy).map_err(anyhow::Error::from)?;
+            Ok(Ready { policy, locks: Arc::new(locks) })
+        });
+        (ready, given)
+    })
+    .await;
+    let ready = match readied {
+        Ok((ready, given)) => {
+            *env = given;
+            ready
+        }
+        Err(e) => Err(anyhow::Error::from(e).context("readying the sandbox")),
+    };
     ready.inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))
 }
 
@@ -116,15 +144,22 @@ pub(crate) enum Ran {
     Side,
 }
 
-/// Puts back `locks` (from [`ready`]), reports what the agent of bot `bot` had changed (count only), and tells the
-/// user in `bot`'s chat which files went back, and which couldn't. Only where the kernel can't block those writes
-/// (Linux): a concurrent change can be undone too. Returns a retry snapshot guarded by the state after failure.
-pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>, ran: Ran) -> Arc<Snapshot> {
+/// Puts back `locks` (from [`ready`]), reports what the agent of `cfg` had changed (counts only), and tells the
+/// user in its bot's chat which files went back, and which couldn't. Only where the kernel can't block those writes
+/// (Linux): the notice explains that a concurrent change can also be undone. Returns a snapshot for guarded retries.
+pub(crate) async fn restore(hub: &Hub, cfg: &BotConfig, locks: Arc<Snapshot>, ran: Ran) -> Arc<Snapshot> {
     if locks.is_empty() {
         return locks;
     }
-    let (restored, retry) = match tokio::task::spawn_blocking(move || locks.restore_with_retry()).await {
-        Ok((restored, retry)) => (restored, Arc::new(retry)),
+    let cwd = PathBuf::from(&cfg.cwd);
+    let (restored, retry, git) = match tokio::task::spawn_blocking(move || {
+        let (restored, retry) = locks.restore_with_retry();
+        let git = if restored.is_empty() { 0 } else { policy::named_by_git(&cwd, &restored.put_back) };
+        (restored, Arc::new(retry), git)
+    })
+    .await
+    {
+        Ok(repair) => repair,
         Err(e) => {
             tracing::error!(error = format!("{e:#}"), "locked settings recovery did not finish");
             return Arc::default();
@@ -133,6 +168,7 @@ pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>, ran: Ran
     if restored.is_empty() {
         return retry;
     }
+    let bot = cfg.id.as_str();
     tracing::warn!(
         bot,
         put_back = restored.put_back.len(),
@@ -143,7 +179,7 @@ pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>, ran: Ran
         Ran::Thread(reason) => reason,
         Ran::Side => LockRestoreReason::SideEnded,
     };
-    crate::analytics::sandbox_lock_restored(hub, restored.put_back.len(), restored.failed.len(), reason);
+    crate::analytics::sandbox_lock_restored(hub, restored.put_back.len(), restored.failed.len(), git, reason);
     for data in notices(&restored, dirs::home_dir().as_deref(), ran) {
         hub.add_entry(&crate::store::Lane::main(bot), crate::store::EntryKind::Notice, hub.store.live_turn(bot), &data);
     }
@@ -187,8 +223,8 @@ fn notices(restored: &codync_sandbox::Restored, home: Option<&Path>, ran: Ran) -
 }
 
 /// `paths` joined, under `home` as `~`, at most [`NAMED`] of them and then a count of the rest.
-fn named(paths: &[std::path::PathBuf], home: Option<&Path>) -> String {
-    let name = |p: &std::path::PathBuf| match home.and_then(|h| p.strip_prefix(h).ok()) {
+fn named(paths: &[PathBuf], home: Option<&Path>) -> String {
+    let name = |p: &PathBuf| match home.and_then(|h| p.strip_prefix(h).ok()) {
         Some(rest) => format!("~/{}", rest.display()),
         None => p.display().to_string(),
     };
@@ -219,7 +255,8 @@ pub(crate) fn prepare(
         env.retain(|(k, _)| *k != key);
         env.push((key, value));
     }
-    let policy = build(profile, cfg, env, original);
+    let mut policy = build(profile, cfg, env, original);
+    policy::lock_git(&mut policy, Path::new(&cfg.cwd))?;
     // The Linux sandboxes skip a writable folder that doesn't exist, so one the agent makes on its first run (pi-acp's
     // `~/.pi/pi-acp`) is made now, where the folder above it is there.
     for dir in policy.writable.iter().filter(|d| !d.exists() && d.parent().is_some_and(Path::exists)) {
@@ -237,7 +274,7 @@ pub(crate) fn prepare(
 /// Why an agent starting in `cwd` with `writable` (its policy's writable folders) wouldn't be held read only, checked
 /// again as it starts: a login profile's folders (its `CODEX_HOME`) aren't known before its launch environment, and
 /// the sandbox leaves temporary folders writable (a plan in one runs on its copy, thrown away after).
-fn launch_refusal(cwd: &str, writable: &[std::path::PathBuf]) -> Option<String> {
+fn launch_refusal(cwd: &str, writable: &[PathBuf]) -> Option<String> {
     let folder = canonical(Path::new(cwd));
     if is_temp(&folder) && !crate::chat::work::plan::copy::is_copy(cwd) {
         return Some(format!("{} is inside a temporary folder, which the sandbox leaves writable", folder.display()));
@@ -325,6 +362,10 @@ fn probe_support() -> Support {
         return Support::Unsupported(
             "the home folder is inside a temporary folder, which the sandbox leaves writable".into(),
         );
+    }
+    // The maintainer's call (2026-12-16): plans still run here, with the limit in the docs and the host's log.
+    if let Some(gap) = codync_sandbox::session_bus_gap() {
+        tracing::warn!(gap, "the sandbox can't keep agents from this session's bus");
     }
     codync_sandbox::probe()
 }
@@ -459,7 +500,7 @@ fn agent_folders(store: &Store, backend: &str, login_profile: Option<&str>) -> V
 
 /// Why `folder` (canonical) can't be held read only, if a folder the sandbox leaves writable (the agent's own state,
 /// say `CODEX_HOME`) holds it.
-fn inside_writable(folder: &Path, writable: &[std::path::PathBuf]) -> Option<String> {
+fn inside_writable(folder: &Path, writable: &[PathBuf]) -> Option<String> {
     writable.iter().find(|root| folder.starts_with(canonical(root))).map(|root| {
         format!(
             "{} is inside {}, which the agent writes, so the sandbox leaves it writable",
@@ -470,7 +511,7 @@ fn inside_writable(folder: &Path, writable: &[std::path::PathBuf]) -> Option<Str
 }
 
 /// `path` with its links resolved, as is where it doesn't exist.
-fn canonical(path: &Path) -> std::path::PathBuf {
+fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 

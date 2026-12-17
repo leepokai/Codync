@@ -364,6 +364,10 @@ impl Actor {
 
     /// The turn as the last host left it, for what the agent says next to land on it.
     fn restore_turn(&mut self, lane: &Lane, kept: &Kept, (prompt, turn): (i64, i64), marked: &Inflight) {
+        if let Some(hold) = marked.hold {
+            self.turn_carried = Some(hold);
+            self.hub.ceilings.hold(&self.cfg.id, hold);
+        }
         self.begin_task_source();
         if let Some(chain) = marked.follow_up {
             // Still the follow-up's turn, as `resume_interrupted` keeps it.
@@ -1777,7 +1781,7 @@ mod tests {
         hub.set_runtime("owner", |r| r.status = BotStatus::Working);
         work::put_working_for_test(&hub.store, "owner", &cfg.id);
         let mut requests = hub.attach_bot_for_test(&cfg.id);
-        let report = work::pending_report(&hub.store, &cfg, SettleWhy::BackgroundEnded, Instant::now(), false);
+        let report = work::pending_report(&hub, &cfg, SettleWhy::BackgroundEnded, Instant::now(), false);
         assert!(report.is_some());
         let independent = reply_session != SID;
         if !independent {

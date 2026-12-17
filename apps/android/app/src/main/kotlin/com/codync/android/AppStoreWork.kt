@@ -72,7 +72,7 @@ internal fun AppStore.startThread(botId: String?, text: String, setup: JsonObjec
             state.first { now -> now.bots.any { bot -> bot.id == owner && bot.work.any { it.id == taskId && it.thread != null } } }
         } != null
         // Sent without a bot: the box the reply names, which may not have synced in yet.
-        if (threaded && taskId != null) return@action done(ThreadRef(state.value.computer.id, owner, taskId))
+        if (threaded) return@action done(ThreadRef(state.value.computer.id, owner, taskId))
         if (botId != null) openDetails(owner)
         done(null)
     }

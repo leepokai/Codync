@@ -152,7 +152,7 @@ impl Actor {
             } else {
                 (SettleWhy::BackgroundEnded, now + own_turn_wait())
             };
-            work::pending_report(&self.hub.store, &self.cfg, why, due, deferred_by_workflow)
+            work::pending_report(&self.hub, &self.cfg, why, due, deferred_by_workflow)
         } else {
             None
         };

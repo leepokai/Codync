@@ -16,8 +16,36 @@ pub fn sandbox_started(hub: &Hub, profile: Profile, agent: &str) {
     };
     // Whether the user's runtime folder (its session services) is out of the sandbox's reach: `none` where there is none.
     let runtime = if crate::sandbox::runtime_dirs().is_empty() { "none" } else { "hidden" };
-    let p = json!({"kind": profile.kind(), "agent": agent, "backend": codync_sandbox::backend().as_str(), "support": support, "runtime": runtime});
+    let p = json!({"kind": profile.kind(), "agent": agent, "backend": codync_sandbox::backend().as_str(), "support": support, "runtime": runtime, "bus": bus(agent)});
     capture(hub, Event::SandboxStarted, p.as_object().cloned().unwrap_or_default());
+}
+
+/// How the session bus stands against the tree: `abstract_open` where it listens on an abstract address the kernel
+/// can't keep the tree from (Linux before 6.12, under bubblewrap or Landlock: the failure count), `abstract` where it
+/// can (Landlock ABI 6, for an agent that doesn't keep the bus for its keyring), `path` otherwise (a bus behind the hidden runtime folder, or none).
+fn bus(agent: &str) -> &'static str {
+    // An agent that needs the keyring and gets no filtering proxy (Landlock, or no runtime folder) keeps the bus.
+    #[cfg(target_os = "linux")]
+    let scoped = codync_sandbox::landlock_abi() >= 6
+        && !(codync_agent::footprint::footprint(agent, &[]).keyring
+            && (codync_sandbox::backend() == codync_sandbox::Backend::Landlock
+                || crate::sandbox::runtime_dirs().is_empty()));
+    // Only Linux has abstract addresses.
+    #[cfg(not(target_os = "linux"))]
+    let scoped = {
+        let _ = agent;
+        false
+    };
+    bus_kind(codync_sandbox::session_bus_is_abstract(), scoped)
+}
+
+/// [`bus`] from whether the bus is at an abstract address and whether the kernel scopes abstract sockets.
+fn bus_kind(is_abstract: bool, scoped: bool) -> &'static str {
+    match (is_abstract, scoped) {
+        (false, _) => "path",
+        (true, true) => "abstract",
+        (true, false) => "abstract_open",
+    }
 }
 
 /// A sandbox under `profile` couldn't be set up, so its agent didn't start.
@@ -36,8 +64,8 @@ pub enum LockRestoreReason {
     SideEnded,
 }
 
-/// Locked paths that differed: `count` put back, `failed` that couldn't be, and why recovery ran.
-pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize, reason: LockRestoreReason) {
+/// Locked paths that differed: `count` put back, `failed` that couldn't be, `git` paths named by Git configuration, and why recovery ran.
+pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize, git: usize, reason: LockRestoreReason) {
     let reason = match reason {
         LockRestoreReason::TurnEnded => "turn_ended",
         LockRestoreReason::AgentStopped => "agent_stopped",
@@ -46,7 +74,7 @@ pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize, reason: Loc
         LockRestoreReason::FailedReopenWorkEnded => "failed_reopen_work_ended",
         LockRestoreReason::SideEnded => "side_ended",
     };
-    let p = json!({"count": count, "failed": failed, "backend": codync_sandbox::backend().as_str(), "reason": reason});
+    let p = json!({"count": count, "failed": failed, "git": git, "backend": codync_sandbox::backend().as_str(), "reason": reason});
     capture(hub, Event::SandboxLockRestored, p.as_object().cloned().unwrap_or_default());
 }
 
@@ -54,6 +82,9 @@ pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize, reason: Loc
 fn failure(error: &anyhow::Error) -> &'static str {
     if let Some(e) = error.downcast_ref::<codync_sandbox::Error>() {
         return e.category();
+    }
+    if error.downcast_ref::<crate::sandbox::GitConfigUnread>().is_some() {
+        return "git_config";
     }
     if crate::sandbox::usable() { "other" } else { "unsupported" }
 }
@@ -66,4 +97,17 @@ pub fn app_thread_held_to_ask(hub: &Hub, agent: &str) {
     };
     let p = json!({"agent": agent, "backend": codync_sandbox::backend().as_str(), "reason": reason});
     capture(hub, Event::AppThreadAskWithoutSandbox, p.as_object().cloned().unwrap_or_default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bus_kind;
+
+    #[test]
+    fn an_abstract_bus_counts_as_open_wherever_the_kernel_cant_scope_it() {
+        assert_eq!(bus_kind(true, false), "abstract_open");
+        assert_eq!(bus_kind(true, true), "abstract");
+        assert_eq!(bus_kind(false, false), "path");
+        assert_eq!(bus_kind(false, true), "path");
+    }
 }

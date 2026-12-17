@@ -114,9 +114,13 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         TurnSource::Watchdog => "watchdog",
     };
     let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000, "context_bytes": context_bytes, "reminders": reminders});
-    let access = hub.ceilings.access(&bot.id);
+    let held = hub.ceilings.held(&bot.id);
+    let access = held.access();
     if access.is_ceiling() {
         p["ceiling"] = access.word().into();
+        if held.is_from_message() {
+            p["ceilingFrom"] = "message".into();
+        }
     }
     // A thread's turn: where the task it works came from, so the work a bot gave away is told from its chat.
     if bot.in_box() {
@@ -517,7 +521,8 @@ pub fn context_compacted(
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
 }
 
-/// A failure or handled failure for the agent's command (`context_compaction_failed`).
+/// Why a compaction came to nothing or to less than it should (`context_compaction_failed`): one Codync ran with the
+/// agent's command, or for `NoSummary` any compaction Claude Code reported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CompactionFailure {
@@ -531,6 +536,8 @@ pub enum CompactionFailure {
     Unconfirmed,
     /// Codync skills would hide every usable compaction command from the user's slash-command list.
     SkillShadowed,
+    /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.
+    NoSummary,
 }
 
 pub fn context_compaction_failed(hub: &Hub, agent: &str, reason: CompactionFailure) {
@@ -552,6 +559,8 @@ pub enum Steer {
     MovedUp,
     /// The agent refused it or didn't answer: it waits for its turn.
     Failed,
+    /// Its level is stricter than the running turn's ceiling: it waits for a turn of its own.
+    Held,
 }
 
 /// `message_steered`: the agent and what became of the message.

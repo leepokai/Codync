@@ -180,6 +180,33 @@ pub fn active(store: &Store) -> Vec<(String, String)> {
     load(store).into_iter().filter(|c| c.revoked_at.is_none()).map(|c| (c.id, c.label)).collect()
 }
 
+/// Whether active, non-expired app `id` has `scope`.
+pub fn has_scope(store: &Store, id: &str, scope: Scope) -> bool {
+    working(store, id).is_some_and(|c| c.scopes.contains(&scope))
+}
+
+/// Whether active, non-expired app `id` may reach `bot` at all (its access rules then say how far).
+pub fn reaches(store: &Store, id: &str, bot: &str) -> bool {
+    working(store, id).is_some_and(|c| c.bots.iter().any(|b| b == "*" || b == bot))
+}
+
+/// App `id`, unless it was disconnected or its token expired.
+fn working(store: &Store, id: &str) -> Option<Client> {
+    let now = now_ms();
+    load(store).into_iter().find(|c| c.id == id && c.revoked_at.is_none() && c.expires_at > now)
+}
+
+/// Lets in the apps `ids`, each on every bot, for a test of what their threads may do.
+#[cfg(test)]
+pub fn let_in(store: &Store, ids: &[&str], scopes: &[Scope]) {
+    let client = |id: &&str| {
+        json!({"id": id, "label": format!("App {id}"), "scopes": scopes, "bots": ["*"], "plainThreads": true,
+            "createdAt": 0, "expiresAt": i64::MAX, "tokenHash": "h"})
+    };
+    let all: Vec<Value> = ids.iter().map(client).collect();
+    store.kv_set(KV, &json!(all).to_string()).expect("saved");
+}
+
 /// `mcpClients`: every app, without its token, with its level and what it did lately.
 pub fn list(store: &Store) -> Value {
     let audit = audit(store);

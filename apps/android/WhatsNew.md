@@ -7,13 +7,15 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.64.3
+## 2.65.0
 ### zh-Hant
+- 「+」→「相機」直接在訊息框拍照並附加到訊息。
 - 備用 agent 不再限制最多 3 個，Bot 的設定和 Thread 設定裡都能加任意多個。
 - 同一個登入可以再加一次，搭配還沒用過的模型；清單裡已用掉的模型會標示為無法選擇。
 - thread 收到別的 thread 或外部 App 傳來的訊息時，會以引用顯示並寫明是誰傳的；那一輪因為對方權限較低而改用較嚴格的模式時也會寫出來。
 - 你或外部 App 開的 thread 問了 Bot 的聊天，聊天裡會留一列「訊息來自」，點了就打開那個 thread。
 ### en-US
+- + → Camera takes a photo right in the message box and attaches it.
 - Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
 - Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
 - A message from another thread or an outside app shows in a thread as a quote that says who sent it, and whether its turn ran in a stricter mode for it.

@@ -221,6 +221,8 @@ pub enum Event {
     /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized, or Claude
     /// Code's compaction left no summary (`reason`: `analytics::CompactionFailure`).
     ContextCompactionFailed,
+    /// A full chat is offered a new conversation, as compacting it again wouldn't help (`reason`: `LoopGuard`).
+    ContextRolledOver,
     UsageReadFailed,
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
     ModelListFetched,
@@ -741,6 +743,7 @@ impl Event {
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
             Self::ContextCompactionFailed => "context_compaction_failed",
+            Self::ContextRolledOver => "context_rolled_over",
             Self::UsageReadFailed => "usage_read_failed",
             Self::ModelListFetched => "model_list_fetched",
             Self::AgentMcpRead => "agent_mcp_read",

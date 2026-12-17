@@ -21,9 +21,10 @@ public extension Entry {
         return t.isEmpty || t == "(pass)" || t == "pass"
     }
 
-    /// The turn running now while the bot works in this chat; a queued message already holds the next turn.
+    /// The turn running now while the bot works in this chat; a queued or scheduled message already holds the next
+    /// turn (`save_scheduled` numbers it `max_turn + 1`), so it is not this one.
     static func runningTurn(_ entries: [Entry], working: Bool) -> Int64? {
-        working ? entries.filter { $0.data.status != "queued" }.map(\.turn).max() : nil
+        working ? entries.filter { $0.data.status != "queued" && $0.data.status != "scheduled" }.map(\.turn).max() : nil
     }
 
     /// Steps with each subagent's steps right under the call that launched it (`parent`, in the same turn), `depth`

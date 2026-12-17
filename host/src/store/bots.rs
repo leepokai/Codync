@@ -1,6 +1,6 @@
 //! The `bots` table: roster rows, sessions, read marks and unread counts.
 
-use super::entries::{CONTENT_REV, NOT_REMOVED, UNREAD_MESSAGE, WAITING_CARD};
+use super::entries::{CONTENT_REV, NOT_REMOVED, NOT_SCHEDULED, UNREAD_MESSAGE, WAITING_CARD};
 use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, side_ids};
 use super::{Store, logged, next_rev};
 use crate::LockExt;
@@ -239,7 +239,7 @@ impl Store {
             &format!(
                 "SELECT kind, data, updated_at FROM entries WHERE bot_id = ?1 AND
                    (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)) AND
-                   json_extract(data, '$.call') IS NULL AND {NOT_REMOVED}
+                   json_extract(data, '$.call') IS NULL AND {NOT_REMOVED} AND {NOT_SCHEDULED}
                  ORDER BY seq DESC LIMIT 1"
             ),
             [id],

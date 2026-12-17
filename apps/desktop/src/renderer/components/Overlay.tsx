@@ -1,5 +1,5 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ComponentProps, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { reduceMotion } from '../lib/theme'
 import { afterExit } from '../lib/exit-delay'
 import { useTr } from '../lib/use-language'
@@ -47,7 +47,7 @@ const autofocusTarget = (card: RefObject<HTMLElement | null>) => () =>
 
 /** The Mac modal (`.codyncSheet`): a centered card over a dim; the content sizes it. Base UI's Dialog keeps focus in
  * it, makes the page behind inert, closes it on Escape and returns focus when it closes. */
-export function Sheet({ open, onClose, width, height, maxHeight, dismissOnDim = false, children }: {
+export function Sheet({ open, onClose, width, height, maxHeight, dismissOnDim = false, finalFocus, children }: {
   open: boolean
   onClose: () => void
   /** A click outside the card closes it (transient pickers, not forms). */
@@ -56,6 +56,8 @@ export function Sheet({ open, onClose, width, height, maxHeight, dismissOnDim = 
   height?: number | string
   /** Without `height` the card fits its content, up to this (and the window). */
   maxHeight?: number | string
+  /** Where focus goes when the close transition ends. Omit it to return to the control that opened the sheet. */
+  finalFocus?: ComponentProps<typeof BaseDialog.Popup>['finalFocus']
   children: ReactNode
 }) {
   const last = useRef(children)
@@ -68,7 +70,7 @@ export function Sheet({ open, onClose, width, height, maxHeight, dismissOnDim = 
         <SuspendWindowDrag />
         <BaseDialog.Backdrop className="modal-dim" />
         <BaseDialog.Viewport className="modal-card" onContextMenu={(e) => e.stopPropagation()}>
-          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} className="modal-content" aria-labelledby={titleId} initialFocus={autofocusTarget(card)} style={{ width, height, maxHeight }}>
+          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} className="modal-content" aria-labelledby={titleId} initialFocus={autofocusTarget(card)} finalFocus={finalFocus} style={{ width, height, maxHeight }}>
             <DismissContext.Provider value={onClose}>
               <ModalTitleContext.Provider value={titleId}>
                 {open ? children : last.current}

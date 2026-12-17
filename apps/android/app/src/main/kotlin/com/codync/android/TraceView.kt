@@ -59,9 +59,9 @@ import kotlinx.serialization.json.longOrNull
     }
 }
 
-/** The turn running now while the bot works in this chat; a queued message already holds the next turn. */
+/** The turn running now while the bot works in this chat; a queued or scheduled message already holds the next turn. */
 internal fun runningTurn(entries: List<Entry>, working: Boolean): Long? =
-    if (working) entries.filter { it.status != "queued" }.maxOfOrNull { it.turn } else null
+    if (working) entries.filter { it.status != "queued" && it.status != "scheduled" }.maxOfOrNull { it.turn } else null
 
 /** What the running turn has done so far, in order: the steps the working indicator unfolds. */
 internal fun workingSteps(entries: List<Entry>): List<Entry> {

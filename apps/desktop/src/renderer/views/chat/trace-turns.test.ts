@@ -37,6 +37,22 @@ test('the running turn is the newest one, not a queued message waiting for the n
   assert.equal(runningTurn(entries, false), undefined)
 })
 
+test('a scheduled message does not hide the turn that is working', () => {
+  // `save_scheduled` gives the held message `max_turn + 1`, so it sits past the running turn like a queued one.
+  const entries = [
+    entry('u1', 1, 'user'),
+    entry('t1', 1, 'thought'),
+    entry('tool1', 1, 'tool', 'in_progress', { bookkeeping: false }),
+    entry('held', 2, 'user', 'scheduled', { notBefore: 9_999_999_999_999 }),
+  ]
+  assert.equal(runningTurn(entries, true), 1, 'the running turn is the one before the held message')
+  assert.deepEqual(
+    workingSteps(entries).map((e) => e.id),
+    ['t1', 'tool1'],
+    'its live thinking and tool steps are still shown while a schedule waits',
+  )
+})
+
 test('the trace follows new steps only while scrolled to the end', () => {
   assert.equal(scrolledToEnd({ scrollHeight: 1000, scrollTop: 600, clientHeight: 400 }), true)
   assert.equal(scrolledToEnd({ scrollHeight: 1000, scrollTop: 595, clientHeight: 400 }), true)

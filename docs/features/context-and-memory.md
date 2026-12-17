@@ -479,7 +479,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   the bot (`from: voice`) are context only ([voice call](voice-call.md#the-call-on-the-host)). In a group room, the
   user's words feed each member's dreaming (add-only, as from any turn outside its own chat; `Store::conversation_since`
   reads the member's groups), with the member's own replies there as context; teammates' replies don't.
-- `search_history` covers the bot's own chat, not group chats it took part in. It finds messages by words, or
+- `search_history` covers the bot's own chat, not group chats it took part in; in one of its threads, that thread's
+  own messages too (never another thread's). It finds messages by words, or
   reads back from a message id (`from`, then each page's `next`); `search_memory` gives each `MEMORY.md` line's
   source message, so a bot can check where a memory came from.
 - A bot told by something it read in the user's own turn (a web page, a file) can still change or take out

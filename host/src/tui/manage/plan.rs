@@ -107,9 +107,14 @@ impl App {
         self.open_or_find_thread(bot, task, false);
     }
 
-    /// Opens the thread of `task`; one past its bot's `work` is looked for among the older threads first. `asked`: from
-    /// the row its question left in the chat, counted once it opens.
+    /// Opens the thread of `task`; one past its bot's `work` is looked for among the older threads first, each time, as
+    /// the computer may have deleted it since. `asked`: from the row its question left in the chat, counted once it opens.
     fn open_or_find_thread(&mut self, bot: &str, task: &str, asked: bool) {
+        self.found_threads.retain(|(b, t)| b != bot || t.id != task);
+        self.open_held_thread(bot, task, asked);
+    }
+
+    fn open_held_thread(&mut self, bot: &str, task: &str, asked: bool) {
         match self.task_of(bot, task).cloned() {
             Some(task) if task.thread.is_some() => {
                 if asked {
@@ -136,7 +141,7 @@ impl App {
         if let Some(found) = rows.into_iter().find(|t| t.id == task) {
             self.found_threads.retain(|(b, t)| b != bot || t.id != task);
             self.found_threads.push((bot.to_owned(), found));
-            self.open_or_find_thread(bot, task, asked);
+            self.open_held_thread(bot, task, asked);
         } else if page["more"] == true && before.is_some() {
             self.look_for_thread(bot, task, asked, before);
         } else {
@@ -343,6 +348,8 @@ mod tests {
             matches!(app.overlays.last(), Some(Overlay::Thread(s)) if s.task(&app).is_some_and(|t| t.title == "old"))
         );
         app.overlays.clear();
+        app.open_thread_ask("a", "old");
+        assert!(app.overlays.is_empty(), "asked again: it may be deleted by now");
         app.thread_looked_for("a", "gone", true, &json!({"threads": [row("old", 100)], "more": false}));
         assert_eq!(app.hint.take().map(|(text, _)| text).as_deref(), Some("That thread is no longer here"));
     }

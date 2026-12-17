@@ -2,7 +2,7 @@
 //! folder in the data directory.
 
 use crate::store::Store;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use codync_network::rules::{ANY, MAX_RULES};
 use codync_network::{Access, Connector, Rule};
 use serde::{Deserialize, Serialize};
@@ -73,12 +73,12 @@ pub fn kept_members(mut rules: Vec<Rule>, members: &[String]) -> Vec<Rule> {
     rules
 }
 
-/// Changes the saved network `id` and saves the list.
+/// Changes the saved network `id` and saves the list. Fails where the list can't be read or has no such network: a
+/// change never replaces a list it couldn't read, nor reports as kept what it didn't keep.
 pub fn update(store: &Store, id: &str, change: impl FnOnce(&mut Saved)) -> Result<()> {
-    let mut all = load(store);
-    if let Some(saved) = all.iter_mut().find(|s| s.id == id) {
-        change(saved);
-    }
+    let text = store.kv_read(KV)?.context("no saved networks")?;
+    let mut all: Vec<Saved> = serde_json::from_str(&text).context("couldn't read the saved networks")?;
+    change(all.iter_mut().find(|s| s.id == id).context("no such saved network")?);
     save(store, &all)
 }
 
@@ -177,6 +177,23 @@ mod tests {
         assert_eq!(free_name(&all, "home").unwrap(), "home-3");
         assert_eq!(free_name(&all, "my.lab").unwrap(), "my-lab", "no dots: addresses use them");
         assert_eq!(free_name(&all, "network").unwrap(), "network-2", "another network's id");
+    }
+
+    /// A list that can't be read is never saved over, and a change that found no network says so.
+    #[test]
+    fn a_change_never_replaces_a_list_it_couldnt_read() {
+        let data = std::env::temp_dir().join(format!("codync-saved-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&data).unwrap();
+        let store = Store::open(&data.join("test.db")).unwrap();
+        store.kv_set(KV, "not a list").unwrap();
+        update(&store, "home", |saved| saved.default_access = Some(Access::Deny)).expect_err("nothing was kept");
+        assert_eq!(store.kv_get(KV).as_deref(), Some("not a list"), "the networks are still there to repair");
+
+        save(&store, &[saved("home", "home")]).unwrap();
+        update(&store, "gone", |saved| saved.default_access = Some(Access::Deny)).expect_err("no such network");
+        update(&store, "home", |saved| saved.default_access = Some(Access::Deny)).unwrap();
+        assert_eq!(load(&store)[0].default_access, Some(Access::Deny));
+        let _ = std::fs::remove_dir_all(data);
     }
 
     #[test]

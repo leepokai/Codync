@@ -673,8 +673,24 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
     val list = rememberLazyListState()
     var follow by remember { mutableStateOf(true) }
     var touched by remember { mutableStateOf(false) }
+    // A follow scroll below, from it starting until a frame after it lands: their own movement is not the reader
+    // scrolling. Bounded by that frame, so a scroll that moved nothing leaves nothing pending behind.
+    var autoScrolling by remember { mutableStateOf(false) }
     LaunchedEffect(list) {
         launch { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) touched = true } }
+        // A scroll with no drag (TalkBack's scroll actions, a keyboard) starts no DragInteraction, and an instant
+        // one opens and closes isScrollInProgress between frames: the place it settles in is what decides, as the
+        // end of a drag does below.
+        launch {
+            var placed = false
+            snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collect {
+                if (!placed) {
+                    placed = true
+                    return@collect
+                }
+                if (!touched && !autoScrolling) follow = !list.canScrollForward
+            }
+        }
         snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
             if (!scrolling && touched) {
                 touched = false
@@ -686,7 +702,16 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
     LaunchedEffect(nested, follow, touched) {
         if (!follow || touched) return@LaunchedEffect
         withFrameNanos {}
-        if (nested.isNotEmpty() && follow && !touched) list.scrollToItem(nested.lastIndex, Int.MAX_VALUE)
+        if (nested.isNotEmpty() && follow && !touched) {
+            autoScrolling = true
+            try {
+                list.scrollToItem(nested.lastIndex, Int.MAX_VALUE)
+                // A frame for the collector above to read this scroll as ours, not the reader's.
+                withFrameNanos {}
+            } finally {
+                autoScrolling = false
+            }
+        }
     }
     LazyColumn(Modifier.padding(top = 12.dp).heightIn(max = 280.dp).testTag("working-steps"), state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (nested.isEmpty()) item("empty") { Text(tr("Nothing yet."), style = Type.body, color = Palette.tertiary) }

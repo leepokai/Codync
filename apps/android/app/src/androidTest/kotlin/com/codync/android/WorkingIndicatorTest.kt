@@ -268,4 +268,45 @@ class WorkingIndicatorTest {
         compose.onNodeWithText("Check 1").assertIsDisplayed()
         compose.onNodeWithText("Check 42").assertDoesNotExist()
     }
+
+    /** TalkBack scrolls with its scroll actions, never a drag: scrolling up still stops the follow, and
+     *  scrolling back to the end resumes it. */
+    @Test fun appendedStepsDoNotPullASemanticScrollUpToTheEnd() {
+        compose.mainClock.autoAdvance = false
+        fun step(at: Int) = Entry("tool$at", 0, "bot", at.toLong(), "tool", at.toLong(), buildJsonObject {
+            put("title", "Check $at"); put("status", "in_progress")
+        })
+        val steps = mutableStateOf((1..40).map(::step))
+        compose.setContent { Hosted { WorkingIndicator(Bot("bot", "Bot", status = "working", activity = "Terminal"), steps.value, details = true) } }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("Terminal").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check 40").assertIsDisplayed()
+        // The follow itself is untouched by following: a new step still pulls the end into view.
+        compose.runOnIdle { steps.value = steps.value + step(41) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check 41").assertIsDisplayed()
+        // No drag anywhere below: only the list's own scroll actions, as TalkBack sends them.
+        compose.onNodeWithTag("working-steps").performScrollToIndex(0)
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check 1").assertIsDisplayed()
+        compose.onNodeWithText("Check 41").assertDoesNotExist()
+        compose.runOnIdle { steps.value = steps.value + step(42) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check 1").assertIsDisplayed()
+        compose.onNodeWithText("Check 42").assertDoesNotExist()
+        // Back at the end the same way, the next step follows again.
+        compose.onNodeWithTag("working-steps").performScrollToIndex(41)
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check 42").assertIsDisplayed()
+        compose.runOnIdle { steps.value = steps.value + step(43) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check 43").assertIsDisplayed()
+    }
 }

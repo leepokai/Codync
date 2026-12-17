@@ -26,7 +26,7 @@ about your work. There are two reasons:
   with code we wrote and tested ourselves.
 
 When we use your approach, from a pull request or an issue, our commit names you as a co-author (`Co-authored-by`) and
-our pull request links back to yours or to your issue.
+our pull request links back to yours or to your issue and mentions you there.
 
 If you open one:
 

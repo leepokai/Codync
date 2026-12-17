@@ -3,10 +3,12 @@ package com.codync.android
 import com.codync.android.core.AppVersion
 import com.codync.android.core.Entry
 import com.codync.android.core.HostError
+import com.codync.android.core.MAX_FILE_BYTES
 import com.codync.android.core.OutgoingFile
 import com.codync.android.core.ReplyQuote
 import com.codync.android.core.SendStatus
 import com.codync.android.core.WireJson
+import com.codync.android.core.isToldToThread
 import com.codync.android.core.threadDraftKey
 import java.io.IOException
 import kotlinx.coroutines.flow.first
@@ -14,6 +16,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -51,12 +55,13 @@ internal fun recalled(answer: JsonObject): Recalled {
     val reply = (answer["replyTo"] as? JsonObject)?.let { runCatching { WireJson.decodeFromJsonElement(ReplyQuote.serializer(), it) }.getOrNull() }
     val pasted = (answer["pasted"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }
     return Recalled(answer["text"]?.jsonPrimitive?.contentOrNull.orEmpty(), files, reply, pasted,
-        when (answer["refused"]?.jsonPrimitive?.contentOrNull) {
-            null -> null
-            "sent" -> RecallRefused.Sent
-            "sending" -> RecallRefused.Sending
-            else -> RecallRefused.Gone
-        })
+        answer["refused"]?.jsonPrimitive?.contentOrNull?.let(::recallRefusal))
+}
+
+private fun recallRefusal(reason: String) = when (reason) {
+    "sent" -> RecallRefused.Sent
+    "sending" -> RecallRefused.Sending
+    else -> RecallRefused.Gone
 }
 
 /** What a refusal says; the box stays as it was. */
@@ -85,15 +90,14 @@ internal fun AppStore.recallQueued(entry: Entry, draftKey: String, botId: String
             applyQueuedEdit(draftKey, recalled(hostCall("recallQueued", request) as JsonObject))
         } else {
             val link = acceptedLink() ?: throw recallConnectionChanged()
-            recallThreadQueued(entry, draftKey, botId, taskId) { sync, checkTarget ->
+            recallThreadQueued(entry, draftKey, botId, taskId) { sync, checkWrite ->
                 val answer = link.write("recallQueuedForEdit", 240_000) {
                     val now = state.value
                     if (!link.isCurrent() || link.sync != sync || now.threadRetrySync() != sync) throw recallConnectionChanged()
-                    checkTarget(now)
+                    checkWrite(now)
                     queuedEditRequest(botId, entry.id, merged, taskId, entry.botId)
-                } as JsonObject
-                check("refused" in answer || answer.confirmedQueueRecall()) { "Couldn't confirm Edit. Your draft was kept." }
-                recalled(answer)
+                }
+                checkNotNull(threadEditAnswer(answer)) { "Couldn't confirm Edit. Your draft was kept." }
             }
         }
     }
@@ -107,6 +111,36 @@ internal fun queuedEditRequest(botId: String, entryId: String, merged: Boolean, 
 
 internal fun JsonObject.confirmedQueueRecall() =
     "refused" !in this && (this["text"] as? JsonPrimitive)?.isString == true && this["attachments"] is JsonArray
+
+private fun JsonElement?.strictString() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun threadEditAnswer(payload: JsonElement): Recalled? {
+    val answer = payload as? JsonObject ?: return null
+    if ("refused" in answer) return answer["refused"].strictString()?.let {
+        Recalled("", emptyList(), null, emptyList(), recallRefusal(it))
+    }
+    val text = answer["text"].strictString() ?: return null
+    val attachments = answer["attachments"] as? JsonArray ?: return null
+    val files = attachments.map {
+        val file = it as? JsonObject ?: return null
+        val id = file["id"].strictString()?.takeIf(String::isNotBlank) ?: return null
+        val name = file["name"].strictString()?.takeIf(String::isNotBlank) ?: return null
+        val size = (file["size"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+            ?.takeIf { it in 0..MAX_FILE_BYTES } ?: return null
+        OutgoingFile("", name, size, upload = id)
+    }
+    val pasted = answer["pasted"]?.let {
+        (it as? JsonArray)?.map { part -> part.strictString() ?: return null } ?: return null
+    }.orEmpty()
+    val reply = answer["replyTo"]?.let {
+        val quote = it as? JsonObject ?: return null
+        if (quote["id"].strictString().isNullOrBlank() || quote["author"].strictString() == null || quote["text"].strictString() == null ||
+            quote["artifact"]?.let { artifact -> artifact != JsonNull && artifact.strictString() == null } == true ||
+            quote["part"]?.let { part -> part != JsonPrimitive(true) && part != JsonPrimitive(false) } == true) return null
+        runCatching { WireJson.decodeFromJsonElement(ReplyQuote.serializer(), quote) }.getOrNull() ?: return null
+    }
+    return Recalled(text, files, reply, pasted, null)
+}
 
 private fun recallConnectionChanged() = IOException("The connection changed before Edit finished.")
 
@@ -131,14 +165,18 @@ internal suspend fun AppStore.recallThreadQueued(
             "This draft already contains a queued edit. Your draft was kept."
         }
     }
-    checkTarget(before)
-    check(before.threadEntries[entry.botId].orEmpty().any { it == entry && it.isQueued && !it.isRemoved }) {
-        refusalText(RecallRefused.Gone)
+    fun checkWrite(now: AppState) {
+        checkTarget(now)
+        check(entry.id.isNotBlank() && entry.seq in 1 until Long.MAX_VALUE && entry.rev > 0 &&
+            entry.isQueued && !entry.isRemoved && !entry.isSteering && !entry.isToldToThread &&
+            entry in now.threadEntries[entry.botId].orEmpty()) { refusalText(RecallRefused.Gone) }
     }
+    checkWrite(before)
     val nonce = before.threadEditNonce(taskId, botId, entry)
     if (nonce != null) mutableState.update { it.protectingThreadEdit(nonce, entry) }
     try {
-        val back = dispatch(sync, ::checkTarget)
+        val back = dispatch(sync, ::checkWrite)
+        check(back.refused != null || back.text.isNotBlank() || back.files.isNotEmpty()) { "The computer returned an empty message." }
         // Wait for the current stream, but keep the reply across stream changes within the same mirror epoch.
         withTimeoutOrNull(20_000) {
             var applied = false
@@ -148,8 +186,19 @@ internal suspend fun AppStore.recallThreadQueued(
                     val now = state.value
                     if (now.threadHistoryEpoch != sync.epoch) throw recallConnectionChanged()
                     val current = currentSync(now) ?: return@withLock false
-                    checkTarget(now)
-                    applyQueuedEdit(draftKey, back, original, nonce)
+                    if (now.historyHostId != target.hostId || now.computer.id != target.computerId) throw recallConnectionChanged()
+                    val canKeepOriginal = now.bots.any { it.id == botId && !it.deleted }
+                    if (canKeepOriginal && now.threadDraftTarget(botId, taskId, target.threadId) != target) {
+                        back.refused?.let { throw IOException(refusalText(it)) }
+                        val parked = back.asParkedThreadRecall(original)
+                        updateDraft(parked)
+                        draftWriter?.join()
+                        check(savedDrafts[parked.botId] == parked) { "Couldn't save this draft. Keep the app open and retry." }
+                        settleRecalledThreadSend(taskId, nonce)
+                    } else {
+                        checkTarget(now)
+                        applyQueuedEdit(draftKey, back, original, nonce)
+                    }
                     if (current.stream != sync.stream) Analytics.capture(AnalyticsEvent.ThreadRecallRecoveredAfterReconnect)
                     true
                 }
@@ -176,14 +225,16 @@ internal suspend fun AppStore.recallThreadQueued(
 private fun AppStore.applyQueuedEdit(draftKey: String, back: Recalled, original: ThreadDraftRecall? = null, nonce: String? = null) {
     val taskId = original?.target?.taskId
     back.refused?.let { throw IOException(refusalText(it)) }
-    if (nonce != null) check(back.text.isNotBlank() || back.files.isNotEmpty()) { "The computer returned an empty message." }
     updateDraft(state.value.withRecalled(draftKey, back, original))
-    if (taskId != null && nonce != null) {
-        val pending = state.value.threadSends[taskId].orEmpty().any { it.nonce == nonce }
-        updateThreadReceipts { it.withoutThreadSend(taskId, nonce) }
-        if (pending) Analytics.capture(AnalyticsEvent.ThreadRecallSettledPendingSend)
-    }
+    if (taskId != null) settleRecalledThreadSend(taskId, nonce)
     mutableState.update { it.copy(lastRecall = Recall(draftKey, back.reply.takeIf { taskId == null })) }
+}
+
+private fun AppStore.settleRecalledThreadSend(taskId: String, nonce: String?) {
+    if (nonce == null) return
+    val pending = state.value.threadSends[taskId].orEmpty().any { it.nonce == nonce }
+    updateThreadReceipts { it.withoutThreadSend(taskId, nonce) }
+    if (pending) Analytics.capture(AnalyticsEvent.ThreadRecallSettledPendingSend)
 }
 
 internal fun AppState.threadEditNonce(taskId: String, botId: String, entry: Entry): String? =

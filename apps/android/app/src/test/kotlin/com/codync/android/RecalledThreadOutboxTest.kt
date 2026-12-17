@@ -7,6 +7,7 @@ import com.codync.android.core.MirrorEvent
 import com.codync.android.core.OlderThread
 import com.codync.android.core.OlderThreads
 import com.codync.android.core.OutgoingFile
+import com.codync.android.core.ReplyQuote
 import com.codync.android.core.SendStatus
 import com.codync.android.core.ThreadSendOutcome
 import com.codync.android.core.WireJson
@@ -53,6 +54,35 @@ class RecalledThreadOutboxTest {
         Entry("receipt", 4, threadId, 11, "user", createdAt = 40, data = buildJsonObject {
             put("clientNonce", nonce); put("status", status)
         })
+
+    @Test fun `a parked recall stays read only when the original thread returns`() {
+        val reply = ReplyQuote(id = "quoted-row", author = bot.id, text = "The selected excerpt", part = true)
+        val back = Recalled(draft.text, draft.files.filter { it.upload != null }, reply, draft.pasted, null)
+        val parked = back.asParkedThreadRecall(draft.threadRecalls.single())
+        val active = reopened(parked).connected()
+        val restored = active.copy(drafts = active.drafts + (draft.botId to draft), threadHistoryEpoch = 1, historySnapshotEpoch = 1)
+        val scope = requireNotNull(restored.movedThreadEditScope(bot.id, task.id, thread))
+        val restoredDraft = restored.movedThreadEdits(scope).single()
+        assertEquals(parked, restoredDraft)
+        assertEquals(reply, restoredDraft.threadRecalls.single().replyTo)
+        assertTrue(restored.visibleThreadSends(bot.id, task.id, thread).isEmpty())
+        assertNull(restored.threadAttempt(parked.nonce))
+        assertEquals(draft, restored.drafts[draft.botId])
+
+        val moved = active.copy(bots = listOf(bot.copy(work = listOf(replacement))))
+        val oldScope = requireNotNull(moved.reviewScope())
+        assertEquals(listOf(parked), moved.movedThreadEdits(oldScope))
+        assertEquals(restored, restored.discardingMovedThreadEdit(oldScope, parked.nonce))
+        for (other in listOf(moved.connected("other-host"),
+            moved.copy(computer = computer.copy(id = "BBBBBBBBBBBBBBBBBBBBBB")),
+            moved.copy(bots = listOf(bot.copy(work = listOf(replacement.copy(id = "other-task"))))))) {
+            val otherTask = other.bots.single().work.single()
+            val otherScope = requireNotNull(other.movedThreadEditScope(bot.id, otherTask.id, requireNotNull(otherTask.thread)))
+            assertTrue(other.movedThreadEdits(otherScope).isEmpty())
+        }
+        assertEquals(mapOf(draft.botId to draft), restored.discardingMovedThreadEdit(scope, parked.nonce).drafts)
+        assertEquals(mapOf(draft.botId to draft), restored.deletingBotThreadAttempts(computer.id, target.hostId, bot.id).drafts)
+    }
 
     @Test fun `a fresh store restores the saved edit as failed and only shows it in the original scope`() {
         val store = reopened()

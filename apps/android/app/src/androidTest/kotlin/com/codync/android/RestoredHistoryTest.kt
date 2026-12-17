@@ -14,6 +14,7 @@ import com.codync.android.core.LinkState
 import com.codync.android.core.MirrorEvent
 import com.codync.android.core.OutgoingFile
 import com.codync.android.core.PendingSend
+import com.codync.android.core.ReplyQuote
 import com.codync.android.core.SendStatus
 import com.codync.android.core.TaskCard
 import com.codync.android.core.ThreadSendOutcome
@@ -48,6 +49,7 @@ import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -65,13 +67,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestoredHistoryTest {
-    @Test fun sharingAMovedEditReadsTheOriginalUploadAndRejectsAnInvalidatedScope() =
-        withStore(query = { page() }, head = 310, chatOpen = false) {
+    @Test fun sharingAMovedEditReadsTheOriginalUploadAndRejectsAnInvalidatedScope() {
+        for (parked in listOf(false, true)) withStore(query = { page() }, head = 310, chatOpen = false) {
             val original = ThreadDraftTarget(id, "same-host", BOT, "task", "original-thread")
             val replacement = WorkTask(original.taskId, "Task", WorkStatus.Working, thread = "replacement", talk = true)
             val file = OutgoingFile("", "report.bin", 3, upload = UUID.randomUUID().toString())
-            val draft = ComposerDraft(original.draftKey, "Keep this edit", files = listOf(file),
-                threadRecalls = listOf(ThreadDraftRecall(original, "entry", 4))).asThreadAttempt(40)
+            val recall = ThreadDraftRecall(original, "entry", 4)
+            val draft = if (parked) Recalled("Keep this edit", listOf(file), null, emptyList(), null).asParkedThreadRecall(recall)
+            else ComposerDraft(original.draftKey, "Keep this edit", files = listOf(file), threadRecalls = listOf(recall)).asThreadAttempt(40)
             applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 309, work = listOf(replacement)))))
 
             withHistoryStream(310, 0) {
@@ -105,6 +108,7 @@ class RestoredHistoryTest {
                 assertEquals(listOf(draft), state.value.movedThreadEdits(scope))
             }
         }
+    }
 
     @Test fun sharingTheMatchingCardUsesRetainedHtmlAfterTheEventStreamDrops() = withStore(query = { page() }) {
         val content = "<p>Offline report</p>"
@@ -392,7 +396,111 @@ class RestoredHistoryTest {
         }
     }
 
-    private enum class FreshEdit { Supported, OlderHost, UploadRefused, SendRefused }
+    private enum class MovedEditReply { OtherClient, LocalSend, AwaitingReplacement, Refused, Malformed, Restored, Replaced }
+
+    @Test fun aMovedQueuedEditKeepsOnlyConfirmedRepliesOutsideTheComposer() {
+        for (mode in MovedEditReply.entries) withStore(query = { page() }, head = 310, chatOpen = false) {
+            val thread = "thread-1"
+            val task = WorkTask("task-1", "Fix login", WorkStatus.Working, thread = thread, talk = true)
+            val replacement = task.copy(thread = "replacement", talk = false)
+            val key = threadDraftKey(BOT, task.id)
+            val text = "  Original text\n\n🙂\n "
+            val upload = OutgoingFile("", "report.bin", 3, upload = "original-upload")
+            val quote = ReplyQuote(id = "quoted-row", author = BOT, text = "The selected excerpt", part = true)
+            val receipt = buildJsonObject {
+                put("replyTo", WireJson.encodeToJsonElement(quote))
+                put("text", text)
+                put("attachments", buildJsonArray {
+                    add(buildJsonObject { put("id", upload.upload); put("name", upload.name); put("size", upload.size) })
+                })
+                put("pasted", buildJsonArray { add(JsonPrimitive("Original")) })
+            }
+            val rowData = JsonObject(receipt + ("status" to JsonPrimitive("queued")) + ("clientNonce" to JsonPrimitive("sender")))
+            val original = row(31, rev = 309).copy(botId = thread, data = rowData)
+            val localFile = withContext(Dispatchers.IO) {
+                File(AttachmentFiles.outgoingFolder(local.directory), "notes").apply { writeText("notes") }
+            }
+            val newDraft = ComposerDraft(key, "Keep typing", listOf(OutgoingFile(localFile.path, "notes.txt", 5)))
+            applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 308, work = listOf(task)))))
+            watchThread(thread)
+            mutableState.update { it.copy(threadEntries = mapOf(thread to emptyList())) }
+            withHistoryStream(310, 0) { events ->
+                state.first { it.threadRetrySync() != null }
+                if (mode == MovedEditReply.LocalSend) {
+                    val send = PendingSend("sender", BOT, text, 40, expectedThreadId = thread)
+                    mutableState.update { it.holdingThreadSend(task.id, send) }
+                }
+                receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(thread, original)))
+                val asked = CompletableDeferred<Unit>()
+                val back = CompletableDeferred<JsonObject>()
+                val calls = mutableListOf<String>()
+                val link = ThreadDraftLink(requireNotNull(state.value.threadRetrySync()), { true }) { method, _, payload ->
+                    calls += method
+                    val request = payload().jsonObject
+                    assertEquals(BOT, request.text("botId"))
+                    assertEquals(task.id, request.text("taskId"))
+                    assertEquals(thread, request.text("expectedThreadId"))
+                    assertEquals(original.id, request.text("entryId"))
+                    asked.complete(Unit)
+                    back.await()
+                }
+                assertTrue(recallQueued(original, key, BOT, task.id, acceptedLink = { link }))
+                val action = requireNotNull(actions[queuedKey(original)])
+                asked.await()
+                val removed = original.copy(rev = 311, data = buildJsonObject {
+                    put("status", "cancelled"); put("removed", true); put("recalled", 1710000000000L)
+                })
+                receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(thread, removed)))
+                if (mode == MovedEditReply.AwaitingReplacement) {
+                    applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 312))))
+                    state.first { it.threadDraftTask(BOT, task.id) == null }
+                } else {
+                    events.send(workEvent(replacement, 312))
+                    state.first { it.threadDraftTask(BOT, task.id)?.thread == replacement.thread }
+                }
+                closeThread(thread)
+                updateDraft(newDraft)
+                if (mode == MovedEditReply.Restored) resetThreadHistoryIfNeeded()
+                if (mode == MovedEditReply.Replaced) mutableState.update { it.copy(historyHostId = "new-host") }
+                back.complete(when (mode) {
+                    MovedEditReply.Refused -> JsonObject(receipt + ("refused" to JsonPrimitive("sent")))
+                    MovedEditReply.Malformed -> JsonObject(receipt + ("attachments" to JsonArray(listOf(JsonObject(emptyMap())))))
+                    else -> receipt
+                })
+                action.join()
+                assertEquals(listOf("recallQueuedForEdit"), calls)
+                assertEquals(newDraft, state.value.drafts[key])
+                assertNull(state.value.lastRecall)
+                assertNull(state.value.threadSends[task.id])
+                val kept = mode in setOf(MovedEditReply.OtherClient, MovedEditReply.LocalSend, MovedEditReply.AwaitingReplacement)
+                if (mode == MovedEditReply.AwaitingReplacement) {
+                    events.send(workEvent(replacement, 313))
+                    state.first { it.threadDraftTask(BOT, task.id)?.thread == replacement.thread }
+                }
+                draftWriter?.join()
+                val saved = withContext(Dispatchers.IO) { requireNotNull(draftBook).recover(emptySet()) }
+                if (kept) {
+                    val scope = requireNotNull(state.value.movedThreadEditScope(BOT, task.id, requireNotNull(replacement.thread)))
+                    val restored = state.value.copy(drafts = saved.associateBy { it.botId }).restoringThreadAttempts()
+                    val parked = restored.movedThreadEdits(scope).single()
+                    assertEquals(parked.nonce, state.value.movedThreadEdits(scope).single().nonce)
+                    assertEquals(newDraft, restored.drafts[key])
+                    assertEquals(text, parked.text)
+                    assertEquals(listOf(upload), parked.files)
+                    assertEquals(listOf("Original"), parked.pasted)
+                    val target = ThreadDraftTarget(id, "same-host", BOT, task.id, thread)
+                    assertEquals(ThreadDraftRecall(target, original.id, original.seq, replyTo = quote), parked.threadRecalls.single())
+                    assertNull(restored.threadSends[task.id])
+                    assertNull(state.value.error)
+                } else {
+                    assertEquals(listOf(newDraft), saved)
+                    assertTrue(state.value.error != null)
+                }
+            }
+        }
+    }
+
+    private enum class FreshEdit { Supported, OlderHost, ChangedRow, UploadRefused, SendRefused }
 
     @Test fun aFreshQueuedEditUsesOnlyGuardedWrites() {
         for (mode in FreshEdit.entries) withStore(query = { page() }, head = 310, chatOpen = false) {
@@ -420,8 +528,11 @@ class RestoredHistoryTest {
                 }
                 receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(thread, original)))
                 val link = ThreadDraftLink(requireNotNull(state.value.threadRetrySync()), { true }) { method, _, payload ->
-                    calls += method
+                    if (method == "recallQueuedForEdit" && mode == FreshEdit.ChangedRow) {
+                        receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(thread, original.copy(rev = 310))))
+                    }
                     val request = payload().jsonObject
+                    calls += method
                     assertEquals(BOT, request.text("botId"))
                     assertEquals(task.id, request.text("taskId"))
                     assertEquals(thread, request.text("expectedThreadId"))
@@ -450,6 +561,12 @@ class RestoredHistoryTest {
                 }
                 recallQueued(original, key, BOT, task.id, acceptedLink = { link })
                 actions[queuedKey(original)]?.join()
+                if (mode == FreshEdit.ChangedRow) {
+                    assertTrue(calls.isEmpty())
+                    assertEquals(draft, state.value.drafts[key])
+                    assertNull(state.value.lastRecall)
+                    return@withHistoryStream
+                }
                 assertEquals(listOf("recallQueuedForEdit"), calls)
                 if (mode == FreshEdit.OlderHost) {
                     assertEquals(THREAD_EDIT_UPDATE_REQUIRED, state.value.error)

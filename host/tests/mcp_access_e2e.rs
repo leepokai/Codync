@@ -692,6 +692,31 @@ async fn a_rule_between_two_apps_closes_one_direction_and_its_answers() {
     std::fs::write(host.workspace(&bot).join("release-second"), "").expect("released");
     result(&theirs, "open this way").await;
 
+    // Nor does X answer a card of Y's thread.
+    let theirs = launch(&token_y, "ASK").await;
+    let pending =
+        async || host.call("agentCall", call(&token_x, "thread_pending", theirs.clone())).await["pending"].clone();
+    let mut cards = pending().await;
+    for _ in 0..100 {
+        if cards.get(0).is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        cards = pending().await;
+    }
+    let answer = json!({"action": "answer", "requestId": cards[0]["requestId"], "option": "A"});
+    let refused = host.refused("agentCall", call(&token_x, "thread_pending", with(&theirs, answer))).await;
+    assert!(refused.contains("mode_escalation_denied"), "{refused}");
+
+    // Y at Allow, held to Ask by its row with X: its message in X's thread goes at Ask.
+    rule(&y, &x, "ask").await;
+    let args = with(&asks, json!({"message": "under the row"}));
+    let entry = host.call("agentCall", call(&token_y, "thread_send", args)).await["entryId"].clone();
+    let thread = task(&host, &bot, &id(&asks), |_| true).await["thread"].clone();
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread, "limit": 50})).await;
+    let sent = entries["entries"].as_array().expect("entries").iter().find(|e| e["id"] == entry).expect("sent");
+    assert_eq!(sent["data"]["level"], "ask", "{sent}");
+
     // A disconnected app takes its rows along, both ways.
     host.call("mcpClientRevoke", json!({"id": y.trim_start_matches("app:")})).await;
     let left = host.call("networkView", json!({})).await["accessRules"].to_string();

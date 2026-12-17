@@ -121,7 +121,6 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const running = [modelName, effortName].filter(Boolean).join(' · ')
   // The chip names a login beside the agent's default one too: what runs is that login's.
   const chipText = [onSeat?.login, running].filter(Boolean).join(' · ')
-  const permissions = modes ? `${tr('Permissions')}: ${modes.label}` : null
   const toggle = () => (open ? close() : setOpen(true))
   return (
     <>
@@ -134,7 +133,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
           <Icon name="chevron.down" size={8} color="var(--tertiary)" />
         </button>
       ) : (
-        <button ref={anchor} className="model-picker-field" title={[`${seatName} · ${running}`, permissions].filter(Boolean).join('\n')} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <button ref={anchor} className="model-picker-field" title={`${seatName} · ${running}${modes ? `\n${tr('Permissions')}: ${modes.label}` : ''}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={14} />
           <Text tone="text" truncate>{seatName}</Text>
           <Text tone="secondary" truncate className="model-picker-field-running">{running}</Text>

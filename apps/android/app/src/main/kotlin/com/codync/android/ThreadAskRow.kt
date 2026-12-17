@@ -24,10 +24,7 @@ import com.codync.android.design.*
     val quiet = if (ask.failed) Palette.danger else Palette.secondary
     // One label for the whole line, as in `ConversationLinkRow`.
     val label = (listOf(lead, ask.title) + details).joinToString(" ")
-    FlowRow(Modifier.fillMaxWidth().padding(top = 2.dp).plainButton {
-        Analytics.capture(AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Question))
-        open()
-    }.clearAndSetSemantics { contentDescription = label }.padding(vertical = 10.dp),
+    FlowRow(Modifier.fillMaxWidth().padding(top = 2.dp).plainButton(action = open).clearAndSetSemantics { contentDescription = label }.padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (ask.failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)

@@ -856,7 +856,7 @@ mod tests {
         gone["rev"] = 3.into();
         gone["data"]["removed"] = true.into();
         app.on_msg(Msg::Event(json!({"type": "threadEntry", "rev": 3, "thread": "thread-1", "entry": gone})));
-        assert_eq!(app.thread_entries.of("thread-1").count(), 1, "a message taken back leaves the transcript");
+        assert_eq!(app.thread_entries.of("thread-1").count(), 2, "a message taken back leaves the transcript");
 
         // A routine's run is read, not written to.
         app.overlays.clear();

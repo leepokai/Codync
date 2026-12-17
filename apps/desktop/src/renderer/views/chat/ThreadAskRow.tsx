@@ -24,8 +24,9 @@ export function ThreadAskRow({ entry }: { entry: Entry }) {
       className={failed ? 'press conversation-link failed' : 'press conversation-link'}
       title={tr('Open thread')}
       onClick={() => {
-        analytics.track({ event: 'outside_thread_opened', kind: 'question' })
-        openPlanThread(ask.taskId, openInPanel, openThread && (() => openThread({ computerId: store.computer.id, botId: entry.botId }, ask.taskId)))
+        const opened = () => analytics.track({ event: 'outside_thread_opened', kind: 'question' })
+        const onPage = openThread && (() => void openThread({ computerId: store.computer.id, botId: entry.botId }, ask.taskId).then((found) => found && opened()))
+        if (openPlanThread(ask.taskId, openInPanel, onPage)) opened()
       }}
     >
       {failed ? <Icon name="exclamationmark.triangle.fill" size={10} color="var(--danger)" /> : null}

@@ -43,8 +43,8 @@ fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
 /// The bot a call to the servers that are the bot's own (`routines`, `team`) acts as. The bot's chat in a group is
 /// the bot there, as its own chat is, but for `message_bot` in a group the user made: the room is in the open, where
 /// bots talk by @-mention (two bots' conversation is where `message_bot` goes). A thread on a routine run is its bot
-/// there, as that turn was when it ran in the chat (a run saves its progress and sets follow-ups); a thread on the bot's
-/// own work is refused.
+/// there, as that turn was when it ran in the chat (a run saves its progress and sets follow-ups); any other thread is
+/// for the `team` tools alone (`thread_reply`).
 pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
     let Some(cfg) = hub.store.bot(bot)?.map(|row| row.config).filter(BotConfig::is_thread) else {
         return Ok(bot.to_owned());
@@ -61,7 +61,8 @@ pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
         }
         return Ok(cfg.owner().to_owned());
     }
-    if sources::source_of(&hub.store, &cfg).own() {
+    let team = TEAM.contains(&what) && super::thread_reply::may_ask(&cfg);
+    if !team && sources::source_of(&hub.store, &cfg).own() {
         refuse_in_thread(hub, bot, what)?;
     }
     Ok(cfg.owner().to_owned())
@@ -69,6 +70,8 @@ pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
 
 /// The team server's tool that asks another bot in private: refused in a group chat ([`acting_as`]).
 const MESSAGE_BOT: &str = "message_bot";
+/// The `team` server's tools.
+const TEAM: [&str; 2] = ["list_bots", MESSAGE_BOT];
 
 /// The bot whose box, profile and skills a `chat` server's call works on: the bot itself, or the bot whose group chat
 /// calls.

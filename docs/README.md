@@ -42,6 +42,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Check connectors against live services | [Connector verification](guides/connector-verification.md) |
 | Change what bots on other computers may do here (codync-network rules) | [codync-network](features/codync-network.md#ceilings-auto-and-ask), [network request risks](reference/network-request-risks.md) |
 | Change transport or cryptography | [Remote protocol](reference/remote-relay.md) and [shared vectors](reference/fixtures/README.md) |
+| Keep dependencies current (Dependabot's weekly pull requests and how they are merged) | [Dependency updates](guides/dependency-updates.md) |
 | Review an issue or pull request | [Issue and PR review](guides/issue-pr-review.md) (the `review-issue-pr` workflow) and its [security check](guides/security-check.md) |
 | Record or patch around an agent's bug, or check whether upstream fixed one | [Upstream agent bugs](upstream-agents/README.md) (one page per agent) |
 | Look into errors or failed turns users hit | [Usage analytics](features/analytics.md), [analytics events](reference/analytics-events.md), [iPhone crash tracing](guides/iphone-crash-tracing.md), [investigations](#investigations) |

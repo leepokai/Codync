@@ -8,7 +8,11 @@ the moment a branch is built, so the author opens an issue and the maintainer ma
 A package.json is compared key by key: any change counts but one to a script npm doesn't run by itself or to words
 about the package (METADATA), so a PR may still edit, say, the `test` script's list of folders.
 
-PR_NUMBER=<n> PR_AUTHOR=<login> GITHUB_REPOSITORY=<owner/repo> GH_TOKEN=<token> python3 tools/pr-outside-files.py
+Dependabot's pull requests (docs/guides/dependency-updates.md) change dependencies by design: theirs are checked for
+STEERS_AGENTS paths only, which Dependabot never edits. It is GitHub's own app, opening branches in this repository
+only (a fork can't author as it), and only people with write access can push onto them.
+
+PR_NUMBER=<n> PR_AUTHOR=<login> PR_AUTHOR_TYPE=<User|Bot> GITHUB_REPOSITORY=<owner/repo> GH_TOKEN=<token> python3 tools/pr-outside-files.py
 
 Everything comes from the GitHub API as data: the PR's code is never checked out or run. Exit 0: the maintainer's PR,
 or nothing blocked. Exit 1: names each blocked file and asks for an issue instead. Exit 2: GitHub's answer was
@@ -39,6 +43,8 @@ AUTO_SCRIPTS = {"install", "prepare", "prepublish", "prepublishOnly", "publish",
 # Words about the package that npm and the build tools never act on. Every other key counts, known or not.
 METADATA = {"description", "keywords", "author", "contributors", "maintainers", "homepage", "repository", "bugs",
             "license", "funding"}
+# GitHub's Dependabot app: a login with brackets is one only an app can have, and its user type must be Bot too.
+DEPENDABOT = "dependabot[bot]"
 ISSUES = "https://github.com/{repo}/issues/new/choose"
 GUIDE = "https://github.com/{repo}/blob/dev/CONTRIBUTING.md#build-and-dependency-changes"
 
@@ -49,6 +55,10 @@ class Incomplete(Exception):
 
 def outside(author, repo):
     return author.lower() != repo.split("/")[0].lower()
+
+
+def dependabot(author, author_type):
+    return author.lower() == DEPENDABOT and author_type == "Bot"
 
 
 def shown(path):
@@ -95,6 +105,17 @@ def package_changes(before, after):
     scripts = sorted({*old["scripts"], *new["scripts"]})
     changed = [f"scripts.{name}" for name in scripts if old["scripts"].get(name) != new["scripts"].get(name)]
     return changed + sorted(key for key in {*old, *new} - {"scripts"} - METADATA if old.get(key) != new.get(key))
+
+
+def steering(files):
+    """(path, why) for each change to what steers agents and reviewers: all a Dependabot pull request is checked for."""
+    found = []
+    for f in files:
+        paths = [f["filename"], *([f["previous_filename"]] if f.get("previous_filename") else [])]
+        hit = [p for p in paths if STEERS_AGENTS.search(p) or STEERS_AGENTS.search(p + "/")]
+        if hit:
+            found.append((hit[0], "steers agents or reviewers, which a dependency update never changes"))
+    return found
 
 
 def problems(files, read):
@@ -169,15 +190,17 @@ def main():
     if not outside(author, repo):
         print(f"{shown(author)} is the maintainer: nothing to check.")
         return 0
+    bot = dependabot(author, os.environ.get("PR_AUTHOR_TYPE", ""))
     try:
         files, read = fetch(repo, number)
-        found = problems(files, read)
+        found = steering(files) if bot else problems(files, read)
     except Incomplete as e:
         print(f"::error::Can't check this pull request's files: {e}. Rerun the check; a PR too large for GitHub to "
               "list goes in smaller pieces.")
         return 2
     if not found:
-        print(f"Checked {len(files)} file(s): nothing that runs at install or build time.")
+        print(f"Checked {len(files)} file(s) of Dependabot's: nothing that steers agents or reviewers." if bot
+              else f"Checked {len(files)} file(s): nothing that runs at install or build time.")
         return 0
     report(found, repo)
     return 1

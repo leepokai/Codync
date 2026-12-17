@@ -9,7 +9,8 @@ name: PR validation
 # variables, and the changed files are read through the API.
 # The outside-files job fails an outside pull request (author not the repository's owner) that changes what runs at
 # install or build time, dependencies, CI, hooks or agent instructions (tools/pr-outside-files.py,
-# docs/guides/security-check.md#build-and-dependency-changes-from-outside); it reads the PR the same way.
+# docs/guides/security-check.md#build-and-dependency-changes-from-outside); it reads the PR the same way. Dependabot's
+# PRs (docs/guides/dependency-updates.md) are checked only for files that steer agents and reviewers.
 on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
@@ -23,7 +24,7 @@ jobs:
     if: github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             tools/pr-validation.py
@@ -42,7 +43,7 @@ jobs:
   outside-files:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             tools/pr-outside-files.py
@@ -52,5 +53,6 @@ jobs:
       - env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
           GH_TOKEN: ${{ github.token }}
         run: python3 -I tools/pr-outside-files.py

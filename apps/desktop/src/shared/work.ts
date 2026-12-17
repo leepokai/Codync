@@ -886,8 +886,9 @@ export function gitState(bot: { gitRepo: boolean; gitInstalled: boolean }): GitS
  * file, a voice note, an artifact, a card, answered or not) joins the rest where it came. */
 export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = ''): { told: Entry | null; rest: Entry[] } {
   const shown = entries.filter((e) => !e.data.removed)
-  // Another thread's message is never what it was told first, even where the transcript starts with one.
-  const told = shown.find((e) => isTold(e) && !e.data.fromThread) ?? null
+  // Another thread's message, an outside app's or the chat's answer is never what it was told first, even where the
+  // transcript starts with one.
+  const told = shown.find((e) => isTold(e) && !e.data.fromThread && !e.data.mcp && !e.data.relay) ?? null
   const shared = chat.filter((e) => e.data.thread?.id === threadId && !e.data.removed)
   return { told, rest: byTime(cardsLast(shown.filter((e) => e !== told)), shared) }
 }

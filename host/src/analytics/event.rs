@@ -17,6 +17,9 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
+    /// (`watchdog::fell_behind`).
+    HostFellBehind,
     /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
     /// on the same port; once per host run.
     LocalTokenRejected,
@@ -374,7 +377,7 @@ pub enum Event {
     ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
-    /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`,
+    /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
     ThreadSettled,
@@ -518,7 +521,8 @@ pub enum Event {
     /// Every saved credential deleted, for a computer whose key is gone (`outcome`).
     CredentialsReset,
     AgentSetupStarted,
-    /// An install (or Codync's Node.js) ended, with or without a client watching (`step`, `outcome`, `agent`).
+    /// An install (or Codync's Node.js) or a terminal sign-in (`loginMode`) ended, with or without a client watching
+    /// (`step`, `outcome`, `agent`).
     AgentSetupFinished,
     /// A bot's terminal opened (or shown again) in its folder.
     BotTerminalOpened,
@@ -633,6 +637,7 @@ impl Event {
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::HostFellBehind => "host_fell_behind",
             Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",

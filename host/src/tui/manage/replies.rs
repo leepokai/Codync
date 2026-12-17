@@ -110,6 +110,7 @@ impl App {
                 }
             }
             Reply::OlderThreads(bot, asked) => self.older_threads(&bot, asked, Some(&v)),
+            Reply::FindThread { bot, task, asked } => self.thread_looked_for(&bot, &task, asked, &v),
             Reply::Library(bot) => self.library_loaded(&bot, v["items"].as_array().map_or(&[], Vec::as_slice)),
             Reply::Gear(backend) => {
                 let lists = super::gear::GearLists {

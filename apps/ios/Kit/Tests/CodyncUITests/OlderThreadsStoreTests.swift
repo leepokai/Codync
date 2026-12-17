@@ -74,3 +74,20 @@ import Testing
     #expect(relaunched.olderThreads.byBot["b1"]?.map(\.id) == ["t1"])
     #expect(relaunched.olderThreads.wantsFirstPage, "the first page is asked again once connected")
 }
+
+/// A chat's row opens a thread long past its bot's `work`: read from the computer, nil once it is gone.
+@MainActor @Test func aThreadPastItsBotsWorkIsFoundAmongTheOlderOnes() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let fake = FakeRemote(.ready(.relay))
+    await fake.setHello(#"{"hostId":"h1","name":"Mac","version":"3.0.0","os":"macos","backends":[],"rev":0,"threadKeepDays":0}"#)
+    let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in fake }
+    defer { store.retire() }
+    store.setActive(true)
+    #expect(await until { await fake.subscribed })
+    await fake.emit(botEvent("b1", name: "Bot", rev: 1))
+    #expect(await until { store.listsOlderThreads })
+    #expect(store.task("t1", of: "b1") == nil)
+    #expect(try await store.findTask("t1", of: "b1")?.title == "Old")
+    #expect(try await store.findTask("gone", of: "b1") == nil)
+}

@@ -127,6 +127,7 @@ impl App {
                 }
             }
             Reply::OlderThreads(bot, asked) => self.older_threads(&bot, asked, Some(&v)),
+            Reply::FindThread { bot, task, asked } => self.thread_looked_for(&bot, &task, asked, &v),
             Reply::Library { bot, connection, .. } => self.library_loaded(&bot, connection, &v),
             Reply::Gear(backend) => {
                 let lists = super::gear::GearLists {

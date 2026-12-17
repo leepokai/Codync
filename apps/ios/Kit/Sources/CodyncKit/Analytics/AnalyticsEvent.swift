@@ -276,7 +276,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
-    public enum OutsideThread: String, Sendable { case thread, reply }
+    public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
     /// `menu`: the + menu's Plan; `command`: `/plan` picked from the list, or sent bare.
     public enum PlanUnavailableAt: String, Sendable { case menu, command }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fill } from '@shared/fill'
 import { canRecall } from '@shared/recall'
 import type { Entry } from '@shared/models'
+import { toldLine } from '@shared/threads'
 import { isLive, threadEntries, type WorkTask } from '@shared/work'
 import { Button, IconButton, Reveal } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -60,18 +60,19 @@ export function Told({ entry }: { entry: Entry }) {
   return <Folded label="What it was told" text={entry.data.text ?? ''} />
 }
 
-/** What the thread was told later (a new brief, another thread's message, which says whose it is above its words):
- * a quote, not something the user typed. */
+/** What the thread was told later (a new brief, the chat's answer, another thread's or an outside app's message): a
+ * quote, not something the user typed, under a small line saying whose words they are (`toldLine`). */
 export function ToldQuote({ entry }: { entry: Entry }) {
-  const tr = useTr()
-  const from = entry.data.fromThread
+  const line = toldLine(entry, useTr())
   return (
     <VStack align="stretch" gap={4} className="chat-row group-start">
-      {from ? (
-        <HStack gap={4}>
+      {line.length ? (
+        <div className="work-thread-source">
           <Icon name="arrow.turn.down.right" size={11} />
-          <Text size="caption" tone="tertiary">{fill(tr('From thread {name}'), { name: from.title })}</Text>
-        </HStack>
+          <div className="work-thread-source-words">
+            {line.map((part, i) => <Text key={part} size="caption" tone="tertiary" truncate={i === 0}>{i ? `· ${part}` : part}</Text>)}
+          </div>
+        </div>
       ) : null}
       <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-quote">{entry.data.text ?? ''}</Text>
     </VStack>

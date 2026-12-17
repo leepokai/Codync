@@ -977,6 +977,8 @@ pub enum OutsideThread {
     Thread,
     /// A group chat: the row opens its group.
     Reply,
+    /// The row a thread's question left in the bot's chat: it opens that thread.
+    Question,
     #[serde(other)]
     Other,
 }

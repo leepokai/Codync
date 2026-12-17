@@ -324,6 +324,8 @@ pub struct App {
     /// How many days after it last ended a thread is deleted, 0 never (`None`: before `hello`, or an older host, which
     /// lists no older threads either).
     pub thread_keep_days: Option<u32>,
+    /// Older threads opened from a chat, past their bot's `work` (by bot): what their pages read.
+    pub found_threads: Vec<(String, WorkTask)>,
     /// How much this terminal toasts (`notify_level`).
     pub notification_level: crate::analytics::reported::LevelPick,
     /// The host filters by level and takes a bot's own.
@@ -465,6 +467,7 @@ impl App {
             auto_order: None,
             auto_resend: None,
             thread_keep_days: None,
+            found_threads: vec![],
             notification_level: notify_level::saved(),
             notification_levels: false,
             replayed_legacy_alerts: HashMap::new(),

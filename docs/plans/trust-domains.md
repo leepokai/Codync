@@ -299,17 +299,9 @@ open ([decided 10, D9](codync-sandbox.md#decided)).
 
 ## UI
 
-An HTML design comes before any UI code; this lists what it must show.
-
-- **Who said it**: a message from another party in a thread's transcript names its source and level ("App X · Ask",
-  "Thread "Fix login""): desktop `WorkThreadTranscript.tsx` (`ToldQuote`), iOS `ThreadChatView.swift` (`ToldFold`),
-  Android `ThreadChat.kt` (`ThreadMessage`), TUI `tui/view/thread.rs`. This computer's own words keep today's look,
-  without a level.
-- **A held turn**: the turn shows its ceiling while it runs ("Held to Ask: App X's message"), where the clients show a
-  turn's status, and its cards say so.
-- **A thread's question in the chat**: the chat's turn names the thread that asked and whose it is, for the threads the
-  user or an outside app started (decided); one the chat handed out shows no row.
-- **A held turn's cards** offer no "Always allow" (decided).
+- **Who said it, a held turn, a thread's question in the chat**: **built** on every client:
+  [whose words a thread got](../features/work.md#whose-words-a-thread-got). The source line names the party, never its
+  level; the level shows only when the turn was lowered (`held`). A held turn's cards offer no "Always allow".
 - **App-to-app rows** in the access rules sheet: desktop `AccessRulesCard`, `AccessRuleSheet`; TUI MCP access sheet;
   iPhone and Android `NetworkSheet` (read-only).
 - **Requests from threads**: the conversation's link row names the thread ("· ↪ thread "Fix login"").
@@ -377,7 +369,8 @@ Feature use only, never content:
    and grant, and the app's rule for the target bot. A network-held answer now reaches the thread at its level too,
    where it went to the chat before.
 4. **App-to-app rows** (host): the rows, their storage and API.
-5. **Clients and docs**: the chip, the held turn, the rows in the access rules sheet on iOS, Android, desktop and the TUI; website mockups;
+5. **Clients and docs**: the source line, the held turn and the question's row are **built** on iOS, Android, desktop and
+   the TUI; left: the asking thread in the two bots' conversation and the rows in the access rules sheet;
    [permissions](../architecture/permissions.md), [work](../features/work.md), [bot collaboration](../features/bot-collaboration.md),
    [MCP access](../features/mcp-access.md), [thread communication](../design/thread-communication.md) and the user
    manual (`web/content/docs/`). Each stage's built part moves to `docs/features/` as it lands.

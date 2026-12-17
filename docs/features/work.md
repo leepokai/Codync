@@ -811,7 +811,7 @@ these names (the chat's are unchanged):
   background work, or waiting on a card, the chat or another thread). One that waits to start, or is done, failed or
   stopped, refuses, and nothing is sent, kept or woken. It lands in that thread as a host message marked
   `data.fromThread = {taskId, title, app?, overlap?}` plus `data.level` (the sender's level; `data.carried` when
-  narrowed by an incoming message; every client labels it **From thread …**), reaching the agent as
+  narrowed by an incoming message; every client [says whose words it is](#whose-words-a-thread-got)), reaching the agent as
   `<thread_message thread title>` (marked as data from an outside app when the sender is one): at its next step where
   the agent takes a message mid-turn and its running turn already covers that level, else once its turn ends, before it
   reports. It never stops a running turn.
@@ -1288,7 +1288,9 @@ only recalled, never listed.
   millisecond (it takes them all), so the next one, before that `endedAt`, misses none. Each is a `work` row with `botId`; the newest overlap the bots' `work`, so an
   app keeps one row per bot and task. Apps list them at the end of Threads (the terminal: under Recent on a bot's
   Details page, with `botId`), loading the next page as the list scrolls to its end, on a host that sends
-  `hello.threadKeepDays`. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
+  `hello.threadKeepDays`. A row in a bot's chat that opens a thread (its question, a plan notice) looks for one past
+  the bot's `work` here, page by page with `botId`, before it opens; a thread that is gone says *That thread is no
+  longer here*. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
   last read (desktop, iPhone, Android), without moving the next page's cursor. Every `hello` and `threadKeepDays`
   event lists them again from the first page, but the rows listed stay (marked stale) until that page replaces them,
   so the list doesn't shrink and grow back on a reconnect; the apps' mirrors keep the rows listed too, so a cold
@@ -1523,6 +1525,27 @@ split is each client's work sections (`workSections` on the desktop, `WorkSectio
 ([plan threads](../plans/plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
 apps. Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
 [analytics events](../reference/analytics-events.md)).
+
+### Whose words a thread got
+
+A message the user didn't type is a quote in the thread's transcript, with one small line over it, the same words on
+every client (`toldLine`: desktop `shared/threads.ts`, CodyncKit `ThreadTold.swift`, Android core `ThreadTold.kt`, TUI
+`view/thread.rs`):
+
+- **Who**: **From thread …** (`fromThread`), **From <app>'s thread …** (`fromThread.app`), **From <app>** (an outside
+  app's own message, `mcp`), **From the chat** (`relay`, the chat's answer to its `ask_chat`). Where the host hides the
+  title (`titleHidden`) only the app shows, or **From another thread**. The host's own words (a new brief) have no line.
+- **Held to <level> for this turn**, only when the host says the turn was lowered (`held`: `ask`, `auto`); a client never
+  works it out from `level`. Where the line doesn't fit, this half goes under it, whole.
+- **Queued**, **Failed to send** or **Not sent — stopped** while the thread hasn't read it. It waits in the transcript,
+  not in the user's queue over the composer, and can't be rewound to.
+
+A held turn's cards have no **Always allow**: the host leaves it out, and the clients draw the options it sends.
+
+A thread the user or an outside app started that asks its bot's chat leaves one row there (a notice with
+`data.threadAsk`): **Message from ↪ <title>**, then the app, **Answer held to <level>** when the chat's turn was lowered,
+and **Working** until it ends; red when it ended unanswered. It says who asked, never what, and opens the thread. A
+thread the bot handed out leaves none. Opening one counts `outside_thread_opened` (`kind`: `question`).
 
 ## Restart and cleanup
 

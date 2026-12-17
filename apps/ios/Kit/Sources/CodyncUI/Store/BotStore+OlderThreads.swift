@@ -56,7 +56,7 @@ extension BotStore {
         let generation = olderThreadsGeneration
         let link = try await readyForThreadWrite()
         guard link.draftStamp == stamp, endedAt < Int64.max else { return }
-        let page = try await link.client.olderThreads(before: endedAt + 1, botId: thread.botId, threadWriteLink: link.generation)
+        let page = try await link.client.olderThreads(before: endedAt + 1, of: thread.botId, threadWriteLink: link.generation)
         try Task.checkCancellation()
         guard acceptedDraftStamp == stamp, generation == olderThreadsGeneration, currentDraftTask(thread) == nil,
               bots[thread.botId] != nil,

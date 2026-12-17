@@ -11,17 +11,19 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - 備用 agent 不再限制 3 個；同一個登入可再加一次，搭配還沒用過的模型。
 - 別的 thread 或外部 App 傳來的訊息以引用顯示並寫明是誰傳的；thread 問了 Bot 的聊天時，聊天裡會留一列「訊息來自」。
-- 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot，對話裡會標明是哪個 thread 問的。
+- 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot。
 - Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會消失。
 - 同一個 routine 連續的執行不論相隔多久都合併成一行並顯示次數。
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應。
+- 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
 ### en-US
-- No more limit of 3 fallbacks; add the same login again with a model not yet in the list.
-- Messages from other threads or apps show as quotes naming the sender; a thread that asks the chat leaves a "Message from" line there.
-- Any thread but a plan thread can ask your other bots here; their chat names the thread.
-- Moving a bot to another agent clears its old sign-in card and "Needs you" badge.
+- No limit of 3 fallbacks; reuse a login with another model.
+- Messages from other threads or apps name the sender; a thread that asks the chat leaves a "Message from" line.
+- Any thread but a plan thread can ask your other bots on this computer.
+- A bot moved to another agent drops its old sign-in card.
 - A routine's runs in a row share one counted line.
 - Stays responsive with many bots on long chats.
+- Very long model lists load instead of timing out.
 
 ## 2.64.0
 ### zh-Hant

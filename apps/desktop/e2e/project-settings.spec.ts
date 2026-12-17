@@ -73,6 +73,40 @@ test("the offer in the chat links the project's CLAUDE.md, and settings show it 
   }
 })
 
+test("the offer links a project's DeepSeek Harness skills, and settings list them under that agent", async () => {
+  test.setTimeout(60_000)
+  const { browser, page } = await attach()
+  const name = `Project dsh skills e2e ${Date.now()}`
+  const project = mkdtempSync(join(tmpdir(), 'codync-dsh-skills-'))
+  mkdirSync(join(project, '.dsh/skills/triage'), { recursive: true })
+  writeFileSync(join(project, '.dsh/skills/triage/SKILL.md'), '---\nname: triage\ndescription: Sort issues\n---\n')
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: { id: string; cwd: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(echoAgent), projects: [project], connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await row(page, name).click()
+    const offer = page.locator('.chat-row.notice', { hasText: `${basename(project)} has its own agent settings` })
+    await expect(offer).toContainText('.dsh/skills/triage', { timeout: 15_000 })
+    await offer.getByRole('button', { name: 'Use project settings' }).click()
+    await expect(offer.getByText("Using the project's agent settings")).toBeVisible({ timeout: 15_000 })
+    const linked = join(bot.cwd, '.dsh/skills/triage')
+    await expect.poll(() => existsSync(linked) && lstatSync(linked).isSymbolicLink()).toBe(true)
+    expect(existsSync(join(linked, 'SKILL.md'))).toBe(true)
+
+    const details = await openDetails(page, 'Settings')
+    await expect(details.getByRole('button', { name: /^DeepSeek Harness/ })).toBeVisible()
+    const skillsGroup = details.getByRole('button', { name: /Skills/ }).filter({ hasText: '1 linked' })
+    await skillsGroup.click()
+    await expect(details.getByText('triage', { exact: true })).toHaveAttribute('title', '.dsh/skills/triage')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    rmSync(project, { recursive: true, force: true })
+    await browser.close()
+  }
+})
+
 test('a long list groups by agent and kind, opens the group with a problem, and filters by name', async () => {
   test.setTimeout(60_000)
   const { browser, page } = await attach()

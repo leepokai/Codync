@@ -102,10 +102,12 @@ All four clients show the same things; layout follows each platform.
     neither has one to bring back.
   - Bottom: a message box, "Message about “<title>”", that sends a reply to the artifact's card (`entryId`) to its
     bot. It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's. The box has its own space
-    below the page on every client, never over it: the page gets shorter as the box grows (more lines, attachments), so a
-    button at the page's end, or one it pins to the bottom of its window, can always be reached. The viewer stays open;
-    when the bot publishes the artifact again, it reloads. An artifact without a card
-    has no message box: there is nothing to reply to. The message goes to the
+    below the page, not over it: on the desktop (`.artifact-layer` in `library.css`) the page gets shorter as the box
+    grows (more lines, attachments), so a button at the page's end, or one it pins to the bottom of its window, stays
+    clickable. The phones lay the box out below the page too (iPhone `safeAreaInset` in `ArtifactView.swift`, Android a
+    `Column` in `ArtifactViewer.kt`); that is read from the code, with such a page not yet checked on a device. The
+    viewer stays open; when the bot publishes the artifact again, it reloads. An artifact without a card has no
+    message box: there is nothing to reply to. The message goes to the
     chat the viewer was opened from, quoting the card even when it is in another chat of the bot's (its own chat or a
     group it is in, `replies::artifact_card_for`).
   - Loading shows the shared spinner; a failure shows "Couldn't open the artifact" with the error.

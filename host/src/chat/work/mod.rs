@@ -528,11 +528,7 @@ pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
 pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     let hung = hub.work.hung.locked().remove(&cfg.id);
     // The host stopped it, not the user: its task owes a report and has none. One that came after all stands.
-    let outcome = match outcome {
-        Outcome::Done(Some(text)) => Outcome::Done(Some(text)),
-        _ if hung => Outcome::Done(None),
-        outcome => outcome,
-    };
+    let outcome = if hung && !matches!(outcome, Outcome::Done(Some(_))) { Outcome::Done(None) } else { outcome };
     // A group chat has no task: its room turn's end is the room's (`chat::group`).
     let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());

@@ -249,8 +249,6 @@ fn hold_to_phase(
     awake: i64,
     now: i64,
 ) -> bool {
-    let step =
-        (phase == Some(Phase::Settling) && phase::reporting(hub, thread)).then(|| last_step(hub, thread)).flatten();
     let mut memory = hub.work.watch.locked();
     if phase.is_some() {
         memory.phaseless.remove(thread);
@@ -262,6 +260,7 @@ fn hold_to_phase(
                 super::overdue(hub, bot, thread);
                 return false;
             }
+            let step = phase::reporting(hub, thread).then(|| last_step(hub, thread)).flatten();
             if memory.hung(thread, step, awake, now, report_limit()) {
                 memory.reporting.remove(thread);
                 drop(memory);

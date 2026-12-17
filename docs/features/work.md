@@ -591,7 +591,7 @@ that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`
 `needsYou`; `chat`: its `ask_chat` question waits for the bot's answer; `thread`: it waits for
 [another thread](#threads-talking-to-each-other)'s message; `resend`: its turn waits for a usage limit's reset or
 the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs), then `awaiting`
-with `bot`: a routine run between turns waits for another bot's answer to its `message_bot`. The wire row
+with `bot`: a thread between turns waits for another bot's answer to its `message_bot`. The wire row
 carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `otherThread` | `otherBot` | `host`), additive; `work_status` too. Every client
 shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's
 answer**, **Waiting for another thread**, **Waiting for another bot**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
@@ -791,7 +791,7 @@ these names (the chat's are unchanged):
 
 Every working thread of one bot takes part, whoever started it: the bot's chat (`add_task`), the user, or an outside
 app over [MCP](mcp-access.md) that picked this bot, or a routine's run. Not a plan thread (it only reads), another
-bot's threads (a thread reaches another bot through its own bot's chat, `ask_chat`), and never
+bot's threads (a thread [asks another bot](#asking-another-bot), never one of its threads), and never
 threads without a bot, which don't talk to each other at all (`peer::takes_part`; refused as `excluded`).
 
 Each thread works at its domain level (`work::level::domain_on_owner`, combined with its turn's carried ceiling): an
@@ -837,6 +837,28 @@ it `tell_thread` once, with what it does and why; otherwise the one that merges 
 turn. Always on. New files git doesn't track yet are not seen: adding them to the snapshot would hash every untracked
 file on each beat. Analytics: `thread_overlap_noticed` (`crossLevel`), `thread_overlap_failed` (once per thread and stage a host run), and
 `thread_messaged`'s `afterOverlap`.
+
+### Asking another bot
+
+A thread that works for its bot, for the user, for an outside app or for a routine can ask another of the user's bots
+with `message_bot` (`thread_reply::may_ask`; a plan thread can't). Its instructions say to do it only when it can't go on
+without what that bot knows, never to report progress. It reaches the bot, never one of its threads: the bot decides
+what to pass on.
+
+- The request runs in the [conversation of the two bots](bot-collaboration.md#how-a-message-runs), one for every thread
+  of that bot, and names the thread: the bot asked is told its title, and the request's entry and the bots' link rows
+  carry it (`data.fromThread`: `taskId`, `title`, `botId`, `app`, `toChat`).
+- `message_bot` returns at once. The thread's task stays open until the answer (`awaiting: bot`), also over a host
+  restart, and a routine's run still ends at its time limit.
+- The answer goes to that thread alone, as another bot's words, at its next step or as its next turn; one that comes
+  after its task ended reopens it. When the thread was stopped or is gone, the bot's chat takes the answer for the
+  bot's own tasks and runs; for a thread the user or an app started it stays in the conversation
+  (`run_replied`, `outcome: nowhere`).
+- A thread whose agent has no mode careful enough for an answer's level is told that one came and that it can't read it,
+  never the words, and stops waiting.
+- An outside app's thread asks as the app, under the app's rule for the bot it asks, in the app's own conversation with
+  that bot; a held turn's request carries its level on
+  ([who talks to whom](../architecture/permissions.md#who-talks-to-whom)).
 
 ## Asking and sharing from a thread
 
@@ -958,7 +980,7 @@ made requests tasks keeps its other tasks; the request ones are skipped.
 What such a turn could and couldn't do in the chat holds in its thread (`Actor::task_source`): `request_decision`,
 `send_message` and `send_file` are refused with the same words (a run's artifact card goes into the bot's chat, as
 from a run there); the `routines` tools work, as the bot (a run saves its progress and sets follow-ups); `message_bot`
-works from a run. `add_task` is refused as in any thread.
+works, as from any thread ([asking another bot](#asking-another-bot)). `add_task` is refused as in any thread.
 
 What differs from the bot's own tasks:
 

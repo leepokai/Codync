@@ -208,6 +208,7 @@ impl Actor {
         } else {
             self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
         }
+        work::thread_turn_starts(&self.hub, &self.cfg, entry_ids);
         if hidden {
             self.hidden_turn();
         } else {

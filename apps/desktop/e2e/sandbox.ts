@@ -532,11 +532,14 @@ export async function shoot(target: Locator, path?: string) {
 }
 
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits two painted frames for the
-    app's resize observers to re-render. Clear it with `Emulation.clearDeviceMetricsOverride` when the spec ends. */
+    app's resize observers to re-render, and for the list, which narrows with the window, to stop sliding: Chromium gives a
+    click on an embedded page that is still moving to the app around it. Only the list's own animations count: one inside
+    it follows the scroll and never ends. Clear it with `Emulation.clearDeviceMetricsOverride` when the spec ends. */
 export async function setViewport(cdp: CDPSession, width: number, height: number) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
   await cdp.send('Runtime.evaluate', {
-    expression: 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))',
+    expression: `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(() =>
+      Promise.allSettled(document.querySelector('.sidebar')?.getAnimations().map((a) => a.finished) ?? []))`,
     awaitPromise: true,
   })
 }

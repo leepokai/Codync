@@ -37,7 +37,6 @@ pub mod pull;
 mod recall;
 mod rename;
 pub mod reply;
-pub mod run_reply;
 mod seen;
 mod sources;
 mod steer;
@@ -49,6 +48,7 @@ mod thread;
 mod thread_chain;
 mod thread_model;
 mod thread_options;
+pub mod thread_reply;
 mod tools;
 mod watch;
 mod worktree;
@@ -237,8 +237,8 @@ pub struct Work {
     replies: Mutex<HashMap<String, reply::Pending>>,
     /// Thread → its question that waits for the answer: to its bot (`ask_chat`) or another thread (`peer`).
     questions: Mutex<HashMap<String, ask_chat::Waiting>>,
-    /// A routine run's thread → its `message_bot` requests that wait for their answer (`run_reply`).
-    run_asks: Mutex<HashMap<String, HashSet<String>>>,
+    /// Thread → its `message_bot` requests that wait for their answer (`thread_reply`).
+    bot_asks: Mutex<HashMap<String, HashSet<String>>>,
     /// Thread → its pull request's last look (`pull`).
     pulls: pull::Looks,
     /// Bot → the header rings its `work` last carried (`plan_ring`).
@@ -248,6 +248,11 @@ pub struct Work {
 impl Work {
     pub fn answering(&self, bot: &str, hops: u8) {
         self.chain.locked().insert(bot.to_owned(), hops);
+    }
+
+    /// `thread` is `hops` into its chain, or further when it already was.
+    fn carry(&self, thread: &str, hops: u8) {
+        self.chain.locked().entry(thread.to_owned()).and_modify(|at| *at = (*at).max(hops)).or_insert(hops);
     }
 
     /// `bot`'s report turn in a group ended (`chat::group::speak`): a task it adds from now on starts a chain.
@@ -495,6 +500,19 @@ pub fn mark(store: &Store, cfg: &BotConfig) -> Option<TaskMark> {
 pub fn began(hub: &Hub, cfg: &BotConfig) {
     if cfg.is_thread() && task_of(&hub.store, cfg).is_some_and(|task| !task.began) {
         update(hub, cfg, "its start", |task| task.began = true);
+    }
+}
+
+/// A turn of thread `cfg` starts on `messages`: one the user or an app wrote starts a new chain. Any other goes on in
+/// the one it is in (`thread_reply::answer`), at least as far as its task was when it was added.
+pub fn thread_turn_starts(hub: &Hub, cfg: &BotConfig, messages: &[String]) {
+    if !cfg.is_thread() {
+        return;
+    }
+    if messages.iter().filter_map(|id| hub.store.entry(id)).any(|e| e.data["from"] != "host") {
+        hub.work.answered(&cfg.id);
+    } else if let Some(task) = task_of(&hub.store, cfg) {
+        hub.work.carry(&cfg.id, task.hops);
     }
 }
 
@@ -890,7 +908,7 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
 fn task_over(hub: &Hub, thread: &str) {
     reply::forget(hub, thread);
     ask_chat::forget(hub, thread);
-    run_reply::forget(hub, thread);
+    thread_reply::forget(hub, thread);
     peer::gone(hub, thread);
     // Its actor may be gone already: then nothing of it waits.
     let _ = hub.send_cmd(thread, Cmd::TaskOver);
@@ -913,7 +931,7 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
         let result = task.result.as_deref();
         crate::chat::group::work::ended(hub, bot, group, &task.id, &task.title, line, result);
         let stopped = Err(format!("its thread \"{}\" was stopped", task.title));
-        crate::chat::team::conversation::work_over(hub, bot, &group.id, &stopped);
+        crate::chat::team::conversation::work_over(hub, bot, &group.id, &stopped, codync_network::Access::Allow);
     }
 }
 
@@ -981,10 +999,11 @@ pub fn restore(hub: &Arc<Hub>) {
     );
     bots.sort();
     bots.dedup();
+    let asked = crate::chat::team::restart::asking_tasks(hub);
     for bot in &bots {
         if !lives(bot) {
             forget(hub, bot);
-        } else if let Err(error) = pick_up(hub, bot) {
+        } else if let Err(error) = pick_up(hub, bot, &asked) {
             host_error!(hub, "couldn't pick up a bot's work", bot, error = format!("{error:#}"));
         }
     }
@@ -995,17 +1014,23 @@ pub fn restore(hub: &Arc<Hub>) {
 }
 
 /// `bot`'s box at host start: its threads resume the turns the last process cut off, a task whose thread can't ends,
-/// and the reports that never arrived are sent again.
-fn pick_up(hub: &Arc<Hub>, bot: &str) -> Result<()> {
+/// and the reports that never arrived are sent again. `asked`: the tasks whose thread waits for another bot's answer.
+fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
     age(hub, bot);
     let (resumed, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
         let recheck = worktree::recheck(tasks);
         // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
-        // the background, which the task waits on); when it won't, nothing of the thread runs.
-        let (resumed, cut_off): (Vec<String>, Vec<String>) =
-            tasks.iter().filter(|i| i.status == Status::Working).filter_map(|i| i.thread.clone()).partition(|thread| {
-                crate::agent::bot::resumable(&hub.store, thread) || crate::agent::shim::left_running(&hub.store, thread)
-            });
+        // the background, which the task waits on), or waits on for another bot's answer (`team::restart`); when it
+        // won't, nothing of the thread runs.
+        let working = tasks.iter().filter(|i| i.status == Status::Working && i.thread.is_some());
+        let (resumed, cut_off): (Vec<&Task>, Vec<&Task>) = working.partition(|i| {
+            let thread = i.thread.as_deref().unwrap_or_default();
+            asked.contains(&i.id)
+                || crate::agent::bot::resumable(&hub.store, thread)
+                || crate::agent::shim::left_running(&hub.store, thread)
+        });
+        let threads = |of: Vec<&Task>| of.into_iter().filter_map(|i| i.thread.clone()).collect::<Vec<_>>();
+        let (resumed, cut_off) = (threads(resumed), threads(cut_off));
         // The reports that never arrived, before this start's own are added.
         let undelivered: Vec<Task> = tasks.iter().filter(|i| i.report.is_some()).cloned().collect();
         let failed: Vec<Over> = cut_off
@@ -1090,7 +1115,7 @@ mod tests {
         let tasks = json!([ended("old", 8), ended("new", 1)]);
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
 
-        pick_up(&hub, "b1").expect("picked up");
+        pick_up(&hub, "b1", &HashSet::new()).expect("picked up");
         let ids = |tasks: Vec<Task>| tasks.into_iter().map(|i| i.id).collect::<Vec<_>>();
         assert_eq!(ids(tasks::load(&hub.store, "b1")), ["new"]);
         assert_eq!(ids(archive::recent(&hub.store, "b1", 0, 10)), ["old"]);

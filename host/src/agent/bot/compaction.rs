@@ -299,6 +299,7 @@ impl Actor {
     /// when that's due.
     pub(super) fn after_turn(&mut self, done: &Done) {
         let compacting = self.settle_compaction(done);
+        self.settle_summary(done);
         if let Ok(answer) = done
             && answer["usage"].is_object()
         {
@@ -384,6 +385,16 @@ impl Actor {
             crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, reason);
         }
         self.compacting.take()
+    }
+
+    /// Tells when a compaction Claude Code reported in the turn that just ended, whoever started it, left no summary:
+    /// its line in the chat and the next handoff then go without one. The notice is forgotten either way, so each
+    /// compaction is told once.
+    fn settle_summary(&mut self, done: &Done) {
+        let Some(notice) = self.compaction_notice.take().and_then(|id| self.hub.store.entry(&id)) else { return };
+        if done.is_ok() && summary_missing(self.adapter(), &notice.data) {
+            crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, CompactionFailure::NoSummary);
+        }
     }
 
     /// The new conversation the end-of-turn decision starts from a handoff, and why: a rollover, or a compaction for
@@ -541,9 +552,24 @@ fn compacted_by_usage(before: Option<u64>, used: u64) -> bool {
     before.is_some_and(|before| before >= COMPACTED_FROM && used < before / 2)
 }
 
+/// Whether a compaction's notice lacks the summary its agent should have sent: Claude Code writes one after every
+/// compaction, the other agents report none.
+fn summary_missing(adapter: Adapter, notice: &Value) -> bool {
+    adapter == Adapter::Claude && notice["compaction"]["summary"].is_null()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_claudes_compaction_is_missing_a_summary_it_never_sent() {
+        let notice = |summary: Value| json!({"compaction": {"summary": summary, "byHost": false}});
+        assert!(summary_missing(Adapter::Claude, &notice(Value::Null)));
+        assert!(!summary_missing(Adapter::Claude, &notice("Summary: ...".into())));
+        assert!(!summary_missing(Adapter::Codex, &notice(Value::Null)), "Codex reports no summary");
+        assert!(!summary_missing(Adapter::Other, &notice(Value::Null)));
+    }
 
     #[test]
     fn a_halved_context_reads_as_a_compaction() {

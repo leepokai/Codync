@@ -75,7 +75,7 @@ pub(super) fn resolve_to_act(hub: &Hub, me: &Caller, args: &Value) -> Result<(Bo
 pub(super) fn by(me: &Caller, cfg: Option<&BotConfig>, level: Level) -> StartedBy {
     let from = me.principal.sender.word();
     let rule = cfg.map_or_else(|| me.principal.level_anywhere(), |c| me.principal.level_in(c));
-    let limit = (level < rule).then_some(level);
+    let limit = me.limit.into_iter().chain((level < rule).then_some(level)).min();
     StartedBy { client: me.principal.id.clone(), label: me.principal.label.clone(), level, from, limit }
 }
 

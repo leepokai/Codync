@@ -29,8 +29,8 @@ pub struct StartedBy {
     /// started before it was kept: then an app's by its id, else none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub from: String,
-    /// The level the app itself held the call to (`accessLimit`, or a lower `approval`), when that was below its rule
-    /// for the bot then. Kept apart from `level`, so no later change of that rule undoes it.
+    /// The level the app itself held the call to: its `accessLimit`, whatever its rule for the bot, or an `approval`
+    /// below that rule. Kept apart from `level`, so no change of the rule undoes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<Level>,
 }

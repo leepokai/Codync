@@ -212,5 +212,53 @@ data class Resting(val agent: String = "", val until: Long = 0, val reason: Stri
     }
 }
 
-/** Most fallbacks a bot has (the host refuses more). */
-const val MAX_FALLBACKS = 3
+/** What a login makes of a fallback step (the desktop's `freeStep`): a step on it ([Step]), or none because the chain runs
+ *  every model it lists ([Used]), or none yet because its list hasn't come or is empty ([Unknown]). */
+sealed interface Landing {
+    data class Step(val step: Fallback) : Landing
+    data object Used : Landing
+    data object Unknown : Landing
+}
+
+/** The step [login] can take in a chain that has [taken]: [keep] there (its model and settings) where no step has that
+ *  model, else the agent's default on a login the chain doesn't have, else the first listed model it doesn't run yet (the
+ *  default last). */
+fun landing(login: Login, taken: List<Fallback>, models: AgentModels?, keep: Fallback? = null): Landing {
+    val on = (keep ?: Fallback(login.backend)).copy(backend = login.backend, loginProfile = login.loginProfile)
+    fun free(model: String?) = taken.none { it.sameStep(on.copy(model = model)) }
+    if (keep != null && free(on.model)) return Landing.Step(on)
+    val listed = models?.models.orEmpty().map { it.id }.filter { it != models?.agentDefault?.id }
+    val candidates = if (taken.any { it.login == login }) listed + listOf<String?>(null) else listOf<String?>(null)
+    val index = candidates.indexOfFirst(::free)
+    if (index >= 0) return Landing.Step(Fallback(login.backend, command = on.command, model = candidates[index], loginProfile = login.loginProfile))
+    return if (listed.isEmpty()) Landing.Unknown else Landing.Used
+}
+
+/** One choice of the fallback editor's + (the desktop's `AddChoice`): the step it adds, whether it's suggested (another
+ *  login of the head's agent: the same session carries on), and [unknown] while its login's list hasn't come. */
+data class FallbackChoice(val step: Fallback, val suggested: Boolean, val unknown: Boolean = false)
+
+/** What the fallback editor's + offers (the desktop's `addChoices`): the head's agent on its other signed-in logins the
+ *  chain doesn't have, on the head's model; then that agent's logins the chain has, each on a model it doesn't run yet;
+ *  then every other installed agent's, the logins the chain doesn't have first. A login that runs all its models already
+ *  isn't offered; one whose list hasn't come comes last. [taken] starts with [head]. */
+fun addChoices(backends: List<AgentBackend>, head: Fallback, taken: List<Fallback>, models: (Login) -> AgentModels?): List<FallbackChoice> {
+    val logins = taken.map { it.login }
+    val own = backends.firstOrNull { it.id == head.backend && it.id != "custom" }
+    val suggested = own?.suggestedLogins(head.login, logins).orEmpty()
+        .map { FallbackChoice(head.copy(loginProfile = it.loginProfile, command = null), suggested = true) }
+    fun on(backend: String, profile: String?): List<FallbackChoice> {
+        val login = Login(backend, profile)
+        return when (val landed = landing(login, taken, models(login))) {
+            Landing.Used -> emptyList()
+            Landing.Unknown -> listOf(FallbackChoice(Fallback(backend, loginProfile = profile), suggested = false, unknown = true))
+            is Landing.Step -> listOf(FallbackChoice(landed.step, suggested = false))
+        }
+    }
+    fun AgentBackend.again(all: List<String?>) = all.filter { it !in freeLogins(logins) }
+    val ownAgain = own?.let { b -> b.again(b.stepLogins(head.login)).flatMap { on(b.id, it) } }.orEmpty()
+    val others = backends.filter { it.id != head.backend && it.available }.flatMap { b -> (b.freeLogins(logins) + b.again(b.stepLoginIds)).flatMap { on(b.id, it) } }
+    // The ones that can't be added yet go last.
+    val rest = ownAgain + others
+    return suggested + rest.filterNot { it.unknown } + rest.filter { it.unknown }
+}

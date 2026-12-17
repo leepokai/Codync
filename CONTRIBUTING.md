@@ -1,18 +1,43 @@
 # Contributing to Codync
 
-Thanks for helping! Bugs and ideas go in an [issue](https://github.com/leepokai/Codync/issues/new/choose); security
-holes go to a [private advisory](https://github.com/leepokai/Codync/security/advisories/new), never a public issue.
+Thanks for helping! **We'd rather get an issue than a pull request.** Bugs and ideas both go in an
+[issue](https://github.com/leepokai/Codync/issues/new/choose); security holes go to a
+[private advisory](https://github.com/leepokai/Codync/security/advisories/new), never a public issue.
+
+## Issues first
+
+- **A bug**: your Codync version, your devices and their systems, the agent and its version, the exact steps to
+  reproduce it, and the error text or logs if you have them (remove tokens and anything private first).
+- **An idea**: the problem you want solved, and what you'd like Codync to do about it. One idea per issue.
+- **Your suggested approach**, if you have one: which part of the code you would change and how, and what else you
+  considered. You can link a branch or diff in your own fork as a reference.
+
+The [issue templates](.github/ISSUE_TEMPLATE/) have a field for each of these.
 
 ## Pull requests
 
-- Open them against `dev`, never `main`.
-- Give them a [Conventional Commit](https://www.conventionalcommits.org/) title, such as `fix(host): keep the queue`,
+Pull requests are open, but please know this before you write one: **we will very likely close a pull request from
+outside, small bug fixes included, learn from how it does things, and write our own version.** That says nothing bad
+about your work. There are two reasons:
+
+- **Security**: Codync runs agents and commands on people's own computers, so all code from outside, whoever wrote it,
+  needs a full check before it can be merged.
+- **Quality**: every change has to be tested in each app it touches and on a real host, and we can vouch for that best
+  with code we wrote and tested ourselves.
+
+When we use your approach, from a pull request or an issue, our commit names you as a co-author (`Co-authored-by`) and
+our pull request links back to yours or to your issue.
+
+If you open one:
+
+- Open it against `dev`, never `main`.
+- Give it a [Conventional Commit](https://www.conventionalcommits.org/) title, such as `fix(host): keep the queue`,
   and fill in the template's *Validation* section: CI checks both.
 - Read [AGENTS.md](AGENTS.md) for how the code is laid out and what a change has to include (tests, every client a UI
   change reaches, docs).
 
-Every pull request gets a security check, and its code is built and run only in an isolated VM until the maintainer
-has read it ([how we review](docs/guides/issue-pr-review.md)).
+Every pull request and issue gets a security check first, then we read it and decide whether to build our own version
+([how we review](docs/guides/issue-pr-review.md)).
 
 ## Build and dependency changes
 
@@ -27,4 +52,4 @@ bump is one of these too: leave the version to the maintainer. The full list is 
 Changes like these are the easiest to hide and run the moment a branch is built, so CI's *PR validation* check fails
 a pull request that has one and names the files. If you need one (a new dependency, a build setting, a CI fix), take
 it out of your pull request and [open an issue](https://github.com/leepokai/Codync/issues/new/choose) saying what
-you need and why; the maintainer will make that change, and your pull request can then build on it.
+you need and why; the maintainer will make that change.

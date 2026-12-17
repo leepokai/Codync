@@ -334,7 +334,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
 
     /// Whom a thread in `Phase.awaiting` waits on.
     public enum Awaiting: String, Codable, Hashable, Sendable {
-        case user, chat, thread, resend
+        case user, chat, thread, bot, resend
     }
     /// A plan thread's (`PlanThread.swift`), or ordinary work; work from an older host.
     public var kind: Kind
@@ -559,12 +559,13 @@ public extension WorkTask {
 
     /// What a working task's thread does between turns, as its host's `phase` says: a phrase to look up. Nil during a
     /// turn (its activity says more), and from an older host.
-    public var phaseWords: String? {
+    var phaseWords: String? {
         switch (phase, awaiting) {
         case (.background, _): "In the background"
         case (.awaiting, .user): "Needs you"
         case (.awaiting, .chat): "Waiting for the chat's answer"
         case (.awaiting, .thread): "Waiting for another thread"
+        case (.awaiting, .bot): "Waiting for another bot"
         case (.awaiting, .resend): "Waiting to resend"
         case (.settling, _): "Writing its report"
         case (.turn, _), (.awaiting, nil), (nil, _): nil

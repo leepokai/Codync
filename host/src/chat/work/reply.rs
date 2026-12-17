@@ -105,7 +105,8 @@ pub fn answered(hub: &Hub, cfg: &BotConfig, text: &str) -> bool {
         replies.remove(&cfg.id).expect("checked under this lock")
     };
     let prompt = prompts::answer(&pending.title, &pending.task, &pending.question, text.trim());
-    let sent = hub.send_cmd(&pending.bot, Cmd::TaskAnswer { prompt, hops: pending.hops });
+    let access = hub.ceilings.access(&cfg.id);
+    let sent = hub.send_cmd(&pending.bot, Cmd::TaskAnswer { prompt, hops: pending.hops, access, question: None });
     if let Err(error) = &sent {
         tracing::warn!(bot = pending.bot, error = format!("{error:#}"), "couldn't give a bot its thread's answer");
     }

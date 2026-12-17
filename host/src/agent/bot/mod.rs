@@ -103,6 +103,12 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     // The agent its main session runs on: one of its fallbacks, if it was on one when the host stopped.
     let cfg = fallback::resume_step(&hub, &base);
     let interrupted = resumable(&hub.store, &cfg.id).then(|| Lane::main(&cfg.id));
+    if interrupted.is_some()
+        && Inflight::load(&hub.store, &cfg.id)
+            .is_some_and(|turn| crate::agent::fallback::resend::told_since(&hub.store, &cfg.id, turn.started))
+    {
+        crate::analytics::resend(&hub, crate::analytics::Resend::ResumedToo);
+    }
     let kept = hub.adoptions.take(&hub.store, &cfg.id);
     // A thread's chat is its bot's own work, not the user's words: only the bot dreams, over its own chat.
     let dreamer =
@@ -139,6 +145,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_text: None,
         versions,
         turn_entries: Vec::new(),
+        turn_all_entries: Vec::new(),
         turn_call: None,
         turn_memory_revision: String::new(),
         told: None,
@@ -153,9 +160,11 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         joined_failure: None,
         active_request: None,
         task_source: crate::chat::work::Source::Bot,
+        turn_carried: None,
         reply_hops: None,
         review_refusal: None,
         host_turn: None,
+        question: None,
         reports: Vec::new(),
         prompt_call: None,
         seg: Seg::None,
@@ -384,6 +393,8 @@ struct Actor {
     versions: crate::agent::versions::Saves,
     /// The user messages this turn answers (none when it isn't the user's).
     turn_entries: Vec<String>,
+    /// All entry ids passed to `start_turn` (including routine runs), so `cant_hold` can mark them failed.
+    turn_all_entries: Vec<String>,
     /// The voice call this turn answers while it lasts: its replies carry it (`chat::calls`).
     turn_call: Option<String>,
     /// The memory change this turn's notice told the agent about (see `memory::change_notice`).
@@ -409,6 +420,9 @@ struct Actor {
     /// A thread's running turn works a task that came from here (`chat::work`): a routine's run and another bot's
     /// request keep their own rules. Anything else: the bot's own.
     task_source: crate::chat::work::Source,
+    /// The hold from the messages this turn handles (or restored across a restart from `Inflight`), combined with
+    /// the thread's own ceiling in `hold_to_ceiling`.
+    turn_carried: Option<crate::chat::team::Hold>,
     /// During a turn that takes bot replies: the hops of their chain (see `chat::team::BotReply`).
     reply_hops: Option<u8>,
     /// The hop review this turn woke for, when the host started it (`HostTurn::RemoteReview`), whether it was a
@@ -417,6 +431,9 @@ struct Actor {
     review_refusal: Option<(u64, bool, u64)>,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
     host_turn: Option<HostTurn>,
+    /// The thread's question the running turn is for (`HostTurn::TaskAnswer`), also while a fallback agent
+    /// takes it over: a turn cut short leaves no thread waiting for an answer (`ask_chat::unheard`).
+    question: Option<crate::chat::work::ask_chat::Question>,
     /// The reports the running turn answers (`HostTurn::TaskReport`), kept until it ends (`end_host_turn`).
     reports: Vec<crate::chat::work::Report>,
     /// The call the next host-started turn opens (`Cmd::Prompt`), whose replies are that call's.
@@ -870,6 +887,7 @@ for line in sys.stdin:
             turn_text: None,
             versions: crate::agent::versions::Saves::default(),
             turn_entries: Vec::new(),
+            turn_all_entries: Vec::new(),
             turn_call: None,
             turn_memory_revision: String::new(),
             told: None,
@@ -883,9 +901,11 @@ for line in sys.stdin:
             held_done: None,
             active_request: None,
             task_source: crate::chat::work::Source::Bot,
+            turn_carried: None,
             reply_hops: None,
             review_refusal: None,
             host_turn: None,
+            question: None,
             reports: Vec::new(),
             prompt_call: None,
             seg: Seg::None,

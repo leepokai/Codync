@@ -2764,6 +2764,7 @@
   "Refuse the bot's requests to other bots while this many wait to start.": "当这么多请求等待开始时，拒绝机器人发给其他机器人的请求。",
   "From thread {name}": "来自 thread「{name}」",
   "Waiting for another thread": "等另一个 thread 回复",
+  "Waiting for another bot": "等另一个 Bot 回复",
   "Limit messages between threads": "限制 thread 之间的消息",
   "One task's thread can't send the bot's other threads more than this many messages.": "一个任务的 thread 发给此机器人其他 thread 的消息最多这么多条。",
   "Limit waiting tasks": "限制等待中的任务",
@@ -3015,5 +3016,7 @@
   "Each device's own setting": "按每台手机、电脑自己的设置",
   "No alerts on this computer": "这台电脑不弹通知",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "手机上的 Codync 也会收到同样的通知，所以默认关闭。聊天打开时不弹。",
-  "Quiet updates": "静默更新"
+  "Quiet updates": "静默更新",
+  "Model list not loaded": "模型列表尚未载入",
+  "Already in this list": "已在此列表中"
 }

@@ -47,6 +47,15 @@ What stops an outside contributor's code from reading this Mac at all is that it
 
 Run them one at a time: never start a test binary several times in parallel, or several copies of the suite, not even to hunt a flake. Repeat it one run after another, a few times at most. On 2026-11-04 parallel repeats left about 200 `claude -p /usage` processes behind, using 55 GB on a 32 GB Mac, and froze it.
 
+A host test that restarts its host waits for the turn to be over first (the bot's `status` is `idle`), not for its reply
+to show: the reply shows a little before the turn's end is saved. On Windows `common::stop` kills the host at once, so one
+stopped in between rightly resumes the turn and the agent gets a prompt the test didn't expect (`fallback_resend_e2e`,
+flaky 11 times in a week on Windows alone, December 2026).
+
+A host test that cuts something short with a time limit checks what the limit reached, from the fixture agent's log. A
+routine's limit counts its agent's start too, 2 s or more on a loaded Windows runner: `routine_retry_e2e`'s 2 s cut the
+run off before its agent was up, and the retry after it too (14 times in a week, December 2026).
+
 `tests/iphone_reconnect_e2e.rs` drives the iPhone's own store and channel (`HostRestartCatchUpTests.swift` in `apps/ios/Kit`, run with `tools/xcodebuild.sh` on a simulator) through `private-relay/` against a host it restarts, with 30 chats and five days of history, and checks the phone stays on the relay, its catch-up after each restart holds only what is new, and no relayed device link overflows. It needs macOS, Xcode and Node, so it runs in CI on the release pull request into `main` and every night ([phones in CI](#phones-in-ci)), or when asked, after `npm ci` in `private-relay`: `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`.
 
 ### Tests never touch the real repository
@@ -193,6 +202,11 @@ Every emulator is API 36 Google APIs (Pixel 7, 4 cores, 3 GB, `swangle`, no wind
 
 **iPhone** (`ios-e2e.yml` and `kit.yml`, macOS runners): only on release pull requests (`dev` into `main`), whatever they change, and every night on `dev` (`ios-e2e-nightly.yml`: a schedule starts only from `main`, which has no `ios-e2e.yml` until a release, so this small file, the same on both branches, calls `dev`'s and grants every permission its jobs ask for, or GitHub refuses the run at startup). `ios-e2e.yml` builds the iOS Dev app (`ios-app`, its bundle tarred, artifact `ios-e2e-app`) and the macOS debug host (`ios-host`, `ios-e2e-host`) once, side by side, and five `iPhone simulator · i of 5` jobs (job `iphone`) each download both, boot a simulator and run `tools/ci-e2e-flows.sh --all --shard i/5`, the same runner, results and job summary as Android's shards. The whole suite on one simulator ran past its 280-minute limit on 2026-12-12 (the app froze more the longer it ran, and every failed flow ran twice); that run's timings give each of five shards 35 to 40 minutes of flows (round-robin, as Android's) plus about 8 minutes of setup, and the two build jobs take about 20 minutes side by side. A shard's flows have a 105-minute step limit inside its 2-hour job (90 cut off a slow runner's retry run), so a cut-off shard still writes its summary and uploads its report (`ios-e2e-shard-<shard>`); whenever Maestro's driver stops answering, `tools/ci-ios-hang-samples.sh` samples the app for 5 seconds into `~/.maestro/tests/hangs/`, uploaded with the report, so a "main thread busy for 30.0s" failure comes with the app's stacks; `iphone-reconnect` runs the [reconnect test](#host-tests); `kit.yml` runs the Kit's Swift tests. A pull request into `dev` runs none of them: a change developed on a Mac walks its iPhone flows on the worktree's simulator ([minimal e2e](#minimal-e2e-by-the-computers-os)), and the account's five macOS runners stay free. `tools/pr-gate.py` follows the same split: into `dev` it never waits for them (they don't start), into `main` it isn't settled until `iOS Kit / test`, every `iOS e2e / iPhone simulator · i of n` its checks name and `iOS e2e / iphone-reconnect` have passed on the head commit (`RELEASE_CHECKS`; a shard count change needs no gate change), and `release-pr` waits up to seven hours for them.
 
+These runners have no GPU for the simulator either, so anything that keeps moving takes the CPU the flows wait for. Two things did (release 2.64.0, 2026-12-16; CPU of the simulator's processes on a developer's Mac, as a share of one core):
+
+- **The welcome screen**, whose bots never stop: 90%, and 111% with iOS's sign-in question over it, against 2% with Reduce Motion. On CI one look at that screen took up to three minutes, so `sign-in-cancel`'s 60 s wait ended before a look found the question, and its retry lost Maestro's driver. `maestro-run.mjs` turns the simulator's Reduce Motion on for the flows that clear the app (they all open on that screen) and puts it back after them; the other flows keep their motion.
+- **The website's home page in Safari**, which `markdown-link` opened: 83%, against 3% for a page of text. One look at the screen went from 0.5 to 12 s as Safari came up, and the machine then all but stopped for an hour, calls to its own host included (why for that long isn't known). The flow now opens `codync.dev/robots.txt` and stops the browser even when it fails, so it isn't left drawing for the flows after it. A flow that opens a web page opens a still one.
+
 | When | Android emulator (Linux, for KVM) | iPhone (macOS) |
 | --- | --- | --- |
 | PR into `dev` or push to `dev` touching the phone apps, `apps/maestro`, `host/` or the runner | the instrumented suite, and every flow CI can run on 6 emulators | nothing: walked locally on a Mac |
@@ -229,7 +243,7 @@ The workflow runs the base branch's copy of the script, but GitHub takes the wor
 the PR's tests run in the same job. So a PR that edits `.github/workflows/`, the script or the helpers it runs is never counted
 as proven (`PROVE_PATHS` in `tools/pr-gate.py`), and the check is a guard against tests that prove nothing, not against
 a hostile author: that is the [security check](security-check.md)'s job. `pr-gate.py` waits for the check on a `fix:`
-PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#steps)) accepts only a proven one.
+PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#merging-a-pull-request-itself)) accepts only a proven one.
 `node tools/pr-prove-test.mjs` tests the script.
 
 ### macOS only on release pull requests
@@ -252,7 +266,7 @@ Some screens need an agent the host knows by name: an agent's sheet in Extension
 
 The one stand-in so far is `host/tests/fixtures/bin/devin`, for the Devin CLI: an agent whose account login profiles sign in in a terminal and keep the login as a file in the profile's folder. What each of its commands does, and how to try one by hand, is in [`host/tests/fixtures/bin/README.md`](../../host/tests/fixtures/bin/README.md).
 
-**What runs on it.** `e2e/login-profiles.spec.ts` (with `fallback-resend.spec.ts`, through `signedInAccount` and `finishStandInSignIn`), in the whole suite every time: Add account opens the sign-in terminal and leaving it signs nothing in; the row's Sign in finishes the sign-in and the row reads Signed in; a bot on the login profile answers from it; the bot's settings move it back to the default login and its fallbacks follow; an API key login profile gets its keys from its sign-in card and its key form; and each login profile is removed once no bot uses it. A spec that needs a stand-in asks for it with `standInAgent` (`e2e/sandbox.ts`), which checks the agent's `path` in `hello` is the script and fails with the command to start the sandbox when it isn't.
+**What runs on it.** `e2e/login-profiles.spec.ts` (with `fallback-resend.spec.ts` and `agent-switch-sign-in.spec.ts`, through `signedInAccount` and `finishStandInSignIn`), in the whole suite every time: Add account opens the sign-in terminal and leaving it signs nothing in; the row's Sign in finishes the sign-in and the row reads Signed in; a bot on the login profile answers from it; the bot's settings move it back to the default login and its fallbacks follow; an API key login profile gets its keys from its sign-in card and its key form; and each login profile is removed once no bot uses it; a bot moved off a signed-out login profile from its model chip has its sign-in card cancelled. A spec that needs a stand-in asks for it with `standInAgent` (`e2e/sandbox.ts`), which checks the agent's `path` in `hello` is the script and fails with the command to start the sandbox when it isn't.
 
 **Phones.** A phone paired with a `--cdp` sandbox (as `after-code-change` pairs them) sees the stand-in Devin as installed too. The Maestro flow `apps/maestro/login-profiles.yaml` (tag `agents`) gives each phone an agent whose accounts sign in in a terminal: the iPhone the first in the host's list, which is a real agent on the computer (Claude Code when it is installed), and Android the last, which in such a sandbox is the stand-in Devin. The flow adds its login profiles through the host API and never opens a sign-in, so neither half signs an account in; the iPhone's half still runs on the real agent's CLI.
 
@@ -318,7 +332,8 @@ A change is walked locally on the phone and desktop app of the computer it's dev
 | Linux | Android emulator | Linux app | iPhone: the release pull request into `main` |
 | Windows | Android emulator | Windows app | iPhone: the release pull request into `main` |
 
-An outside contributor's pull request is the exception: until the maintainer approves it for this Mac, its code is
+An outside contributor's pull request is normally only read ([our own version](issue-pr-review.md#our-own-version)). One the
+maintainer wants merged itself is the exception: until the maintainer approves it for this Mac, its code is
 built, tested and walked only in the `codync-untrusted` Lima VM (the Linux app's Playwright specs with
 `tools/untrusted-vm.py desktop-e2e`), and a walk that needs the iPhone simulator or the macOS app waits for that
 approval ([running outside code](security-check.md#running-outside-code)).

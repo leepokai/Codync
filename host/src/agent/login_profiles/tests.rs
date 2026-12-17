@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::term::LoginMode;
 use std::path::Path;
 
 /// Adds signed-out account profiles `(id, agent)` to `store`.
@@ -220,7 +221,10 @@ async fn an_api_key_profile_sets_its_variables_and_never_shows_their_values() {
     assert!(env.contains(&("MY_KEY".into(), "secret".into())) && env.contains(&(PROFILE_VAR.into(), id.clone())));
     assert!(reads_vault(&store, "cursor", Some(&id)) && !reads_vault(&store, "cursor", None));
     assert_eq!(super::env(&store, "claude", Some(&id)).expect("another agent's").0, Vec::new());
-    assert!(login_command(&store, &id).await.is_err(), "its variables never show in a sign-in terminal");
+    assert!(
+        login_command(&store, &id, LoginMode::Device).await.is_err(),
+        "its variables never show in a sign-in terminal"
+    );
     assert_eq!(vars(&store, "cursor", Some(&id)), Some(set.vars.clone()));
 
     // A refused prompt outranks having a key, until new keys come.

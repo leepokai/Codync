@@ -72,7 +72,8 @@ pub(super) fn resolve_to_act(hub: &Hub, me: &Caller, args: &Value) -> Result<(Bo
 }
 
 pub(super) fn by(me: &Caller, level: Level) -> StartedBy {
-    StartedBy { client: me.principal.id.clone(), label: me.principal.label.clone(), level }
+    let from = me.principal.sender.word();
+    StartedBy { client: me.principal.id.clone(), label: me.principal.label.clone(), level, from }
 }
 
 /// How long `thread_wait` waits for `p` at most.
@@ -101,7 +102,22 @@ fn message(args: &Value) -> Result<String> {
 }
 
 pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
-    let (cfg, task, _) = resolve_to_act(hub, me, args)?;
+    let (cfg, task, target) = resolve(hub, me.principal, args)?;
+    let ceiling = me.ceiling_in(Some(&cfg));
+    if !ceiling.sends() {
+        work::level::record_cross_domain(
+            hub,
+            Some(&by(me, ceiling)),
+            target.started_by.as_ref(),
+            "thread_send",
+            ceiling,
+            "refused",
+        );
+        return Err(denied(format!(
+            "thread_send changes things, and this app may only read or is denied on {}. {ACT_DIRECTLY}",
+            cfg.name
+        )));
+    }
     let message = message(args)?;
     let steer = match args["mode"].as_str() {
         None | Some("queue" | "auto") => false,
@@ -115,7 +131,6 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
     }
     let nonce = key.map(|k| calls::request_key(me.principal, "thread_send", k)).unwrap_or_default();
     let key = key.map(str::to_owned);
-    let ceiling = me.ceiling_in(Some(&cfg));
     let (hub2, p, started) = (hub.clone(), me.principal.clone(), by(me, ceiling));
     let bot = cfg.id.clone();
     let (mut out, replayed) = tokio::task::spawn_blocking(move || -> Result<(Value, bool)> {
@@ -124,10 +139,29 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
         if let Some(made) = key.as_deref().and_then(|k| calls::kept(&hub2.store, &p, "thread_send", k)) {
             return Ok((made, true));
         }
-        // Again under the box's lock: the thread's level can't change between the check and the message, and one it
-        // reopens counts among the app's.
+        // Under the box's lock: delivered at `min(ceiling, thread's mode)`, checking `cant_hold` before writing and
+        // counting a reopened thread of this app's toward its live cap.
         let sent = external::message(&hub2, &bot, &task, &message, &nonce, &started, |t| {
-            within(t.level, ceiling, "That thread")?;
+            if let Some(thread_id) = t.thread.as_deref()
+                && let Some(thread_cfg) = work::archive::thread(&hub2.store, &bot, thread_id)
+                && !hub2.ceilings.can_hold(&hub2.store, &thread_cfg, ceiling.ceiling())
+            {
+                work::level::record_cross_domain(
+                    &hub2,
+                    Some(&started),
+                    t.started_by.as_ref(),
+                    "thread_send",
+                    ceiling,
+                    "cant_hold",
+                );
+                return Err(Refusal::err(
+                    Code::CapabilityDenied,
+                    format!(
+                        "that thread's agent has no mode careful enough to handle a message at {} (cant_hold). {ACT_DIRECTLY}",
+                        ceiling.word()
+                    ),
+                ));
+            }
             if t.status.ended() && t.started_by.as_ref().is_some_and(|b| b.client == started.client) {
                 room(&hub2, &started.client)?;
             }
@@ -135,6 +169,16 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
         })?;
         // A message the thread holds already under its nonce is answered as it was.
         let replayed = key.is_some() && sent["reopened"].is_null();
+        if !replayed {
+            work::level::record_cross_domain(
+                &hub2,
+                Some(&started),
+                target.started_by.as_ref(),
+                "thread_send",
+                ceiling,
+                "sent",
+            );
+        }
         let out = json!({"entryId": sent["entry"]["id"], "queued": sent["queued"], "reopened": sent["reopened"]});
         // Kept once, when made: a nonce's answer keeps the age of the message it found.
         if let Some(k) = key.as_deref().filter(|_| !replayed) {

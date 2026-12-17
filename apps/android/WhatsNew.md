@@ -7,15 +7,25 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.64.3
+### zh-Hant
+- 備用 agent 不再限制最多 3 個，Bot 的設定和 Thread 設定裡都能加任意多個。
+- 同一個登入可以再加一次，搭配還沒用過的模型；清單裡已用掉的模型會標示為無法選擇。
+### en-US
+- Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
+- Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
+
 ## 2.64.0
 ### zh-Hant
 - Bot 設定裡的備用 agent 改成按住整列拖曳排序，每列直接有垃圾桶可以刪除；「使用中」標記會跟著那個 agent 移動。
 - Windows 11 的計畫 thread 也由作業系統沙箱保持唯讀；沙箱保不住時（如 Hermes、Cline 等 agent）不再提供計畫模式，並說明原因。
 - Artifact 頁面的內容現在會延伸到頂部標題列下方，往下捲時在標題列後面模糊淡出，跟聊天一樣；一打開時頁面最上方仍完整顯示在標題列下面。
+- 同一個 routine 連續的執行不論相隔多久都合併成一行並顯示次數。
 ### en-US
 - Hold and drag to reorder fallbacks.
 - Windows 11 plan threads run in the OS sandbox too; where it can't hold the agent, Plan is unavailable and says why.
 - An open artifact now runs under its title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page still shows in full below the bar.
+- A routine's runs in a row share one counted line, however far apart.
 
 ## 2.63.0
 ### zh-Hant

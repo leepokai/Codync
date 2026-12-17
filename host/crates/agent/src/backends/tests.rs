@@ -231,10 +231,19 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     let dir = TempDir::new();
     let agy = write_versioned_cli(&dir.0, "agy", "1.4.9");
     let _path = TestSearchPath::set(dir.0.clone());
-    registry::set_cache(Some(json!({"agents": [{"id": "antigravity-acp"}]})));
+    let antigravity_entry = || list().into_iter().find(|item| item["id"] == "antigravity").unwrap();
 
-    // An older agy still means Antigravity is set up, as before `agy acp`: it runs on the registry build.
-    let old_entry = list().into_iter().find(|item| item["id"] == "antigravity").unwrap();
+    // Until the registry's first download ends there is no build for an older agy to run on.
+    registry::set_cache(Some(json!({"agents": []})));
+    let early_entry = antigravity_entry();
+    assert_eq!((&early_entry["installed"], &early_entry["available"]), (&json!(true), &json!(false)));
+    assert!(launch_candidates("antigravity").is_err());
+
+    // With it, an older agy still means Antigravity is set up, as before `agy acp`: it runs on the registry build.
+    registry::set_cache(Some(json!({"agents": [{"id": "antigravity-acp", "distribution": {"binary": {
+        registry::platform().unwrap(): {"archive": "x", "cmd": "./x"}
+    }}}]})));
+    let old_entry = antigravity_entry();
     assert_eq!(old_entry["installed"], true);
     assert_eq!(old_entry["available"], true);
     assert_eq!(old_entry["path"], agy.to_string_lossy().as_ref());
@@ -256,7 +265,9 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     assert_eq!(LaunchTrail::new("codex", None).gave_up(), None, "one server, nothing to report");
 
     let _ = write_versioned_cli(&dir.0, "agy", "1.5.25");
-    let new_entry = list().into_iter().find(|item| item["id"] == "antigravity").unwrap();
+    // An agy with `agy acp` needs no build.
+    registry::set_cache(Some(json!({"agents": []})));
+    let new_entry = antigravity_entry();
     assert_eq!(new_entry["installed"], true);
     assert_eq!(new_entry["available"], true);
     assert_eq!(new_entry["path"], agy.to_string_lossy().as_ref());
@@ -268,6 +279,48 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     ));
 
     registry::set_cache(None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_list_asked_for_during_the_first_registry_download_holds_what_it_adds() {
+    let dir = TempDir::new();
+    write_versioned_cli(&dir.0, "agy", "1.4.9");
+    let _path = TestSearchPath::set(dir.0.clone());
+    registry::set_cache(Some(json!({"agents": []})));
+    registry::set_first_download(true);
+
+    let mut asked = std::pin::pin!(list_async());
+    let early = tokio::time::timeout(std::time::Duration::from_millis(200), &mut asked).await;
+    assert!(early.is_err(), "the list waits for the download");
+
+    registry::set_cache(Some(json!({"agents": [{"id": "antigravity-acp", "distribution": {"binary": {
+        registry::platform().unwrap(): {"archive": "x", "cmd": "./x"}
+    }}}]})));
+    registry::set_first_download(false);
+    let agents = asked.await.unwrap();
+    registry::set_cache(None);
+    assert_eq!(agents.iter().find(|a| a["id"] == "antigravity").unwrap()["available"], true);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_refresh_loop_leaves_reading_the_saved_registry_to_its_task_and_lists_wait_for_it() {
+    let _path = TestSearchPath::set(std::env::temp_dir());
+    registry::set_cache(Some(json!({"agents": [{"id": "saved"}]})));
+    let moment = std::time::Duration::from_millis(50);
+
+    let refresh = registry::refresh_loop();
+    let early = tokio::time::timeout(moment, registry::first_download()).await;
+    // Dropped at the first of the two to end, so the loop's download never gets to replace the registry.
+    let waited = tokio::select! {
+        waited = tokio::time::timeout(std::time::Duration::from_secs(4), registry::first_download()) => waited,
+        () = refresh => unreachable!("the loop never ends"),
+    };
+    registry::set_first_download(false);
+    registry::set_cache(None);
+    assert!(early.is_err(), "nothing is read before the loop's task runs");
+    assert!(waited.is_ok(), "a saved registry ends the wait without a download");
 }
 
 #[cfg(unix)]
@@ -295,4 +348,17 @@ async fn antigravity_launch_candidates_plus_command_for_env_has_no_duplicate_acp
     assert_eq!(with_slot.acp(), format!("{agy_str} acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp"));
     assert_eq!(with_slot.program.matches(" acp").count(), 1);
     assert_eq!(with_slot.program.matches("--app-data-dir antigravity-acp").count(), 1);
+}
+
+#[tokio::test]
+async fn codex_signs_in_with_a_device_code_unless_asked_for_the_browser() {
+    let dir = TempDir::new();
+    for name in ["claude", "codex"] {
+        write_cli(&dir.0, name);
+    }
+    let _path = TestSearchPath::set(dir.0.clone());
+    assert!(login_command("codex").await.expect("a command").ends_with(" login --device-auth"));
+    assert!(browser_login_command("codex").await.expect("a command").ends_with(" login"));
+    // An agent with one way to sign in keeps it.
+    assert_eq!(browser_login_command("claude").await.expect("a command"), login_command("claude").await.expect("one"));
 }

@@ -1,17 +1,21 @@
 package com.codync.android
 
 import com.codync.android.core.Bot
+import com.codync.android.core.SourceKind
+import com.codync.android.core.WorkSource
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.Worktree
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThreadMenuTest {
     private val copied = mutableListOf<String>()
 
-    private fun menu(task: WorkTask) = threadMenuItems(task, Bot("b", "Bot", work = listOf(task)),
-        ThreadMenuActions(enabled = true, openLink = {}, run = {}, home = "/Users/me", copy = { copied += it }))
+    private fun menu(task: WorkTask, rename: (() -> Unit)? = null, routineRunsTalk: Boolean = true) = threadMenuItems(task, Bot("b", "Bot", work = listOf(task)),
+        ThreadMenuActions(enabled = true, rename = rename, routineRunsTalk = routineRunsTalk, openLink = {}, run = {}, home = "/Users/me", copy = { copied += it }))
 
     /** The row after Copy title: where the thread works, or Drop when it names no place. */
     private fun where(task: WorkTask) = menu(task).let { items -> items[items.indexOfFirst { it.title == "Copy title" } + 1] }
@@ -26,6 +30,16 @@ class ThreadMenuTest {
         assertEquals(listOf("Own folder", false), listOf(own.title, own.verbatim))
         own.action()
         assertEquals(listOf("/Users/me/.codync/threads/1"), copied)
+    }
+
+    @Test fun `a thread is renamed where the computer can, a routine's run only where its runs take messages`() {
+        val done = WorkTask("d", "d", WorkStatus.Done)
+        val run = done.copy(source = WorkSource(SourceKind.Routine, "nightly"))
+        assertTrue(menu(done, rename = {}).any { it.title == "Rename" })
+        assertFalse("an older host: none", menu(done).any { it.title == "Rename" })
+        assertTrue(menu(done, rename = {}, routineRunsTalk = false).any { it.title == "Rename" })
+        assertTrue(menu(run, rename = {}).any { it.title == "Rename" })
+        assertFalse("a host from before 2.63.0 refuses it as read_only", menu(run, rename = {}, routineRunsTalk = false).any { it.title == "Rename" })
     }
 
     @Test fun `a thread that names no place has no where item`() {

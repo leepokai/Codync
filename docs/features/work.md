@@ -1428,7 +1428,8 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   again as its box allows; Copy title, and where it works (its worktree's branch, else its folder) over Copy path,
   a tap copying the full path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
   `hello.renameThreads`) names the bot's own work and the user's threads, one line, at most 80 characters; a routine's
-  run keeps the name its owner gave (`read_only`). Event: `thread_renamed` (`outcome`,
+  run too where the host also has `hello.routineRunsTalk` (an older host refuses it as `read_only`, so the apps don't
+  offer it there); another bot's request keeps the name its owner gave. Event: `thread_renamed` (`outcome`,
   `length`, when failed `error`: `empty`, `too_long`, `read_only`, `other`). The Threads row's long press has
   Rename too (a waiting task has no page yet). An older thread, past the day its bot's `work` carries, gets no row
   from sync: each client names it in its paged older threads itself once the computer saved it (`retitle`).

@@ -274,6 +274,7 @@ public struct ThreadList: View {
             task: task, bot: bot, home: store.hello?.home ?? "", enabled: !store.isOffline,
             openThread: task.thread == nil ? nil : { thread = ThreadTarget(of: item.of, task: task) },
             openChat: { openChat(item.of, task) },
+            routineRunsTalk: store.routineRunsTalk,
             rename: store.renamesThreads ? { renaming = ThreadRename(store: store, botId: bot.id, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },
             act: { action in

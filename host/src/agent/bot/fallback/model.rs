@@ -47,6 +47,7 @@ impl Actor {
             self.changed_model_in_place();
         }
         self.model_moved = true;
+        self.clear_conversation_windows();
         self.kill_agent().await;
     }
 

@@ -9,6 +9,7 @@ class CompactionTest {
 
     @Test fun `a bot reads each compaction choice, and a newer host's name as the default`() {
         assertEquals(Compaction.Early, bot(""", "compaction": "early"""").compaction)
+        assertEquals(Compaction.Proactive, bot(""", "compaction": "proactive"""").compaction)
         assertEquals(Compaction.NearLimit, bot(""", "compaction": "nearLimit"""").compaction)
         assertEquals(Compaction.Off, bot(""", "compaction": "off"""").compaction)
         assertEquals(Compaction.Tokens(120_000), bot(""", "compaction": 120000""").compaction)
@@ -27,6 +28,9 @@ class CompactionTest {
         assertNull(bot(""", "compactionTokens": null""").compactionTokens)
         assertEquals(400_000L, bot(""", "agentCompactSize": 400000""").agentCompactSize)
         assertNull(bot("").agentCompactSize)
+        assertEquals(80, bot(""", "context": {"used": 160000, "size": 200000}""").context?.percent)
+        assertNull(bot(""", "context": {"used": 0, "size": 200000}""").context?.percent)
+        assertNull(bot("").context)
         val small = bot(""", "compactionTokens": {"min": 50000, "max": 90000, "step": 10000, "presets": []}""")
         assertEquals(emptyList<Long>(), small.compactionTokens!!.presets)
     }
@@ -39,6 +43,7 @@ class CompactionTest {
         assertEquals(CompactionText("Default", own = "400K"), Compaction.Off.fullLabel(400_000))
         assertEquals(CompactionText("Auto (default)"), Compaction.Off.fullLabel(null))
         assertEquals(CompactionText("Early"), Compaction.Early.fullLabel(null))
+        assertEquals(CompactionText("Proactive"), Compaction.Proactive.fullLabel(null))
         assertEquals(CompactionText("120K", verbatim = true), Compaction.Tokens(120_000).fullLabel(400_000))
     }
 
@@ -54,6 +59,7 @@ class CompactionTest {
 
     @Test fun `a draft sends the choice as the host reads it, and nothing where there is none`() {
         assertEquals(JsonPrimitive("nearLimit"), BotDraft.from(bot(""", "compaction": "nearLimit"""")).body(null)["compaction"])
+        assertEquals(JsonPrimitive("proactive"), BotDraft.from(bot(""", "compaction": "proactive"""")).body(null)["compaction"])
         assertEquals(JsonPrimitive(300_000), BotDraft.from(bot("")).copy(compaction = Compaction.Tokens(300_000)).body(null)["compaction"])
         assertFalse("compaction" in BotDraft.from(bot("")).body(null))
         // A stored bot reads back as written (the mirror database keeps bots as JSON).

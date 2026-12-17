@@ -52,7 +52,7 @@ onFlowComplete:
 - takeScreenshot: compaction-panel
 - tapOn: "Summarize long chats.*"
 # The menu opens with the setting's name and what its choices do (the iPhone reads them as one element).
-- assertVisible: ".*Auto leaves it to the agent.*"
+- assertVisible: ".*Auto uses the agent's own summarization.*"
 - assertVisible: "Auto \\(default\\)"
 - assertVisible: "Early"
 - assertVisible: "Near the limit"

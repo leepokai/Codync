@@ -128,6 +128,7 @@ pub(in crate::tui) fn compaction_label(at: Threshold, own: Option<u64>) -> Strin
             own.map_or_else(|| tr("Auto (default)").into_owned(), |n| format!("{} · {}K", tr("Default"), n / 1000))
         }
         Threshold::Early => tr("Early").into_owned(),
+        Threshold::Proactive => tr("Proactive").into_owned(),
         Threshold::NearLimit => tr("Near the limit").into_owned(),
         Threshold::Tokens(n) => format!("{}K", n / 1000),
     }
@@ -190,15 +191,15 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         }
         Field::Compaction(scope) => {
             let about = tr(
-                "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.",
+                "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner.",
             );
-            // The threads' on another agent than the chat's take the three choices alone.
+            // The threads' on another agent than the chat's take the named choices alone.
             let sizes = match f.sizes(scope) {
                 Some(s) => format!("{} {}K–{}K", tr("Or type a size in K:"), s.min / 1000, s.max / 1000),
                 None if scope == Scope::Threads && f.agent_of(scope).0 != f.backend => String::new(),
                 None => tr("Sizes show after the bot's next reply").into_owned(),
             };
-            [about.into_owned(), sizes].join(" ").trim_end().to_owned()
+            [sizes, about.into_owned()].join(" ").trim().to_owned()
         }
         Field::ThreadWorktrees => {
             tr("Threads that work at once in this repository each get their own branch.").into_owned()

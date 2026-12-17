@@ -8,6 +8,7 @@ private func bot(_ extra: String) throws -> Bot {
 
 @Test func compactionReadsEachWireValue() throws {
     #expect(try bot(#","compaction":"early""#).compaction == .early)
+    #expect(try bot(#","compaction":"proactive""#).compaction == .proactive)
     #expect(try bot(#","compaction":"nearLimit""#).compaction == .nearLimit)
     #expect(try bot(#","compaction":"off""#).compaction == .off)
     #expect(try bot(#","compaction":120000"#).compaction == .tokens(120_000))
@@ -20,6 +21,9 @@ private func bot(_ extra: String) throws -> Bot {
     #expect(try bot(#","compaction":"early","compactionTokens":null"#).compactionTokens == nil, "window not known yet")
     #expect(try bot(#","compaction":"off","agentCompactSize":400000"#).agentCompactSize == 400_000)
     #expect(try bot(#","compaction":"off""#).agentCompactSize == nil, "the agent's own size isn't known")
+    #expect(try bot(#","context":{"used":160000,"size":200000}"#).context?.percent == 80)
+    #expect(try bot(#","context":{"used":0,"size":200000}"#).context?.percent == nil, "no percentage from a zero reading")
+    #expect(try bot("").context == nil, "an older host")
 }
 
 @Test func theDraftSendsCompactionOnlyWhereTheHostOffersIt() throws {
@@ -29,6 +33,8 @@ private func bot(_ extra: String) throws -> Bot {
     var draft = BotDraft(try bot(#","compaction":"early""#))
     draft.compaction = .tokens(300_000)
     #expect(try sent(draft)["compaction"] as? Int == 300_000)
+    draft.compaction = .proactive
+    #expect(try sent(draft)["compaction"] as? String == "proactive")
     draft.compaction = .nearLimit
     #expect(try sent(draft)["compaction"] as? String == "nearLimit")
     #expect(try sent(BotDraft(try bot("")))["compaction"] == nil, "nothing to send to a host without it")
@@ -60,5 +66,6 @@ private func bot(_ extra: String) throws -> Bot {
     #expect(CompactionThreshold.off.label(own: 400_000) == CompactionText("Default", own: "400K"))
     #expect(CompactionThreshold.off.label(own: nil) == CompactionText("Auto (default)"))
     #expect(CompactionThreshold.early.label(own: nil) == CompactionText("Early"))
+    #expect(CompactionThreshold.proactive.label(own: nil) == CompactionText("Proactive"))
     #expect(CompactionThreshold.tokens(120_000).label(own: 400_000) == CompactionText("120K", verbatim: true))
 }

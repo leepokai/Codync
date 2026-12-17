@@ -4,7 +4,7 @@ import Foundation
 /// size in tokens. `"off"` (the apps' Auto) is the default: the agent summarizes on its own. A value from a newer host
 /// reads as the default.
 public enum CompactionThreshold: Codable, Hashable, Sendable {
-    case early, nearLimit, off
+    case early, proactive, nearLimit, off
     case tokens(Int)
 
     public init(from decoder: Decoder) throws {
@@ -15,6 +15,7 @@ public enum CompactionThreshold: Codable, Hashable, Sendable {
         }
         switch try? c.decode(String.self) {
         case "early": self = .early
+        case "proactive": self = .proactive
         case "nearLimit": self = .nearLimit
         default: self = .off
         }
@@ -24,6 +25,7 @@ public enum CompactionThreshold: Codable, Hashable, Sendable {
         var c = encoder.singleValueContainer()
         switch self {
         case .early: try c.encode("early")
+        case .proactive: try c.encode("proactive")
         case .nearLimit: try c.encode("nearLimit")
         case .off: try c.encode("off")
         case .tokens(let tokens): try c.encode(tokens)
@@ -46,8 +48,8 @@ public struct CompactionText: Equatable, Sendable {
 }
 
 public extension CompactionThreshold {
-    /// The three choices and their menu titles, Auto (the default) first.
-    static let presets: [(CompactionThreshold, String)] = [(.off, "Auto (default)"), (.early, "Early"), (.nearLimit, "Near the limit")]
+    /// The named choices and their menu titles, Auto (the default) first.
+    static let presets: [(CompactionThreshold, String)] = [(.off, "Auto (default)"), (.early, "Early"), (.proactive, "Proactive"), (.nearLimit, "Near the limit")]
 
     /// "120K".
     static func size(_ tokens: Int) -> String { "\(tokens / 1000)K" }
@@ -62,7 +64,7 @@ public extension CompactionThreshold {
     /// A model panel's short value: a size, Auto as the agent's own size `own` (else "Auto"), another preset's name.
     func value(own: Int?) -> CompactionText {
         switch self {
-        case .tokens, .early, .nearLimit: label(own: own)
+        case .tokens, .early, .proactive, .nearLimit: label(own: own)
         case .off: own.map { CompactionText(Self.size($0), verbatim: true) } ?? CompactionText("Auto")
         }
     }

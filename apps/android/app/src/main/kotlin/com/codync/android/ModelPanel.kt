@@ -144,7 +144,7 @@ private const val NEWEST = 6
         // While searching, the list gets the room the keyboard leaves.
         if (!searching) SettingsCard(catalog, models.modeCatalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
             fast == true, bot?.fastModeRefusal, compaction, readOnly,
-            locked, ownModes)
+            locked, ownModes, bot?.context)
         if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((text, tone) in notes) Text(text, style = Type.caption, color = tone)
@@ -202,10 +202,11 @@ private const val NEWEST = 6
  */
 @Composable private fun SettingsCard(catalog: AgentModels?, modeCatalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
     mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?,
-    compaction: CompactionControl?, readOnly: Boolean, locked: String?, ownModes: AgentModels?) {
+    compaction: CompactionControl?, readOnly: Boolean, locked: String?, ownModes: AgentModels?,
+    context: com.codync.android.core.ContextUsage?) {
     val settings: List<ModelOption> = catalog.settings(model)
     val error = catalog.selected(model)?.optionsError
-    if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null && !readOnly) return
+    if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null && !readOnly && context?.percent == null) return
     Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp).fillMaxWidth().clip(RoundedRectangle(20.dp)).background(Palette.surface)
         .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (option in settings) {
@@ -233,6 +234,6 @@ private const val NEWEST = 6
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked, ownModes)
+        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked, ownModes, context)
     }
 }

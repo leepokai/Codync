@@ -306,6 +306,10 @@
   color: var(--secondary);
   transition: background-color var(--hover);
 }
+.model-picker-context {
+  flex: none;
+  margin-left: auto;
+}
 .model-picker-compaction {
   flex: none;
   margin: 0 auto;

@@ -160,11 +160,16 @@ impl Host {
         file.set_modified(std::time::SystemTime::now() - Duration::from_secs(5)).expect("date the memory file");
     }
 
-    /// A bot running `tests/fixtures/<fixture>` with `args`.
-    pub async fn fixture_bot(&self, name: &str, fixture: &str, args: &str) -> String {
+    /// A bot running `tests/fixtures/<fixture>` with `args` as `backend` but its own command.
+    pub async fn fixture_bot_with_backend(&self, name: &str, backend: &str, fixture: &str, args: &str) -> String {
         let command = super::fixture_command(fixture, args);
-        let bot = json!({"name": name, "backend": "custom", "command": command, "connectors": [], "notify": false});
+        let bot = json!({"name": name, "backend": backend, "command": command, "connectors": [], "notify": false});
         self.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot answers the new bot").to_owned()
+    }
+
+    /// A bot running `tests/fixtures/<fixture>` with `args` as a custom command.
+    pub async fn fixture_bot(&self, name: &str, fixture: &str, args: &str) -> String {
+        self.fixture_bot_with_backend(name, "custom", fixture, args).await
     }
 
     /// Sends `text` and waits for the bot's reply.

@@ -98,16 +98,26 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     // A message doesn't end the turn: the bot may send several.
     if app.shows_activity(b) {
         super::activity::activity(&mut out, app, b, &entries, width, super::super::details::enabled());
-    } else if let Some(group) = b.away().filter(|_| b.busy()) {
-        // Busy in a group it's in.
-        let place = app.author_name(Some(group));
-        gap(&mut out);
-        let line = if b.status == Status::NeedsYou {
-            Span::styled(format!(" ◆ Needs you in {place} · ! opens it"), t.amber)
-        } else {
-            Span::styled(format!(" {} Working in {place}", spin(app)), t.secondary)
-        };
-        out.lines.push(Line::from(line));
+    } else {
+        // Busy in a group it's in: where it needs attention comes before the passive context reading, and a
+        // saved reading must never hide it.
+        if let Some(group) = b.away().filter(|_| b.busy()) {
+            let place = app.author_name(Some(group));
+            gap(&mut out);
+            let line = if b.status == Status::NeedsYou {
+                Span::styled(format!(" ◆ Needs you in {place} · ! opens it"), t.amber)
+            } else {
+                Span::styled(format!(" {} Working in {place}", spin(app)), t.secondary)
+            };
+            out.lines.push(Line::from(line));
+        }
+        if let Some(percent) = b.context_percent() {
+            // The main conversation's size is a reading of the session, never an estimate; it fades as newer
+            // messages arrive and disappears when either side is unknown.
+            gap(&mut out);
+            let style = if percent >= 80 { t.amber } else { t.dim };
+            out.lines.push(Line::from(Span::styled(format!(" Context {percent}% used"), style)));
+        }
     }
     out
 }

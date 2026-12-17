@@ -183,6 +183,24 @@ fn room_to_reopen(hub: &Hub, owner: &BotConfig, tasks: &[Task], seated: bool) ->
     Ok(hops)
 }
 
+/// The user had the chat say what [`tell`] just passed on to task `id`: the rounds count from it, as from a message they
+/// write in the thread. Saved with the task too, which a thread that starts or is reopened counts on from, and with the
+/// answer it owes the bot.
+pub(super) fn starts_over(hub: &Hub, bot: &str, id: &str) -> Result<()> {
+    let owner = hub.store.bot(bot)?.ok_or_else(|| anyhow!("unknown bot"))?.config;
+    let id = &out_of_archive(hub, &owner, id)?;
+    tasks::change(hub, bot, |tasks| {
+        let id = goes_to(tasks, id, Ended::Reopen)?;
+        let task = tasks::find(tasks, &id)?;
+        task.hops = 1;
+        if let Some(thread) = task.thread.as_deref().filter(|_| task.status != Status::Waiting) {
+            hub.work.answering(thread, 1);
+            super::reply::starts_over(hub, thread);
+        }
+        Ok(())
+    })
+}
+
 /// The task of the box `tasks` words to its task `id` go to: with [`Ended::Reopen`], the one that followed it on its
 /// thread when it ended, else `id` itself.
 fn goes_to(tasks: &[Task], id: &str, ended: Ended) -> Result<String> {

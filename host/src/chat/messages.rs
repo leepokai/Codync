@@ -3,10 +3,12 @@
 use crate::agent::bot::Cmd;
 use crate::analytics;
 use crate::analytics::errors::host_error;
+use crate::chat::work::peer;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, Lane};
 use anyhow::{Context, Result};
 use serde_json::Value;
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -112,9 +114,11 @@ pub fn left_queued(hub: &Hub) -> Vec<Entry> {
 }
 
 /// At host start, once the bots' actors run: the messages [`left_queued`] read go to their bots again, oldest first,
-/// each behind whatever its bot takes over or resumes. Saved plan feedback uses its own handoff; an ordinary message
-/// with no chat to run in (its bot gone, a thread whose task ended) is marked failed.
-pub fn hand_on_queued<'a>(hub: &Arc<Hub>, queued: impl Iterator<Item = &'a Entry> + Clone) {
+/// each behind what its bot takes over or resumes. Plan feedback has its own handoff. A message with no chat left to
+/// run in is marked failed, and the thread that sent it hears so.
+pub fn hand_on_queued(hub: &Arc<Hub>, queued: impl IntoIterator<Item = impl Borrow<Entry>>) {
+    let queued: Vec<_> = queued.into_iter().collect();
+    let queued = queued.iter().map(Borrow::<Entry>::borrow);
     let mut feedback_by_thread = HashMap::<&str, Vec<&Entry>>::new();
     for entry in queued.clone().filter(|e| e.pending_plan_feedback().is_some()) {
         feedback_by_thread.entry(&entry.bot_id).or_default().push(entry);
@@ -139,6 +143,7 @@ pub fn hand_on_queued<'a>(hub: &Arc<Hub>, queued: impl Iterator<Item = &'a Entry
             let mut data = e.data.clone();
             data["status"] = "failed".into();
             hub.set_entry(&e.id, &data);
+            peer::undelivered(hub, &e.bot_id, std::slice::from_ref(&data), peer::Undelivered::Restart);
         }
         analytics::queued_message_restored(hub, outcome);
     }

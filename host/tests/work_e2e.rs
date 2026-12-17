@@ -3457,6 +3457,29 @@ async fn a_thread_stops_waiting_when_the_thread_it_asked_is_stopped() {
     assert_eq!(done["result"], "Heard thread: Ended without answering.", "{done}");
 }
 
+/// A message that waits behind a sibling's turn goes with that sibling's Stop: whoever sent it hears so.
+#[tokio::test]
+async fn a_thread_hears_that_its_message_was_never_read_when_the_other_one_is_stopped() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Refactor|HOLD:never").await;
+    let refactor = task(&host, &bot, "Refactor", "working").await;
+    host.reply(&bot, "ADD OAuth|HOLD:oauth").await;
+    let oauth = task(&host, &bot, "OAuth", "working").await;
+    let tell = json!({"botId": oauth["thread"], "name": "tell_thread",
+        "arguments": {"thread": refactor["id"], "text": "the API moved"}});
+    host.call("chatCall", tell.clone()).await;
+    host.call("chatCall", tell).await;
+    host.reply(&bot, "STEER stop|Refactor").await;
+    task(&host, &bot, "Refactor", "stopped").await;
+    release(&host, &bot, "oauth");
+    let done = task(&host, &bot, "OAuth", "done").await;
+    assert!(done["result"].as_str().is_some_and(|r| r.contains("before it read your message")), "{done}");
+    let entries = history(&host, oauth["thread"].as_str().unwrap()).await;
+    let heard = entries.iter().filter(|e| e["data"]["fromThread"]["ended"] == true).count();
+    assert_eq!(heard, 1, "once: {entries:?}");
+}
+
 #[tokio::test]
 async fn stopping_everything_leaves_a_waiting_thread_no_message() {
     let host = Host::start().await;

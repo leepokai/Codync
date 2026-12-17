@@ -125,6 +125,7 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Android | `cd apps/android && ./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:detekt` (CI: `.github/workflows/android.yml`); `adb install -r -d app/build/outputs/apk/debug/app-debug.apk` installs Codync Dev | JDK 21, Android SDK 37 |
 | Android lint | `cd apps/android && ./gradlew :app:detekt` | JDK 21 |
 | Repository lint | `node tools/repo-lint.mjs` | Node; rules no language linter reaches: [lint rules](clean-code.md#lint-rules) |
+| Swift package pins | `GH_TOKEN=$(gh auth token) python3 tools/check-swift-pins.py` (`--offline` for the agreement check alone) | Python 3; pins Dependabot can't read: [Swift packages](dependency-updates.md#swift-packages-in-appsprojectyml) |
 | Desktop e2e | `cd apps/desktop && npm run dev -- --cdp`, then `npm run e2e` in a second shell | macOS; CI runs it on a headless sandbox ([in CI](test-stack.md#in-ci)) |
 | Cloud | `cd cloud && npm ci && npm test && npm run typecheck`; integration checks: [Cloudflare testing](cloudflare-testing.md) | Node and npm; CI uses Node 24 |
 | Cloud integration | `cd cloud && env -u CODYNC_CLOUD npm run e2e` | Built host; see [Cloudflare testing](cloudflare-testing.md) |
@@ -153,7 +154,9 @@ The same setting turns on `post-checkout`, which seeds each new worktree's Rust 
 
 A commit takes seconds. The hook runs `tools/repo-lint.mjs --staged` (the repository rules, on the files the commit
 changes as the index holds them, invisible or bidi Unicode and secret files such as `.env` or private keys among
-them) and, when the commit changes Rust under `host/`, `cargo fmt --all --check` there (on the files as they are on
+them), `tools/check-swift-pins.py --offline --staged` when the commit changes `apps/project.yml`, a `Package.swift`
+or a `Package.resolved` (the Swift pins agree, read from the staged copies: [Swift packages](dependency-updates.md#swift-packages-in-appsprojectyml))
+and, when the commit changes Rust under `host/`, `cargo fmt --all --check` there (on the files as they are on
 disk). Then the [security scanners](security-check.md#tools) on the staged changes only: `gitleaks` on the staged
 lines (tens of milliseconds), and `actionlint` and `zizmor` when a workflow is staged (under a second). A scanner
 that isn't installed is skipped with a warning naming its `brew install`, since CI's *Security scan* runs it on the

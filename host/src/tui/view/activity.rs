@@ -3,8 +3,8 @@
 
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Bot, Click, Entry, nested, running_turn, working_steps};
-use super::super::l10n::tr;
+use super::super::app::{App, Bot, Click, Entry, nested, running_turn, tool_call_count, working_steps};
+use super::super::l10n::{fill, tr};
 use super::super::md::truncate;
 use super::buffer::u;
 use super::style::{spin, theme};
@@ -20,6 +20,7 @@ pub(super) fn activity(out: &mut Built, app: &App, bot: &Bot, entries: &[&Entry]
     gap(out);
     out.lines.push(Line::from(Span::styled(format!(" {}", bot.name), name_style(&bot.color))));
     let steps = working_steps(entries);
+    let tools = tool_call_count(&steps);
     let open = details
         && app.steps_open.as_ref().is_some_and(|(id, turn)| id == &bot.id && Some(*turn) == running_turn(entries));
     let text = if bot.activity.is_empty() { tr("Working…") } else { tr(&bot.activity) };
@@ -30,9 +31,14 @@ pub(super) fn activity(out: &mut Built, app: &App, bot: &Bot, entries: &[&Entry]
     let hint = if details {
         out.buttons.push((out.lines.len(), 0, u(width), Click::Steps));
         row.push(Span::styled(if open { "  v" } else { "  >" }, t.dim));
-        format!("   {} steps so far · > {} · t full conversation", steps.len(), if open { "hide" } else { "show" })
+        format!(
+            "   {} steps so far{} · > {} · t full conversation",
+            steps.len(),
+            tool_count(tools),
+            if open { "hide" } else { "show" }
+        )
     } else {
-        format!("   {} steps so far · t full conversation", steps.len())
+        format!("   {} steps so far{} · t full conversation", steps.len(), tool_count(tools))
     };
     out.lines.push(Line::from(row));
     out.lines.push(Line::from(Span::styled(hint, t.dim)));
@@ -50,6 +56,16 @@ pub(super) fn activity(out: &mut Built, app: &App, bot: &Bot, entries: &[&Entry]
             out.lines.push(Line::from(Span::styled(format!("   … {earlier} earlier lines · t shows them"), t.dim)));
         }
         out.lines.extend(lines.into_iter().skip(earlier));
+    }
+}
+
+/// The working line's quiet tool-call count; nothing before the first one.
+fn tool_count(count: usize) -> String {
+    if count == 0 {
+        String::new()
+    } else {
+        let key = if count == 1 { "{count} tool call" } else { "{count} tool calls" };
+        format!(" · {}", fill(&tr(key), &[("count", &count.to_string())]))
     }
 }
 
@@ -87,7 +103,7 @@ mod tests {
         }];
         app.steps_open = Some(("bot".into(), 1));
         let (text, buttons) = render_with(&app, &entries, false);
-        assert!(text.contains("1 steps so far · t full conversation"));
+        assert!(text.contains("1 steps so far · 1 tool call · t full conversation"));
         assert!(!text.contains("> show") && !text.contains("> hide") && !text.contains("rg TODO"));
         assert_eq!(buttons, 0);
     }
@@ -128,7 +144,7 @@ mod tests {
         ];
         let (folded, buttons) = render(&app, &entries);
         assert!(folded.contains("Searching files…"));
-        assert!(folded.contains("2 steps so far · > show · t full conversation"));
+        assert!(folded.contains("2 steps so far · 1 tool call · > show · t full conversation"));
         assert!(!folded.contains("Looking for the parser") && !folded.contains("rg TODO"));
         assert_eq!(buttons, 1);
 

@@ -2482,6 +2482,8 @@
   "in background": "在后台运行",
   "{count} s": "{count} 秒",
   "{count} min": "{count} 分钟",
+  "{count} tool call": "{count} 次工具调用",
+  "{count} tool calls": "{count} 次工具调用",
   "Context handoff pending": "上下文交接待进行",
   "Context handed off": "上下文已交接",
   "Same session": "同一会话",

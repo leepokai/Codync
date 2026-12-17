@@ -69,6 +69,9 @@ internal fun workingSteps(entries: List<Entry>): List<Entry> {
     return entries.filter { it.turn == turn && it.isWorkingStep }
 }
 
+/** How many tool calls are among the working `steps` (already the running turn's): what its line counts. */
+internal fun toolCallCount(steps: List<Entry>): Int = steps.count { it.kind == "tool" }
+
 /** Steps with each subagent's steps right under the call that launched it (`parent`, in the same turn), `depth`
  *  deeper. A step whose launch isn't among them stays where it is. */
 internal fun nestedSteps(steps: List<Entry>): List<Pair<Entry, Int>> {

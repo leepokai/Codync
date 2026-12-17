@@ -134,15 +134,16 @@ The capsule above the composer isn't an entry: it is the bot's `work`.
 
 The working line under the last message shows the bot's activity; composing a `send_message`
 reads as **Typing…** (`activity()` in `agent/bot/tool_entry.rs`). The activity indicator shows an
-animated orb, a short status and elapsed time, in a pill no wider than an agent bubble whose status
-truncates to one line. Replies arrive as complete messages.
+animated orb, a short status, how many tool calls the running turn has made (once it has made one)
+and elapsed time, in a pill no wider than an agent bubble whose status truncates to one line. Replies
+arrive as complete messages.
 
 **Show thinking details** (Settings › Chat; each device's own choice, off by default) decides whether the pill
 unfolds; off, it stays a plain status line. On, the pill ends in a chevron, and a tap (click) unfolds the running
 turn's steps inside it:
 the turn's thinking text, narration (never a `(pass)`), tool calls (MCP tools included) and plan, in order, with each
 tool's output and diffs one more tap away. The pill widens to an agent bubble's width, the steps
-scroll inside it past 280 pt and follow new ones until the reader scrolls up, and each turn starts
+scroll inside it past 280 pt, opening on the newest step and following new ones until the reader scrolls up, and each turn starts
 folded; the pill leaves with the turn. The host sets `bookkeeping` on every tool entry: `true` for
 the bot's own bookkeeping (a `send_message` call, a `memory` MCP call, or a call naming a file in a
 memory folder the bot sees), which the steps leave out, as the working line does. A host older than
@@ -198,8 +199,9 @@ menu on the iPhone and Android, its actions on the desktop). It contains narrati
 thoughts, tools and previous turns, and follows new steps until the reader scrolls up.
 On the terminal, with thinking details turned on (`^k` › Show thinking details, kept in
 `tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last
-14 lines), `t` opens Full conversation, and the working line keeps the count of steps so far;
-once the turn ends, its last message's `↳ N steps` line counts them the same way.
+14 lines), `t` opens Full conversation, and the working line keeps the counts of steps and tool calls
+so far; once the turn ends, its last message's `↳ N steps` line counts them the same way. A thread's
+heading carries the same tool-call count while it works.
 
 ## Motion and scrolling
 

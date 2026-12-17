@@ -94,7 +94,7 @@ struct DreamSettings: View {
                 let start = own.map { AgentLogin(backend: $0.id, loginProfile: bot.loginProfile) }
                     ?? backends.first { $0.available }.map { AgentLogin(backend: $0.id, loginProfile: nil) }
                 fix(pick ? start.map(picked) : nil)
-            }), options: [(false, L10n.tr("Same as this bot")), (true, L10n.tr("Pick one"))]))
+            }), options: [(false, L10n.tr("Same as this bot")), (true, L10n.tr("Pick one"))], fitsAvailableWidth: true))
             if let fixed = bot.dreamAgent {
                 // The store's step, not the view's copy: the model picker writes twice in a row (model, then options).
                 AgentStepRow(title: "Dreaming's agent", agent: Binding(get: { host.bots[bot.id]?.dreamAgent ?? fixed }, set: { fix($0) }), bot: bot,
@@ -108,7 +108,7 @@ struct DreamSettings: View {
                     set { $0.dreamModelRule = rule; $1.dreamModelRule = rule }
                 }), options: [(.same, L10n.tr("Same as the bot")),
                               (.cheapest, cheapestLabel(backends.first { $0.id == bot.backend }, models.catalog)),
-                              (.perAgent, L10n.tr("Per agent"))]))
+                              (.perAgent, L10n.tr("Per agent"))], fitsAvailableWidth: true))
                 if bot.dreamModelRule == .perAgent {
                     let available = backends.filter(\.available)
                     ForEach(available.filter { $0.id == bot.backend } + available.filter { $0.id != bot.backend }) { backend in
@@ -118,10 +118,10 @@ struct DreamSettings: View {
             }
             row("Runs after quiet time", ChoicePicker(selection: Binding(get: { bot.dreamIdleMinutes ?? Self.defaults.idle }, set: { n in
                 set { $0.dreamIdleMinutes = n; $1.dreamIdleMinutes = n }
-            }), options: Self.idle.map { ($0, L10n.tr("{count} min").replacingOccurrences(of: "{count}", with: "\($0)")) }))
+            }), options: Self.idle.map { ($0, L10n.tr("{count} min").replacingOccurrences(of: "{count}", with: "\($0)")) }, fitsAvailableWidth: true))
             row("Messages a run", ChoicePicker(selection: Binding(get: { bot.dreamBatch ?? Self.defaults.batch }, set: { n in
                 set { $0.dreamBatch = n; $1.dreamBatch = n }
-            }), options: Self.batch.map { ($0, "\($0)") }))
+            }), options: Self.batch.map { ($0, "\($0)") }, fitsAvailableWidth: true))
         }
         .task(id: models.key(host, backend: bot.backend, loginProfile: bot.loginProfile)) {
             await models.load(host, backend: bot.backend, loginProfile: bot.loginProfile, animation: Motion.layout)
@@ -130,7 +130,7 @@ struct DreamSettings: View {
 
     private func row(_ title: String, _ picker: some View) -> some View {
         HStack(spacing: 8) {
-            Text(L10n.tr(title)).frame(maxWidth: .infinity, alignment: .leading)
+            Text(L10n.tr(title)).frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
             picker
         }
     }
@@ -158,7 +158,7 @@ private struct PerAgentModelRow: View {
                 var map = bot.dreamModels ?? [:]
                 map[backend.id] = id.isEmpty ? nil : id
                 host.setMemorySetting(bot) { $0.dreamModels = map; $1.dreamModels = map }
-            }), options: options)
+            }), options: options, fitsAvailableWidth: true)
         }
         .task(id: models.key(host, backend: backend.id, loginProfile: nil)) {
             await models.load(host, backend: backend.id, loginProfile: nil, animation: Motion.layout)

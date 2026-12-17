@@ -21,7 +21,8 @@ const prCommits = [
 // Commits on dev: an older one credits 12; this pull request's own credit 11 again and must not count.
 const history = [['m', 'merge'], ['a2', prCommits[1][1]], ['a1', prCommits[0][1]], ['old', `fix: before\n\n${trailer(12)}`]]
 
-function fakes(pull = {}) {
+/** `posted` is what's already commented on the pull request, as [author, body]. */
+function fakes(pull = {}, posted = []) {
   const comments = []
   const gh = (args) => {
     const [cmd, path] = args
@@ -33,6 +34,10 @@ function fakes(pull = {}) {
     const id = path.match(/^user\/(\d+)$/)?.[1]
     if (id === '15') throw Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)' })
     if (id) return JSON.stringify(users[id])
+    if (args.includes('--paginate') && args.includes(`repos/${repo}/issues/30/comments`)) {
+      assert.match(args.at(-1), /select\(\.user\.login == "github-actions\[bot\]"\)/)
+      return posted.filter(([author]) => author === 'github-actions[bot]').map(([, body]) => JSON.stringify(body)).join('\n')
+    }
     if (path === `repos/${repo}/issues/30/comments`) {
       if (args.includes(`body=${message('broken')}`)) throw Object.assign(new Error('gh failed'), { stderr: 'HTTP 502' })
       comments.push(args.at(-1))
@@ -59,6 +64,11 @@ assert.deepEqual(f.comments, [`body=${message('first')}`, `body=${message('squas
 f = fakes()
 assert.deepEqual(invite('30', { repo, ...f, dryRun: true }).invited, ['first', 'broken', 'squashed'])
 assert.deepEqual(f.comments, [])
+
+// A rerun after a partial failure skips who this pull request's comments already invited; only the workflow's count.
+f = fakes({}, [['github-actions[bot]', message('first')], ['someone', message('squashed')]])
+assert.deepEqual(invite('30', { repo, ...f }).invited, ['squashed'])
+assert.deepEqual(f.comments, [`body=${message('squashed')}`])
 
 // Only our own pull requests merged into dev: never an outside one, main, a fork's branch or an unmerged one.
 for (const pull of [{ user: { login: 'someone' } }, { base: { ref: 'main' } }, { head: { repo: { full_name: 'fork/Codync' } } }, { merged_at: null }]) {

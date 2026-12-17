@@ -34,7 +34,9 @@ the GitHub roles.
 
 `.github/workflows/contributor.yml` comments the link on a contributor's first merged pull request and first
 issue, and on our pull request that first credits someone as co-author (`tools/contributor-invite.mjs`; run it from
-*Actions → contributor → Run workflow* for one that merged before the workflow had this, a dry run by default). The onboarding Server Guide has a "Link your GitHub" to-do that leads to the link in #welcome.
+*Actions → contributor → Run workflow* for one that merged before the workflow had this, a dry run
+by default; a rerun skips who was already invited there). The onboarding Server Guide has a "Link your GitHub" to-do
+that leads to the link in #welcome.
 
 ## Setup
 

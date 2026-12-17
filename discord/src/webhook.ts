@@ -61,13 +61,24 @@ async function creditCoAuthors(env: Env, pr: Item & { merge_commit_sha: string }
   // A squash merge writes the credit into its own commit only.
   commits.push(await json<Commit>(`https://api.github.com/repos/${env.REPO}/commits/${pr.merge_commit_sha}`, github(env)));
   const [contributor] = roles(env);
-  for (const id of coAuthorIds(commits.map((c) => c.commit.message).join("\n"))) {
-    if (id === String(pr.user.id)) continue;
+  const ids = coAuthorIds(commits.map((c) => c.commit.message).join("\n")).filter((id) => id !== String(pr.user.id));
+  // Every credit is saved before any role, so a failed award costs nobody theirs.
+  for (const id of ids) {
     const key = `coauthor:${id}`;
     if (!(await env.LINKS.get(key))) await env.LINKS.put(key, String(pr.number));
-    const discordId = await env.LINKS.get(`github:${id}`);
-    if (discordId) await award(env, discordId, contributor, await githubLogin(env, id), `co-author of PR #${pr.number}`, pr.html_url);
   }
+  let failed = 0;
+  for (const id of ids) {
+    try {
+      const discordId = await env.LINKS.get(`github:${id}`);
+      if (discordId) await award(env, discordId, contributor, await githubLogin(env, id), `co-author of PR #${pr.number}`, pr.html_url);
+    } catch (e) {
+      failed++;
+      console.error("co-author award failed", { pr: pr.number, github: id, error: String(e) });
+    }
+  }
+  // The delivery still fails on GitHub, where it can be redelivered: roles already given are skipped.
+  if (failed > 0) throw new Error(`${failed} co-author award(s) failed for PR #${pr.number}`);
 }
 
 async function award(env: Env, discordId: string, role: Role, login: string, what: string, url: string): Promise<void> {

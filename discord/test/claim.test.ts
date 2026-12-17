@@ -17,7 +17,7 @@ const env = {
 const github = { type: "github", id: "7", verified: true };
 
 /** Stubs every upstream call and records the ones with effects: join, role, notify. */
-function stub({ connections = [github] as object[], prs = 0, issues = 0, held = [] as string[], member = true, commits = [] as string[], found = [] as string[] } = {}) {
+function stub({ connections = [github] as object[], prs = 0, issues = 0, held = [] as string[], member = true, commits = [] as string[], found = [] as string[], broken = "" } = {}) {
   const calls: string[] = [];
   globalThis.fetch = (async (input: string, init?: RequestInit) => {
     const url = String(input);
@@ -30,6 +30,7 @@ function stub({ connections = [github] as object[], prs = 0, issues = 0, held = 
       return Response.json(good ? { access_token: "gho" } : { error: "bad_verification_code" });
     }
     if (url === "https://api.github.com/user") return Response.json({ id: 7 });
+    if (url.endsWith("/user/9")) return Response.json({ login: "nine" });
     if (url.endsWith("/user/7")) return Response.json({ login: "octo" });
     if (url.includes("/pulls/30/commits?")) return Response.json(commits.map((message) => ({ commit: { message } })));
     if (url.endsWith("/commits/m30")) return Response.json({ commit: { message: "merge\n\nCo-authored-by: Ten <10+ten@users.noreply.github.com>" } });
@@ -42,6 +43,7 @@ function stub({ connections = [github] as object[], prs = 0, issues = 0, held = 
       assert.match(q, /repo:leepokai\/Codync .* author:octo/);
       return Response.json({ total_count: q.includes("is:pr is:merged") ? prs : issues });
     }
+    if (broken && url.endsWith(`/guilds/guild/members/${broken}`)) return new Response("down", { status: 503 });
     if (url.endsWith("/guilds/guild/members/42") && method === "PUT") {
       assert.equal(JSON.parse(String(init?.body)).access_token, "user");
       calls.push("join");
@@ -181,6 +183,15 @@ assert.deepEqual(calls, ["role contributor", "notify <@42> ([octo](https://githu
 assert.equal(links.get("coauthor:7"), "30");
 assert.equal(links.get("coauthor:9"), "30");
 assert.equal(links.get("coauthor:10"), "30");
+
+// One member's failed award keeps every credit and the others' roles; the delivery still fails, so it can be redelivered.
+links.clear();
+links.set("github:9", "43");
+links.set("github:7", "42");
+calls = stub({ commits: [credit[1], credit[0]], broken: "43" });
+assert.equal(await hook("pull_request", ours()), 502);
+assert.deepEqual(calls.map((call) => call.split(" ")[0]), ["role", "notify"]);
+assert.deepEqual(["7", "9", "10"].map((id) => links.get(`coauthor:${id}`)), ["30", "30", "30"]);
 
 // Linking later: the remembered credit earns Contributor, and so does a credit only the commit search finds.
 links.delete("github:7");

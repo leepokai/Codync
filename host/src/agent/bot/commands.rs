@@ -125,9 +125,28 @@ pub fn listed(store: &Store, cfg: &BotConfig, agent: &str) -> Vec<AgentCommand> 
 
 /// The `SKILL.md` of the skill `name` that `agent` lists for `cfg`'s bot, where the agent itself would take it from
 /// (`codync_agent::skill_files`). Blocking: it looks at the disk.
-pub fn skill_file(cfg: &BotConfig, agent: &str, name: &str) -> Option<PathBuf> {
+fn skill_file(cfg: &BotConfig, agent: &str, codex_home: Option<&Path>, name: &str) -> Option<PathBuf> {
     let home = dirs::home_dir()?;
-    skill_files::find(agent, Path::new(&cfg.cwd), &home, name)
+    skill_files::find_with_codex_home(agent, Path::new(&cfg.cwd), &home, codex_home, name)
+}
+
+/// Codex's config folder when overridden for a bot on `login_profile` (`CODEX_HOME` of its login profile, else saved
+/// for Codex, else `env_codex`). `None` for other agents or Codex's default `~/.codex`.
+fn codex_home(store: &Store, agent: &str, login_profile: Option<&str>, env_codex: Option<&Path>) -> Option<PathBuf> {
+    if codync_agent::backends::agent_id(agent) != "codex" {
+        return None;
+    }
+    let set = crate::agent::auth::launch_value(store, "codex", login_profile, "CODEX_HOME").unwrap_or_else(|error| {
+        tracing::debug!(error = format!("{error:#}"), "couldn't read Codex's CODEX_HOME");
+        None
+    });
+    set.filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env_codex.filter(|dir| !dir.as_os_str().is_empty()).map(Path::to_path_buf))
+}
+
+fn env_codex_home() -> Option<PathBuf> {
+    std::env::var_os("CODEX_HOME").filter(|dir| !dir.is_empty()).map(PathBuf::from)
 }
 
 /// What [`remark_saved`] changed.
@@ -168,15 +187,22 @@ impl PluginNames {
 /// came or went) would otherwise wait for the bot's agent to start again. A list the bot's agent replaced meanwhile
 /// is left as it is. Blocking: it looks at the disk; run once as the host starts.
 pub fn remark_saved(store: &Store) -> Remarked {
-    dirs::home_dir().map(|home| remark_saved_in(store, &home)).unwrap_or_default()
+    let env_home = env_codex_home();
+    dirs::home_dir().map(|home| remark_saved_with(store, &home, env_home.as_deref())).unwrap_or_default()
 }
 
 /// [`remark_saved`] with the user's `home`.
+#[cfg(test)]
 fn remark_saved_in(store: &Store, home: &Path) -> Remarked {
+    remark_saved_with(store, home, None)
+}
+
+/// [`remark_saved`] with the user's `home` and optional ambient `CODEX_HOME`.
+fn remark_saved_with(store: &Store, home: &Path, env_codex: Option<&Path>) -> Remarked {
     let mut remarked = Remarked::default();
-    // Lists repeat the same names: each looked up once per agent and folder, a plugin's once per agent.
-    let mut found: HashMap<(String, String, String), bool> = HashMap::new();
-    let mut plugins: HashMap<(String, String), bool> = HashMap::new();
+    // Lists repeat the same names: each looked up once per agent and folder, a plugin's once per agent and CODEX_HOME.
+    let mut found: HashMap<(String, String, Option<PathBuf>, String), bool> = HashMap::new();
+    let mut plugins: HashMap<(String, Option<PathBuf>, String), bool> = HashMap::new();
     for saved_key in store.kv_prefix(KEY_PREFIX) {
         let Some(id) = saved_key.strip_prefix(KEY_PREFIX) else { continue };
         let Some(text) = store.kv_get(&saved_key) else { continue };
@@ -186,18 +212,27 @@ fn remark_saved_in(store: &Store, home: &Path) -> Remarked {
         if bot.deleted {
             continue;
         }
+        let codex = codex_home(store, &saved.agent, bot.config.login_profile.as_deref(), env_codex);
         let (mut marked, mut unmarked) = (0, 0);
         for c in &mut saved.commands {
             let skill = if c.name.contains(':') {
-                *plugins.entry((saved.agent.clone(), c.name.clone())).or_insert_with(|| {
-                    let entry = skill_files::plugin_entry(&saved.agent, home, &c.name);
+                *plugins.entry((saved.agent.clone(), codex.clone(), c.name.clone())).or_insert_with(|| {
+                    let entry =
+                        skill_files::plugin_entry_with_codex_home(&saved.agent, home, codex.as_deref(), &c.name);
                     remarked.plugin.count(entry.as_ref());
                     matches!(entry, Some(PluginEntry::Skill(_)))
                 })
             } else {
-                let at = (saved.agent.clone(), bot.config.cwd.clone(), c.name.clone());
+                let at = (saved.agent.clone(), bot.config.cwd.clone(), codex.clone(), c.name.clone());
                 *found.entry(at).or_insert_with(|| {
-                    skill_files::find(&saved.agent, Path::new(&bot.config.cwd), home, &c.name).is_some()
+                    skill_files::find_with_codex_home(
+                        &saved.agent,
+                        Path::new(&bot.config.cwd),
+                        home,
+                        codex.as_deref(),
+                        &c.name,
+                    )
+                    .is_some()
                 })
             };
             marked += usize::from(skill && !c.skill);
@@ -240,9 +275,14 @@ pub fn listed_skills(hub: &Hub, cfg: &BotConfig, text: &str) -> NamedSkills {
         return NamedSkills::default();
     }
     let agent = hub.running_agent(cfg);
+    let rt = hub.runtime(&cfg.id);
+    let login_profile =
+        rt.agent_step.as_ref().map_or(cfg.login_profile.as_deref(), |step| step.login_profile.as_deref());
+    let env_home = env_codex_home();
+    let codex = codex_home(&hub.store, &agent, login_profile, env_home.as_deref());
     let mut skills = NamedSkills::default();
     for command in listed(&hub.store, cfg, &agent).into_iter().filter(|c| c.skill && named.contains(c.name.as_str())) {
-        match skill_file(cfg, &agent, &command.name) {
+        match skill_file(cfg, &agent, codex.as_deref(), &command.name) {
             Some(file) => skills.found.push((command.name, file)),
             None => skills.gone.push(command.name),
         }
@@ -254,7 +294,13 @@ impl Actor {
     /// Keeps the commands the running agent just listed, and tells the apps when they changed.
     pub(super) fn note_commands(&self, commands: &[Command]) {
         let agent = &self.cfg.backend;
-        let commands = parse(commands, |name| skill_file(&self.cfg, agent, name).is_some());
+        let running_codex = (codync_agent::backends::agent_id(agent) == "codex")
+            .then(|| self.conn.as_ref().and_then(|c| c.codex_home.as_deref()).map(PathBuf::from))
+            .flatten();
+        let env_home = env_codex_home();
+        let codex = running_codex
+            .or_else(|| codex_home(&self.hub.store, agent, self.cfg.login_profile.as_deref(), env_home.as_deref()));
+        let commands = parse(commands, |name| skill_file(&self.cfg, agent, codex.as_deref(), name).is_some());
         let listed = Listed { agent: agent.clone(), commands };
         let text = serde_json::to_string(&listed).expect("a command list is plain data and always serializes");
         let key = key(&self.cfg.id);
@@ -465,5 +511,43 @@ mod tests {
             "and the agent's own `fast` stays off the list"
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_codex_bot_with_a_saved_codex_home_resolves_its_skills_and_plugins() {
+        use crate::LockExt as _;
+        let hub = crate::chat::calls::context::tests::hub();
+        *hub.store.secret_key.locked() = Some(zeroize::Zeroizing::new(vec![7; 32]));
+        let root = std::env::temp_dir().join(format!("codync-codex-home-cmds-{}", uuid::Uuid::new_v4()));
+        let (home, custom, project) = (root.join("home"), root.join("codex-home"), root.join("project"));
+        let user_skill = custom.join("skills/profile-skill/SKILL.md");
+        let plugin_skill = custom.join("plugins/cache/market/tools/1.0.0/skills/lint/SKILL.md");
+        std::fs::create_dir_all(user_skill.parent().expect("parent")).unwrap();
+        std::fs::write(&user_skill, "---\nname: profile-skill\n---\n").unwrap();
+        std::fs::create_dir_all(plugin_skill.parent().expect("parent")).unwrap();
+        std::fs::write(&plugin_skill, "---\nname: lint\n---\n").unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+
+        let saved_env = json!({"CODEX_HOME": custom}).to_string();
+        crate::market::vault::write(&hub.store, "agent-env:codex", &saved_env).expect("save CODEX_HOME");
+        let mut cfg = crate::chat::calls::context::tests::bot("b", "CodexBot", &project.to_string_lossy());
+        cfg.backend = "codex".into();
+        hub.store.save_bot(&cfg).unwrap();
+
+        let list = json!({"agent": "codex", "commands": [
+            {"name": "profile-skill"},
+            {"name": "tools:lint"},
+            {"name": "compact"},
+        ]});
+        hub.store.kv_set(&key("b"), &list.to_string()).unwrap();
+
+        let remarked = remark_saved_in(&hub.store, &home);
+        assert_eq!(remarked.marked, 2, "both user and plugin skills in CODEX_HOME are marked");
+        assert_eq!(remarked.plugin, PluginNames { skills: 1, commands: 0, unknown: 0 });
+        assert_eq!(
+            listed_skills(&hub, &cfg, "run /profile-skill and /tools:lint").found,
+            [("profile-skill".to_owned(), user_skill.clone()), ("tools:lint".to_owned(), plugin_skill.clone())]
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

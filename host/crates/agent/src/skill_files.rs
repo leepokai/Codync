@@ -23,8 +23,21 @@ const USER_FIRST_OWN_ONLY: &[&str] = &["claude"];
 /// itself would take it from; `None` when there's no such file, or `name` isn't a plain folder name. Blocking: it
 /// looks at the disk.
 pub fn find(agent: &str, project: &Path, home: &Path, name: &str) -> Option<PathBuf> {
+    find_with_codex_home(agent, project, home, None, name)
+}
+
+/// Like [`find`], with Codex's own `codex_home` (`CODEX_HOME`, e.g. a login profile's slot) in place of
+/// `<home>/.codex`.
+pub fn find_with_codex_home(
+    agent: &str,
+    project: &Path,
+    home: &Path,
+    codex_home: Option<&Path>,
+    name: &str,
+) -> Option<PathBuf> {
+    let agent = crate::backends::agent_id(agent);
     if name.contains(':') {
-        return match plugin_entry(agent, home, name) {
+        return match plugin_entry_with_codex_home(agent, home, codex_home, name) {
             Some(PluginEntry::Skill(file)) => Some(file),
             _ => None,
         };
@@ -44,7 +57,11 @@ pub fn find(agent: &str, project: &Path, home: &Path, name: &str) -> Option<Path
     );
     let user_dirs = with_shared(USER_DIRS.iter().filter(|(a, _)| *a == agent).map(|(_, dir)| *dir).collect());
     let project_dirs = project_dirs.into_iter().map(|dir| project.join(dir));
-    let user_dirs = user_dirs.into_iter().map(|dir| home.join(dir));
+    let custom_codex = codex_home.filter(|p| !p.as_os_str().is_empty());
+    let user_dirs = user_dirs.into_iter().map(|dir| match (agent, dir, custom_codex) {
+        ("codex", ".codex/skills", Some(custom)) => custom.join("skills"),
+        _ => home.join(dir),
+    });
     let dirs: Vec<PathBuf> =
         if own_only { user_dirs.chain(project_dirs).collect() } else { project_dirs.chain(user_dirs).collect() };
     dirs.into_iter().map(|dir| dir.join(name).join("SKILL.md")).find(|f| f.is_file())
@@ -75,19 +92,35 @@ pub enum PluginEntry {
 /// plugins Codync knows. Blocking: it looks at the disk. (`host/src/agent/gear/plugins.rs` reads the same layouts
 /// for the plugins' list.)
 pub fn plugin_entry(agent: &str, home: &Path, name: &str) -> Option<PluginEntry> {
+    plugin_entry_with_codex_home(agent, home, None, name)
+}
+
+/// Like [`plugin_entry`], with Codex's own `codex_home` (`CODEX_HOME`) in place of `<home>/.codex`.
+pub fn plugin_entry_with_codex_home(
+    agent: &str,
+    home: &Path,
+    codex_home: Option<&Path>,
+    name: &str,
+) -> Option<PluginEntry> {
+    let agent = crate::backends::agent_id(agent);
     let (plugin, item) = name.split_once(':')?;
     if !plain(plugin) || !plain(item) {
         return None;
     }
     let (installs, manifest) = match agent {
         "claude" => (claude_installs(home, plugin), ".claude-plugin/plugin.json"),
-        "codex" => (codex_installs(home, plugin), ".codex-plugin/plugin.json"),
+        "codex" => (codex_installs(&codex_dir(home, codex_home), plugin), ".codex-plugin/plugin.json"),
         _ => return None,
     };
     if installs.is_empty() {
         return None;
     }
     Some(installs.iter().find_map(|dir| entry_in(dir, manifest, item)).unwrap_or(PluginEntry::Unknown))
+}
+
+/// Codex's config folder: `codex_home` when set, else `<home>/.codex`.
+fn codex_dir(home: &Path, codex_home: Option<&Path>) -> PathBuf {
+    codex_home.filter(|p| !p.as_os_str().is_empty()).map_or_else(|| home.join(".codex"), Path::to_path_buf)
 }
 
 /// What `item` is in the plugin installed in `dir`, if the plugin has it: a command, or a skill in `skills/` or in a
@@ -162,17 +195,17 @@ fn claude_indexed(home: &Path, plugin: &str) -> Vec<PathBuf> {
 
 /// The versions of `plugin` in Codex's plugin cache, newest first, from the marketplaces `config.toml` enables it
 /// from before the others.
-fn codex_installs(home: &Path, plugin: &str) -> Vec<PathBuf> {
-    let enabled = codex_enabled(home, plugin);
-    let mut markets = subdirs(&home.join(".codex/plugins/cache"));
+fn codex_installs(codex_home: &Path, plugin: &str) -> Vec<PathBuf> {
+    let enabled = codex_enabled(codex_home, plugin);
+    let mut markets = subdirs(&codex_home.join("plugins/cache"));
     markets.sort_by_key(|market| !market.file_name().is_some_and(|m| enabled.iter().any(|e| e.as_str() == m)));
     markets.into_iter().flat_map(|market| subdirs(&market.join(plugin))).collect()
 }
 
 /// The marketplaces Codex's `config.toml` turns `plugin` on from (`[plugins."<plugin>@<marketplace>"]`, not
 /// `enabled = false`).
-fn codex_enabled(home: &Path, plugin: &str) -> Vec<String> {
-    let Some(doc) = std::fs::read_to_string(home.join(".codex/config.toml"))
+fn codex_enabled(codex_home: &Path, plugin: &str) -> Vec<String> {
+    let Some(doc) = std::fs::read_to_string(codex_home.join("config.toml"))
         .ok()
         .and_then(|text| text.parse::<toml_edit::DocumentMut>().ok())
     else {
@@ -323,6 +356,46 @@ mod tests {
         .unwrap();
         assert_eq!(find("codex", &project, &home, "tools:lint"), Some(bundled.join("1.10.0/skills/lint/SKILL.md")));
         assert_eq!(find("custom", &project, &home, "eli5:eli5"), None, "an agent without plugins Codync knows");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn codex_custom_home_is_used_for_user_and_plugin_skills() {
+        let root = std::env::temp_dir().join(format!("codync-codex-home-skills-{}", std::process::id()));
+        let (project, home, custom) = (root.join("project"), root.join("home"), root.join("profile"));
+        skill(&home.join(".codex/skills/default-only"));
+        skill(&home.join(".agents/skills/shared"));
+        skill(&project.join(".agents/skills/repo"));
+        skill(&custom.join("skills/profile-skill"));
+        let plug = custom.join("plugins/cache/market/tools/1.0.0/skills/lint");
+        skill(&plug);
+        std::fs::write(custom.join("config.toml"), "[plugins.\"tools@market\"]\nenabled = true\n").unwrap();
+
+        assert_eq!(
+            find_with_codex_home("codex", &project, &home, Some(&custom), "profile-skill"),
+            Some(custom.join("skills/profile-skill/SKILL.md"))
+        );
+        assert_eq!(
+            find_with_codex_home("codex", &project, &home, Some(&custom), "default-only"),
+            None,
+            "an isolated CODEX_HOME doesn't read ~/.codex/skills"
+        );
+        assert_eq!(
+            find_with_codex_home("codex", &project, &home, Some(&custom), "repo"),
+            Some(project.join(".agents/skills/repo/SKILL.md"))
+        );
+        assert_eq!(
+            find_with_codex_home("codex", &project, &home, Some(&custom), "shared"),
+            Some(home.join(".agents/skills/shared/SKILL.md"))
+        );
+        assert_eq!(
+            find_with_codex_home("codex", &project, &home, Some(&custom), "tools:lint"),
+            Some(plug.join("SKILL.md"))
+        );
+        assert_eq!(
+            plugin_entry_with_codex_home("codex", &home, Some(&custom), "tools:lint"),
+            Some(PluginEntry::Skill(plug.join("SKILL.md")))
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

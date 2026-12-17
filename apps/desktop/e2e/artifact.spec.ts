@@ -168,6 +168,7 @@ test("an artifact's bottom buttons stay above the message box", () =>
     const cdp = await page.context().newCDPSession(page)
     const frame = layer.locator('iframe').contentFrame()
     const composer = layer.locator('.composer .composer-input')
+    const dock = layer.locator('.composer-dock')
     const clickBoth = async () => {
       for (const id of ['#pinned', '#last']) {
         const button = frame.locator(id)
@@ -177,16 +178,17 @@ test("an artifact's bottom buttons stay above the message box", () =>
         await button.click()
         await expect(button).toHaveText('Clicked')
       }
-      const [view, dock] = [await layer.locator('iframe').boundingBox(), await layer.locator('.composer-dock').boundingBox()]
-      expect(view!.y + view!.height, 'the page ends where the message box starts').toBeCloseTo(dock!.y, 0)
-      return dock!.height
+      const view = (await layer.locator('iframe').boundingBox())!
+      const box = (await dock.boundingBox())!
+      expect(view.y + view.height, 'the page ends where the message box starts').toBeCloseTo(box.y, 0)
+      return box.height
     }
     try {
       await expect(composer).toBeVisible()
       const oneLine = await clickBoth()
       await shoot(layer, test.info().outputPath('artifact-bottom.png'))
       await composer.fill(Array.from({ length: 8 }, (_, line) => `Line ${line}`).join('\n'))
-      await expect.poll(async () => (await layer.locator('.composer-dock').boundingBox())!.height).toBeGreaterThan(oneLine + 40)
+      await expect.poll(async () => (await dock.boundingBox())!.height).toBeGreaterThan(oneLine + 40)
       await clickBoth()
       await shoot(layer, test.info().outputPath('artifact-bottom-tall-box.png'))
       await setViewport(cdp, 720, 520)

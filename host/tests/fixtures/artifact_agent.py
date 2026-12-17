@@ -79,10 +79,10 @@ def prompt(message):
             results.append(call('publish_artifact', {'path':'absolute.html', 'title':'Absolute report'}))
         elif 'bottom-artifact' in text:
             # A button at the very end of a long page, and one the page pins to the bottom of its window.
-            button = "onclick=\"this.textContent='Clicked'\" style=\"width:50%;height:40px"
-            (cwd / 'bottom.html').write_text('<!doctype html><html><body style="margin:0"><p style="height:1600px;margin:0">Bottom report</p>'
-                f'<button id="last" {button}">Last button</button>'
-                f'<button id="pinned" {button};position:fixed;bottom:0;right:0">Pinned button</button></body></html>')
+            click = 'onclick="this.textContent=\'Clicked\'"'
+            (cwd / 'bottom.html').write_text('<!doctype html><html><head><style>'
+                'body{margin:0}p{height:1600px;margin:0}button{width:50%;height:40px}#pinned{position:fixed;bottom:0;right:0}</style></head><body>'
+                f'<p>Bottom report</p><button id="last" {click}>Last button</button><button id="pinned" {click}>Pinned button</button></body></html>')
             results.append(call('publish_artifact', {'path':'bottom.html', 'title':'Bottom report'}))
         elif 'quiet-new' in text:
             (cwd / 'report.html').write_text('<h1>Weekly report</h1>')

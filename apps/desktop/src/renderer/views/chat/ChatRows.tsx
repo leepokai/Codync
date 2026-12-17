@@ -127,9 +127,9 @@ export function AuthorLabel({ botId, name, from }: { botId?: string | null; name
   const store = useStore()
   const bot = botId ? store.bots.get(botId) : undefined
   return (
-    <HStack gap={8}>
+    <HStack gap={8} className="author-label">
       {bot ? <BotAvatar bot={bot} size={26} animated={false} /> : null}
-      <Text size="subheadline" weight="medium" tone="secondary" style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(botId, name)}</Text>
+      <Text size="subheadline" weight="medium" tone="secondary" truncate style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(botId, name)}</Text>
       {from ? <AskingThread from={from} /> : null}
     </HStack>
   )

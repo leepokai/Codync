@@ -150,6 +150,8 @@ Both servers (`codync-host mcp network` and `mcp.codync.dev`) speak the MCP Task
 - Threads say **Started by <app> (MCP)** under their title (desktop, iPhone, Android) and in the terminal UI's
   thread details. The wire field is `startedBy: {label, client, level}`, absent on the
   user's own threads.
+- What an app writes to a thread is a quote that names the app and, when its turn ran below the thread's own
+  permissions, the level it was held to: [whose words a thread got](work.md#whose-words-a-thread-got).
 - The MCP access section lists the apps, each with its level, days left, renew and revoke; sessions on this
   computer and cloud assistants are on the Network page's access rules. A host before MCP access answers `unknown method`, and the section hides itself.
 - An audit log of the last 500 calls (`mcp.audit`: client, tool, outcome, code, time; never arguments) comes with

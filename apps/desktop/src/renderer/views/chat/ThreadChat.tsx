@@ -276,15 +276,18 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
               <BackgroundCapsule task={task} />
               {!panel.covered ? <MovedThreadEdits key={JSON.stringify([bot.id, task.id, threadId])} thread={thread} threadId={threadId} /> : null}
               {task.talk && restoringDraft ? (
-                <HStack gap={8} justify="center" className="work-thread-note">
-                  <Text size="footnote" tone="secondary" role="status">{draftStatus}</Text>
-                  {shelfState === 'failed' || shelfState === 'retrying' ? (
-                    <IconButton title="Try again" icon="arrow.clockwise" size={24}
-                      disabled={!store.canRetryThreadDraft(thread, threadId)}
-                      onClick={() => void store.retryThreadDraft(thread, threadId, draftRecovery.current?.signal)} />
-                  ) : null}
-                  {isLive(task) ? <IconButton title="Stop" icon="stop.fill" size={24} disabled={store.isOffline} onClick={() => setStopping(true)} /> : null}
-                </HStack>
+                <>
+                  <HStack gap={8} justify="center" className="work-thread-note">
+                    <Text size="footnote" tone="secondary" role="status">{draftStatus}</Text>
+                    {shelfState === 'failed' || shelfState === 'retrying' ? (
+                      <IconButton title="Try again" icon="arrow.clockwise" size={24}
+                        disabled={!store.canRetryThreadDraft(thread, threadId)}
+                        onClick={() => void store.retryThreadDraft(thread, threadId, draftRecovery.current?.signal)} />
+                    ) : null}
+                    {isLive(task) ? <IconButton title="Stop" icon="stop.fill" size={24} disabled={store.isOffline} onClick={() => setStopping(true)} /> : null}
+                  </HStack>
+                  <ThreadDraftPreview draftKey={draftKey} />
+                </>
               ) : task.talk ? (
                 <Composer
                   botId={bot.id}
@@ -357,5 +360,19 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
     </InThread.Provider>
+  )
+}
+
+function ThreadDraftPreview({ draftKey }: { draftKey: string }) {
+  const tr = useTr()
+  const { composerDrafts: drafts } = useStore()
+  const text = useSyncExternalStore(drafts.subscribe, () => drafts.get(draftKey))
+  if (!text) return null
+  return (
+    <div className="composer">
+      <div className="composer-surface composer-box">
+        <textarea className="composer-input" aria-label={tr('Message this thread')} value={text} rows={3} readOnly />
+      </div>
+    </div>
   )
 }

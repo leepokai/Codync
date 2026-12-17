@@ -1901,6 +1901,25 @@ test('an unreadable attachment-only draft claim is visible and can recover witho
   assert.deepEqual(draftCalls, [])
 })
 
+test('an offline thread with unresolved storage keeps the exact local draft without allowing send', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const text = '  /plan Review the report\n\nKeep this line.  '
+  const { store, drop, thread, threadId, draftKey, nonce, shelf, attempts, draftCalls } =
+    await storeWithUnreadableDraftClaim(t, text)
+  drop(new HostError(0, 'Host offline'))
+  await nextTurn()
+  t.mock.timers.tick(5000)
+  assert.ok(store.isOffline)
+  assert.ok(store.threadDraftRestorePending(draftKey))
+  assert.equal(store.canRetryThreadDraft(thread, threadId), false)
+  await store.retryThreadDraft(thread, threadId)
+  assert.equal(attempts.length, 1, 'offline recovery cannot read the shelf')
+  assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, text, shelf.get(draftKey)), false)
+  assert.equal(store.composerDrafts.get(draftKey), text)
+  assert.ok(store.composerDrafts.claimsEdit(draftKey, nonce))
+  assert.deepEqual(draftCalls, [])
+})
+
 test('a moved task ignores an in-flight draft read and a fresh retry preserves newer input', async (t) => {
   const text = 'Edited report'
   const { store, send, thread, threadId, draftKey, nonce, shelf, attempts, draftCalls } = await storeWithUnreadableDraftClaim(t, text)

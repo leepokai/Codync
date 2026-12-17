@@ -246,7 +246,9 @@ never checked: rerun the review first.
 
 ### Closing comments
 
-The maintainer agreed on these words on 2026-12-17; the workflow returns the same ones (`closing`).
+The maintainer agreed on these words on 2026-12-17; the workflow returns the same ones: the picked one as
+`closing.picked`, each not planned one filled in among its item's `drafts` (an outside pull request's in its line of
+`list`).
 
 For a pull request they picked:
 

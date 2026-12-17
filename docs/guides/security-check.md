@@ -50,7 +50,7 @@ explain:
   a long base64 or hex string, and a decoded string handed to `eval`, `exec` or a shell.
 
 Like the rest of the scan they count only what a change adds over its base, so the tree's existing calls stay quiet;
-a line that changes (one URL or command swapped for another) counts as new. Every hit is a warning that reads "New
+a match that changes on any of its lines (one URL, command or argument swapped for another) counts as new. Every hit is a warning that reads "New
 capability, ...". **Answering one:** the author says in the PR description, for each, what it does and why the change
 needs it (which command and where its arguments come from, which host and what is sent, which variables, files or
 keychain items). The reviewer checks that answer against the code, and treats a warning with no good answer, or an

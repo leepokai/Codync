@@ -171,21 +171,22 @@ def semgrep(tree, rules, problems):
         problems.append(finding("semgrep", WARN, where, f"did not finish: {message}", "error"))
     if done.returncode != 0 and not errors:
         problems.append(finding("semgrep", WARN, "-", f"exited {done.returncode}: {done.stderr.strip()[:300]}", "error"))
-    # `code` is the line it matched, for the base/head comparison only (never printed): a URL or command swapped for
-    # another in place is a new finding, not the same one at the same count.
+    # `code` is every line it matched, for the base/head comparison only (never printed): a URL, command or argument
+    # changed in place, on any line of a call that spans several, is a new finding, not the same one at the same count.
     return [{**finding("semgrep", WARN, f"{x['path']}:{x['start']['line']}",
                        x["extra"]["message"].strip().splitlines()[0][:200], x["check_id"].rsplit(".", 1)[-1]),
-             "code": matched_line(tree, x["path"], x["start"]["line"])}
+             "code": matched_lines(tree, x["path"], x["start"]["line"], x.get("end", x["start"])["line"])}
             for x in out.get("results", [])]
 
 
-def matched_line(tree, path, line):
-    """The stripped text of `line` (1-based) in the tree's copy of `path`, or "" when it can't be read."""
+def matched_lines(tree, path, start, end):
+    """The stripped text of lines `start` to `end` (1-based, inclusive) in the tree's copy of `path`, joined by
+    newlines, or "" when it can't be read."""
     try:
         lines = (Path(tree) / path).read_text(errors="replace").splitlines()
     except OSError:
         return ""
-    return lines[line - 1].strip() if 0 < line <= len(lines) else ""
+    return "\n".join(line.strip() for line in lines[max(start, 1) - 1:end])
 
 
 def osv(tree, files, config):

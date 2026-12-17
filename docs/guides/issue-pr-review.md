@@ -235,7 +235,9 @@ What happens to every outside pull request once the review has listed it
    paragraph, beside any other trailer: `Co-authored-by: <name> <ID+login@users.noreply.github.com>`, the ID from
    `gh api users/<login> --jq .id`. Always that noreply address, never the email in their commits or profile, which may
    be private. Our pull request says whose approach it uses and links the original. An approach suggested in an issue
-   gets the same credit.
+   gets the same credit. When that pull request merges into `dev`, `contributor.yml` comments the Discord invite on it
+   for each person credited for the first time, and the Discord Cloudflare Worker gives them the Contributor role
+   ([discord/README.md](../../discord/README.md)): only that numeric noreply address counts.
 
 **Their text never travels with the task.** The issue we open and the brief of the agent that builds our version are
 written in our own words, with nothing pasted from the pull request but file paths and identifiers. Whoever builds it

@@ -12,6 +12,7 @@ import { effortLevel, effortSelection, type ModelOption } from '@shared/agent-mo
 import type { ModelPick } from '@shared/models'
 import { CompactionMenu, CustomSizeDialog, compactionShown, type Compaction } from './CompactionMenu'
 import { modelChoices, type AgentModelsState } from './agent-models'
+import { fieldSummary } from './model-row'
 import type { Seat } from './seats'
 import './model-picker.css'
 
@@ -41,7 +42,8 @@ export interface PickerStatus {
  * the agent's models under a search field (⌘1–9 picks one), with the effort as a slider and the model's other settings
  * under them, then `children`; and a footer of speed (left), when the chat is summarized (middle) and how it is
  * approved (right). Another model starts without settings.
- * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card.
+ * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card, which also names the
+ * permission mode (`modes`) the panel's footer sets.
  */
 export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, locked = null, status, trigger = 'chip', startOpen = false, children }: {
   backend: string
@@ -117,6 +119,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const running = [modelName, effortName].filter(Boolean).join(' · ')
   // The chip names a login beside the agent's default one too: what runs is that login's.
   const chipText = [onSeat?.login, running].filter(Boolean).join(' · ')
+  const fieldText = fieldSummary(running, modes?.label)
   const toggle = () => (open ? close() : setOpen(true))
   return (
     <>
@@ -129,10 +132,10 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
           <Icon name="chevron.down" size={8} color="var(--tertiary)" />
         </button>
       ) : (
-        <button ref={anchor} className="model-picker-field" title={`${seatName} · ${running}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <button ref={anchor} className="model-picker-field" title={`${seatName} · ${fieldText}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={14} />
           <Text tone="text" truncate>{seatName}</Text>
-          <Text tone="secondary" truncate grow>{running}</Text>
+          <Text tone="secondary" truncate grow>{fieldText}</Text>
           {fast?.on ? <Icon name="bolt" size={11} title={tr('Fast mode')} /> : null}
           <Icon name="chevron.down" size={10} color="var(--tertiary)" />
         </button>

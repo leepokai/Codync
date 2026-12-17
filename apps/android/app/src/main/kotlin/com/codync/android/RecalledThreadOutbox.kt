@@ -8,6 +8,7 @@ import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.threadDraftKey
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +21,7 @@ internal fun threadAttemptKey(nonce: String) = "/recalled-thread-send/$nonce"
 
 private fun parkedRecallKey(nonce: String) = "/parked-thread-recall/$nonce"
 
-private val ComposerDraft.parkedThreadRecall: ThreadDraftRecall?
+internal val ComposerDraft.parkedThreadRecall: ThreadDraftRecall?
     get() = threadRecalls.singleOrNull()?.takeIf { botId == parkedRecallKey(nonce) && threadSendAt == null }
 
 internal fun Recalled.asParkedThreadRecall(original: ThreadDraftRecall): ComposerDraft {
@@ -154,17 +155,57 @@ internal fun AppStore.discardMovedThreadEdit(scope: MovedThreadEditScope, nonce:
     if (link.sync == scope.sync && link.isCurrent()) updateThreadReceipts { it.discardingMovedThreadEdit(scope, nonce) }
 }
 
+private fun ThreadDraftLink.uploadReader(checkCurrent: () -> Unit) = HostFiles { method, body, timeout ->
+    withContext(Dispatchers.Main.immediate) { write(method, timeout) { checkCurrent(); body } }
+}
+
+private fun OutgoingFile.uploadAttachment() = Attachment(requireNotNull(upload), name, size)
+
+internal suspend fun AppStore.snapshotParkedRecall(book: DraftBook, draft: ComposerDraft, link: ThreadDraftLink) {
+    val original = requireNotNull(draft.parkedThreadRecall).target
+    fun isCurrent(): Boolean {
+        val now = state.value
+        return draftBook === book && now.drafts[draft.botId] == draft && now.threadRetrySync() == link.sync &&
+            now.historyHostId == original.hostId && now.computer.id == original.computerId && link.isCurrent()
+    }
+    val reads = link.uploadReader { if (!isCurrent()) throw IOException("The original draft is no longer current.") }
+    val digests = mutableMapOf<String, String>()
+    var adopted = false
+    try {
+        for (file in draft.files.distinct()) {
+            if (!isCurrent()) return
+            val upload = file.upload ?: continue
+            val digest = try {
+                book.saveRecallSnapshot(draft, file) { destination ->
+                    reads.download(original.threadId, file.uploadAttachment(), destination)
+                }
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { null } // Share can still read the original upload.
+            if (digest != null) digests[upload] = digest
+        }
+        if (digests.isEmpty() || !isCurrent()) return
+        updateDraft(draft.copy(recallFileDigests = digests.toMap()))
+        adopted = true
+        draftWriter?.join()
+    } finally {
+        if (!adopted && digests.isNotEmpty()) withContext(NonCancellable + Dispatchers.IO) {
+            draft.files.filter { it.upload in digests }.forEach { book.recallSnapshotFile(draft, it)?.delete() }
+        }
+    }
+}
+
 internal suspend fun AppStore.shareMovedThreadEditFile(
     scope: MovedThreadEditScope, nonce: String, fileKey: String,
     acceptedLink: () -> ThreadDraftLink? = { acceptedThreadDraftLink() },
     open: (File) -> Unit = { attachments.open(it, it.name) },
 ) {
     val link = acceptedLink()?.takeIf { it.sync == scope.sync } ?: throw CancellationException()
+    val book = draftBook
     fun currentEdit() = state.value.movedThreadEdits(scope).firstOrNull { it.nonce == nonce }
     val draft = currentEdit() ?: throw CancellationException()
-    val file = draft.files.firstOrNull { it.key == fileKey } ?: throw CancellationException()
+    val file = draft.files.filter { it.key == fileKey }.distinct().singleOrNull() ?: throw CancellationException()
     fun requireCurrent() {
-        if (!link.isCurrent() || currentEdit() != draft) throw CancellationException()
+        if (draftBook !== book || !link.isCurrent() || currentEdit() != draft) throw CancellationException()
     }
     requireCurrent()
     val folder = withContext(Dispatchers.IO) { attachments.shareFolder() }
@@ -174,19 +215,16 @@ internal suspend fun AppStore.shareMovedThreadEditFile(
             check(folder.mkdirs())
             File(folder, AttachmentFiles.cleanName(file.name))
         }
-        val upload = file.upload
-        if (upload == null) withContext(Dispatchers.IO) {
+        if (file.upload == null) withContext(Dispatchers.IO) {
             val source = File(file.path).canonicalFile
             check(AttachmentFiles.inOutgoing(local.directory, source.path) && source.isFileOfSize(file.size))
             check(source.copyTo(destination).length() == file.size)
-        } else {
+        } else if (!withContext(Dispatchers.IO) { book?.copyRecallSnapshot(draft, file, destination) == true }) {
             val original = requireNotNull(draft.threadSendTarget ?: draft.parkedThreadRecall?.target)
-            val files = HostFiles { method, body, timeout ->
-                withContext(Dispatchers.Main.immediate) {
-                    link.write(method, timeout) { requireCurrent(); body }
-                }
+            link.uploadReader(::requireCurrent).download(original.threadId, file.uploadAttachment(), destination)
+            if (book != null && !withContext(Dispatchers.IO) { book.matchesRecallSnapshot(draft, file, destination) }) {
+                throw IOException("The original file no longer matches the copy kept with this draft.")
             }
-            files.download(original.threadId, Attachment(upload, file.name, file.size), destination)
         }
         currentCoroutineContext().ensureActive()
         requireCurrent()

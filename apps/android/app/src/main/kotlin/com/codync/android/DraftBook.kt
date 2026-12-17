@@ -5,7 +5,17 @@ import com.codync.android.core.MAX_FILE_BYTES
 import com.codync.android.core.OutgoingFile
 import com.codync.android.core.WireJson
 import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.security.MessageDigest
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.encodeToString
@@ -28,11 +38,14 @@ data class ComposerDraft(val botId: String, val text: String = "",
     val threadEditFailure: ThreadEditFailure? = null,
     val priorThreadRemovals: Set<String> = emptySet(),
     val repairedThreadEdit: Boolean = false,
+    val recallFileDigests: Map<String, String> = emptyMap(),
     @Transient internal val threadSendOn: ThreadRetrySync? = null)
 
 /** One bounded draft book per account/computer; a draft's nonce also identifies its durable send. */
-class DraftBook(private val directory: File, computerId: String) {
+class DraftBook(private val directory: File, private val computerId: String) {
     private val file = bookFile(directory, computerId)
+    private val recallFiles = recallFolder(file)
+    private val snapshotWrites = Mutex()
     internal class RecallSlot(val composerKey: String?)
     // The store owns these on Main; disk snapshots contain only real records.
     private val recallSlots = mutableSetOf<RecallSlot>()
@@ -77,6 +90,10 @@ class DraftBook(private val directory: File, computerId: String) {
             else draft.copy(nonce = UUID.randomUUID().toString())
         }
         save(drafts)
+        val kept = drafts.flatMap { draft -> draft.files.mapNotNull { file ->
+            recallSnapshotDigest(draft, file)?.let { recallSnapshotFile(draft, file)?.name }
+        } }.toSet()
+        pruneRecallFiles { it in kept }
         return drafts
     }
 
@@ -85,7 +102,7 @@ class DraftBook(private val directory: File, computerId: String) {
      * files were left out.
      */
     @Synchronized fun withoutMissingFiles(drafts: List<ComposerDraft>): Pair<List<ComposerDraft>, Int> {
-        // A file on the computer (`upload`) has no copy here to lose.
+        // Keep the original upload descriptor even if its local snapshot is gone.
         val kept = drafts.map { draft ->
             if (draft.threadSendAt != null || draft.repairedThreadEdit) draft
             else draft.copy(files = draft.files.filter { it.upload != null || File(it.path).isFile })
@@ -97,13 +114,74 @@ class DraftBook(private val directory: File, computerId: String) {
 
     @Synchronized fun save(drafts: Collection<ComposerDraft>) {
         validate(drafts)
-        if (drafts.isEmpty()) { file.delete(); return }
-        val bytes = WireJson.encodeToString(drafts.unshadowedBy(drafts.threadAttempts())).toByteArray()
-        require(bytes.size <= MAX_BYTES) { "The saved drafts are too large." }
-        val output = file.startWrite()
-        try { output.write(bytes); file.finishWrite(output) }
-        catch (error: Throwable) { file.failWrite(output); throw error }
+        if (drafts.isEmpty()) file.delete()
+        else {
+            val bytes = WireJson.encodeToString(drafts.unshadowedBy(drafts.threadAttempts())).toByteArray()
+            require(bytes.size <= MAX_BYTES) { "The saved drafts are too large." }
+            val output = file.startWrite()
+            try { output.write(bytes); file.finishWrite(output) }
+            catch (error: Throwable) { file.failWrite(output); throw error }
+        }
+        // Keep in-flight files for parked drafts until their digests are committed.
+        val kept = drafts.filter { it.parkedThreadRecall?.target?.computerId == computerId }.mapTo(mutableSetOf()) { it.nonce }
+        pruneRecallFiles { it.substringBefore('.') in kept }
     }
+
+    private fun pruneRecallFiles(keep: (String) -> Boolean) {
+        if (recallFiles.isInside(directory)) {
+            recallFiles.listFiles().orEmpty().filterNot { keep(it.name) }.forEach { it.delete() }
+        }
+    }
+
+    internal fun recallSnapshotFile(draft: ComposerDraft, file: OutgoingFile): File? {
+        val original = draft.parkedThreadRecall ?: return null
+        val target = original.target
+        val upload = file.upload ?: return null
+        if (target.computerId != computerId || !upload.matches(UPLOAD_ID) || !draft.nonce.matches(UPLOAD_ID) ||
+            draft.files.filter { it.upload == upload }.distinct().singleOrNull() != file) return null
+        val identity = WireJson.encodeToString(listOf(target.hostId, target.botId, target.taskId, target.threadId,
+            original.entryId, original.seq.toString(), upload, file.name, file.size.toString()))
+        val key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).hex()
+        return File(recallFiles, "${draft.nonce}.$key").takeIf { recallFiles.isInside(directory) && it.isInside(recallFiles) }
+    }
+
+    internal suspend fun saveRecallSnapshot(draft: ComposerDraft, file: OutgoingFile, download: suspend (File) -> Unit): String? =
+        snapshotWrites.withLock {
+            var source: File? = null
+            var saved = false
+            try {
+                withContext(Dispatchers.IO) {
+                    val destination = recallSnapshotFile(draft, file) ?: return@withContext null
+                    if (recallFiles.listFiles().orEmpty().sumOf { it.length() } + file.size > MAX_RECALL_BYTES) return@withContext null
+                    check(recallFiles.mkdirs() || recallFiles.isDirectory)
+                    source = destination
+                    download(destination)
+                    recallDigest(destination, file.size)
+                }.also { saved = it != null }
+            } finally {
+                if (!saved) withContext(NonCancellable + Dispatchers.IO) { source?.delete() }
+            }
+        }
+
+    internal suspend fun copyRecallSnapshot(draft: ComposerDraft, file: OutgoingFile, destination: File): Boolean {
+        val expected = recallSnapshotDigest(draft, file) ?: return false
+        return try {
+            val source = recallSnapshotFile(draft, file) ?: return false
+            val digest = destination.outputStream().use { recallDigest(source, file.size, it) }
+            if (digest == expected && destination.length() == file.size) true else { destination.delete(); false }
+        } catch (_: IOException) {
+            destination.delete()
+            false
+        }
+    }
+
+    internal suspend fun matchesRecallSnapshot(draft: ComposerDraft, file: OutgoingFile, source: File): Boolean {
+        val expected = recallSnapshotDigest(draft, file) ?: return true
+        return recallDigest(source, file.size) == expected
+    }
+
+    private fun recallSnapshotDigest(draft: ComposerDraft, file: OutgoingFile) =
+        file.upload?.let(draft.recallFileDigests::get)?.takeIf { it.matches(SHA256) }
 
     fun validate(drafts: Collection<ComposerDraft>, checkPaths: Boolean = true) {
         validateCapacity(drafts, emptySet())
@@ -148,15 +226,51 @@ class DraftBook(private val directory: File, computerId: String) {
 
     companion object {
         private const val MAX_BYTES = 8 * 1024 * 1024
+        private const val MAX_RECALL_BYTES = 512L * 1024 * 1024
+        private val UPLOAD_ID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+        private val SHA256 = Regex("[0-9a-f]{64}")
         /** The most UTF-8 a draft's message holds. */
         const val TEXT_BYTES = 64 * 1024
         private fun bookFile(directory: File, computerId: String): AtomicFile {
             require(computerId.matches(Regex("[A-Za-z0-9_-]{22}")))
             return AtomicFile(File(directory, "drafts-$computerId.json"))
         }
+        // LocalStore.adopt copies this alongside the book by its filename prefix.
+        private fun recallFolder(book: AtomicFile) = File(book.baseFile.path + "-files")
         /** Deletes a computer's drafts. */
-        fun delete(directory: File, computerId: String) { bookFile(directory, computerId).delete() }
+        fun delete(directory: File, computerId: String) {
+            val book = bookFile(directory, computerId)
+            book.delete()
+            val folder = recallFolder(book)
+            if (folder.isInside(directory)) {
+                folder.listFiles().orEmpty().forEach { it.delete() }
+                folder.delete()
+            }
+        }
     }
+}
+
+private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+
+private fun File.isInside(folder: File) = canonicalFile == File(folder.canonicalFile, name)
+
+private suspend fun recallDigest(source: File, size: Long, copy: OutputStream? = null): String? {
+    if (size !in 0..MAX_FILE_BYTES || !source.isFile || source.length() != size) return null
+    val digest = MessageDigest.getInstance("SHA-256")
+    var total = 0L
+    source.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > size) return null
+            copy?.write(buffer, 0, count)
+            digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().hex().takeIf { total == size }
 }
 
 private fun Collection<ComposerDraft>.threadAttempts() = filter { it.threadSendTarget != null }.associateBy { it.nonce }

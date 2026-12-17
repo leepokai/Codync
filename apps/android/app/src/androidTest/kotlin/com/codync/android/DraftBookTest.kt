@@ -1,11 +1,27 @@
 package com.codync.android
 
+import android.app.Application
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
+import java.io.IOException
+import java.util.Base64
 import java.util.UUID
 
 class DraftBookTest {
@@ -112,5 +128,142 @@ class DraftBookTest {
         assertEquals(drafts, book.read())
         book.save(drafts.drop(1))
         assertEquals(drafts.drop(1), book.read())
+    }
+
+    @Test fun movedRecallSharesTheOriginalBytesAfterReopeningWithoutTheUpload() = runBlocking {
+        withContext(Dispatchers.Main) {
+            val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+            val local = LocalStore(app, "recall-snapshot-test-" + UUID.randomUUID())
+            val original = ThreadDraftTarget(computer, "host", "bot", "task", "original-thread")
+            val task = WorkTask(original.taskId, "Task", WorkStatus.Working, thread = original.threadId, talk = true)
+            val replacement = task.copy(thread = "replacement", talk = false)
+            val bytes = listOf(byteArrayOf(0, -1, 3), byteArrayOf(4, 5, 6), byteArrayOf(), byteArrayOf(7))
+            val files = bytes.map { Attachment(UUID.randomUUID().toString(), "report.bin", it.size.toLong()) }
+            val originals = files.map { OutgoingFile("", it.name, it.size, upload = it.id) }
+            val sources = files.zip(bytes).associate { (file, content) -> file.id to content }
+            val flaky = files.last().id
+            val reads = mutableListOf<String>()
+            var expired = false
+            var changedUpload = false
+            var capturing = true
+            fun readUpload(request: JsonObject): JsonObject {
+                assertEquals(original.threadId, request.text("botId"))
+                assertNull(request["taskId"])
+                assertEquals(JsonPrimitive(0), request["offset"])
+                val upload = requireNotNull(request.text("uploadId"))
+                reads += upload
+                if (expired) throw HostError(404, "Unknown upload")
+                if (capturing && upload == flaky) throw IOException("Temporary read failure")
+                val content = if (changedUpload && upload == files.first().id) bytes[1] else sources.getValue(upload)
+                return buildJsonObject { put("size", content.size); put("data", Base64.getEncoder().encodeToString(content)) }
+            }
+            try {
+                val outgoing = withContext(Dispatchers.IO) {
+                    File(AttachmentFiles.outgoingFolder(local.directory).apply { mkdirs() }, "notes").apply { writeText("editing") }
+                }
+                val composer = ComposerDraft(original.draftKey, "Keep typing", listOf(OutgoingFile(outgoing.path, "notes.txt", 7)))
+                withRecallStore(app, local) {
+                    val back = buildJsonObject {
+                        put("text", "Original with files")
+                        put("attachments", WireJson.encodeToJsonElement(files.reversed()))
+                    }
+                    val queued = Entry("entry", 3, original.threadId, 4, "user", data = JsonObject(back + mapOf(
+                        "status" to JsonPrimitive("queued"), "attachments" to WireJson.encodeToJsonElement(files))))
+                    val bot = Bot(original.botId, "Bot", work = listOf(task))
+                    mutableState.update { it.copy(bots = listOf(bot), historyHostId = original.hostId,
+                        historyStream = UUID.randomUUID(), threadEntries = mapOf(original.threadId to listOf(queued))) }
+                    updateDraft(composer)
+                    withContext(Dispatchers.IO) { attachments.cached(files.first().id).writeBytes(byteArrayOf(9, 9, 9)) }
+                    val link = ThreadDraftLink(requireNotNull(state.value.threadRetrySync()), { true }) { method, _, body ->
+                        val request = body().jsonObject
+                        if (method == "readUpload") readUpload(request) else {
+                            assertEquals("recallQueuedForEdit", method)
+                            assertEquals(original.threadId, request.text("expectedThreadId"))
+                            assertEquals(queued.id, request.text("entryId"))
+                            mutableState.update { it.copy(bots = listOf(bot.copy(work = listOf(replacement))), threadEntries = emptyMap()) }
+                            back
+                        }
+                    }
+                    assertTrue(recallQueued(queued, composer.botId, original.botId, task.id, acceptedLink = { link }))
+                    actions[queuedKey(queued)]?.join()
+                    assertNull(state.value.error)
+                    assertEquals(files.reversed().map { it.id }, reads)
+                    assertEquals(composer, state.value.drafts[composer.botId])
+                    assertNull(state.value.lastRecall)
+                }
+                capturing = false
+                withRecallStore(app, local) {
+                    val bot = Bot(original.botId, "Bot", work = listOf(replacement))
+                    mutableState.update { it.copy(bots = listOf(bot), historyHostId = original.hostId, historyStream = UUID.randomUUID()) }
+                    val scope = requireNotNull(state.value.movedThreadEditScope(bot.id, task.id, requireNotNull(replacement.thread)))
+                    val kept = state.value.movedThreadEdits(scope).single()
+                    assertEquals(original, kept.parkedThreadRecall?.target)
+                    assertEquals(originals.reversed(), kept.files)
+                    val link = ThreadDraftLink(scope.sync, { true }) { method, _, body ->
+                        assertEquals("readUpload", method)
+                        readUpload(body().jsonObject)
+                    }
+                    suspend fun share(file: OutgoingFile) {
+                        var shared: File? = null
+                        try {
+                            shareMovedThreadEditFile(scope, kept.nonce, file.key, { link }) { shared = it }
+                            assertArrayEquals(sources.getValue(file.key), withContext(Dispatchers.IO) { requireNotNull(shared).readBytes() })
+                        } finally {
+                            withContext(Dispatchers.IO) { shared?.parentFile?.deleteRecursively() }
+                        }
+                    }
+                    expired = true
+                    reads.clear()
+                    for (file in originals.dropLast(1)) share(file)
+                    assertTrue(reads.isEmpty())
+                    val book = requireNotNull(draftBook)
+                    val snapshot = withContext(Dispatchers.IO) {
+                        requireNotNull(book.recallSnapshotFile(kept, originals.first())).apply { writeBytes(byteArrayOf(9, 9, 9)) }
+                    }
+                    val denied = runCatching {
+                        shareMovedThreadEditFile(scope, kept.nonce, originals.first().key, { link }) { fail("Corrupt bytes were shared") }
+                    }
+                    assertTrue(denied.exceptionOrNull() is HostError)
+                    var checks = 0
+                    val stale = ThreadDraftLink(scope.sync, { checks++ == 0 }) { _, _, _ -> error("Snapshot export must not read the upload") }
+                    val invalidated = runCatching {
+                        shareMovedThreadEditFile(scope, kept.nonce, originals[1].key, { stale }) { fail("Stale link opened Share") }
+                    }
+                    assertTrue(invalidated.exceptionOrNull() is CancellationException)
+                    expired = false
+                    changedUpload = true
+                    val mismatch = runCatching {
+                        shareMovedThreadEditFile(scope, kept.nonce, originals.first().key, { link }) { fail("Replacement bytes were shared") }
+                    }
+                    assertTrue(mismatch.exceptionOrNull() is IOException)
+                    changedUpload = false
+                    share(originals.last())
+                    share(originals.first())
+                    assertEquals(listOf(originals.first().key, originals.first().key, flaky, originals.first().key), reads)
+                    assertEquals(listOf(kept), state.value.movedThreadEdits(scope))
+                    assertEquals(composer, state.value.drafts[composer.botId])
+                    updateThreadReceipts { it.discardingMovedThreadEdit(scope, kept.nonce) }
+                    draftWriter?.join()
+                    withContext(Dispatchers.IO) {
+                        assertEquals(listOf(composer), book.read())
+                        assertFalse(snapshot.exists())
+                        assertEquals("editing", outgoing.readText())
+                    }
+                }
+            } finally {
+                withContext(Dispatchers.IO) { local.directory.deleteRecursively() }
+            }
+        }
+    }
+
+    private suspend fun withRecallStore(app: Application, local: LocalStore, test: suspend AppStore.() -> Unit) {
+        val parent = Job()
+        val store = AppStore(app, local, Computer(computer, "Computer", ""), local.contextId, 0, parent, {}, {})
+        try {
+            withTimeout(10_000) { store.open(); store.test() }
+        } finally {
+            store.retire(unregister = false)
+            parent.cancel()
+        }
     }
 }

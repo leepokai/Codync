@@ -84,7 +84,7 @@ internal fun AppStore.recallQueued(entry: Entry, draftKey: String, botId: String
             recallChatQueued(entry, draftKey, botId)
         } else {
             val link = acceptedLink() ?: throw recallConnectionChanged()
-            recallThreadQueued(entry, draftKey, botId, taskId) { sync, checkWrite ->
+            recallThreadQueued(entry, draftKey, botId, taskId, link) { sync, checkWrite ->
                 val answer = link.write("recallQueuedForEdit", 240_000) {
                     val now = state.value
                     if (!link.isCurrent() || link.sync != sync || now.threadRetrySync() != sync) throw recallConnectionChanged()
@@ -168,6 +168,7 @@ internal suspend fun AppStore.recallThreadQueued(
     draftKey: String,
     botId: String,
     taskId: String,
+    link: ThreadDraftLink? = null,
     dispatch: suspend (ThreadRetrySync, (AppState) -> Unit) -> Recalled,
 ) {
     val before = state.value
@@ -201,6 +202,7 @@ internal suspend fun AppStore.recallThreadQueued(
         book.validateUpdate((now.drafts + (draftKey to merged)).values, using = slot)
     }
     var protectingSend = false
+    var parked: ComposerDraft? = null
     try {
         checkWrite(before)
         if (nonce != null) {
@@ -236,6 +238,7 @@ internal suspend fun AppStore.recallThreadQueued(
                     check(if (merged == null) saved == draft else saved?.threadRecalls?.containsAll(draft.threadRecalls) == true) {
                         "Couldn't save this draft. Keep the app open and retry."
                     }
+                    if (merged == null) parked = draft
                     settleRecalledThreadSend(taskId, nonce)
                     if (merged != null) mutableState.update { it.copy(lastRecall = Recall(draftKey, null)) }
                     if (current.stream != sync.stream) Analytics.capture(AnalyticsEvent.ThreadRecallRecoveredAfterReconnect)
@@ -264,6 +267,7 @@ internal suspend fun AppStore.recallThreadQueued(
     } finally {
         book.releaseRecall(slot)
     }
+    if (link != null) parked?.let { snapshotParkedRecall(book, it, link) }
 }
 
 // The composer can change after dispatch; keep the reply separately if it no longer fits.

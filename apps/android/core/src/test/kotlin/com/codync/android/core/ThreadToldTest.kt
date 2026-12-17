@@ -34,6 +34,15 @@ class ThreadToldTest {
         assertEquals(listOf("From Cursor", "Queued"), app.toldLine { it })
     }
 
+    @Test fun `only what the user typed waits in the queue, where it can be edited, removed or sent now`() {
+        val mine = entry("""{"text":"also the tests","status":"queued"}""")
+        val other = entry("""{"text":"renamed","status":"queued","from":"host","fromThread":{"taskId":"t7","title":"Refactor auth"}}""")
+        val app = entry("""{"text":"renamed too","status":"queued","mcp":{"label":"Cursor"}}""")
+        val transcript = threadTranscript(listOf(other, app, mine))
+        assertEquals(listOf(mine), transcript.queue(working = true))
+        assertEquals(listOf(other, app), transcript.hidingQueue(working = true))
+    }
+
     @Test fun `the chat's answer to a thread the user started stays where it came`() {
         val mine = entry("""{"text":"Fix login"}""")
         val answer = entry("""{"text":"Use returnTo.","from":"host","relay":true}""")

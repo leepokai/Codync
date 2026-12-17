@@ -36,6 +36,15 @@ import Testing
         #expect(try !entry(#"{"text":"Fix login","mcp":{"label":"Cursor"}}"#).isRewindable)
     }
 
+    @Test func onlyWhatTheUserTypedWaitsInTheQueueWhereItCanBeEditedRemovedOrSentNow() throws {
+        let mine = try entry(#"{"text":"also the tests","status":"queued"}"#)
+        let thread = try entry(#"{"text":"renamed","status":"queued","from":"host","fromThread":{"taskId":"t7","title":"Refactor auth"}}"#)
+        let app = try entry(#"{"text":"renamed too","status":"queued","mcp":{"label":"Cursor"}}"#)
+        let transcript = [thread, app, mine].threadTranscript
+        #expect(transcript.queue(working: true) == [mine])
+        #expect(transcript.hidingQueue(working: true) == [thread, app])
+    }
+
     @Test func theChatsAnswerToAThreadTheUserStartedStaysWhereItCame() throws {
         let answer = try entry(#"{"text":"Use returnTo.","from":"host","relay":true}"#)
         #expect([answer].threadTranscript == ThreadTranscript(told: nil, rest: [answer]))

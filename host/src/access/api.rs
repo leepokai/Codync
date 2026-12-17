@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 /// The groups the apps show, each with the levels a new row of it can take, and its rows in order, each with its
 /// own levels, `label` (whom `from` names, as the apps show it), `toLabel` (a bot's name) and `default` (a catch-all
-/// at its kind's default, which is no rule of the user's). Each group shows its catch-all row even when the table has
+/// at its kind's default, which is no rule of the user's); a row between two apps says `toKind: "app"`, and Apps lists
+/// the apps a new one can name (`targets`, `{id, label}`). Each group shows its catch-all row even when the table has
 /// none, and Apps a row for each app.
 pub fn view(hub: &Hub) -> Value {
     let rows = load(&hub.store);
@@ -34,7 +35,13 @@ pub fn view(hub: &Hub) -> Value {
                 }
             }
         }
-        groups.push(json!({"kind": kind, "levels": kind.levels(), "rows": list.iter().map(shown).collect::<Vec<_>>()}));
+        let mut group =
+            json!({"kind": kind, "levels": kind.levels(), "rows": list.iter().map(shown).collect::<Vec<_>>()});
+        if kind == Kind::App {
+            let target = |(id, label): &(String, String)| json!({"id": format!("app:{id}"), "label": label});
+            group["targets"] = apps.iter().map(target).collect();
+        }
+        groups.push(group);
     }
     for slot in hub.network.slots().iter().filter(|s| s.node.name().is_some()) {
         let list: Vec<Value> =
@@ -50,6 +57,7 @@ pub fn view(hub: &Hub) -> Value {
 /// A row as the apps show it.
 fn row(hub: &Hub, r: &Row, assistants: &Value, apps: &[(String, String)]) -> Value {
     let who = r.who();
+    let app = |id: &str| apps.iter().find(|(app, _)| app == id).map(|(_, label)| label.clone());
     let label = match r.kind() {
         _ if who == ANY => None,
         Kind::Cloud => assistants
@@ -57,14 +65,19 @@ fn row(hub: &Hub, r: &Row, assistants: &Value, apps: &[(String, String)]) -> Val
             .and_then(|list| list.iter().find(|a| a["clientId"] == who))
             .and_then(|a| a["address"].as_str())
             .map(|address| format!("{address}@cloud")),
-        Kind::App => apps.iter().find(|(id, _)| id == who).map(|(_, label)| label.clone()),
+        Kind::App => app(who),
         Kind::Session | Kind::Computer => None,
     };
-    let bot = (r.to != ANY).then(|| hub.store.bot(&r.to).ok().flatten()).flatten().filter(|b| !b.deleted);
+    let to_app = r.to_app();
+    let bot =
+        (r.to != ANY && to_app.is_none()).then(|| hub.store.bot(&r.to).ok().flatten()).flatten().filter(|b| !b.deleted);
     let mut v = json!(r);
     v["levels"] = json!(levels(hub, r));
     v["label"] = json!(label);
-    v["toLabel"] = json!(bot.map(|b| b.config.name));
+    v["toLabel"] = json!(to_app.map_or_else(|| bot.map(|b| b.config.name), app));
+    if to_app.is_some() {
+        v["toKind"] = json!(Kind::App);
+    }
     v["default"] = json!(r.kind() != Kind::Computer && r.is_catch_all() && r.access == r.kind().default_level());
     v
 }
@@ -90,7 +103,11 @@ pub fn to_mailbox(hub: &Hub, to: &str, level: Level) -> Level {
 
 /// A row naming a bot by its address names it by its id, as every bot's own check reads it.
 fn by_bot_id(hub: &Hub, r: &mut Row) {
-    if r.kind() == Kind::Computer || r.to == ANY || hub.store.bot(&r.to).ok().flatten().is_some() {
+    if r.kind() == Kind::Computer
+        || r.to == ANY
+        || r.to_app().is_some()
+        || hub.store.bot(&r.to).ok().flatten().is_some()
+    {
         return;
     }
     let bots = hub.store.bots().unwrap_or_default();

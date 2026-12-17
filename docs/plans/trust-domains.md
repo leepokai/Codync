@@ -372,7 +372,9 @@ Feature use only, never content:
    pair with each request naming its thread (`data.fromThread`), the prompt rule. For an app's thread: its `team` server
    and grant, and the app's rule for the target bot. A network-held answer now reaches the thread at its level too,
    where it went to the chat before.
-4. **App-to-app rows** (host): the rows, their storage and API.
+4. **App-to-app rows** (host): **built** ([access rules](../features/codync-network.md#access-rules)). The rows, their
+   storage and API (`toKind`, `targets`); they hold the app's other calls on the other app's threads too
+   (`thread_steer`, `thread_interrupt`, answering cards).
 5. **Clients and docs**: the chip, the held turn, the rows in the access rules sheet on iOS, Android, desktop and the TUI; website mockups;
    [permissions](../architecture/permissions.md), [work](../features/work.md), [bot collaboration](../features/bot-collaboration.md),
    [MCP access](../features/mcp-access.md), [thread communication](../design/thread-communication.md) and the user

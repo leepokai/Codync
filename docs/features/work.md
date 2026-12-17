@@ -797,7 +797,7 @@ agent has no mode that can hold that ceiling). The levels and what runs at which
 host checks, a boundary, not a brake: unlike the limit below they can't be turned off. So the ceiling an app's thread
 works under (`Ceilings`) doesn't hold a thread's own `tell_thread` and `work_status` (`api::bots`).
 **Limit messages between threads** (`limits.threadMessages`, off by default, 20 a task) refuses a task's messages
-past that many. Analytics: `thread_messaged` (`fromApp`, `toApp`, `cant_hold`), `cross_domain_message`, `thread_wait_ended`.
+past that many. Analytics: `thread_messaged` (`fromApp`, `toApp`, `cant_hold`, `app_rule`), `cross_domain_message`, `thread_wait_ended`.
 
 When to talk is in the prompts: the chat queues two tasks that will change the same code (`after`), or says in each
 brief what the other is doing; a thread tells the others only when it changed something they must follow. Claude

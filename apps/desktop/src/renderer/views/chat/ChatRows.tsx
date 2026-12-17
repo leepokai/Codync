@@ -23,6 +23,7 @@ import { MarkdownText } from './Markdown'
 import { useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
 import { SentText } from './CommandText'
+import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
 import { ThreadAskRow } from './ThreadAskRow'
 import { rewindable } from '@shared/rewind'
 import { REWIND_ACTION, rewindItem } from './rewind'
@@ -215,8 +216,10 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
   const store = useStore()
   const [hovering, setHovering] = useState(false)
   const status = entry.data.status
+  // A message that didn't go is deleted from its menu, not from a button under it.
+  const deletes = (): MenuItem[] => (status === 'failed' ? [failedDeleteItem(() => store.discard(entry))] : [])
   // A picture here has the same menu as the bubble: reactions and Reply, its own copy items in place of Copy.
-  const menu: MessageMenu = { items: () => (reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []), reactions: reactionPick(store, entry) }
+  const menu: MessageMenu = { items: () => [...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []), ...deletes()], reactions: reactionPick(store, entry) }
   return (
     <div className="message user" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       <div className="message-body">
@@ -229,6 +232,7 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
               textCopyItem(entry.data.text, selection),
               ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
               ...(rewind ? [rewindItem(rewind)] : []),
+              ...deletes(),
             ]}
           >
             {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} jumps /> : null}
@@ -250,13 +254,7 @@ function UserStatus({ entry, hovering }: { entry: Entry; hovering: boolean }) {
     case 'sending':
       return <Text size="caption2" tone="tertiary">{tr(`Sending…`)}</Text>
     case 'failed':
-      return (
-        <HStack as="span" gap={2}>
-          <Text size="caption2" weight="semibold" tone="danger" className="user-status-error">{tr(`Failed to send`)}</Text>
-          <IconButton title="Resend" icon="arrow.clockwise" size={24} onClick={() => store.retry(entry)} />
-          <IconButton title="Delete" icon="trash" size={24} onClick={() => store.discard(entry)} />
-        </HStack>
-      )
+      return <FailedSendLine retry={() => store.retry(entry)} />
     case 'cancelled':
       return <Text size="caption2" tone="tertiary">{tr(`Not sent — stopped`)}</Text>
     default:

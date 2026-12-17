@@ -83,6 +83,8 @@ No scroll bars: scroll indicators never show (`.scrollIndicators(.never)` on the
 
 Anything with a background fill gets no extra drawn border. Use `Palette` and `Motion`; visibility changes animate and honor Reduce Motion. Icon-only actions have an accessibility label and desktop help where applicable. Reserve text for actions an icon cannot clearly express.
 
+One exception the maintainer chose, on every client: a message that didn't go shows, under its bubble, an error mark (`exclamationmark.circle` in `danger`), **Failed to send** (on Android a refusal's own sentence) in `secondary`, ` · ` and **Try again** as a text link in the `accent` ink, semibold, with the press feedback (`FailedSendLine` on iOS, Android and the desktop). It stays words, not an `arrow.clockwise` icon; don't turn it back into one. Its Delete has no button: it is the last, destructive item of the message's long-press menu (right-click on the desktop), only while the message is failed. The terminal has no such line: a failed send stays in the message box, and Enter sends it again.
+
 ## Motion and status
 
 `CharacterAvatar` identifies a bot. `ThinkingOrb` conveys working, searching, listening, connecting or shaping as a halftone disc (fixed dots that only change size) and needs adjacent text or an accessible outer label. In-app animation pauses off-screen, when inactive, or with Reduce Motion, on a still pose per state. Widgets/activities use those still poses.

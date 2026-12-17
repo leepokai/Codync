@@ -244,8 +244,15 @@ struct UserBubble: View {
     }
 
     private var menu: MessageMenu {
-        MessageMenu.of(entry, reactions: model.reactionPick(entry), reply: reply, selectText: selectText,
-                       more: rewind.map { [MenuItem("Rewind to here", icon: "clock.arrow.circlepath", action: $0)] } ?? [])
+        let rewinds = rewind.map { [MenuItem("Rewind to here", icon: "clock.arrow.circlepath", action: $0)] } ?? []
+        return MessageMenu.of(entry, reactions: model.reactionPick(entry), reply: reply, selectText: selectText,
+                              more: rewinds + deletes)
+    }
+
+    /// A message that didn't go is deleted from its long-press menu, not from a button under it.
+    private var deletes: [MenuItem] {
+        guard entry.data.status == "failed" else { return [] }
+        return [MenuItem("Delete", icon: "trash", destructive: true) { model.discard(entry, in: thread) }]
     }
 
     @ViewBuilder private var status: some View {
@@ -253,13 +260,7 @@ struct UserBubble: View {
         case "sending":
             Text(L10n.tr("Sending…")).font(.caption2).foregroundStyle(Palette.tertiary)
         case "failed":
-            HStack(spacing: 10) {
-                Text(L10n.tr("Failed to send")).foregroundStyle(Palette.danger)
-                Button(L10n.tr("Resend"), systemImage: "arrow.clockwise") { model.retry(entry, in: thread) }.labelStyle(.iconOnly).help("Resend")
-                Button(L10n.tr("Delete"), systemImage: "trash") { model.discard(entry, in: thread) }.labelStyle(.iconOnly).help("Delete")
-            }
-            .buttonStyle(.plain)
-            .font(.caption2.bold())
+            FailedSendLine { model.retry(entry, in: thread) }
         case "cancelled":
             Text(L10n.tr("Not sent — stopped")).font(.caption2).foregroundStyle(Palette.tertiary)
         case "waiting", "held":

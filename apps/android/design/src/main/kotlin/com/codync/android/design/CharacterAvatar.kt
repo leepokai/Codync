@@ -28,7 +28,8 @@ object AvatarPalette {
     val colors = linkedMapOf("black" to 0xFF2B2B2B, "brown" to 0xFF936439, "red" to 0xFFFF263C,
         "orange" to 0xFFFF6700, "yellow" to 0xFFFF9800, "green" to 0xFF00C972, "cyan" to 0xFF00BCA6,
         "blue" to 0xFF1084FE, "violet" to 0xFF9159FE, "magenta" to 0xFFFF309B, "gray" to 0xFF777777)
-    val shapes = listOf("blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop")
+    val shapes = listOf("blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop",
+        "diamond", "shield", "arch", "bell", "crown", "kite", "heart", "star")
     fun tint(id: String): Color = Color(colors[id] ?: colors.getValue("blue"))
 }
 
@@ -180,6 +181,47 @@ private fun avatarPath(shape: String): Path = Path().apply {
         }
         "teardrop" -> { moveTo(500f, 0f); cubicTo(620f, 200f, 940f, 380f, 940f, 620f)
             arcTo(RectF(60f, 180f, 940f, 1060f), 0f, 180f); cubicTo(60f, 380f, 380f, 200f, 500f, 0f); close() }
+        "diamond" -> {
+            moveTo(500f, 20f); lineTo(980f, 500f); lineTo(500f, 980f); lineTo(20f, 500f); close()
+            val stroke = Path()
+            android.graphics.Paint().apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = 70f; strokeJoin = android.graphics.Paint.Join.ROUND }.getFillPath(this, stroke)
+            op(stroke, Path.Op.UNION)
+        }
+        "shield" -> { moveTo(500f, 20f); cubicTo(730f, 20f, 920f, 80f, 950f, 220f)
+            cubicTo(970f, 500f, 830f, 780f, 500f, 980f); cubicTo(170f, 780f, 30f, 500f, 50f, 220f)
+            cubicTo(80f, 80f, 270f, 20f, 500f, 20f); close() }
+        "arch" -> { moveTo(80f, 980f); lineTo(80f, 480f); cubicTo(80f, 180f, 280f, 40f, 500f, 40f)
+            cubicTo(720f, 40f, 920f, 180f, 920f, 480f); lineTo(920f, 980f); close() }
+        "bell" -> { moveTo(500f, 40f); cubicTo(800f, 40f, 880f, 280f, 880f, 550f)
+            cubicTo(880f, 700f, 940f, 800f, 980f, 920f); quadTo(500f, 1020f, 20f, 920f)
+            cubicTo(60f, 800f, 120f, 700f, 120f, 550f); cubicTo(120f, 280f, 200f, 40f, 500f, 40f); close() }
+        "crown" -> {
+            moveTo(80f, 880f); lineTo(80f, 300f); lineTo(220f, 120f); lineTo(360f, 300f)
+            lineTo(500f, 60f); lineTo(640f, 300f); lineTo(780f, 120f); lineTo(920f, 300f); lineTo(920f, 880f); close()
+            val stroke = Path()
+            android.graphics.Paint().apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = 60f; strokeJoin = android.graphics.Paint.Join.ROUND }.getFillPath(this, stroke)
+            op(stroke, Path.Op.UNION)
+        }
+        "kite" -> {
+            moveTo(500f, 20f); lineTo(940f, 340f); lineTo(500f, 980f); lineTo(60f, 340f); close()
+            val stroke = Path()
+            android.graphics.Paint().apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = 60f; strokeJoin = android.graphics.Paint.Join.ROUND }.getFillPath(this, stroke)
+            op(stroke, Path.Op.UNION)
+        }
+        "heart" -> { moveTo(500f, 320f); cubicTo(420f, 120f, 200f, 80f, 100f, 240f)
+            cubicTo(0f, 400f, 80f, 660f, 500f, 960f); cubicTo(920f, 660f, 1000f, 400f, 900f, 240f)
+            cubicTo(800f, 80f, 580f, 120f, 500f, 320f); close() }
+        "star" -> {
+            for (i in 0 until 10) {
+                val angle = -PI / 2 + i * PI / 5; val radius = if (i % 2 == 0) .49 else .25
+                val x = (500 + cos(angle) * 1000 * radius).toFloat(); val y = (500 + sin(angle) * 1000 * radius).toFloat()
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+            val stroke = Path()
+            android.graphics.Paint().apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = 60f; strokeJoin = android.graphics.Paint.Join.ROUND }.getFillPath(this, stroke)
+            op(stroke, Path.Op.UNION)
+        }
         else -> { for (i in 0..64) {
             val angle = i / 64.0 * 2 * PI; val radius = .46 + .035 * sin(angle * 3 + .6)
             val x = (500 + cos(angle) * 1000 * radius).toFloat(); val y = (500 + sin(angle) * 1000 * radius).toFloat()

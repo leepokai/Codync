@@ -722,6 +722,9 @@ struct WorkingBotFace: View {
     let since: Date
     let size: CGFloat
 
+    // Only shapes whose Ink/Tint fonts ship in the widget's resources (registered in its Info.plist);
+    // every other catalog shape falls back to blob here until its fonts are generated (exportBotFrames
+    // in SurfaceRenderTests exports all of AvatarPalette.shapes) and added to both lists.
     private static let shapes: Set = ["blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop"]
 
     var body: some View {

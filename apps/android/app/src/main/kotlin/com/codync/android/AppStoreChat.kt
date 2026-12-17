@@ -17,10 +17,9 @@ fun AppStore.openBot(id: String?) {
     if (leaving) callWait?.cancel()
     // The chat left gives its extra rows back, so it pages its earlier ones again if opened later; so does one held for a thread.
     if (leaving) {
-        listOfNotNull(state.value.selectedBot, heldChat).forEach { left ->
-            windows.remove(left)
-            mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
-        }
+        val left = setOfNotNull(state.value.selectedBot, heldChat)
+        windows.keys.removeAll(left)
+        mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
         heldChat = null
     }
     mutableState.update { it.copy(selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },

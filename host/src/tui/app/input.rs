@@ -486,6 +486,7 @@ impl App {
                     Some(Click::Composer) => self.start_typing(),
                     Some(Click::Steps) => self.toggle_steps(),
                     Some(Click::Conversation(id)) => self.open_conversation(&id),
+                    Some(Click::ThreadAsk { bot, task }) => self.open_thread_ask(&bot, &task),
                     Some(Click::DevServers) => self.open_dev_servers(),
                     Some(Click::Section(name)) => {
                         self.click_section(&name);

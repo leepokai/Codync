@@ -4,14 +4,12 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -30,16 +28,6 @@ class ShortcutAndShareTest {
     private val linux = Computer("shortcut-test-linux-01", "Linux fixture", "linux")
 
     private fun connect(store: AppStore) = store.mutableState.update { it.copy(actualConnection = LinkState.Ready(HostRoute.Direct)) }
-
-    /**
-     * Gives [store] [bots] where its roster lives, its mirror, as a hello would. Set on its state alone, they'd go again
-     * at the store's next refresh from the mirror (opening a chat starts one), and the chat opened with them.
-     */
-    private suspend fun seed(store: AppStore, vararg bots: Bot) {
-        store.state.first { !it.loading }
-        withContext(Dispatchers.IO) { requireNotNull(store.database).receive(bots.toList()) }
-        store.refresh()
-    }
 
     @Test fun leavingTheChatDropsItsCallWhetherItWaitsForTheComputerOrForTheChat() = runBlocking(Dispatchers.Main) {
         for (openAnother in listOf(false, true)) {

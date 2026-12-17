@@ -1,6 +1,8 @@
 """Self-check for pr-outside-files.py: python3 tools/pr-outside-files-test.py"""
 
+import contextlib
 import importlib.util
+import io
 import json
 import pathlib
 import sys
@@ -41,6 +43,10 @@ def modified(name, **extra):
 # Who is outside: anyone but the repository's owner, whatever the case of the login.
 assert not guard.outside("leepokai", REPO) and not guard.outside("LeePokai", REPO)
 assert guard.outside("someone", REPO) and guard.outside("dependabot[bot]", REPO)
+# Dependabot is GitHub's app only with both its login and the Bot type: a user can't take either.
+assert guard.dependabot("dependabot[bot]", "Bot") and guard.dependabot("Dependabot[bot]", "Bot")
+assert not guard.dependabot("dependabot[bot]", "User") and not guard.dependabot("dependabot", "Bot")
+assert not guard.dependabot("renovate[bot]", "Bot")
 
 # Ordinary source, tests and docs pass.
 assert check([modified("host/src/chat/a.rs"), modified("apps/desktop/src/renderer/App.tsx"),
@@ -116,17 +122,48 @@ assert guard.shown("a\n::error::x\x1b") == "a?::error::x?"
 guard.fetch = lambda *a: (_ for _ in ()).throw(AssertionError("fetched a maintainer PR"))
 import os  # noqa: E402
 
-os.environ.update(GITHUB_REPOSITORY=REPO, PR_NUMBER="1", PR_AUTHOR="leepokai")
-assert guard.main() == 0
 
-# An outside PR: blocked files exit 1, a list GitHub cut short exits 2, clean files exit 0.
+def run_main():
+    """guard.main()'s exit code and output, kept off stdout: a `::error::` line printed here would become a real
+    failure annotation on this check's CI job."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = guard.main()
+    return code, out.getvalue()
+
+
+os.environ.update(GITHUB_REPOSITORY=REPO, PR_NUMBER="1", PR_AUTHOR="leepokai")
+assert run_main()[0] == 0
+
+# An outside PR: blocked files exit 1, a list GitHub cut short exits 2, clean files exit 0; the first two annotate.
 os.environ["PR_AUTHOR"] = "someone"
 os.environ.pop("GITHUB_STEP_SUMMARY", None)
 guard.fetch = lambda *a: ([modified("apps/desktop/package-lock.json")], None)
-assert guard.main() == 1
+code, out = run_main()
+assert code == 1 and "::error::Thanks for the pull request!" in out, out
 guard.fetch = lambda *a: (_ for _ in ()).throw(guard.Incomplete("GitHub listed 3000 of 3500 files"))
-assert guard.main() == 2
+code, out = run_main()
+assert code == 2 and "::error::Can't check this pull request's files: GitHub listed 3000 of 3500 files" in out, out
 guard.fetch = lambda *a: ([modified("host/src/a.rs")], None)
-assert guard.main() == 0
+code, out = run_main()
+assert code == 0 and "::error::" not in out, out
+
+# Dependabot's PR: its lockfiles, manifests and workflow bumps pass, and so do our fixes pushed onto its branch; a file
+# that steers agents or reviewers still fails, renamed into place or not.
+os.environ.update(PR_AUTHOR="dependabot[bot]", PR_AUTHOR_TYPE="Bot")
+guard.fetch = lambda *a: ([modified("apps/desktop/package-lock.json"), modified("apps/desktop/package.json"),
+                           modified("host/Cargo.lock"), modified(".github/workflows/host.yml"),
+                           modified("apps/android/gradle/libs.versions.toml"), modified("tools/x.mjs")], None)
+code, out = run_main()
+assert code == 0 and "::error::" not in out, out
+for steer in [modified("AGENTS.md"), modified(".claude/workflows/x.js"),
+              {"filename": "docs/x.md", "status": "renamed", "previous_filename": "REVIEW.md"}]:
+    guard.fetch = lambda *a, f=steer: ([modified("host/Cargo.lock"), f], None)
+    code, out = run_main()
+    assert code == 1 and "::error::" in out, (steer, out)
+# The same login with a user's type is anyone else's PR.
+os.environ["PR_AUTHOR_TYPE"] = "User"
+guard.fetch = lambda *a: ([modified("apps/desktop/package-lock.json")], None)
+assert run_main()[0] == 1
 
 print("ok")

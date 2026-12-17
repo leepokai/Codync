@@ -18,8 +18,8 @@ const prCommits = [
   ['a1', `fix: one\n\n${trailer(11)}\n${trailer(12)}\n${trailer(109857817)}`],
   ['a2', `fix: two\n\n${trailer(11)}\n${trailer(13)}\n${trailer(14)}\n${trailer(15)}\n${trailer(16)}\nCo-authored-by: Old <old@users.noreply.github.com>`],
 ]
-// Commits on dev: an older one credits 12; this pull request's own credit 11 again and must not count.
-const history = [['m', 'merge'], ['a2', prCommits[1][1]], ['a1', prCommits[0][1]], ['old', `fix: before\n\n${trailer(12)}`]]
+// Commits on dev: an older one, with a control character git allows in a message, credits 12; this pull request's own credit 11 again and must not count.
+const history = [['m', 'merge'], ['a2', prCommits[1][1]], ['a1', prCommits[0][1]], ['old', `fix: before\x1e\n\n${trailer(12)}`]]
 
 /** `posted` is what's already commented on the pull request, as [author, body]. */
 function fakes(pull = {}, posted = []) {
@@ -49,7 +49,10 @@ function fakes(pull = {}, posted = []) {
     assert.equal(args.at(-1), 'm')
     if (args[1] === '-1') return `merge\n\n${trailer(17)}\n`
     const needle = args.find((a) => a.startsWith('--grep=')).slice('--grep='.length)
-    return history.filter(([, body]) => body.includes(needle)).map(([sha, body]) => `${sha}\0${body}\x1e`).join('\n')
+    const format = args.find((a) => a.startsWith('--format=')).slice('--format='.length)
+    const print = ([sha, body]) => format.replace(/%(H|B|n|x[0-9a-f]{2})/g, (_, f) =>
+      ({ H: sha, B: body, n: '\n' })[f] ?? String.fromCharCode(parseInt(f.slice(1), 16)))
+    return history.filter(([, body]) => body.includes(needle)).map(print).join(args.includes('-z') ? '\0' : '\n')
   }
   return { gh, git, comments }
 }

@@ -41,7 +41,8 @@ export interface PickerStatus {
  * the agent's models under a search field (⌘1–9 picks one), with the effort as a slider and the model's other settings
  * under them, then `children`; and a footer of speed (left), when the chat is summarized (middle) and how it is
  * approved (right). Another model starts without settings.
- * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card.
+ * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card, which also shows `modes`'
+ * current mode, as the phones' Agent row does.
  */
 export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, locked = null, status, trigger = 'chip', startOpen = false, taken = [], children }: {
   backend: string
@@ -79,10 +80,12 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   /** The footer's Custom size, while its dialog is open. */
   const [typing, setTyping] = useState<string | null>(null)
   const anchor = useRef<HTMLButtonElement>(null)
-  const { value, options, modelOptions } = modelChoices(models.catalog, model.id, tr)
+  const { value, selected, options, modelOptions } = modelChoices(models.catalog, model.id, tr)
   const chosen = (o: ModelOption) => model.options[o.id] ?? o.default ?? o.values[0]?.id
   const effort = modelOptions.find(isEffort) ?? null
   const rest = modelOptions.filter((o) => o !== effort)
+  /** Why the model shows no settings, when the computer couldn't read them. */
+  const optionsError = selected?.optionsError
   const modelName = options.find((o) => o.id === value)?.label ?? value
   const effortShown = effort ? effort.values[effortLevel(effort, model.options[effort.id])] : undefined
   const effortName = effortShown?.name ?? null
@@ -132,11 +135,19 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
           <Icon name="chevron.down" size={8} color="var(--tertiary)" />
         </button>
       ) : (
-        <button ref={anchor} className="model-picker-field" title={`${seatName} · ${running}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <button ref={anchor} className="model-picker-field" title={`${seatName} · ${running}${modes ? `\n${tr('Permissions')}: ${modes.label}` : ''}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={14} />
           <Text tone="text" truncate>{seatName}</Text>
-          <Text tone="secondary" truncate grow>{running}</Text>
+          <Text tone="secondary" truncate className="model-picker-field-running">{running}</Text>
           {fast?.on ? <Icon name="bolt" size={11} title={tr('Fast mode')} /> : null}
+          {/* The mode the panel's footer sets, kept in view however long the model's name: Settings shows where
+              permissions are (#1102). */}
+          {modes ? (
+            <span className="model-picker-field-mode">
+              <Icon name={modes.icon} size={11} />
+              <Text size="caption" tone="secondary" truncate>{modes.label}</Text>
+            </span>
+          ) : null}
           <Icon name="chevron.down" size={10} color="var(--tertiary)" />
         </button>
       )}
@@ -230,6 +241,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                 <Icon name="chevron.up.chevron.down" size={9} color="var(--tertiary)" />
               </DropdownMenu>
             ))}
+            {optionsError ? <div className="model-picker-extra"><Text size="caption" tone="attention">{optionsError}</Text></div> : null}
             {children ? <div className="model-picker-extra">{children}</div> : null}
           </div>
         </div>

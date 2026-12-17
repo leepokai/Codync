@@ -4,7 +4,8 @@
 # (group `minor`) and each major is its own. GitHub reads this file from the default branch (main) only.
 # The cooldown offers a release only once it is 7 days old, so a hijacked or broken version is usually pulled before it
 # reaches us (zizmor's dependabot-cooldown audit asks for 7 days at least).
-# gradle/actions/setup-gradle keeps `cache-provider: basic` (MIT) in every bump: its Enhanced cache is never turned on.
+# gradle/actions/setup-gradle stays on cache-provider: basic; its proprietary Enhanced cache is never turned on
+# (docs/guides/dependency-updates.md#security).
 version: 2
 updates:
   - package-ecosystem: npm

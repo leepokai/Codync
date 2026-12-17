@@ -509,7 +509,8 @@ pub enum Event {
     /// Every saved credential deleted, for a computer whose key is gone (`outcome`).
     CredentialsReset,
     AgentSetupStarted,
-    /// An install (or Codync's Node.js) ended, with or without a client watching (`step`, `outcome`, `agent`).
+    /// An install (or Codync's Node.js) or a terminal sign-in (`loginMode`) ended, with or without a client watching
+    /// (`step`, `outcome`, `agent`).
     AgentSetupFinished,
     /// A bot's terminal opened (or shown again) in its folder.
     BotTerminalOpened,

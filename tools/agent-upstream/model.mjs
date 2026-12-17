@@ -60,7 +60,8 @@ export function mcpCall(request, server, tool, args) {
   // Antigravity lists them behind its own `call_mcp_tool`.
   if (tools.some((t) => t.name === "call_mcp_tool")) return toolCall(request, /^call_mcp_tool$/u, { ServerName: server, ToolName: tool, Arguments: args });
   const system = systemText(request);
-  if (tools.some((t) => t.name === "execute") && system.includes("# Code Mode") && system.includes(`- ${server} (`)) {
+  // OpenCode lists a server as `- memory`, with its description after it (before 2.6: `- memory (4 tools, none shown)`).
+  if (tools.some((t) => t.name === "execute") && system.includes("# Code Mode") && new RegExp(`^- ${server}(?![\\w.-])`, "mu").test(system)) {
     return toolCall(request, /^execute$/u, { code: `return await tools.${server}.${tool}(${JSON.stringify(args)});` });
   }
   const hermes = tools.find((t) => t.name === "tool_search")?.description?.match(new RegExp(`mcp__\\w+?__${tool}`, "u"))?.[0];

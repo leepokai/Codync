@@ -48,6 +48,10 @@ jobs:
           pipx install semgrep==1.188.0
           pipx install zizmor==1.33.1
           echo "$bin" >> "$GITHUB_PATH"
+      # Our own rules against their fixtures (tools/semgrep/capabilities.*): each must match its `ruleid:` lines and
+      # none of its `ok:` ones.
+      - name: Test the capability rules
+        run: semgrep --test --metrics off --disable-version-check tools/semgrep
       - name: Scan
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

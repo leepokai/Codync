@@ -35,6 +35,15 @@ export function reportMarkdownMarker() {
   analytics.track({ event: 'markdown_marker_shown' })
 }
 
+let approvalOutcomeOverflowReported = false
+
+/** `approval_outcome_overflow`, once per app session: a settled approval row's outcome or controls crossed its bounds. */
+export function reportApprovalOutcomeOverflow(layout: 'single' | 'grouped') {
+  if (approvalOutcomeOverflowReported) return
+  approvalOutcomeOverflowReported = true
+  analytics.track({ event: 'approval_outcome_overflow', layout })
+}
+
 /** Opens an outbound link in the browser, counted by what it leads to. */
 export function openLink(url: string, link: Link) {
   analytics.track({ event: 'link_opened', link })

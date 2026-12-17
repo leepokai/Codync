@@ -591,7 +591,7 @@ that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`
 `needsYou`; `chat`: its `ask_chat` question waits for the bot's answer; `thread`: it waits for
 [another thread](#threads-talking-to-each-other)'s message; `resend`: its turn waits for a usage limit's reset or
 the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs), then `awaiting`
-with `bot`: a routine run between turns waits for another bot's answer to its `message_bot`. The wire row
+with `bot`: a thread between turns waits for another bot's answer to its `message_bot`. The wire row
 carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `otherThread` | `otherBot` | `host`), additive; `work_status` too. Every client
 shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's
 answer**, **Waiting for another thread**, **Waiting for another bot**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
@@ -772,7 +772,7 @@ these names (the chat's are unchanged):
   background work, or waiting on a card, the chat or another thread). One that waits to start, or is done, failed or
   stopped, refuses, and nothing is sent, kept or woken. It lands in that thread as a host message marked
   `data.fromThread = {taskId, title, app?, overlap?}` plus `data.level` (the sender's level; `data.carried` when
-  narrowed by an incoming message; every client labels it **From thread …**), reaching the agent as
+  narrowed by an incoming message; every client [says whose words it is](#whose-words-a-thread-got)), reaching the agent as
   `<thread_message thread title>` (marked as data from an outside app when the sender is one): at its next step where
   the agent takes a message mid-turn and its running turn already covers that level, else once its turn ends, before it
   reports. It never stops a running turn.
@@ -791,7 +791,7 @@ these names (the chat's are unchanged):
 
 Every working thread of one bot takes part, whoever started it: the bot's chat (`add_task`), the user, or an outside
 app over [MCP](mcp-access.md) that picked this bot, or a routine's run. Not a plan thread (it only reads), another
-bot's threads (a thread reaches another bot through its own bot's chat, `ask_chat`), and never
+bot's threads (a thread [asks another bot](#asking-another-bot), never one of its threads), and never
 threads without a bot, which don't talk to each other at all (`peer::takes_part`; refused as `excluded`).
 
 Each thread works at its domain level (`work::level::domain_on_owner`, combined with its turn's carried ceiling): an
@@ -837,6 +837,28 @@ it `tell_thread` once, with what it does and why; otherwise the one that merges 
 turn. Always on. New files git doesn't track yet are not seen: adding them to the snapshot would hash every untracked
 file on each beat. Analytics: `thread_overlap_noticed` (`crossLevel`), `thread_overlap_failed` (once per thread and stage a host run), and
 `thread_messaged`'s `afterOverlap`.
+
+### Asking another bot
+
+A thread that works for its bot, for the user, for an outside app or for a routine can ask another of the user's bots
+with `message_bot` (`thread_reply::may_ask`; a plan thread can't). Its instructions say to do it only when it can't go on
+without what that bot knows, never to report progress. It reaches the bot, never one of its threads: the bot decides
+what to pass on.
+
+- The request runs in the [conversation of the two bots](bot-collaboration.md#how-a-message-runs), one for every thread
+  of that bot, and names the thread: the bot asked is told its title, and the request's entry and the bots' link rows
+  carry it (`data.fromThread`: `taskId`, `title`, `botId`, `app`, `toChat`).
+- `message_bot` returns at once. The thread's task stays open until the answer (`awaiting: bot`), also over a host
+  restart, and a routine's run still ends at its time limit.
+- The answer goes to that thread alone, as another bot's words, at its next step or as its next turn; one that comes
+  after its task ended reopens it. When the thread was stopped or is gone, the bot's chat takes the answer for the
+  bot's own tasks and runs; for a thread the user or an app started it stays in the conversation
+  (`run_replied`, `outcome: nowhere`).
+- A thread whose agent has no mode careful enough for an answer's level is told that one came and that it can't read it,
+  never the words, and stops waiting.
+- An outside app's thread asks as the app, under the app's rule for the bot it asks, in the app's own conversation with
+  that bot; a held turn's request carries its level on
+  ([who talks to whom](../architecture/permissions.md#who-talks-to-whom)).
 
 ## Asking and sharing from a thread
 
@@ -958,7 +980,7 @@ made requests tasks keeps its other tasks; the request ones are skipped.
 What such a turn could and couldn't do in the chat holds in its thread (`Actor::task_source`): `request_decision`,
 `send_message` and `send_file` are refused with the same words (a run's artifact card goes into the bot's chat, as
 from a run there); the `routines` tools work, as the bot (a run saves its progress and sets follow-ups); `message_bot`
-works from a run. `add_task` is refused as in any thread.
+works, as from any thread ([asking another bot](#asking-another-bot)). `add_task` is refused as in any thread.
 
 What differs from the bot's own tasks:
 
@@ -1227,7 +1249,9 @@ only recalled, never listed.
   millisecond (it takes them all), so the next one, before that `endedAt`, misses none. Each is a `work` row with `botId`; the newest overlap the bots' `work`, so an
   app keeps one row per bot and task. Apps list them at the end of Threads (the terminal: under Recent on a bot's
   Details page, with `botId`), loading the next page as the list scrolls to its end, on a host that sends
-  `hello.threadKeepDays`. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
+  `hello.threadKeepDays`. A row in a bot's chat that opens a thread (its question, a plan notice) looks for one past
+  the bot's `work` here, page by page with `botId`, before it opens; a thread that is gone says *That thread is no
+  longer here*. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
   last read (desktop, iPhone, Android), without moving the next page's cursor. Every `hello` and `threadKeepDays`
   event lists them again from the first page, but the rows listed stay (marked stale) until that page replaces them,
   so the list doesn't shrink and grow back on a reconnect; the apps' mirrors keep the rows listed too, so a cold
@@ -1461,6 +1485,27 @@ split is each client's work sections (`workSections` on the desktop, `WorkSectio
 ([plan threads](../plans/plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
 apps. Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
 [analytics events](../reference/analytics-events.md)).
+
+### Whose words a thread got
+
+A message the user didn't type is a quote in the thread's transcript, with one small line over it, the same words on
+every client (`toldLine`: desktop `shared/threads.ts`, CodyncKit `ThreadTold.swift`, Android core `ThreadTold.kt`, TUI
+`view/thread.rs`):
+
+- **Who**: **From thread …** (`fromThread`), **From <app>'s thread …** (`fromThread.app`), **From <app>** (an outside
+  app's own message, `mcp`), **From the chat** (`relay`, the chat's answer to its `ask_chat`). Where the host hides the
+  title (`titleHidden`) only the app shows, or **From another thread**. The host's own words (a new brief) have no line.
+- **Held to <level> for this turn**, only when the host says the turn was lowered (`held`: `ask`, `auto`); a client never
+  works it out from `level`. Where the line doesn't fit, this half goes under it, whole.
+- **Queued**, **Failed to send** or **Not sent — stopped** while the thread hasn't read it. It waits in the transcript,
+  not in the user's queue over the composer, and can't be rewound to.
+
+A held turn's cards have no **Always allow**: the host leaves it out, and the clients draw the options it sends.
+
+A thread the user or an outside app started that asks its bot's chat leaves one row there (a notice with
+`data.threadAsk`): **Message from ↪ <title>**, then the app, **Answer held to <level>** when the chat's turn was lowered,
+and **Working** until it ends; red when it ended unanswered. It says who asked, never what, and opens the thread. A
+thread the bot handed out leaves none. Opening one counts `outside_thread_opened` (`kind`: `question`).
 
 ## Restart and cleanup
 

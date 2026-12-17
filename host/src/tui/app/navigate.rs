@@ -193,7 +193,8 @@ impl App {
                         || e.retries()
                         || e.continues()
                         || e.adds_fallback()
-                        || e.plan_thread().is_some() =>
+                        || e.plan_thread().is_some()
+                        || e.thread_ask().is_some() =>
                 {
                     Some((e.id.clone(), e.is_message()))
                 }
@@ -234,6 +235,11 @@ impl App {
             KeyCode::Enter if picked.as_ref().and_then(Entry::conversation_link).is_some() => {
                 if let Some((conversation, ..)) = picked.as_ref().and_then(Entry::conversation_link) {
                     self.open_conversation(conversation);
+                }
+            }
+            KeyCode::Enter if picked.as_ref().and_then(Entry::thread_ask).is_some() => {
+                if let Some(task) = picked.as_ref().and_then(Entry::thread_ask) {
+                    self.open_thread_ask(&id, task);
                 }
             }
             KeyCode::Enter if picked.as_ref().and_then(Entry::plan_thread).is_some() => {

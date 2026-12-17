@@ -329,6 +329,11 @@ fn connectors_skills_and_agents() {
     let setup = props("agentSetup", &json!({"backend": "claude-acp", "step": "install"}));
     assert_eq!(setup, Some((Event::AgentSetupStarted, json!({"agent": "claude-acp", "client": "local"}))));
     assert_eq!(props("agentSetup", &json!({"step": "node"})).map(|(_, p)| p), Some(json!({"client": "local"})));
+    let sign_in = json!({"backend": "codex", "step": "login", "loginMode": "browser"});
+    assert_eq!(props("agentSetup", &sign_in).expect("reported").1["loginMode"], "browser");
+    let phone = Caller::Device { key: "k".into(), scopes: vec![] };
+    let (_, p) = observe(&phone, "agentSetup", &sign_in).expect("reported");
+    assert_eq!(p["loginMode"], "device", "a phone can't finish in the computer's browser");
     let signed = props("agentAuthenticate", &json!({"backend": "codex", "method": "chatgpt"}));
     assert_eq!(signed, Some((Event::AgentSignedIn, json!({"agent": "codex", "client": "local"}))));
     assert_eq!(props("agentAuth", &json!({"backend": "codex"})), None, "a check of the computer's own login");

@@ -240,7 +240,9 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
   below the loading orb that takes the arrow's place, then eases back. A pull that isn't full refreshes nothing. The desktop
   reconnects from the computer menu instead.
 - Android: the phone stores each chat on disk and holds only a window of it in memory: the newest
-  300 messages of the open chat and the 5 opened last, the newest 30 rows of every other chat.
+  300 messages of the open chat (and of the chat a thread is open over), the newest 30 rows of every
+  other chat, the chats with the latest messages first, within 3 MB for all of them together. A
+  refresh reuses the rows it already holds instead of reading them again.
   Earlier messages load once the top of the chat is on screen: rows the phone already stored come
   first, then a page from the computer, and the window grows by 200 messages each time. It stops at
   3,000 messages or a per-chat memory budget (tool-heavy chats sooner); the iPhone pages to the

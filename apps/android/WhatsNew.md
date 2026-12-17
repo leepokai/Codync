@@ -11,9 +11,11 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - 備用 agent 不再限制最多 3 個，Bot 的設定和 Thread 設定裡都能加任意多個。
 - 同一個登入可以再加一次，搭配還沒用過的模型；清單裡已用掉的模型會標示為無法選擇。
+- 開過很多長對話後，App 佔用的記憶體大幅減少，不會再因記憶體不足而關閉。
 ### en-US
 - Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
 - Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
+- After opening many long chats, the app uses far less memory and no longer closes for lack of it.
 
 ## 2.64.0
 ### zh-Hant

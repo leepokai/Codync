@@ -158,7 +158,7 @@ The hardest of these to spot never reach this Mac from an outside PR: CI fails o
 as the maintainer) never runs on this Mac until the maintainer has read its diff and approved it on a card. Until then:
 
 - Every build, install, test, lint and script from its branch runs in the Lima VM `codync-untrusted` (a sandbox-based
-  alternative on macOS is only [proposed](../plans/codync-sandbox.md#reviewing-outside-pull-requests-without-a-vm-proposed)):
+  alternative on macOS is only [proposed, and parked](../plans/codync-sandbox.md#reviewing-outside-pull-requests-without-a-vm)):
   `python3 -I tools/untrusted-vm.py run <worktree> -- '<command>'` copies the worktree's files in (tracked and new
   files only: never ignored ones such as `.env` or `node_modules`, and a symlink stays a link) and runs the command as
   the VM's `pr` user, with no sudo and an empty environment. `desktop-e2e <worktree> <specs>` runs the Linux app's

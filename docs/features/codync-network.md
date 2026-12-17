@@ -353,16 +353,31 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 |---|---|---|---|
 | `cloud:*`, `cloud:<clientId>` | a cloud assistant app (shown as its address) | `deny`; turning cloud assistants on adds `cloud:* → * auto` | all five |
 | `session:*`, `session:<address>` | a coding agent's session on this computer | `auto` | all five |
-| `app:<id>` | an outside app with a token ([MCP access](mcp-access.md)) | `auto` | all five |
+| `app:<id>` | an outside app with a token ([MCP access](mcp-access.md)) | what `app:*` says | all five |
+| `app:*` | any app without a row of its own | `auto` | all five |
 | `<agent>@<computer>`, `*` (with `network`) | an agent on another computer in that network | the network's (`auto`) | `deny`, `ask`, `auto`, `allow`; to a session's mailbox `deny` or delivered (`allow`) |
 
-- **Between two apps**: a row `app:X → app:Y` says how far X's messages go in the threads Y started on this
-  computer's bots (`access::between_apps`), one direction each. Without one they go through: the turn that handles one
-  runs at the lower of X's level and Y's thread's own ([message levels](../architecture/permissions.md#message-levels)).
-  A row only makes that stricter, and `read` or `deny` closes the direction: X's threads' `tell_thread` (analytics
-  `thread_messaged` `app_rule`), their answers to Y's, and X's own `thread_send`, `thread_steer`, `thread_interrupt` and
-  answers to cards there. Y then can't ask X's thread for an answer (`reply`) either, refused at once. Each side names
-  one app, never `*` or the same one. `*` as `to` still means any bot, and never an app.
+- **The defaults are rows too**: `cloud:* → *`, `session:* → *`, `app:* → *` and `app:* → app:*` are always listed,
+  last in their group, with the built-in level as `defaultLevel`, and can be changed and put back. An app with a row of
+  its own (`app:<id> → *`) keeps it when Any app changes; deleting that row makes it follow again. What a network's
+  computers get without a row is that network's `defaultAccess` (kv `networks`), set with `setNetworkRules`. A session's
+  mailbox doesn't follow it: only a rule naming the mailbox opens it.
+- **This computer's own row** (kv `access_local`, `allow` without one) is how far messages between its own bots and
+  threads go: `tell_thread`, `ask_chat` and `message_bot`, answers included, when both sides are the user's own (an
+  app's thread goes by its app's rows). The turn that handles one runs at `min(row, the recipient's own mode)`; `read`
+  and `deny` refuse when sent. It holds that turn alone: its reports and answers don't carry it on (`Hold::row`,
+  [message levels](../architecture/permissions.md#message-levels)). It doesn't cover what the user writes, work a chat
+  hands to its threads or tells them, a thread's report, `answer_thread`, or group chats.
+- **What can't be read is `deny`**: an unreadable table, network default or own row never lets anyone in further than
+  the user set, and a change on top of an unreadable table is refused rather than written over it.
+- **Between two apps**: a row `app:X → app:Y` says how far X's messages go in the threads Y started on this computer's
+  bots (`access::between_apps`), one direction each. A pair without one goes by `app:* → app:*`, `allow` unless
+  changed, and one app's own threads are never a pair. At `allow` they go through: the turn that handles one runs at
+  the lower of X's level and Y's thread's own ([message levels](../architecture/permissions.md#message-levels)). A row
+  only makes that stricter, and `read` or `deny` closes the direction: X's threads' `tell_thread` (analytics
+  `thread_messaged` `app_rule`), their answers to Y's, and X's own `thread_send`, `thread_steer`, `thread_interrupt`
+  and answers to cards there. Y then can't ask X's thread for an answer (`reply`) either, refused at once. Each side
+  names one app, never the same one, or both are `app:*`. `*` as `to` still means any bot, and never an app.
 - `to` is a bot's id or address, a session's address, another app (above), or `*`. Writing *to* a cloud assistant (`x@cloud`) is always
   allowed, no row (its mailbox is read from the cloud).
 - **One scale**, `deny < read < ask < auto < allow`, the same on every path: `read` lists and reads (`list_bots`,
@@ -379,21 +394,23 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - **Account invariants**: `cloud:` rows apply only while this computer is in the Codync account
   (`assistantsAvailable`); `setAccessRules` refuses one above `deny` otherwise, and a state pull with no owner
   removes every cloud row above `deny` (`access::reset_cloud`), so the next account is asked again.
-- **API**: `networkView` carries `accessRules`, groups in order (`cloud`, `session`, `app`, then one `computer`
-  group per network with its `network`, `name` and `defaultAccess`), each with the `levels` a new row can take and
-  its `rows`, each row with its own `levels`, `label` (`chatgpt@cloud`, an app's name) and `toLabel` (a bot's
-  name) and `default` (a catch-all at its kind's default, `Kind::default_level`: no rule of the user's); the cloud
-  and session groups always show their catch-all, the app group a row per app. A row between two apps has
-  `toKind: "app"` and the other app's name as `toLabel`, and the app group lists the apps a new one can name
-  (`targets: [{id: "app:<id>", label}]`). A client from before them shows such a row by its names and saves it back as it
-  was. Revoking an app removes its rows on either side.
-  `setAccessRules {rows}` replaces the whole table (loopback only: the desktop app and the terminal UI), save the
-  rows of a network whose node didn't start, which the apps don't see and which stay; a row naming a bot by its
+- **API**: `networkView` carries `accessRules`, groups in order (`cloud`, `session`, `app`, then one `computer` group
+  per network with its `network`, `name` and `defaultAccess`), each with the `levels` a new row can take and its
+  `rows`, each row with its own `levels`, `label` (`chatgpt@cloud`, an app's name) and `toLabel` (a bot's name) and
+  `default` (a default row at its built-in level, `Row::default_level`: no rule of the user's). The app group also has
+  a row per app, `inherited: true` where the app has none of its own: the host filled it in and never saves it back
+  unless its level was changed (`access::filled_in`). Last comes `{kind: "local", access, defaultLevel, levels,
+  detail, rows: []}`, this computer's own row. A row between two apps has `toKind: "app"` and the other app's name as
+  `toLabel`, and the app group lists the apps a new one can name (`targets: [{id: "app:<id>", label}]`). A client from
+  before them shows such a row by its names and saves it back as it was. Revoking an app removes its rows on either
+  side. `setAccessRules {rows?, local?}` replaces the whole table, or sets this computer's own row; what is left out
+  stays (loopback only: the desktop app and the terminal UI, never a phone, an outside app or a bot). It leaves alone
+  the rows of a network whose node didn't start, which the apps don't see and which stay; a row naming a bot by its
   address is saved under the bot's id, and a row to a session's mailbox at a ceiling as `deny`
-  (`access::api::to_mailbox`, shared with `setNetworkRules`). `setNetworkRules {network, rules}` replaces one
-  network's rows. Every change to the table (the bot switch, an app's level or revoke, a deleted bot) ends in
-  `access::api::applied`: the nodes' rules, the cloud status's `assistants`, and a `network` event, so every open
-  client reads the table again. Phones show the table read-only on the Network page.
+  (`access::api::to_mailbox`, shared with `setNetworkRules`). `setNetworkRules {network, rules?, defaultAccess?}`
+  replaces one network's rows, sets its default, or both. Every change to the table (the bot switch, an app's level or
+  revoke, a deleted bot) ends in `access::api::applied`: the nodes' rules, the cloud status's `assistants`, and a
+  `network` event, so every open client reads the table again. Phones show the table read-only on the Network page.
 - **Older apps**: the host still sends `assistants` (any cloud row above `deny`), each bot's `reachableByAssistants`
   and each network's `rules`, and takes `setAssistants`: off puts the
   cloud rows aside (kv `access_rules_aside`, `access/switches.rs`) and leaves `cloud:* → * deny`; on brings them
@@ -412,11 +429,14 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   one level on the clients (its row to any bot); a row for an app on one bot comes only from the API, and the desktop
   card deletes it.
 - Analytics: `access_migrated` once and `access_rules_changed` on every change, rows by kind and level
-  (`cloud_auto`, …), never whom they name.
+  (`cloud_auto`, …), this computer's own row (`local`) and the networks' defaults (`network_default_<level>`), never
+  whom they name.
 - Verification: `host/src/access/tests.rs` (lookup, order, the older switch, a table saved as shown, the migration
-  matrix), `host/tests/network_e2e.rs` (each network's rows, a bot's cloud switch, an agent held to Auto working as
-  Ask), `apps/desktop/e2e/access-rules.spec.ts` (the groups, a level change, a rule added and deleted),
-  `apps/maestro/access-rules.yaml` (the phones' card, read-only, for a rule of the user's alone).
+  matrix, the default rows, unreadable settings), `host/tests/local_rule_e2e.rs` (this computer's own row at each
+  level, and over a restart), `host/tests/network_e2e.rs` (a network's default set, kept and put back, each network's
+  rows, a bot's cloud switch, an agent held to Auto working as Ask), `apps/desktop/e2e/access-rules.spec.ts` (the
+  groups, a level change, a rule added and deleted), `apps/maestro/access-rules.yaml` (the phones' card, read-only,
+  for a rule of the user's alone).
 
 ### Ceilings: `auto` and `ask`
 

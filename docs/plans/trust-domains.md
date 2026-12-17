@@ -327,7 +327,7 @@ host finds them missing.
 
 ### Default rules
 
-**Being built** (the fields are settled). Decided by the owner on 2026-12-17: the built-in defaults show in the access
+**Built in the host** ([access rules](../features/codync-network.md#access-rules)); the clients' screens are next. Decided by the owner on 2026-12-17: the built-in defaults show in the access
 rules, can be changed and put back; an app without a level of its own follows the Any app default, one with its own
 stays; the default for other computers can be changed; so can this computer's own row, Allow by default. All fields are
 additive.

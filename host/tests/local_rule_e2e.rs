@@ -54,12 +54,17 @@ fn modes(host: &Host, bot: &str, words: &str) -> Vec<String> {
     let heard = |p: &&Value| p["text"].as_str().is_some_and(|t| t.contains(words));
     let session = prompts.iter().find(heard).unwrap_or_else(|| panic!("no session heard {words}"))["session"].clone();
     let switches = host.log(bot, "modes.jsonl");
-    switches.iter().filter(|m| m["session"] == session).map(|m| m["mode"].as_str().unwrap().to_owned()).collect()
+    switches
+        .iter()
+        .filter(|m| m["session"] == session)
+        .map(|m| m["mode"].as_str().expect("a mode").to_owned())
+        .collect()
 }
 
 async fn set(host: &Host, level: &str) {
     let view = host.call("setAccessRules", json!({"local": level})).await;
-    let local = view["accessRules"].as_array().unwrap().iter().find(|g| g["kind"] == "local").unwrap().clone();
+    let groups = view["accessRules"].as_array().expect("the rules");
+    let local = groups.iter().find(|g| g["kind"] == "local").expect("this computer's own row");
     assert_eq!((&local["access"], &local["defaultLevel"]), (&json!(level), &json!("allow")), "{local}");
 }
 

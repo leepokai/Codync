@@ -41,7 +41,7 @@ class GoogleSearchSettingsTest {
             }
             store = compose.computerStore(requireNotNull(accounts))
             compose.runOnIdle { requireNotNull(accounts).setForeground(true) }
-            compose.waitUntil(30_000) { store?.state?.value?.actualConnection is LinkState.Ready }
+            compose.waitUntil(30_000) { store.state.value.actualConnection is LinkState.Ready }
             assertTrue(runBlocking { requireNotNull(store).voiceStatus() }.googleSearch)
             compose.onNodeWithContentDescription("Engine:", substring = true).performClick()
             compose.onNodeWithText("Gemini", useUnmergedTree = true).performClick()

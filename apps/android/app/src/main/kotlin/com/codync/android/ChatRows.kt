@@ -361,12 +361,12 @@ private val unresolvedReported = mutableSetOf<String>()
     retry: () -> Unit = { store.retry(send) }, discard: () -> Unit = { store.discard(send) }) {
     val context = LocalContext.current
     // A message that didn't go is deleted from its long-press menu, not from a button under it.
-    val menu = { listOfNotNull(textCopyItem(context, send.text).takeIf { send.text.isNotEmpty() },
-        MenuItem("Delete", icon = "trash", destructive = true, action = discard).takeIf { send.status == SendStatus.Failed }) }
+    val delete = { listOfNotNull(MenuItem("Delete", icon = "trash", destructive = true, action = discard).takeIf { send.status == SendStatus.Failed }) }
+    val menu = { listOfNotNull(textCopyItem(context, send.text).takeIf { send.text.isNotEmpty() }) + delete() }
     Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).padding(start = 56.dp),
         horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (file in send.files) Text(file.name + " · " + formatBytes(file.size), Modifier.clip(RoundedRectangle(14.dp))
-            .contextActions(enabled = send.status == SendStatus.Failed, items = menu)
+            .contextActions(enabled = send.status == SendStatus.Failed) { listOf(nameCopyItem(context, file.name)) + delete() }
             .background(Palette.surface).padding(horizontal = 12.dp, vertical = 8.dp), style = Type.footnote, color = Palette.text)
         if (send.text.isNotEmpty() || send.replyTo != null) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu)) {
             UserText(send.text, send.replyTo)

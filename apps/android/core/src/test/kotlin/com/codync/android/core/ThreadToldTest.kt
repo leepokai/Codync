@@ -34,6 +34,12 @@ class ThreadToldTest {
         assertEquals(listOf("From Cursor", "Queued"), app.toldLine { it })
     }
 
+    @Test fun `the chat's answer to a thread the user started stays where it came`() {
+        val mine = entry("""{"text":"Fix login"}""")
+        val answer = entry("""{"text":"Use returnTo.","from":"host","relay":true}""")
+        assertEquals(ThreadTranscript(null, listOf(mine, answer)), threadTranscript(listOf(mine, answer)))
+    }
+
     @Test fun `a thread's question names its app, a lowered answer and work still going`() {
         fun ask(more: String) = entry("""{"threadAsk":{"taskId":"t1","title":"Fix login"$more}}""", "notice").threadAsk!!
         assertEquals(listOf("Cursor", "Answer held to Ask", "Working"), ask(""","app":{"label":"Cursor"},"held":"ask","status":"working"""").details { it })

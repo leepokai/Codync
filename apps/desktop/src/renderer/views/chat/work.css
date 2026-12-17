@@ -176,13 +176,18 @@
 /* Whose words a quote is: the source gives way, what follows it wraps whole and is never cut. */
 .work-thread-source {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 4px;
+  align-items: baseline;
+  gap: 4px;
   color: var(--tertiary);
 }
-.work-thread-source > span {
-  max-width: calc(100% - 15px);
+.work-thread-source-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  min-width: 0;
+}
+.work-thread-source-words > span {
+  max-width: 100%;
 }
 .work-thread-quote {
   white-space: pre-wrap;

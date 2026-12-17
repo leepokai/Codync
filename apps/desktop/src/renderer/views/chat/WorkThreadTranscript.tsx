@@ -69,7 +69,9 @@ export function ToldQuote({ entry }: { entry: Entry }) {
       {line.length ? (
         <div className="work-thread-source">
           <Icon name="arrow.turn.down.right" size={11} />
-          {line.map((part, i) => <Text key={part} size="caption" tone="tertiary" truncate={i === 0}>{i ? `· ${part}` : part}</Text>)}
+          <div className="work-thread-source-words">
+            {line.map((part, i) => <Text key={part} size="caption" tone="tertiary" truncate={i === 0}>{i ? `· ${part}` : part}</Text>)}
+          </div>
         </div>
       ) : null}
       <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-quote">{entry.data.text ?? ''}</Text>

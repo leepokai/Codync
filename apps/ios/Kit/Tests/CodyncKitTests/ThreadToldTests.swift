@@ -36,6 +36,11 @@ import Testing
         #expect(try !entry(#"{"text":"Fix login","mcp":{"label":"Cursor"}}"#).isRewindable)
     }
 
+    @Test func theChatsAnswerToAThreadTheUserStartedStaysWhereItCame() throws {
+        let answer = try entry(#"{"text":"Use returnTo.","from":"host","relay":true}"#)
+        #expect([answer].threadTranscript == ThreadTranscript(told: nil, rest: [answer]))
+    }
+
     @Test func aThreadsQuestionNamesItsAppALoweredAnswerAndWorkStillGoing() throws {
         func ask(_ more: String) throws -> ThreadAsk {
             try #require(try entry(#"{"threadAsk":{"taskId":"t1","title":"Fix login"\#(more)}}"#, kind: "notice").data.threadAsk)

@@ -728,6 +728,20 @@ async fn a_reply_waiting_for_a_busy_sender_survives_a_restart() {
     f.shutdown().await;
 }
 
+/// A bot whose agent can't be held to this computer's own row couldn't read the answer: it is told when it sends, before
+/// the other bot does the work.
+#[tokio::test]
+async fn a_sender_that_couldnt_read_the_answer_under_the_row_is_refused_when_it_sends() {
+    let f = Fixture::new();
+    f.send_to("a", "BLOCK user work").await;
+    f.until(|| f.prompts_of("a").len() == 1).await;
+    crate::access::set_local(&f.hub.store, crate::access::Level::Ask).unwrap();
+    let refused = f.message("work").expect_err("its answer would be lost");
+    assert!(refused.to_string().contains("nothing was sent"), "{refused}");
+    assert!(f.prompts().is_empty(), "b never heard it");
+    f.shutdown().await;
+}
+
 /// An answer still waiting for its sender as the host stopped is read under this computer's own row as it is now: a
 /// row the user lowered meanwhile holds that turn.
 #[tokio::test]

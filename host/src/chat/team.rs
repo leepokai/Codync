@@ -759,6 +759,14 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     let by = app_of(hub, turn);
     let target = recipient_bot(hub, to)?;
     let hold = request_level(hub, source, turn, &target, by.as_ref())?;
+    // The row holds the turn that reads the answer too. A thread that can't be held hears its wait is over
+    // (`thread_reply::answer`); a chat's turn would fail to start and the answer be lost, after the work was done.
+    if asker.is_none() && !hub.ceilings.can_hold(&hub.store, source, hold.row) {
+        bail!(
+            "your agent has no mode careful enough to read {}'s answer at the level the user set for messages between              this computer's bots (Network, Who may do what here): nothing was sent",
+            target.name
+        );
+    }
     let level = hold.carried;
     // An outside app's thread asks in the app's own conversation with that bot: its words stay out of the two bots'.
     let app = by.as_ref().map(|by| assistant::party(hub, by)).transpose()?;

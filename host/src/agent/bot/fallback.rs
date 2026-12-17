@@ -981,8 +981,9 @@ mod tests {
             let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
             let actor = &mut fixture.actor;
             actor.turn = Some(1);
+            let epoch = actor.hub.pause.epoch(actor.cfg.owner());
             actor.relay.attempt =
-                Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into() });
+                Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into(), epoch });
             actor.relay.exhausted = !offline;
             actor.relay.offline = offline;
             let (store, id) = (&hub.store, actor.cfg.id.clone());
@@ -1011,7 +1012,9 @@ mod tests {
         let cfg = turbo_cfg("resends", &dir, None, false);
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
         let actor = &mut fixture.actor;
-        actor.relay.attempt = Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into() });
+        let epoch = actor.hub.pause.epoch(actor.cfg.owner());
+        actor.relay.attempt =
+            Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into(), epoch });
         let notice = hub.add_entry(&actor.lane, EntryKind::Notice, 1, &json!({"text": "out of usage"}));
         let notice = notice.expect("a notice").id;
 

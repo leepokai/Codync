@@ -12,17 +12,19 @@ const savedChat = (page: Page, botId: string, text: string) => page.evaluate(([b
   return null
 }, [botId, text] as const)
 
+type Sent = { text: string } | { attachments: { id: string; name: string; size: number }[] }
+
 /** Puts a message this window failed to send into its saved chat, as a send that never arrived leaves it, and reloads. */
-async function failedMessage(page: Page, key: string, botId: string, text: string) {
+async function failedMessage(page: Page, key: string, botId: string, sent: Sent) {
   const nonce = `e2e-${Date.now()}`
-  await page.evaluate(([key, botId, text, nonce]) => {
+  await page.evaluate(([key, botId, sent, nonce]) => {
     const cache = JSON.parse(localStorage.getItem(key)!) as { entries: unknown[] }
     cache.entries.push({
       id: `local-${nonce}`, seq: Number.MAX_SAFE_INTEGER, botId, rev: 0, kind: 'user', turn: 0,
-      data: { text, status: 'failed', clientNonce: nonce }, createdAt: Date.now(), updatedAt: 0,
+      data: { ...sent, status: 'failed', clientNonce: nonce }, createdAt: Date.now(), updatedAt: 0,
     })
     localStorage.setItem(key, JSON.stringify(cache))
-  }, [key, botId, text, nonce] as const)
+  }, [key, botId, sent, nonce] as const)
   await page.reload()
 }
 
@@ -45,7 +47,7 @@ test('a failed message offers Try again under it and Delete in its menu', async 
     const key = (await savedChat(page, bot.id, 'Hello'))!
 
     // Delete, from the message's menu: the row under it has none.
-    await failedMessage(page, key, bot.id, 'Delete me')
+    await failedMessage(page, key, bot.id, { text: 'Delete me' })
     await page.locator('.roster-row', { hasText: name }).click()
     const deleted = chat.locator('.message.user', { hasText: 'Delete me' })
     await expect(deleted.getByText('Failed to send')).toBeVisible()
@@ -53,10 +55,26 @@ test('a failed message offers Try again under it and Delete in its menu', async 
     await expect(deleted.getByRole('button', { name: 'Delete' })).toHaveCount(0)
     await expect(deleted.getByRole('button', { name: 'Resend' })).toHaveCount(0)
     await page.screenshot({ path: 'test-results/failed-send-row.png' })
+    // Its More button has Delete too, for the keyboard.
+    await deleted.locator('.bubble').hover()
+    await deleted.getByRole('button', { name: 'More message actions' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toHaveCount(0)
     await deleted.locator('.bubble').click({ button: 'right' })
     await page.screenshot({ path: 'test-results/failed-send-menu.png' })
     await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
     await expect(deleted).toHaveCount(0)
+
+    // One with only a file (no text, so no bubble): the file's card has the same menu.
+    await failedMessage(page, key, bot.id, { attachments: [{ id: `file-${Date.now()}`, name: 'notes.pdf', size: 2048 }] })
+    await page.locator('.roster-row', { hasText: name }).click()
+    const fileOnly = chat.locator('.message.user', { hasText: 'notes.pdf' })
+    await expect(fileOnly.getByText('Failed to send')).toBeVisible()
+    await fileOnly.locator('.attachment-file').click({ button: 'right' })
+    await expect(page.getByRole('menuitem', { name: 'Copy name' })).toBeVisible()
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+    await expect(fileOnly).toHaveCount(0)
 
     // A message that went has no Delete in its menu.
     await chat.locator('.message.user', { hasText: /^Hello$/ }).locator('.bubble').click({ button: 'right' })
@@ -65,7 +83,7 @@ test('a failed message offers Try again under it and Delete in its menu', async 
     await page.keyboard.press('Escape')
 
     // Try again sends it: the computer gets it and the bot answers.
-    await failedMessage(page, key, bot.id, 'Again please')
+    await failedMessage(page, key, bot.id, { text: 'Again please' })
     await page.locator('.roster-row', { hasText: name }).click()
     const again = chat.locator('.message.user', { hasText: 'Again please' })
     await again.getByRole('button', { name: 'Try again' }).click()

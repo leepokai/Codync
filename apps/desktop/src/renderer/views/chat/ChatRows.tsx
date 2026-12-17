@@ -241,7 +241,7 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
         ) : null}
         {status && status !== 'sent' ? <UserStatus entry={entry} hovering={hovering} /> : null}
         {/* Beside the bubble, inside its hover region: showing them never changes the height. */}
-        <MessageActions className="leading" visible={hovering} reactions={reactionPick(store, entry)} reply={reply} rewind={rewind} copy={messageCopyItems(store, entry)} />
+        <MessageActions className="leading" visible={hovering} reactions={reactionPick(store, entry)} reply={reply} rewind={rewind} copy={messageCopyItems(store, entry)} last={deletes()} />
       </div>
     </div>
   )
@@ -411,7 +411,7 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
 }
 
 /** Compact actions beside the bubble: a reaction strip, reply, rewind (the user's own), and more (copy, what it did). */
-function MessageActions({ visible, className, reactions, reply, rewind, trace, copy }: {
+function MessageActions({ visible, className, reactions, reply, rewind, trace, copy, last = [] }: {
   visible: boolean
   className: string
   reactions: ReactionPick
@@ -420,6 +420,8 @@ function MessageActions({ visible, className, reactions, reply, rewind, trace, c
   trace?: () => void
   /** What its Copy is (`copyItems`). */
   copy: MenuItem[]
+  /** Last in its More menu (a failed message's Delete), so the keyboard reaches what the right-click menu has. */
+  last?: MenuItem[]
 }) {
   const tr = useTr()
   const [menu, setMenu] = useState<'reactions' | 'more' | null>(null)
@@ -441,7 +443,7 @@ function MessageActions({ visible, className, reactions, reply, rewind, trace, c
         open={menu === 'more'}
         onClose={() => setMenu(null)}
         anchor={more}
-        items={() => [...copy, ...(trace ? [{ title: 'Show what it did', icon: 'list.bullet', action: trace }] : [])]}
+        items={() => [...copy, ...(trace ? [{ title: 'Show what it did', icon: 'list.bullet', action: trace }] : []), ...last]}
       />
     </div>
   )

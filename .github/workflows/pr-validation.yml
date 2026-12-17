@@ -11,6 +11,9 @@ name: PR validation
 # install or build time, dependencies, CI, hooks or agent instructions (tools/pr-outside-files.py,
 # docs/guides/security-check.md#build-and-dependency-changes-from-outside); it reads the PR the same way. Dependabot's
 # PRs (docs/guides/dependency-updates.md) are checked only for files that steer agents and reviewers.
+# The to-dev job moves a Dependabot pull request opened against main (a security update: GitHub always opens those on
+# the default branch, whatever dependabot.yml's target-branch says) onto dev, where every pull request goes. It never
+# checks out anything and only changes the base through the API; its token can write pull requests and nothing else.
 on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
@@ -56,3 +59,18 @@ jobs:
           PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
           GH_TOKEN: ${{ github.token }}
         run: python3 -I tools/pr-outside-files.py
+
+  to-dev:
+    if: >-
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.user.type == 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -f base=dev --jq '"#\(.number) now targets \(.base.ref)"'

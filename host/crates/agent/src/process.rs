@@ -1,9 +1,11 @@
 //! Own a program's descendants (an agent's, a dev server's) even after its leader exits or its owner unwinds.
 
 #[cfg(unix)]
-use super::process_unix::{Tree, end_groups, in_session, sessions_in};
+use super::process_unix::{Tree, end_groups, in_session};
 #[cfg(unix)]
-pub(crate) use super::process_unix::{boot, end_session, end_tree, retain_running, started, starts_in, starts_within};
+pub(crate) use super::process_unix::{
+    boot, end_session, end_tree, retain_running, sessions_in, started, starts_in, starts_within,
+};
 #[cfg(unix)]
 pub use super::process_unix::{end_sessions_under, list_processes, session, sessions_under};
 #[cfg(unix)]

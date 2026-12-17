@@ -11,8 +11,10 @@
 
 use super::{Left, RECORD};
 use crate::process::{
-    NESTED_GRACE, POLL, boot, end_session, end_tree, retain_running, sessions_under, started, starts_in, starts_within,
+    JobProcess, NESTED_GRACE, POLL, boot, end_session, end_tree, list_processes, retain_running, sessions_in, started,
+    starts_in, starts_within,
 };
+use anyhow::Result;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -24,8 +26,10 @@ use tokio::time::Instant;
 const AT_START: Duration = Duration::from_secs(10);
 /// How long what had its moment is killed for, before it is given up on.
 const KILLING: Duration = Duration::from_secs(15);
+/// How long the processes are listed again for when that fails, as it may on a computer too busy to run `ps`.
+const LOOKING: Duration = Duration::from_secs(15);
 /// The longest [`end_agents`] takes.
-pub(super) const ENDING: Duration = Duration::from_secs(NESTED_GRACE.as_secs() + KILLING.as_secs());
+pub(super) const ENDING: Duration = Duration::from_secs(LOOKING.as_secs() + NESTED_GRACE.as_secs() + KILLING.as_secs());
 
 /// Names the record to the adapter a shim runs. It goes no further: what the adapter runs may be a Codync of its own.
 pub(crate) const ENV: &str = "CODYNC_AGENT_RECORD";
@@ -76,14 +80,17 @@ impl Noted {
         started(self.pid).as_ref() == Some(&self.start)
     }
 
-    /// Whether the session it led is still its own, if anything is left in it.
-    async fn owns_session(&self) -> bool {
+    /// Whether the session it led is still its own, if anything `listed` is left in it; `None` when only that would tell
+    /// and the processes couldn't be listed.
+    fn owns_session(&self, listed: Option<&[JobProcess]>) -> Option<bool> {
         if let Some(start) = started(self.pid) {
-            return start == self.start;
+            return Some(start == self.start);
         }
-        self.boot.is_some()
-            && self.boot == boot()
-            && starts_in(self.pid).await.iter().any(|start| starts_within(AT_START, &self.start, start))
+        if self.boot.is_none() || self.boot != boot() {
+            return Some(false);
+        }
+        let starts = starts_in(self.pid, listed?);
+        Some(starts.iter().any(|start| starts_within(AT_START, &self.start, start)))
     }
 }
 
@@ -169,22 +176,52 @@ pub(super) async fn end(record: &Path, grace: Duration) -> Left {
     end_agents(record).await
 }
 
+/// What `list` lists, tried again while it fails, for at most `looking`.
+async fn listed<L: Future<Output = Result<Vec<JobProcess>>>>(
+    looking: Duration,
+    list: impl Fn() -> L,
+) -> Option<Vec<JobProcess>> {
+    let deadline = Instant::now() + looking;
+    loop {
+        match list().await {
+            Ok(listed) => return Some(listed),
+            Err(_) if Instant::now() < deadline => tokio::time::sleep(POLL).await,
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "couldn't list what is left of an agent");
+                return None;
+            }
+        }
+    }
+}
+
 /// Ends the agents `record` names, each with everything in its session and under it, and waits until they are gone; the
-/// record goes with them. Their input closed with whoever ran them, so each gets a moment to exit by itself first
+/// record goes with them, and stays while that can't be told. Their input closed with whoever ran them, so each gets a moment to exit by itself first
 /// (Claude Code may be saving a refreshed sign-in).
 pub(crate) async fn end_agents(record: &Path) -> Left {
+    end_listed(record, LOOKING, list_processes).await
+}
+
+/// [`end_agents`], with the processes as `list` lists them, tried for `looking`.
+async fn end_listed<L: Future<Output = Result<Vec<JobProcess>>>>(
+    record: &Path,
+    looking: Duration,
+    list: impl Fn() -> L,
+) -> Left {
     let agents = noted(record, Role::Agent);
-    let mut left = Vec::new();
+    let listed = if agents.is_empty() { None } else { listed(looking, list).await };
+    let (mut left, mut unknown) = (Vec::new(), 0);
     for agent in agents {
-        if agent.owns_session().await {
-            left.push(agent.pid);
+        match agent.owns_session(listed.as_deref()) {
+            Some(true) => left.push(agent.pid),
+            Some(false) => {}
+            None => unknown += 1,
         }
     }
     gone(&mut left, Duration::ZERO).await;
     let found = left.len();
     // The commands they run in sessions of their own, which nothing leads to once an agent exits.
     for agent in left.clone() {
-        let under = sessions_under(agent).await.unwrap_or_default();
+        let under = sessions_in(listed.as_deref().unwrap_or_default(), agent);
         left.extend(under.into_iter().filter_map(|sid| u32::try_from(sid).ok()));
     }
     left.sort_unstable();
@@ -197,26 +234,26 @@ pub(crate) async fn end_agents(record: &Path) -> Left {
         }
         gone(&mut left, Duration::from_secs(1)).await;
     }
-    if left.is_empty() {
-        let _ = std::fs::remove_file(record);
-    } else {
+    if !left.is_empty() {
         tracing::warn!(pids = ?left, "couldn't end an agent's processes");
+    } else if unknown == 0 {
+        let _ = std::fs::remove_file(record);
     }
-    Left { found, running: left.len().min(found) }
+    Left { found: found + unknown, running: left.len().min(found) + unknown }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn a_line_cut_short_or_a_pid_another_process_took_names_nothing() {
+    #[test]
+    fn a_line_cut_short_or_a_pid_another_process_took_names_nothing() {
         let me = std::process::id();
         let start = started(me).expect("this process runs");
         let noted = |start: &str| Noted::parse(&format!("agent {me} {start}")).expect("a whole line");
-        assert!(noted(&start).runs() && noted(&start).owns_session().await);
+        assert!(noted(&start).runs() && noted(&start).owns_session(None) == Some(true));
         let later = noted(&format!("{start}0"));
-        assert!(!later.runs() && !later.owns_session().await, "another process's start");
+        assert!(!later.runs() && later.owns_session(None) == Some(false), "another process's start");
         for line in ["", "agent", "agent 12", "agent 12 ", "agent x 1", "other 12 1"] {
             assert_eq!(Noted::parse(line), None, "{line:?}");
         }
@@ -265,6 +302,27 @@ mod tests {
         assert_eq!(end_agents(&record).await, Left { found: 1, running: 0 });
         assert_eq!(started(server), None, "the server in its session");
         assert!(!record.exists());
+        end_tree(command, &started(command).expect("no one's any more")).await;
+    }
+
+    /// `ps` can fail on a computer too busy to run it: what is left is looked for again, and stays named till it's found.
+    #[tokio::test]
+    async fn an_agent_that_cant_be_looked_for_keeps_its_record() {
+        let record = new_record();
+        let (mut leader, [server, command]) = leaves_two(&record, "0").await;
+        leader.wait().await.expect("it exits");
+        let fails = || async { anyhow::bail!("ps failed") };
+        assert_eq!(end_listed(&record, Duration::ZERO, fails).await, Left { found: 1, running: 1 });
+        assert!(record.exists() && started(server).is_some());
+
+        let tries = std::cell::Cell::new(0);
+        let fails_once = || async {
+            tries.set(tries.get() + 1);
+            anyhow::ensure!(tries.get() > 1, "ps failed");
+            list_processes().await
+        };
+        assert_eq!(end_listed(&record, LOOKING, fails_once).await, Left { found: 1, running: 0 });
+        assert!(!record.exists() && started(server).is_none());
         end_tree(command, &started(command).expect("no one's any more")).await;
     }
 

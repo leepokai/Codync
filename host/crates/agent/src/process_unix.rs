@@ -117,16 +117,10 @@ pub(crate) async fn retain_running(sessions: &mut Vec<u32>) {
     }
 }
 
-/// When each process in session `sid` started ([`started`]); none while they can't be listed.
-pub(crate) async fn starts_in(sid: u32) -> Vec<String> {
+/// When each process `listed` has in session `sid` started ([`started`]).
+pub(crate) fn starts_in(sid: u32, listed: &[JobProcess]) -> Vec<String> {
     let Ok(sid) = libc::pid_t::try_from(sid) else { return Vec::new() };
-    match list_processes().await {
-        Ok(listed) => listed.iter().filter(|p| in_session(sid, p.pid)).filter_map(|p| started(p.pid)).collect(),
-        Err(error) => {
-            tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes");
-            Vec::new()
-        }
-    }
+    listed.iter().filter(|process| in_session(sid, process.pid)).filter_map(|process| started(process.pid)).collect()
 }
 
 /// Whether `later` is at most `within` after `start`, both as [`started`] tells them.
@@ -182,7 +176,7 @@ pub async fn end_sessions_under(leader: u32, kept: &[libc::pid_t]) -> Result<()>
     Ok(())
 }
 
-pub(super) fn sessions_in(listed: &[JobProcess], leader: u32) -> Vec<libc::pid_t> {
+pub(crate) fn sessions_in(listed: &[JobProcess], leader: u32) -> Vec<libc::pid_t> {
     let Some(own) = session(leader) else { return Vec::new() };
     let mut sessions: Vec<_> = descendants(listed, leader).iter().filter_map(|p| session(p.pid)).collect();
     sessions.sort_unstable();

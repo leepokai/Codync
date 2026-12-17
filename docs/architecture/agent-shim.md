@@ -86,7 +86,7 @@ session. What holds now:
   the adapter is killed. However the adapter went (a crash of its own too), what the record still names is ended with it
   (`Process::kill`), and only then does the host learn that the agent is gone. The record goes with it.
 - **The next host** goes through every socket and record no kept agent names (`shim::kill`): it waits for a shim still
-  stopping its agent (60 s at most, then kills it) and ends what is left. It answers its apps meanwhile; only starting an
+  stopping its agent (75 s at most, then kills it) and ends what is left. It answers its apps meanwhile; only starting an
   agent waits (`cleared`), for any bot, until all of it is gone. An agent found alive after its shim is reported as
   `orphan_agents_stopped`.
 - Whatever is ended this way had its input closed already and gets 5 s to exit by itself first (Claude Code may be saving

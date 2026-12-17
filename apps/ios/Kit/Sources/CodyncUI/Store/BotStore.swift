@@ -89,6 +89,7 @@ public final class BotStore {
     public internal(set) var threadEntries: [String: [Entry]] = [:]
     var threadHistoryEpoch = 0
     @ObservationIgnored var threadHistoryRevision: Int64 = 0
+    @ObservationIgnored var pendingThreadRemovals: [String: ThreadQueueRemoval] = [:]
     @ObservationIgnored var threadSendEvidence: [String: ThreadSendEvidence] = [:]
     @ObservationIgnored var threadRecallSends: [String: ThreadRecallSend] = [:]
     var recalledThreadSends: [String: RecalledThreadSend] = [:]

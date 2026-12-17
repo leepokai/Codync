@@ -192,9 +192,12 @@ extension BotStore {
     /// Takes back a queued message. A thread row leaves only when the computer says it was removed.
     public func unqueue(_ entry: Entry, in thread: WorkThread? = nil) {
         if let thread {
-            guard entry.botId == thread.threadId else { return }
-            answer(entry, "unqueue", replay: false) {
-                try await $0.unqueue(botId: thread.botId, entryId: entry.id, taskId: thread.taskId)
+            guard entry.botId == thread.threadId, entry.isQueued, entry.data.removed != true,
+                  !entry.isToldToThread, !entry.id.isEmpty, entry.seq > 0, entry.seq < .max,
+                  let hostId, !hostId.isEmpty else { return }
+            let epoch = threadHistoryEpoch
+            answer(entry, "unqueue", replay: false) { _ in
+                try await self.removeQueuedThreadEntry(entry, in: thread, host: hostId, epoch: epoch)
             }
             return
         }

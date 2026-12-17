@@ -9,20 +9,31 @@ Thanks for helping! **We'd rather get an issue than a pull request.** Bugs and i
 - **A bug**: your Codync version, your devices and their systems, the agent and its version, the exact steps to
   reproduce it, and the error text or logs if you have them (remove tokens and anything private first).
 - **An idea**: the problem you want solved, and what you'd like Codync to do about it. One idea per issue.
+- **Your suggested approach**, if you have one: which part of the code you would change and how, and what else you
+  considered. You can link a branch or diff in your own fork as a reference.
 
-The [issue templates](.github/ISSUE_TEMPLATE/) ask for all of this.
-
-Why an issue: one change often has to reach the iPhone, Android, desktop and terminal apps and the docs together,
-and be tested end to end on a real host. A pull request from outside also goes through a security check and runs in
-an isolated VM first. So starting from a clear issue is usually faster than starting from code.
+The [issue templates](.github/ISSUE_TEMPLATE/) have a field for each of these.
 
 ## Pull requests
 
-Pull requests are still welcome, small bug fixes above all. For a feature or a large change, please open an issue
-and agree on the approach there before you write the code.
+Pull requests are open, but please know this before you write one: **we will very likely close a pull request from
+outside, learn from how it does things, and write our own version.** That says nothing bad about your work. There are
+two reasons:
 
-- Open them against `dev`, never `main`.
-- Give them a [Conventional Commit](https://www.conventionalcommits.org/) title, such as `fix(host): keep the queue`,
+- **Security**: Codync runs agents and commands on people's own computers, so all code from outside, whoever wrote it,
+  needs a full check before it can be merged.
+- **Quality**: every change has to be tested in each app it touches and on a real host, and we can vouch for that best
+  with code we wrote and tested ourselves.
+
+A small bug fix has the best chance of being merged as it is.
+
+When we use your approach, from a pull request or an issue, our commit names you as a co-author (`Co-authored-by`) and
+our pull request links back to yours or to your issue.
+
+If you open one:
+
+- Open it against `dev`, never `main`.
+- Give it a [Conventional Commit](https://www.conventionalcommits.org/) title, such as `fix(host): keep the queue`,
   and fill in the template's *Validation* section: CI checks both.
 - Read [AGENTS.md](AGENTS.md) for how the code is laid out and what a change has to include (tests, every client a UI
   change reaches, docs).

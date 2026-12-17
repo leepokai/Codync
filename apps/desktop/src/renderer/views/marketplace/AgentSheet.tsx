@@ -1,9 +1,9 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Backend } from '@shared/models'
+import { agentEnabled, agentUninstallable, type Backend } from '@shared/models'
 import { AgentIcon } from '../../components/AgentIcon'
 import { Button, CardForm, CardSection, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { ModalHeader, SheetPage } from '../../components/Overlay'
+import { Dialog, ModalHeader, SheetPage } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
@@ -20,6 +20,9 @@ import { SetupTerminalView } from './SetupTerminal'
 import { InstallSheet } from './InstallSheet'
 import { isLive, setupFor, setupStatus } from '@shared/agent-setups'
 import { OpenExtensions } from '../NavRail'
+import { SwitchRow } from '../bots/parts'
+import { usePref } from '../../lib/prefs'
+import { agentPins, pinAgent } from './agent-pins'
 
 type SetupRoute = { kind: 'install' } | { kind: 'node' } | { kind: 'terminal'; method: AuthMethod | null; loginProfile?: string } | { kind: 'keys'; method: AuthMethod } | { kind: 'profileKeys'; loginProfile: string }
 
@@ -90,6 +93,60 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
   const host = store.hostName
   const installing = setupFor(store.agentSetups, backend.id, 'install')
   const addingNode = setupFor(store.agentSetups, backend.id, 'node')
+  // Managing this agent on the computer (an older host has neither the flag nor the methods).
+  const manage = store.hello?.agentManagement === true
+  const [pins] = usePref(agentPins(store.computer.id))
+  const pinned = pins.includes(backend.id)
+  const [confirmDisable, setConfirmDisable] = useState<string[] | null>(null)
+  const [confirmUninstall, setConfirmUninstall] = useState(false)
+  const [uninstalling, setUninstalling] = useState(false)
+
+  const applyEnabled = async (on: boolean) => {
+    const client = store.client
+    if (!client) return
+    try {
+      await market.setAgentEnabled(client, backend.id, on)
+      setError(null)
+    } catch (e) {
+      setError(errorText(e))
+    }
+    await store.refreshBackends()
+  }
+
+  // Turning an agent off is allowed while bots use it (they keep running on it), but says who they are first.
+  const toggleEnabled = async (on: boolean) => {
+    if (on) {
+      void applyEnabled(true)
+      return
+    }
+    const client = store.client
+    if (!client) return
+    try {
+      const users = await market.agentUsage(client, backend.id)
+      if (users.length > 0) {
+        setConfirmDisable(users)
+        return
+      }
+    } catch (e) {
+      setError(errorText(e))
+      return
+    }
+    void applyEnabled(false)
+  }
+
+  const uninstall = async () => {
+    const client = store.client
+    if (!client) return
+    setUninstalling(true)
+    try {
+      await market.uninstallAgent(client, backend.id)
+      setError(null)
+    } catch (e) {
+      setError(errorText(e))
+    }
+    setUninstalling(false)
+    await store.refreshBackends()
+  }
 
   const check = async () => {
     const client = store.client
@@ -227,6 +284,33 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
           </CardSection>
         ) : null}
         <AgentSource backendId={backend.id} installed={installed} />
+        <CardSection>
+          {manage ? (
+            <SwitchRow
+              title={tr('Enabled')}
+              detail={tr("When off, it's hidden from the agent pickers. Bots already set to it keep running it.")}
+              on={agentEnabled(backend)}
+              onChange={(on) => void toggleEnabled(on)}
+            />
+          ) : null}
+          <OptionRow
+            icon="pin"
+            title={tr(pinned ? 'Unpin agent' : 'Pin agent')}
+            detail={tr('Shown first in Extensions on this device.')}
+            onClick={() => pinAgent(store.computer.id, backend.id, !pinned)}
+            trailing={<Icon name="chevron.right" size={10} weight="semibold" color="var(--tertiary)" />}
+          />
+          {manage && agentUninstallable(backend) ? (
+            <OptionRow
+              icon="trash"
+              title={tr('Uninstall')}
+              detail={fill(tr('Removes what Codync installed for it on {host}. Sign-ins stay.'), { host })}
+              disabled={uninstalling}
+              onClick={() => setConfirmUninstall(true)}
+              trailing={uninstalling ? <ThinkingOrb size={16} color="var(--secondary)" /> : <Icon name="chevron.right" size={10} weight="semibold" color="var(--tertiary)" />}
+            />
+          ) : null}
+        </CardSection>
         {backend.node ? (
           <CardSection>
             <SetupStepRow
@@ -280,7 +364,27 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
     </SheetPage>
   )
 
-  return <SlideStack base={overview} top={routed} />
+  return (
+    <>
+      <SlideStack base={overview} top={routed} />
+      <Dialog
+        open={confirmDisable !== null}
+        title={fill(tr('Disable {name}?'), { name: backend.name })}
+        message={confirmDisable
+          ? fill(tr('{name} is still used by {users}. Bots already set to it keep running it.'), { name: backend.name, users: confirmDisable.join(', ') })
+          : null}
+        actions={confirmDisable ? [{ title: 'Disable', action: () => { setConfirmDisable(null); void applyEnabled(false) } }] : []}
+        onClose={() => setConfirmDisable(null)}
+      />
+      <Dialog
+        open={confirmUninstall}
+        title={fill(tr('Uninstall {name}?'), { name: backend.name })}
+        message={fill(tr('This removes what Codync installed for {name} on {host}. Its sign-ins stay on this computer.'), { name: backend.name, host })}
+        actions={[{ title: 'Uninstall', destructive: true, action: () => { setConfirmUninstall(false); void uninstall() } }]}
+        onClose={() => setConfirmUninstall(false)}
+      />
+    </>
+  )
 }
 
 /** Keys an agent reads from its environment, kept on the computer. */

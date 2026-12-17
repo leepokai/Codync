@@ -63,6 +63,12 @@ struct AgentSheet: View {
     @State private var checking = false
     @State private var authenticating: String?
     @State private var error: String?
+    /// Who still uses this agent, by name, while the disable warning shows.
+    @State private var disableUsers: [String]?
+    @State private var confirmUninstall = false
+    @State private var uninstalling = false
+    /// Bumped when this agent's pin changes, so its row redraws (pins live in `UserDefaults`).
+    @State private var pinRevision = 0
 
     /// Live: an install or sign-in updates the host's list.
     private var backend: Backend { model.hello?.backends.first { $0.id == initial.id } ?? initial }
@@ -72,6 +78,12 @@ struct AgentSheet: View {
     /// It has run on this computer: its CLI is there, or an earlier check started it. Until then, a check
     /// can download it, so only Set up starts one.
     private var setUp: Bool { installed || backend.signedIn != nil || auth != nil }
+    /// Managing this agent on the computer (an older host has neither the flag nor the methods).
+    private var manage: Bool { model.hello?.agentManagement == true }
+    private var pinned: Bool {
+        let _ = pinRevision
+        return PinnedAgents.contains(backend.id, computer: model.computer.id)
+    }
     private var installing: AgentSetup? { model.agentSetups.latest(.install, for: backend.id) }
     private var addingNode: AgentSetup? { model.agentSetups.latest(.node, for: backend.id) }
 
@@ -90,6 +102,20 @@ struct AgentSheet: View {
         .frame(minWidth: 0, minHeight: 0)
         // One surface under every page, also while one slides in over another.
         .background(Palette.background)
+        .codyncDialog(L10n.fill(L10n.tr("Disable {name}?"), ["name": backend.name]),
+                      isPresented: Binding(get: { disableUsers != nil }, set: { if !$0 { disableUsers = nil } }),
+                      message: disableUsers.map { L10n.fill(L10n.tr("{name} is still used by {users}. Bots already set to it keep running it."), ["name": backend.name, "users": $0.joined(separator: ", ")]) }) {
+            let users = disableUsers
+            return [DialogAction("Disable") {
+                disableUsers = nil
+                if users != nil { Task { await applyEnabled(false) } }
+            }]
+        }
+        .codyncDialog(L10n.fill(L10n.tr("Uninstall {name}?"), ["name": backend.name]),
+                      isPresented: $confirmUninstall,
+                      message: L10n.fill(L10n.tr("This removes what Codync installed for {name} on {host}. Its sign-ins stay on this computer."), ["name": backend.name, "host": model.hostName])) {
+            [DialogAction("Uninstall", destructive: true) { Task { await uninstall() } }]
+        }
         // A known "signed in" needs no agent start; one set up asks the agent (which can't start
         // without its Node.js). Opening never downloads one: that waits for Set up.
         .task {
@@ -188,6 +214,32 @@ struct AgentSheet: View {
                         done: !backend.needsNode,
                         action: backend.needsNode ? (addingNode?.isLive == true ? "Show" : "Add", { go(.node) }) : nil
                     )
+                }
+            }
+            CardSection {
+                if manage {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.tr("Enabled")).font(.body.weight(.medium)).foregroundStyle(Palette.text)
+                            Text(L10n.tr("When off, it's hidden from the agent pickers. Bots already set to it keep running it."))
+                                .font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(3)
+                        }
+                        Spacer(minLength: 8)
+                        Toggle(L10n.tr("Enabled"), isOn: Binding(get: { backend.isEnabled }, set: { Task { await toggleEnabled($0) } }))
+                            .labelsHidden()
+                            .toggleStyle(.codync)
+                    }
+                }
+                SetupOptionRow(title: pinned ? "Unpin agent" : "Pin agent",
+                               detail: "Shown first in Extensions on this device.",
+                               icon: pinned ? "pin.slash" : "pin") {
+                    PinnedAgents.toggle(backend.id, computer: model.computer.id)
+                    pinRevision += 1
+                }
+                if manage, backend.canUninstall {
+                    SetupOptionRow(title: "Uninstall",
+                                   detail: L10n.fill(L10n.tr("Removes what Codync installed for it on {host}. Sign-ins stay."), ["host": model.hostName]),
+                                   icon: "trash", busy: uninstalling) { confirmUninstall = true }
                 }
             }
             signInSection
@@ -316,6 +368,45 @@ struct AgentSheet: View {
             self.error = error.localizedDescription
         }
         await model.refreshBackends()
+    }
+
+    private func applyEnabled(_ on: Bool) async {
+        do {
+            try await model.setAgentEnabled(backend.id, enabled: on)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Turning an agent off is allowed while bots use it (they keep running on it), but says who they are first.
+    private func toggleEnabled(_ on: Bool) async {
+        guard on else {
+            do {
+                let users = try await model.agentUsage(backend.id)
+                if !users.isEmpty {
+                    disableUsers = users
+                    return
+                }
+            } catch {
+                self.error = error.localizedDescription
+                return
+            }
+            await applyEnabled(false)
+            return
+        }
+        await applyEnabled(true)
+    }
+
+    private func uninstall() async {
+        uninstalling = true
+        defer { uninstalling = false }
+        do {
+            try await model.uninstallAgent(backend.id)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     private func checkLoginProfile(_ loginProfile: String) async {

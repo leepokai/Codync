@@ -90,14 +90,36 @@ pub async fn npm(args: &[String]) -> Result<i32> {
     Ok(status.code().unwrap_or(1))
 }
 
+/// Uninstalls a global npm package from `prefix` (the one it was installed into, Codync's or the
+/// computer's): the npm on this computer when it has one, else Codync's, both told the prefix.
+pub async fn uninstall_global(package: &str, prefix: &Path) -> Result<()> {
+    let mut command = match backends::which("npm") {
+        Some(npm) => {
+            let mut command = tokio::process::Command::new(npm);
+            command.env("npm_config_prefix", prefix);
+            command
+        }
+        None => codync_npm_with(prefix).await?,
+    };
+    let out = command.args(["uninstall", "-g", package]).output().await.context("running npm")?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let line = stderr.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("npm failed");
+    ensure!(out.status.success(), "npm uninstall -g {package} failed: {line}");
+    Ok(())
+}
+
 /// npm on Codync's Node (downloaded first), with its own Node first on PATH.
 async fn codync_npm() -> Result<tokio::process::Command> {
+    codync_npm_with(&global_prefix()).await
+}
+
+async fn codync_npm_with(prefix: &Path) -> Result<tokio::process::Command> {
     install(&|line| println!("{line}")).await?;
     let bin = bin_dir(root());
     let mut command = tokio::process::Command::new(bin.join(if cfg!(windows) { "npm.cmd" } else { "npm" }));
     let path = std::env::var_os("PATH").unwrap_or_default();
     let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path)))?;
-    command.env("PATH", path).env("npm_config_prefix", global_prefix());
+    command.env("PATH", path).env("npm_config_prefix", prefix);
     Ok(command)
 }
 

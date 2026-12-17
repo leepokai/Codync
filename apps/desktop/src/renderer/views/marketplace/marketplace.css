@@ -125,6 +125,19 @@
 .agent-card-line {
   max-width: 100%;
 }
+.agent-card-wrap {
+  position: relative;
+  min-width: 0;
+}
+.agent-card-wrap .agent-card {
+  width: 100%;
+  padding-right: 38px;
+}
+.agent-card-pin {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
 
 /* An agent's registry logo on a rounded tile; size and radius come from the caller. */
 .agent-tile {

@@ -96,6 +96,37 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
     var checking by remember { mutableStateOf(false) }
     var authenticating by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    /// Who still uses this agent, by name, while the disable warning shows.
+    var confirmDisable by remember { mutableStateOf<List<String>?>(null) }
+    var confirmUninstall by remember { mutableStateOf(false) }
+    var uninstalling by remember { mutableStateOf(false) }
+    fun applyEnabled(on: Boolean) {
+        scope.launch {
+            try { store.setAgentEnabled(backend.id, on); error = null }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { error = failure.message ?: "Couldn't change this agent." }
+        }
+    }
+    // Turning an agent off is allowed while bots use it (they keep running on it), but says who they are first.
+    fun toggleEnabled(on: Boolean) {
+        if (on) { applyEnabled(true); return }
+        scope.launch {
+            try {
+                val users = store.agentUsage(backend.id)
+                if (users.isNotEmpty()) confirmDisable = users else applyEnabled(false)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { error = failure.message ?: "Couldn't check this agent." }
+        }
+    }
+    fun uninstall() {
+        scope.launch {
+            uninstalling = true
+            try { store.uninstallAgent(backend.id); error = null }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { error = failure.message ?: "Couldn't uninstall this agent." }
+            finally { uninstalling = false }
+        }
+    }
     fun check() {
         if (checking) return
         checking = true
@@ -138,7 +169,8 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         when (shown) {
             null -> Column(Modifier.fillMaxSize().background(Palette.background)) {
                 ModalHeader(backend.name)
-                Overview(backend, auth, checking, authenticating, error, state, store, installing, addingNode, { route = it }, ::check, asked?.id, signInNow, { signInNow = null }) { method ->
+                Overview(backend, auth, checking, authenticating, error, state, store, installing, addingNode, { route = it }, ::check, asked?.id, signInNow, { signInNow = null },
+                    onToggleEnabled = ::toggleEnabled, onUninstall = { confirmUninstall = true }, uninstalling = uninstalling) { method ->
                     authenticating = method.id
                     scope.launch {
                         try { auth = store.agentAuthenticate(backend.id, method.id); error = null }
@@ -161,11 +193,24 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
             is SetupRoute.Login -> SetupTerminal(backend, shown.method, state, store, shown.loginProfile, back)
         }
     }
+    CodyncDialog(tr("Disable {name}?").replace("{name}", backend.name), confirmDisable != null, { confirmDisable = null },
+        message = confirmDisable?.let { tr("{name} is still used by {users}. Bots already set to it keep running it.")
+            .replace("{name}", backend.name).replace("{users}", it.joinToString(", ")) }) {
+        listOf(DialogAction(tr("Disable")) { confirmDisable = null; applyEnabled(false) })
+    }
+    CodyncDialog(tr("Uninstall {name}?").replace("{name}", backend.name), confirmUninstall, { confirmUninstall = false },
+        message = tr("This removes what Codync installed for {name} on {host}. Its sign-ins stay on this computer.")
+            .replace("{name}", backend.name).replace("{host}", state.hostName)) {
+        listOf(DialogAction(tr("Uninstall"), destructive = true) { confirmUninstall = false; uninstall() })
+    }
 }
 
 @Composable private fun Overview(backend: AgentBackend, auth: AgentAuth?, checking: Boolean, authenticating: String?, error: String?, state: AppState,
-    store: AppStore, installing: AgentSetup?, addingNode: AgentSetup?, go: (SetupRoute) -> Unit, check: () -> Unit, asked: String?, signInNow: String?, signInStarted: () -> Unit, authenticate: (AgentAuthMethod) -> Unit) {
+    store: AppStore, installing: AgentSetup?, addingNode: AgentSetup?, go: (SetupRoute) -> Unit, check: () -> Unit, asked: String?, signInNow: String?, signInStarted: () -> Unit,
+    onToggleEnabled: (Boolean) -> Unit, onUninstall: () -> Unit, uninstalling: Boolean, authenticate: (AgentAuthMethod) -> Unit) {
     val host = state.hostName
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var pinned by remember(backend.id, state.computer.id) { mutableStateOf(AgentPins.contains(context, state.computer.id, backend.id)) }
     val signedIn = auth?.signedIn ?: backend.signedIn
     val curated = backend.curated
     val setUp = setUp(backend, auth)
@@ -231,6 +276,19 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
                         else -> OptionRow(method.name, "This sign-in needs a newer app. Sign in on $host for now.", "exclamationmark.circle", enabled = false) {}
                     }
                 }
+            }
+        }
+        CardSection {
+            if (state.offersAgentManagement) row {
+                SwitchRow("Enabled", "When off, it's hidden from the agent pickers. Bots already set to it keep running it.", backend.isEnabled, onToggleEnabled)
+            }
+            row {
+                OptionRow(if (pinned) "Unpin agent" else "Pin agent", "Shown first in Extensions on this device.", if (pinned) "pin.slash" else "pin") {
+                    pinned = AgentPins.toggle(context, state.computer.id, backend.id).contains(backend.id)
+                }
+            }
+            if (state.offersAgentManagement && backend.canUninstall) row {
+                OptionRow("Uninstall", "Removes what Codync installed for it on $host. Sign-ins stay.", "trash", busy = uninstalling, enabled = !uninstalling) { onUninstall() }
             }
         }
         // Opened for a login profile, its sign-in shows among the agent's login profiles; otherwise as its Sign in step,

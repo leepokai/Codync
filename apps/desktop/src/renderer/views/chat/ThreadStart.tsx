@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AUTO_MODE } from '@shared/agent-mode'
-import { folderName, type Bot } from '@shared/models'
+import { agentEnabled, folderName, type Bot } from '@shared/models'
 import { withLastChoice, type ThreadPlace, type ThreadSetup } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar, NoBotAvatar } from '../../components/Avatar'
@@ -82,7 +82,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   }, [store, bot])
   const [failed, setFailed] = useState('')
   const [browsing, setBrowsing] = useState(false)
-  const ready = (store.hello?.backends ?? []).filter((b) => b.available && b.signedIn !== false)
+  const ready = (store.hello?.backends ?? []).filter((b) => b.available && b.signedIn !== false && agentEnabled(b))
   const backend = setup.backend ?? bot?.backend ?? ready.find((b) => b.id === 'claude')?.id ?? ready[0]?.id ?? ''
   // Another agent than the bot's starts on its default login.
   const loginProfile = setup.loginProfile !== undefined ? setup.loginProfile || null : backend === bot?.backend ? bot.loginProfile ?? null : null

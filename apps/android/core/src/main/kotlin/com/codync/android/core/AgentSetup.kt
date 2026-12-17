@@ -31,7 +31,15 @@ import kotlinx.serialization.json.*
     /** The variable names its API key usually goes in, to start an API key profile's form with. */
     val loginKeys: List<String> = emptyList(),
     /** True when the host lists this agent's MCP servers per login (`agentMcp`). False on older hosts. */
-    val agentMcp: Boolean = false) {
+    val agentMcp: Boolean = false,
+    /** Offered for new picks on this computer (`setAgentEnabled`). True from older hosts, which offer every agent. */
+    val enabled: Boolean = true,
+    /** Codync installed part of this agent itself and can uninstall it (`uninstallAgent`). False on older hosts. */
+    val uninstallable: Boolean = false) {
+    /** Offered for new picks: a host that doesn't say (an older one) offers every agent. */
+    val isEnabled: Boolean get() = enabled
+    /** Codync can uninstall what it installed for this agent on this computer. */
+    val canUninstall: Boolean get() = uninstallable
     /** Runs on Node.js and the computer has none yet. */
     val needsNode: Boolean get() = node == "missing"
     /** Its login profiles sign in through the agent, in a browser on the computer: no terminal opens. */

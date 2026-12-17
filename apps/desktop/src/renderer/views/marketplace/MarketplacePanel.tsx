@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Backend } from '@shared/models'
+import { agentEnabled, type Backend } from '@shared/models'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -11,7 +11,9 @@ import { Icon } from '../../components/Icon'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
 import type { ConnectorCatalog } from './connector-catalog'
 import { EXTENSION_SECTIONS, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
-import { ItemGrid, LoadMoreRow, MarketRow, ServiceLogo, SkeletonGrid, SkillGlyph, TileIcon } from './pieces'
+import { ItemGrid, LoadMoreRow, MarketRow, MarketSection, ServiceLogo, SkeletonGrid, SkillGlyph, TileIcon } from './pieces'
+import { IconButton } from '../../components/Controls'
+import { SwitchRow } from '../bots/parts'
 
 /** One tab of Extensions: the line saying where its items come from, the tab, and an error under it. */
 export function MarketPanel({ section, hostName, error, children }: { section: ExtensionSection; hostName: string; error: string | null; children: ReactNode }) {
@@ -26,26 +28,46 @@ export function MarketPanel({ section, hostName, error, children }: { section: E
   )
 }
 
-export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
+export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent, pinned, onPin, showDisabled, onShowDisabled, disabledCount }: {
   agents: Backend[]
   query: string
   needsNode: boolean
   onAddNode: () => void
   /** `install`: open on its install's progress. */
   onAgent: (backend: Backend, install?: boolean) => void
+  /** This device's pinned agent ids, in the order they were pinned. */
+  pinned: string[]
+  onPin: (backend: Backend, pinned: boolean) => void
+  showDisabled: boolean
+  onShowDisabled: (show: boolean) => void
+  disabledCount: number
 }) {
   const tr = useTr()
+  const byId = new Map(agents.map((b) => [b.id, b]))
+  const pinnedAgents = pinned.flatMap((id) => byId.get(id) ?? [])
+  const pinnedIds = new Set(pinnedAgents.map((b) => b.id))
+  const card = (b: Backend) => (
+    <AgentCard key={b.id} backend={b} pinned={pinnedIds.has(b.id)} onPin={onPin} onClick={() => onAgent(b)} />
+  )
   return (
     <>
       <SetupNotices agents={agents} onOpen={(b) => (b ? onAgent(b, true) : onAddNode())} />
       {needsNode ? <NodeNotice onAdd={onAddNode} /> : null}
+      {disabledCount > 0 ? (
+        <SwitchRow title={tr('Show disabled and not installed agents')} on={showDisabled} onChange={onShowDisabled} />
+      ) : null}
       <div className="market-panel-scroll scroll-edges fade-in">
         {agents.length === 0 ? (
           <Text tone="secondary">{query ? tr('No agents match “{query}”.').replaceAll('{query}', query) : tr('No agents yet.')}</Text>
         ) : (
-          <div className="agent-grid">
-            {agents.map((b) => <AgentCard key={b.id} backend={b} onClick={() => onAgent(b)} />)}
-          </div>
+          <>
+            {pinnedAgents.length > 0 ? (
+              <MarketSection title={tr('Pinned')}>
+                <div className="agent-grid">{pinnedAgents.map(card)}</div>
+              </MarketSection>
+            ) : null}
+            <div className="agent-grid">{agents.filter((b) => !pinnedIds.has(b.id)).map(card)}</div>
+          </>
         )}
       </div>
     </>
@@ -150,29 +172,35 @@ export function SkillsPanel({ skills, loading, query, isAdded, busySkill, onWrit
   )
 }
 
-function AgentCard({ backend, onClick }: { backend: Backend; onClick: () => void }) {
+function AgentCard({ backend, pinned, onPin, onClick }: { backend: Backend; pinned: boolean; onPin: (backend: Backend, pinned: boolean) => void; onClick: () => void }) {
   const tr = useTr()
   const store = useStore()
   const install = setupFor(store.agentSetups, backend.id, 'install')
   // A failed run says so until the agent is there after all.
   const status = (isLive(install) || backend.installed !== true ? setupStatus(install) : null)
-    ?? (backend.installed !== true && backend.curated === true ? 'Not installed'
+    ?? (!agentEnabled(backend) ? 'Disabled'
+    : backend.installed !== true && backend.curated === true ? 'Not installed'
     : backend.node === 'missing' ? 'Needs Node.js'
     : backend.installed !== true ? 'Sets up on first use'
     : backend.signedIn === false ? 'Not signed in'
     : 'Installed')
   return (
-    <button className="agent-card" title={backend.name} onClick={onClick}>
-      <AgentTile registry={backend.registry ?? backend.id} icon={24} tile={40} radius={11} />
-      <VStack as="span" align="flex-start" gap={3} shrink>
-        <Text size="subheadline" weight="semibold" tone="text" truncate className="agent-card-line">{backend.name}</Text>
-        <HStack as="span" gap={5} className="agent-card-line">
-          {install?.state === 'running' ? <ThinkingOrb size={11} color="var(--secondary)" />
-            : install?.state === 'needsInput' ? <Icon name="exclamationmark.bubble.fill" size={10} color="var(--attention)" />
-            : null}
-          <Text size="caption" tone="secondary" truncate>{tr(status)}</Text>
-        </HStack>
-      </VStack>
-    </button>
+    <div className="agent-card-wrap">
+      <button className="agent-card" title={backend.name} onClick={onClick}>
+        <AgentTile registry={backend.registry ?? backend.id} icon={24} tile={40} radius={11} />
+        <VStack as="span" align="flex-start" gap={3} shrink>
+          <Text size="subheadline" weight="semibold" tone="text" truncate className="agent-card-line">{backend.name}</Text>
+          <HStack as="span" gap={5} className="agent-card-line">
+            {install?.state === 'running' ? <ThinkingOrb size={11} color="var(--secondary)" />
+              : install?.state === 'needsInput' ? <Icon name="exclamationmark.bubble.fill" size={10} color="var(--attention)" />
+              : null}
+            <Text size="caption" tone="secondary" truncate>{tr(status)}</Text>
+          </HStack>
+        </VStack>
+      </button>
+      <span className="agent-card-pin">
+        <IconButton title={pinned ? 'Unpin agent' : 'Pin agent'} icon="pin" selected={pinned} size={26} onClick={() => onPin(backend, !pinned)} />
+      </span>
+    </div>
   )
 }

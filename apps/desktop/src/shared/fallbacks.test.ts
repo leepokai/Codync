@@ -280,4 +280,7 @@ test("the fallback editor's + suggests the head's other signed-in logins first, 
   const onWork = { ...head, loginProfile: 'w' }
   assert.deepEqual(addChoices([claude, codex], onWork, [onWork]).map((c) => c.step.loginProfile), [null, 'w', null])
   assert.deepEqual(addChoices([{ ...claude, signedIn: false }, codex], onWork, [onWork]).map((c) => c.step.backend), ['claude', 'codex'], 'its own login, on another model')
+  // An agent turned off takes no new step, its own login on another model included (the phones' `loginSeats` filter
+  // the same): the bot keeps running the agent it has, but + doesn't put another on it.
+  assert.deepEqual(addChoices([{ ...claude, enabled: false }, codex], head, [head]).map((c) => c.step.backend), ['codex'])
 })

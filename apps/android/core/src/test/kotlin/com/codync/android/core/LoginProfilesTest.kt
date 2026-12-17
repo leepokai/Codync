@@ -9,6 +9,15 @@ import org.junit.Test
 class LoginProfilesTest {
     private fun backend(extra: String) = WireJson.decodeFromString<AgentBackend>("""{"id":"claude","name":"Claude Code"$extra}""")
 
+    @Test fun aBackendAnOlderHostListsIsEnabledAndNotUninstallable() {
+        assertTrue(backend("").isEnabled)
+        assertFalse(backend("").canUninstall)
+        assertFalse(backend(""","enabled":false""").isEnabled)
+        assertTrue(backend(""","enabled":true""").isEnabled)
+        assertTrue(backend(""","uninstallable":true""").canUninstall)
+        assertFalse(backend(""","uninstallable":false""").canUninstall)
+    }
+
     @Test fun loginProfilesAreAbsentFromAnOlderHost() {
         assertNull(backend("").loginProfiles)
         assertEquals(emptyList<LoginProfile>(), backend(""","loginProfiles":[]""").loginProfiles)

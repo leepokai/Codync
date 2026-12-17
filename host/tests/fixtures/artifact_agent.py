@@ -70,6 +70,13 @@ def prompt(message):
                 '<main><p style="height:2000px">Layout report</p></main><div id="pin">Pin</div>'
                 '<footer id="footer" style="height:40px">Bottom</footer></body></html>')
             results.append(call('publish_artifact', {'path':'layout.html', 'title':'Layout report'}))
+        elif 'absolute-artifact' in text:
+            # A full-page element placed from the window with no positioned ancestor, a bar in it, and a skip link above the top.
+            (cwd / 'absolute.html').write_text('<!doctype html><html><body>'
+                '<a id="skip" href="#page" style="position:absolute;top:-40px">Skip</a>'
+                '<main id="page" style="position:absolute;inset:0;overflow:auto"><button id="first" style="position:absolute;top:0">First control</button>'
+                '<p style="height:2000px">Absolute report</p></main></body></html>')
+            results.append(call('publish_artifact', {'path':'absolute.html', 'title':'Absolute report'}))
         elif 'quiet-new' in text:
             (cwd / 'report.html').write_text('<h1>Weekly report</h1>')
             results.append(call('publish_artifact', {'path':'report.html', 'title':'Weekly report', 'notify':False}))

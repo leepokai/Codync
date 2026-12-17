@@ -81,6 +81,9 @@ const pyPattern = (name) => [...scan.match(new RegExp(`^${name} = re\\.compile\\
 const jsPattern = (re) => re.source.replaceAll('\\/', '/')
 check(pyPattern('STEERS_AGENTS') === jsPattern(STEERS_AGENTS), `STEERS_AGENTS matches pr-security-scan.py: ${pyPattern('STEERS_AGENTS')}`)
 check(pyPattern('RUNS_CODE') === jsPattern(RUNS_CODE), `RUNS_CODE matches pr-security-scan.py: ${pyPattern('RUNS_CODE')}`)
+// What CI's outside-files check blocks, in any case; a package.json is CI's to read key by key.
+p = pr([file('host/Cargo.lock', 1), file('.GitHooks/pre-commit', 1), file('apps/desktop/package.json', 1), file('host/src/a.rs', 1)])
+check(JSON.stringify(p.outsideBlocked) === JSON.stringify(['host/Cargo.lock', '.GitHooks/pre-commit']), `outsideBlocked: ${p.outsideBlocked}`)
 p = pr([file('host/src/chat/a.rs', 10)], { changedFiles: 150 })
 check(p.tier === 'full', `more files than GitHub lists are full: ${p.tier}`)
 p = pr([file('host/src/chat/a.rs', 10)], { additions: 900, deletions: 200 })

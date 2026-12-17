@@ -36,7 +36,7 @@ pub async fn with_defaults(hub: &Arc<Hub>, mut b: Value) -> Result<BotConfig> {
     }
     // And the agent, when the client names none.
     if b["backend"].as_str().is_none_or(str::is_empty) && b["kind"] != "group" {
-        let agents = tokio::task::spawn_blocking(codync_agent::backends::list).await?;
+        let agents = codync_agent::backends::list_async().await?;
         b["backend"] = default_backend(&agents).into();
     }
     serde_json::from_value(b).context("invalid bot")

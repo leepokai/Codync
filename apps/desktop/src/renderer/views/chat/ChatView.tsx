@@ -77,13 +77,11 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   // A group member's settings, opened from its notice.
   const [editingMember, setEditingMember] = useState<string | null>(null)
   const [routineRequest, setRoutineRequest] = useState(0)
-  // The artifact shown over the chat (a card or the Library opened it).
-  const [artifactId, setArtifactId] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLDivElement>(null)
   // Beside the conversation whenever both fit, the conversation narrowing to make room; otherwise it covers it.
   const panel = useSidePanel(root, botId)
-  const { change: changePanel, toggle: toggleDetails, uncover, beside } = panel
+  const { change: changePanel, toggle: toggleDetails, openArtifact, beside, artifact: artifactId } = panel
   // The chat window remounts this per conversation (`key`), so each one opened counts.
   useScreenViewed('chat')
 
@@ -108,10 +106,6 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   )
 
   const openTrace = useCallback(() => setShowTrace(true), [])
-  const openArtifact = useCallback((id: string) => {
-    setArtifactId(id)
-    uncover()
-  }, [uncover])
 
   const showDetails = useCallback((tab: DetailsTab) => {
     showPanelView(tab)
@@ -221,7 +215,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
             <CallView botId={botId} onSpeaking={setCallSpeaking} interrupt={interruptCall} onEnd={() => setCalling(false)} />
           </div>
         ) : null}
-        {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
+        {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} /> : null}
       </div>
       {panel.frame ? <ChatSidePanel {...panel.frame}>{details}</ChatSidePanel> : null}
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />

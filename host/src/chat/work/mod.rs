@@ -25,6 +25,7 @@ mod dispatch;
 pub mod external;
 mod fill;
 mod leftovers;
+pub mod level;
 mod overlap;
 pub mod peer;
 mod phase;
@@ -124,6 +125,16 @@ pub struct Report {
     /// What the user wrote to its thread since its last report, word for word: not the thread's words.
     #[serde(default)]
     pub told: Vec<String>,
+    /// The carried level of the turn that wrote this report (`docs/plans/trust-domains.md`): none for this computer's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<crate::access::Level>,
+}
+
+impl Report {
+    /// The ceiling the bot's chat turn for this report runs under (`Allow` when none).
+    pub fn access(&self) -> codync_network::Access {
+        self.level.map_or(codync_network::Access::Allow, crate::access::Level::ceiling)
+    }
 }
 
 /// How a thread's turn ended (from its actor).
@@ -276,12 +287,11 @@ pub fn reporting_to(store: &Store, bot: &str, group: &str) -> bool {
 
 /// `bot`'s thread bots, without its group chats (`chat::group::chats`), which aren't the box's.
 pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
-    let rows = store.thread_bots().unwrap_or_else(|error| {
+    let rows = store.thread_bots_of(bot).unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't list threads");
         Vec::new()
     });
-    let mut threads: Vec<BotConfig> =
-        rows.into_iter().map(|r| r.config).filter(|c| c.in_box() && c.thread_of.as_deref() == Some(bot)).collect();
+    let mut threads: Vec<BotConfig> = rows.into_iter().map(|r| r.config).filter(BotConfig::in_box).collect();
     threads.sort_by_key(|c| c.created_at);
     threads
 }
@@ -556,7 +566,10 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
             _ => {}
         }
         asked = task.settling.map(|s| s.why);
-        Ok(end_claimed(tasks, &cfg.id, outcome))
+        let carried = hub.ceilings.carried(&cfg.id);
+        let mut ended = end_claimed(tasks, &cfg.id, outcome);
+        stamp_report_level(tasks, &mut ended, carried);
+        Ok(ended)
     });
     if let Some(why) = settled {
         settled_event(hub, cfg, why, "asked");
@@ -619,7 +632,10 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
             .and_then(|task| task.settling)
             .filter(|s| s.overdue(phase::busy(hub, thread), now_ms()));
         let Some(settling) = late else { return Ok(None) };
-        Ok(end_claimed(tasks, thread, Outcome::Done(None)).map(|over| (over, settling.why)))
+        let carried = hub.ceilings.carried(thread);
+        let mut over = end_claimed(tasks, thread, Outcome::Done(None));
+        stamp_report_level(tasks, &mut over, carried);
+        Ok(over.map(|over| (over, settling.why)))
     });
     match ended {
         Ok(Some((over, why))) => {
@@ -644,7 +660,12 @@ pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
 /// Posts the host's request for thread `cfg`'s report (`why`) in its thread. Whether it could.
 fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
     let (said, told) = prompts::settle(why);
-    let data = json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told});
+    let mut data = json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told});
+    let carried = hub.ceilings.carried(&cfg.id);
+    if carried.is_ceiling() {
+        level::stamp(&mut data, carried);
+        data[level::CARRIED] = true.into();
+    }
     if let Err(error) = thread::post_to(hub, cfg, data) {
         host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
         return false;
@@ -665,6 +686,23 @@ fn settled_event(hub: &Hub, cfg: &BotConfig, why: SettleWhy, action: &str) {
 type Over = (Task, Option<Worktree>);
 
 /// [`end`], with the ended task's worktree claimed.
+/// Keeps a turn's carried ceiling on the report of an ended task (both the returned snapshot and the saved box row).
+fn stamp_report_level(tasks: &mut [Task], ended: &mut Option<Over>, carried: codync_network::Access) {
+    if !carried.is_ceiling() {
+        return;
+    }
+    let Some((task, _)) = ended.as_mut() else { return };
+    let lvl = Some(crate::access::Level::of(carried));
+    if let Some(report) = &mut task.report {
+        report.level = lvl;
+    }
+    if let Some(saved) = tasks.iter_mut().find(|t| t.id == task.id)
+        && let Some(report) = &mut saved.report
+    {
+        report.level = lvl;
+    }
+}
+
 fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Over> {
     let mut task = end(tasks, thread, outcome)?;
     let worktree = worktree::claim(tasks, &task.id);
@@ -755,6 +793,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
         hops: task.hops,
         worktree: None,
         told: std::mem::take(&mut task.told),
+        level: None,
     });
     Some(task.clone())
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../../store/context'
-import type { AgentModels } from '@shared/agent-models'
+import { agentDefault, type AgentModels } from '@shared/agent-models'
 import { errorText } from './drafts'
 import { trNow } from '../../lib/tr-now.ts'
 import {
@@ -27,13 +27,13 @@ export interface AgentModelsState {
  * `modelOptions` its own settings.
  */
 export function modelChoices(catalog: AgentModels | null, selection: string | null | undefined, tr: (text: string) => string) {
-  const agentDefault = catalog?.models.find((m) => m.name.toLowerCase().startsWith('default'))
-  const available = (catalog?.models ?? []).filter((m) => m.id !== agentDefault?.id)
+  const byDefault = agentDefault(catalog)
+  const available = (catalog?.models ?? []).filter((m) => m.id !== byDefault?.id)
   const current = catalog?.models.find((m) => m.id === catalog.currentModelId)
-  const value = selection === agentDefault?.id ? '' : (selection ?? '')
-  const selected = catalog?.models.find((m) => m.id === (value || agentDefault?.id || catalog.currentModelId))
+  const value = selection === byDefault?.id ? '' : (selection ?? '')
+  const selected = catalog?.models.find((m) => m.id === (value || byDefault?.id || catalog.currentModelId))
   const modelOptions = value || catalog?.defaultModelOptions ? selected?.options ?? [] : []
-  const options: { id: string; label: string }[] = [{ id: '', label: agentDefault?.name ?? (current ? tr('Default · {name}').replaceAll('{name}', () => current.name) : tr('Default')) }, ...available.map((m) => ({ id: m.id, label: m.name }))]
+  const options: { id: string; label: string }[] = [{ id: '', label: byDefault?.name ?? (current ? tr('Default · {name}').replaceAll('{name}', () => current.name) : tr('Default')) }, ...available.map((m) => ({ id: m.id, label: m.name }))]
   if (value && !available.some((m) => m.id === value)) options.push({ id: value, label: value })
   return { value, selected, modelOptions, options }
 }

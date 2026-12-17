@@ -1,9 +1,9 @@
 //! The user's queued messages before their turn comes: handled now (`steer`), taken back (`unqueue`) or brought back
 //! to the message box (`recallQueued`).
 
-use super::{Actor, Cmd, Done, Queued};
+use super::{Actor, Cmd, Done, Inflight, Queued};
 use crate::analytics::{self, Steer, TurnSource};
-use crate::chat::team::RequestStatus;
+use crate::chat::team::{Hold, RequestStatus};
 use crate::chat::uploads;
 use crate::store::{EntryKind, Lane};
 use anyhow::{Result, anyhow};
@@ -46,6 +46,21 @@ impl Actor {
             && self.source() == TurnSource::User
     }
 
+    /// A message that holds a turn to `hold` joins the running one, which covers it: what the turn passes on goes no
+    /// higher than that message from here on, also after a host restart (the mark is saved before the agent has it).
+    fn join_hold(&mut self, hold: Hold) {
+        let held = self.hub.ceilings.held(&self.cfg.id);
+        let joined = held.joined(hold);
+        if joined == held {
+            return;
+        }
+        self.turn_carried = Some(self.turn_carried.unwrap_or(Hold::FREE).joined(hold));
+        self.hub.ceilings.hold(&self.cfg.id, joined);
+        if Inflight::load(&self.hub.store, &self.cfg.id).is_some() {
+            self.set_inflight(true);
+        }
+    }
+
     /// `steer`: the agent takes the message into its running turn when it can (`_session/steering`). Otherwise the
     /// user's turn stops for it, or, behind other work, it goes first in line.
     pub(super) async fn steer(&mut self, entry_id: String) {
@@ -57,12 +72,32 @@ impl Actor {
         let Some(Queued::User { lane, text, .. }) = self.queue.get(at) else { return };
         let own = self.answers_user_in(lane);
         let text = text.clone();
+        // A message whose level is stricter than the running turn's ceiling never joins or stops it: it waits and
+        // runs in a turn of its own once this turn ends (`docs/plans/trust-domains.md`).
+        let entry_data = self.hub.store.entry(&entry_id).map(|e| e.data);
+        let thread_by =
+            self.cfg.is_thread().then(|| crate::chat::work::external::of_thread(&self.hub.store, &self.cfg)).flatten();
+        if self.turn.is_some()
+            && let Some(data) = entry_data.as_ref()
+        {
+            let msg_hold = crate::chat::work::level::hold(thread_by.as_ref(), [data]);
+            if !self.hub.ceilings.held(&self.cfg.id).covers(msg_hold) {
+                analytics::message_steered(&self.hub, &self.cfg.backend, Steer::Held);
+                return;
+            }
+            if own {
+                self.join_hold(msg_hold);
+            }
+        }
         if own && self.hand_to_agent(entry_id.clone(), &text) {
             return;
         }
-        // Another thread's message, or Codync's word of a conflict with one, never stops a turn: an agent that can't
-        // take it mid-turn reads it next.
-        if self.hub.store.entry(&entry_id).is_some_and(|e| crate::chat::work::never_interrupts(&e.data)) {
+        // Another thread's message, a cross-domain app message, or Codync's word of a conflict never stops a turn:
+        // an agent that can't take it mid-turn reads it next.
+        if entry_data.as_ref().is_some_and(|data| {
+            crate::chat::work::never_interrupts(data)
+                || crate::chat::work::level::is_cross_domain_mcp(thread_by.as_ref(), data)
+        }) {
             return;
         }
         self.move_first(at);
@@ -213,6 +248,7 @@ impl Actor {
                 crate::chat::work::heard(&self.hub, &self.cfg, &[words]);
             }
         }
+        self.mark_held(std::slice::from_ref(&entry_id.to_owned()));
         self.record_joined_input(entry_id, &text);
     }
 

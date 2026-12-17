@@ -132,18 +132,45 @@ fn agent_events(host: &Host, bot: &str, kind: &str) -> usize {
     host.log(bot, "events.jsonl").iter().filter(|e| e["event"] == kind).count()
 }
 
+/// Gives the routine of the `failed` run a time limit of `seconds` and tries that run again: the new run, once it ended.
+async fn retry_within(host: &Host, bot: &str, failed: &Value, seconds: u64) -> Value {
+    let listing = host.call("routines", json!({"botId": bot})).await;
+    let routines = listing["routines"].as_array().expect("routines is a list");
+    let mut body = routines.iter().find(|r| r["id"] == failed["routineId"]).expect("the routine is listed").clone();
+    body["timeoutSeconds"] = seconds.into();
+    host.call("saveRoutine", body).await;
+    let retried = host.call("retryRoutineRun", json!({"botId": bot, "runId": failed["id"]})).await;
+    let mut ended = None;
+    common::eventually("the run ends", Duration::from_mins(2), async || {
+        let listing = host.call("routines", json!({"botId": bot})).await;
+        let runs = listing["runs"].as_array().expect("runs is a list");
+        ended = runs.iter().find(|r| r["id"] == retried["run"]["id"] && !r["finishedAt"].is_null()).cloned();
+        ended.is_some()
+    })
+    .await;
+    ended.expect("eventually returned only once it ended")
+}
+
 /// A time limit that cuts `session/new` short must not leave the agent to open that session (tools and all) under
 /// an id the host never learns: an agent that can resume stops, and the next run starts it again.
 #[tokio::test]
 async fn a_session_cut_short_by_the_time_limit_is_not_left_open() {
     let host = Host::start().await;
-    let (bot, id) = routine(&host, "slow", "--slow-new", "slow start", 2).await;
+    let mut limit = 2;
+    let (bot, id) = routine(&host, "slow", "--slow-new", "slow start", limit).await;
     deliver(&host, &bot, &id, "payload").await;
-    let failed = run(&host, &bot, &id, "failed").await;
+    let mut failed = run(&host, &bot, &id, "failed").await;
+    // The limit counts the agent's start too, which takes longer than 2 s on a busy computer: a run cut off before it
+    // asked for its session is tried again with twice the time.
+    while agent_events(&host, &bot, "opening") == 0 {
+        limit *= 2;
+        assert!(limit <= 32, "the agent never got to open a session: {failed}");
+        failed = retry_within(&host, &bot, &failed, limit).await;
+    }
     assert!(failed["detail"].as_str().unwrap().contains("time limit"), "{failed}");
-    // Past the moment the agent would have opened it.
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    // An agent still there would open it now, long before the next one has started and answered.
+    std::fs::write(host.workspace(&bot).join("open-session"), "").expect("let the session open");
+    let retried = retry_within(&host, &bot, &failed, 60).await;
+    assert_eq!(retried["status"], "succeeded", "{retried}");
     assert_eq!(agent_events(&host, &bot, "late"), 0, "the agent opened a session the host never learned of");
-    let retried = host.call("retryRoutineRun", json!({"botId": bot, "runId": failed["id"]})).await;
-    assert_eq!(run(&host, &bot, &id, "succeeded").await["id"], retried["run"]["id"]);
 }

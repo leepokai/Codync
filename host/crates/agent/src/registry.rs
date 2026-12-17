@@ -12,14 +12,22 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
+use tokio::sync::watch;
 
 const URL: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 /// Upstream updates hourly; once a day is plenty for picking agents.
 const REFRESH_EVERY: Duration = Duration::from_hours(24);
 
 static CACHE: Mutex<Option<Value>> = Mutex::new(None);
+
+/// How long a list of agents waits for the first download, well inside a client's 20 s for its `hello`.
+// ponytail: a first download slower than this leaves the agents that need it out of lists already sent, until the
+// client asks again; an event carrying the new list would cover it.
+const FIRST_DOWNLOAD_WAIT: Duration = Duration::from_secs(5);
+/// The first download runs, with no saved copy to answer from meanwhile.
+static FIRST_DOWNLOAD: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(false));
 
 /// How this machine would launch a registry agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +61,35 @@ pub(crate) fn set_cache(registry: Option<Value>) {
     *CACHE.locked() = registry;
 }
 
-pub async fn refresh_loop() {
+/// For a test: what [`refresh_loop`] notes as its first download starts and ends (its caller is Unix only).
+#[cfg(all(test, unix))]
+pub(crate) fn set_first_download(running: bool) {
+    FIRST_DOWNLOAD.send_replace(running);
+}
+
+/// Waits for the first download when one runs, so a new host's first lists hold what the registry adds.
+pub(crate) async fn first_download() {
+    let mut running = FIRST_DOWNLOAD.subscribe();
+    if tokio::time::timeout(FIRST_DOWNLOAD_WAIT, running.wait_for(|running| !running)).await.is_err() {
+        tracing::warn!("the first ACP registry download is slow; listing the agents without it");
+    }
+}
+
+/// Keeps the registry fresh. The first download counts as running from this call on, not from the first poll, until
+/// a saved copy turns out to make waiting for it needless.
+pub fn refresh_loop() -> impl Future<Output = ()> + Send {
+    FIRST_DOWNLOAD.send_replace(true);
+    refresh_forever()
+}
+
+async fn refresh_forever() {
+    match tokio::task::spawn_blocking(agents).await {
+        Ok(saved) if !saved.is_empty() => {
+            FIRST_DOWNLOAD.send_replace(false);
+        }
+        Ok(_) => {}
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't read the saved ACP registry"),
+    }
     loop {
         match fetch().await {
             Ok(v) => {
@@ -66,6 +102,7 @@ pub async fn refresh_loop() {
                 tracing::info!(error = format!("{error:#}"), "ACP registry refresh failed; using the cached copy");
             }
         }
+        FIRST_DOWNLOAD.send_replace(false);
         tokio::time::sleep(REFRESH_EVERY).await;
     }
 }

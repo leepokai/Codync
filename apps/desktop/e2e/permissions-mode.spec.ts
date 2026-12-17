@@ -28,6 +28,8 @@ async function pickInSettings(page: Page, mode: string) {
   await page.getByRole('menuitemradio', { name: new RegExp(`^${mode}`) }).click()
   await expect(control).toContainText(mode)
   await page.keyboard.press('Escape')
+  // The agent's row in Settings shows the mode the footer set, so the setting can be found from there (#1102).
+  await expect(page.locator('.details-panel .model-picker-field-mode')).toHaveText(mode)
 }
 
 test('the agent\'s mode alone approves: a dev server starts with no card in a mode that asks nothing, and waits on one otherwise', async () => {
@@ -46,6 +48,8 @@ test('the agent\'s mode alone approves: a dev server starts with no card in a mo
     await openDetails(page, 'Settings')
     // Settings has no Permissions row of its own: the one control is the model panel's.
     await expect(page.locator('.details-panel .value-row', { hasText: /^Permissions/ })).toHaveCount(0)
+    // Its row shows the mode before the panel opens: a new bot in Auto, on an agent without modes, works as Ask me.
+    await expect(page.locator('.details-panel .model-picker-field-mode')).toHaveText('Ask me')
 
     // A custom command lists no modes: Codync's two, in the panel's footer. Approve automatically asks nothing.
     await pickInSettings(page, 'Approve automatically')

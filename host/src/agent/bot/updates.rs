@@ -221,6 +221,10 @@ impl Actor {
             })
             .unwrap_or_else(|| "Use a tool".into());
         let mut data = permission_card(&permission, &title, &self.cfg.cwd);
+        let held = self.hub.ceilings.access(&self.cfg.id);
+        if held.is_ceiling() {
+            hold_permission_card(&mut data, held);
+        }
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);
@@ -335,6 +339,12 @@ impl Actor {
 
     pub(super) async fn answer_permission(&mut self, entry_id: &str, option_id: Option<String>) {
         let Some(answer) = self.perms.remove(entry_id) else { return };
+        // Defense-in-depth: refuse any option id not offered on the stored card (e.g., stripped `allow_always`).
+        let option_id = option_id.filter(|id| {
+            self.hub.store.entry(entry_id).is_some_and(|e| {
+                e.data["options"].as_array().is_some_and(|opts| opts.iter().any(|o| o["optionId"] == id.as_str()))
+            })
+        });
         let mut status = if option_id.is_some() { "answered" } else { "cancelled" };
         match answer {
             Answer::Agent(request) => {
@@ -501,6 +511,15 @@ const AGENT_TEXT_KEPT: usize = 1024;
 
 const LATER: &str = "(a result of earlier background work: send it again once this turn ends)";
 
+/// A held turn's approval card never offers "Always allow" (which could persist beyond this turn) and records its
+/// ceiling for clients (`docs/plans/trust-domains.md`).
+fn hold_permission_card(data: &mut Value, held: codync_network::Access) {
+    if let Some(options) = data["options"].as_array_mut() {
+        options.retain(|o| o["kind"] != "allow_always");
+    }
+    data["ceiling"] = held.word().into();
+}
+
 /// The card of a Codync action that asks first (`Cmd::Approve`). Its options have no names, so every client labels
 /// them with its standard words for their kinds, in the app's language (an agent's card keeps the agent's words).
 fn approval_card(title: &str, detail: &str) -> Value {
@@ -514,7 +533,8 @@ fn approval_card(title: &str, detail: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::approval_card;
+    use super::{approval_card, hold_permission_card};
+    use serde_json::json;
 
     #[test]
     fn codyncs_own_approval_options_have_no_names_so_clients_label_them_in_their_language() {
@@ -522,5 +542,22 @@ mod tests {
         let options: Vec<_> =
             card["options"].as_array().expect("two options").iter().map(|o| (&o["name"], &o["kind"])).collect();
         assert_eq!(options, [(&"".into(), &"allow_once".into()), (&"".into(), &"reject_once".into())]);
+    }
+
+    #[test]
+    fn a_held_turns_permission_card_strips_allow_always_and_records_the_ceiling() {
+        let mut card = json!({
+            "options": [
+                {"optionId": "once", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
+                {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+            ],
+            "status": "pending",
+        });
+        hold_permission_card(&mut card, codync_network::Access::Ask);
+        let kinds: Vec<&str> =
+            card["options"].as_array().unwrap().iter().map(|o| o["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["allow_once", "reject_once"]);
+        assert_eq!(card["ceiling"], "ask");
     }
 }

@@ -82,6 +82,9 @@ pub fn observe(caller: &Caller, method: &str, b: &Value) -> Option<(Event, Map<S
     } else {
         call_event(method, b, &mut p)?
     };
+    if event == Event::AgentSetupStarted && b["step"] == "login" {
+        p.insert("loginMode".into(), serde_json::json!(crate::agent::term::LoginMode::asked(caller, b)));
+    }
     let client = if matches!(caller, Caller::Local) { "local" } else { "remote" };
     p.insert("client".into(), client.into());
     Some((event, p))

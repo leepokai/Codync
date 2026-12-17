@@ -7,7 +7,7 @@
 //! A run that was stopped can't take it: the answer goes to the bot's chat, as before, so the sender always hears.
 
 use super::tasks;
-use super::tell::{self, Ended, Passed};
+use super::tell::{self, Ended, Passed, Words};
 use crate::LockExt;
 use crate::analytics::{self, Event};
 use crate::chat::prompt::Asked;
@@ -84,10 +84,14 @@ pub fn closed(hub: &Hub, thread: &str, request: &str) {
 /// it (stopped, or gone): the caller sends it to the bot's chat instead.
 pub fn answer(hub: &Arc<Hub>, bot: &str, task: &str, request: &str, text: &str, hops: u8, held: bool) -> bool {
     let thread = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == task).and_then(|t| t.thread);
-    if let Some(thread) = &thread {
-        closed(hub, thread, request);
-    }
-    let went = match tell::tell(hub, bot, task, text, true, Passed::Replied, Ended::Reopen) {
+    let words =
+        Words { text, now: true, passed: Passed::Replied, ended: Ended::Reopen, level: codync_network::Access::Allow };
+    let close = || {
+        if let Some(thread) = &thread {
+            closed(hub, thread, request);
+        }
+    };
+    let went = match tell::tell_closing(hub, bot, task, &words, close) {
         Ok(told) => {
             // A request it sends next is one more round of the chain (`limit::hops`).
             if let Some(thread) = &thread {
@@ -114,6 +118,7 @@ pub fn framed(text: &Asked) -> String {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+    use crate::chat::work::phase::{self, Await, Phase};
     use crate::store::BotConfig;
     use serde_json::Value;
 
@@ -154,6 +159,9 @@ mod tests {
         sent(&hub, "thread-r", "q1");
         sent(&hub, "thread-r", "q2");
         assert!(super::super::ask_chat::waits(&hub, "thread-r"), "its task waits for the answer");
+        let run = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "r").expect("the run");
+        assert_eq!(phase::of(&hub, &run), Some(Phase::Awaiting(Await::Bot)), "its row says so");
+        assert!(phase::busy(&hub, "thread-r"));
         let fine = "Rev replied to your message_bot request q1 (\"look\"):\n\nfine";
         assert!(answer(&hub, "b1", "r", "q1", fine, 3, false));
         assert!(waits(&hub, "thread-r"), "one more answer to come");
@@ -163,6 +171,31 @@ mod tests {
         assert!(answer(&hub, "b1", "r", "q2", gone, 1, false));
         assert!(!waits(&hub, "thread-r"));
         assert_eq!(hub.work.hops("thread-r"), 3, "the chain's count never goes back");
+    }
+
+    /// A run whose turn ends as its answer comes must find the wait or the answer, never neither: it would end with a
+    /// result written without it. `work::finished` looks under the box's lock, so the wait lasts until the answer is
+    /// posted under it.
+    #[tokio::test]
+    async fn the_wait_lasts_until_the_answer_is_posted() {
+        let hub = boxed("working");
+        sent(&hub, "thread-r", "q1");
+        let boxes = hub.work.boxes.locked();
+        let (answering, runtime) = (hub.clone(), tokio::runtime::Handle::current());
+        let answered = std::thread::spawn(move || {
+            let _runtime = runtime.enter();
+            answer(&answering, "b1", "r", "q1", "Rev replied", 1, false)
+        });
+        // It can't post while the box is locked: all that time the run still waits.
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            assert!(waits(&hub, "thread-r"), "no answer is posted yet");
+        }
+        assert_eq!(posted(&hub, "thread-r").len(), 0);
+        drop(boxes);
+        assert!(answered.join().expect("answered"));
+        assert!(!waits(&hub, "thread-r"));
+        assert_eq!(posted(&hub, "thread-r").len(), 1);
     }
 
     #[tokio::test]

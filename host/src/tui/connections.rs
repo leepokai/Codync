@@ -502,15 +502,34 @@ mod tests {
         app.backends =
             vec![json!({"id":"claude","signedIn":true,"loginProfileSignIn":"terminal","loginProfiles":profiles})];
         app.open_connection();
-        let asked = tokio::time::timeout(std::time::Duration::from_secs(3), async {
-            loop {
-                if let Some(call) = sign_in() {
-                    return call;
+        let asked = async || {
+            let call = async {
+                loop {
+                    if let Some(call) = sign_in() {
+                        return call;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                 }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(3), call)
+                .await
+                .expect("the sign-in terminal is asked for")
+        };
+        assert_eq!(asked().await["body"]["loginProfile"], "a1");
+
+        // Only a terminal on the computer's own screen asks for its browser; another gets the code any device can use.
+        for browser in [false, true] {
+            app.browser_sign_in = browser;
+            for login_profile in [None, Some("a1")] {
+                calls.locked().clear();
+                match login_profile {
+                    Some(id) => app.sign_in_login_profile("claude", id),
+                    None => app.start_setup("claude", "login", None, &json!({"cols": 80, "rows": 24})),
+                }
+                let call = asked().await;
+                assert_eq!(call["body"]["loginMode"] == "browser", browser, "{call}");
             }
-        });
-        assert_eq!(asked.await.expect("the sign-in terminal is asked for")["body"]["loginProfile"], "a1");
+        }
         server.abort();
     }
 

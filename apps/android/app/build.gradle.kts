@@ -149,9 +149,9 @@ android {
     buildFeatures.compose = true
     buildFeatures.buildConfig = true
     buildFeatures.resValues = true
-    sourceSets.getByName("main").assets.srcDir(rootProject.file("../ios/Kit/Sources/CodyncKit/Resources/Languages"))
-    sourceSets.getByName("main").assets.srcDir(rootProject.file("../ios/Kit/Sources/CodyncUI/Resources/Announcements"))
-    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../../docs/reference/fixtures"))
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncKit/Resources/Languages").path)
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncUI/Resources/Announcements").path)
+    sourceSets.getByName("androidTest").assets.directories.add(rootProject.file("../../docs/reference/fixtures").path)
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17

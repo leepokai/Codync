@@ -539,11 +539,11 @@ fn told(
     }
     *kind = the_bots(hub, bot, id)?;
     let to = tell::tell(hub, bot, id, words, now, passed, Ended::Reopen)?;
-    // The user had the chat say it: the thread's rounds count from this message, as from one they write there.
+    // The words went out by now: a count that can't be saved is no reason to have the chat send them again.
     if users_words(hub, bot).is_some()
-        && let Some(thread) = tasks::thread_of_task(&hub.store, bot, id)
+        && let Err(error) = tell::starts_over(hub, bot, id)
     {
-        hub.work.answering(&thread, 1);
+        tracing::warn!(bot, task = id, error = format!("{error:#}"), "couldn't start a thread's rounds over");
     }
     Ok((id.to_owned(), to))
 }
@@ -703,16 +703,22 @@ mod tests {
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
         hub.store.save_bot(&thread).expect("saved");
-        for status in ["working", "done"] {
-            let tasks = json!([{"id": "i1", "title": "Docs", "brief": "x", "status": status, "order": 1, "createdAt": 0,
-                "startedAt": 1, "thread": "thread-1"}]);
-            hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
-            let say = || call_now(&hub, "b1", TELL, &json!({"thread": "i1", "text": "go on"})).expect("told");
-            hub.work.answering("thread-1", 8);
+        for status in ["waiting", "working", "done"] {
+            let mut task = json!({"id": "i1", "title": "Docs", "brief": "x", "status": status, "order": 1,
+                "createdAt": 0, "hops": 8});
+            if status != "waiting" {
+                task["startedAt"] = 1.into();
+                task["thread"] = "thread-1".into();
+            }
+            let tasks = json!([task]).to_string();
+            let say = || {
+                hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks).expect("saved");
+                hub.work.answering("thread-1", 8);
+                call_now(&hub, "b1", TELL, &json!({"thread": "i1", "text": "go on"})).expect("told");
+                (hub.work.hops("thread-1"), tasks::load(&hub.store, "b1")[0].hops)
+            };
             hub.set_runtime("b1", |r| r.message = None);
-            say();
-            assert_eq!(hub.work.hops("thread-1"), 8, "{status}: no word of the user's");
-            hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+            assert_eq!(say().0, 8, "{status}: no word of the user's");
             let typed = hub.add_entry(
                 &crate::store::Lane::main("b1"),
                 crate::store::EntryKind::User,
@@ -720,8 +726,9 @@ mod tests {
                 &json!({"text": "go on"}),
             );
             hub.set_runtime("b1", |r| r.message = typed.map(|e| e.id));
-            say();
-            assert_eq!(hub.work.hops("thread-1"), 1, "{status}: the user's word");
+            // A waiting task has no thread yet: it starts in the count saved with it (`dispatch::begin`).
+            let thread = if status == "waiting" { 8 } else { 1 };
+            assert_eq!(say(), (thread, 1), "{status}: the user's word");
         }
     }
 

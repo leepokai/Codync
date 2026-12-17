@@ -341,8 +341,9 @@ python3 tools/post-comment.py issue 848 --kind merged --checked-at 2026-12-17T10
 
 `--checked-at` is when you started reading the thread (the security check's `checked_at`). The script marks the comment with
 a hidden first line, so a rerun or a resumed workflow finds it and returns its link instead of posting twice; the same
-kind of comment goes out again only once someone else has written since and that was read. It posts nothing when someone
-wrote after `--checked-at` (exit 4: read that first), when the `--fixed-by` pull request isn't merged into `dev`, or when the
+kind of comment goes out again only once someone else has written since and that was read. Runs on one item wait for each
+other, on this computer. It posts and closes nothing when someone
+wrote after `--checked-at`, inline review comments included, or pushed past `--head` (exit 4: read that first), when the `--fixed-by` pull request isn't merged into `dev`, or when the
 text holds a secret or a path of this computer. `--request-changes --head <sha>` posts a review on the commit that was read. Its
 docstring lists every status. Replies in reviewers' threads follow [the gate's rules](clean-code.md#into-dev-through-a-pull-request) instead.
 

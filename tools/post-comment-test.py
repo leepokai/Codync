@@ -1,18 +1,24 @@
 """Self-check for post-comment.py, with a fake GitHub: python3 tools/post-comment-test.py"""
 
 import contextlib
+import copy
 import hashlib
 import importlib.util
 import io
 import pathlib
 import subprocess
 import sys
+import tempfile
+import threading
+import time
 
 sys.dont_write_bytecode = True
 
 spec = importlib.util.spec_from_file_location("post", pathlib.Path(__file__).with_name("post-comment.py"))
 post = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(post)
+locks = tempfile.TemporaryDirectory()
+post.LOCKS = pathlib.Path(locks.name)
 
 HEAD = "a" * 40
 CHECKED = "2026-12-17T10:00:00Z"
@@ -26,12 +32,13 @@ class GitHub:
         self.item = {"__typename": kind, "state": "OPEN", "lastEditedAt": None, "editor": None,
                      "comments": {"nodes": []}, "timelineItems": {"nodes": []}}
         if kind == "PullRequest":
-            self.item |= {"headRefOid": HEAD, "reviews": {"nodes": []}}
+            self.item |= {"headRefOid": HEAD, "reviews": {"nodes": []}, "reviewThreads": {"nodes": []}}
         self.fix = {"state": merged, "baseRefName": base}
         self.sent = []
         self.closed = []
         self.hour = 12
         self.fail_close = False
+        self.slow = 0
 
     def write(self, login, hour, body="hi", where="comments", typename="User", edited=None):
         self.item[where]["nodes"].append({"author": login and {"__typename": typename, "login": login}, "createdAt": at(hour),
@@ -41,7 +48,9 @@ class GitHub:
         if args[:2] == ("pr", "view"):
             return self.fix
         if args[:2] == ("api", "graphql"):
-            return {"data": {"viewer": {"login": "leepokai"}, "repository": {"issueOrPullRequest": self.item}}}
+            data = {"viewer": {"login": "leepokai"}, "repository": {"issueOrPullRequest": copy.deepcopy(self.item)}}
+            time.sleep(self.slow)
+            return {"data": data}
         if args[1] == "close":
             if self.fail_close:
                 raise subprocess.CalledProcessError(1, args, stderr="no network")
@@ -77,6 +86,33 @@ hub.fail_close = False
 r = run(hub, "--close", "not-planned")
 assert r["status"] == "already" and r["closed"] and len(hub.sent) == 1 and hub.closed[0][-1] == "not planned", r
 
+# But never an item that changed in between: a pushed commit, or text written before our comment was up.
+for change in (
+    lambda h: h.item.update(headRefOid="b" * 40),
+    lambda h: h.write("someone", 11),
+):
+    hub = GitHub("PullRequest")
+    hub.fail_close = True
+    closing = ("--head", HEAD, "--close", "completed")
+    assert run(hub, *closing, item="pr", kind="fixed")["status"] == "failed"
+    hub.fail_close = False
+    change(hub)
+    r = run(hub, *closing, item="pr", kind="fixed")
+    assert r["status"] == "changed" and r["url"] == "url-12" and len(hub.sent) == 1 and not hub.closed, r
+    # With nothing left to close, the comment that is up is just found again.
+    assert run(hub, "--head", HEAD, item="pr", kind="fixed")["status"] == "already" and len(hub.sent) == 1
+
+# Two runs at once: the second waits for the first and finds its comment.
+hub = GitHub()
+hub.slow = 0.2
+both = []
+runs = [threading.Thread(target=lambda: both.append(run(hub)["status"])) for _ in range(2)]
+for t in runs:
+    t.start()
+for t in runs:
+    t.join(10)
+assert sorted(both) == ["already", "posted"] and len(hub.sent) == 1, both
+
 # Text nobody checked is never answered over: a new or edited comment, an edited body, a reopening.
 for change in (
     lambda h: h.write("someone", 11),
@@ -89,6 +125,14 @@ for change in (
     change(hub)
     r = run(hub, "--close", "completed")
     assert r["status"] == "changed" and not hub.sent and not hub.closed, r
+# So is an inline review comment, new or edited.
+for author, when in (("someone", (11, None)), ("someone", ("08", 11)), ("leepokai", (11, None))):
+    hub = GitHub("PullRequest")
+    created, edited = when
+    hub.item["reviewThreads"]["nodes"].append({"comments": {"nodes": [{
+        "author": {"__typename": "User", "login": author}, "createdAt": at(created), "lastEditedAt": edited and at(edited)}]}})
+    r = run(hub, "--close", "completed", item="pr")
+    assert r["status"] == ("posted" if author == "leepokai" else "changed") and len(hub.closed) == (author == "leepokai"), r
 # Our own text, our own edit and a bot's comment are no such text.
 hub = GitHub()
 hub.write("leepokai", 11)

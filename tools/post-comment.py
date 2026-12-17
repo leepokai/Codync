@@ -7,7 +7,7 @@ Nobody reads a comment before it is posted (docs/guides/issue-pr-review.md#comme
 script can. It prints one JSON line {status, url, closed, detail}:
   posted   the comment is up (exit 0)
   already  an earlier run posted it, or another session answered and closed the item: nothing new is posted (exit 0)
-  changed  someone wrote since --checked-at, or the head isn't --head: nothing is posted, read it first (exit 4)
+  changed  someone wrote since --checked-at, or the head isn't --head: nothing is posted or closed, read it first (exit 4)
   refused  the text or the claim fails a check: a secret, a path of this computer, another text than --sha256, a
            --fixed-by pull request that isn't merged into dev (exit 1)
   failed   GitHub refused a call; run it again, which never posts twice (exit 1)
@@ -17,6 +17,8 @@ a hidden first line, and a comment of ours with that line is posted again only o
 """
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -28,13 +30,17 @@ import sys
 sys.dont_write_bytecode = True
 REPO = "leepokai/Codync"
 LOCAL_PATH = re.compile(r"/Users/\w|/home/\w|[A-Za-z]:\\Users\\")
-# ponytail: the newest 100 comments and reviews; a marker older than that many is missed, page back if a thread gets there.
+# ponytail: one lock per computer; runs on two computers at once can still both post.
+LOCKS = pathlib.Path.home() / ".cache" / "codync-post-comment"
+# ponytail: the newest 100 comments, reviews and review threads (50 comments each); a marker or an edit older than that
+# many is missed, page back if a thread gets there.
 QUERY = """query($n: Int!) { viewer { login } repository(owner: "leepokai", name: "Codync") { issueOrPullRequest(number: $n) {
   __typename
   ... on Issue { state lastEditedAt editor { login } comments(last: 100) { nodes { ...c } }
     timelineItems(last: 50, itemTypes: [REOPENED_EVENT, RENAMED_TITLE_EVENT]) { nodes { ...r ...t } } }
   ... on PullRequest { state headRefOid lastEditedAt editor { login } comments(last: 100) { nodes { ...c } }
     reviews(last: 100) { nodes { author { __typename login } createdAt lastEditedAt url body } }
+    reviewThreads(last: 100) { nodes { comments(last: 50) { nodes { author { __typename login } createdAt lastEditedAt } } } }
     timelineItems(last: 50, itemTypes: [REOPENED_EVENT, RENAMED_TITLE_EVENT]) { nodes { ...r ...t } } }
 } } }
 fragment c on IssueComment { author { __typename login } createdAt lastEditedAt url body }
@@ -70,30 +76,45 @@ def text_problem(text, sha256=None):
     return None
 
 
-def decide(viewer, item, marker, checked_at, head=None):
+@contextlib.contextmanager
+def one_at_a_time(number):
+    """Another run on this item waits here until the first has posted, so it finds that comment."""
+    LOCKS.mkdir(parents=True, exist_ok=True)
+    with open(LOCKS / f"{number}.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def decide(viewer, item, marker, checked_at, head=None, close=False):
     """(what to do: post, already or changed, the link of our comment when there is one, why)."""
     written = item["comments"]["nodes"] + item.get("reviews", {}).get("nodes", [])
+    inline = [c for t in item.get("reviewThreads", {}).get("nodes", []) for c in t["comments"]["nodes"]]
     mine = [c for c in written if (c["author"] or {}).get("login") == viewer]
 
     def someone_else(who):
         return who is None or (who["login"] != viewer and who.get("__typename") != "Bot")
 
-    times = [max(c["createdAt"], c["lastEditedAt"] or "") for c in written if someone_else(c["author"])]
+    times = [max(c["createdAt"], c["lastEditedAt"] or "") for c in written + inline if someone_else(c["author"])]
     times += [e["createdAt"] for e in item["timelineItems"]["nodes"] if someone_else(e["actor"])]
     if item["lastEditedAt"] and someone_else(item["editor"]):
         times.append(item["lastEditedAt"])
     latest = max(times, default="")
     ours = max((c for c in mine if c["body"].startswith(marker)), key=lambda c: c["createdAt"], default=None)
-    if ours and latest <= ours["createdAt"]:
+    unread = None
+    if latest >= checked_at:
+        unread = f"someone wrote at {latest}, after the check of {checked_at}"
+    elif head and item["headRefOid"] != head:
+        unread = f"the head is {item['headRefOid']}, not {head}"
+    # Our comment is up, but a close that is still to do needs the item as it was read, like a new comment.
+    closing = close and item["state"] == "OPEN"
+    if ours and latest <= ours["createdAt"] and not (closing and unread):
         return "already", ours["url"], "posted by an earlier run"
     # Another session, or the maintainer, answered by hand and closed it after this check started.
     by_hand = max(mine, key=lambda c: c["createdAt"], default=None)
     if item["state"] == "CLOSED" and by_hand and by_hand["createdAt"] >= max(checked_at, latest):
         return "already", by_hand["url"], "answered and closed since the check"
-    if latest >= checked_at:
-        return "changed", ours and ours["url"], f"someone wrote at {latest}, after the check of {checked_at}"
-    if head and item["headRefOid"] != head:
-        return "changed", ours and ours["url"], f"the head is {item['headRefOid']}, not {head}"
+    if unread:
+        return "changed", ours and ours["url"], unread
     return "post", None, ""
 
 
@@ -105,13 +126,19 @@ def run(a, text, call=gh):
         fix = call("pr", "view", str(a.fixed_by), "--repo", REPO, "--json", "state,baseRefName")
         if fix["state"] != "MERGED" or fix["baseRefName"] != "dev":
             return {"status": "refused", "detail": f"#{a.fixed_by} is {fix['state']} into {fix['baseRefName']}, not merged into dev"}
+    with one_at_a_time(a.number):
+        return settle(a, text, call)
+
+
+def settle(a, text, call):
+    """Read the item, then post and close what is still to do."""
     data = call("api", "graphql", "-f", f"query={QUERY}", "-F", f"n={a.number}")["data"]
     item = data["repository"]["issueOrPullRequest"]
     if item["__typename"] != {"issue": "Issue", "pr": "PullRequest"}[a.item]:
         return {"status": "refused", "detail": f"#{a.number} is a {item['__typename']}"}
     about = f" #{a.fixed_by}" if a.fixed_by else f" {a.head}" if a.request_changes else ""
     marker = f"<!-- codync-comment: {a.kind}{about} -->"
-    todo, url, why = decide(data["viewer"]["login"], item, marker, a.checked_at, a.head)
+    todo, url, why = decide(data["viewer"]["login"], item, marker, a.checked_at, a.head, bool(a.close))
     if todo == "changed":
         return {"status": "changed", "url": url, "detail": why}
     if todo == "post":

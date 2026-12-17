@@ -236,6 +236,10 @@ What happens to every outside pull request once the review has listed it
    paragraph, beside any other trailer: `Co-authored-by: <name> <ID+login@users.noreply.github.com>`, the ID from
    `gh api users/<login> --jq .id`. Always that noreply address, never the email in their commits or profile, which may
    be private. An approach suggested in an issue gets the same credit.
+   When that pull request merges into `dev`, `contributor.yml` comments the Discord invite on it
+   for each person credited for the first time who has no merged pull request of their own, and the Discord
+   Cloudflare Worker gives everyone credited the Contributor role once they link their GitHub account
+   ([discord/README.md](../../discord/README.md)): only that numeric noreply address counts.
 
    Our pull request thanks them in the last line of its *Summary*, with a real mention, so GitHub tells them:
 

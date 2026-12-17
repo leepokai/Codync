@@ -1,5 +1,6 @@
 // The Codync server: adding members, the GitHub roles they earn, and posting to its channels.
 
+import { coAuthorIds } from "./coauthors.ts";
 import { json } from "./http.ts";
 import type { Env } from "./index.ts";
 
@@ -21,6 +22,14 @@ export const profile = (login: string) => `[${login}](https://github.com/${login
 
 export const bot = (env: Env) => ({ Authorization: `Bot ${env.DISCORD_BOT_TOKEN}` });
 export const github = (env: Env) => ({ headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, "User-Agent": "codync-discord" } });
+
+/** The maintainer's login: the repo's owner. */
+export const owner = (env: Env) => env.REPO.split("/")[0];
+
+/** A commit as GitHub's REST and search APIs return it. */
+export interface Commit {
+  commit: { message: string };
+}
 
 /** Every item of a paged GitHub list under the repo (`path` is relative to /repos/<repo>/). */
 export async function githubAll<T>(env: Env, path: string): Promise<T[]> {
@@ -45,14 +54,27 @@ export async function githubId(env: Env, login: string): Promise<string | null> 
   return String((await res.json<{ id: number }>()).id);
 }
 
-/** Roles the GitHub account has earned in the repo so far. */
-export async function earnedRoles(env: Env, login: string): Promise<Role[]> {
+/** Roles the GitHub account has earned in the repo so far; a co-author of a merged change of ours is a Contributor too. */
+export async function earnedRoles(env: Env, login: string, githubId: string): Promise<Role[]> {
   const all = roles(env);
-  const counts = await Promise.all(all.map(async ({ query }) => {
+  const earned = await Promise.all(all.map(async ({ query }) => {
     const q = encodeURIComponent(`repo:${env.REPO} ${query} author:${login}`);
-    return (await json<{ total_count: number }>(`https://api.github.com/search/issues?q=${q}&per_page=1`, github(env))).total_count;
+    return (await json<{ total_count: number }>(`https://api.github.com/search/issues?q=${q}&per_page=1`, github(env))).total_count > 0;
   }));
-  return all.filter((_, i) => counts[i] > 0);
+  earned[0] ||= await credited(env, githubId);
+  return all.filter((_, i) => earned[i]);
+}
+
+/**
+ * Whether one of the maintainer's commits names the account as co-author: remembered by the webhook when our pull
+ * request merges (`coauthor:<GitHub user id>`), else found by GitHub's commit search, which covers the default
+ * branch only (so it catches what merged before the webhook knew, once it is released).
+ */
+async function credited(env: Env, githubId: string): Promise<boolean> {
+  if (await env.LINKS.get(`coauthor:${githubId}`)) return true;
+  const q = encodeURIComponent(`repo:${env.REPO} author:${owner(env)} "${githubId}"`);
+  const { items } = await json<{ items: Commit[] }>(`https://api.github.com/search/commits?q=${q}&per_page=100`, github(env));
+  return items.some((item) => coAuthorIds(item.commit.message).includes(githubId));
 }
 
 /** Adds the member to the server with their `guilds.join` token; a no-op when they're already in. */

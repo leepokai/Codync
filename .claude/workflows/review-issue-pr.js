@@ -259,6 +259,9 @@ const LENSES = {
   ],
 }
 
+// A link is the author's text and reaches later prompts, so only a plain GitHub one read at a full sha passes.
+const checkedLink = (link) => (/^https:\/\/github\.com\/[A-Za-z0-9._/-]{1,200} at [0-9a-f]{40}$/.test(link) ? link : 'a link not read: do not use it')
+
 const security = async (it, plan) => {
   const lenses = it.kind === 'pr' && plan.security === 'single' ? LENSES['pr-single'] : LENSES[it.kind]
   const checks = await parallel(lenses.map((lens) => () =>
@@ -274,7 +277,7 @@ Also fill in its facts (\`gh ${it.kind} view ${it.number} --json ...\`).`,
   const facts = {
     ...checks[0].facts,
     checked_at: checks.map((c) => c.facts.checked_at).sort()[0],
-    code_links: [...new Set(checks.flatMap((c) => c.facts.code_links ?? []))],
+    code_links: [...new Set(checks.flatMap((c) => c.facts.code_links ?? []).map(checkedLink))],
   }
   const findings = checks.flatMap((c) => c.findings)
   // A PR lens without its scan results skipped the scanners' hold: never read as a clean scan.
@@ -324,7 +327,7 @@ const reproduce = (it, sec, plan, baseline, verdict) => {
 2. ${onDev} For a feature, confirm dev lacks it. Whether the PR fixes it is after-code-change's to check, not yours.
 3. ${checkout}
 4. ${gate}`
-  return agent(`Prove whether the problem in ${title(it)} ("${sec.facts.title}") really exists on dev. ${UNTRUSTED}
+  return agent(`Prove whether the problem in ${title(it)} really exists on dev. ${UNTRUSTED}
 ${PATHS}
 ${vm ? `${VM_RULES(n)} Reproducing on dev before the checkout runs dev's code, so it may use this Mac; from the checkout on, the rule holds.` : ''}
 Its security check found nothing that stops it: ${JSON.stringify(sec.findings)}
@@ -575,6 +578,8 @@ const list = results.filter((x) => x.item.startsWith('pr#') && !mergePr.has(Numb
     item, title: sec?.facts?.title, author: sec?.facts?.author, suggestion: suggestion ?? outcome, conclusion: why,
     ...(v?.ours ? { problem: v.ours.problem, evidence: v.ours.evidence, where: v.ours.where, size: v.ours.size, reference: v.ours.reference, issue: v.ours.issue || null } : {}),
     ...(sec?.held?.length ? { scan: sec.held } : {}),
+    // Without the quoted evidence, which is their text: security.findings has it.
+    ...(sec?.findings?.length ? { findings: sec.findings.map(({ where, severity, summary }) => ({ where, severity, summary })) } : {}),
     checked: { head: sec?.facts?.head_sha, at: sec?.facts?.checked_at, links: sec?.facts?.code_links },
   }))
 return { list, ...(list.some((x) => x.suggestion !== 'skip') ? { closing: CLOSING } : {}), results, baseline: (await baselineRun) ?? null }

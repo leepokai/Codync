@@ -3024,5 +3024,20 @@
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Un teléfono con Codync recibe los mismos avisos, por eso está desactivado al principio. No aparece nada con el chat abierto.",
   "Quiet updates": "Novedades silenciosas",
   "Model list not loaded": "Lista de modelos sin cargar",
-  "Already in this list": "Ya está en esta lista"
+  "Already in this list": "Ya está en esta lista",
+  "Camera": "Cámara",
+  "Camera access is off": "El acceso a la cámara está desactivado",
+  "Allow camera access in Settings to take a photo here.": "Permite el acceso a la cámara en Ajustes para hacer una foto aquí.",
+  "No camera": "No hay cámara",
+  "This device has no camera to take a photo with.": "Este dispositivo no tiene cámara para hacer fotos.",
+  "Couldn't start the camera": "No se pudo iniciar la cámara",
+  "Close the camera and try again.": "Cierra la cámara y vuelve a intentarlo.",
+  "Close camera": "Cerrar cámara",
+  "Take photo": "Hacer foto",
+  "Camera options": "Opciones de cámara",
+  "Front camera": "Cámara frontal",
+  "Back camera": "Cámara trasera",
+  "Flash": "Flash",
+  "The photo is larger than 100 MB.": "La foto ocupa más de 100 MB.",
+  "Couldn't take the photo.": "No se pudo hacer la foto."
 }

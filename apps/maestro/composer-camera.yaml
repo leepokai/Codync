@@ -1,0 +1,66 @@
+# The message box's camera on the phones: + → Camera opens the camera card in the box's place, which says when camera
+# access is off (with the way to the settings) or the device has none, and closes with Back; the shutter adds the photo to
+# the box as `camera-<seconds>.jpg`, which then goes to the bot. The Simulator and the CI emulator have no camera and no
+# way to turn camera access off the same on every run, so each step launches with a stand-in for the camera
+# (subflows/camera-chat.yaml); the live preview, the permission prompt, lens, flash, rotation and mirroring need a real
+# phone. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FILE_AGENT="$PWD/host/tests/fixtures/file_agent.py" apps/maestro/composer-camera.yaml
+appId: com.pokai.Codync.ios.dev
+tags:
+  - composer
+  - attachments
+onFlowComplete:
+  - runScript:
+      file: camera.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: camera.js
+# Camera access off: the card says so, offers the settings, and Back brings the box back.
+- runFlow:
+    file: subflows/camera-chat.yaml
+    env:
+      STAND_IN: denied
+- tapOn: "Add files"
+- tapOn: "Camera"
+- extendedWaitUntil:
+    visible: "Camera access is off"
+    timeout: 10000
+- assertVisible: "Camera settings"
+- tapOn: "Close camera"
+- extendedWaitUntil:
+    visible: "Ask ${output.bot.name}"
+    timeout: 10000
+- assertNotVisible: "Camera access is off"
+# No camera on the device.
+- runFlow:
+    file: subflows/camera-chat.yaml
+    env:
+      STAND_IN: unavailable
+- tapOn: "Add files"
+- tapOn: "Camera"
+- extendedWaitUntil:
+    visible: "No camera"
+    timeout: 10000
+- assertNotVisible: "Take photo"
+- tapOn: "Close camera"
+# A photo: the shutter closes the card with the photo in the box, and it goes to the bot.
+- runFlow:
+    file: subflows/camera-chat.yaml
+    env:
+      STAND_IN: photo
+- tapOn: "Add files"
+- tapOn: "Camera"
+- tapOn: "Take photo"
+- extendedWaitUntil:
+    visible: "Remove camera-.*\\.jpg"
+    timeout: 15000
+- assertNotVisible: "Take photo"
+- tapOn: "Send"
+- runScript:
+    file: camera.js
+    env:
+      CHECK: "true"

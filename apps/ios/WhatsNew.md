@@ -6,11 +6,15 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.64.4
+## 2.65.0
 ### zh-Hant
+- 訊息框的「+」選單新增「相機」：直接在訊息框打開相機拍照，照片會像從相簿選的一樣附加到訊息裡；「…」可以切換前後鏡頭和閃光燈。
 - 模型面板頂端的「切換回去」列和下方選中的模型之間留出間距，寬度也對齊了。
+- 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
 ### en-US
+- Camera in the message box's + menu: take a photo right in the box and it's attached like one from Photos; "…" switches between the front and back camera and sets the flash.
 - In the model panel, the Switch back row now sits apart from the model in use, at the same width as the list.
+- A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
 
 ## 2.64.3
 ### zh-Hant

@@ -24,6 +24,7 @@ import { MarkdownText } from './Markdown'
 import { useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
 import { SentText } from './CommandText'
+import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
 import { ThreadAskRow } from './ThreadAskRow'
 import { rewindable } from '@shared/rewind'
 import { REWIND_ACTION, rewindItem } from './rewind'
@@ -218,8 +219,10 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
   const store = useStore()
   const [hovering, setHovering] = useState(false)
   const status = entry.data.status
+  // A message that didn't go is deleted from its menu, not from a button under it.
+  const deletes = (): MenuItem[] => (status === 'failed' ? [failedDeleteItem(() => store.discard(entry))] : [])
   // A picture here has the same menu as the bubble: reactions and Reply, its own copy items in place of Copy.
-  const menu: MessageMenu = { items: () => (reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []), reactions: reactionPick(store, entry) }
+  const menu: MessageMenu = { items: () => [...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []), ...deletes()], reactions: reactionPick(store, entry) }
   return (
     <div className="message user" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       <div className="message-body">
@@ -232,6 +235,7 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
               textCopyItem(entry.data.text, selection),
               ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
               ...(rewind ? [rewindItem(rewind)] : []),
+              ...deletes(),
             ]}
           >
             {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} jumps /> : null}
@@ -240,7 +244,7 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
         ) : null}
         {status && status !== 'sent' ? <UserStatus entry={entry} hovering={hovering} /> : null}
         {/* Beside the bubble, inside its hover region: showing them never changes the height. */}
-        <MessageActions className="leading" visible={hovering} reactions={reactionPick(store, entry)} reply={reply} rewind={rewind} copy={messageCopyItems(store, entry)} />
+        <MessageActions className="leading" visible={hovering} reactions={reactionPick(store, entry)} reply={reply} rewind={rewind} copy={messageCopyItems(store, entry)} last={deletes()} />
       </div>
     </div>
   )
@@ -253,13 +257,7 @@ function UserStatus({ entry, hovering }: { entry: Entry; hovering: boolean }) {
     case 'sending':
       return <Text size="caption2" tone="tertiary">{tr(`Sending…`)}</Text>
     case 'failed':
-      return (
-        <HStack as="span" gap={2}>
-          <Text size="caption2" weight="semibold" tone="danger" className="user-status-error">{tr(`Failed to send`)}</Text>
-          <IconButton title="Resend" icon="arrow.clockwise" size={24} onClick={() => store.retry(entry)} />
-          <IconButton title="Delete" icon="trash" size={24} onClick={() => store.discard(entry)} />
-        </HStack>
-      )
+      return <FailedSendLine retry={() => store.retry(entry)} />
     case 'cancelled':
       return <Text size="caption2" tone="tertiary">{tr(`Not sent — stopped`)}</Text>
     default:
@@ -416,7 +414,7 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
 }
 
 /** Compact actions beside the bubble: a reaction strip, reply, rewind (the user's own), and more (copy, what it did). */
-function MessageActions({ visible, className, reactions, reply, rewind, trace, copy }: {
+function MessageActions({ visible, className, reactions, reply, rewind, trace, copy, last = [] }: {
   visible: boolean
   className: string
   reactions: ReactionPick
@@ -425,6 +423,8 @@ function MessageActions({ visible, className, reactions, reply, rewind, trace, c
   trace?: () => void
   /** What its Copy is (`copyItems`). */
   copy: MenuItem[]
+  /** Last in its More menu (a failed message's Delete), so the keyboard reaches what the right-click menu has. */
+  last?: MenuItem[]
 }) {
   const tr = useTr()
   const [menu, setMenu] = useState<'reactions' | 'more' | null>(null)
@@ -446,7 +446,7 @@ function MessageActions({ visible, className, reactions, reply, rewind, trace, c
         open={menu === 'more'}
         onClose={() => setMenu(null)}
         anchor={more}
-        items={() => [...copy, ...(trace ? [{ title: 'Show what it did', icon: 'list.bullet', action: trace }] : [])]}
+        items={() => [...copy, ...(trace ? [{ title: 'Show what it did', icon: 'list.bullet', action: trace }] : []), ...last]}
       />
     </div>
   )

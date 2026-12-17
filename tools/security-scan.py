@@ -171,15 +171,12 @@ def semgrep(tree, rules, problems):
         problems.append(finding("semgrep", WARN, where, f"did not finish: {message}", "error"))
     if done.returncode != 0 and not errors:
         problems.append(finding("semgrep", WARN, "-", f"exited {done.returncode}: {done.stderr.strip()[:300]}", "error"))
-    found = []
-    for x in out.get("results", []):
-        f = finding("semgrep", WARN, f"{x['path']}:{x['start']['line']}", x["extra"]["message"].strip().splitlines()[0][:200],
-                    x["check_id"].rsplit(".", 1)[-1])
-        # The line it matched, for the base/head comparison only (never printed): a URL or command swapped for another
-        # in place is a new finding, not the same one at the same count.
-        f["code"] = matched_line(tree, x["path"], x["start"]["line"])
-        found.append(f)
-    return found
+    # `code` is the line it matched, for the base/head comparison only (never printed): a URL or command swapped for
+    # another in place is a new finding, not the same one at the same count.
+    return [{**finding("semgrep", WARN, f"{x['path']}:{x['start']['line']}",
+                       x["extra"]["message"].strip().splitlines()[0][:200], x["check_id"].rsplit(".", 1)[-1]),
+             "code": matched_line(tree, x["path"], x["start"]["line"])}
+            for x in out.get("results", [])]
 
 
 def matched_line(tree, path, line):

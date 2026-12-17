@@ -1,5 +1,5 @@
-//! The MCP access sheet: the access rules for cloud assistants and this computer's sessions (`accessRules` of the
-//! network view, saved whole with `setAccessRules`), then the outside apps that may drive this computer's threads
+//! The MCP access sheet: the access rules for cloud assistants and this computer's sessions and from one outside app to
+//! another (`accessRules` of the network view, saved whole with `setAccessRules`), then the outside apps that may drive this computer's threads
 //! (`mcpClients`; docs/features/mcp-access.md), each at its own row. ←/→ changes the selected row's level, x deletes a
 //! rule naming one sender or bot, a adds one (who, which bot, how far), n gives a new app access (its token shown once, y copies the command with it), s lets
 //! the selected app run routines and workflows (at Allow) or stops it, r renews an app, x revokes it after a second x.
@@ -23,6 +23,13 @@ pub const GROUPS: [(Kind, &str, &str); 2] = [
         "Coding agents here without a token. Any program of yours can act as one.",
     ),
 ];
+
+/// The group's kind when the sheet lists `rule` of it: every cloud and session rule, and of the apps' only those from
+/// one app to another (an app's own level is on its row below).
+fn listed(group: &Value, rule: &Value) -> Option<Kind> {
+    let kind = [Kind::Cloud, Kind::Session, Kind::App].into_iter().find(|k| group["kind"] == k.word())?;
+    (kind != Kind::App || rule["toKind"] == "app").then_some(kind)
+}
 
 #[derive(Default)]
 pub enum McpStep {
@@ -57,12 +64,15 @@ pub struct DraftSender {
     pub label: String,
 }
 
-/// A new rule as the form builds it: who (a group's kind and a sender of it, `*` for any), which bot, how far.
+/// A new rule as the form builds it: who (a group's kind and a sender of it, `*` for any), which bot (an app's: which
+/// other app), how far.
 /// The choices are taken when it opens, so a `network` event under the form doesn't move a pick.
 pub struct RuleDraft {
     pub senders: Vec<DraftSender>,
     /// (bot id, its name), `*` first.
     pub bots: Vec<(String, String)>,
+    /// (`app:<id>`, its name): the apps a rule can go between, none from a host without such rules.
+    pub apps: Vec<(String, String)>,
     pub from: usize,
     pub to: usize,
     pub access: Level,
@@ -75,10 +85,28 @@ impl RuleDraft {
         self.senders.get(self.from).map_or(Kind::Cloud, |s| s.kind)
     }
 
+    /// Whom the picked sender's rule can name: every bot, or for an app the other apps.
+    pub fn targets(&self) -> Vec<&(String, String)> {
+        match self.senders.get(self.from) {
+            Some(s) if s.kind == Kind::App => {
+                self.apps.iter().filter(|(id, _)| id.strip_prefix("app:") != Some(s.id.as_str())).collect()
+            }
+            _ => self.bots.iter().collect(),
+        }
+    }
+
     /// The row it adds.
     pub fn row(&self) -> Value {
         let s = &self.senders[self.from];
-        json!({"from": format!("{}:{}", s.kind.word(), s.id), "to": self.bots[self.to].0, "access": self.access})
+        let (to, label) = self.targets()[self.to];
+        let mut row = json!({"from": format!("{}:{}", s.kind.word(), s.id), "to": to, "access": self.access});
+        if s.kind == Kind::App {
+            // Shown before the host answers as it will list it.
+            row["label"] = json!(s.label);
+            row["toLabel"] = json!(label);
+            row["toKind"] = "app".into();
+        }
+        row
     }
 }
 
@@ -113,11 +141,11 @@ impl McpSheet {
         all.into_iter().flatten().filter(|c| c["revokedAt"].is_null()).collect()
     }
 
-    /// The cloud and session rules the sheet lists, in order: each with its group's kind.
+    /// The rules the sheet lists, in order (`listed`): each with its group's kind.
     pub fn rule_rows(&self) -> Vec<(Kind, &Value)> {
         let groups = self.rules.as_array().into_iter().flatten();
-        let ours = groups.filter_map(|g| Some((GROUPS.iter().find(|k| g["kind"] == k.0.word())?.0, g)));
-        ours.flat_map(|(kind, g)| g["rows"].as_array().into_iter().flatten().map(move |r| (kind, r))).collect()
+        let rows = groups.flat_map(|g| g["rows"].as_array().into_iter().flatten().map(move |r| (g, r)));
+        rows.filter_map(|(g, r)| Some((listed(g, r)?, r))).collect()
     }
 
     fn rows(&self) -> usize {
@@ -132,15 +160,14 @@ impl McpSheet {
 
     /// The selected rule, as the sheet shows it.
     fn rule_mut(&mut self) -> Option<&mut Value> {
-        let mut at = self.cursor;
-        for g in self.rules.as_array_mut()?.iter_mut().filter(|g| GROUPS.iter().any(|k| g["kind"] == k.0.word())) {
-            let rows = g["rows"].as_array_mut()?;
-            if at < rows.len() {
-                return rows.get_mut(at);
-            }
-            at -= rows.len();
-        }
-        None
+        let (from, to) = {
+            let rows = self.rule_rows();
+            let rule = rows.get(self.cursor)?.1;
+            (rule["from"].clone(), rule["to"].clone())
+        };
+        let rows = self.rules.as_array_mut()?.iter_mut().filter_map(|g| g["rows"].as_array_mut()).flatten();
+        // Another computer's rows name an agent, never a `cloud:`, `session:` or `app:` sender.
+        rows.into_iter().find(|r| r["from"] == from && r["to"] == to)
     }
 
     /// Deletes the selected rule when it names one sender or bot (a group's catch-all stays: it is the group's level).
@@ -192,6 +219,16 @@ impl McpSheet {
     pub fn levels_of(&self, kind: Kind) -> Vec<Level> {
         let group = self.rules.as_array().into_iter().flatten().find(|g| g["kind"] == kind.word());
         group.and_then(|g| serde_json::from_value(g["levels"].clone()).ok()).unwrap_or_else(|| Level::ALL.to_vec())
+    }
+
+    /// The apps a rule can go between, as the host names them (`targets`); none while there are fewer than two, or from a
+    /// host without such rules.
+    fn rule_apps(&self) -> Vec<(String, String)> {
+        let group = self.rules.as_array().into_iter().flatten().find(|g| g["kind"] == Kind::App.word());
+        let named = |t: &Value| Some((t["id"].as_str()?.to_owned(), t["label"].as_str()?.to_owned()));
+        let apps: Vec<_> =
+            group.and_then(|g| g["targets"].as_array()).into_iter().flatten().filter_map(named).collect();
+        if apps.len() > 1 { apps } else { Vec::new() }
     }
 
     /// Adds `row` at the top of its group (a rule naming one sender or bot comes first anyway), replacing one for the
@@ -349,8 +386,11 @@ impl App {
             .collect();
         bots.sort_by_key(|b| b.1.to_lowercase());
         bots.insert(0, any("Any bot here"));
+        let apps = s.rule_apps();
+        let id = |app: &str| app.trim_start_matches("app:").to_owned();
+        senders.extend(apps.iter().map(|(app, label)| sender(Kind::App, (id(app), label.clone()))));
         let access = *s.levels_of(Kind::Cloud).first().unwrap_or(&Level::Deny);
-        RuleDraft { senders, bots, from: 0, to: 0, access, field: DraftField::default() }
+        RuleDraft { senders, bots, apps, from: 0, to: 0, access, field: DraftField::default() }
     }
 
     fn mcp_rule_key(&mut self, s: &mut McpSheet, mut d: RuleDraft, k: KeyEvent) -> McpStep {
@@ -381,13 +421,18 @@ impl App {
                 d.access = step_level(d.access.word(), if by > 0 { 1 } else { -1 }, &s.levels_of(d.kind()));
             }
             DraftField::From => {
+                let before = d.kind();
                 d.from = cycle(d.from, by, d.senders.len());
+                // A bot's place isn't an app's, and an app's own place is left out of its list.
+                if before == Kind::App || d.kind() == Kind::App {
+                    d.to = 0;
+                }
                 let levels = s.levels_of(d.kind());
                 if !levels.contains(&d.access) {
                     d.access = levels.first().copied().unwrap_or(Level::Deny);
                 }
             }
-            DraftField::To => d.to = cycle(d.to, by, d.bots.len()),
+            DraftField::To => d.to = cycle(d.to, by, d.targets().len()),
         }
         McpStep::NewRule(d)
     }
@@ -528,6 +573,7 @@ mod tests {
                 DraftSender { kind: Kind::Session, id: "api".into(), label: "api".into() },
             ],
             bots: vec![("*".into(), "Any".into()), ("b1".into(), "Reviewer".into())],
+            apps: vec![],
             from: 1,
             to: 1,
             access: Level::Read,
@@ -543,6 +589,49 @@ mod tests {
             sheet.add(Kind::Session, json!({"from": "session:api", "to": "b1", "access": "deny"})).unwrap();
         assert_eq!(again["rows"].as_array().unwrap().len(), 5, "the same sender and bot replace, never double");
         assert_eq!(sheet.levels_of(Kind::Cloud).len(), 5);
+    }
+
+    #[test]
+    fn a_rule_between_two_apps_is_listed_alone_among_the_apps_rows_and_never_names_the_sender() {
+        let mut rules = rules();
+        let app = |from: &str, to: &str, access: &str| json!({"from": from, "to": to, "access": access});
+        let mut between = app("app:zed", "app:cursor", "ask");
+        between["toKind"] = "app".into();
+        let targets = json!([{"id": "app:zed", "label": "Zed"}, {"id": "app:cursor", "label": "Cursor"}]);
+        let rows = json!([between, app("app:zed", "*", "auto"), app("app:cursor", "b1", "ask")]);
+        rules.as_array_mut().unwrap().push(json!({"kind": "app", "targets": targets, "rows": rows}));
+        let mut sheet = McpSheet { rules, ..McpSheet::default() };
+        let listed: Vec<_> = sheet.rule_rows().iter().map(|(kind, r)| (*kind, r["to"].clone())).collect();
+        assert_eq!(listed.len(), 4);
+        assert_eq!(listed[3], (Kind::App, json!("app:cursor")), "an app's own level is on its row below");
+
+        sheet.cursor = 3;
+        let (_, body) = sheet.step_selected(-1).unwrap();
+        assert!(body["rows"].as_array().unwrap().iter().any(|r| r["to"] == "app:cursor" && r["access"] == "read"));
+        let (_, body) = sheet.delete_selected().unwrap();
+        let left = body["rows"].as_array().unwrap();
+        assert!(left.iter().all(|r| r["to"] != "app:cursor"));
+        assert_eq!(left.iter().filter(|r| r["from"] == "app:zed").count(), 1, "its own level stays");
+
+        let apps = sheet.rule_apps();
+        let draft = RuleDraft {
+            senders: vec![DraftSender { kind: Kind::App, id: "zed".into(), label: "Zed".into() }],
+            bots: vec![("*".into(), "Any".into())],
+            apps,
+            from: 0,
+            to: 0,
+            access: Level::Deny,
+            field: DraftField::default(),
+        };
+        assert_eq!(draft.targets(), [&("app:cursor".to_owned(), "Cursor".to_owned())]);
+        let row = draft.row();
+        assert_eq!((&row["from"], &row["to"]), (&json!("app:zed"), &json!("app:cursor")));
+        let (_, body) = sheet.add(Kind::App, row).unwrap();
+        assert!(body["rows"].as_array().unwrap().iter().any(|r| r["to"] == "app:cursor" && r["access"] == "deny"));
+
+        // A host without such rules names no targets: the form offers none.
+        sheet.rules.as_array_mut().unwrap().last_mut().unwrap()["targets"] = Value::Null;
+        assert_eq!(sheet.rule_apps(), []);
     }
 
     #[test]

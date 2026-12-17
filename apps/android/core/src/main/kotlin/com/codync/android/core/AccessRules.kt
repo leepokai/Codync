@@ -54,8 +54,10 @@ data class AccessRule(
     val access: String = "deny",
     /** Its sender's name where the host knows one (a cloud assistant's address, an app's name). */
     val label: String? = null,
-    /** The bot's name when [to] names a bot. */
+    /** The bot's or the app's name when [to] names one. */
     val toLabel: String? = null,
+    /** `app`: [to] is an outside app, whose threads this sender writes to. */
+    val toKind: String? = null,
     /** A group's catch-all at its default, as the host says: no rule of the user's. */
     @SerialName("default") val isDefault: Boolean = false,
 ) {
@@ -69,6 +71,9 @@ data class AccessRule(
         val target = if (to == "*") tr("any bot") else toLabel ?: to
         return "$sender → $target"
     }
+
+    /** Whether it goes from one outside app to another: the row says so, beside a bot of the same name. */
+    val goesToApp: Boolean get() = toKind == "app"
 
     /** Its level's name, untranslated. */
     val levelName: String get() = accessLevelName(access)

@@ -14,6 +14,25 @@ export const accessLevels: { id: AccessLevel; label: string; detail: string }[] 
   { id: 'allow', label: 'Allow', detail: 'As the bot is set to work.' },
 ]
 
+/** What each level means for a rule from one app to another: it only ever makes that direction stricter. */
+const betweenApps: Record<AccessLevel, string> = {
+  deny: 'Nothing gets through, answers included.',
+  read: "It lists and reads that app's threads, and sends nothing, answers included.",
+  ask: "Every change and command that app's thread makes for it waits for your approval.",
+  auto: "That app's thread does by itself only what its agent judges safe, and asks you about the rest.",
+  allow: "As the sending app's own level, the same as no rule.",
+}
+
+/** The levels a rule from a `kind` of sender can take, of those the host offers, with what each means for it. */
+export const levelChoices = (kind: string, offered: AccessLevel[]) =>
+  accessLevels.filter((l) => offered.includes(l.id)).map((l) => (kind === 'app' ? { ...l, detail: betweenApps[l.id] } : l))
+
+/** The outside apps a new rule can go between; empty while there are fewer than two, or the host has no such rules. */
+export function ruleApps(groups: AccessGroup[]): { id: string; label: string }[] {
+  const targets = groups.find((g) => g.kind === 'app')?.targets ?? []
+  return targets.length > 1 ? targets : []
+}
+
 /** The groups the Network page's "Who may do what here" card lists, in order. Each network's computers stay in its own card. */
 export const ownGroups = ['cloud', 'session', 'app']
 
@@ -36,7 +55,8 @@ export function readAccessGroups(raw: unknown): AccessGroup[] {
       // A level this app doesn't know reads as deny, never wider than it is.
       return [{ ...x, from: x.from, to: x.to, access: known(x.access) ? x.access : 'deny', levels: (x.levels ?? []).filter(known) }]
     })
-    return [{ ...v, kind: v.kind, levels: (v.levels ?? []).filter(known), rows }]
+    const targets = (Array.isArray(v.targets) ? v.targets : []).filter((t) => typeof t?.id === 'string' && typeof t.label === 'string')
+    return [{ ...v, kind: v.kind, levels: (v.levels ?? []).filter(known), rows, targets }]
   })
 }
 

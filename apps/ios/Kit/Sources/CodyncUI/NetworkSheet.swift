@@ -84,7 +84,7 @@ public struct NetworkSheet: View {
                 if let rows = store.network?.accessRules?.ownRows, !rows.isEmpty {
                     CardSection("Who may do what here", footer: "Change these on the computer.") {
                         ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                            ValueRow(row.text, value: row.levelTitle)
+                            AccessRuleRow(row: row)
                         }
                     }
                 }
@@ -95,6 +95,26 @@ public struct NetworkSheet: View {
         // Presence as of now: the host asks the others when stale, and its event updates this.
         .task { await store.refreshNetwork() }
         .tracked(.screenViewed(.network))
+    }
+}
+
+/// One access rule, read-only: whom it is about and its level. A rule to an app says so, beside a bot of the same name.
+private struct AccessRuleRow: View {
+    let row: AccessRules.Row
+
+    var body: some View {
+        HStack(spacing: 12) {
+            rule.foregroundStyle(Palette.text)
+            Spacer(minLength: 12)
+            Text(L10n.tr(row.levelTitle)).foregroundStyle(Palette.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var rule: Text {
+        guard row.goesToApp else { return Text(row.text) }
+        let mark = Text(L10n.tr("App")).font(.caption).foregroundStyle(Palette.tertiary)
+        return Text("\(Text(row.text)) \(mark)")
     }
 }
 

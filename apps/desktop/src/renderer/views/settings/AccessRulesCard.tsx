@@ -2,7 +2,7 @@ import type { AccessLevel } from '@shared/network'
 import { CardSection, ChoicePicker, IconButton } from '../../components/Controls'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { ANY, accessRowLine, isCatchAll, levelLabel, ownGroups } from '../../lib/access-rules'
+import { ANY, accessRowLine, isCatchAll, levelLabel, ownGroups, ruleApps } from '../../lib/access-rules'
 import { useModel } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
@@ -27,12 +27,19 @@ export function AccessRulesCard({ store, disabled, add, change }: {
   return (
     <CardSection
       title="Who may do what here"
-      footer="The first rule that matches decides: a rule naming one sender or bot comes before the others."
+      footer={[
+        tr('The first rule that matches decides: a rule naming one sender or bot comes before the others.'),
+        ...(ruleApps(groups).length ? [tr("Between apps without a rule, the sending app's own level applies.")] : []),
+      ].join(' ')}
       accessory={disabled ? null : <IconButton title="Add rule" icon="plus" onClick={add} />}
     >
       {rows.map(({ g, row, i }) => (
         <HStack key={`${row.from}→${row.to}`} gap={4} className="settings-row settings-appear">
-          <Text grow truncate>{accessRowLine(row, tr)}</Text>
+          <Text grow truncate>
+            {accessRowLine(row, tr)}
+            {/* Told apart from a bot of the same name. */}
+            {row.toKind === 'app' ? <Text size="caption" tone="tertiary"> {tr('App')}</Text> : null}
+          </Text>
           {fixed(g.kind) ? (
             <Text tone="secondary">{tr(levelLabel(row.access, row))}</Text>
           ) : (

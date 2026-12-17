@@ -166,4 +166,10 @@ class NetworkTest {
         assertEquals("a host before mailboxes sends no count", listOf(3, 0), read.cloudAssistants.map { it.unread })
         assertFalse(NetworkView.decode(WireJson.parseToJsonElement("""{"joined": false, "cloudAssistants": []}""")).shown)
     }
+
+    @Test fun `a rule from one app to another names both and says so`() {
+        val rule = AccessRule("app:z", "app:c", "ask", label = "Zed", toLabel = "Cursor", toKind = "app")
+        assertEquals("Zed → Cursor", rule.describe { it })
+        assertEquals(listOf(true, false), listOf(rule, rule.copy(to = "b1", toKind = null)).map { it.goesToApp })
+    }
 }

@@ -134,3 +134,10 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
     #expect(try view(#"{"joined":false}"#).sessionWakes == nil, "an older host: no row")
     #expect(try view(#"{"joined":false,"sessionWakes":{"on":true,"at":6}}"#).sessionWakes == Limit(on: true, at: 6))
 }
+
+@Test func aRuleFromOneAppToAnotherNamesBothAndSaysSo() throws {
+    let view = #"{"joined":false,"accessRules":[{"kind":"app","targets":[{"id":"app:z","label":"Zed"}],"rows":[{"from":"app:z","to":"app:c","access":"ask","label":"Zed","toLabel":"Cursor","toKind":"app"},{"from":"app:z","to":"b1","access":"ask","label":"Zed","toLabel":"Cursor"}]}]}"#
+    let rows = try #require(JSONDecoder().decode(NetworkView.self, from: Data(view.utf8)).accessRules?.ownRows)
+    #expect(rows.map(\.text) == ["Zed → Cursor", "Zed → Cursor"])
+    #expect(rows.map(\.goesToApp) == [true, false])
+}

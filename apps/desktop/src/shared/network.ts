@@ -106,8 +106,10 @@ export interface AccessRow {
   levels?: AccessLevel[]
   /** Whom `from` names, as the apps show it (`chatgpt@cloud`, an app's name). */
   label?: string | null
-  /** The bot `to` names. */
+  /** The bot or the app `to` names. */
   toLabel?: string | null
+  /** `app`: `to` is an outside app (`app:<id>`), whose threads this sender writes to. */
+  toKind?: string
   /** A group's catch-all at its kind's default: no rule of the user's. */
   default?: boolean
 }
@@ -118,6 +120,8 @@ export interface AccessGroup {
   /** The levels a new row of it can take. */
   levels: AccessLevel[]
   rows: AccessRow[]
+  /** Apps: the ones a rule from one app to another can name (`app:<id>`); none from a host without such rules. */
+  targets?: { id: string; label: string }[]
   /** A network's computers: which network. */
   network?: string
   name?: string

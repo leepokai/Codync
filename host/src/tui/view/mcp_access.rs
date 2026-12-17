@@ -38,7 +38,9 @@ fn rule_text(kind: Kind, rule: &Value) -> String {
         "*" => tr("any bot").into_owned(),
         to => rule["toLabel"].as_str().unwrap_or(to).to_owned(),
     };
-    format!("{from} → {to}")
+    // Told apart from a bot of the same name.
+    let app = if rule["toKind"] == "app" { format!(" {}", tr("App")) } else { String::new() };
+    format!("{from} → {to}{app}")
 }
 
 pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
@@ -125,7 +127,10 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
 }
 
 /// What a level lets its sender have a bot here do, as the desktop's picker says it.
-fn level_detail(level: &str) -> String {
+fn level_detail(kind: Kind, level: &str) -> String {
+    if kind == Kind::App {
+        return app_level_detail(level);
+    }
     tr(match level {
         "read" => "It lists and reads, and sends nothing.",
         "ask" => "Every change and command a bot makes for it waits for your approval.",
@@ -136,7 +141,19 @@ fn level_detail(level: &str) -> String {
     .into_owned()
 }
 
-/// The add-rule form: how far, who, which bot.
+/// What a level means for a rule from one app to another: it only ever makes that direction stricter.
+fn app_level_detail(level: &str) -> String {
+    tr(match level {
+        "read" => "It lists and reads that app's threads, and sends nothing, answers included.",
+        "ask" => "Every change and command that app's thread makes for it waits for your approval.",
+        "auto" => "That app's thread does by itself only what its agent judges safe, and asks you about the rest.",
+        "allow" => "As the sending app's own level, the same as no rule.",
+        _ => "Nothing gets through, answers included.",
+    })
+    .into_owned()
+}
+
+/// The add-rule form: how far, who, which bot (an app's: which other app).
 fn rule_form(buf: &mut Buffer, body: Rect, mut y: u16, d: &RuleDraft) {
     let t = theme();
     put(buf, body.x, y, body.width, &tr("Add rule"), t.bold.patch(t.panel));
@@ -144,7 +161,11 @@ fn rule_form(buf: &mut Buffer, body: Rect, mut y: u16, d: &RuleDraft) {
     let rows = [
         (McpDraftField::Access, "Access", level_name(d.access.word())),
         (McpDraftField::From, "From", d.senders.get(d.from).map(|s| s.label.clone()).unwrap_or_default()),
-        (McpDraftField::To, "To bot", d.bots.get(d.to).map(|b| b.1.clone()).unwrap_or_default()),
+        (
+            McpDraftField::To,
+            if d.kind() == Kind::App { "To app" } else { "To bot" },
+            d.targets().get(d.to).map(|b| b.1.clone()).unwrap_or_default(),
+        ),
     ];
     for (field, name, value) in rows {
         let style = if field == d.field { t.bold } else { t.secondary };
@@ -153,7 +174,7 @@ fn rule_form(buf: &mut Buffer, body: Rect, mut y: u16, d: &RuleDraft) {
         y += 1;
     }
     y += 1;
-    wrapped(buf, body, &mut y, &level_detail(d.access.word()), t.secondary);
+    wrapped(buf, body, &mut y, &level_detail(d.kind(), d.access.word()), t.secondary);
     y += 1;
     wrapped(
         buf,
@@ -173,7 +194,21 @@ struct Line {
     style: ratatui::style::Style,
 }
 
-/// The cloud and session rules under their headings, then the apps, as the list shows them.
+/// The rows of `rules` (`McpSheet::rule_rows`) from a sender of `kind`.
+fn rule_lines(rules: &[(Kind, &Value)], kind: Kind) -> Vec<Line> {
+    let ours = rules.iter().enumerate().filter(|(_, (k, _))| *k == kind);
+    ours.map(|(i, (_, rule))| Line {
+        text: rule_text(kind, rule),
+        level: Some(level_name(rule["access"].as_str().unwrap_or_default())),
+        row: Some(i),
+        indent: 0,
+        style: theme().text,
+    })
+    .collect()
+}
+
+/// The cloud and session rules under their headings, the rules from one app to another, then the apps, as the list shows
+/// them.
 fn list_lines(s: &McpSheet) -> Vec<Line> {
     let t = theme();
     let note = |text: String, indent, style| Line { text, level: None, row: None, indent, style };
@@ -182,16 +217,12 @@ fn list_lines(s: &McpSheet) -> Vec<Line> {
     for (kind, label, detail) in MCP_GROUPS {
         lines.push(note(tr(label).into_owned(), 0, t.bold));
         lines.push(note(tr(detail).into_owned(), 2, t.dim));
-        for (i, (_, rule)) in rules.iter().enumerate().filter(|(_, (k, _))| *k == kind) {
-            let level = level_name(rule["access"].as_str().unwrap_or_default());
-            lines.push(Line {
-                text: rule_text(kind, rule),
-                level: Some(level),
-                row: Some(i),
-                indent: 0,
-                style: t.text,
-            });
-        }
+        lines.extend(rule_lines(&rules, kind));
+        lines.push(note(String::new(), 0, t.dim));
+    }
+    let between = rule_lines(&rules, Kind::App);
+    if !between.is_empty() {
+        lines.extend(between);
         lines.push(note(String::new(), 0, t.dim));
     }
     let apps = s.apps();

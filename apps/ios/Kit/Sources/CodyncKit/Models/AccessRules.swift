@@ -78,13 +78,15 @@ public struct AccessRules: Codable, Hashable, Sendable {
         public var levels: [AccessLevel]?
         /// Whom `from` names, as the apps show it (`chatgpt@cloud`, an app's name).
         public var label: String?
-        /// The bot's name when `to` names a bot.
+        /// The bot's or the app's name when `to` names one.
         public var toLabel: String?
+        /// `app`: `to` is an outside app, whose threads this sender writes to.
+        public var toKind: String?
         /// A group's catch-all at its default, as the host says: no rule of the user's.
         public var isDefault: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case from, to, access, levels, label, toLabel
+            case from, to, access, levels, label, toLabel, toKind
             case isDefault = "default"
         }
 
@@ -98,6 +100,9 @@ public struct AccessRules: Codable, Hashable, Sendable {
             let to = to == "*" ? L10n.tr("any bot") : toLabel ?? to
             return "\(from) → \(to)"
         }
+
+        /// Whether it goes from one outside app to another: the row says so, beside a bot of the same name.
+        public var goesToApp: Bool { toKind == "app" }
 
         /// Its level's name, untranslated: `allow` on a mailbox row only says the letter is delivered.
         public var levelTitle: String {

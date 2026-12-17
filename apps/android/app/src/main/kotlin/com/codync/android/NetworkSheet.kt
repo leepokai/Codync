@@ -24,7 +24,9 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AccessGroup
 import com.codync.android.core.ownRows
@@ -119,7 +121,10 @@ import com.kyant.shapes.Capsule
     CardSection("Who may do what here", "Change these on the computer.") {
         for (rule in rows) row {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(rule.describe(translate), Modifier.weight(1f), style = Type.body, color = Palette.text)
+                Text(buildAnnotatedString {
+                    append(rule.describe(translate))
+                    if (rule.goesToApp) withStyle(Type.caption.toSpanStyle().copy(color = Palette.tertiary)) { append(" ${translate("App")}") }
+                }, Modifier.weight(1f), style = Type.body, color = Palette.text)
                 Text(tr(rule.levelName), style = Type.body, color = Palette.secondary)
             }
         }

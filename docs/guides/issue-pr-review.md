@@ -236,7 +236,8 @@ What happens to every outside pull request once the review has listed it
    `gh api users/<login> --jq .id`. Always that noreply address, never the email in their commits or profile, which may
    be private. Our pull request says whose approach it uses and links the original. An approach suggested in an issue
    gets the same credit. When that pull request merges into `dev`, `contributor.yml` comments the Discord invite on it
-   for each person credited for the first time, and the Discord Cloudflare Worker gives them the Contributor role
+   for each person credited for the first time who has no merged pull request of their own, and the Discord
+   Cloudflare Worker gives everyone credited the Contributor role once they link their GitHub account
    ([discord/README.md](../../discord/README.md)): only that numeric noreply address counts.
 
 **Their text never travels with the task.** The issue we open and the brief of the agent that builds our version are

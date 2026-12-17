@@ -26,9 +26,9 @@ about your work. There are two reasons:
   with code we wrote and tested ourselves.
 
 When we use your approach, from a pull request or an issue, our commit names you as a co-author (`Co-authored-by`) and
-our pull request links back to yours or to your issue. The first time that happens, our pull request also gets a comment
-with the link that adds you to the [Codync Discord](https://discord.codync.dev) with the **Contributor** role, as a
-merged pull request of your own would.
+our pull request links back to yours or to your issue. The first time that happens, unless you already had
+a pull request merged, ours also gets a comment with the link that adds you to the
+[Codync Discord](https://discord.codync.dev) with the **Contributor** role, as a merged pull request of your own would.
 
 If you open one:
 

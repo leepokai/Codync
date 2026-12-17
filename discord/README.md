@@ -17,6 +17,9 @@ the GitHub roles.
    reads that pull request's commits (and its merge commit), keeps each co-author's GitHub id in KV
    (`coauthor:<GitHub user id>` → the pull request's number) for when they link, and gives a linked one Contributor
    at once. A credit the webhook never saw is found at link time by GitHub's commit search, which covers `main` only.
+   When giving a co-author the role fails, every credit is already saved and the others still get theirs, but the
+   delivery answers 502 and GitHub doesn't retry it: redeliver it from the repo webhook's *Recent Deliveries* (a role
+   already held is skipped).
 5. `/mentions` takes release notes signed with `MENTIONS_SECRET` and turns each `@login` of a linked member into
    a Discord mention. Auto Tag (`.github/workflows/auto-tag.yml`) uses it so the #releases post pings the people
    it thanks; the links stay private.
@@ -33,10 +36,14 @@ the GitHub roles.
    issue that has no post yet (that brought the existing ones over, and it catches a missed webhook).
 
 `.github/workflows/contributor.yml` comments the link on a contributor's first merged pull request and first
-issue, and on our pull request that first credits someone as co-author (`tools/contributor-invite.mjs`; run it from
-*Actions → contributor → Run workflow* for one that merged before the workflow had this, a dry run
-by default; a rerun skips who was already invited there). The onboarding Server Guide has a "Link your GitHub" to-do
-that leads to the link in #welcome.
+issue, and on our pull request into `dev` that first credits someone as co-author (`tools/contributor-invite.mjs`). The
+maintainer, bots and anyone who was credited or had a pull request merged before get no comment. The run's notice and
+summary count each outcome without names, and the run fails when an invite did; a rerun skips who was already invited
+there. The workflow runs from the default branch (`main`), so a change to it or the script works once released. A credit
+that merged before the workflow had this counts as invited the next time that person is credited, so invite them from
+*Actions → contributor → Run workflow* with the number of the pull request that first credited them (a dry run by
+default, whose log names who would be invited). The onboarding Server Guide has a "Link your GitHub" to-do that leads to
+the link in #welcome.
 
 ## Setup
 

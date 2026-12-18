@@ -25,9 +25,13 @@ final class TermSession {
     @ObservationIgnored private let keyStream: AsyncStream<Data>
     @ObservationIgnored private var typing: Task<Void, Never>?
     @ObservationIgnored private var stopRequested = false
+    @ObservationIgnored private let retryDelay: Duration
+    @ObservationIgnored private let giveUpAfter: Duration
 
-    init() {
+    init(retryDelay: Duration = .seconds(1), giveUpAfter: Duration = .seconds(30)) {
         (keyStream, keys) = AsyncStream.makeStream()
+        self.retryDelay = retryDelay
+        self.giveUpAfter = giveUpAfter
     }
 
     /// `attach`: a run the computer already has (an install, ended or not), shown instead of starting one.
@@ -45,7 +49,7 @@ final class TermSession {
             }
         } catch {
             self.error = error.localizedDescription
-            Analytics.shared.capture(.setupTerminalFailed(.start))
+            Analytics.shared.capture(.setupTerminalFailed(.start(after: error)))
             return
         }
         self.term = term
@@ -64,16 +68,18 @@ final class TermSession {
             }
         }
         // Reattach after a dropped connection; the host replays the whole scrollback.
-        var failures = 0
+        var budget = ReconnectBudget(limit: giveUpAfter)
+        let clock = ContinuousClock()
         while exitCode == nil, !Task.isCancelled {
             guard let client = await liveClient() else { return }
+            let attempt = clock.now
             do {
                 view?.getTerminal().resetToInitialState()
                 recent = ""
                 // A size that didn't reach the computer while it was away goes now.
                 syncSize()
                 for try await event in client.termOutput(term) {
-                    failures = 0
+                    budget.reset()
                     switch event {
                     case .output(let data):
                         view?.feed(byteArray: ArraySlice(data))
@@ -86,15 +92,15 @@ final class TermSession {
                 Analytics.shared.capture(.setupTerminalFailed(.gone))
                 return
             } catch {
-                // Only a failure while the computer is reachable counts: one cut by the app leaving waits for its return.
-                if store.connection == .online { failures += 1 }
-                if failures > 5 {
+                // Only time failing while the computer is reachable counts: one cut by the app leaving waits for its return,
+                // and the store's own state can lag a dropped route for a few seconds.
+                if budget.failed(after: clock.now - attempt + retryDelay, reachable: store.connection == .online) {
                     self.error = error.localizedDescription
                     Analytics.shared.capture(.setupTerminalFailed(.reconnect))
                     return
                 }
             }
-            if exitCode == nil { try? await Task.sleep(for: .seconds(1)) }
+            if exitCode == nil { try? await Task.sleep(for: retryDelay) }
         }
     }
 

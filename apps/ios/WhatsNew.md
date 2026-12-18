@@ -17,6 +17,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
 - 用 Gemini 做語音輸入或朗讀時，回答較慢不會再於 15 秒就失敗；OpenAI 或 Gemini 忙線時會自動再試。
 - 在中文、日文或表情符號後面輸入「/」或按 Return，訊息框不會再閃退。
+- 在手機上安裝或登入 agent 時，終端機連線斷了不會再幾秒就放棄，會一直重新連上，直到電腦連得上卻持續失敗約 30 秒。
 ### en-US
 - When Cursor won't start in a folder it hasn't trusted, the chat asks whether Cursor may trust it. Trust starts Cursor again with its own --trust option and resends your message, and that folder isn't asked about again; Not now leaves the bot stopped and says why, and your next message asks again.
 - Network's "Who may do what here" now lists the defaults too, such as any app, any computer and between your own threads and bots, and says what a changed one came as. Change them on the computer.
@@ -27,6 +28,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
 - Dictation and speech with Gemini no longer fail when an answer takes longer than 15 seconds, and a busy OpenAI or Gemini is asked again.
 - Typing / or pressing Return after Chinese, Japanese or emoji no longer crashes the message box.
+- Installing or signing in to an agent from the phone no longer gives up a few seconds after its terminal drops: it reconnects until the computer has been reachable yet failing for about 30 seconds.
 
 ## 2.64.3
 ### zh-Hant

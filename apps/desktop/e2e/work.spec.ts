@@ -1105,9 +1105,9 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
     await expect(atMost.locator('.stepper-value')).toHaveText('25')
     await expect.poll(async () => (await botState(page, botId!)).limits?.waitingTasks).toEqual({ on: true, at: 25 })
     expect((await botState(page, botId)).limits?.waitingRequests).toEqual({ on: false, at: 16 })
-    expect((await botState(page, botId)).limits?.threadMessages).toEqual({ on: false, at: 20 })
-    await usage.getByRole('switch').filter({ hasText: 'Limit messages between threads' }).click()
-    await expect.poll(async () => (await botState(page, botId!)).limits?.threadMessages).toEqual({ on: true, at: 20 })
+    expect((await botState(page, botId)).limits?.conversationRounds).toEqual({ on: false, at: 8 })
+    await usage.getByRole('switch').filter({ hasText: 'Limit conversation rounds' }).click()
+    await expect.poll(async () => (await botState(page, botId!)).limits?.conversationRounds).toEqual({ on: true, at: 8 })
     await shoot(usage, 'test-results/limits-section.png')
   } finally {
     await cleanUp(page, botId)

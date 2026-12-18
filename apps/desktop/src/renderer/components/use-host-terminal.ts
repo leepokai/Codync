@@ -5,7 +5,7 @@ import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { fromBase64, HostError, toBase64, type HostClient } from '../client/host-client'
 import type { SetupTerminalFailure } from '@shared/analytics'
-import { followTerminal, startFailure } from '../lib/terminal-follow'
+import { followTerminal, startFailure, terminalStream } from '../lib/terminal-follow'
 import { useDark } from '../lib/theme'
 import { useStore } from '../store/context'
 
@@ -159,11 +159,12 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
       }
       // Reattach after a dropped connection; the host replays the whole scrollback.
       follow = followTerminal({
-        stream: (onLine, onEnd) => client.transport.stream(`/term/${encodeURIComponent(id)}`, onLine, onEnd),
+        stream: terminalStream(() => store.client, id, () => HostError.unreachable()),
         reachable: () => store.connection.kind === 'online',
         onAttach: () => {
           term.reset()
-          // A size that didn't reach the computer while it was away goes now.
+          // A size that didn't reach the computer while it was away goes now (a failed resize already marked it sent).
+          sent = { cols: 0, rows: 0 }
           syncSize()
         },
         onOutput: (data) => term.write(fromBase64(data), () => setLatest(lastLine(term))),

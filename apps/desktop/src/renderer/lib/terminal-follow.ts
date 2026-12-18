@@ -1,5 +1,5 @@
 import type { SetupTerminalFailure } from '@shared/analytics'
-import type { HostError } from '../client/host-client'
+import type { HostClient, HostError } from '../client/host-client'
 
 /**
  * How long a terminal keeps reattaching (iOS and Android `ReconnectBudget`): it gives up only once its failed attempts
@@ -39,6 +39,22 @@ export function startFailure(error: unknown): Extract<SetupTerminalFailure, 'sta
   if (e.status === 404 || e.message?.startsWith('`step` is')) return 'outdated_host'
   // Status 0 is no answer at all: unreachable, offline or asleep.
   return e.status === 0 ? 'start' : 'refused'
+}
+
+/**
+ * The output stream of terminal `id` on whichever client the computer has at each attempt: a link that reconnects (an
+ * SSH tunnel on a new local port, a new relay channel) replaces the client, so one kept from the start would keep
+ * dialing a link that is gone. With no client right now, the attempt fails at once with `unreachable` and is tried again.
+ */
+export function terminalStream(client: () => HostClient | null, id: string, unreachable: () => { status: number; message: string }): FollowOptions['stream'] {
+  return (onLine, onEnd) => {
+    const current = client()
+    if (!current) {
+      queueMicrotask(() => onEnd(unreachable()))
+      return () => {}
+    }
+    return current.transport.stream(`/term/${encodeURIComponent(id)}`, onLine, onEnd)
+  }
 }
 
 /** How following a terminal ended. */

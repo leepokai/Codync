@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { followTerminal, ReconnectBudget, startFailure } from './terminal-follow.ts'
+import type { HostClient } from '../client/host-client'
+import { followTerminal, ReconnectBudget, startFailure, terminalStream } from './terminal-follow.ts'
 
 type Run = 'end' | 'fail' | 'gone' | { exit: number } | { outputThenFail: number }
 
@@ -96,4 +97,27 @@ test('a failed start says whether the computer refused, is too old or never answ
   assert.equal(startFailure({ status: 426, message: 'Update', versionRefusal: { version: null, minApp: null } }), 'outdated_host')
   assert.equal(startFailure({ status: 426, message: 'Update', versionRefusal: { version: '2.70.0', minApp: '2.70.0' } }), 'refused')
   assert.equal(startFailure({ status: 400, message: 'Claude Code is not installed' }), 'refused')
+})
+
+test('each attempt dials the client the computer has then, not the one it opened on', async () => {
+  const dialed: string[] = []
+  const client = (name: string) =>
+    ({ transport: { stream: (path: string, _onLine: unknown, onEnd: (e: { status: number; message: string } | null) => void) => {
+      dialed.push(`${name} ${path}`)
+      if (name === 'old') queueMicrotask(() => onEnd({ status: 0, message: 'Tunnel closed.' }))
+      return () => {}
+    } } }) as unknown as HostClient
+  let current: HostClient | null = client('old')
+  const offline = { status: 0, message: 'Offline.' }
+  const stream = terminalStream(() => current, 't 1', () => offline)
+  const follow = followTerminal({ stream, reachable: () => true, onAttach: () => {}, onOutput: () => {}, onExit: () => {}, retryMs: 1 })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  current = null
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  current = client('new')
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  follow.stop()
+  assert.equal(dialed[0], 'old /term/t%201')
+  assert.equal(dialed.at(-1), 'new /term/t%201')
+  assert.equal(dialed.filter((d) => d.startsWith('new')).length, 1)
 })

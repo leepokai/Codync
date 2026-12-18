@@ -361,12 +361,20 @@ impl Actor {
     pub(super) async fn try_retire_unprepared_reopen(&mut self, probe: ReopenServerProbe) -> Result<(), ReopenBlocker> {
         let mut inbox = ReopenInbox::default();
         let result = self.cleanup_failed_reopen(probe, &mut inbox).await;
-        // Closing the failed session can queue a successor before the last completion goes to the actor.
-        if inbox.completed_reply.is_some() {
-            self.drain_failed_reopen_inbox(&mut inbox).await;
-        }
-        if self.conn.is_some() {
-            for request in inbox.requests {
+        self.finish_reopen_inbox(inbox).await;
+        result
+    }
+
+    async fn finish_reopen_inbox(&mut self, mut inbox: ReopenInbox) {
+        // Closing the session or answering a request can queue a successor before the actor gets Done.
+        loop {
+            if inbox.completed_reply.is_some() {
+                self.drain_failed_reopen_inbox(&mut inbox).await;
+            }
+            if self.conn.is_none() || inbox.requests.is_empty() {
+                break;
+            }
+            for request in inbox.requests.drain(..) {
                 self.answer_outside_turn(request).await;
             }
         }
@@ -375,7 +383,6 @@ impl Actor {
         {
             let _ = done_tx.send(done);
         }
-        result
     }
 
     async fn cleanup_failed_reopen(
@@ -1030,7 +1037,7 @@ mod tests {
 
         const FIRST: &str = "The task finished.";
         const SECOND: &str = "A separate update.";
-        for guarded in [false, true] {
+        for (guarded, late) in [(false, false), (true, false), (false, true), (true, true)] {
             let (mut fixture, locked) = locked_settings().await;
             let actor = &mut fixture.actor;
             let hub = actor.hub.clone();
@@ -1052,7 +1059,7 @@ mod tests {
             let (done_tx, mut done_rx) = tokio::sync::mpsc::unbounded_channel();
             actor.done_tx = Some(done_tx.clone());
 
-            for (id, text) in [("first", FIRST), ("second", SECOND)] {
+            let reply = |id: &str, text: &str| {
                 for update in [
                     json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": id, "taskType": "turn"}),
                     json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}),
@@ -1060,9 +1067,33 @@ mod tests {
                 ] {
                     tx.send(work_update_in(SID, &update)).unwrap();
                 }
-            }
+            };
+            reply("first", FIRST);
+            let finished = if late {
+                use codync_agent::acp::{Acp, ELICITATION};
 
-            assert!(!actor.retire_unprepared_reopen().await, "the last reply still needs to finish normally");
+                let (echo, mut requests) = Acp::spawn("cat", &actor.cfg.cwd, &[]).unwrap();
+                let question = echo.send(ELICITATION, json!({"sessionId": SID})).await.unwrap();
+                tx.send(requests.recv().await.unwrap()).unwrap();
+                let mut inbox = ReopenInbox::default();
+                let result = actor.cleanup_failed_reopen(ReopenServerProbe::Live, &mut inbox).await;
+                assert!(inbox.completed_reply.is_some() && inbox.requests.len() == 1);
+                assert!(actor.conn.as_ref().unwrap().rx.is_empty());
+                let mut finish = std::pin::pin!(actor.finish_reopen_inbox(inbox));
+                tokio::select! {
+                    biased;
+                    () = &mut finish => panic!("the answer must wait for the ACP writer"),
+                    () = std::future::ready(()) => reply("second", SECOND),
+                }
+                finish.await;
+                assert_eq!(question.response().await.unwrap(), crate::agent::elicitation::decline());
+                echo.kill().await;
+                result.is_ok()
+            } else {
+                reply("second", SECOND);
+                actor.retire_unprepared_reopen().await
+            };
+            assert!(!finished, "the last reply still needs to finish normally");
             assert!(hub.has_actor(&actor.cfg.id), "finishing the first reply must not stop the thread");
             let first_report = reports.try_recv();
             let done = done_rx.try_recv().expect("the last completion follows the normal done path");

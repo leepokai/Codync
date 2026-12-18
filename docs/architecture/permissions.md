@@ -18,8 +18,8 @@ which holds what the agent's processes can touch on the computer, whatever its m
 plan threads and `/side` questions (`Profile::PlanReadOnly`, `SideReadOnly`: nothing of the user's writable, Codync's
 data folder, credentials and shell rc files hidden) and outside apps' threads below Allow (`Profile::AppThread`,
 [below](#a-threads-level)). Inside it the agent's Codync MCP servers call the host with a token of their own
-(`sandbox::token_for`), bound to that thread and allowed only `chatCall`, `memoryCall`, `computerCall` and
-`computerTools` as that thread (`api::http::scoped`), so the agent can't change a bot or act as another one through
+(`sandbox::token_for`), bound to that thread and allowed only `chatCall`, `memoryCall`, `computerCall`,
+`computerTools` and `awaitAction` as that thread (`api::http::scoped`), so the agent can't change a bot or act as another one through
 them. A per-bot sandbox comes with its setting, off by default ([plan](../plans/codync-sandbox.md)).
 
 **A level is how far the user trusts one source (an app, a session, a cloud assistant, another computer, or this

@@ -142,6 +142,8 @@ pub struct Hub {
     pub ceilings: crate::chat::team::Ceilings,
     /// Side questions' approval cards (`chat::side::cards`).
     pub side_cards: crate::chat::side::cards::Cards,
+    /// Wakes the calls waiting on Codync's own actions (`crate::actions`).
+    pub actions: crate::actions::Actions,
     /// The team lock: changes to the team through `manage`, one at a time.
     pub team_writes: crate::chat::manage::Writes,
     /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
@@ -245,6 +247,7 @@ impl Hub {
             team: crate::chat::team::Requests::default(),
             ceilings: crate::chat::team::Ceilings::default(),
             side_cards: crate::chat::side::cards::Cards::default(),
+            actions: crate::actions::Actions::default(),
             team_writes: crate::chat::manage::Writes::default(),
             control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
@@ -285,8 +288,10 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
-        // Approval and choice cards from a previous run can't be honored anymore; queued messages go on below.
+        // Approval and choice cards from a previous run can't be honored anymore; queued messages go on below. Codync's
+        // own actions are rows, which outlive it.
         let expired = self.store.expire_pending()?;
+        let resume = crate::actions::restore(self);
         let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);
@@ -318,6 +323,8 @@ impl Hub {
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);
         crate::workflows::start(self);
+        // Once the bots' actors and the workflows are up: an approved action that runs now needs them.
+        resume.run(self);
         crate::analytics::start(self);
         crate::agent::term::setups::start(self);
         Ok(())
@@ -633,6 +640,26 @@ impl Hub {
     /// Updates and broadcasts an entry; failures are logged here, like [`Self::add_entry`].
     pub fn set_entry(&self, id: &str, data: &Value) -> Option<Entry> {
         self.set_entry_turn(id, None, data)
+    }
+
+    /// Moves one of Codync's own actions (`Store::move_action`), its card with it, broadcasts the card and wakes the
+    /// calls waiting on it. Whether it moved: not when its state was no longer `from`.
+    pub fn move_action(&self, change: &crate::store::Move<'_>) -> Result<bool> {
+        let (moved, card) = {
+            let _g = self.emit_lock.locked();
+            let (moved, card) = self.store.move_action(change)?;
+            if let Some(card) = &card {
+                let _ = self.events.send(entry_event(card));
+            }
+            (moved, card)
+        };
+        if let Some(card) = card {
+            self.cards_changed(&card.bot_id);
+        }
+        if moved {
+            self.actions.changed();
+        }
+        Ok(moved)
     }
 
     /// [`Self::set_entry`] that also moves the entry into `turn` when given.

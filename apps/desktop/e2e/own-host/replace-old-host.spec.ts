@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser } from '@playwright/test'
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { appendFileSync, copyFileSync, mkdtempSync, openSync, realpathSync, rmSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, openSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { HostSnapshot } from '../../src/shared/ipc.ts'
@@ -36,6 +36,8 @@ const same = (path: string | undefined, bin: string) => path?.toLowerCase() === 
 /** The app on Codync Dev's own port and data folder, attached to over the DevTools protocol; its output goes to `log`. */
 function startApp(log: string): ChildProcess {
   execFileSync(process.execPath, [join(desktop, 'tools/account-config.mjs'), 'dev'])
+  // As `npm run dev` does (tools/dev.mjs): a fresh `npm ci` can leave Electron's binary undownloaded.
+  if (!existsSync(join(desktop, 'node_modules/electron/path.txt'))) execFileSync(process.execPath, [join(desktop, 'node_modules/electron/install.js')])
   // Not this worker's own: Playwright's loader in NODE_OPTIONS (which electron-vite's Node would load too) and its
   // variables, nor a sandbox's port and folder.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(NODE_OPTIONS|PW_.*|PLAYWRIGHT_.*|TEST_.*|CODYNC_PORT|CODYNC_HOME)$/i.test(k)))

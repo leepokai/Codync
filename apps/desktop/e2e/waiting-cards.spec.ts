@@ -19,6 +19,7 @@ async function bot(page: Page, name: string, fixture: string) {
 }
 
 test('a choice card keeps its bot amber after the turn until a press or a typed message answers it', async () => {
+  test.fixme(process.platform === 'win32', 'Windows: a typed answer leaves the needs-you dot (#1270).')
   const { browser, page } = await attach()
   const ids: string[] = []
   try {

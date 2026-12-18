@@ -43,14 +43,15 @@ pub async fn apply(cfg: &BotConfig, env: &mut Vec<(String, String)>) {
         (owned, result)
     })
     .await;
-    match closed {
+    let result = match closed {
         Ok((owned, result)) => {
             *env = owned;
-            if let Err(error) = result {
-                tracing::warn!(error = format!("{error:#}"), "couldn't close the agent's own session messaging");
-            }
+            result
         }
-        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't close the agent's own session messaging"),
+        Err(error) => Err(error.into()),
+    };
+    if let Err(error) = result {
+        tracing::warn!(error = format!("{error:#}"), "couldn't close the agent's own session messaging");
     }
 }
 

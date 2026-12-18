@@ -178,6 +178,19 @@ final class TermSession {
     }
 }
 
+extension AnalyticsEvent.SetupTerminalFailure {
+    /// Why a setup terminal didn't start: the computer refused it, its Codync is too old for it (an unknown method or
+    /// step), or it never answered (Android `SetupTerminalFailure.ofStart`).
+    static func start(after error: any Error) -> Self {
+        switch error {
+        case HostError.http(404, _), HostError.versionRefused(.updateHost): .outdatedHost
+        case let HostError.http(_, message) where message.hasPrefix("`step` is"): .outdatedHost
+        case HostError.http: .refused
+        default: .start
+        }
+    }
+}
+
 // MARK: - SwiftTerm bridge
 
 final class TerminalBridge: NSObject, @preconcurrency TerminalViewDelegate {

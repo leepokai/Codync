@@ -184,41 +184,46 @@ pub fn find(text: &str) -> Option<&'static str> {
     let rules = &*RULES;
     let lower = text.to_lowercase();
     let bytes = text.as_bytes();
-    rules.rules.iter().find(|rule| rule.hits(bytes, &lower, &rules.global) > 0).map(|rule| rule.id.as_str())
+    rules.rules.iter().find(|rule| !rule.secrets(bytes, &lower, &rules.global).is_empty()).map(|rule| rule.id.as_str())
 }
 
-/// Each secret gitleaks' rules find in `text`, as its rule's id, once per secret.
-pub fn findings(text: &str) -> Vec<&'static str> {
+/// Each secret gitleaks' rules find in `text`: its rule's id and its value.
+pub fn findings(text: &str) -> Vec<(&'static str, String)> {
     let rules = &*RULES;
     let lower = text.to_lowercase();
     let bytes = text.as_bytes();
     rules
         .rules
         .iter()
-        .flat_map(|rule| std::iter::repeat_n(rule.id.as_str(), rule.hits(bytes, &lower, &rules.global)))
+        .flat_map(|rule| {
+            rule.secrets(bytes, &lower, &rules.global)
+                .into_iter()
+                .map(|secret| (rule.id.as_str(), String::from_utf8_lossy(secret).into_owned()))
+        })
         .collect()
 }
 
 impl Rule {
-    /// How many secrets the rule finds in `text`.
-    fn hits(&self, text: &[u8], lower: &str, global: &Allowlist) -> usize {
+    /// The secrets the rule finds in `text`.
+    fn secrets<'t>(&self, text: &'t [u8], lower: &str, global: &Allowlist) -> Vec<&'t [u8]> {
         if !self.keywords.is_empty() && !self.keywords.iter().any(|k| lower.contains(k.as_str())) {
-            return 0;
+            return Vec::new();
         }
-        let Some(regex) = self.regex.get_or_init(|| compile(&self.pattern)) else { return 0 };
+        let Some(regex) = self.regex.get_or_init(|| compile(&self.pattern)) else { return Vec::new() };
         regex
             .find_iter(text)
-            .filter(|found| {
+            .filter_map(|found| {
                 let found_bytes = trim_newlines(found.as_bytes());
                 let secret = self.secret(regex, found_bytes);
                 if self.entropy.is_some_and(|floor| entropy(secret) <= floor) {
-                    return false;
+                    return None;
                 }
                 let line = line_of(text, found.start(), found.start() + found_bytes.len());
-                !global.allows(secret, found_bytes, line)
-                    && !self.allowlists.iter().any(|a| a.allows(secret, found_bytes, line))
+                let allowed = global.allows(secret, found_bytes, line)
+                    || self.allowlists.iter().any(|a| a.allows(secret, found_bytes, line));
+                (!allowed).then_some(secret)
             })
-            .count()
+            .collect()
     }
 
     /// The secret of a match: the rule's capture group, or the first one that took part, or the whole match.

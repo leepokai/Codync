@@ -4,35 +4,36 @@
 use regex::Regex;
 use std::sync::LazyLock;
 
-/// Each personal secret in `text`, by kind, once per secret.
-pub(super) fn findings(text: &str) -> Vec<&'static str> {
-    let cards = digit_runs(text).iter().filter(|run| card(run)).count();
-    [("password", passwords(text)), ("card number", cards), ("national ID number", national_ids(text))]
-        .into_iter()
-        .flat_map(|(kind, count)| std::iter::repeat_n(kind, count))
-        .collect()
+/// Each personal secret in `text`: its kind and its value.
+pub(super) fn findings(text: &str) -> Vec<(&'static str, String)> {
+    let passwords = passwords(text).into_iter().map(|value| ("password", value.to_owned()));
+    let cards = digit_runs(text).into_iter().filter(|run| card(run)).map(|run| ("card number", run));
+    let ids = national_ids(text).into_iter().map(|id| ("national ID number", id));
+    passwords.chain(cards).chain(ids).collect()
 }
 
-/// How many passwords `text` gives, each a label right before its value: "password is hunter22", "密碼是 1234". A
-/// value of letters alone ("password is required.") or a reference to where it lives (`$DB_PASSWORD`) is no password.
-fn passwords(text: &str) -> usize {
+/// The passwords `text` gives, each a label right before its value: "password is hunter22", "密碼是 1234". A value
+/// of letters alone ("password is required.") or a reference to where it lives (`$DB_PASSWORD`) is no password.
+fn passwords(text: &str) -> Vec<&str> {
     static LABELED: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r#"(?i)(?:password|passwd|passcode|passphrase|密碼|密码)\s*(?:is|was|=|:|：|是|為|为)\s*["'`「]?([^\s"'`」，。、,;]{4,})"#,
+            r#"(?i)(?:password|passwd|passcode|passphrase|密碼|密码)\s*(?:is|was|=|:|：|是|為|为)\s*(["'`「]?)([^\s"'`」，。、,;]{4,})"#,
         )
         .expect("the password pattern compiles")
     });
     LABELED
         .captures_iter(text)
-        .filter_map(|c| c.get(1))
-        .filter(|value| {
-            // A sentence's own punctuation isn't part of the value: "Password is required." holds none.
-            let value = value.as_str().trim_end_matches(['.', '!', '?', ':', ')']);
+        .filter_map(|c| {
+            let value = c.get(2)?.as_str();
+            // A sentence's own punctuation isn't part of an unquoted value: "Password is required." holds none. A
+            // quoted value is taken whole: `password: "sunshine!"` keeps its `!`.
+            let quoted = c.get(1).is_some_and(|q| !q.is_empty());
+            let value = if quoted { value } else { value.trim_end_matches(['.', '!', '?', ':', ')']) };
             let reference = value.starts_with(['$', '%', '<', '{']);
             let masked = value.chars().all(|c| matches!(c, '*' | '•' | '.' | 'x' | 'X'));
-            !reference && !masked && value.chars().any(|c| !c.is_alphabetic())
+            (!reference && !masked && value.chars().any(|c| !c.is_alphabetic())).then_some(value)
         })
-        .count()
+        .collect()
 }
 
 /// Card numbers anyone may publish: the payment processors' test cards.
@@ -62,14 +63,19 @@ fn card(digits: &str) -> bool {
 
 /// A Taiwan national ID that passes its checksum (`A123456789`). A number with no checksum (a US SSN, an account
 /// number) can't be told from any other, so it isn't looked for.
-fn national_ids(text: &str) -> usize {
+fn national_ids(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let alone = |start: usize, len: usize| {
         let before = start > 0 && chars[start - 1].is_ascii_alphanumeric();
         let after = chars.get(start + len).is_some_and(char::is_ascii_alphanumeric);
         !before && !after
     };
-    chars.windows(10).enumerate().filter(|(start, w)| alone(*start, 10) && taiwan_id(w)).count()
+    chars
+        .windows(10)
+        .enumerate()
+        .filter(|(start, w)| alone(*start, 10) && taiwan_id(w))
+        .map(|(_, w)| w.iter().collect())
+        .collect()
 }
 
 fn taiwan_id(w: &[char]) -> bool {
@@ -122,15 +128,21 @@ mod tests {
 
     #[test]
     fn a_taiwan_id_counts_only_with_its_checksum() {
-        assert_eq!(national_ids("A123456789"), 1);
-        assert_eq!(national_ids("A123456788"), 0);
-        assert_eq!(national_ids("XA123456789"), 0);
+        assert_eq!(national_ids("A123456789"), ["A123456789"]);
+        assert_eq!(national_ids("A123456788"), [] as [&str; 0]);
+        assert_eq!(national_ids("XA123456789"), [] as [&str; 0]);
     }
 
     #[test]
     fn a_sentence_about_a_password_holds_none() {
-        assert_eq!(passwords("Password is required."), 0);
-        assert_eq!(passwords("The password is optional!"), 0);
-        assert_eq!(passwords("Password is hunter22."), 1);
+        assert_eq!(passwords("Password is required."), [] as [&str; 0]);
+        assert_eq!(passwords("The password is optional!"), [] as [&str; 0]);
+        assert_eq!(passwords("Password is hunter22."), ["hunter22"]);
+    }
+
+    #[test]
+    fn a_quoted_password_keeps_its_punctuation() {
+        assert_eq!(passwords(r#"password: "sunshine!""#), ["sunshine!"]);
+        assert_eq!(passwords("password is 'hello?'"), ["hello?"]);
     }
 }

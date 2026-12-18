@@ -9,24 +9,25 @@ mod personal;
 /// What `text` holds that looks like a secret, named for the one who wrote it (`github-pat`, `password`), never the
 /// value; `None` when nothing does.
 pub fn find(text: &str) -> Option<&'static str> {
-    gitleaks::find(text).or_else(|| personal::findings(text).first().copied())
+    gitleaks::find(text).or_else(|| personal::findings(text).first().map(|(kind, _)| *kind))
 }
 
-/// A secret `after` holds more often than `before` did, so a change made it whole, even one whose new lines hold none
-/// alone (a key block written header first, then body and footer); secrets the file already held don't count again.
+/// A secret value `after` holds more often than `before` did, so a change brought it in or made it whole, even one
+/// whose new lines hold none alone (a key block written header first, then body and footer, or a block's body
+/// swapped). A value the file already held doesn't count again, even when the change only made a rule see it (a
+/// commit hash a new word such as "Sourcegraph" turns into a token): it was in memory before.
 pub fn added(before: Option<&str>, after: &str) -> Option<&'static str> {
     let all = |text: &str| {
-        let mut kinds = gitleaks::findings(text);
-        kinds.extend(personal::findings(text));
-        kinds
+        let mut found = gitleaks::findings(text);
+        found.extend(personal::findings(text));
+        found
     };
-    let mut held = before.map(all).unwrap_or_default();
-    all(after).into_iter().find(|kind| match held.iter().position(|k| k == kind) {
-        Some(at) => {
-            held.swap_remove(at);
-            false
-        }
-        None => true,
+    let held = before.map(all).unwrap_or_default();
+    let found = all(after);
+    let times = |list: &[(&str, String)], value: &str| list.iter().filter(|(_, v)| v == value).count();
+    found.iter().find_map(|(kind, value)| {
+        let before_times = times(&held, value).max(before.map_or(0, |text| text.matches(value.as_str()).count()));
+        (times(&found, value) > before_times).then_some(*kind)
     })
 }
 
@@ -109,5 +110,22 @@ mod tests {
         let held = format!("{header}\n{body}\n{footer}\n");
         assert_eq!(added(Some(&held), &format!("{held}- Likes tea\n")), None);
         assert_eq!(added(Some(&held), &format!("{held}{held}")), Some("private-key"));
+    }
+
+    #[test]
+    fn a_key_block_whose_body_is_swapped_is_added() {
+        let [header, body, footer] = pem();
+        let held = format!("{header}\n{body}\n{footer}\n");
+        let swapped = body.replace("MIIEow", "MIIEpA").replace("Zkp18g", "Zkq29h");
+        let after = format!("{header}\n{swapped}\n{footer}\n");
+        assert_eq!(added(Some(&held), &after), Some("private-key"));
+    }
+
+    #[test]
+    fn a_word_that_makes_a_rule_see_an_old_hash_adds_nothing() {
+        let held = format!("- Release commit {}\n", made_up("dff2a2209e202c33e3d9", "f55bfcb3d7d41dbd4473"));
+        let after = format!("{held}- Sourcegraph indexes the repo.\n");
+        assert_eq!(find(&after), Some("sourcegraph-access-token"));
+        assert_eq!(added(Some(&held), &after), None);
     }
 }

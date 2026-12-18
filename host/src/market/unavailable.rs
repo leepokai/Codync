@@ -2,7 +2,7 @@
 //! leaves it out), or `codync-host mcp local` couldn't start it (it answers with no tools instead). Either way the
 //! chat says so, once in a while per connector (`agent::server_notice`), and the turn goes on with the rest. One that
 //! failed [`MAX_FAILURES`] times in a row is left out of new sessions for [`PAUSE`] (`docker` with its daemon stopped
-//! was started again for every session, all day), and each connector and stage is reported once while the host runs.
+//! was started again for every session, all day; a start that answers ends the run), and each connector and stage is reported once while the host runs.
 
 use super::Connector;
 use super::runtime::{self, Runtime};
@@ -60,7 +60,7 @@ pub fn left_out(hub: &Hub, bot: &str, connector: &Connector) -> bool {
 }
 
 /// Whether connector `id` failed [`MAX_FAILURES`] times in a row, the last less than [`PAUSE`] before `now`.
-fn paused(id: &str, now: Instant) -> bool {
+pub(super) fn paused(id: &str, now: Instant) -> bool {
     FAILURES
         .locked()
         .as_ref()
@@ -69,14 +69,15 @@ fn paused(id: &str, now: Instant) -> bool {
 }
 
 /// Counts a failure of connector `id` at `now`.
-fn count_failure(id: &str, now: Instant) {
+pub(super) fn count_failure(id: &str, now: Instant) {
     let mut all = FAILURES.locked();
     let entry = all.get_or_insert_with(HashMap::new).entry(id.to_owned()).or_insert((0, now));
     let count = if now.saturating_duration_since(entry.1) > FORGET_AFTER { 1 } else { entry.0 + 1 };
     *entry = (count, now);
 }
 
-/// Connector `id` just ran (a check in Extensions listed its tools): sessions take it again at once.
+/// Connector `id` just ran (a check in Extensions listed its tools, or it answered a session through
+/// `codync-host mcp local`, `connectorRan`): its failures start over, and sessions take it again at once.
 pub fn ran(id: &str) {
     if let Some(all) = FAILURES.locked().as_mut() {
         all.remove(id);
@@ -216,6 +217,12 @@ mod tests {
         let later = now + PAUSE + FORGET_AFTER + Duration::from_secs(1);
         count_failure(&id, later);
         assert!(!paused(&id, later), "failures a day apart start over");
+        for _ in 1..MAX_FAILURES {
+            count_failure(&id, later);
+            ran(&id);
+        }
+        count_failure(&id, later);
+        assert!(!paused(&id, later), "a start that answered between failures ends the run");
 
         assert!(first_report(&id, Stage::Exited));
         assert!(!first_report(&id, Stage::Exited), "once while the host runs");

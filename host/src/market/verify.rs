@@ -23,11 +23,11 @@ pub async fn verify(store: &Store, id: &str, port: u16) -> Result<Value> {
 /// The same check for a definition that doesn't have to be saved yet.
 pub(super) async fn check_connector(store: &Store, c: &super::Connector, port: u16) -> Result<Value> {
     let tools = tools(store, c, port).await?;
-    super::unavailable::ran(&c.id);
     Ok(json!({"status":"ready","toolCount":tools.len()}))
 }
 
-/// Starts `c` as a bot would and lists its tools (`tools/list`'s entries as the server sent them).
+/// Starts `c` as a bot would and lists its tools (`tools/list`'s entries as the server sent them). One that lists
+/// them is taken by sessions again at once (`unavailable::ran`), from Extensions' check or its connector page alike.
 pub(super) async fn tools(store: &Store, c: &super::Connector, port: u16) -> Result<Vec<Value>> {
     if c.oauth.as_ref().is_some_and(|o| !o.signed_in()) {
         bail!("Sign in before checking this connection.");
@@ -107,5 +107,7 @@ pub(super) async fn tools(store: &Store, c: &super::Connector, port: u16) -> Res
         .map_err(|_| anyhow!("Connector setup timed out. Check the runtime and connection, then retry."));
     let _ = child.kill().await;
     let _ = child.wait().await;
-    result?
+    let tools = result??;
+    super::unavailable::ran(&c.id);
+    Ok(tools)
 }

@@ -102,6 +102,8 @@ async fn a_refused_key_needs_reconnect_until_a_new_one_is_saved() {
     assert_eq!(item["health"]["status"], 401);
     let phone = Caller::Device { key: "test".into(), scopes: vec![crate::store::Scope::Control] };
     assert!(crate::api::devices::permit(&phone, "connectorHealth").is_err(), "only the bridge on this computer");
+    assert!(crate::api::devices::permit(&phone, "connectorRan").is_err(), "only `codync-host mcp local`");
+    assert_eq!(dispatch(&hub, &Caller::Local, "connectorRan", json!({"id": "remote"})).await.unwrap(), json!({}));
 
     let patch = json!({"id": "remote", "fields": {"X-Key": "second"}});
     let _ = dispatch(&hub, &Caller::Local, "credentialUpdateConnector", patch).await;

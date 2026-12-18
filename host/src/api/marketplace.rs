@@ -89,6 +89,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             market::unavailable::failed(hub, str_arg(&b, "botId")?, str_arg(&b, "id")?, stage, str_arg(&b, "error")?)?;
             json!({})
         }
+        // `codync-host mcp local`'s connector answered a session: its failures in a row start over.
+        "connectorRan" => {
+            market::unavailable::ran(str_arg(&b, "id")?);
+            json!({})
+        }
         "connectorCall" => {
             market::requests::call(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, &b["arguments"]).await?
         }

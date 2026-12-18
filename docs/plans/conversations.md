@@ -455,6 +455,8 @@ whole (AGENTS.md). Stacked PRs, merged in order.
    - **The wire**: the level as above (`deliverHeld`). `minHost` is unchanged: it is the clients' floor for a host, and
      nothing a client reads changed for it. `MIN_APP` rises to 2.65.0 here, with the limit keys (the wire shape
      snapshot counts a removed key as breaking), in the release that ships PRs 4 and 5 together; PR 5 keeps it.
+     The clients' Limits rows are renamed in PR 4 itself (iOS, Android, desktop; the terminal UI has none), so its
+     CI passes.
      Older apps only lose the two rows (they show the limits a host sends).
    - `codync-network` goes to 0.6.0 (a new request and letter field, `guard::MAX_HOPS` and `check_hops` removed).
    - The guidance is `chat::group::GUIDANCE`, in every side session's prompt (threads' too); `message_bot`'s tool text
@@ -462,7 +464,7 @@ whole (AGENTS.md). Stacked PRs, merged in order.
      conversations).
 5. **Clients: the capsule.** iOS, Android, desktop and the terminal UI in one PR (cross-platform rule): the capsule, the
    header capsule, the conclusion under it, the composer caption, the Limits rows; the website's demo and mock-ups;
-   `MIN_APP` raised. Playwright (`conversation.spec.ts`, `thread-sources.spec.ts`, `work.spec.ts`), Maestro
+   `MIN_APP` already raised in PR 4. Playwright (`conversation.spec.ts`, `thread-sources.spec.ts`, `work.spec.ts`), Maestro
    (`bot-conversation`, `thread-asker`, `thread-sources`, `tasks`), terminal snapshot tests. Docs: UI conventions,
    visual language (the capsule section), the manual's teamwork and threads pages.
 

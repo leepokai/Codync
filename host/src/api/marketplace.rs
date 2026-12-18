@@ -81,11 +81,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         // `codync-host mcp local` couldn't start a connector for a bot's chat, or it ended before it answered: the chat says so.
         "connectorFailed" => {
+            // `paused` is the host's own stage, never sent.
             let stage = serde_json::from_value(b["stage"].clone())
-                .map_err(|_| anyhow!("`stage` is `credentials`, `start` or `exited`"))?;
-            if stage == market::unavailable::Stage::Paused {
-                bail!("`stage` is `credentials`, `start` or `exited`");
-            }
+                .ok()
+                .filter(|stage| *stage != market::unavailable::Stage::Paused)
+                .ok_or_else(|| anyhow!("`stage` is `credentials`, `start` or `exited`"))?;
             market::unavailable::failed(hub, str_arg(&b, "botId")?, str_arg(&b, "id")?, stage, str_arg(&b, "error")?)?;
             json!({})
         }

@@ -454,8 +454,6 @@ mod tests {
         assert!(detached_descendant(&busy, 10, HOST, session));
     }
 
-    /// Claude Code (2.1.34x, seen on macOS) keeps `git fsmonitor--daemon run` under a `sh` leading a session of its
-    /// own, and runs each shell command the same way: the watcher doesn't hold the bot, a dev server still does.
     #[test]
     fn what_holds_an_idle_agent_is_named_by_kind_never_by_program() {
         assert_eq!(hold_of(&["sh", "git"]), IdleHold::Git, "the git watcher's shape");
@@ -468,6 +466,8 @@ mod tests {
         assert_eq!(json!(IdleHold::Runtime), "runtime");
     }
 
+    /// Claude Code (2.1.34x, seen on macOS) keeps `git fsmonitor--daemon run` under a `sh` leading a session of its
+    /// own, and runs each shell command the same way: the watcher doesn't hold the bot, a dev server still does.
     #[test]
     fn claudes_git_watcher_isnt_background_work() {
         let host = "/Applications/Codync.app/Contents/Resources/codync-host";

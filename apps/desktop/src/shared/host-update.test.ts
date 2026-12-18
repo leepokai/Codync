@@ -166,3 +166,62 @@ test('development service installs on its own port', async () => {
   await installing
   assert.equal(f.host.state.kind, 'running')
 })
+
+/** A host that starts with the given behavior, checked `checks` times five seconds apart, and the failures it reported. */
+async function checked(set: (b: ReturnType<typeof hostUpdateFixture>['behavior']) => void, checks = 7) {
+  const f = hostUpdateFixture()
+  const failures: unknown[] = []
+  f.host.on('setupFailed', (failure) => failures.push(failure))
+  set(f.behavior)
+  await f.host.refresh()
+  await settle()
+  for (let i = 0; i < checks; i++) {
+    await f.tick(1000)
+    await f.tick(5000)
+  }
+  // Every check past the fifth says so again; analytics sends each once.
+  return { f, failures: [...new Set(failures.map((failure) => JSON.stringify(failure)))].map((failure) => JSON.parse(failure) as unknown) }
+}
+
+for (const [reason, set] of [
+  ['no_answer', (b) => { b.reachable = false }],
+  ['port_taken', (b) => { b.portTaken = true }],
+  ['token_unreadable', (b) => { b.tokenReadable = false }],
+  ['hash_unreadable', (b) => { b.binaryReadable = false }],
+] as const satisfies readonly (readonly [string, (b: ReturnType<typeof hostUpdateFixture>['behavior']) => void])[]) {
+  test(`a host that can't be used reports why after six checks: ${reason}`, async () => {
+    const { f, failures } = await checked(set)
+    assert.deepEqual(failures, [{ stage: 'not_responding', reason }])
+    assert.equal(f.host.state.kind, 'failed')
+    assert.deepEqual(f.calls, [], 'only another build is replaced')
+  })
+}
+
+test('another build of the host is replaced right away, without waiting for Try again', async () => {
+  const { f, failures } = await checked((b) => { b.wrongBinary = true }, 1)
+  assert.deepEqual(f.calls, [['install', '--port', '19222']])
+  f.behavior.wrongBinary = false
+  await f.tick(1000)
+  await f.tick(5000)
+  assert.equal(f.host.state.kind, 'running')
+  assert.deepEqual(failures, [])
+})
+
+test('another build that comes back after the host worked is replaced again', async () => {
+  const { f } = await checked((b) => { b.wrongBinary = true }, 1)
+  f.behavior.wrongBinary = false
+  await f.tick(1000)
+  await f.tick(5000)
+  assert.equal(f.host.state.kind, 'running')
+  f.behavior.wrongBinary = true
+  await f.tick(5000)
+  await settle()
+  assert.deepEqual(f.calls, [['install', '--port', '19222'], ['install', '--port', '19222']])
+})
+
+test('another build that survives its replacement is reported as other_build, once replaced', async () => {
+  const { f, failures } = await checked((b) => { b.wrongBinary = true }, 8)
+  assert.deepEqual(f.calls, [['install', '--port', '19222']], 'one install per build, not one every check')
+  assert.deepEqual(failures, [{ stage: 'not_responding', reason: 'other_build', mismatch: 'hash' }])
+  if (f.host.state.kind === 'failed') assert.match(f.host.state.message, /\/bundle\/codync-host/)
+})

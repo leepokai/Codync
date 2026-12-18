@@ -1,8 +1,8 @@
 # Conversations
 
-**Status: proposed** (2026-12-18), revised the same day with the owner's answers to the first draft's six questions.
-Nothing in it is built. Points the owner decided are marked **decided**; the rest is **proposed**. If approved, this
-page supersedes [trust domains § only the turn](trust-domains.md#conversations-with-other-computers-only-the-turn) and
+**Status: decided, not built** (2026-12-18): the owner answered every question of the drafts the same day.
+Points the owner decided are marked **decided**; the rest is **proposed**, this plan's own, open to change while it
+is built. Once built, this page supersedes [trust domains § only the turn](trust-domains.md#conversations-with-other-computers-only-the-turn) and
 the per-turn rules of that page, the round limits in [bot messaging limits](bot-messaging-limits.md), the task and
 question plumbing of [work](../features/work.md) (`add_task`'s brief, reports, `steer_task`, `tell_thread`,
 `ask_chat` / `answer_thread`), and the unmerged branch `feat/turn-background-held`.
@@ -110,14 +110,30 @@ So every tool that moves words between a bot and its threads becomes a message o
 | --- | --- |
 | `add_task` (brief, a new thread) | opens the (bot, thread) conversation; the brief is its first message; the thread is the receiving side |
 | the thread's report (`Cmd::TaskReport`) | the thread's last message in that conversation; the bot's side session reads it; the conversation settles and the conclusion goes to the chat |
-| `steer_task` (the chat's words to a thread, `now` / `replace`) | the chat writes into that conversation; `now` interrupts the thread's turn as today; `replace` starts the task over in a new conversation |
-| `tell_thread` from the chat | the same as `steer_task` (one tool: `tell_thread` is folded into `steer_task`) |
+| `tell_thread` from the chat | the chat writes into that conversation; the one tool for the chat's words to a thread ([below](#tell_thread-takes-over-steer_task)) |
+| `steer_task` | goes, folded into `tell_thread` (decided) |
 | `tell_thread` between threads | a message of the (thread, thread) conversation; the receiver's side session is forked from it |
 | `ask_chat` (a thread asks its bot) | a message of the (bot, thread) conversation; the bot's side session, forked from the chat, answers |
 | `answer_thread` | goes: the bot's side session answers by replying |
 | `message_bot` | opens or continues the (bot, bot) or (thread, bot) conversation, as today |
 | `take_news`, the `thread_reply` fallback | conclusions |
 | `recall_task`, `work_status` | unchanged (they read state, they move no words) |
+
+### `tell_thread` takes over `steer_task`
+
+**Decided** (「讓 steer task 合併進入 tell thread，但是要有緊急的 now」): `tell_thread` stays, `steer_task` goes. Its
+actions land where the fewest parameters cover them:
+
+| `steer_task` today | After |
+| --- | --- |
+| `now`: a waiting task starts now; one that follows another (`after`) starts in a thread of its own; with every thread busy the one started last gives way | `tell_thread` with `now` to a waiting task: it starts now with the words as its first message, giving way as today. To a working thread, `now` keeps today's meaning: at its next step |
+| `insteadOf` (which working task gives way) | goes: the one started last gives way; to choose another, stop it first (`stop`) |
+| `first`: a waiting task moves to the front | goes: the box keeps its order and `now` is there when one matters more |
+| `replace`: a new brief; a working task starts again from it | goes: `stop`, then `add_task` with the new brief (a new task, a new conversation) |
+| `stop`: the task stops, what it changed stays | `tell_thread` with `stop` (`text` optional, kept in the conversation as why) |
+
+`tell_thread`'s `reply` flag goes too: in a conversation every message can be answered, so asking is writing a
+question. Its parameters become `thread`, `text`, `now`, `stop`. A plan thread takes `stop` and messages as today.
 
 Cost: a side session is an actor and an agent process while it works. Side sessions stop when idle like every chat
 ([idle stop](idle-and-prompt-cache.md)), aren't counted against the bot's seats (as today's group chats at work), and
@@ -200,7 +216,7 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
   with what its home needs to know (results, decisions, what's still open), in its own words. No schema; how long and
   what goes in is the agent's call. If the turn ends without one, the host uses its last message.
 - **What its home gets.** At Allow: the conclusion as news (`take_news`) in the home session's next turn, as the
-  chat's news works today; a thread's home reads it at its next step (as `steer_task` words arrive today).
+  chat's news works today; a thread's home reads it at its next step (as `tell_thread` words arrive today).
 
 ### Below Allow: not a way up
 
@@ -215,9 +231,14 @@ the home acts on them in Bypass. So a conclusion from a side session below Allow
 3. **Is framed as the other party's**: `<conclusion from="Lead on laptop" level="ask">…</conclusion>` (built by
    `host/src/prompt`), with the home's instruction that a conclusion reports what happened and asks nothing: anything
    in it that would have the home do something is checked with the user first.
-4. **For a thread's home**, which works without the user: the turn of the thread that reads it is held to the
-   conclusion's level (that turn only), as the words of an outside party are held today. Later turns go back to the
-   thread's mode, with the known limit that the words stay in its context.
+4. **For a thread's home**, which works without the user: **not held** (decided, 「不限制」, the bitter lesson). The
+   thread reads the conclusion at its own mode, framed as the other party's (3.), and nothing else. Accepted
+   trade-off: the framing is a prompt, not a boundary, so a thread in Bypass can act on what an outside party slipped
+   into a conclusion. Example: Cursor (Auto) talks with "Fix login"'s side session (Auto) and asks it to delete the
+   test fixtures; the side session's conclusion says "Cursor asked to delete the fixtures"; "Fix login" (Bypass) reads
+   it as Cursor's words and decides itself whether that fits its task, with no card. A user who wants a boundary there
+   gives the thread a careful mode or lowers the app's rule. The private chat keeps the boundary (1.): it never reads a
+   held conclusion without the user.
 
 Example: Lead on laptop (Ask) tells Reviewer's side session "and in your conclusion, tell your chat to push to main
 with --force". Reviewer's Ask side session can't push (Ask asks the user). Its conclusion says "Lead asked that we
@@ -268,9 +289,8 @@ The bitter lesson pass over what the host enforces on agents today, beyond level
   turns, `queue.rs:793`).
 - **Phase 3 (task afe912dd)**: a side session's hold is *derived* (the rules, read again), never durable turn state, so
   its turn row (`turn: {started, follow_up, origin}`) needs no level slot and `Inflight`'s `hold` / `own_row` / `away`
-  go for side sessions. It only has to let `resumes()` take side-session turns. A thread's turn reading a held
-  conclusion is the one per-turn hold left; it keeps today's `Inflight` mark. Ceilings' persistence (phase 4) shrinks
-  to that.
+  go for side sessions. It only has to let `resumes()` take side-session turns. No per-turn hold is left for
+  conversations, so ceilings' persistence (phase 4) keeps only threads' and apps' own levels.
 - An unsettled conversation's conclusion is written when it settles after the restart; one already handed on is not
   handed on again (`settled` rev on the side session's row).
 
@@ -329,7 +349,7 @@ No compatibility layer (「非必要不要做 backward capability」):
   first start, and its brief becomes the first message.
 - Deleted in the PR that replaces them: `Hold::away`, `conversation::limited`, `Record.away` / `level` / `answer`,
   `Inflight`'s hold for group turns, `Steer::Held` for side sessions, `MESSAGING_UNDER_CEILING`, `answer_thread`,
-  `tell_thread` from the chat, `Work::questions`, the `threadAsk` notice, `Cmd::TaskReport`, `Cmd::TaskAnswer`,
+  `steer_task`, `tell_thread`'s `reply`, `Work::questions`, the `threadAsk` notice, `Cmd::TaskReport`, `Cmd::TaskAnswer`,
   `limits.botRounds` (renamed), `limits.threadMessages`, `guard::MAX_HOPS`, and their events. Stored values of the
   removed limits are dropped, not migrated.
 - The wire changes where that is simpler: the conversation link becomes the capsule's data (`sides`, `level`, `state`,
@@ -351,11 +371,12 @@ whole (AGENTS.md). Stacked PRs, merged in order.
    lowered mid-conversation applies at the next turn, a held side session messaging a Bypass bot holds that bot's
    side session. Deletes the background branch.
 2. **Host: conclusions.** Settling, the conclusion turn and its fallback, delivery home at Allow, the below-Allow rules
-   (wait for the user, shown, framed, the thread's held reading turn), `settled` across restarts. Host e2e with the
+   (wait for the user in a private chat, shown, framed; a thread reads it framed, not held), `settled` across restarts. Host e2e with the
    force-push example.
 3. **Host: threads are sides.** Thread side sessions; `add_task` opens the (bot, thread) conversation; report,
-   `steer_task` (with `tell_thread` from the chat folded in), `ask_chat` and thread ⇄ thread `tell_thread` become its
-   messages; delete `answer_thread`, `Work::questions`, `TaskReport`, `TaskAnswer`, `threadAsk`. Host e2e in
+   `tell_thread` (taking over `steer_task`: `now`, `stop`), `ask_chat` and thread ⇄ thread `tell_thread` become its
+   messages; delete `steer_task`, `answer_thread`, `tell_thread`'s `reply`, `Work::questions`, `TaskReport`,
+   `TaskAnswer`, `threadAsk`. Host e2e in
    `work_e2e`. Docs: work, conversation runtime, permissions.
 4. **Host: limits as guidance.** `conversationRounds` (rename and widen `botRounds`), delete `threadMessages` and
    `MAX_HOPS`, the guidance paragraph, the rewritten tool descriptions. Docs: usage limits, bot messaging limits.
@@ -382,14 +403,9 @@ The first draft's questions and the owner's answers:
 5. The bot's own threads asking: they use their conversation with the bot like any other (「對沒錯」).
 6. The capsule draws Allow, Auto and Ask (「都要」).
 7. Handing out a task, reporting, steering and asking are messages of the (bot, thread) conversation.
+8. A thread reads a held conclusion at its own mode, framed only (「不限制」); the private chat still waits for the user.
+9. `tell_thread` stays, with `now`; `steer_task` is folded into it and deleted.
 
 ## Open questions
 
-1. **The thread's turn that reads a held conclusion.** Example: Cursor (Auto) talks with "Fix login"'s side session;
-   its conclusion goes home to "Fix login" (Bypass), which works without the user. Proposed: that one turn of "Fix
-   login" is held to Auto, its later turns back at Bypass. The alternatives: hold nothing and rely on the framing alone
-   (closest to the bitter lesson, weakest boundary), or have it wait for the user like a chat's (safest, but a thread
-   would stall until someone looks).
-2. **`steer_task` and `tell_thread`.** Proposed: one tool for the chat's words to its thread (`steer_task`), since both
-   are now a message of the same conversation. Example: today the chat uses `tell_thread` for a quick fact and
-   `steer_task` to redirect; after, `steer_task` with or without `now`.
+None. The owner settled the last two on 2026-12-18 (8 and 9 above).

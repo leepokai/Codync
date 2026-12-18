@@ -72,8 +72,14 @@ extension BotStore {
         checkedDraftRecalls[recall] = stamp.map(RecalledDraftEvidence.ready)
     }
 
+    func isRepairedComposerDraft(_ key: String) -> Bool {
+        !Self.isRecalledOutboxKey(key) && threadEditProofs[key]?.repaired != nil
+    }
+
     func pruneEmptyDraftRecalls(_ key: String) {
+        // An empty repaired composer may still be waiting for replacement files.
         guard composerDrafts[key] == nil, composerFiles[key] == nil,
+              !isRepairedComposerDraft(key),
               composerDraftRecalls[key] != nil || threadEditProofs[key] != nil else { return }
         removeDraftRecalls { $0 == key }
     }

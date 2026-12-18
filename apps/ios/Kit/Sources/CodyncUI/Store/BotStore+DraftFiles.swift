@@ -103,10 +103,13 @@ extension BotStore {
         pruneEmptyDraftRecalls(key)
     }
 
-    /// The drafts' files whose keys are `gone` (sent, or their chat deleted), copies included.
+    /// Bulk cleanup also discards empty repaired composers whose keys are `gone`.
     func removeComposerFiles(where gone: (String) -> Bool) {
         guard !retired else { return }
-        let keys = composerFiles.keys.filter(gone)
+        let emptyRepairs = threadEditProofs.keys.filter {
+            composerDrafts[$0] == nil && composerFiles[$0] == nil && isRepairedComposerDraft($0)
+        }
+        let keys = Set(composerFiles.keys).union(emptyRepairs).filter(gone)
         guard !keys.isEmpty else { return }
         for key in keys {
             noteRecalledDraftChange(key)
@@ -115,7 +118,7 @@ extension BotStore {
         let dropped = keys.flatMap { composerFiles.removeValue(forKey: $0) ?? [] }
         persistComposerFiles()
         deleteCopies(dropped.map(\.id))
-        for key in keys { pruneEmptyDraftRecalls(key) }
+        removeDraftRecalls { keys.contains($0) && composerDrafts[$0] == nil }
     }
 
     private func persistComposerFiles() {
@@ -148,7 +151,7 @@ extension BotStore {
         var restored: [String: [OutgoingFile]] = [:]
         for (key, saved) in savedDraftFiles {
             let outbox = Self.isRecalledOutboxKey(key)
-            let repaired = !outbox && threadEditProofs[key]?.repaired != nil
+            let repaired = isRepairedComposerDraft(key)
             let files = saved.compactMap { file -> OutgoingFile? in
                 if Self.isMovedThreadRecallKey(key) {
                     return OutgoingFile(id: file.id, name: file.name, data: Data())

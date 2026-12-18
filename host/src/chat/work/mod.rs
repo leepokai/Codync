@@ -1150,6 +1150,26 @@ mod tests {
         assert_eq!(ids(archive::recent(&hub.store, "b1", 0, 10)), ["old"]);
     }
 
+    /// A thread's Codync worktree counts as the project its task names for folder trust (`agent::folder_trust`); a
+    /// thread in a folder of its own counts as that folder.
+    #[test]
+    fn a_threads_worktree_counts_as_its_tasks_project() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let worktree = crate::service::data_dir().join("worktrees/b1/a").to_string_lossy().into_owned();
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), cwd: worktree, ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let box_ = json!([{"id": "a", "title": "a", "brief": "x", "status": "working", "order": 0, "createdAt": 0,
+            "thread": "thread-1", "setup": {"cwd": "/code/app"}}]);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &box_.to_string()).expect("saved");
+        assert_eq!(worktree_project(&hub.store, &thread).as_deref(), Some("/code/app"));
+        let in_project = BotConfig { cwd: "/code/app".into(), ..thread };
+        assert_eq!(worktree_project(&hub.store, &in_project), None, "not a Codync worktree");
+        assert_eq!(worktree_project(&hub.store, &cfg), None, "not a thread");
+    }
+
     #[test]
     fn a_threads_approvals_follow_its_bots_when_they_change_and_at_host_start() {
         use crate::chat::calls::context::tests::{bot, hub};

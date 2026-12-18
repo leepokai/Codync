@@ -569,9 +569,11 @@ const usage = {
       t.log().slice(start)
         // eslint-disable-next-line no-control-regex -- the escape that starts a terminal color
         .replace(/\u001b\[[0-9;]*m/gu, "").split("\n").filter((line) => /usage|quota|billing|agy /iu.test(line));
-    const agent = `agent="${t.backend}"`;
-    await t.until(async () => lines(from).some((line) => line.includes("usage reading ended") && line.includes(agent)), "the usage reading to end", 1000, 120);
-    const failed = lines().filter((line) => line.includes("couldn't read the agent's usage") && line.includes(agent));
+    const ended = `agent="${t.backend}"`;
+    await t.until(async () => lines(from).some((line) => line.includes("usage reading ended") && line.includes(ended)), "the usage reading to end", 1000, 120);
+    // A reader reports under its own name: Antigravity's registry build reads as `antigravity-acp` (acp_read.rs).
+    const reader = new RegExp(`agent="${t.backend}(-acp)?"`, "u");
+    const failed = lines().filter((line) => line.includes("couldn't read the agent's usage") && reader.test(line));
     if (failed.length) throw new Error(`a reading with no plan login counted as failed:\n${failed.join("\n")}`);
     return lines(from).map((line) => line.replace(/^\S+\s+\w+\s+/u, "")).join(" | ").slice(0, 1500);
   },

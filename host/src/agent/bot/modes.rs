@@ -303,7 +303,7 @@ impl Actor {
     /// Says on each of `entries` another party's level lowered this turn for (`data.held`), as the clients show it.
     pub(super) fn mark_held(&self, entries: &[String]) {
         let Some(level) = self.lowered_to() else { return };
-        for id in entries.iter().filter(|id| self.entries_hold(std::slice::from_ref(id)).carried.is_ceiling()) {
+        for id in entries.iter().filter(|id| self.entries_hold(std::slice::from_ref(id)).is_from_message()) {
             let marked = self.hub.edit_entry(id, |e| {
                 e.data["held"] = level.word().into();
                 Ok(true)
@@ -335,7 +335,7 @@ impl Actor {
 /// What [`Actor::lowered_to`] says of a session listing `modes`, held by `hold`, of a bot that wants `wanted` (`turbo`:
 /// Antigravity's launch flag, freer than any mode).
 fn lowered(modes: &Modes, wanted: Option<&str>, turbo: bool, hold: Hold) -> Option<Level> {
-    ceiling(hold.carried)?;
+    ceiling(crate::access::stricter(hold.carried, hold.row))?;
     let held = ceiling(hold.access())?;
     let careful = if turbo { None } else { wanted };
     let under = |ceiling| modes.under(careful, ceiling).or_else(|| modes.under(careful, Ceiling::Ask));

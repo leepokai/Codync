@@ -42,8 +42,9 @@ test('rules read with the bots by name, and move within the list', () => {
   assert.equal(ruleLine(rule({ fromComputer: 'server', fromAgent: 'ci', toAgent: 'gone' }), net, tr), 'Deny: ci on server → gone')
   assert.ok(beforeCeilings('rules are {fromComputer, fromAgent, toAgent, access}: unknown variant `ask`, expected `allow` or `deny`'))
   assert.ok(!beforeCeilings('This can only be done at the computer itself.'))
-  assert.match(rulesFooter({ ...net, defaultAccess: 'auto' }), /gets Auto/)
-  assert.match(rulesFooter(net), /every computer in the network may message/, 'a host before the default lets it in')
+  assert.match(rulesFooter({ ...net, defaultAccess: 'auto' }, (s) => s), /gets Auto/)
+  assert.match(rulesFooter({ ...net, defaultAccess: 'deny' }, (s) => s), /gets Deny/)
+  assert.match(rulesFooter(net, (s) => s), /every computer in the network may message/, 'a host before the default lets it in')
   const rules = [rule({ toAgent: 'a' }), rule({ toAgent: 'b' })]
   assert.deepEqual(moved(rules, 1, -1).map((r) => r.toAgent), ['b', 'a'])
   assert.equal(moved(rules, 0, -1), rules)

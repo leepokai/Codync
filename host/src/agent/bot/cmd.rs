@@ -41,8 +41,8 @@ pub enum Cmd {
         prompt: String,
         /// The task's hops: a task added in that turn carries them on.
         hops: u8,
-        /// Carried ceiling for the chat turn (`Allow` for this computer's own threads).
-        access: codync_network::Access,
+        /// What holds the chat's turn.
+        hold: crate::chat::team::Hold,
         /// The thread's question, which follows this turn (`work::ask_chat`).
         question: Option<crate::chat::work::ask_chat::Question>,
     },
@@ -197,7 +197,7 @@ pub(super) enum Queued {
     TaskAnswer {
         prompt: String,
         hops: u8,
-        access: codync_network::Access,
+        hold: crate::chat::team::Hold,
         question: Option<crate::chat::work::ask_chat::Question>,
     },
     User {

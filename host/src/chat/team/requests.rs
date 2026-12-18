@@ -1,10 +1,10 @@
 //! Admission and capacity for bot messages, and the hops each one's chain has taken.
 
+use super::Hold;
 use super::{Back, BotRequest, Starting};
 use crate::LockExt;
 use crate::analytics::{self, Event};
 use anyhow::{Result, bail};
-use codync_network::Access;
 use serde_json::Map;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -112,9 +112,9 @@ impl Requests {
             .collect()
     }
 
-    /// Request `id`'s turn is about to run: what it is asked, its sender's ceiling and the chain's hops. None once it
+    /// Request `id`'s turn is about to run: what it is asked, what holds it and the chain's hops. None once it
     /// ended, also when the user stopped it while it started: its turn mustn't run.
-    pub fn begin(&self, id: &str) -> Option<(String, Access, u8)> {
+    pub fn begin(&self, id: &str) -> Option<(String, Hold, u8)> {
         let (starting, asked) = self.mark_started(id)?;
         self.taken_up(id, starting, asked)
     }
@@ -125,8 +125,8 @@ impl Requests {
         &self,
         id: &str,
         starting: Starting,
-        asked: (String, Access, u8),
-    ) -> Option<(String, Access, u8)> {
+        asked: (String, Hold, u8),
+    ) -> Option<(String, Hold, u8)> {
         let hub = starting.hub.clone();
         starting.apply();
         if self.is_open(id) {
@@ -138,11 +138,11 @@ impl Requests {
 
     /// Marks request `id` taken up. It stays among the open requests meanwhile, so a Stop finds and cancels it; what
     /// starting tells the others runs after this lock is let go (`Starting::apply`).
-    pub(super) fn mark_started(&self, id: &str) -> Option<(Starting, (String, Access, u8))> {
+    pub(super) fn mark_started(&self, id: &str) -> Option<(Starting, (String, Hold, u8))> {
         let mut state = self.0.locked();
         let (request, started) = state.open.iter_mut().find(|(r, _)| r.lifetime.request_id == id)?;
         *started = true;
-        let asked = (request.lead.clone(), request.access, request.lifetime.hops);
+        let asked = (request.lead.clone(), request.hold, request.lifetime.hops);
         Some((request.lifetime.mark_started(), asked))
     }
 

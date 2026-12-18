@@ -588,6 +588,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
         text: message,
         hops: 1,
         level: Access::Allow,
+        row: Access::Allow,
         origin: None,
         asker: None,
     };
@@ -596,7 +597,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     let reply = Reply::queued(&asker.id, &asker.mailbox.key, &request, &target.name, &from, message);
     remote::keep_reply(hub, reply)?;
     let prompt = request_prompt(&asker.who, name, source, &request, access, message);
-    lifetime.deliver(&target.id, &conversation.id, access, prompt)?;
+    lifetime.deliver(&target.id, &conversation.id, super::Hold::message(access), prompt)?;
     Ok(json!({
         "requestId": request, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. Bots can take minutes: the reply comes to your inbox (check_inbox), with replyTo = this requestId.",

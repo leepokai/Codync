@@ -77,11 +77,12 @@ pub(super) fn carry(hub: &Hub, entry: &str, origin: Option<&str>) -> Access {
 fn remember(store: &Store, bot: &str, conversation: &str, request: &str, record: &Record) {
     let Some(name) = get(store, conversation).map(|c| c.name) else { return };
     // That chat works at full access: words from a less trusted computer or an outside app aren't quoted into it.
-    let request = if ceiling(store, conversation).is_ceiling() || record.access().is_ceiling() {
-        "a request with limited access".to_owned()
-    } else {
-        truncate(&request.split_whitespace().collect::<Vec<_>>().join(" "), NEWS_BYTES)
-    };
+    let request =
+        if ceiling(store, conversation).is_ceiling() || record.access().is_ceiling() || record.row().is_ceiling() {
+            "a request with limited access".to_owned()
+        } else {
+            truncate(&request.split_whitespace().collect::<Vec<_>>().join(" "), NEWS_BYTES)
+        };
     let before = store.kv_get(&news_key(bot)).unwrap_or_default();
     let mut lines: Vec<&str> = before.lines().collect();
     let line = format!("{name}: \"{request}\" ({})", record.status.name());
@@ -231,6 +232,9 @@ pub(super) struct Record {
     /// The level it was asked at, and its answer's once that is stricter ([`work::level`]); none: Allow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<Level>,
+    /// This computer's own row when it was asked (`Hold::row`); none: Allow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<Level>,
     /// The link rows' entry ids.
     #[serde(default)]
     pub links: Vec<String>,
@@ -251,6 +255,8 @@ pub(super) struct New<'a> {
     pub hops: u8,
     /// The level it carries ([`Record::level`]).
     pub level: Access,
+    /// This computer's own row ([`Record::row`]).
+    pub row: Access,
     pub origin: Option<&'a str>,
     /// The thread that asked, where the answer goes (`data.fromThread`); none: the asker's chat.
     pub asker: Option<&'a Asker>,
@@ -267,6 +273,7 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         hops: request.hops,
         origin: request.origin.map(str::to_owned),
         level: kept_level(request.level),
+        row: kept_level(request.row),
         links: vec![],
         relaying: false,
         detail: None,
@@ -334,6 +341,11 @@ pub(super) fn hold_request(hub: &Hub, entry: &str, level: Access) {
 impl Record {
     pub fn access(&self) -> Access {
         self.level.map_or(Access::Allow, Level::ceiling)
+    }
+
+    /// This computer's own row as it held the request.
+    pub fn row(&self) -> Access {
+        self.row.map_or(Access::Allow, Level::ceiling)
     }
 }
 
@@ -524,7 +536,7 @@ pub fn turn_ended(
         return;
     }
     let said = result.as_ref().ok().and_then(Option::as_deref);
-    let level = hub.ceilings.access(&chats::id(conversation, bot));
+    let level = hub.ceilings.answers_at(&chats::id(conversation, bot));
     for id in started {
         let Some(request) = hub.team.take(&id) else { continue };
         match (said, report, result) {
@@ -662,6 +674,7 @@ mod tests {
             hops: 1,
             origin: Some(&ac.id),
             level: Access::Allow,
+            row: Access::Allow,
             asker: None,
         };
         let entry = open(&hub, &ab.id, &new).expect("asked");

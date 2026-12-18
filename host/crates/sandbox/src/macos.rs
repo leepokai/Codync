@@ -25,6 +25,11 @@ const DNS: &str = "(allow network-outbound (remote unix-socket (path-literal \"/
 const DEVICES: &str = r#"(allow file-read* file-write-data file-ioctl
   (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper"))"#;
 
+/// No XPC service (an app's own helpers, launched for the caller by launchd): Codex's rule, from its code rather than
+/// its `.sbpl` files. Global services the rules above allow (the keychain's among them) are looked up by name, not
+/// as XPC services, so they stay in reach.
+const XPC: &str = "(deny mach-lookup (xpc-service-name-prefix \"\"))";
+
 /// `F_MAKECOMPRESSED` and `F_TRANSFEREXTENTS` change a file through a read-only descriptor.
 const FCNTL: &str = "(deny system-fcntl (fcntl-command 80 110))";
 
@@ -131,6 +136,7 @@ pub(crate) fn profile(policy: &Policy) -> (String, Vec<(String, PathBuf)>) {
             sections.push(format!("(deny file-write-unlink (literal (param \"{key}\")))"));
         }
     }
+    sections.push(XPC.to_string());
     sections.push(FCNTL.to_string());
     // Typing into the terminal the sandboxed tree shares with its parent.
     sections.push(format!("(deny file-ioctl (ioctl-command {}))", libc::TIOCSTI));
@@ -206,6 +212,15 @@ mod tests {
             ))
             .unwrap();
         assert!(allow > deny);
+    }
+
+    #[test]
+    fn xpc_services_are_denied_after_every_lookup_allowed() {
+        for network in [Network::On, Network::Off] {
+            let (profile, _) = profile(&Policy::default().network(network));
+            let deny = profile.find(XPC).expect("the XPC rule");
+            assert!(profile.rfind("(allow mach-lookup").is_some_and(|allow| allow < deny));
+        }
     }
 
     #[test]

@@ -2763,6 +2763,11 @@
   "Limit waiting requests to bots": "限制等待中的對機器人請求",
   "Refuse the bot's requests to other bots while this many wait to start.": "當這麼多請求在等待開始時，拒絕機器人發給其他機器人的請求。",
   "From thread {name}": "來自 thread「{name}」",
+  "From {app}": "來自 {app}",
+  "From {app}'s thread {name}": "來自 {app} 的 thread「{name}」",
+  "From another thread": "來自另一個 thread",
+  "Held to {level} for this turn": "這一輪以「{level}」處理",
+  "Answer held to {level}": "以「{level}」回答",
   "Waiting for another thread": "等另一個 thread 回覆",
   "Waiting for another bot": "等另一個 Bot 回覆",
   "Limit messages between threads": "限制 thread 之間的訊息",
@@ -3016,5 +3021,7 @@
   "Each device's own setting": "照每台手機、電腦自己的設定",
   "No alerts on this computer": "這台電腦不跳通知",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "手機上的 Codync 也會收到同樣的通知，所以預設關閉。聊天開著時不跳。",
-  "Quiet updates": "靜默更新"
+  "Quiet updates": "靜默更新",
+  "Model list not loaded": "模型清單尚未載入",
+  "Already in this list": "已在這份清單中"
 }

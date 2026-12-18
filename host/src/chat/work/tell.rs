@@ -3,12 +3,14 @@
 //! question, with `reply`: its answer comes back later, `super::reply`), and an ended one goes on with in the session
 //! that did the work. What the chat posts to a thread is marked as its own ([`Passed`]).
 
+use super::level as msg_level;
 use super::tasks::{self, Kind, Status, Task};
 use super::thread::{Refused, bots_own, note, post_to, reopen, thread_of};
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry};
 use anyhow::{Result, anyhow};
+use codync_network::Access;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -61,7 +63,7 @@ pub enum Ended {
 /// no running turn to answer from, so it takes the words as told and answers in its report. A plan thread never
 /// reports: an ended one answers the question as a working one does, and a waiting one refuses it.
 pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, passed: Passed, ended: Ended) -> Result<Told> {
-    tell_closing(hub, bot, id, &Words { text, now, passed, ended }, || {})
+    tell_closing(hub, bot, id, &Words { text, now, passed, ended, level: Access::Allow }, || {})
 }
 
 /// What [`tell`] passes on, and how.
@@ -70,6 +72,8 @@ pub(super) struct Words<'a> {
     pub now: bool,
     pub passed: Passed,
     pub ended: Ended,
+    /// Carried level of the turn passing these words on (`Allow` for an unheld chat turn).
+    pub level: Access,
 }
 
 /// [`tell`] with an answer the thread waits for: `close` ends that wait under the box's lock, just before the answer is
@@ -77,7 +81,7 @@ pub(super) struct Words<'a> {
 /// turn that ends meanwhile (`work::finished`, which takes that lock) finds the answer waiting and never ends the task
 /// without it.
 pub(super) fn tell_closing(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words, close: impl FnOnce()) -> Result<Told> {
-    let Words { text, now, passed, ended } = *words;
+    let Words { text, now, passed, ended, level } = *words;
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let id = match ended {
         Ended::Reopen => out_of_archive(hub, &owner, id)?,
@@ -93,6 +97,11 @@ pub(super) fn tell_closing(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words, c
                 let why = format!("plan thread \"{}\" hasn't started yet: ask it once it works", task.title);
                 Err(Refused::error("not_started", why))
             }
+            // It would keep the words without their level, and read them freely when it starts.
+            Status::Waiting if level.is_ceiling() => {
+                let why = format!("\"{}\" isn't working: it can't take words held to a level", task.title);
+                Err(Refused::error("held", why))
+            }
             Status::Waiting => {
                 note(&mut task.relayed, text);
                 Ok((Told::Waiting, None))
@@ -100,11 +109,11 @@ pub(super) fn tell_closing(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words, c
             // A task waiting on the user (never saved so) works all the same.
             Status::Working | Status::NeedsYou => {
                 let thread = thread_of(&hub.store, task)?;
-                let (entry, queued) = pass_on(hub, &owner.id, task, &thread, text, passed)?;
+                let (entry, queued) = pass_on(hub, &owner.id, task, &thread, text, passed, level)?;
                 Ok((Told::Working { queued }, (now && queued).then_some((thread.id, entry.id))))
             }
             Status::Done | Status::Failed if ended == Ended::Reopen => {
-                Ok((resume(hub, &owner, tasks, &id, text, passed)?, None))
+                Ok((resume(hub, &owner, tasks, &id, text, passed, level)?, None))
             }
             Status::Stopped => Err(stopped(task)),
             Status::Done | Status::Failed => {
@@ -204,14 +213,14 @@ pub(super) fn named(args: &Value) -> Result<&str> {
 }
 
 /// What the host posts to a thread for its bot, as its transcript marks it: `from: host` and `relay`, with `ask` for
-/// a question; `botReply` for another bot's answer to a routine run's `message_bot` (`super::run_reply`).
+/// a question; `botReply` for another bot's answer to a routine run's `message_bot` (`super::thread_reply`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Passed {
     /// Words passed on (`tell_thread`), which the task keeps.
     Told,
     /// The bot's question (`tell_thread`'s `reply`), which the thread's next message answers.
     Asked,
-    /// Another bot's answer to the `message_bot` request a routine's run sent (`super::run_reply`), never kept.
+    /// Another bot's answer to the `message_bot` request a routine's run sent (`super::thread_reply`), never kept.
     Replied,
 }
 
@@ -229,7 +238,8 @@ impl Passed {
     /// `data`, in order) are: a repeat of the last is kept once.
     pub fn kept<'a>(posted: impl IntoIterator<Item = &'a Value>) -> usize {
         let mut kept = Vec::new();
-        for data in posted.into_iter().filter(|data| Self::of(data) == Some(Self::Told)) {
+        let is_kept = |data: &&Value| Self::of(data) == Some(Self::Told) && !msg_level::of(data).is_ceiling();
+        for data in posted.into_iter().filter(is_kept) {
             note(&mut kept, data["text"].as_str().unwrap_or_default());
         }
         kept.len()
@@ -254,17 +264,26 @@ fn pass_on(
     thread: &BotConfig,
     text: &str,
     passed: Passed,
+    level: Access,
 ) -> Result<(Entry, bool)> {
+    let mut data = passed.data(text);
+    if level.is_ceiling() {
+        msg_level::stamp(&mut data, level);
+        data[msg_level::CARRIED] = true.into();
+    }
     match passed {
         Passed::Asked => {
             super::reply::ask(hub, owner, task, &thread.id, text)?;
-            post_to(hub, thread, passed.data(text)).inspect_err(|_| super::reply::withdraw(hub, &thread.id))
+            post_to(hub, thread, data).inspect_err(|_| super::reply::withdraw(hub, &thread.id))
         }
         Passed::Told => {
-            note(&mut task.relayed, text);
-            post_to(hub, thread, passed.data(text))
+            // Kept words have no level: a new session would read held ones freely.
+            if !level.is_ceiling() {
+                note(&mut task.relayed, text);
+            }
+            post_to(hub, thread, data)
         }
-        Passed::Replied => post_to(hub, thread, passed.data(text)),
+        Passed::Replied => post_to(hub, thread, data),
     }
 }
 
@@ -272,7 +291,15 @@ fn pass_on(
 /// the user's message it keeps to the bot's ceiling, and counts as one more hop, as a task added from a report does.
 /// The bot's question (`passed`) is taken as told, to be answered in the report, except by a plan thread: its turn
 /// ends with no report to the chat, so it answers the question as a working thread does.
-fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, text: &str, passed: Passed) -> Result<Told> {
+fn resume(
+    hub: &Arc<Hub>,
+    owner: &BotConfig,
+    tasks: &mut [Task],
+    id: &str,
+    text: &str,
+    passed: Passed,
+    level: Access,
+) -> Result<Told> {
     let task = tasks::find(tasks, id)?;
     let mut thread = thread_of(&hub.store, task)?;
     let seated = task.source.seated();
@@ -281,7 +308,7 @@ fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, text:
     reopen(hub, owner, task, &mut thread)?;
     task.hops = hops;
     let passed = if task.kind == Kind::Plan || passed == Passed::Replied { passed } else { Passed::Told };
-    pass_on(hub, &owner.id, task, &thread, text, passed)?;
+    pass_on(hub, &owner.id, task, &thread, text, passed, level)?;
     Ok(Told::Reopened { kind: task.kind })
 }
 

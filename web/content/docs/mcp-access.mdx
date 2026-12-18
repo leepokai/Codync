@@ -18,11 +18,15 @@ The same levels cover messaging a bot (the way a [cloud assistant](/docs/cloud-a
 
 A level is not the bot's mode. The level is how much you trust the app on that bot; the mode (Bypass permissions, Auto, ask first…) is how the bot's agent works. A thread an app starts follows whichever of the two is stricter.
 
+A thread an app started can ask your bot's chat a question while it works, and the chat shows a line for it. The bot answers no more freely than the app's level, but from what it knows, which includes what you told it in that chat. Give an app access only to bots whose chats it may learn from.
+
+It can also ask another of your bots on this computer, when it needs what that bot knows. The app's level for the bot it asks counts, not the one for the bot its thread is on: a bot you didn't give the app can't be asked.
+
 Threads you start yourself aren't held to a level: they work in the mode you picked for them. A thread you start in an ask-first mode still asks you before it acts.
 
 A thread keeps the level it was started at. An app can't act on a thread that works more freely than the app is allowed to.
 
-A thread an app starts stays at the level you gave that app, even on a bot set to ask nothing: if you gave the app Ask, every request its thread makes comes to you as an approval. The bot's own chat and its other threads can't do the work for it at a higher level either: the thread can't ask the chat, write to the bot's memory or have another thread act for it, and what it finishes stays in the thread.
+A thread an app starts stays at the level you gave that app, even on a bot set to ask nothing: if you gave the app Ask, every request its thread makes comes to you as an approval. When an app (or its thread) sends a message into another thread, that turn runs at the lower of the app's level and the thread's own mode, and permission cards in that turn never offer Always allow; once that turn finishes, the thread goes back to its own mode.
 
 ## Set it up on the desktop
 
@@ -48,7 +52,9 @@ Some apps, Claude Code among them, support MCP tasks. When such an app starts a 
 
 ## What you see
 
-A thread an app started names the app under its title, for example **Started by Cursor (MCP)**, on the desktop, iPhone, Android and in the terminal UI. Its messages are marked as coming from that app, not from you, so the agent and your bot's memory never take them as your own words.
+A thread an app started names the app under its title, for example **Started by Cursor (MCP)**, on the desktop, iPhone, Android and in the terminal UI. Its messages are marked as coming from that app, not from you, so the agent and your bot's memory never take them as your own words. In the thread they show as a quote with a small line that names the app, or the app's thread that wrote it, for example **From Cursor's thread Release notes**.
+
+When the turn that reads it was held to the app's lower level, the line adds that, for example **Held to Ask for this turn**.
 
 ## Current limits
 

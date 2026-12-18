@@ -75,7 +75,7 @@ struct Composer: View {
 
     /// A thread takes files only where its host says so (`talkFiles`).
     private var canAttach: Bool {
-        guard start == nil, let bot else { return false }
+        guard start == nil, bot != nil else { return false }
         guard thread != nil else { return true }
         return threadTask?.talkFiles == true
     }

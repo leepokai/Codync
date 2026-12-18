@@ -196,7 +196,7 @@ thread is told the plan alone, so it must stand on its own.
 
 **The OS sandbox alone holds a plan thread** (the owner's call, 2026-12-14: plan mode only where a working sandbox
 exists, no fallback; and Codync never answers an agent's requests for it). Its agent runs under `PlanReadOnly`
-([codync-sandbox](codync-sandbox.md)): macOS Seatbelt; Windows MXC, with the host in the signed-in session; Linux bubblewrap, else Landlock from ABI 3 (Linux 6.2, which
+([Codync sandbox](../features/codync-sandbox.md)): macOS Seatbelt; Windows MXC, with the host in the signed-in session; Linux bubblewrap, else Landlock from ABI 3 (Linux 6.2, which
 stops read-only files being truncated; stock Ubuntu 24.04 refuses bubblewrap, so Landlock is its sandbox). The kernel
 refuses every write outside temp folders and the agent's own state. It follows from `BotConfig::plan`, never from the
 bot's mode, so the bot's approvals never loosen it.
@@ -238,7 +238,7 @@ every host git call does.
 ### What each agent gets
 
 Every agent the sandbox holds plans the same way; which agents were checked against the real agent, read from their
-source or not checked at all is in [codync-sandbox](codync-sandbox.md#2-host-integration-plan-threads-built) (**Which agents it holds**). The upstream
+source or not checked at all is in [codync-sandbox](../features/codync-sandbox.md#host-integration) (**Which agents it holds**). The upstream
 check's `plan` scenario allows every card a real agent raises and finds its write refused and its `save_plan` landed,
 or, where plan mode is unavailable, the plan refused with the folder untouched (`tools/agent-upstream/scenarios.mjs`).
 
@@ -377,5 +377,5 @@ All additions; `minApp` doesn't move.
 - No plan mode on Windows while the host runs outside the signed-in session (a service, SSH), nor on Linux without
   bubblewrap or Landlock 3, nor for the agents on the gaps list.
 - The sandbox limits files, not what the agent can reach: loopback servers, Unix sockets and the network stay open
-  ([codync-sandbox](codync-sandbox.md)).
+  ([Codync sandbox](../features/codync-sandbox.md)).
 - A git copy has no untracked files.

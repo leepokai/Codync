@@ -13,7 +13,7 @@
     },
     "github-copilot-cli": {
       "backend": "copilot",
-      "version": "1.0.126",
+      "version": "1.0.127",
       "mode": "auto",
       "known": {
         "stop-early": {
@@ -24,16 +24,16 @@
     },
     "pi-acp": {
       "backend": "pi",
-      "version": "0.0.35"
+      "version": "0.0.36"
     },
     "opencode": {
       "backend": "opencode",
-      "version": "2.4.1",
+      "version": "2.6.0",
       "mode": "build"
     },
     "grok-build": {
       "backend": "grok",
-      "version": "1.0.107",
+      "version": "1.0.114",
       "known": {
         "mcp": {
           "reason": "Codync's MCP tools sit behind Grok's own search_tool / use_tool, not in the model's tool list by name, a row of docs/upstream-agents/grok-build.md",

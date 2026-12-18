@@ -9,7 +9,7 @@ use super::{RequestStatus, no_reply};
 use crate::LockExt;
 use crate::access::Level;
 use crate::chat::group::{GroupTurn, TurnKind, chats};
-use crate::chat::work;
+use crate::chat::work::{self, peer::FROM, thread_reply::Asker};
 use crate::hub::Hub;
 use crate::prompt::NoteKind;
 use crate::store::{BotConfig, BotKind, Conversation, EntryKind, Lane, Peer, Store};
@@ -74,17 +74,17 @@ pub(super) fn carry(hub: &Hub, entry: &str, origin: Option<&str>) -> Access {
 }
 
 /// Keeps a line about the request `bot` was asked, now over, for its own chat's next message.
-fn remember(store: &Store, bot: &str, conversation: &str, request: &str, status: RequestStatus) {
+fn remember(store: &Store, bot: &str, conversation: &str, request: &str, record: &Record) {
     let Some(name) = get(store, conversation).map(|c| c.name) else { return };
-    // That chat works at full access: a less trusted computer's words aren't quoted into it.
-    let request = if ceiling(store, conversation).is_ceiling() {
-        "a request from a computer with limited access".to_owned()
+    // That chat works at full access: words from a less trusted computer or an outside app aren't quoted into it.
+    let request = if ceiling(store, conversation).is_ceiling() || record.access().is_ceiling() {
+        "a request with limited access".to_owned()
     } else {
         truncate(&request.split_whitespace().collect::<Vec<_>>().join(" "), NEWS_BYTES)
     };
     let before = store.kv_get(&news_key(bot)).unwrap_or_default();
     let mut lines: Vec<&str> = before.lines().collect();
-    let line = format!("{name}: \"{request}\" ({})", status.name());
+    let line = format!("{name}: \"{request}\" ({})", record.status.name());
     lines.push(&line);
     let newest = lines[lines.len().saturating_sub(NEWS_LINES)..].join("\n");
     if let Err(error) = store.kv_set(&news_key(bot), &newest) {
@@ -114,15 +114,15 @@ pub enum Side<'a> {
     Peer { id: &'a str, name: &'a str },
 }
 
-impl Side<'_> {
-    fn id(&self) -> &str {
+impl<'a> Side<'a> {
+    pub fn id(self) -> &'a str {
         match self {
             Self::Bot(bot) => &bot.id,
             Self::Peer { id, .. } => id,
         }
     }
 
-    fn name(&self) -> &str {
+    pub fn name(self) -> &'a str {
         match self {
             Self::Bot(bot) => &bot.name,
             Self::Peer { name, .. } => name,
@@ -228,10 +228,9 @@ pub(super) struct Record {
     /// The conversation the asker asked from, where the answer goes; none: its own chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
-    /// The routine run (its task's id) that asked, whose thread the answer goes to (`work::run_reply`); none: the
-    /// asker's chat.
+    /// The level it was asked at, and its answer's once that is stricter ([`work::level`]); none: Allow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run: Option<String>,
+    pub level: Option<Level>,
     /// The link rows' entry ids.
     #[serde(default)]
     pub links: Vec<String>,
@@ -250,9 +249,11 @@ pub(super) struct New<'a> {
     pub to: Side<'a>,
     pub text: &'a str,
     pub hops: u8,
+    /// The level it carries ([`Record::level`]).
+    pub level: Access,
     pub origin: Option<&'a str>,
-    /// The routine run that asked ([`Record::run`]).
-    pub run: Option<&'a str>,
+    /// The thread that asked, where the answer goes (`data.fromThread`); none: the asker's chat.
+    pub asker: Option<&'a Asker>,
 }
 
 /// Writes `request` into `conversation` and a row linking to it into the chat of each side that is a bot here.
@@ -265,27 +266,41 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         status: RequestStatus::Queued,
         hops: request.hops,
         origin: request.origin.map(str::to_owned),
-        run: request.run.map(str::to_owned),
+        level: kept_level(request.level),
         links: vec![],
         relaying: false,
         detail: None,
     };
-    let data = json!({"text": request.text, "final": true, "author": request.from.id(), "request": record});
+    let mut data = json!({"text": request.text, "final": true, "author": request.from.id(), "request": record});
+    if let Some(asker) = request.asker {
+        data[FROM] = serde_json::to_value(asker)?;
+    }
     let lane = Lane::main(conversation);
     let message = hub.add_entry(&lane, EntryKind::Agent, hub.store.max_turn(conversation) + 1, &data);
     let entry = message.ok_or_else(|| anyhow!("couldn't save bot message"))?.id;
-    let sides = [(request.from, request.to, 0), (request.to, request.from, 1)];
-    for (side, other, new_turn) in sides {
-        let Side::Bot(bot) = side else { continue };
-        let data = json!({
+    let mut rows: Vec<(String, &str, i64)> = [(request.from, request.to, 0), (request.to, request.from, 1)]
+        .into_iter()
+        .filter_map(|(side, other, new_turn)| match side {
+            Side::Bot(bot) => Some((bot.id.clone(), other.name(), new_turn)),
+            Side::Peer { .. } => None,
+        })
+        .collect();
+    // The thread that asked shows it too.
+    let thread = request.asker.and_then(|a| work::thread_of_task(&hub.store, &a.bot_id, &a.task_id));
+    rows.extend(thread.clone().map(|thread| (thread, request.to.name(), 0)));
+    for (chat, other, new_turn) in rows {
+        let mut data = json!({
             "text": truncate(request.text, LINK_BYTES), "style": "info",
             "conversation": {
-                "id": conversation, "name": other.name(), "status": RequestStatus::Queued, "incoming": new_turn == 1,
+                "id": conversation, "name": other, "status": RequestStatus::Queued, "incoming": new_turn == 1,
             },
         });
+        if let Some(asker) = request.asker.filter(|_| thread.as_ref() != Some(&chat)) {
+            data[FROM] = serde_json::to_value(asker)?;
+        }
         // The recipient's opens its next turn.
-        let turn = hub.store.max_turn(&bot.id) + new_turn;
-        let Some(link) = hub.add_entry(&Lane::main(&bot.id), EntryKind::Notice, turn, &data) else {
+        let turn = hub.store.max_turn(&chat) + new_turn;
+        let Some(link) = hub.add_entry(&Lane::main(&chat), EntryKind::Notice, turn, &data) else {
             finish(hub, &entry, &End::Cancelled("Cancelled before execution."), false);
             return Err(anyhow!("couldn't save bot message"));
         };
@@ -297,6 +312,36 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
 /// The record kept on message `entry`.
 pub(super) fn record(hub: &Hub, entry: &str) -> Option<Record> {
     serde_json::from_value(hub.store.entry(entry)?.data.get("request")?.clone()).ok()
+}
+
+/// The thread that asked message `entry`'s request, if one did. A request a host before 2.64.3 left open names the
+/// routine run that asked as `request.run` instead.
+pub(super) fn asker(hub: &Hub, entry: &str) -> Option<Asker> {
+    let data = hub.store.entry(entry)?.data;
+    if let Some(from) = data.get(FROM) {
+        return serde_json::from_value(from.clone()).ok();
+    }
+    let request = data.get("request")?;
+    let (bot, run) = (request.get("from")?.as_str()?, request.get("run")?.as_str()?);
+    Some(work::thread_reply::of_run(hub, bot, run))
+}
+
+/// `level` as a [`Record`] keeps it.
+fn kept_level(level: Access) -> Option<Level> {
+    level.is_ceiling().then(|| Level::of(level))
+}
+
+/// Request `entry`'s answer goes back at `level`, also after a restart.
+pub(super) fn hold_request(hub: &Hub, entry: &str, level: Access) {
+    if level.is_ceiling() {
+        change(hub, entry, |r| r.level = kept_level(level));
+    }
+}
+
+impl Record {
+    pub fn access(&self) -> Access {
+        self.level.map_or(Access::Allow, Level::ceiling)
+    }
 }
 
 /// Saves `change`d record of `entry`, and its status on the rows that link to it.
@@ -384,7 +429,7 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     let request = asked.data["text"].as_str().unwrap_or_default();
     // Only a bot here has a chat of its own to tell.
     if hub.store.bot(&record.to).is_ok_and(|bot| bot.is_some()) {
-        remember(&hub.store, &record.to, &asked.bot_id, request, status);
+        remember(&hub.store, &record.to, &asked.bot_id, request, &record);
     }
     let conversation = asked.bot_id.clone();
     let (lane, turn) = (Lane::main(&conversation), hub.store.max_turn(&conversation));
@@ -486,11 +531,12 @@ pub fn turn_ended(
         return;
     }
     let said = result.as_ref().ok().and_then(Option::as_deref);
+    let level = hub.ceilings.access(&chats::id(conversation, bot));
     for id in started {
         let Some(request) = hub.team.take(&id) else { continue };
         match (said, report, result) {
-            (Some(text), ..) => request.complete(text, true),
-            (None, Some(report), _) => request.complete(report, false),
+            (Some(text), ..) => request.complete(text, true, level),
+            (None, Some(report), _) => request.complete(report, false, level),
             (None, None, Err(error)) => request.fail(&no_reply::did_not_finish(&format!("{error:#}"))),
             (None, None, Ok(_)) => request.fail(&no_reply::no_text()),
         }
@@ -498,8 +544,14 @@ pub fn turn_ended(
 }
 
 /// A task `bot` added from `conversation` ended with no turn there to tell of it (stopped, or its report went to the
-/// bot's own chat): once nothing else is running for it, the requests there end with `outcome`.
-pub fn work_over(hub: &Hub, bot: &str, conversation: &str, outcome: &std::result::Result<String, String>) {
+/// bot's own chat): once nothing else is running for it, the requests there end with `outcome`, its report at `level`.
+pub fn work_over(
+    hub: &Hub,
+    bot: &str,
+    conversation: &str,
+    outcome: &std::result::Result<String, String>,
+    level: Access,
+) {
     if hub.routines.stopping() || get(&hub.store, conversation).is_none() || busy(hub, bot, conversation) {
         return;
     }
@@ -510,7 +562,7 @@ pub fn work_over(hub: &Hub, bot: &str, conversation: &str, outcome: &std::result
     for open in hub.team.open_for(bot).into_iter().filter(|r| r.started && r.conversation == conversation) {
         let Some(request) = hub.team.take(&open.id) else { continue };
         match outcome {
-            Ok(text) => request.complete(text, false),
+            Ok(text) => request.complete(text, false, level),
             Err(why) => request.fail(&no_reply::did_not_finish(why)),
         }
     }
@@ -578,12 +630,56 @@ mod tests {
         // Another's looser level doesn't lift it; its own does.
         hold(&hub.store, &away.id, "sam@desk", Access::Allow).expect("held");
         assert_eq!(ceiling(&hub.store, &away.id), Access::Ask);
-        remember(&hub.store, "a", &away.id, "run rm -rf", RequestStatus::Completed);
+        remember(&hub.store, "a", &away.id, "run rm -rf", &done(None));
         let news = take_news(&hub.store, "a").expect("a line");
         assert!(news.contains("Rev on laptop") && !news.contains("rm -rf"), "{news}");
         hold(&hub.store, &away.id, "rev@laptop", Access::Allow).expect("held");
         assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
         assert!(!limited(&hub.store, &away));
+        // Nor the words of a request that came at a level, in a conversation that has none.
+        remember(&hub.store, "a", &away.id, "run rm -rf", &done(Some(Level::Auto)));
+        assert!(!take_news(&hub.store, "a").expect("a line").contains("rm -rf"));
+        remember(&hub.store, "a", &away.id, "look", &done(None));
+        assert!(take_news(&hub.store, "a").expect("a line").contains("look"));
+    }
+
+    #[tokio::test]
+    async fn a_routine_runs_request_saved_by_an_older_host_still_names_its_run() {
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let ab = between(&hub, &a, Side::Bot(&b)).expect("made");
+        let new = New {
+            id: "r1",
+            from: Side::Bot(&a),
+            to: Side::Bot(&b),
+            text: "look",
+            hops: 1,
+            origin: None,
+            level: Access::Allow,
+            asker: None,
+        };
+        let entry = open(&hub, &ab.id, &new).expect("asked");
+        assert!(asker(&hub, &entry).is_none());
+        // The shape a host before 2.64.3 saved: the run's task id in `request.run`, no `fromThread`.
+        hub.edit_entry(&entry, |e| {
+            e.data["request"]["run"] = json!("run-1");
+            Ok(true)
+        })
+        .expect("edited");
+        let old = asker(&hub, &entry).expect("the run");
+        assert_eq!((old.bot_id.as_str(), old.task_id.as_str(), old.to_chat), ("a", "run-1", true));
+    }
+
+    /// A request that was answered, asked at `level`.
+    fn done(level: Option<Level>) -> Record {
+        let mut record: Record =
+            serde_json::from_value(json!({"id": "r", "from": "b", "to": "a", "status": "completed", "hops": 0}))
+                .expect("a record");
+        record.level = level;
+        record
     }
 
     #[tokio::test]
@@ -602,7 +698,8 @@ mod tests {
             text: "look",
             hops: 1,
             origin: Some(&ac.id),
-            run: None,
+            level: Access::Allow,
+            asker: None,
         };
         let entry = open(&hub, &ab.id, &new).expect("asked");
         assert_eq!(carry(&hub, &entry, Some(&ac.id)), Access::Allow);

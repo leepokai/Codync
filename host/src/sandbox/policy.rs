@@ -15,9 +15,8 @@ use std::path::{Path, PathBuf};
 const DAEMON_SOCKETS: &[&str] =
     &["/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock", "/run/podman/podman.sock"];
 
-/// The same under the home, and in the user's runtime folder (`XDG_RUNTIME_DIR`).
+/// The same under the home.
 const HOME_DAEMON_SOCKETS: &[&str] = &[".colima", ".orbstack/run", ".lima"];
-const RUNTIME_DAEMON_SOCKETS: &[&str] = &["docker.sock", "podman", "containerd"];
 
 /// Credentials no sandboxed agent reads, under the home.
 const CREDENTIALS: &[&str] = &[
@@ -101,6 +100,31 @@ fn shell_rc(home: &Path, documents: Option<PathBuf>, zdotdir: Option<std::ffi::O
     files
 }
 
+/// The user's runtime folders, hidden whole: their sockets are the session's services (its bus, keyrings, agents,
+/// container daemons), which no sandboxed agent needs. `XDG_RUNTIME_DIR`, and on Linux `/run/user/<uid>` where a
+/// service manager left it unset; only those that exist, since bubblewrap covers a missing one's parent (`/run`, with
+/// the resolver's files).
+pub(crate) fn runtime_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> =
+        std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).into_iter().collect();
+    #[cfg(target_os = "linux")]
+    {
+        let run = user_run_dir();
+        if !dirs.contains(&run) {
+            dirs.push(run);
+        }
+    }
+    dirs.retain(|dir| dir.is_dir());
+    dirs
+}
+
+/// `/run/user/<uid>`: where the service manager puts this user's runtime folder.
+#[cfg(target_os = "linux")]
+fn user_run_dir() -> PathBuf {
+    // SAFETY: getuid only reads this process's user.
+    PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }))
+}
+
 /// In `.ssh`: what `ssh` and `git` read to check a host, never a key.
 const SSH_READABLE: &[&str] = &[".ssh/known_hosts", ".ssh/config"];
 
@@ -119,6 +143,7 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
     let agent = footprint::footprint(&cfg.backend, env);
     let mut policy = Policy::read_only();
     policy.network = Network::On;
+    policy.keyring = agent.keyring;
     policy.env = EnvFilter::secrets()
         .keeping(env.iter().map(|(k, _)| k.clone()))
         .keeping(agent.sign_in.iter().map(|name| (*name).to_owned()));
@@ -137,9 +162,7 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
     #[cfg(unix)]
     policy.hidden.extend(DAEMON_SOCKETS.iter().map(PathBuf::from));
     policy.hidden.extend(HOME_DAEMON_SOCKETS.iter().map(|p| home.join(p)));
-    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from) {
-        policy.hidden.extend(RUNTIME_DAEMON_SOCKETS.iter().map(|p| runtime.join(p)));
-    }
+    policy.hidden.extend(runtime_dirs());
     policy.readable.extend(SSH_READABLE.iter().map(|p| home.join(p)));
     policy.readable.extend(DATA_READABLE.iter().map(|p| data.join(p)));
     if let Ok(exe) = std::env::current_exe() {
@@ -169,6 +192,62 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
         policy.writable.push(cwd);
     }
     policy
+}
+
+/// Locks in `policy` what the git config of the repository at `cwd` names that git runs or reads later outside the
+/// sandbox, where the agent could write it: its hooks folder (`core.hooksPath`, which may be any folder), the config
+/// files it reads, the files they include and its worktree config (`super::git_config`). A hooks folder that holds a
+/// writable root (`core.hooksPath = .`) gets each hook locked instead of the whole folder. A path git names through
+/// a symlink is locked where the link is too (`Policy::locked`), so it can't be swapped for a folder of the agent's.
+pub(crate) fn lock_git(policy: &mut Policy, cwd: &Path) -> Result<(), super::GitConfigUnread> {
+    let named = super::git_config::named(cwd).map_err(super::GitConfigUnread)?;
+    let roots: Vec<PathBuf> = policy.writable.iter().map(|root| real(root)).collect();
+    let writable = |path: &Path| roots.iter().any(|root| path.starts_with(root));
+    let mut locks = Vec::new();
+    for hooks in named.hooks {
+        let real_hooks = real(&hooks);
+        if roots.iter().any(|root| root.starts_with(&real_hooks)) {
+            locks
+                .extend(super::git_config::HOOKS.iter().flat_map(|hook| hook_files(hook)).map(|name| hooks.join(name)));
+        } else {
+            locks.push(hooks);
+        }
+    }
+    locks.extend(named.files);
+    for path in locks {
+        // Where it is, and where it is named (a symlink there, which `codync_sandbox` locks as well).
+        let named_at = path.parent().map(|above| real(above).join(path.file_name().unwrap_or_default()));
+        if writable(&real(&path)) || named_at.is_some_and(|at| writable(&at)) {
+            policy.locked.push(path);
+        }
+    }
+    policy.locked.sort();
+    policy.locked.dedup();
+    Ok(())
+}
+
+/// How many of `paths` (locked paths put back) the git config of the repository at `cwd` names: inside its hooks
+/// folder, or one of its config files. None when that config can't be read.
+pub(crate) fn named_by_git(cwd: &Path, paths: &[PathBuf]) -> usize {
+    let Ok(named) = super::git_config::named(cwd) else { return 0 };
+    let hooks: Vec<PathBuf> = named.hooks.iter().map(|hooks| real(hooks)).collect();
+    let files: Vec<PathBuf> = named.files.iter().map(|file| real(file)).collect();
+    paths.iter().filter(|path| hooks.iter().any(|h| path.starts_with(h)) || files.contains(path)).count()
+}
+
+/// The files git may run for `hook`: Git for Windows also runs `<hook>.exe`.
+fn hook_files(hook: &str) -> impl Iterator<Item = String> {
+    std::iter::once(hook.to_owned()).chain(cfg!(windows).then(|| format!("{hook}.exe")))
+}
+
+/// `path` with links resolved as far as it exists, the rest appended as named.
+fn real(path: &Path) -> PathBuf {
+    for above in path.ancestors() {
+        if let (Ok(found), Ok(rest)) = (above.canonicalize(), path.strip_prefix(above)) {
+            return if rest.as_os_str().is_empty() { found } else { found.join(rest) };
+        }
+    }
+    path.to_path_buf()
 }
 
 /// The folders agent `backend` may write under the plan sandbox, besides the temporary folders: its own state and the
@@ -232,6 +311,15 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_signed_in_through_the_keyring_keeps_it_in_reach() {
+        let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
+        cfg.backend = "codex".into();
+        assert!(build(Profile::PlanReadOnly, &cfg, &[], None).keyring, "its login may be in the keyring");
+        cfg.backend = "claude".into();
+        assert!(!build(Profile::PlanReadOnly, &cfg, &[], None).keyring, "a file on Linux: the bus stays out of reach");
+    }
+
+    #[test]
     fn a_plan_thread_writes_nothing_of_the_users_and_reads_no_secrets() {
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
         cfg.backend = "claude".into();
@@ -258,6 +346,11 @@ mod tests {
         assert!(!policy.hidden.contains(&home.join(".claude/.credentials.json")), "its own");
         #[cfg(unix)]
         assert!(policy.hidden.contains(&PathBuf::from("/var/run/docker.sock")), "a container daemon is root");
+        #[cfg(target_os = "linux")]
+        {
+            let runtime = user_run_dir();
+            assert!(!runtime.is_dir() || policy.hidden.contains(&runtime), "the session's services stay out of reach");
+        }
         assert!(!policy.env.drops("ANTHROPIC_API_KEY".as_ref()), "its own sign-in stays");
         assert!(policy.env.drops("GITHUB_TOKEN".as_ref()));
     }
@@ -278,8 +371,8 @@ mod tests {
         let policy = build(Profile::AppThread, &cfg, &[], None);
         assert!(policy.writable.contains(&worktree), "its folder");
         assert!(policy.writable.contains(&common), "where its commits go");
-        assert!(policy.locked.contains(&worktree.join(".claude")));
-        assert!(policy.locked.contains(&worktree.join(".git")), "its `.git` file names where its commits go");
+        assert!(locks(&policy, &worktree.join(".claude")));
+        assert!(locks(&policy, &worktree.join(".git")), "its `.git` file names where its commits go");
         assert!(policy.locked.contains(&common.join("hooks")) && policy.locked.contains(&common.join("config")));
         assert!(policy.locked.contains(&common.join("modules")), "a submodule's own hooks");
         // Where the kernel can't keep them read only (Landlock, Windows), the project's locks are copied before the
@@ -289,6 +382,78 @@ mod tests {
         assert!(policy.hidden.contains(&crate::service::data_dir()), "the host's token stays out of reach");
         let plan = build(Profile::PlanReadOnly, &cfg, &[], None);
         assert!(!plan.writable.contains(&worktree), "a plan thread's stays read only");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Runs git in `dir` for a test, with no hooks and a fixed author.
+    fn git(dir: &Path, args: &[&str]) {
+        let out = crate::git::blocking_command(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    fn app_thread(dir: &Path) -> Policy {
+        let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", &dir.to_string_lossy());
+        cfg.backend = "claude".into();
+        let mut policy = build(Profile::AppThread, &cfg, &[], None);
+        lock_git(&mut policy, dir).expect("its git config reads");
+        policy
+    }
+
+    /// Whether `policy` locks `path`, both resolved: git names a folder in its own form (Windows: the long name,
+    /// with `/`), not always the one the test made it by.
+    fn locks(policy: &Policy, path: &Path) -> bool {
+        policy.locked.iter().any(|locked| real(locked) == real(path))
+    }
+
+    #[test]
+    fn the_hooks_folder_and_config_files_a_repositorys_config_names_are_locked() {
+        let root = scratch("hooks-path");
+        let repo = root.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["config", "core.hooksPath", ".githooks"]);
+        git(&repo, &["config", "extensions.worktreeConfig", "true"]);
+        git(&repo, &["config", "include.path", "shared.cfg"]);
+        git(&repo, &["config", "includeIf.onbranch:never.path", "../later.cfg"]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        let policy = app_thread(&repo);
+        assert!(locks(&policy, &repo.join(".githooks")), "named, not made yet: {:?}", policy.locked);
+        assert!(locks(&policy, &repo.join(".git/shared.cfg")), "an include, beside the file naming it");
+        assert!(locks(&policy, &repo.join("later.cfg")), "an include that doesn't apply yet");
+        assert!(locks(&policy, &repo.join(".git/config.worktree")));
+
+        // A linked worktree: its own config, and a relative hooks folder in its own checkout.
+        git(&repo, &["worktree", "add", "-q", "../wt"]);
+        let worktree = root.join("wt");
+        let policy = app_thread(&worktree);
+        assert!(locks(&policy, &worktree.join(".githooks")));
+        assert!(locks(&policy, &repo.join(".git/worktrees/wt/config.worktree")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_hooks_folder_that_is_the_project_locks_each_hook_not_the_project() {
+        let root = scratch("hooks-dot");
+        git(&root, &["init", "-q"]);
+        git(&root, &["config", "core.hooksPath", "."]);
+        let policy = app_thread(&root);
+        assert!(locks(&policy, &root.join("pre-commit")) && locks(&policy, &root.join("post-checkout")));
+        assert!(!locks(&policy, &root), "the project stays writable");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hooks_folder_nothing_in_the_sandbox_writes_isnt_locked() {
+        let root = scratch("hooks-outside");
+        git(&root, &["init", "-q"]);
+        git(&root, &["config", "core.hooksPath", "/usr/codync-hooks"]);
+        let policy = app_thread(&root);
+        assert!(!policy.locked.iter().any(|p| p.starts_with("/usr")), "read only already");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

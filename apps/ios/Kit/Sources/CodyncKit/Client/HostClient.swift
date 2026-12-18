@@ -510,10 +510,11 @@ public extension HostClient {
         return kept.days
     }
 
-    /// A page of the ended threads of every bot that ended before `before` (the newest when nil), newest first.
-    func olderThreads(before: Int64?) async throws -> OlderThreadsPage {
-        struct Body: Encodable { var before: Int64? }
-        return try await self.call("olderThreads", Body(before: before))
+    /// A page of the ended threads of `botId` (of every bot when nil) that ended before `before` (the newest when nil),
+    /// newest first.
+    func olderThreads(before: Int64?, of botId: String? = nil) async throws -> OlderThreadsPage {
+        struct Body: Encodable { var before: Int64?, botId: String? }
+        return try await self.call("olderThreads", Body(before: before, botId: botId))
     }
 
     /// The user makes this bot the lead, in place of the one before.

@@ -218,6 +218,22 @@ public struct ChatView: View {
         if let shown { reveal(shown) }
     }
 
+    /// The thread a row of this chat names, an older one read from the computer first. `opened` counts once it opens.
+    private func openThread(_ id: String, opened: AnalyticsEvent?) {
+        Task {
+            do {
+                guard let task = try await model.findTask(id, of: botId) else {
+                    model.lastError = L10n.tr("That thread is no longer here")
+                    return
+                }
+                if let opened { Analytics.shared.capture(opened) }
+                pushedThread = PushedThread(botId: botId, task: task)
+            } catch {
+                model.lastError = error.localizedDescription
+            }
+        }
+    }
+
     /// A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
     /// member's chat once the task left its work.
     private func openGroupTask(_ link: GroupTask) {
@@ -287,7 +303,7 @@ public struct ChatView: View {
                         openArtifact: { openArtifact = ArtifactTarget(botId: e.botId, id: $0.id, title: $0.title) },
                         openCall: { openCall = e },
                         openQuote: { showQuoted($0) },
-                        openPlanThread: { id in pushedThread = model.task(id, of: botId).map { PushedThread(botId: botId, task: $0) } },
+                        openPlanThread: { openThread($0, opened: $1) },
                         openGroupTask: { openGroupTask($0) })
                     .equatable()
             }
@@ -429,18 +445,17 @@ struct ChatItem: Identifiable {
     let id: String
     let kind: Kind
 
-    /// The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs,
-    /// which start a moment more or less than an hour apart, stay together.
-    private static let routineRunGap: TimeInterval = 65 * 60
-
     /// Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's
     /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row
     /// in one conversation between bots fold into one item, so do approvals in a row that ended alike, and one
-    /// routine's runs in a row (up to `routineRunGap` apart, with no separator between them).
+    /// routine's runs in a row however far apart: the line stands where its latest run would, with that run's
+    /// separator before it.
     static func build(_ entries: [Entry]) -> [ChatItem] {
         var out: [ChatItem] = []
         var lastDate: Date?
         var lastAuthor: String?
+        // What came before the routine line at the end of `out`, for its separator.
+        var dateBeforeLine: Date?
         for e in entries where e.isChat {
             let date = e.date
             // Bot-originated messages carry an empty nonce. Their entry IDs
@@ -452,12 +467,18 @@ struct ChatItem: Identifiable {
                 case .routineRuns(let prev, _, let count): (prev, count)
                 default: nil
                 }
-                if let line, line.latest.routineRun == routine, date.timeIntervalSince(line.latest.date) <= routineRunGap {
+                if let line, line.latest.routineRun == routine {
                     out[out.count - 1] = ChatItem(id: last.id, kind: .routineRuns(latest: e, routine: routine, count: line.count + 1))
+                    if out.count > 1, case .separator = out[out.count - 2].kind {
+                        out[out.count - 2] = ChatItem(id: out[out.count - 2].id, kind: .separator(date))
+                    } else if dateBeforeLine.map({ date.timeIntervalSince($0) > 3600 }) ?? true {
+                        out.insert(ChatItem(id: "sep-\(last.id)", kind: .separator(date)), at: out.count - 1)
+                    }
                     lastDate = date
                     continue
                 }
             }
+            if e.routineRun != nil { dateBeforeLine = lastDate }
             let conversation = e.kind == "notice" ? e.data.conversation?.id : nil
             if let conversation, let last = out.last, case .conversation(let run) = last.kind,
                run.first?.data.conversation?.id == conversation {

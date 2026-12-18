@@ -42,6 +42,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Check connectors against live services | [Connector verification](guides/connector-verification.md) |
 | Change what bots on other computers may do here (codync-network rules) | [codync-network](features/codync-network.md#ceilings-auto-and-ask), [network request risks](reference/network-request-risks.md) |
 | Change transport or cryptography | [Remote protocol](reference/remote-relay.md) and [shared vectors](reference/fixtures/README.md) |
+| Keep dependencies current (Dependabot's weekly pull requests and how they are merged) | [Dependency updates](guides/dependency-updates.md) |
 | Review an issue or pull request | [Issue and PR review](guides/issue-pr-review.md) (the `review-issue-pr` workflow) and its [security check](guides/security-check.md) |
 | Record or patch around an agent's bug, or check whether upstream fixed one | [Upstream agent bugs](upstream-agents/README.md) (one page per agent) |
 | Look into errors or failed turns users hit | [Usage analytics](features/analytics.md), [analytics events](reference/analytics-events.md), [iPhone crash tracing](guides/iphone-crash-tracing.md), [investigations](#investigations) |
@@ -65,6 +66,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Project agent settings in the chat](features/project-agent-settings.md)
 - [Bot import](features/bot-import.md) (agents from a Grok Bot export file become bots)
 - [codync-agent](features/codync-agent.md) (the crate that knows the coding agents: which are supported and how each is found, installed, started, signed in, driven over ACP and read for usage; known limits)
+- [Codync sandbox](features/codync-sandbox.md) (the OS sandbox around an agent's process tree, built: the `codync-sandbox` crate on macOS (Seatbelt), Linux (bubblewrap, else Landlock) and Windows (MXC), plan threads and `/side` read only, outside apps' threads below Allow; not the worktree dev sandbox)
 - [Login profiles](features/login-profiles.md) (more than one login per agent, by account or API key; each bot picks its own)
 - [Agent fallbacks](features/agent-fallback.md) (the next agent carries a turn on when the bot's own runs out of usage)
 - [Routines](features/routines.md)
@@ -99,12 +101,14 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Idle stop and the prompt cache](plans/idle-and-prompt-cache.md) (partly built)
 - [Host handoff state](plans/host-handoff-state.md) (the database as the source of truth for what a restarted host takes over: every in-memory field classified, approval cards as stored actions, a kill-and-restart harness; approved, phases 0–1 in progress)
 - [Auto agent routing](plans/agent-auto-routing.md) (a decision model picks, per message, the first agent in the user's order that can handle it; a superset of fallbacks; decided, not built)
-- [Codync sandbox](plans/codync-sandbox.md) (one OS sandbox for plan threads and a per-bot Sandbox setting: Seatbelt on macOS, bubblewrap or else Landlock on Linux; the `codync-sandbox` crate, published like `codync-agent`, plan threads and Windows built; the Bot Sandbox switch next)
+- [Codync sandbox: plan](plans/codync-sandbox.md) (what isn't built: the per-bot Sandbox field, off by default, with Codync's or the agent's own sandbox; its writable folders (3a) and network allowlist proxy (3b); every decision, decided and open, in one list; spikes; parked items), with [how Codex, Gemini CLI and Antigravity sandbox their agents](plans/codync-sandbox-upstream.md) (per command or the whole agent, and what it means for the Bot Sandbox's network allowlist; research)
 - [Plan threads](plans/plan-threads.md) (a read-only thread that plans with the user and keeps the plan, turned into a working thread when the user agrees; built)
 - [Thread lifecycle and mailbox](plans/thread-lifecycle-and-mailbox.md) (a thread's phases from queued to archive, and a durable inbox/outbox between a thread and its chat; proposed)
 - [Bot messaging limits](plans/bot-messaging-limits.md) (what the `message_bot` slots, hops and usage guard each protect against; slots bound only requests waiting to start, built; the rest proposed)
 - [Roster sections](plans/roster-sections.md) (user-made sections in the bot roster)
 - [Cloud assistants on the Network](plans/cloud-assistant-addresses.md) (addresses and mailboxes; A to C built, D waits) and [requests from other computers: what's left](plans/network-request-trust.md)
+- [Trust domains](plans/trust-domains.md) (no checks on this computer; a message from an outside app is handled in a turn held to the lower of its level and the recipient's mode; app-to-app rules; planned)
+- [Sandbox for outside sources](plans/external-sandbox.md) (the outside-source part of the sandbox plan: how an outside app's, session's, assistant's or computer's turn runs where the sandbox is on; its decisions are in the plan's list; planned)
 - [Require sign-in](plans/require-sign-in.md) (built; [optional sign-in](plans/optional-sign-in.md) changed it)
 - [Optional sign-in](plans/optional-sign-in.md) (signed-out phones, computers in no account, the relay only within an account; built, the rollout steps remain)
 - [Windows remote screen](plans/windows-remote-screen.md) (a screen helper for Windows; planned)

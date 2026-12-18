@@ -6,9 +6,6 @@ import Foundation
 
 /// One step of a bot's fallback chain: another agent (or the bot's own on another login profile) and the model to use on it.
 public struct BotFallback: Codable, Hashable, Sendable {
-    /// Most fallbacks a bot has; the host refuses more.
-    public static let limit = 3
-
     public var backend: String
     /// Only on a step the host or the bot set up with a custom command; the app never offers one.
     public var command: String?

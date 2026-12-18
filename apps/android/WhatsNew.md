@@ -7,6 +7,24 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.64.3
+### zh-Hant
+- 備用 agent 不再限制 3 個；同一個登入可再加一次，搭配還沒用過的模型。
+- 別的 thread 或外部 App 傳來的訊息以引用顯示並寫明是誰傳的；thread 問了 Bot 的聊天時，聊天裡會留一列「訊息來自」。
+- 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot。
+- Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會消失。
+- 同一個 routine 連續的執行不論相隔多久都合併成一行並顯示次數。
+- 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應。
+- 圖片還在載入時點一下，也會打開全螢幕檢視。
+### en-US
+- No limit of 3 fallbacks; add a login again with a model not yet in the list.
+- Messages from other threads or apps show as quotes naming the sender.
+- Any thread but a plan thread can ask your other bots on this computer.
+- Moving a bot to another agent clears its old sign-in card and "Needs you" badge.
+- A routine's runs in a row share one counted line.
+- Stays responsive with many bots on long chats.
+- Tapping a picture while it loads opens it.
+
 ## 2.64.0
 ### zh-Hant
 - Bot 設定裡的備用 agent 改成按住整列拖曳排序，每列直接有垃圾桶可以刪除；「使用中」標記會跟著那個 agent 移動。

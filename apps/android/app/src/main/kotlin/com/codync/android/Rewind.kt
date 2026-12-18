@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.codync.android.core.isToldToThread
 import com.codync.android.core.Entry
 import com.codync.android.design.ConfirmationDialog
 import com.codync.android.design.DialogAction
@@ -25,7 +26,7 @@ internal val AppState.rewinds: Boolean
 
 /** One of the user's own messages that went out: a rewind can go back to it. */
 internal val Entry.isRewindable: Boolean
-    get() = kind == "user" && data.text("from") != "host" && !isRemoved && (status ?: "sent") !in setOf("queued", "sending", "failed")
+    get() = kind == "user" && !isToldToThread && !isRemoved && (status ?: "sent") !in setOf("queued", "sending", "failed")
 
 /** A message to rewind to: in a task's thread ([taskId], with the bot's id), or the bot's chat; [draftKey] is the box its text goes back to. */
 internal data class RewindTarget(val entry: Entry, val botId: String, val taskId: String?, val draftKey: String)

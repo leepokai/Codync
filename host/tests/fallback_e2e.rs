@@ -1164,3 +1164,61 @@ fn manual(e: &Value) -> bool {
 fn state(e: &Value, state: &str) -> bool {
     manual(e) && e["data"]["agentSwitch"]["state"] == state
 }
+
+/// Fallbacks `s1`…`s5`, each a login of its own (its own command).
+fn five_standins(prefix: &str) -> Value {
+    json!((1..=5).map(|i| json!({"backend": "codex", "command": agent(&format!("{prefix}{i}"))})).collect::<Vec<_>>())
+}
+
+/// No limit on how many fallbacks: past three, the turn still goes down the list one agent at a time, each tried once.
+#[tokio::test]
+async fn a_long_chain_hands_the_turn_down_every_step_once() {
+    let host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    let saved = host.call("updateBot", json!({"id": bot, "fallbacks": five_standins("s")})).await["bot"].clone();
+    assert_eq!(saved["fallbacks"].as_array().map(Vec::len), Some(5), "{saved}");
+    let folder = host.home.join("bots").join(&bot).join("workspace");
+    for name in ["primary", "s1", "s2", "s3", "s4"] {
+        std::fs::write(folder.join(format!("{name}.limit")), "").unwrap();
+    }
+    host.reply(&bot, "Fix the login tests").await;
+    let reply = wait_for(&host, &bot, "reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "s5 answered");
+    for name in ["s1", "s2", "s3", "s4", "s5"] {
+        let prompts =
+            host.log(&bot, &format!("{name}.jsonl")).iter().filter(|r| r["method"] == "session/prompt").count();
+        assert_eq!(prompts, 1, "{name} is tried once");
+    }
+    assert_eq!(bot_value(&host, &bot).await["agentStep"]["step"], 5);
+}
+
+/// The same for a thread on Thread settings' own chain: its agent and five fallbacks, the last one answering.
+#[tokio::test]
+async fn a_threads_long_chain_hands_the_turn_down_every_step_once() {
+    let host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    let settings = json!({"id": bot, "threadAgent": {"backend": "codex", "command": agent("t0")}, "threadFallbacks": five_standins("t")});
+    let saved = host.call("updateBot", settings).await["bot"].clone();
+    assert_eq!(saved["threadFallbacks"].as_array().map(Vec::len), Some(5), "{saved}");
+    let folder = host.home.join("project");
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in ["t0", "t1", "t2", "t3", "t4"] {
+        std::fs::write(folder.join(format!("{name}.limit")), "").unwrap();
+    }
+    let started =
+        host.call("startThread", json!({"botId": bot, "text": "Fix the login tests", "setup": {"cwd": folder}}));
+    let id = started.await["taskId"].clone();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let work = bot_value(&host, &bot).await["work"].clone();
+        if work.as_array().unwrap().iter().any(|t| t["id"] == id && t["status"] == "done") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the thread never finished: {work}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    for name in ["t1", "t2", "t3", "t4", "t5"] {
+        let log = std::fs::read_to_string(folder.join(format!("{name}.jsonl"))).unwrap_or_default();
+        assert_eq!(log.matches("\"session/prompt\"").count(), 1, "{name} is tried once");
+    }
+}

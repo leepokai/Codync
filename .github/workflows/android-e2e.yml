@@ -65,7 +65,7 @@ jobs:
       sha: ${{ steps.commit.outputs.sha }}
       jobs: ${{ steps.jobs.outputs.jobs }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2 # The merge commit's base, which the burn-in compares with.
@@ -79,15 +79,22 @@ jobs:
         env:
           BURN_IN: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && '1' || '' }}
         run: node tools/ci-burn-in.mjs android --shards 6 ${BURN_IN:+--burn-in}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
       - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      # Basic caching: the MIT-licensed provider. The default Enhanced one is a proprietary component
+      # under Gradle's Terms of Use (gradle/actions DISTRIBUTION.md), which we don't accept.
+      # Read-only: android.yml writes the one entry Basic keys by the build files' hash (its tasks are a
+      # superset of this build's), so the two jobs don't race to save a smaller one under the same key.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
+          cache-read-only: true
       # Maven Central rate-limits GitHub's runners in AWS regions: its Google mirror goes first (the script says why).
       - name: Use Google's Maven Central mirror
         run: install -D "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" ~/.gradle/init.d/maven-central-mirror.init.gradle
@@ -99,7 +106,7 @@ jobs:
           tasks=(--stacktrace :app:assembleDebug :app:assembleDebugAndroidTest)
           # sleep-ok: the back-off before retrying a dependency download that failed, which no event signals.
           ./gradlew "${tasks[@]}" || { sleep 60; ./gradlew --refresh-dependencies "${tasks[@]}"; } || { sleep 120; ./gradlew --refresh-dependencies "${tasks[@]}"; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-e2e-apks
           path: |
@@ -116,14 +123,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ needs.android-build.outputs.sha }}
       - name: Install Rust (host/rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: host-test
@@ -131,7 +138,7 @@ jobs:
       - name: Build the host
         working-directory: host
         run: cargo build --locked
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-e2e-host
           path: host/target/debug/codync-host
@@ -145,11 +152,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ needs.android-build.outputs.sha }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-e2e-apks
           path: ${{ runner.temp }}/apks
@@ -187,7 +194,7 @@ jobs:
             adb shell settings put global hide_error_dialogs 1
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
             tools/ci-android-instrumented.sh "$APKS/debug/app-debug.apk" "$APKS/androidTest/debug/app-debug-androidTest.apk" "$RUNNER_TEMP/instrumented.txt"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: android-e2e-instrumented
@@ -212,19 +219,19 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.android-build.outputs.jobs) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ needs.android-build.outputs.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-e2e-apks
           path: ${{ runner.temp }}/apks
       # Where tools/ci-e2e-host.sh and ci-e2e-pair.sh run it from; it then skips its own build.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-e2e-host
           path: host/target/debug
@@ -318,7 +325,7 @@ jobs:
           CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
         run: |
           if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then node apps/desktop/tools/ci-account-cleanup.mjs "ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-android"; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: android-e2e-shard-${{ matrix.id }}

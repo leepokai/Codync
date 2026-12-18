@@ -36,7 +36,7 @@ pub enum Await {
     Chat,
     /// Another thread's answer to its message (`tell_thread`'s `reply`).
     Thread,
-    /// Another bot's answer to a routine run's `message_bot` (`run_reply`).
+    /// Another bot's answer to a routine run's `message_bot` (`thread_reply`).
     Bot,
     /// Its turn waits to go out again: a usage limit's reset, the network.
     Resend,
@@ -171,7 +171,7 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
     let thread = task.thread.as_deref()?;
     let rt = hub.runtime(thread);
     let asked = hub.work.questions.locked().get(thread).map(|w| match w.on {
-        On::Chat => Await::Chat,
+        On::Chat(_) => Await::Chat,
         On::Thread { .. } => Await::Thread,
     });
     decide(Facts {
@@ -182,7 +182,7 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
         // A message waiting for its turn (the user's, the host's request) starts one next.
         turn: rt.status == BotStatus::Working || super::thread::unheard(&hub.store, thread),
         background: !rt.background.is_empty(),
-        bot: super::run_reply::waits(hub, thread),
+        bot: super::thread_reply::waits(hub, thread),
     })
 }
 
@@ -192,6 +192,15 @@ pub(super) fn busy(hub: &Hub, thread: &str) -> bool {
     matches!(hub.runtime(thread).status, BotStatus::Working | BotStatus::NeedsYou)
         || crate::agent::fallback::resend::waits(&hub.store, thread)
         || super::ask_chat::waits(hub, thread)
+}
+
+/// Whether the turn `thread` was asked for its report with runs, waiting on no one: what can hang. While a limit, the
+/// network, a card, a question or a message of the user's holds it, it isn't its own move.
+pub(super) fn reporting(hub: &Hub, thread: &str) -> bool {
+    hub.runtime(thread).status == BotStatus::Working
+        && !crate::agent::fallback::resend::waits(&hub.store, thread)
+        && !super::ask_chat::waits(hub, thread)
+        && !super::thread::unheard(&hub.store, thread)
 }
 
 /// `thread_phase_invalid`: a working task's thread `thread` is in no phase, as `found_by` found it.

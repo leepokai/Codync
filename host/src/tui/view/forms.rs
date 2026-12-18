@@ -449,7 +449,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 let list = if chat { &f.fallbacks } else { &f.thread_fallbacks };
                 let mut items: Vec<String> =
                     list.iter().enumerate().map(|(j, x)| super::fallbacks::step_item(app, bot, j, x, chat)).collect();
-                if list.len() < crate::agent::fallback::MAX_FALLBACKS {
+                if app.can_add_fallback(f, chat) {
                     // The bot's own agent on another login first: it resumes the same session.
                     let suggested = app.suggested_step(f).filter(|_| active);
                     items.push(suggested.map_or_else(
@@ -460,8 +460,14 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                         },
                     ));
                 }
+                // A long chain starts as far along as keeps the focused item on screen, after a "…".
+                let room = usize::from(inner.right().saturating_sub(vx));
+                let from = if active { first_shown(&items, f.sub, room) } else { 0 };
                 let mut x = vx;
-                for (j, item) in items.iter().enumerate() {
+                if from > 0 {
+                    x = put(buf, x, y, 1, "…", t.dim.patch(base)) + 2;
+                }
+                for (j, item) in items.iter().enumerate().skip(from) {
                     let s = if active && j == f.sub { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
                     if x + u(w(item)) >= inner.right() {
                         put(buf, x, y, 2, "…", t.dim.patch(base));
@@ -853,9 +859,31 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
     );
 }
 
+/// The first of `items` (each followed by two columns) to draw so that item `focus` fits in `room` columns, a "…" and
+/// its two columns before it when that isn't the first.
+fn first_shown(items: &[String], focus: usize, room: usize) -> usize {
+    if items.is_empty() {
+        return 0;
+    }
+    let width = |range: &[String]| range.iter().map(|i| w(i) + 2).sum::<usize>();
+    let focus = focus.min(items.len() - 1);
+    (0..=focus).find(|&from| width(&items[from..=focus]) + if from > 0 { 3 } else { 0 } < room).unwrap_or(focus)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_chain_starts_where_its_focused_item_fits() {
+        assert_eq!(first_shown(&[], 0, 60), 0);
+        let items: Vec<String> = (1..=8).map(|i| format!("{i} Claude Code · model-{i}")).collect();
+        assert_eq!(first_shown(&items, 0, 60), 0);
+        let from = first_shown(&items, 7, 60);
+        assert!(from > 0 && from <= 7, "{from}");
+        let width: usize = items[from..].iter().map(|i| w(i) + 2).sum::<usize>() + 3;
+        assert!(width < 60, "the last one fits");
+    }
 
     #[test]
     fn auto_shows_the_size_the_agent_compacts_at_on_its_own() {

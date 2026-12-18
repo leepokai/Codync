@@ -220,6 +220,13 @@ internal sealed class AnalyticsEvent(val name: String) {
             mapOf("outcome" to JsonPrimitive(if (failure == null) "played" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
     }
     /**
+     * Dictation's microphone took [delayMs] to deliver its first sound while the pill already ran: what was said meanwhile
+     * was lost (iOS `dictationSoundLate`).
+     */
+    data class DictationSoundLate(val delayMs: Long) : AnalyticsEvent("dictation_sound_late") {
+        override val properties get() = mapOf("delay_ms" to JsonPrimitive(delayMs), "pill_shown" to JsonPrimitive(true))
+    }
+    /**
      * Something another app shared went to a bot (`ShareToBot`), was held for its offline computer, or failed ([error]
      * set only then): how many files, whether it had text, whether the bot came from Recent. Never names or content.
      */
@@ -357,7 +364,7 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
-internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
+internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply"), Question("question") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 
 /** [AnalyticsEvent.PlanUnavailable]'s `at`: the + menu's Plan, or `/plan` picked from the list or sent bare. */

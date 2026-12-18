@@ -238,6 +238,12 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<VoiceNoteFailure>,
     },
+    /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the recording pill already ran, so
+    /// what was said meanwhile was lost.
+    DictationSoundLate {
+        delay_ms: u64,
+        pill_shown: bool,
+    },
     FilePreviewOpened {
         kind: PreviewKind,
         outcome: PreviewOutcome,
@@ -923,6 +929,8 @@ pub enum OutsideThread {
     Thread,
     /// A group chat: the row opens its group.
     Reply,
+    /// The row a thread's question left in the bot's chat: it opens that thread.
+    Question,
     #[serde(other)]
     Other,
 }
@@ -1139,6 +1147,10 @@ mod tests {
             (
                 json!({"event": "voice_note_played", "app": "desktop", "outcome": "failed", "error": "load"}),
                 Event::VoiceNotePlayed,
+            ),
+            (
+                json!({"event": "dictation_sound_late", "app": "desktop", "delay_ms": 900, "pill_shown": false}),
+                Event::DictationSoundLate,
             ),
             (
                 json!({"event": "file_preview_opened", "app": "desktop", "kind": "pdf", "outcome": "failed", "error": "content"}),

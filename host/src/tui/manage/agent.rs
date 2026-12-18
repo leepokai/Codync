@@ -200,10 +200,13 @@ impl App {
         Some(Overlay::Agent(a))
     }
 
-    pub(super) fn start_setup(&mut self, backend: &str, step: &str, method: Option<&str>, size: &Value) {
+    pub(in crate::tui) fn start_setup(&mut self, backend: &str, step: &str, method: Option<&str>, size: &Value) {
         let mut body = json!({"backend": backend, "step": step, "cols": size["cols"], "rows": size["rows"]});
         if let Some(m) = method {
             body["method"] = m.into();
+        }
+        if self.browser_sign_in && step == "login" {
+            body["loginMode"] = "browser".into();
         }
         let install = matches!(step, "install" | "node");
         self.sheet("agentSetup", body, Reply::Setup { login_profile: None, install });
@@ -264,8 +267,11 @@ impl App {
             return;
         }
         let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
-        let body =
+        let mut body =
             json!({"backend": backend, "step": "login", "loginProfile": login_profile, "cols": cols, "rows": rows});
+        if self.browser_sign_in {
+            body["loginMode"] = "browser".into();
+        }
         self.sheet("agentSetup", body, Reply::Setup { login_profile: Some(login_profile.to_owned()), install: false });
         self.flash("Opening the terminal…");
     }

@@ -112,7 +112,7 @@ export type AnalyticsEvent =
   /** A bot's fallbacks (or its threads') were put in another order in its settings form. */
   | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
-  | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
+  | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' | 'question' }
   /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. */
   | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean }
   | { event: 'group_task_opened'; found: boolean }
@@ -123,6 +123,9 @@ export type AnalyticsEvent =
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
       /** Gemini's Google Search was on; `searches`: answers with its suggestions (never the query). */
       google_search?: true; searches?: number }
+  /** Dictation with a provider: the open microphone's first sound came late (`SOUND_LATE_MS`). `pill_shown`: the pill already
+   * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the pill waited for the sound. */
+  | { event: 'dictation_sound_late'; delay_ms: number; pill_shown: boolean }
   | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
   /** A disconnected SSH computer's connection attempt reached a step it no longer shows. */
   | { event: 'ssh_step_after_disconnect' }

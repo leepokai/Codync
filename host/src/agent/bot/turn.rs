@@ -136,16 +136,29 @@ impl Actor {
         }
     }
 
-    /// Holds an app's thread to its ceiling (`work::ceiling_of`) for the agent and folder it has now; whether it was
-    /// held to Ask for want of the sandbox. A group chat's ceiling is its room turn's (another computer's request), set
-    /// as the queue took the turn: not overwritten here.
+    /// Holds an app's thread to its ceiling (`work::ceiling_of`) combined with the level of the messages this turn
+    /// handles (`self.turn_carried`), for the agent and folder it has now; whether it was held to Ask for want of the
+    /// sandbox. A group chat's ceiling is its room turn's (another computer's request), set as the queue took the
+    /// turn: not overwritten here.
     pub(super) fn hold_to_ceiling(&self) -> bool {
         if !self.cfg.is_thread() || self.cfg.is_group_chat() {
             return false;
         }
-        let (access, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
-        self.hub.ceilings.set(&self.cfg.id, access);
+        let (own, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
+        let entries = self.turn_carried.unwrap_or(crate::chat::team::Hold::FREE);
+        let hold = work::level::for_thread(own, entries);
+        self.hub.ceilings.hold(&self.cfg.id, hold);
         held_to_ask
+    }
+
+    /// Computes the hold required by `entry_ids` on this thread (`Hold::FREE` for non-threads or group chats).
+    pub(super) fn entries_hold(&self, entry_ids: &[String]) -> crate::chat::team::Hold {
+        if !self.cfg.is_thread() || self.cfg.is_group_chat() {
+            return crate::chat::team::Hold::FREE;
+        }
+        let by = work::external::of_thread(&self.hub.store, &self.cfg);
+        let entries: Vec<Entry> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
+        work::level::hold(by.as_ref(), entries.iter().map(|e| &e.data))
     }
 
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
@@ -157,6 +170,9 @@ impl Actor {
         hidden: bool,
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
+        if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
+            self.turn_carried = Some(self.entries_hold(entry_ids));
+        }
         self.begin_task_source();
         // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
         // The queue also checks before group turns and bot replies, where the ceiling comes with the queued item.
@@ -180,6 +196,7 @@ impl Actor {
         // A group chat's dreaming is its bot's: the user's words in the room reach it (`Cmd::Dream`).
         self.turn_text = if from_user { Some(text.to_owned()) } else { self.room_words() };
         self.turn_entries = if from_user { entry_ids.to_vec() } else { Vec::new() };
+        self.turn_all_entries = entry_ids.to_vec();
         // A room turn answers the user's message in the room; another turn, the messages it was given.
         let answered = self.active_group.as_ref().map_or(self.turn_entries.as_slice(), |g| g.answers.as_slice());
         let opens = self.prompt_call.take().filter(|call| crate::chat::calls::is_live(&self.hub.store, call));
@@ -187,6 +204,7 @@ impl Actor {
         self.reset_turn_state();
         let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops));
         self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
+        work::thread_turn_starts(&self.hub, &self.cfg, entry_ids);
         if hidden {
             self.hidden_turn();
         } else {
@@ -232,6 +250,7 @@ impl Actor {
         self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
         if let Some(sid) = session {
             self.sync_mode(&sid).await?;
+            self.mark_held(entry_ids);
             self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
             self.sync_fast_mode(&sid).await;
         }
@@ -596,6 +615,7 @@ impl Actor {
             self.note_left_detached(running.clone());
         }
         self.turn = None;
+        self.turn_carried = None;
         self.reply_hops = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
         self.set_inflight(false);

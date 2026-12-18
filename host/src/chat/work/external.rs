@@ -4,7 +4,9 @@
 //! framed as its words, never the user's own (`prompt::of_entry`, `chat::context`).
 
 use super::tasks::{self, Setup, Status, Task};
+use crate::access::Sender;
 use crate::chat::team::control::Level;
+use crate::chat::team::control::clients::{CLOUD, LOCAL};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Store};
@@ -23,14 +25,37 @@ pub struct StartedBy {
     pub label: String,
     /// The level its turns run at.
     pub level: Level,
+    /// Who it is to the access rules (`Sender::word`): an app, a session or a cloud assistant. Empty on a thread
+    /// started before it was kept: then an app's by its id, else none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from: String,
+    /// The level the app itself held the call to: its `accessLimit`, whatever its rule for the bot, or an `approval`
+    /// below that rule. Kept apart from `level`, so no change of the rule undoes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Level>,
 }
 
 impl StartedBy {
-    /// How a message of the app's is marked in the thread: whose it is, and that memory never takes it as the user's
-    /// own words (`pasted`).
+    /// How a message of the app's is marked in the thread: whose it is, its level (the one the app has now, which
+    /// `by` was made with), and that memory never takes it as the user's own words (`pasted`).
     pub fn mark(&self, data: &mut Value, text: &str) {
-        data["mcp"] = json!({"label": self.label, "client": self.client});
+        data["mcp"] = json!({"label": self.label, "client": self.client, "from": self.from});
+        if let Some(limit) = self.limit {
+            data["mcp"][super::level::LIMIT] = limit.word().into();
+        }
         data["pasted"] = json!([text]);
+        super::level::stamp(data, self.level.ceiling());
+    }
+
+    /// Who it is to the access rules: one trust domain ([`super::level`]).
+    pub fn sender(&self) -> Option<Sender> {
+        Sender::parse(&self.from).or_else(|| {
+            let invalid = self.client.is_empty()
+                || self.client == "*"
+                || [LOCAL, CLOUD].contains(&self.client.as_str())
+                || self.client.starts_with(CLOUD);
+            (!invalid).then(|| Sender::App(self.client.clone()))
+        })
     }
 }
 

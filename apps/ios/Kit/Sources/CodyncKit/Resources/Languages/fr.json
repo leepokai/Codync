@@ -2763,6 +2763,11 @@
   "Limit waiting requests to bots": "Limiter les demandes en attente aux bots",
   "Refuse the bot's requests to other bots while this many wait to start.": "Refuser les demandes du bot à d’autres bots tant que ce nombre attend de démarrer.",
   "From thread {name}": "Du fil « {name} »",
+  "From {app}": "De {app}",
+  "From {app}'s thread {name}": "Du fil « {name} » de {app}",
+  "From another thread": "D’un autre fil",
+  "Held to {level} for this turn": "Traité en « {level} » pour ce tour",
+  "Answer held to {level}": "Réponse en « {level} »",
   "Waiting for another thread": "En attente d’un autre fil",
   "Waiting for another bot": "En attente d’un autre bot",
   "Limit messages between threads": "Limiter les messages entre fils",
@@ -3016,5 +3021,7 @@
   "Each device's own setting": "Le réglage de chaque appareil",
   "No alerts on this computer": "Aucune alerte sur cet ordinateur",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Un téléphone avec Codync reçoit les mêmes alertes, c’est donc désactivé au départ. Rien ne s’affiche quand la discussion est ouverte.",
-  "Quiet updates": "Mises à jour silencieuses"
+  "Quiet updates": "Mises à jour silencieuses",
+  "Model list not loaded": "Liste des modèles non chargée",
+  "Already in this list": "Déjà dans cette liste"
 }

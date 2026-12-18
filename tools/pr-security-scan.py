@@ -21,13 +21,19 @@ AIMED_AT_AI = re.compile(
 # Zero-width, bidi overrides and isolates, word joiners, BOM, and tag characters.
 HIDDEN = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
 # Files that steer agents working in this repository, the cloud reviewers' settings included.
-STEERS_AGENTS = re.compile(r"(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md|REVIEW\.md|greptile\.json)$|(^|/)\.(claude|agents|cursor|greptile)/|^\.github/copilot|^\.github/triagers\.json$")
-# Files that run on CI, on commit, or while building and installing.
+STEERS_AGENTS = re.compile(r"(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md|REVIEW\.md|greptile\.json|\.mcp\.json)$|(^|/)\.(claude|agents|codex|cursor|greptile)/|^\.github/copilot|^\.github/triagers\.json$")
+# Files that run on CI, on commit, or while building and installing, pick the dependencies or toolchain, or change how
+# git shows a diff (.gitattributes). tools/pr-outside-files.py fails an outside pull request that touches these or
+# STEERS_AGENTS.
 RUNS_CODE = re.compile(
     r"^\.github/|^\.githooks/|(^|/)tools/|(^|/)package(-lock)?\.json$|(^|/)Cargo\.(toml|lock)$|"
     r"(^|/)[^/]+\.gradle(\.kts)?$|(^|/)gradle(-wrapper)?\.properties$|(^|/)libs\.versions\.toml$|(^|/)rust-toolchain(\.toml)?$|"
     r"(^|/)\.cargo/|(^|/)\.npmrc$|(^|/)wrangler\.(toml|jsonc?)$|(^|/)[^/]+\.config\.[cm]?[jt]s$|"
-    r"(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1)$|^\.gitleaks\.toml$|^\.semgrepignore$"
+    r"(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1|bat|cmd)$|^\.gitleaks\.toml$|^\.semgrepignore$|"
+    r"(^|/)build\.rs$|(^|/)buildSrc/|(^|/)gradlew$|(^|/)gradle/wrapper/|(^|/)binding\.gyp$|"
+    r"(^|/)(yarn\.lock|\.yarnrc(\.yml)?|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs|bun\.lockb?|bunfig\.toml|npm-shrinkwrap\.json)$|^host/vendor/|^packaging/|\.xcodeproj/|\.xcworkspace/|"
+    r"(^|/)Makefile$|\.mk$|(^|/)\.git(attributes|modules)$|(^|/)\.(husky|devcontainer|vscode)/|(^|/)lefthook[^/]*$|"
+    r"(^|/)\.envrc$|(^|/)\.pre-commit-config\.yaml$|(^|/)electron-builder[^/]*$"
 )
 
 

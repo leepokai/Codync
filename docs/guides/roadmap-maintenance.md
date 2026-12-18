@@ -60,4 +60,5 @@ from its detailed plan; never mark unavailable validation as passed.
   plans and select the next milestone against the personal-first roadmap.
 
 If maintenance is automated later, define its owner, permissions, schedule and failure reporting separately.
-No routine described here authorizes skipping review gates or publishing messages to external contributors.
+No routine described here authorizes skipping review gates. Comments to external contributors follow
+[comments to authors](issue-pr-review.md#comments-to-authors).

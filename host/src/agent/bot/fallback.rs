@@ -749,10 +749,8 @@ impl Actor {
             return self.offline_notice(data, text);
         }
         // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
-        let resend = self.resend_at();
-        if let Some(at) = resend {
-            data["resend"] = json!(fallback::resend::Notice { at, state: fallback::resend::State::Pending });
-        }
+        // The notice says so once it joins the wait (`wait_for_reset`): one a dead host left out of it says nothing.
+        let resend = self.resend_at().filter(|at| self.hold_until(*at));
         match fallback::reason::of(error) {
             Some(Reason::UsageLimit | Reason::OutOfCredits | Reason::RateLimited | Reason::Overloaded)
                 if self.base.fallbacks.is_empty() =>
@@ -893,5 +891,80 @@ mod tests {
         let mut next = fallback::effective(&sonnet, 0);
         keep_settled_model(&old, &sonnet, &on_opus, &mut next);
         assert_eq!(next.model.as_deref(), Some("sonnet"), "the user picked another model");
+    }
+
+    /// A host killed between a failed turn's notice and the turn's end used to resume the turn and send it again too.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_that_waits_to_go_out_again_is_not_resumed_by_a_restart_too() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        for offline in [false, true] {
+            let dir = std::env::temp_dir().join(format!("codync-resend-{}", uuid::Uuid::new_v4()));
+            let cfg = turbo_cfg("resends", &dir, None, false);
+            let hub = crate::chat::calls::context::tests::hub();
+            let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+            let actor = &mut fixture.actor;
+            actor.turn = Some(1);
+            actor.relay.attempt =
+                Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into() });
+            actor.relay.exhausted = !offline;
+            actor.relay.offline = offline;
+            let (store, id) = (&hub.store, actor.cfg.id.clone());
+            let login = fallback::login::of(&actor.cfg);
+            rest::record(store, &login, Reason::UsageLimit, now_ms(), Some(now_ms() + 3_600_000));
+            actor.set_inflight(true);
+            assert!(crate::agent::bot::resumable(store, &id), "the turn runs");
+
+            actor.failure_notice(&anyhow::anyhow!("out of usage"), "The agent failed", "error");
+            let notices = hub.store.history(&id, i64::MAX, 10).expect("the chat reads");
+            let state = notices.iter().find_map(|e| e.data["resend"]["state"].as_str());
+            assert_eq!(state, (!offline).then_some("pending"), "its notice says when a limit's wait ends");
+            assert!(fallback::resend::waits(store, &id), "its messages go out again");
+            assert!(!crate::agent::bot::resumable(store, &id), "so a restart doesn't resume it as well");
+        }
+    }
+
+    /// A sign-in that sends the turn just before its notice joins the wait used to make it wait, and go out, again.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_sent_before_its_notice_joined_the_wait_doesnt_wait_again() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-resend-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = turbo_cfg("resends", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        actor.relay.attempt = Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into() });
+        let notice = hub.add_entry(&actor.lane, EntryKind::Notice, 1, &json!({"text": "out of usage"}));
+        let notice = notice.expect("a notice").id;
+
+        // Nothing waits any more: the sign-in took the waiting turn and sent it.
+        actor.wait_for_reset(now_ms() + 3_600_000, Some(notice.clone()));
+        assert!(!fallback::resend::waits(&hub.store, &actor.cfg.id), "its messages went out already");
+        assert_eq!(hub.store.entry(&notice).expect("kept").data["resend"]["state"], "sent");
+    }
+
+    /// `resumed_too` is the bug of one turn both resumed and sent again, not a newer turn cut off while one waits.
+    #[tokio::test]
+    async fn only_a_waiting_turn_that_is_also_resumed_is_reported() {
+        crate::agent::init_runtime();
+        for (started_after, reported) in [(-1, 1), (1, 0)] {
+            let hub = crate::chat::calls::context::tests::hub();
+            let cfg = crate::chat::calls::context::tests::bot("b", "B", "/tmp");
+            hub.store.save_bot(&cfg).expect("saved");
+            let notice = hub.add_entry(&Lane::main("b"), EntryKind::Notice, 1, &json!({"text": "out of usage"}));
+            let notice = notice.expect("a notice");
+            let wait = json!({"at": now_ms() + 3_600_000, "entries": ["e1"], "notices": [notice.id]});
+            hub.store.kv_set_json("fallback.resend.b", &wait).expect("it waits");
+            let started = (notice.created_at + started_after).to_string();
+            hub.store.kv_set("turn.inflight.b", &started).expect("a turn runs");
+
+            crate::agent::bot::spawn(hub.clone(), cfg).task.abort();
+            let events = hub.analytics.take_events();
+            let twice = |e: &&Value| e["event"] == "resend" && e["properties"]["outcome"] == "resumed_too";
+            assert_eq!(events.iter().filter(twice).count(), reported, "{events:?}");
+        }
     }
 }

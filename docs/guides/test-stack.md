@@ -47,6 +47,15 @@ What stops an outside contributor's code from reading this Mac at all is that it
 
 Run them one at a time: never start a test binary several times in parallel, or several copies of the suite, not even to hunt a flake. Repeat it one run after another, a few times at most. On 2026-11-04 parallel repeats left about 200 `claude -p /usage` processes behind, using 55 GB on a 32 GB Mac, and froze it.
 
+A host test that restarts its host waits for the turn to be over first (the bot's `status` is `idle`), not for its reply
+to show: the reply shows a little before the turn's end is saved. On Windows `common::stop` kills the host at once, so one
+stopped in between rightly resumes the turn and the agent gets a prompt the test didn't expect (`fallback_resend_e2e`,
+flaky 11 times in a week on Windows alone, December 2026).
+
+A host test that cuts something short with a time limit checks what the limit reached, from the fixture agent's log. A
+routine's limit counts its agent's start too, 2 s or more on a loaded Windows runner: `routine_retry_e2e`'s 2 s cut the
+run off before its agent was up, and the retry after it too (14 times in a week, December 2026).
+
 `tests/iphone_reconnect_e2e.rs` drives the iPhone's own store and channel (`HostRestartCatchUpTests.swift` in `apps/ios/Kit`, run with `tools/xcodebuild.sh` on a simulator) through `private-relay/` against a host it restarts, with 30 chats and five days of history, and checks the phone stays on the relay, its catch-up after each restart holds only what is new, and no relayed device link overflows. It needs macOS, Xcode and Node, so it runs in CI on the release pull request into `main` and every night ([phones in CI](#phones-in-ci)), or when asked, after `npm ci` in `private-relay`: `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`.
 
 ### Tests never touch the real repository
@@ -131,6 +140,7 @@ What made specs fail on CI and pass here, and what now stands in its way (counts
 - **Fixed sleeps.** A wait for a state on time alone (`page.waitForTimeout`) is long enough on this Mac and too short on a loaded runner; ESLint refuses it in `e2e/` unless the line says why (a check that something does *not* happen within a time, or a duration the app itself needs). Wait on the state instead: `expect(locator)`, `expect.poll`, `expect(…).toPass`, or `animationsDone(locator)` and `frames(page, n)` from `sandbox.ts`.
 - **Reading another spec's leftovers once.** A value read from rows another spec left (their dots, their order) can change while the spec runs: read it again inside the poll that compares against it (`notification-dots.spec.ts`).
 - **Clicking or dragging a row mid-slide.** Reordered roster rows and a bot's fallback rows slide into place for 420 ms (`useSlide`); a click or drag mid-slide can land on the row sliding past. Wait for the rows' animations to finish and check the row reads selected before pressing keys (`merged-roster.spec.ts`); drag with `dragRow`, which waits the same way. A click that finds another row under the pointer makes Playwright scroll the panel and retry, so a position measured before it no longer points at the row: wait with `animationsDone(rows)` before measuring and before clicking, and measure a row again before pressing it a second time (`fallback-reorder.spec.ts` on Linux CI).
+- **Clicking an embedded page while the list slides.** A narrower window makes the list narrower over 300 ms, and the artifact beside it slides along. Chromium gives a click on a page in a frame that is still moving to the app around it: Playwright reports the click as done and the page never hears it (`artifact.spec.ts` on Linux CI, 5 of 30 clicks at full speed). The frame already has its final size by then, so comparing sizes doesn't tell. `setViewport` waits for the list to stop, narrowing or getting its own width back.
 - **A key pressed before the focus moved.** A submenu takes the focus a frame or more after it shows, so a ← pressed as soon as it appears reached the parent menu, did nothing, and left the submenu open (`menu-keyboard.spec.ts`, about one run in four after another spec). Wait for the menu that should take the key to hold the focus (`menuHasFocus`) before pressing it.
 - **Reloading before a save is written.** `page.reload()` drops an IndexedDB write still in flight, so a chip removed just before "reopening" came back (`draft-files.spec.ts`). Wait until the saved state holds what the screen shows (its `savedFiles`) before reloading.
 - **A screenshot that left the app another size.** `locator.screenshot()` of an element that doesn't fit the window makes Chromium lay the whole page out at the element's size for the capture. On CI's Linux that capture sometimes never got its frame (runs 49053876991 and 49410546721, December 2026): the spec timed out on its last line (`work.spec.ts`, the 368 × 1518 Limits section), and the app stayed 368 wide, so the side panel covered the buttons that later specs of the shard click (`a thread waiting on the user…`, `workflow-canvas-bars.spec.ts`), their retries too. Take an element's picture with `shoot(locator, path)` from `sandbox.ts`, which saves the part the window shows and resizes nothing; ESLint refuses the other.
@@ -234,7 +244,7 @@ The workflow runs the base branch's copy of the script, but GitHub takes the wor
 the PR's tests run in the same job. So a PR that edits `.github/workflows/`, the script or the helpers it runs is never counted
 as proven (`PROVE_PATHS` in `tools/pr-gate.py`), and the check is a guard against tests that prove nothing, not against
 a hostile author: that is the [security check](security-check.md)'s job. `pr-gate.py` waits for the check on a `fix:`
-PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#steps)) accepts only a proven one.
+PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#merging-a-pull-request-itself)) accepts only a proven one.
 `node tools/pr-prove-test.mjs` tests the script.
 
 ### macOS only on release pull requests
@@ -257,7 +267,7 @@ Some screens need an agent the host knows by name: an agent's sheet in Extension
 
 The one stand-in so far is `host/tests/fixtures/bin/devin`, for the Devin CLI: an agent whose account login profiles sign in in a terminal and keep the login as a file in the profile's folder. What each of its commands does, and how to try one by hand, is in [`host/tests/fixtures/bin/README.md`](../../host/tests/fixtures/bin/README.md).
 
-**What runs on it.** `e2e/login-profiles.spec.ts` (with `fallback-resend.spec.ts`, through `signedInAccount` and `finishStandInSignIn`), in the whole suite every time: Add account opens the sign-in terminal and leaving it signs nothing in; the row's Sign in finishes the sign-in and the row reads Signed in; a bot on the login profile answers from it; the bot's settings move it back to the default login and its fallbacks follow; an API key login profile gets its keys from its sign-in card and its key form; and each login profile is removed once no bot uses it. A spec that needs a stand-in asks for it with `standInAgent` (`e2e/sandbox.ts`), which checks the agent's `path` in `hello` is the script and fails with the command to start the sandbox when it isn't.
+**What runs on it.** `e2e/login-profiles.spec.ts` (with `fallback-resend.spec.ts` and `agent-switch-sign-in.spec.ts`, through `signedInAccount` and `finishStandInSignIn`), in the whole suite every time: Add account opens the sign-in terminal and leaving it signs nothing in; the row's Sign in finishes the sign-in and the row reads Signed in; a bot on the login profile answers from it; the bot's settings move it back to the default login and its fallbacks follow; an API key login profile gets its keys from its sign-in card and its key form; and each login profile is removed once no bot uses it; a bot moved off a signed-out login profile from its model chip has its sign-in card cancelled. A spec that needs a stand-in asks for it with `standInAgent` (`e2e/sandbox.ts`), which checks the agent's `path` in `hello` is the script and fails with the command to start the sandbox when it isn't.
 
 **Phones.** A phone paired with a `--cdp` sandbox (as `after-code-change` pairs them) sees the stand-in Devin as installed too. The Maestro flow `apps/maestro/login-profiles.yaml` (tag `agents`) gives each phone an agent whose accounts sign in in a terminal: the iPhone the first in the host's list, which is a real agent on the computer (Claude Code when it is installed), and Android the last, which in such a sandbox is the stand-in Devin. The flow adds its login profiles through the host API and never opens a sign-in, so neither half signs an account in; the iPhone's half still runs on the real agent's CLI.
 
@@ -323,7 +333,8 @@ A change is walked locally on the phone and desktop app of the computer it's dev
 | Linux | Android emulator | Linux app | iPhone: the release pull request into `main` |
 | Windows | Android emulator | Windows app | iPhone: the release pull request into `main` |
 
-An outside contributor's pull request is the exception: until the maintainer approves it for this Mac, its code is
+An outside contributor's pull request is normally only read ([our own version](issue-pr-review.md#our-own-version)). One the
+maintainer wants merged itself is the exception: until the maintainer approves it for this Mac, its code is
 built, tested and walked only in the `codync-untrusted` Lima VM (the Linux app's Playwright specs with
 `tools/untrusted-vm.py desktop-e2e`), and a walk that needs the iPhone simulator or the macOS app waits for that
 approval ([running outside code](security-check.md#running-outside-code)).

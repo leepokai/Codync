@@ -26,7 +26,7 @@ UI: *About usage analytics…*) shows the same promise in the app, in one text p
   (`resources/installer.nsh`): *No* runs `codync-host analytics off`; *Yes* leaves the setting
   as it is (on for a new computer), so the first launch can still report `host_setup_failed`.
   Known gap: a reinstall answered *No* over an app that last saw analytics on can still report
-  one `host_setup_failed` if the host never starts (the app's `host-prefs.json` copy is stale).
+  `host_setup_failed` (once per stage and reason) if the host never starts (the app's `host-prefs.json` copy is stale).
   Open source code signing (SignPath) requires this for a signed installer; the Mac and Linux
   packages have no install step that could ask.
 - **Identity.** Every device gets a person profile. Signed in to a Codync account: the Clerk
@@ -109,8 +109,10 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   `cli`, not counted when the host isn't running. The desktop app queues them until the host answers; when it
   can't get a working host at all, its main process reports `host_setup_failed` straight to
   PostHog, only while the host's last answer said sharing is on (or on a first install, before
-  the host stored any setting). It turns sharing on or off with `setAnalytics`; `hello` carries
-  `analytics: true | false`.
+  the host stored any setting), and `host_setup_recovered` at the host's next `hello`, as the same
+  person. It sends them as the host's install id (`hello`'s `hostId`, kept in `host-prefs.json`),
+  so they join the host's own events, or the app's own id before any host answered. It turns
+  sharing on or off with `setAnalytics`; `hello` carries `analytics: true | false`.
 - **iPhone** (`CodyncKit` analytics client, no SDK) and **Android** (`Analytics.kt`, its port)
   send their own app-level events straight to PostHog. Widgets and the notification extension
   never send. The iPhone's share extension has neither the install ID nor the Settings switch, so
@@ -184,7 +186,7 @@ caught, function names, and file names and line numbers inside Codync's code (on
 code addresses and binary UUIDs instead); an absolute path keeps only its file name. Never the
 error's message: only a panic message or a handled failure's name written as a literal in the
 code, the fixed start of a runtime panic whose rest carries data (`OS can't spawn worker thread`,
-`index out of bounds`), an Electron crash reason, helper name and exit code, the failed
+`index out of bounds`) with the number of an OS error at its end (`(os error 1455)`, not its text), an Electron crash reason, helper name and exit code, the failed
 step and HRESULT of a Windows notification, or a signal name. Release host builds are
 stripped, so a host panic is its location only.
 

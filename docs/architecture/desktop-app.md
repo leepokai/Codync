@@ -34,6 +34,16 @@ reaching the end of a history response determines when there are no earlier mess
 The renderer owns all state; closing the window hides it, so the menu bar keeps its data.
 HTTP to the host leaves from the main process (the loopback API has no CORS).
 
+Every 5 s the main process checks its host (`src/shared/host-setup.ts`, used by `host-controller.ts`): something
+answers on the port, it is a Codync host of this environment, its token reads, and (not against a `CODYNC_PORT` dev
+host) it runs this app's own host binary, same contents and path. Another build is replaced right away with
+`codync-host install`, which stops the old service and waits for it to exit first, once per build (again once the
+app's host has answered in between): one still answering after that isn't a service the app can stop, and the window
+names its path. The app reads its own host binary's hash again before replacing, keeping the last good one, and retries
+an unreadable one on every check, so a passing lock (an update, antivirus) doesn't leave it stuck. Six failed checks in a row show the failure
+with Try again, and report it as `host_setup_failed` with the check that failed as its `reason`
+([analytics events](../reference/analytics-events.md)).
+
 Unsent composer text is kept per computer, separately for every bot, and saved to
 `localStorage`, so switching conversations or restarting the app restores the exact text; the draft's attached files
 are kept in IndexedDB the same way ([draft lifetime](../guides/composer.md#draft-lifetime)). Submitting clears only that conversation's draft. Drafts are

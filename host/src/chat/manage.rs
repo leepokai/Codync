@@ -269,7 +269,9 @@ pub(crate) async fn execute_create(hub: &Arc<Hub>, payload: &Value) -> Result<Va
 pub(crate) fn check_create(hub: &Hub, payload: &Value) -> Option<Result<Value>> {
     let id = payload["cfg"]["id"].as_str()?;
     let made = agent_bot(hub, id).ok()?;
-    Some(Ok(json!({"bot": setup(hub, &made)})))
+    let note =
+        "created before a host restart cut this call off: its routines may not all be saved, check with list_team";
+    Some(Ok(json!({"bot": setup(hub, &made), "note": note})))
 }
 
 /// The bot (or thread) a payload names at `key`, as it is now.

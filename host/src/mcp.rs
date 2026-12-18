@@ -487,12 +487,23 @@ fn broke_off(res: &reqwest::Result<reqwest::Response>) -> bool {
     }
 }
 
+/// How many more times an `awaitAction` whose own answer broke off asks again.
+const AWAIT_AGAIN: usize = 3;
+
 /// The answer of a call whose answer broke off, when it asked for one of Codync's own actions: the host keeps what
 /// the action did (`awaitAction`, which waits for it to end). None when it asked for none, or the host can't tell.
 async fn awaited(port: u16, token: &str, body: &Value) -> Option<Value> {
     let ask = json!({"botId": body.get("botId")?, "callId": body["callId"]});
     let wait = crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30);
-    let res = host_call(port, token, crate::actions::AWAIT, &ask, wait).await.ok()?;
+    // A host that restarts again while this waits breaks this answer off too: ask again, a few times.
+    let mut res = host_call(port, token, crate::actions::AWAIT, &ask, wait).await;
+    for _ in 0..AWAIT_AGAIN {
+        if !broke_off(&res) {
+            break;
+        }
+        res = host_call(port, token, crate::actions::AWAIT, &ask, wait).await;
+    }
+    let res = res.ok()?;
     let ok = res.status().is_success();
     let answer: Value = res.json().await.ok()?;
     if ok {

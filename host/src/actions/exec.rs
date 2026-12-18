@@ -37,6 +37,14 @@ impl Kind {
     }
 }
 
+/// Waits, at host start, for what `kind` reads to be loaded: an approved start mustn't miss a server the last host
+/// saved, which the dev servers read back in the background (`dev_servers::scan_loop`).
+pub(super) async fn loaded(hub: &Hub, kind: Kind) {
+    if kind == Kind::DevServer {
+        hub.dev_servers.restored().await;
+    }
+}
+
 /// Does `kind` with `payload` (`carded`: the user allowed it on a card).
 pub(super) async fn run(hub: &Arc<Hub>, kind: Kind, payload: &Value, carded: bool) -> Result<Value> {
     match kind {

@@ -322,10 +322,15 @@ Each phase is its own PR into `dev`, through after-code-change.
    - The actor writes the card's id into the row before the call hears of it, so an expiry in between closes the card.
    - A turn that ends expires its bot's pending rows; an actor that stops without keeping its agent expires them as
      "the host restarted"; a failed or unclaimed take-over does the same.
-   - The test host keeps its port across `Host::restart`, as an installed host does: the bridge's `--port` is fixed.
-   - `approved` and `executing` can't be stopped at on purpose in a spawned host, so they are restore tests on a test
-     hub (`actions::tests`), and the kill harness covers `pending`, clean and SIGKILL
-     (`handoff_e2e::a_dev_server_card_waiting_across_a_host_restart_still_works_or_expires_with_its_call`).
+   - A kept agent's test host comes back on its port (`Host::restart_on_same_port`), as an installed host does: the
+     bridge's `--port` is fixed.
+   - The kill harness (`handoff_e2e`, clean and SIGKILL) leaves a dev server's action `pending`, `approved` or
+     `executing` (the last two set in the database between the hosts, its card answered as a press leaves it) and
+     checks what the next host does; `actions::tests` covers the same states and the stale, denied, cancelled and
+     unreadable-level cases on a test hub.
+   - Approved and executing actions found at start wait for what they read to be loaded: a dev server's for the
+     saved servers (`DevServers::restored`), which come back in the background after `Hub::start`.
+   - A row whose payload `version` this host doesn't know fails rather than runs.
    - A failure nobody waits on any more (a restored run) leaves an error notice where its card is.
 3. **The actor row.** `Durable`, the `durable` table, `#[derive(Handoff)]` on `Actor`/`Conn`, `Kept` and
    `turn.inflight` replaced, the queue persisted. Written as state changes, so a crashed host's agent can be adopted.

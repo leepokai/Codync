@@ -214,6 +214,8 @@ pub struct DevServers {
     agents: Mutex<BTreeMap<String, Agent>>,
     /// Wakes the port scan for a server that just started.
     wake: Notify,
+    /// Set once the saved servers are read back at start (`scan::resume`): what an action checks waits for it.
+    restored: watch::Sender<bool>,
 }
 
 impl DevServers {
@@ -299,6 +301,11 @@ impl DevServers {
         if tokio::time::timeout(STOP_WAIT, futures::future::join_all(waits)).await.is_err() {
             tracing::warn!("some dev servers didn't stop in time");
         }
+    }
+
+    /// Once the saved servers are read back at start: before, [`Self::same`] would miss one still saved.
+    pub(crate) async fn restored(&self) {
+        let _ = self.restored.subscribe().wait_for(|done| *done).await;
     }
 
     fn same(&self, bot: &str, folder: &str, command: &str) -> Option<String> {

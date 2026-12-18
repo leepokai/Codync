@@ -238,9 +238,9 @@ async fn execute(hub: Arc<Hub>, id: String, restored: bool) {
     if !hub.move_action(&start).unwrap_or(false) {
         return;
     }
-    let done = match (Kind::parse(&row.kind), readable(&row.access)) {
+    let done = match (Kind::parse(&row.kind).filter(|_| row.version == VERSION), readable(&row.access)) {
         (Some(kind), true) => exec::run(&hub, kind, &row.payload, true).await,
-        (None, _) => Err(Refused::error("invalid", format!("this host can't do a {} action", row.kind))),
+        (None, _) => Err(Refused::error("invalid", format!("this host can't do this {} action", row.kind))),
         (_, false) => Err(Refused::error("invalid", NO_ACCESS)),
     };
     finish(&hub, &row, &done, restored);
@@ -336,13 +336,22 @@ pub fn restore(hub: &Arc<Hub>) {
         }
     }
     for row in hub.store.actions_in(ActionState::Approved).unwrap_or_default() {
-        tokio::spawn(execute(hub.clone(), row.id, true));
+        let hub = hub.clone();
+        tokio::spawn(async move {
+            if let Some(kind) = Kind::parse(&row.kind) {
+                exec::loaded(&hub, kind).await;
+            }
+            execute(hub, row.id, true).await;
+        });
     }
     for row in hub.store.actions_in(ActionState::Executing).unwrap_or_default() {
         let hub = hub.clone();
         tokio::spawn(async move {
-            let found = match Kind::parse(&row.kind) {
-                Some(kind) => exec::check(&hub, kind, &row.payload).await,
+            let found = match Kind::parse(&row.kind).filter(|_| row.version == VERSION) {
+                Some(kind) => {
+                    exec::loaded(&hub, kind).await;
+                    exec::check(&hub, kind, &row.payload).await
+                }
                 None => None,
             };
             finish(&hub, &row, &found.unwrap_or_else(|| Err(Refused::error("interrupted", INTERRUPTED))), true);

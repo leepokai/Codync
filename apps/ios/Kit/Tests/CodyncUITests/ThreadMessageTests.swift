@@ -879,6 +879,18 @@ private func reconnectChecksOnlyTheMessageAskedToBeRemoved(_ outcome: QueuedRemo
         #expect(await until { transcript().queue(working: true).first?.rev == 4 })
     }
     #expect(transcript().queue(working: true).map(\.id) == (outcome == .stillQueued ? ["q1", "q2"] : ["q2"]))
+    if outcome == .stillQueued {
+        await fake.holdHistory(1)
+        await fake.set(.connecting)
+        try #require(await until { store.acceptedDraftStamp == nil })
+        await fake.set(.ready(.direct))
+        try #require(await until { await fake.eventSubscriptionCount == 3 })
+        await fake.emit(#"{"type":"hello","hostId":"h1","rev":6,"catchUp":1}"#)
+        await fake.emit(threadBotEvent(rev: 6))
+        try #require(await until { await fake.historyRequests == [3, 3] })
+        await fake.answerHistory(1, with: #"{"entries":[]}"#)
+        #expect(await until { transcript().rest.map(\.id) == ["q2"] })
+    }
     #expect(await fake.calls.filter { $0 == "unqueue" }.count == 1)
 }
 

@@ -258,7 +258,7 @@ private suspend fun AppStore.retryRemovedThreadSend(taskId: String, send: Pendin
 internal fun AppStore.updateThreadReceipts(streamReceipt: Boolean = false, update: (AppState) -> AppState): AppState {
     val before = state.value
     val after = mutableState.updateAndGet(update)
-    threadUnqueues.values.removeAll { !it.isHeld(after) }
+    threadUnqueues.values.removeAll { it.queuedRow(after) == null }
     if (before.threadSendEvidence.any { (nonce, evidence) ->
             evidence is ThreadSendEvidence.Live && after.threadSendEvidence[nonce] !is ThreadSendEvidence.Live &&
                 after.threadSends.values.any { sends -> sends.any { it.nonce == nonce } }
@@ -299,9 +299,19 @@ internal fun AppStore.steerThread(botId: String, taskId: String, entry: Entry) =
     command("steer", body("botId" to botId, "taskId" to taskId, "entryId" to entry.id), queuedKey(entry))
 
 internal data class ThreadUnqueue(val target: ThreadDraftTarget, val sync: ThreadRetrySync, val entry: Entry) {
-    fun isHeld(state: AppState): Boolean =
-        state.threadHistoryEpoch == sync.epoch && entry in state.threadEntries[target.threadId].orEmpty()
+    fun matches(row: Entry): Boolean =
+        row.id == entry.id && row.botId == entry.botId && row.seq == entry.seq && row.kind == entry.kind &&
+            row.clientNonce == entry.clientNonce
+
+    fun queuedRow(state: AppState): Entry? = state.threadEntries[target.threadId].orEmpty().firstOrNull { it.id == entry.id }
+        ?.takeIf {
+            state.threadHistoryEpoch == sync.epoch && matches(it) && (it == entry || it.rev > entry.rev) &&
+                it.isRemovableThreadQueueRow() && !state.threadEntryWasRemoved(it)
+        }
 }
+
+private fun Entry.isRemovableThreadQueueRow(): Boolean =
+    isQueued && !isRemoved && !isToldToThread && isPersistedThreadRow()
 
 /** The row leaves on the Host's removal event, or when exact history confirms it is gone after reconnect. */
 internal fun AppStore.unqueueThread(botId: String, taskId: String, entry: Entry,
@@ -315,11 +325,14 @@ internal fun AppStore.unqueueThread(botId: String, taskId: String, entry: Entry,
         command("unqueue", request, queuedKey(entry))
         return
     }
-    if (!entry.isQueued || entry.isRemoved || entry.isToldToThread || !entry.isPersistedThreadRow()) return
+    if (!entry.isRemovableThreadQueueRow()) return
     val check = ThreadUnqueue(target, link.sync, entry)
     action(queuedKey(entry)) {
         link.write("unqueue", 20_000) {
-            if (!isCurrentThreadUnqueue(check, link, state.value)) throw IOException("The thread changed. Retry the action.")
+            val current = state.value
+            if (!isCurrentThreadUnqueue(check, link, current) || check.queuedRow(current) != entry) {
+                throw IOException("The thread changed. Retry the action.")
+            }
             val prior = threadUnqueues[entry.id]
             if (prior == null || prior.target != target || prior.entry != entry) threadUnqueues[entry.id] = check
             request
@@ -334,7 +347,7 @@ private fun AppState.threadUnqueueTarget(botId: String, taskId: String, threadId
 }
 
 private fun AppStore.isCurrentThreadUnqueue(check: ThreadUnqueue, link: ThreadDraftLink, now: AppState): Boolean =
-    link.isCurrent() && now.threadRetrySync() == link.sync && check.isHeld(now) && check.target.computerId == id &&
+    link.isCurrent() && now.threadRetrySync() == link.sync && check.target.computerId == id &&
         now.threadUnqueueTarget(check.target.botId, check.target.taskId, check.target.threadId) == check.target
 
 private suspend fun AppStore.recoverThreadUnqueues(botId: String, threadId: String, link: ThreadDraftLink) {
@@ -351,13 +364,15 @@ private suspend fun AppStore.recoverThreadUnqueues(botId: String, threadId: Stri
 }
 
 private suspend fun AppStore.recoverThreadUnqueue(check: ThreadUnqueue, link: ThreadDraftLink) {
-    val entry = check.entry
-    fun current(now: AppState) = threadUnqueues[entry.id] === check && isCurrentThreadUnqueue(check, link, now)
-    if (!current(state.value)) return
+    fun currentRow(now: AppState) = check.queuedRow(now)?.takeIf {
+        threadUnqueues[it.id] === check && isCurrentThreadUnqueue(check, link, now)
+    }
+    val entry = currentRow(state.value) ?: return
     val reply = link.write("history", 20_000) {
+        if (currentRow(state.value) != entry) throw IOException("The queued message changed.")
         buildJsonObject { put("botId", entry.botId); put("beforeSeq", entry.seq + 1); put("limit", 1) }
     }
-    if (!current(state.value)) return
+    if (currentRow(state.value) != entry) return
     val rows = reply.jsonObject["entries"] as? JsonArray ?: throw IOException("Couldn't check the removed message.")
     if (rows.size > 1) return
     val row = rows.singleOrNull()?.jsonObject?.let {
@@ -367,18 +382,18 @@ private suspend fun AppStore.recoverThreadUnqueue(check: ThreadUnqueue, link: Th
     if (row != null && (!row.isPersistedThreadRow() || row.botId != entry.botId || row.seq > entry.seq ||
             (row.seq == entry.seq) != (row.id == entry.id))) return
     val found = row?.takeIf { it.id == entry.id }
-    if (found != null && (found.kind != entry.kind || found.isToldToThread || found.rev < entry.rev)) return
+    if (found != null && (!check.matches(found) || found.isToldToThread || found.rev < entry.rev)) return
     historyChanges.withLock {
         currentCoroutineContext().ensureActive()
+        // A queued hit is not final: the Host can answer Remove before the actor takes the row out.
         updateThreadReceipts(streamReceipt = true) { now ->
             when {
-                !current(now) -> now
+                currentRow(now) != entry -> now
                 found == null -> now.withoutStaleQueuedCopy(entry)
                 found.rev > entry.rev -> now.receivingThreadHistory(entry.botId, link.sync.epoch, listOf(found), accepted = true)
                 else -> now
             }
         }
-        if (current(state.value)) threadUnqueues.remove(entry.id)
     }
 }
 
@@ -389,7 +404,7 @@ private fun AppState.withoutStaleQueuedCopy(entry: Entry): AppState {
 }
 
 private fun AppState.staleQueuedCopy(entry: Entry): Boolean =
-    entry.isQueued && !entry.isRemoved && threadQueueAbsences[entry.botId]?.get(entry.id)?.let { entry.rev <= it } == true
+    entry.isRemovableThreadQueueRow() && threadQueueAbsences[entry.botId]?.get(entry.id)?.let { entry.rev <= it } == true
 
 /** [send] among [taskId]'s messages on their way, in the place it had. */
 internal fun AppState.holdingThreadSend(taskId: String, send: PendingSend): AppState {

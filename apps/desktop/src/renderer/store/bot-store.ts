@@ -1306,6 +1306,7 @@ export class BotStore extends BotSync {
         if (row.rev > held.rev && !this.reconcileSavedThreadEdit(row, link.stream, { botId: origin.botId, queueRemoval: true })) {
           this.mergeThread(origin.threadId, [row])
         }
+        if (this.queuedUnqueueRow(origin)) return
       } else {
         if (held.rev !== before.rev) return
         this.discardUnqueuedThreadRow(held)

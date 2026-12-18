@@ -235,11 +235,11 @@ extension BotStore {
                   row.seq > 0, row.seq <= queued.seq, row.rev > 0, (row.seq == queued.seq) == (row.id == id) else { return }
             if row.id == id {
                 guard removal.matches(row), row.rev >= queued.rev else { return }
-                pendingThreadRemovals[id] = nil
                 if row.rev > queued.rev {
                     putThreadEntry(row, thread: thread)
                     threadHistoryRevision = max(threadHistoryRevision, row.rev)
                 }
+                if queuedRow(for: removal) == nil { pendingThreadRemovals[id] = nil }
                 return
             }
         }

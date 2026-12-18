@@ -2436,6 +2436,30 @@ test('a replacement stream keeps the exact queued row actionable', async (t) => 
   removals[1]!.reply({})
 })
 
+test('a thread removal still queued at reconnect is checked again without another write', async (t) => {
+  const { store, thread, queued, connect, removals, history, emit, entries } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  removals[0]!.reply({})
+  await nextTurn()
+  for (const waiting of [queued, { ...queued, rev: 134 }]) {
+    await connect(waiting.rev + 1, 0)
+    assert.equal(history.length, 1)
+    history.shift()!.reply({ entries: [waiting] })
+    await nextTurn()
+    assert.deepEqual(entries(), [waiting])
+    assert.equal(store.threadUnqueuePending(waiting), false)
+  }
+  emit({ ...queued, rev: 136 })
+  await connect(137, 0)
+  assert.equal(history.length, 1)
+  history.shift()!.reply({ entries: [] })
+  await nextTurn()
+  assert.deepEqual(entries().filter(row => !row.data.removed), [])
+  await connect(138, 0)
+  assert.equal(history.length, 0)
+  assert.equal(removals.length, 1)
+})
+
 test('an exact absence cannot erase a newer queued event', async (t) => {
   const { store, thread, queued, connect, removals, history, emit, entries } = await storeWithDeferredUnqueue(t)
   store.unqueue(queued, thread)

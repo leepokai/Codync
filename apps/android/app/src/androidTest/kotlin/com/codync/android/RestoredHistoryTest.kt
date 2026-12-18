@@ -1736,8 +1736,79 @@ class RestoredHistoryTest {
         }
     }
 
+    private enum class QueuedRemovalRace { Unchanged, LiveReordered, LookupReordered, ReorderedDuringLookup }
+
+    @Test fun aQueuedRemovalSurvivesAnEarlyLookupUntilALaterStreamConfirmsAbsence() {
+        for (race in QueuedRemovalRace.entries) withStore(query = { page() }, chatOpen = false) {
+            val (task, queued) = openQueuedThread()
+            val reordered = queued.copy(rev = 309, turn = queued.turn + 1)
+            val sibling = queued.copy(id = "other-queued", seq = queued.seq + 1, rev = 304)
+            receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(queued.botId, sibling)))
+            val requests = mutableListOf<String>()
+            val lookup = buildJsonObject { put("botId", queued.botId); put("beforeSeq", queued.seq + 1); put("limit", 1) }
+            withHistoryStream(305, 0) {
+                state.first { it.threadRetrySync() != null }
+                val link = threadRpc { method, request ->
+                    requests += method
+                    assertEquals("unqueue", method)
+                    assertEquals(body("botId" to BOT, "taskId" to task.id, "entryId" to queued.id), request)
+                    JsonObject(emptyMap())
+                }
+                unqueueThread(BOT, task.id, queued) { link }
+                actions[queuedKey(queued)]?.join()
+            }
+
+            val visible = if (race == QueuedRemovalRace.Unchanged) queued else reordered
+            withHistoryStream(308, 0) { events ->
+                state.first { it.threadRetrySync() != null }
+                suspend fun receiveReorder() {
+                    events.send(buildJsonObject {
+                        put("type", "threadEntry"); put("thread", queued.botId); put("entry", WireJson.encodeToJsonElement(reordered))
+                    })
+                    state.first { reordered in it.threadEntries[queued.botId].orEmpty() }
+                }
+                if (race == QueuedRemovalRace.LiveReordered) receiveReorder()
+                val link = threadRpc { method, request ->
+                    requests += method
+                    when (method) {
+                        "threadEntries" -> page()
+                        "history" -> {
+                            assertEquals(lookup, request)
+                            if (race == QueuedRemovalRace.ReorderedDuringLookup) {
+                                receiveReorder()
+                                page()
+                            } else page(visible)
+                        }
+                        else -> error("Unexpected request: $method")
+                    }
+                }
+                loadThread(BOT, queued.botId) { link }
+                assertEquals("$race", listOf(visible, sibling), state.value.threadEntries[queued.botId])
+            }
+
+            withHistoryStream(315, 0) {
+                state.first { it.threadRetrySync() != null }
+                val link = threadRpc { method, request ->
+                    requests += method
+                    when (method) {
+                        "threadEntries" -> page()
+                        "history" -> { assertEquals(lookup, request); page() }
+                        else -> error("Unexpected request: $method")
+                    }
+                }
+                loadThread(BOT, queued.botId) { link }
+                assertEquals("$race", listOf(sibling), state.value.threadEntries[queued.botId])
+                assertTrue(state.value.threadSendRemovals.isEmpty())
+                receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(queued.botId, visible)))
+                assertEquals(listOf(sibling), state.value.threadEntries[queued.botId])
+                assertEquals(listOf("unqueue", "threadEntries", "history", "threadEntries", "history"), requests)
+            }
+        }
+    }
+
     private enum class RemovalCheck {
-        LookupSent, LookupCancelled, Stale, WrongIdentity, WrongThread, Malformed, LiveSent, TaskMoved, ComputerChanged, StreamReplaced
+        LookupSent, LookupCancelled, LookupTold, Stale, WrongIdentity, WrongNonce, WrongThread, Malformed,
+        LiveSent, LiveCancelled, LiveRemoved, LiveTold, LiveReplaced, TaskMoved, ComputerChanged, HostChanged, EpochChanged, StreamReplaced
     }
 
     @Test fun exactRemovalChecksKeepSentRowsAndCannotApplyOutsideTheirScope() {
@@ -1745,6 +1816,14 @@ class RestoredHistoryTest {
             val (task, queued) = openQueuedThread()
             val sent = queued.copy(rev = 310, data = buildJsonObject { put("status", "sent") })
             val cancelled = sent.copy(data = buildJsonObject { put("status", "cancelled") })
+            val live = when (change) {
+                RemovalCheck.LiveSent -> sent
+                RemovalCheck.LiveCancelled -> cancelled
+                RemovalCheck.LiveRemoved -> cancelled.copy(data = JsonObject(cancelled.data + ("removed" to JsonPrimitive(true))))
+                RemovalCheck.LiveTold -> queued.copy(rev = 310, data = JsonObject(queued.data + ("from" to JsonPrimitive("host"))))
+                RemovalCheck.LiveReplaced -> queued.copy(rev = 310, seq = queued.seq + 1)
+                else -> null
+            }
             withHistoryStream(305, 0) {
                 state.first { it.threadRetrySync() != null }
                 val link = threadRpc { method, _ ->
@@ -1761,17 +1840,19 @@ class RestoredHistoryTest {
                 answer.complete(when (change) {
                     RemovalCheck.LookupSent -> page(sent)
                     RemovalCheck.LookupCancelled -> page(cancelled)
+                    RemovalCheck.LookupTold -> page(sent.copy(data = JsonObject(sent.data + ("from" to JsonPrimitive("host")))))
                     RemovalCheck.Stale -> page(sent.copy(rev = queued.rev - 1))
                     RemovalCheck.WrongIdentity -> page(sent.copy(id = "different"))
+                    RemovalCheck.WrongNonce -> page(sent.copy(data = JsonObject(sent.data + ("clientNonce" to JsonPrimitive("different")))))
                     RemovalCheck.WrongThread -> page(sent.copy(id = "preceding", seq = queued.seq - 1, botId = "different-thread"))
                     RemovalCheck.Malformed -> buildJsonObject { put("entries", JsonArray(listOf(JsonPrimitive("row")))) }
                     else -> page()
                 })
                 read.await().getOrThrow()
                 val expected = when (change) {
-                    RemovalCheck.LookupSent, RemovalCheck.LiveSent -> sent
+                    RemovalCheck.LookupSent -> sent
                     RemovalCheck.LookupCancelled -> cancelled
-                    else -> queued
+                    else -> live ?: queued
                 }
                 assertEquals(listOf(expected), state.value.threadEntries[queued.botId])
             }
@@ -1788,13 +1869,15 @@ class RestoredHistoryTest {
                     }
                     reads.launch { read.complete(runCatching { loadThread(BOT, queued.botId) { link } }) }
                     asked.await()
+                    live?.let { receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(queued.botId, it))) }
                     when (change) {
-                        RemovalCheck.LiveSent -> receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(queued.botId, sent)))
                         RemovalCheck.TaskMoved -> {
                             events.send(workEvent(task.copy(thread = "replacement-thread"), 311))
                             state.first { it.threadDraftTask(BOT, task.id)?.thread == "replacement-thread" }
                         }
                         RemovalCheck.ComputerChanged -> mutableState.update { it.copy(computer = it.computer.copy(id = "other-computer")) }
+                        RemovalCheck.HostChanged -> mutableState.update { it.copy(historyHostId = "other-host") }
+                        RemovalCheck.EpochChanged -> mutableState.update { it.copy(threadHistoryEpoch = it.threadHistoryEpoch + 1) }
                         else -> Unit
                     }
                     if (change != RemovalCheck.StreamReplaced) finish()

@@ -636,10 +636,19 @@ impl App {
             return;
         }
         let connection = self.mirror_connection();
-        for removal in self.thread_entries.removals.values_mut() {
+        for (id, removal) in &mut self.thread_entries.removals {
             if removal.connection == connection {
                 continue;
             }
+            let Some(held) = self.thread_entries.rows.get(&removal.thread).and_then(|rows| rows.get(&removal.seq))
+            else {
+                continue;
+            };
+            if held.absent || held.entry.id != *id {
+                continue;
+            }
+            // Only a reorder during the read can override an empty history window.
+            removal.rev = held.entry.rev.unwrap_or_default();
             let request = Uuid::new_v4();
             removal.connection = connection;
             removal.check = Some(request);
@@ -728,7 +737,6 @@ impl App {
                         row.data["status"].as_str().is_none_or(|s| matches!(s, "queued" | "sent" | "completed"));
                     self.keep_thread_row(thread, row, delivered, Some(connection));
                 }
-                self.thread_entries.removals.remove(id);
                 return;
             }
         } else if !matches!(entries, Some([])) {
@@ -1963,6 +1971,50 @@ mod tests {
         live["rev"] = 4.into();
         stream_thread_entry(&mut app, &live);
         assert_eq!(app.thread_entries.queued("thread-1")[0].rev, Some(4), "a newer live row still wins");
+    }
+
+    #[tokio::test]
+    async fn a_reordered_thread_removal_is_checked_again_until_it_settles() {
+        let mut app = test_app();
+        let receipts = SendReceipts::default();
+        let connect = |app: &mut App, rev| {
+            let (connection, _) = receipts.begin_request();
+            app.on_msg(Msg::Connected { since: rev, connection, send_receipts: receipts.clone() });
+            app.on_msg(Msg::Event(json!({"type": "hello", "hostId": "host", "rev": rev, "catchUp": 0})));
+        };
+        let queued = |rev| {
+            json!({"id": "asked", "botId": "thread-1", "seq": 2, "rev": rev, "kind": "user",
+                "data": {"status": "queued"}})
+        };
+        connect(&mut app, 0);
+        app.on_msg(writable_task());
+        stream_thread_entry(&mut app, &queued(2));
+        app.thread_entries.removals.insert(
+            "asked".into(),
+            PendingThreadRemoval {
+                bot: "a".into(),
+                task: "1".into(),
+                thread: "thread-1".into(),
+                seq: 2,
+                rev: 2,
+                epoch: app.mirror_epoch(),
+                connection: app.mirror_connection(),
+                check: None,
+            },
+        );
+        for rev in [2, 3] {
+            connect(&mut app, rev);
+            let request = app.thread_entries.removals["asked"].check.unwrap();
+            assert!(app.thread_removal_checked("thread-1", request, &Ok(json!({"entries": [queued(rev)]}))));
+            assert_eq!(app.thread_entries.queued("thread-1")[0].rev, Some(rev));
+            assert!(app.thread_entries.removals.contains_key("asked"), "the bot can still remove it");
+        }
+        stream_thread_entry(&mut app, &queued(4));
+        connect(&mut app, 5);
+        let request = app.thread_entries.removals["asked"].check.unwrap();
+        assert!(app.thread_removal_checked("thread-1", request, &Ok(json!({"entries": []}))));
+        assert!(app.thread_entries.queued("thread-1").is_empty());
+        assert!(app.thread_entries.removals.is_empty());
     }
 
     #[tokio::test]

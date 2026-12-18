@@ -3,7 +3,6 @@ import { api, attach, echoBot, openPage, setPref, sidePanel, withPrefs } from '.
 
 // Browser and Terminal open a new tab each time they are picked; each terminal is its own shell, ended with its tab.
 test('picking Browser or Terminal again opens another tab', async () => {
-  test.fixme(process.platform === 'win32', 'Windows: closing a terminal tab never finishes (#1269).')
   test.setTimeout(120_000)
   const { browser, page } = await attach()
   await setPref(page, 'macAccountOnboardingCompleted', true)
@@ -46,6 +45,8 @@ test('picking Browser or Terminal again opens another tab', async () => {
     // Closing a terminal's tab ends its shell.
     const [, second] = (await page.evaluate(() => JSON.parse(localStorage.getItem('panelLayout') ?? '[]')) as { tabs: string[] }[])[0]!.tabs
     const { term } = await api<{ term: string }>(page, 'botTerminal', { botId, tab: second })
+    // A narrow tab (a small window: Windows CI's) shows its close button only while hovered, as a user's pointer does.
+    await tabs.nth(1).hover()
     await panel.getByRole('button', { name: 'Close Terminal 2', exact: true }).click()
     await expect(tabs).toHaveText(['Terminal', 'Browser', 'Browser 2'])
     await expect.poll(() => api(page, 'termInput', { term, data: btoa('x') }).then(() => 'open', () => 'gone')).toBe('gone')

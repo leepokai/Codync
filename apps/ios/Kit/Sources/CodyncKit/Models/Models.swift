@@ -568,6 +568,8 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var slowNearLimitPercent: Int?
     public var pauseNearLimit: Bool?
     public var pauseNearLimitPercent: Int?
+    /// Nil where the bot has no such switch, so it isn't sent.
+    public var agentMessaging: Bool?
     /// The bot's limits (`Limit.Key`), by wire key; sent whole, the host merges them. Nil where the host has none.
     public var limits: [String: Limit]?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
@@ -627,6 +629,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         slowNearLimitPercent = bot.slowNearLimitPercent
         pauseNearLimit = bot.pauseNearLimit
         pauseNearLimitPercent = bot.pauseNearLimitPercent
+        agentMessaging = bot.agentMessaging
         limits = bot.limits
         projects = bot.projects
         worktreeMode = bot.worktreeMode
@@ -705,7 +708,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.notify); follow(\.notificationLevel); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
         follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
-        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.projects); follow(\.worktreeMode)
+        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.agentMessaging); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders)
         // Limit by limit: one changed on another device survives a save here that changed a different one.
         if let fresh = fresh.limits {

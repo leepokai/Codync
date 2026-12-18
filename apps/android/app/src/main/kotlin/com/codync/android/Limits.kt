@@ -55,7 +55,8 @@ import com.codync.android.design.*
     val work = WORK_LIMITS.filter { it.key in limits }
     val hasNear = draft.slowNearLimit != null || draft.pauseNearLimit != null || near.isNotEmpty()
     // Threads at once is only from a host that has the box (its bots say).
-    if (!hasNear && work.isEmpty() && draft.maxThreads == null) return
+    val messaging = draft.agentMessaging != null
+    if (!hasNear && work.isEmpty() && draft.maxThreads == null && !messaging) return
     val set = { key: String, limit: Limit -> change(draft.copy(limits = limits + (key to limit))) }
     CardSection("Limits", fold = "bot.limits") {
         threadsRow(state, draft, change)
@@ -66,8 +67,18 @@ import com.codync.android.design.*
             "Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.",
             draft.pauseNearLimit, draft.pauseNearLimitPercent, { change(draft.copy(pauseNearLimit = it)) }) { change(draft.copy(pauseNearLimitPercent = it)) }
         for (spec in near) limitRow(spec, limits.getValue(spec.key)) { set(spec.key, it) }
-        if (work.isNotEmpty()) row { LimitsHeading("Work without you") }
+        if (work.isNotEmpty() || messaging) row { LimitsHeading("Work without you") }
         for (spec in work) limitRow(spec, limits.getValue(spec.key)) { set(spec.key, it) }
+        // Only for an agent with its own session messaging Codync can close (its bot says); a switch with no number.
+        draft.agentMessaging?.let { allowed ->
+            row {
+                Column(Modifier.semantics { testTagsAsResourceId = true }.testTag("agent-messaging")) {
+                    SwitchRow("Allow the agent's own session messaging",
+                        "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.",
+                        allowed, { change(draft.copy(agentMessaging = it)) })
+                }
+            }
+        }
     }
 }
 

@@ -179,7 +179,7 @@ export function Notice({ model, bot, notice }: { model: IslandModel; bot: Island
             ) : null}
             <div className="island-buttons start">
               <Button onClick={open}>Open conversation</Button>
-              <Button kind="secondary" onClick={() => model.dismissNotice()}>OK</Button>
+              <Button kind="secondary" onClick={() => model.dismissNotice(notice)}>OK</Button>
             </div>
           </div>
         </div>

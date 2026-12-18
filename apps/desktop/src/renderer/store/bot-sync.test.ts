@@ -5298,6 +5298,54 @@ function completeForIsland({ send }: IslandTestStream, botId: string, id: string
   send({ type: 'bot', bot: { id: botId, rev: rev + 1, status: 'idle', position, completionReplyId: id } })
 }
 
+for (const disposition of ['resumes', 'expires', 'is removed', 'is acknowledged'] as const) {
+  test(`an older Island reply ${disposition} across separate updates`, async (t) => {
+    const { FINISHED_MS } = await import('@shared/island')
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+    const stream = storeWithStream(t)
+    const { island, notice, publish, tracked } = await islandWithStores(t, stream.store)
+    await stream.connect(100, 1)
+    stream.update('a', 100, 'working', null)
+    publish()
+
+    completeForIsland(stream, 'a', 'First reply', 101)
+    publish()
+    const first = notice()
+    assert.equal(first?.replyId, 'First reply')
+    if (disposition === 'is acknowledged') island.dismissNotice()
+
+    const elapsed = 2000
+    t.mock.timers.tick(elapsed)
+    stream.update('a', 103, 'working', 'First reply')
+    completeForIsland(stream, 'a', 'Second reply', 104)
+    publish()
+    const second = notice()
+    assert.equal(second?.replyId, 'Second reply')
+
+    if (disposition === 'expires') t.mock.timers.tick(FINISHED_MS - elapsed)
+    if (disposition === 'is removed') {
+      stream.send({ type: 'entry', entry: {
+        ...restoredEntry('First reply', 106, ''), data: { removed: true },
+      } })
+      assert.deepEqual(publish().bots[0]?.removedCompletionIds, ['First reply'])
+    }
+    island.dismissNotice(second)
+    if (disposition === 'resumes') {
+      assert.equal(notice(), first, 'OK on the second reply resumes the active notice it preempted')
+      island.dismissNotice(second)
+      assert.equal(notice(), first, 'a repeated OK on the second reply cannot dismiss the resumed reply')
+      t.mock.timers.tick(FINISHED_MS - elapsed - 1)
+      assert.equal(notice(), first)
+      t.mock.timers.tick(1)
+    }
+    assert.equal(notice(), null)
+    publish()
+    assert.equal(notice(), null, 'a later summary cannot revive the old reply')
+    assert.deepEqual(tracked, disposition === 'expires' ? [{ event: 'island_queued_reply_expired' }]
+      : disposition === 'is removed' ? [{ event: 'island_removed_completion_discarded' }] : [])
+  })
+}
+
 async function islandWithPendingReply(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
   const reply = { ...restoredEntry('older-reply', 99, 'The report'), data: { final: true, text: 'The report' } }
@@ -5547,7 +5595,7 @@ for (const [delivery, senderCount, islandCount] of [
   ['two hides', 0, 2],
   ['queued', 0, 1],
   ['expired queued', 0, 0],
-  ['replaced', 0, 0],
+  ['preempted', 0, 1],
 ] as const) {
   test(`a buffered Island hide clears a pre-hide completion (${delivery}) without rewinding the roster`, async (t) => {
     const { FINISHED_MS } = await import('@shared/island')
@@ -5585,12 +5633,13 @@ for (const [delivery, senderCount, islandCount] of [
     send(shown)
     publish()
     assert.equal(notice()?.ref, 'other/a', 'catch-up alone does not announce the pre-hide reply')
+    if (delivery !== 'pending') island.dismissNotice()
 
     send(row(101, null, false, true))
     assert.deepEqual(senderEvents(), [], 'a buffered hide with no pending reply is not counted')
     const completed = row(102, first, true)
     const hidden = row(106, null, false, true)
-    const forwardFirst = delivery === 'mixed' || delivery === 'replaced'
+    const forwardFirst = delivery === 'mixed' || delivery === 'preempted'
     const forwardBoth = retry || delivery === 'dismissed' || delivery === 'two hides'
       || delivery === 'queued' || delivery === 'expired queued'
     send(completed)
@@ -5598,7 +5647,7 @@ for (const [delivery, senderCount, islandCount] of [
       publish()
       assert.equal(notice()?.replyId, first)
     }
-    if (delivery !== 'replaced') send(row(104, second, true, false, secondBot))
+    if (delivery !== 'preempted') send(row(104, second, true, false, secondBot))
     if (forwardBoth) {
       publish()
       assert.equal(notice()?.replyId, second)
@@ -5612,7 +5661,7 @@ for (const [delivery, senderCount, islandCount] of [
       assert.equal(notice(), null)
     }
     if (delivery === 'expired') t.mock.timers.tick(FINISHED_MS)
-    const newerActive = delivery === 'queued' || delivery === 'expired queued' || delivery === 'replaced'
+    const newerActive = delivery === 'queued' || delivery === 'expired queued' || delivery === 'preempted'
     if (newerActive) {
       t.mock.timers.tick(1)
       other.send(reply(second, 203))

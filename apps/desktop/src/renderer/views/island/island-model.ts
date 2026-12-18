@@ -27,7 +27,6 @@ export class IslandModel extends Observable {
   screen: IslandScreen = { notch: null }
   open = false
   tab: IslandTab = 'auto'
-  notice: IslandNotice | null = null
   /** Counting down to fold after the pointer left a pinned island. */
   closing = false
   /** The bot the message field writes to. */
@@ -44,11 +43,11 @@ export class IslandModel extends Observable {
   private pinned = false
   private hovering = false
   private deferred = new Set<string>()
+  private activeNotice: QueuedNotice | undefined
   private pendingNotices: QueuedNotice[] = []
   private turnStates: Map<string, BotTurnState> | null = null
   private hoverTimer: ReturnType<typeof setTimeout> | undefined
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
-  private noticeExpiresAt: number | undefined
   private shape = { width: 0, height: 0 }
   private keys = false
   /** The window took the keyboard for the message field; it keeps it until the island closes. */
@@ -100,6 +99,10 @@ export class IslandModel extends Observable {
 
   get activeCount() {
     return this.summary.bots.filter(isActive).length
+  }
+
+  get notice(): IslandNotice | null {
+    return this.activeNotice?.notice ?? null
   }
 
   bot(ref: string | null) {
@@ -205,7 +208,8 @@ export class IslandModel extends Observable {
     if (this.notice === notice && this.available(notice)) this.openBot(notice.roomRef ?? notice.ref)
   }
 
-  dismissNotice() {
+  dismissNotice(notice = this.notice) {
+    if (notice !== this.notice) return
     this.update(() => this.showNextNotice())
   }
 
@@ -280,11 +284,14 @@ export class IslandModel extends Observable {
       const incoming: QueuedNotice[] = changes.reverse().filter((notice) => this.available(notice))
         .map((notice) => ({ notice, expiresAt: notice.kind === 'finished' ? now + FINISHED_MS : undefined }))
       const discardedHideGroups = new Set<string[]>()
-      const stillAvailable = (notice: IslandNotice, deadline?: number) => {
+      const stillAvailable = ({ notice, expiresAt }: QueuedNotice, queued: boolean) => {
         if (fromReset(notice.ref)) return false
+        if (expiresAt !== undefined && expiresAt <= now) {
+          if (queued) window.codync.island.track({ event: 'island_queued_reply_expired' })
+          return false
+        }
         if (this.completionRemoved(notice)) {
-          const expired = deadline !== undefined && deadline <= now
-          window.codync.island.track({ event: expired ? 'island_queued_reply_expired' : 'island_removed_completion_discarded' })
+          window.codync.island.track({ event: 'island_removed_completion_discarded' })
           return false
         }
         if (this.directFailureRemoved(notice)) {
@@ -293,16 +300,18 @@ export class IslandModel extends Observable {
         }
         const available = this.available(notice)
         const { replyId } = notice
-        if (!available && replyId !== undefined && (deadline ?? this.noticeExpiresAt ?? Infinity) > now) {
+        if (!available && replyId !== undefined) {
           const group = this.bot(notice.ref)?.bufferedHideCompletionGroups?.find((ids) => ids.includes(replyId))
           if (group) discardedHideGroups.add(group)
         }
         return available
       }
-      const active = this.notice && stillAvailable(this.notice) ? this.notice : null
-      const pending = this.pendingNotices.filter(({ notice, expiresAt }) => stillAvailable(notice, expiresAt))
+      const active = this.activeNotice && stillAvailable(this.activeNotice, false) ? this.activeNotice : undefined
+      const pending = this.pendingNotices.filter((item) => stillAvailable(item, true))
       discardedHideGroups.forEach(() => window.codync.island.track({ event: 'island_buffered_hide_completion_discarded' }))
-      if (incoming.length && (active?.roomRef || active?.entryId)) pending.unshift({ notice: active })
+      if (incoming.length && active && (active.notice.kind === 'finished' || active.notice.roomRef || active.notice.entryId)) {
+        pending.unshift(active)
+      }
       this.pendingNotices = [...incoming, ...pending]
       if (incoming.length || !active) this.showNextNotice()
       if (before && !reset.size) this.reportStaleAwayPreview(before)
@@ -332,9 +341,11 @@ export class IslandModel extends Observable {
       window.codync.island.track({ event: 'island_queued_reply_expired' })
       next = this.pendingNotices.shift()
     }
-    this.notice = next?.notice ?? null
-    this.noticeExpiresAt = next?.expiresAt
-    if (next?.expiresAt !== undefined) this.noticeTimer = setTimeout(() => this.dismissNotice(), next.expiresAt - now)
+    this.activeNotice = next
+    if (next?.expiresAt !== undefined) {
+      const { notice, expiresAt } = next
+      this.noticeTimer = setTimeout(() => this.dismissNotice(notice), expiresAt - now)
+    }
   }
 
   private hover(inside: boolean) {

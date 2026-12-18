@@ -8,7 +8,7 @@ pub fn split(line: &str) -> Option<Vec<String>> {
 
 /// Windows words: separated by spaces, one with spaces in double quotes, a backslash part of the word (`C:\Tools\x.exe`).
 /// `None` for an unclosed quote.
-pub fn windows(line: &str) -> Option<Vec<String>> {
+fn windows(line: &str) -> Option<Vec<String>> {
     let (mut words, mut word, mut quoted) = (vec![], String::new(), false);
     for c in line.chars() {
         match c {

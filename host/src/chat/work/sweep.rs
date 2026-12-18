@@ -79,7 +79,7 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
                 worktree::settle_then(hub, bot, &task, worktree, None, move |hub| dispatch::dispatch(hub, &owner));
             }
         }
-        Err(error) => host_error!(hub, "couldn't look a bot's work over", bot, error = format!("{error:#}")),
+        Err(error) => host_error!(hub, "couldn't look a bot's work over", error: &error, bot),
     }
     dispatch::dispatch(hub, bot);
 }

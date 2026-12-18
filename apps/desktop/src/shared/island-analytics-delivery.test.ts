@@ -5,6 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import * as analytics from './analytics.ts'
 import { AnalyticsQueue } from './analytics-queue.ts'
+import * as hostSetup from './host-setup.ts'
 import { deferred, loadMainModule, settle } from './test-support/main-module.ts'
 
 const discarded = { event: 'island_buffered_hide_completion_discarded' } as const
@@ -32,14 +33,16 @@ function fixture(enabled?: boolean) {
     'node:child_process': {}, 'node:crypto': {}, 'node:events': { EventEmitter }, 'node:fs': {},
     'node:os': { homedir: () => '/test', platform: () => 'linux' }, 'node:path': path,
     electron, './screen': {}, './environment': environment, '../shared/environment': {},
+    '../shared/host-setup': hostSetup,
   }, { process: { env: {} }, fetch })
+  const saved = new Map<string, unknown>([['analyticsEnabled', enabled]])
   const preferences = {
-    get: (key: string) => { assert.equal(key, 'analyticsEnabled'); return enabled },
-    set: (key: string, value: boolean) => { assert.equal(key, 'analyticsEnabled'); enabled = value },
+    get: (key: string) => saved.get(key),
+    set: (key: string, value: unknown) => { saved.set(key, value) },
   }
   const main = loadMainModule<typeof import('../main/analytics.ts')>('analytics', {
     'node:crypto': { randomUUID }, 'node:fs': {}, 'node:path': path, electron,
-    '../shared/analytics': analytics, '../shared/analytics-queue': { AnalyticsQueue },
+    '../shared/analytics': analytics, '../shared/analytics-queue': { AnalyticsQueue }, '../shared/host-setup': hostSetup,
     './environment': environment, './host-controller': { ...controller, prefs: preferences },
   }, { Date })
   const proxy = loadMainModule<typeof import('../main/host-proxy.ts')>('host-proxy', {
@@ -49,7 +52,7 @@ function fixture(enabled?: boolean) {
   host.local = { computerId: 'local', baseURL: controller.baseURL, token: 'token' }
   proxy.registerHostProxy(host)
   return {
-    requests, replies, host, preference: () => enabled,
+    requests, replies, host, preference: () => saved.get('analyticsEnabled'),
     track: () => main.track(host, discarded),
     running: () => { host.state = { kind: 'running' }; host.emit('change') },
     async consent(method: 'hello' | 'setAnalytics', enabled: boolean, url = controller.baseURL, gate?: Promise<void>) {

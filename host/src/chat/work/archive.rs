@@ -205,7 +205,7 @@ fn delete_old(hub: &Arc<Hub>) -> bool {
     let old = match hub.store.drop_archived_before(before) {
         Ok(old) => old,
         Err(error) => {
-            host_error!(hub, "couldn't delete old threads", error = format!("{error:#}"));
+            host_error!(hub, "couldn't delete old threads", error: &error);
             return false;
         }
     };

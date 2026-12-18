@@ -16,6 +16,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 開過很多長對話後，App 佔用的記憶體大幅減少。
 - 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
 - Gemini 回答較慢或語音服務忙線時也不再失敗。
+- 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
 ### en-US
 - Cursor asks on a card before trusting a new folder.
 - Network lists the default rules.
@@ -24,6 +25,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - The app uses far less memory after you open many long chats.
 - Very long model lists load instead of timing out.
 - Slow or busy voice providers work.
+- Memory saves sentences that mention passwords, and past its size it saves with a reminder.
 
 ## 2.64.3
 ### zh-Hant

@@ -39,11 +39,11 @@ pub(super) fn is_host_word(why: &str) -> bool {
 pub fn restore(hub: &Arc<Hub>) {
     match hub.store.unrelayed_replies() {
         Ok(requests) => requests.iter().for_each(|request| relay(hub, request)),
-        Err(error) => host_error!(hub, "couldn't read the replies bots never took", error = format!("{error:#}")),
+        Err(error) => host_error!(hub, "couldn't read the replies bots never took", error: &error),
     }
     match hub.store.open_requests() {
         Ok(requests) => requests.iter().for_each(|request| settle(hub, request)),
-        Err(error) => host_error!(hub, "couldn't read the bot requests left open", error = format!("{error:#}")),
+        Err(error) => host_error!(hub, "couldn't read the bot requests left open", error: &error),
     }
 }
 

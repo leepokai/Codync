@@ -265,7 +265,7 @@ pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
             }
             // It ended in time.
             Ok(None) => {}
-            Err(error) => host_error!(&hub, "couldn't end a run past its limit", thread, error = format!("{error:#}")),
+            Err(error) => host_error!(&hub, "couldn't end a run past its limit", error: &error, thread),
         }
     });
 }
@@ -298,7 +298,7 @@ pub(super) fn deliver(hub: &Hub, bot: &str, task: &Task) -> bool {
     match &task.source {
         Source::Bot | Source::User => true,
         Source::Routine { run, .. } => routine_result(hub, bot, task, run)
-            .inspect_err(|error| host_error!(hub, "couldn't save a run's result", run, error = format!("{error:#}")))
+            .inspect_err(|error| host_error!(hub, "couldn't save a run's result", error: &error, run))
             .is_ok(),
     }
 }
@@ -386,7 +386,7 @@ pub(super) fn settle_runs(hub: &Arc<Hub>) {
                 .map(|_| ())
         };
         if let Err(error) = settled {
-            host_error!(hub, "couldn't settle a routine run the box lost", run, error = format!("{error:#}"));
+            host_error!(hub, "couldn't settle a routine run the box lost", error: &error, run);
         }
     }
 }

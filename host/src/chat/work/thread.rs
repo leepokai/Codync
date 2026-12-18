@@ -8,7 +8,7 @@
 use super::tasks::{self, Kind, Source, Status, Task};
 use super::{plan::start, prompts, worktree};
 use crate::agent::bot::Cmd;
-use crate::hub::{BotStatus, Hub};
+use crate::hub::{ActorGone, BotStatus, Hub};
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use crate::{LockExt, chat::messages};
 use anyhow::{Result, anyhow};
@@ -302,16 +302,22 @@ pub(super) fn send(
 }
 
 fn hand_on(hub: &Arc<Hub>, thread: &BotConfig, entry: &Entry) -> Result<()> {
-    messages::hand_on(hub, thread, entry).map_err(|error| {
-        if entry.pending_plan_feedback().is_some() {
-            Refused::error(
-                "plan_feedback_handoff",
-                format!("plan feedback was saved but not queued to the actor: {error:#}"),
-            )
-        } else {
-            error
-        }
-    })
+    let Err(error) = messages::hand_on(hub, thread, entry) else { return Ok(()) };
+    // Saved plan feedback has its own recovery path.
+    if entry.pending_plan_feedback().is_some() {
+        return Err(Refused::error(
+            "plan_feedback_handoff",
+            format!("plan feedback was saved but not queued to the actor: {error:#}"),
+        ));
+    }
+    if !error.is::<ActorGone>() {
+        return Err(error);
+    }
+    tracing::info!(thread = %thread.id, "a thread's actor was gone: starting it again");
+    // As saved now, as `dispatch` starts it: a change since `thread` was read reached the row.
+    let saved = hub.store.bot(&thread.id).ok().flatten().map_or_else(|| thread.clone(), |row| row.config);
+    hub.spawn_bot(saved);
+    messages::hand_on(hub, thread, entry)
 }
 
 fn reopening(
@@ -429,7 +435,7 @@ fn reopen_interrupted_plan(hub: &Hub, feedback: &Entry) -> Result<Option<BotConf
 /// it waits behind a running turn.
 pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<(Entry, bool)> {
     let queued = ready_to_post(hub, thread);
-    Ok((messages::post(hub, thread, data)?, queued))
+    Ok((post(hub, thread, data)?, queued))
 }
 
 fn ready_to_post(hub: &Arc<Hub>, thread: &BotConfig) -> bool {
@@ -437,6 +443,17 @@ fn ready_to_post(hub: &Arc<Hub>, thread: &BotConfig) -> bool {
         hub.spawn_bot(thread.clone());
     }
     matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsYou)
+}
+
+/// Posts `data` in `thread`'s chat (`messages::post`) to its running actor. That actor may end between whatever
+/// started or checked it and the hand-over (a crash, a stop racing this): started again, the message is handed on
+/// once more rather than lost (`HostError` `actor_gone` before 2.65.0).
+pub(super) fn post(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<Entry> {
+    let (entry, added) = messages::save_once(hub, thread, data)?;
+    if added {
+        hand_on(hub, thread, &entry)?;
+    }
+    Ok(entry)
 }
 
 /// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers
@@ -534,6 +551,24 @@ mod tests {
             "createdAt": 0, "thread": "thread-1"});
         task.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
         serde_json::from_value(task).expect("a task")
+    }
+
+    /// A thread whose actor ended between the check and the hand-over gets its message all the same: its actor starts
+    /// again and takes it (`couldn't ask a thread for its report` with `actor_gone` before).
+    #[tokio::test]
+    async fn a_message_to_a_thread_whose_actor_just_ended_starts_it_again() {
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread =
+            BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), command: Some("true".into()), ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        hub.list_ended_actor(&thread.id);
+
+        let posted = post_to(&hub, &thread, json!({"text": "Your report, please", "from": "host"}));
+
+        assert!(posted.is_ok(), "{posted:?}");
+        assert!(hub.send_cmd(&thread.id, Cmd::Shutdown).is_ok(), "a running actor took it");
     }
 
     #[test]

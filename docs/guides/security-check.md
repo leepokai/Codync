@@ -21,6 +21,7 @@ Each is pinned and tuned in the repository, every ignore with its reason next to
 | Semgrep, our [capability rules](#new-capabilities) | A new capability: running a command, a network call or URL, the home folder, credential files, environment variables, the keychain, code built at runtime, a long base64 or hex string, decode-then-run | `tools/semgrep/capabilities.yml` (tests beside it, `semgrep --test tools/semgrep`) | No | Warning |
 | osv-scanner | Known vulnerabilities in the lockfiles a PR changes | `osv-scanner.toml` (each ignore with a reason and an expiry; always passed as `--config`, so a PR's own copy beside a lockfile is never read) | No | CVSS 7 and up high, the rest a warning |
 | Lockfile sources | A dependency fetched from git or a registry other than crates.io or npm | `TRUSTED_SOURCES` in the script | No | High |
+| GitHub secret scanning | Provider key formats, on every push (alerts in the repository's Security tab) | `.github/secret_scanning.yml` (paths it skips, read from the default branch) | No | Alerts after the push |
 | Allow markers | An outside PR's `gitleaks:allow` / `secret-scan: allow` lines, which silence the secret checks | the script | No | Warning |
 
 `python3 tools/security-scan.py <pr> --head <sha>` runs them on what a pull request adds: only findings its base

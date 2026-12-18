@@ -139,6 +139,26 @@ impl AgentStep {
 #[cfg(test)]
 type SendObserver = Box<dyn Fn(&Hub, &str, &Cmd) + Send + Sync>;
 
+/// A bot's actor that doesn't run, so a command couldn't reach it ([`Hub::send_cmd`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActorGone {
+    /// None was started for it (or it was stopped and taken out).
+    Unknown,
+    /// Its actor ended by itself while still listed.
+    Stopped,
+}
+
+impl std::fmt::Display for ActorGone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Unknown => "unknown bot",
+            Self::Stopped => "bot stopped",
+        })
+    }
+}
+
+impl std::error::Error for ActorGone {}
+
 pub struct Hub {
     pub analytics: crate::analytics::Analytics,
     pub routines: crate::routines::Routines,
@@ -411,14 +431,23 @@ impl Hub {
         self.update_keep_awake();
     }
 
+    /// Hands `cmd` to `bot_id`'s actor; fails with [`ActorGone`] when it doesn't run (never started, or ended).
     pub fn send_cmd(&self, bot_id: &str, cmd: Cmd) -> Result<()> {
         #[cfg(test)]
         if let Some(observe) = self.before_send_for_test.locked().as_ref() {
             observe(self, bot_id, &cmd);
         }
         let bots = self.bots.locked();
-        let h = bots.get(bot_id).ok_or_else(|| anyhow!("unknown bot"))?;
-        h.tx.send(cmd).map_err(|_| anyhow!("bot stopped"))
+        let h = bots.get(bot_id).ok_or(ActorGone::Unknown)?;
+        Ok(h.tx.send(cmd).map_err(|_| ActorGone::Stopped)?)
+    }
+
+    /// An actor for `bot_id` that ended by itself while still listed, as a crashed one is until it is taken out.
+    #[cfg(test)]
+    pub(crate) fn list_ended_actor(&self, bot_id: &str) {
+        let (tx, _) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(async {});
+        self.bots.locked().insert(bot_id.to_owned(), BotHandle { tx, task });
     }
 
     /// [`Self::send_cmd`], giving `cmd` back when `bot_id`'s actor doesn't run.

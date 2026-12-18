@@ -4,6 +4,8 @@
 use super::process_unix::{Tree, end_groups, in_session};
 #[cfg(unix)]
 pub use super::process_unix::{end_sessions_under, list_processes, session, sessions_under};
+#[cfg(windows)]
+pub use super::process_windows::list_processes;
 use anyhow::Result;
 use std::collections::HashMap;
 use std::sync::Arc;

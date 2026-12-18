@@ -1,6 +1,6 @@
 import { app, ipcMain, type WebContents } from 'electron'
 import type { CallError } from '../shared/ipc'
-import { noteAnalyticsSetting } from './analytics'
+import { noteHostAnswer } from './analytics'
 import { baseURL, type HostController } from './host-controller'
 
 // Loopback HTTP + SSE for the renderer. The host has no CORS (it's a loopback API for local
@@ -115,7 +115,7 @@ export function registerHostProxy(host: HostController) {
       (value) => {
         if (url === baseURL && method === 'setAnalytics') settingRevision++
         // A hello already in flight must not undo a newer local setting.
-        if (method !== 'hello' || revision === settingRevision) noteAnalyticsSetting(host, url, method, value)
+        noteHostAnswer(host, url, method, value, method === 'hello' && revision !== settingRevision)
         return { ok: true, value }
       },
       (error: CallError) => ({ ok: false, error }),

@@ -25,6 +25,11 @@ the client.
 - iOS keeps its native multiline field, keyboard and existing Motion animations.
   Programmatic draft replacements clear the previous `TextSelection` before changing
   the string; iOS 18 can otherwise trap while converting stale indices to UTF-16.
+  The field can still hand back a selection of an older, longer draft, in UTF-16
+  indices that pass a plain `<= endIndex` check and trap on CJK or emoji text (the
+  `/` list crash), so `ComposerText` reads the caret only after mapping it onto the
+  current text (`String.position(of:)`; `String.Index(_:within:)` traps here too).
+  Android's `TextFieldState` keeps Int offsets bounded by the text, so it has no such case.
   Keyboard edits bind directly to the local text and selection to preserve IME input.
   With a hardware keyboard (iPhone/iPad), Return inserts a newline at the cursor
   and ⌘↩ sends (send state only); on Android, Enter inserts a newline and

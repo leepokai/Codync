@@ -73,8 +73,10 @@ test('the app replaces an older host build already running and attaches to its o
     browser = await attach()
     const page = browser.contexts().flatMap((c) => c.pages()).find((p) => !p.url().startsWith('devtools://'))!
     const state = () => page.evaluate(async () => (await (window as unknown as { codync: { host: { snapshot(): Promise<HostSnapshot> } } }).codync.host.snapshot()).state)
-    await expect.poll(async () => same((await health())?.binaryPath, exe(built)), { timeout: 120_000, intervals: [1000] }).toBe(true)
-    await expect.poll(state, { timeout: 60_000, intervals: [1000] }).toEqual({ kind: 'running' })
+    // Both at once, so a failure shows which host runs and what the app says about it.
+    const own = realpathSync.native(exe(built)).toLowerCase()
+    await expect.poll(async () => ({ host: (await health())?.binaryPath?.toLowerCase(), app: await state() }), { timeout: 150_000, intervals: [1000] })
+      .toEqual({ host: own, app: { kind: 'running' } })
   } finally {
     await browser?.close()
     if (app?.pid) spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])

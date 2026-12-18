@@ -133,12 +133,11 @@ impl Actor {
         if cfg.plain {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &cfg.id], port)]));
         }
-        // An outside app's sandboxed thread gets only the servers its token can call (`sandbox::Grant::allows`).
-        let app = crate::sandbox::Profile::of_in(&self.hub.store, cfg) == crate::sandbox::Profile::AppThread;
+        // A plan thread and an outside app's thread list these too, as their chat does: in the sandbox they answer with
+        // their listing alone (`sandbox::listed_only`), and the token there calls only what its grant allows
+        // (`sandbox::Grant::allows`).
         let mut servers: Vec<Value> =
-            // A plan thread gets none of the user's connectors: their tools may write elsewhere. Nor does an app's
-            // sandboxed thread: their secrets stay outside its sandbox.
-            (if cfg.connectors.is_empty() || cfg.plan || app { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
+            (if cfg.connectors.is_empty() { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
                 .iter()
                 .filter(|c| cfg.connectors.contains(&c.id))
                 .filter(|c| !crate::market::unavailable::left_out(&self.hub, &cfg.id, c))
@@ -153,15 +152,12 @@ impl Actor {
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
-        let gets = |name: &str| gets_server(name, cfg, bots_own, composio, memory) && (!app || app_server(name));
+        let gets = |name: &str| gets_server(name, cfg, bots_own, composio, memory);
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
             let mut args = vec![name, "--bot", &cfg.id];
-            // A plan thread's `chat` server lists its plan tools; the lead bot's lists `open_plan`.
-            if name == "chat" && cfg.plan {
-                args.push("--plan");
-            }
+            // The lead bot's `chat` server lists `open_plan`.
             if name == "chat" && cfg.lead && !cfg.is_thread() {
                 args.push("--lead");
             }
@@ -175,8 +171,7 @@ impl Actor {
     /// A thread or group chat gets its home session's (`Actor::home`), the folder left to the bot's chat to match.
     async fn add_project_servers(&self, servers: &mut Value) {
         let (cfg, _) = self.home();
-        // Nor a project's own servers.
-        if cfg.plan || !crate::agent::project_settings::applies(&cfg) {
+        if !crate::agent::project_settings::applies(&cfg) {
             return;
         }
         let (hub, starting) = (self.hub.clone(), self.conn.is_none() && !self.cfg.is_thread());
@@ -319,8 +314,10 @@ impl Actor {
         }
         let mut servers = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;
-        // Codync's servers run inside the agent's sandbox, where the data folder's token is hidden.
+        // Codync's servers run inside the agent's sandbox, where the data folder's token is hidden; a connector or a
+        // project's server doesn't run there at all, only what it lists.
         if let Ok(exe) = std::env::current_exe() {
+            crate::sandbox::listed_only(sandbox, &self.cfg.id, &exe, self.hub.port, &mut servers);
             crate::sandbox::give_token(&self.hub.token, sandbox, &self.cfg, &exe, &mut servers);
         }
         // pi gets its servers when it starts (`codync_agent::pi`), so they take pi's names before that.
@@ -631,11 +628,10 @@ impl Actor {
     }
 }
 
-/// Whether a session of `cfg` gets Codync's built-in server `name`: `bots_own` for the bot's own routines, `composio` when the bot has its connector on, `memory` whether Codync's memory is on. A plan thread reads
-/// and plans: no routines, team or team management, and the computer only to look at it.
+/// Whether a session of `cfg` gets Codync's built-in server `name`: `bots_own` for the bot's own routines, `composio`
+/// when the bot has its connector on, `memory` whether Codync's memory is on.
 fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memory: impl FnOnce() -> bool) -> bool {
     match name {
-        "team" | "routines" | "manage" | "workflows" | "connectors" | "composio" if cfg.plan => false,
         "routines" => bots_own,
         "manage" => cfg.manage_team,
         "computer" => cfg.computer,
@@ -643,12 +639,6 @@ fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memo
         "memory" => memory(),
         _ => true,
     }
-}
-
-/// Whether an outside app's sandboxed thread gets Codync's server `name`: one its token may call
-/// (`sandbox::Grant::allows`), never one that reaches the user's connectors.
-fn app_server(name: &str) -> bool {
-    matches!(name, "chat" | "memory" | "computer" | "workflows" | "team")
 }
 
 /// Marks Codync's MCP servers seen once a session opened with them shows them under the agent (`ServerWatch`).
@@ -694,19 +684,5 @@ mod tests {
             "taskType": "workflow"});
         assert!(!said(spawned));
         assert!(!said(json!({"sessionUpdate": "async_task_progress", "asyncTaskId": "w1"})));
-    }
-
-    #[test]
-    fn a_plan_thread_gets_the_computer_to_look_at_and_nothing_that_changes_things() {
-        let cfg: BotConfig = serde_json::from_value(json!({
-            "id": "mika", "name": "Mika", "backend": "claude", "cwd": "/tmp", "computer": true, "manageTeam": true,
-            "plan": true,
-        }))
-        .expect("valid bot");
-        let gets = |name: &str| gets_server(name, &cfg, true, true, || true);
-        assert!(gets("computer") && gets("chat") && gets("memory"));
-        for name in ["team", "routines", "manage", "workflows", "connectors", "composio"] {
-            assert!(!gets(name), "{name}");
-        }
     }
 }

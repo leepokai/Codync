@@ -461,8 +461,6 @@ pub enum SessionStart {
     Failed,
     /// A thread on another agent, model or login than its bot's chat.
     OtherAgent,
-    /// A plan thread or an outside app's sandboxed thread: its tools are fewer than the chat's on purpose.
-    Sandboxed,
 }
 
 /// Which session [`SessionStart`] is of.

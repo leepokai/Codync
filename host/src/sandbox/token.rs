@@ -47,7 +47,8 @@ impl Grant {
     /// (`Actor::mcp_servers`), never another bot's or the user's own (`updateBot`, `agentCall`). An app's thread
     /// calls `teamCall` as its app (`chat::team::app_call`).
     pub(crate) fn allows(&self, method: &str) -> bool {
-        let servers = matches!(method, "chatCall" | "memoryCall" | "computerCall" | "computerTools");
+        // `mcpListing`: what the bot's chat got from a connector or project server, which its session lists in its place.
+        let servers = matches!(method, "chatCall" | "memoryCall" | "computerCall" | "computerTools" | "mcpListing");
         match self.kind {
             Kind::Plan => servers,
             Kind::App => servers || matches!(method, "workflowCall" | "teamCall"),
@@ -97,6 +98,15 @@ mod tests {
         assert!(plan.allows("chatCall") && plan.allows("memoryCall"));
         assert!(!plan.allows("updateBot") && !plan.allows("teamCall") && !plan.allows("connectorCall"));
         assert!(!plan.allows("workflowCall"));
+        // A connector's keys and target are the host's to give, never a sandboxed session's to read; what it lists
+        // (`mcp::listed`) it may.
+        for kind in [Kind::Plan, Kind::App] {
+            let grant = Grant { bot: "thread-1".into(), kind };
+            for method in ["connectorRuntime", "connectorTarget", "composioCall", "mcpListed", "connectorFailed"] {
+                assert!(!grant.allows(method), "{method}");
+            }
+            assert!(grant.allows("mcpListing"));
+        }
     }
 
     #[test]

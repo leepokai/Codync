@@ -9,7 +9,7 @@ use crate::analytics::{self, SessionKind, SessionStart};
 use crate::chat::context;
 use crate::chat::group::chats;
 use crate::chat::team::{Hold, conversation};
-use crate::chat::work::{self, Source};
+use crate::chat::work::Source;
 use crate::prompt::NoteKind;
 use crate::store::BotConfig;
 
@@ -44,27 +44,15 @@ impl Actor {
     /// source of the work it does: the bot's own chat's for its threads and group chats alike, so a session forked
     /// from another lists what that one lists, to the byte (another list reads none of the copied history from the
     /// prompt cache: docs/architecture/prompt-format.md#append-only); the host refuses at the call what a chat may not
-    /// do there. A sandboxed thread (and a side session of one) keeps its own, fewer on purpose; so do the bot's own
-    /// chat and an agent on its own.
+    /// do there, and in Codync's sandbox a connector or a project's server answers with its listing alone
+    /// (`sandbox::listed_only`). The bot's own chat and an agent on its own keep their own.
     pub(super) fn home(&self) -> (BotConfig, Source) {
         let own = (self.cfg.clone(), self.task_source.clone());
         if !self.cfg.is_thread() || self.cfg.plain {
             return own;
         }
-        let row = |id: &str| self.hub.store.bot(id).ok().flatten().map(|row| row.config);
-        let thread = if self.cfg.is_thread_side() {
-            row(self.side())
-        } else {
-            (!self.cfg.is_group_chat()).then(|| self.cfg.clone())
-        };
-        if let Some(thread) = thread
-            .filter(|t| t.plan || crate::sandbox::Profile::of_in(&self.hub.store, t) != crate::sandbox::Profile::Off)
-        {
-            let source = work::source_of(&self.hub.store, &thread);
-            return (BotConfig { id: self.cfg.id.clone(), ..thread }, source);
-        }
-        match row(self.cfg.owner()) {
-            Some(bot) => (BotConfig { id: self.cfg.id.clone(), ..bot }, Source::Bot),
+        match self.hub.store.bot(self.cfg.owner()).ok().flatten() {
+            Some(bot) => (BotConfig { id: self.cfg.id.clone(), ..bot.config }, Source::Bot),
             None => own,
         }
     }
@@ -99,8 +87,8 @@ impl Actor {
         }
     }
 
-    /// Which kind of session that may begin as a fork this chat's is: a group chat's or a thread's (a plan thread and
-    /// a workflow's step slot aside: the caller asks only for a chat's own session); `None` for the bot's own chat
+    /// Which kind of session that may begin as a fork this chat's is: a group chat's or a thread's (a workflow's step
+    /// slot aside: the caller asks only for a chat's own session); `None` for the bot's own chat
     /// and an agent on its own.
     fn fork_kind(&self) -> Option<SessionKind> {
         if self.cfg.is_group_chat() {
@@ -122,8 +110,6 @@ impl Actor {
         let home = self.hub.store.bot(&from).ok().flatten();
         let start = if failed {
             SessionStart::Failed
-        } else if kind == SessionKind::Thread && self.sandboxed_thread() {
-            SessionStart::Sandboxed
         } else if kind == SessionKind::Thread && home.as_ref().is_some_and(|row| !same_agent(&row.config, &self.cfg)) {
             SessionStart::OtherAgent
         } else if self.step() != Some(0) || !self.conn.as_ref().is_some_and(|c| c.sessions.fork) {
@@ -134,12 +120,6 @@ impl Actor {
             SessionStart::NoSource
         };
         Some((kind, start, None))
-    }
-
-    /// A plan thread, or an outside app's thread in Codync's sandbox: its tools are fewer than its chat's on purpose
-    /// (a safety boundary no refusal at the call could hold), so it never copies the chat's session.
-    fn sandboxed_thread(&self) -> bool {
-        self.cfg.plan || crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg) != crate::sandbox::Profile::Off
     }
 
     /// The chat's session `sid` opened as `start`.

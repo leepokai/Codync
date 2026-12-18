@@ -260,6 +260,19 @@ enum McpServer {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
+    /// A connector or project server as a sandboxed session gets it: the listing the bot's chat got, every call
+    /// refused (`mcp::listed`).
+    Listed {
+        #[arg(long)]
+        connector: Option<String>,
+        /// With `name`: the bot whose project's server it is.
+        #[arg(long)]
+        bot: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+    },
     /// Invite the user to connect services securely.
     Connectors {
         #[arg(long)]
@@ -287,9 +300,6 @@ enum McpServer {
         bot: String,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
-        /// For a plan thread: its plan tools and what reads.
-        #[arg(long)]
-        plan: bool,
         /// For the lead bot: it may suggest a plan thread (`open_plan`).
         #[arg(long)]
         lead: bool,
@@ -566,7 +576,7 @@ async fn host_main() -> Result<()> {
         Sub::Mcp { server: McpServer::Computer { bot, port } } => mcp::serve(bot, port, mcp::Server::Computer).await,
         Sub::Mcp { server: McpServer::Routines { bot, port } } => mcp::serve(bot, port, mcp::Server::Routines).await,
         Sub::Mcp { server: McpServer::Workflows { bot, port } } => mcp::serve(bot, port, mcp::Server::Workflows).await,
-        Sub::Mcp { server: McpServer::Chat { bot, port, plan, lead } } => mcp::serve_chat(bot, port, plan, lead).await,
+        Sub::Mcp { server: McpServer::Chat { bot, port, lead } } => mcp::serve_chat(bot, port, lead).await,
         Sub::Mcp { server: McpServer::Team { bot, port } } => mcp::serve(bot, port, mcp::Server::Team).await,
         Sub::Mcp { server: McpServer::Manage { bot, port } } => mcp::serve(bot, port, mcp::Server::Manage).await,
         Sub::Mcp { server: McpServer::Memory { bot, port } } => mcp::serve(bot, port, mcp::Server::Memory).await,
@@ -574,6 +584,14 @@ async fn host_main() -> Result<()> {
         Sub::Mcp { server: McpServer::Network { port, token } } => mcp::serve_network(port, token).await,
         Sub::Mcp { server: McpServer::Local { connector, bot, port } } => mcp::serve_local(connector, bot, port).await,
         Sub::Mcp { server: McpServer::Remote { connector, port } } => mcp::serve_remote(connector, port).await,
+        Sub::Mcp { server: McpServer::Listed { connector, bot, name, port } } => {
+            let listed = match (connector, bot, name) {
+                (Some(id), _, _) => mcp::listed::Listed::Connector { id },
+                (None, Some(bot), Some(name)) => mcp::listed::Listed::Project { bot, name },
+                _ => anyhow::bail!("--connector, or --bot and --name"),
+            };
+            mcp::listed::serve(listed, port).await
+        }
         Sub::Mcp { server: McpServer::Project { bot, name, port, dir, command } } => {
             agent::project_settings::run::serve(agent::project_settings::run::Args { bot, name, port, dir, command })
                 .await

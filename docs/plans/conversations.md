@@ -467,9 +467,10 @@ whole (AGENTS.md). Stacked PRs, merged in order.
    `mcp::chat_tools`), the host refusing at the call what one may not do. Group chats the user made fork the bot's
    chat too, and the three "private: never repeat it here" rules and the six-line snapshot of the chat go (the owner:
    don't hide the chat); threads and routine runs fork the bot's chat, reversing
-   [bots, projects and threads](bots-projects-threads.md) decision 7 (2026-11-24). Plan threads and outside apps'
-   sandboxed threads (fewer tools on purpose), a thread on another agent, model or login, and a workflow's steps start
-   new; so does the chat's own rollover. Measured with Claude Code 2.1.349: `--resume`/`--fork-session` keep the
+   [bots, projects and threads](bots-projects-threads.md) decision 7 (2026-11-24), plan threads and outside apps'
+   threads too (the owner, 2026-12-19): in the sandbox a connector or a project's server answers with the listing the
+   chat got and never runs there, so its keys stay outside (`sandbox::listed_only`, `mcp::listed`). A thread on
+   another agent, model or login, and a workflow's steps start new; so does the chat's own rollover. Measured with Claude Code 2.1.349: `--resume`/`--fork-session` keep the
    system prompt the session recorded (a new `--append-system-prompt` is ignored), a fork from another folder reads
    its source's history from the cache, and one tool more or less reads none of it. Claude Code's own session
    messaging (`ListAgents`) is the same in every session of a bot through the separate *agent session limits* change.

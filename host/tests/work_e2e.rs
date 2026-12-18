@@ -3557,6 +3557,7 @@ async fn a_plan_thread_runs_in_the_os_sandbox_keeps_its_plan_and_starts_work_onl
         eprintln!("skipped: no plan mode on this computer: {unavailable}");
         return;
     }
+    host.reply(&bot, "hello").await;
     host.call("send", json!({"botId": bot, "text": format!("/plan {PLAN_TOPIC}"), "clientNonce": "p0"})).await;
     let started = wait_for_row(&host, &bot, PLAN_TOPIC, |r| r["kind"] == "plan").await;
 

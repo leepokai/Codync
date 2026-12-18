@@ -37,7 +37,13 @@ pub async fn serve_local(connector: String, bot: Option<String>, port: u16) -> R
     let token = token.trim();
     let mut agent = BufReader::new(tokio::io::stdin()).lines();
     let (stage, error, unanswered) = match start(&connector, token, port).await {
-        Ok(child) => match relay(child, &mut agent).await? {
+        Ok(child) => match relay(
+            child,
+            &mut agent,
+            super::listed::Recorder::new(super::listed::Listed::Connector { id: connector.clone() }, port, token),
+        )
+        .await?
+        {
             Relayed::Ended(status) => exit(&connector, status),
             Relayed::Silent { why, unanswered } => (Stage::Exited, why, unanswered),
         },
@@ -92,7 +98,8 @@ async fn start(connector: &str, token: &str, port: u16) -> Result<Child, (Stage,
 
 /// Relays the agent's messages to `child` and its answers back until it ends. The agent's messages are kept until the
 /// command first answers, so one that ends before that can be answered in its place.
-async fn relay(mut child: Child, agent: &mut AgentLines) -> Result<Relayed> {
+/// `listing` records what the command lists, for a session in Codync's sandbox (`mcp::listed`).
+async fn relay(mut child: Child, agent: &mut AgentLines, mut listing: super::listed::Recorder) -> Result<Relayed> {
     let mut from_child = child.stdout.take().expect("the command's stdout is piped");
     let err = tokio::spawn(stderr::tail(child.stderr.take().expect("the command's stderr is piped"), false));
     let (to_child, lines) = mpsc::unbounded_channel();
@@ -120,6 +127,7 @@ async fn relay(mut child: Child, agent: &mut AgentLines) -> Result<Relayed> {
                     break;
                 }
                 unanswered = None;
+                listing.bytes(&buf[..n]);
                 out.write_all(&buf[..n]).await?;
                 out.flush().await?;
             }

@@ -139,20 +139,28 @@ so every turn reads it from the prompt cache. What changes is said after it, as 
   its identity, the paragraphs it was told, its memory notices), and where it now is comes as the first message after
   the copied history, a `codync_note kind="forked_chat"` (a group chat's role; a thread's own instructions). That note
   comes again after a compaction.
-- **One tool list** (`Actor::home`, `mcp::chat_tools`): the bot's chat, its threads and its group chats get the same
-  servers with the same tools and server text, built from the bot's own setup, so a fork lists what its source lists.
-  Measured: one tool more or less (or a `permissions.deny` entry) and a fork reads 0 tokens from the cache. What a
-  chat may not do there the host refuses at the call (`work::refuse_chat_only`, `work::acting_as`), saying so.
-- **Exceptions, which start a new session** (`analytics::SessionStart`, the `session_started` event): a plan thread
-  and an outside app's sandboxed thread (their tools are fewer on purpose, a safety boundary no refusal at the call
-  could hold: `sandboxed`); a thread on another agent, model or login than its chat (`other_agent`); an agent that
-  can't fork, or a session on a fallback agent (`unsupported`); a chat with no session yet (`no_source`); a fork the
-  agent refused (`failed`). A workflow's step always starts new, to keep its context clean and its own. The chat's
+- **One tool list** (`Actor::home`, `mcp::chat_tools`): the bot's chat, its threads (plan threads and outside apps'
+  threads too) and its group chats get the same servers with the same tools and server text, built from the bot's
+  own setup, so a fork lists what its source lists. Measured: one tool more or less (or a `permissions.deny` entry)
+  and a fork reads 0 tokens from the cache. What a chat may not do there the host refuses at the call
+  (`work::refuse_chat_only`, `work::acting_as`, `screen::computer` for a plan thread, the sandbox token's
+  `Grant::allows` for Codync's other servers), saying so.
+- **In Codync's sandbox** (a plan thread, an outside app's thread below Allow), a connector or a project's server
+  never runs: `sandbox::listed_only` puts `codync-host mcp listed` in its place under its name, which answers with the
+  listing (`initialize`, `tools/list`) the bot's chat got from that server, recorded by the chat's relays
+  (`mcp::listed::Recorder`, the host's `mcpListed`), and refuses every call. So the keys a connector or a project's
+  server starts with never reach the sandbox (`connectorRuntime` and `connectorTarget` stay outside the token's
+  grant), and the list is still the chat's. A server the chat hasn't listed yet, a project's HTTP server (the agent
+  reaches it directly, so no relay records it) and a tool list that pages (`nextCursor`) answer with no tools there.
+- **Exceptions, which start a new session** (`analytics::SessionStart`, the `session_started` event): a thread on
+  another agent, model or login than its chat (`other_agent`); an agent that can't fork, or a session on a fallback
+  agent (`unsupported`); a chat with no session yet (`no_source`); a fork the agent refused (`failed`). A workflow's step always starts new, to keep its context clean and its own. The chat's
   own rollover (a [handoff](../features/agent-fallback.md)) starts a new session too, its handoff in the first
   message.
 
 The tests: `team_e2e` checks a fork's `systemPrompt` and servers against its source's, `mcp::tests` that every
-chat's `chat` server lists the same tools, and `work_e2e` that threads and runs fork the chat.
+chat's `chat` server lists the same tools, `work_e2e` that threads and runs fork the chat, `sandbox::tests` and
+`connector_unavailable_e2e` that a sandboxed session's connector is the chat's listing, started never and keyless.
 
 ## Not tagged, on purpose
 

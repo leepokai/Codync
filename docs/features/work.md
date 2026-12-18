@@ -437,8 +437,7 @@ the copied history: a `codync_note kind="forked_chat"` saying it is a thread now
 compaction.
 
 A thread starts a new session instead, told its own instructions as its system prompt (or `<bot_profile>`), when:
-it is a plan thread or an outside app's sandboxed thread (its tools are fewer on purpose); it runs another agent,
-model or login than the chat ([Thread settings](#thread-settings)); its agent can't fork or runs a fallback; the
+it runs another agent, model or login than the chat ([Thread settings](#thread-settings)); its agent can't fork or runs a fallback; the
 chat has no session yet; or the agent refused the fork. The `session_started` event (`kind: thread`) says which.
 
 What its own instructions hold depends on where its task came from:
@@ -460,7 +459,10 @@ there, and says so: `send_message` (its last message is its report), `react`, `s
 the profile's and the fallbacks' (`work::chat_only`, counted as `thread_tool_refused`); `routines` outside a routine's
 run, and `team` beyond asking another bot, on its bot's own work (`work::acting_as`). `tell_thread` and `work_status`
 are its own there ([threads talking to each other](#threads-talking-to-each-other)), and `ask_chat` is a thread's
-(the chat's call is refused). A plan thread and an outside app's sandboxed thread keep their own, fewer servers.
+(the chat's call is refused). A plan thread and an outside app's sandboxed thread list them too: in Codync's sandbox
+the host refuses what they may not do (a plan thread reads and plans; an app's thread has what its app was given),
+and a connector or a project's server answers there with the listing the chat got, never running in the sandbox
+([append-only](../architecture/prompt-format.md#append-only)).
 Its instructions are kept with its bot's sessions (`context::resolve` keys by `BotConfig::owner`), and a profile
 update is announced only to a thread that was told who the bot is.
 

@@ -241,7 +241,10 @@ extension it loads, `lefthook.yml` to `.config/lefthook-local.toml`, and its `.l
 folders, editors' and agents' project settings; in the git folder: `hooks`, `config`, `config.worktree` and lefthook's
 `info/lefthook-remotes`), each submodule's `modules` too, and what the repository's git config names (above). It is host
 policy, not a setting: no API field or UI. Its token is of kind `app` (`sandbox::Grant`, signed with its kind), which
-also takes `workflowCall`; it gets no connectors, `composio`, `manage`, `team` or `routines` server. Where
+also takes `workflowCall`, and `teamCall` as its app. It lists its chat's servers (it is a fork of that chat), but a
+connector or a project's server answers there with the listing the chat got (`sandbox::listed_only`, `mcp::listed`),
+so neither runs in the sandbox nor gets its keys there, and the token refuses `composio`, `manage` and `routines`
+calls. Where
 `unavailable_for` names a reason, or its locked paths are too large to copy where the kernel can't lock them
 (Landlock, Windows), the thread runs unsandboxed and an Auto thread's turns run at Ask
 (`work::ceiling_of`, `app_thread_ask_without_sandbox`). Walked on macOS (Seatbelt): the data folder and its token

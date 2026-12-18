@@ -121,6 +121,8 @@ const bridge: CodyncBridge = {
     supported: ipcRenderer.sendSync('notifications:supported') as boolean,
     level: () => ipcRenderer.invoke('notifications:level'),
     setLevel: (level) => ipcRenderer.invoke('notifications:setLevel', level),
+    blocked: () => ipcRenderer.invoke('notifications:blocked'),
+    openSettings: () => ipcRenderer.invoke('notifications:openSettings'),
     show: (alert) => ipcRenderer.send('notifications:show', alert),
   },
   island: {

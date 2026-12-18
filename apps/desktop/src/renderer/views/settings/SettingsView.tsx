@@ -141,6 +141,15 @@ function GeneralSettings() {
   useEffect(() => void window.codync.app.launchAtLogin().then(setLaunchAtLogin), [])
   const [level, setLevel] = useState<DeviceLevel>('off')
   useEffect(() => void window.codync.notifications.level().then(setLevel), [])
+  const [notificationsBlocked, setNotificationsBlocked] = useState(false)
+  useEffect(() => {
+    // Read again on coming back from Windows Settings, as the phones do with their permission.
+    const read = () => void window.codync.notifications.blocked().then(setNotificationsBlocked)
+    read()
+    window.addEventListener('focus', read)
+    return () => window.removeEventListener('focus', read)
+  }, [])
+  const showBlocked = notificationsBlocked && level !== 'off'
   const [island, setIsland] = useState(false)
   useEffect(() => void window.codync.island.enabled().then(setIsland), [])
   const [voiceShortcut, setVoiceShortcut] = useState<VoiceShortcut>('off')
@@ -234,7 +243,11 @@ function GeneralSettings() {
       <CardSection title="System">
         {window.codync.platform === 'darwin' ? <Switch on={showInDock} onChange={(on) => void window.codync.app.setShowInDock(on).then(setShowInDock)}>Show in Dock</Switch> : null}
         {window.codync.notifications.supported ? (
-          <ValueRow label="Notifications" detail="A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.">
+          <ValueRow
+            label="Notifications"
+            detail={showBlocked ? 'Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.' : 'A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.'}
+          >
+            {showBlocked ? <IconButton title="Open Windows Settings" icon="gearshape" onClick={() => void window.codync.notifications.openSettings()} /> : null}
             <ChoicePicker
               selection={level}
               options={DEVICE_LEVELS}

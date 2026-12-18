@@ -623,7 +623,7 @@ impl Actor {
                         self.report_stop_forced();
                         self.kill_agent().await;
                     }
-                    self.tend_own_turn();
+                    self.tend_own_turn().await;
                     self.tend_detached().await;
                     self.release_idle().await;
                     // The idle check may have queued a compaction.

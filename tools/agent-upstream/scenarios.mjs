@@ -549,6 +549,36 @@ const limit = {
   },
 };
 
+/** A usage reading of an agent with no plan login (the check's mock key): `/usage`, `agy usage` and Grok's quota request
+ * find nothing to read, which is a skipped reading, never a failed one (`usage_read_failed`). The failures are looked
+ * for in the host's whole log: a reading made before this one (a bot's first poll) may be what this refresh gives back
+ * from a reader's cache, without a report of its own. Not on Copilot: its reader never reaches the quota request in the
+ * check, so a pass would check nothing; the unit tests cover its refusal (`copilot_quota_server.py`). The passed detail
+ * keeps the reader's log lines, which name what the agent answered. */
+const usage = {
+  name: "usage",
+  agents: ["antigravity", "grok"],
+  model: () => ({ content: "ok" }),
+  async run(t) {
+    const from = t.log().length;
+    await t.bot();
+    await t.api("setUsageShown", { id: t.backend, shown: true });
+    await t.api("usage", { refresh: true });
+    // The host's lines from `start` on, without their colors.
+    const lines = (start = 0) =>
+      t.log().slice(start)
+        // eslint-disable-next-line no-control-regex -- the escape that starts a terminal color
+        .replace(/\u001b\[[0-9;]*m/gu, "").split("\n").filter((line) => /usage|quota|billing|agy /iu.test(line));
+    const ended = `agent="${t.backend}"`;
+    await t.until(async () => lines(from).some((line) => line.includes("usage reading ended") && line.includes(ended)), "the usage reading to end", 1000, 120);
+    // A reader reports under its own name: Antigravity's registry build reads as `antigravity-acp` (acp_read.rs).
+    const reader = new RegExp(`agent="${t.backend}(-acp)?"`, "u");
+    const failed = lines().filter((line) => line.includes("couldn't read the agent's usage") && reader.test(line));
+    if (failed.length) throw new Error(`a reading with no plan login counted as failed:\n${failed.join("\n")}`);
+    return lines(from).map((line) => line.replace(/^\S+\s+\w+\s+/u, "")).join(" | ").slice(0, 1500);
+  },
+};
+
 /** One short turn of an agent aimock can't stand in for (Cursor: `real` in accepted.json), on its real provider and
  * pinned to its cheapest model (accepted.json `model`), since every turn is paid: the reply comes back and the turn
  * completes. Its only scenario: no mocked one runs on a real agent (selection.mjs). */
@@ -590,5 +620,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, question, openingMode, compaction, background, commands, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

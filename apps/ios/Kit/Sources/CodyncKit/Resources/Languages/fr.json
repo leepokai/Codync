@@ -3060,5 +3060,7 @@
   "Trusted": "Approuvé",
   "Not trusted": "Non approuvé",
   "trusts": "faire confiance",
-  "The answer didn't reach the computer. Try again.": "La réponse n'est pas parvenue à l'ordinateur. Réessayez."
+  "The answer didn't reach the computer. Try again.": "La réponse n'est pas parvenue à l'ordinateur. Réessayez.",
+  "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Les notifications Windows sont désactivées pour Codync, aucune ne s’affiche donc. Activez-les dans les Paramètres Windows.",
+  "Open Windows Settings": "Ouvrir les Paramètres Windows"
 }

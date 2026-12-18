@@ -273,6 +273,10 @@ export interface CodyncBridge {
     supported: boolean
     level(): Promise<DeviceLevel>
     setLevel(level: DeviceLevel): Promise<DeviceLevel>
+    /** Windows settings turned this app's notifications off: its last toast was refused, and none has shown since. */
+    blocked(): Promise<boolean>
+    /** Opens Windows Settings at Notifications. */
+    openSettings(): Promise<void>
     /** Shown only when the level sounds for it; a click opens its bot. */
     show(alert: DesktopAlert): void
   }

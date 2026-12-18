@@ -197,13 +197,12 @@ impl Actor {
     /// `background_tasks`), or else something it runs detached since its task's round began ([`left_detached`]).
     /// Claude's adapter holds a turn open until the subagents it started end, so those aren't guessed here. None for
     /// any other turn.
-    pub(super) async fn left_running(&self, done: &Done) -> Option<Left> {
+    pub(super) async fn left_running(&mut self, done: &Done) -> Option<Left> {
         let ended = done.as_ref().is_ok_and(|v| StopReason::of(v) == StopReason::EndTurn);
         if !self.cfg.is_thread() || self.stop_requested || !ended {
             return None;
         }
-        let conn = self.conn.as_ref()?;
-        if conn.sessions.tasks {
+        if self.conn.as_ref()?.sessions.tasks {
             return self.waits_on_background().await.then_some(Left::Reported);
         }
         (self.still_detached().await == Some(true))
@@ -257,7 +256,7 @@ impl Actor {
         }
         self.hub.set_runtime(&self.cfg.id, |r| r.background.retain(|t| t.id != DETACHED));
         self.capture(BackgroundKind::Other, "completed");
-        if !self.runs_in_background() && !self.held() {
+        if !self.held() && !self.awaits_background().await {
             work::settle(&self.hub, &self.cfg, SettleWhy::DetachedEnded);
         }
     }

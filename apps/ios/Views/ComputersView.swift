@@ -382,7 +382,7 @@ private struct ComputerNotificationsRow: View {
 
     var body: some View {
         Group {
-            let level = store.computer.notificationLevel ?? .all
+            let level = store.computer.notificationLevel ?? .important
             // A level the switch can't say keeps its menu while the computer is away and hasn't said it has levels.
             if allowed == true, store.hello?.notificationLevels == true || !level.fitsSwitch {
                 VStack(alignment: .leading, spacing: 4) {

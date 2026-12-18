@@ -161,10 +161,12 @@ impl Actor {
         });
         // A turn of the agent's own after its task ended: the task took a progress line as its report (the bug this
         // property tracks), and how it ended (`endedBy`) says which way it was let go.
-        let ended_by = self.cfg.thread_of.as_deref().and_then(|bot| {
-            let works = work::thread_works(&self.hub.store, bot, &self.cfg.id);
-            (!works).then(|| work::thread_ended_by(&self.hub.store, bot, &self.cfg.id).unwrap_or_default())
-        });
+        let ended_by = self
+            .cfg
+            .thread_of
+            .as_deref()
+            .filter(|bot| !work::thread_works(&self.hub.store, bot, &self.cfg.id))
+            .map(|bot| work::thread_ended_by(&self.hub.store, bot, &self.cfg.id).unwrap_or_default());
         let properties = json!({"agent": self.cfg.backend, "afterEnd": ended_by.is_some(), "endedBy": ended_by});
         analytics::capture(&self.hub, Analytics::ThreadAgentTurn, properties.as_object().cloned().unwrap_or_default());
     }

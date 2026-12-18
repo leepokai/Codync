@@ -173,7 +173,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   rules (`secrets/gitleaks.toml`, the release the pre-commit hook runs, vendored unedited and run with its
   keywords, capture groups, entropy floors and allowlists), plus a password given in prose ("password is hunter22",
   "密碼是 1234"), a card number that passes Luhn (published test cards excepted) and a Taiwan ID that passes its
-  checksum or an SSN in an assigned range. "Password reset flow uses argon2id" or "API key renewal is due" pass;
+  checksum (a number with no checksum, an SSN or an account number, isn't looked for). "Password reset flow uses argon2id" or "API key renewal is due" pass;
   the refusal names what was found (`github-pat`, `password`), never the value. The lines a change brings in are
   checked one by one and, for secrets, together, as a key block spans lines. Lines already there aren't checked
   again. Sizes and a note's description only warn (`codync_mem::check::Warning`): `edit_memory` answers `saved`
@@ -509,6 +509,6 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 A reply stays in its chat's session, and its quote stays out of what memory takes as the user's words; see [groups and replies](groups-and-replies.md). The user's words in a group feed each member's dreaming (add-only); delegated requests don't feed it.
 - Secret detection finds values with a known shape (gitleaks' rules: key prefixes, PEM blocks, JWTs, high-entropy
   assignments) and a person's (a password given after its label, a card number that passes Luhn, a Taiwan ID with
-  a valid checksum, an SSN in an assigned range). A password of letters alone ("password is sunshine") or a secret
+  a valid checksum). A password of letters alone ("password is sunshine") or a secret
   in a shape no rule knows passes, and an order number that happens to pass Luhn, or a ticket number shaped and
   checksummed like a Taiwan ID, is refused. gitleaks' rules scoped to a file path (`.tf`, `.php`) don't apply.

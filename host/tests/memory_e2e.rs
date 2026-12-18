@@ -78,7 +78,7 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
     assert!(history["entries"].as_array().unwrap().is_empty(), "{history}");
     let change = json!({"file": "MEMORY.md", "old": "short", "new": "long"});
     let refused = host.tool_refused(&auto, "edit_memory", change).await;
-    assert!(refused.contains("Outside the user's own chat memory only gains lines"), "{refused}");
+    assert!(refused.contains("Only in your own chat with the user can memory lose or change a line"), "{refused}");
     let secret = json!({"file": "MEMORY.md", "append": "- The Wi-Fi password is hunter22"});
     let refused = host.tool_refused(&auto, "edit_memory", secret).await;
     assert!(refused.contains("looks like a secret (password)") && !refused.contains("hunter22"), "{refused}");

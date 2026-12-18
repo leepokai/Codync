@@ -21,7 +21,7 @@ pub fn definitions() -> [Value; 2] {
         }),
         json!({
             "name": "edit_memory",
-            "description": "Change one of your memory files: MEMORY.md (one short line per rule or fact, in every session) or a note (one topic, frontmatter description: first, about 2,000 tokens at most; in its topic's folder: <topic>/feedback/ for how the user wants that work done, <topic>/decisions.md for decisions and fixes, <topic>/reference/ for where things are). Give append to add a line, old and new to replace text that appears once, content to write the whole file (a new note), or delete. Outside the user's own chat you can only add.",
+            "description": "Change one of your memory files: MEMORY.md (one short line per rule or fact, in every session) or a note (one topic, frontmatter description: first, about 2,000 tokens at most; in its topic's folder: <topic>/feedback/ for how the user wants that work done, <topic>/decisions.md for decisions and fixes, <topic>/reference/ for where things are). Give append to add a line, old and new to replace text that appears once, content to write the whole file (a new note), or delete. Only in your own chat with the user can you change or take out lines; elsewhere you can only add.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

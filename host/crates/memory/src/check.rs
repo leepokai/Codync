@@ -60,7 +60,9 @@ impl Refusal {
             Self::Forgotten => {
                 "The user had this forgotten. It comes back only when they ask for it again in their own chat."
             }
-            Self::NotAsked => "Outside the user's own chat memory only gains lines: add one instead.",
+            Self::NotAsked => {
+                "Only in your own chat with the user can memory lose or change a line: here, add one instead."
+            }
             Self::AboutYou => {
                 "What is about the user as a person (who they are, their people, health) goes only in the memory all \
                  their bots share; a bot's own memory keeps the work."
@@ -232,6 +234,7 @@ mod tests {
             "Decision: the thread's system prompt carries the notes index",
             "You are now on the dev channel after 2.60",
             "Searches https://docs.example.com/search?q=memory first",
+            "Opens https://example.com/find?query=open+issues for triage",
         ] {
             assert_eq!(text(fact), Ok(()), "{fact}");
         }

@@ -125,7 +125,7 @@ async fn memory_md_is_the_bots_to_keep_and_forgetting_holds() {
     let back = host.tool_refused(&bot, "edit_memory", json!({"file": "MEMORY.md", "append": "- Has two cats"})).await;
     assert!(back.contains("had this forgotten"), "{back}");
     let cut = host.tool_refused(&bot, "edit_memory", json!({"file": "MEMORY.md", "content": ""})).await;
-    assert!(cut.contains("Outside the user's own chat memory only gains lines"), "{cut}");
+    assert!(cut.contains("Only in your own chat with the user can memory lose or change a line"), "{cut}");
     // Asked for again in the user's own turn, they do.
     host.reply(&bot, &format!("WRITE {}\n- Likes tea\n- Has two cats", main.display())).await;
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -260,7 +260,7 @@ async fn the_apps_read_notes_and_the_bot_writes_them() {
     assert!(
         host.tool_refused(&bot, "edit_memory", change)
             .await
-            .contains("Outside the user's own chat memory only gains lines")
+            .contains("Only in your own chat with the user can memory lose or change a line")
     );
     host.tool(&bot, "edit_memory", json!({"file": "trips.md", "append": "- Kyoto, May"})).await;
     let path = host.home.join("bots").join(&bot).join("bot-memory/trips.md");

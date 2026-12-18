@@ -58,8 +58,8 @@ fn card(digits: &str) -> bool {
     (13..=19).contains(&digits.len()) && luhn(digits) && !TEST_CARDS.contains(&digits)
 }
 
-/// A Taiwan national ID that passes its checksum (`A123456789`), or a US SSN in a range the SSA assigns
-/// (`123-45-6789`).
+/// A Taiwan national ID that passes its checksum (`A123456789`). A number with no checksum (a US SSN, an account
+/// number) can't be told from any other, so it isn't looked for.
 fn national_id(text: &str) -> bool {
     let chars: Vec<char> = text.chars().collect();
     let alone = |start: usize, len: usize| {
@@ -67,9 +67,7 @@ fn national_id(text: &str) -> bool {
         let after = chars.get(start + len).is_some_and(char::is_ascii_alphanumeric);
         !before && !after
     };
-    let taiwan = chars.windows(10).enumerate().any(|(start, w)| alone(start, 10) && taiwan_id(w));
-    let ssn = chars.windows(11).enumerate().any(|(start, w)| alone(start, 11) && ssn(w));
-    taiwan || ssn
+    chars.windows(10).enumerate().any(|(start, w)| alone(start, 10) && taiwan_id(w))
 }
 
 fn taiwan_id(w: &[char]) -> bool {
@@ -82,20 +80,6 @@ fn taiwan_id(w: &[char]) -> bool {
     let digits: Vec<usize> = w[1..].iter().filter_map(|c| c.to_digit(10)).map(|d| d as usize).collect();
     let weighted: usize = digits[..8].iter().zip((1..=8).rev()).map(|(d, weight)| d * weight).sum();
     (code / 10 + code % 10 * 9 + weighted + digits[8]).is_multiple_of(10)
-}
-
-fn ssn(w: &[char]) -> bool {
-    let digits = |range: std::ops::Range<usize>| -> Option<u32> {
-        let part: String = w[range].iter().collect();
-        part.chars().all(|c| c.is_ascii_digit()).then(|| part.parse().ok()).flatten()
-    };
-    if w[3] != '-' || w[6] != '-' {
-        return false;
-    }
-    match (digits(0..3), digits(4..6), digits(7..11)) {
-        (Some(area), Some(group), Some(serial)) => area != 0 && area != 666 && area < 900 && group != 0 && serial != 0,
-        _ => false,
-    }
 }
 
 /// Runs of digits, allowing single spaces or dashes between groups (`4111 1111 1111 1111`).
@@ -139,11 +123,5 @@ mod tests {
         assert!(national_id("A123456789"));
         assert!(!national_id("A123456788"));
         assert!(!national_id("XA123456789"));
-    }
-
-    #[test]
-    fn an_ssn_counts_only_in_an_assigned_range() {
-        assert!(national_id("SSN 123-45-6789"));
-        assert!(!national_id("000-45-6789") && !national_id("666-45-6789") && !national_id("123-00-6789"));
     }
 }

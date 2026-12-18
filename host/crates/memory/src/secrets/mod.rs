@@ -1,6 +1,6 @@
 //! Secret detection on what memory would keep: values, never words. gitleaks' rules ([`gitleaks`]) find keys and
 //! tokens; [`personal`] adds what gitleaks, built for code, doesn't look for: a password given in prose, a card
-//! number that passes Luhn, a national ID that passes its checksum. "Password reset flow uses argon2id" or "API key
+//! number that passes Luhn, a Taiwan national ID that passes its checksum. "Password reset flow uses argon2id" or "API key
 //! renewal is due" mention a secret and hold none, so they pass.
 
 mod gitleaks;
@@ -35,8 +35,12 @@ mod tests {
             "密碼要 12 碼以上",
             "Stripe test card 4242 4242 4242 4242",
             "Phone of the dentist: 02-2345-6789",
+            "Order 123-45-6789 shipped",
             "token: 這個專案的權杖存放在鑰匙圈裡面不在程式碼",
             "DB password comes from $DB_PASSWORD",
+            "Access token: rotates-every-90-days-via-ci",
+            "Key file: codync-release-2026.keystore",
+            "auth: handled by Clerk since v2.40",
         ] {
             assert_eq!(find(text), None, "{text}");
         }
@@ -59,6 +63,5 @@ mod tests {
         assert_eq!(find("我的密碼是 1234abcd"), Some("password"));
         assert_eq!(find("Card 4539 1488 0343 6467"), Some("card number"));
         assert_eq!(find("身分證 A123456789"), Some("national ID number"));
-        assert_eq!(find("SSN 123-45-6789"), Some("national ID number"));
     }
 }

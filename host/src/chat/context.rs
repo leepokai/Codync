@@ -243,7 +243,7 @@ on with your task.";
 const USER: &str = "The user opened this thread to work with you directly. It starts without \
 your chat's conversation; the user reads your answers here and may write to you again. What your chat with them may \
 know and you don't, ask it with ask_chat: its answer comes later as a message. When they must choose before \
-you can go on, call request_decision; to hand over a file or a page, send_file or publish_artifact.";
+you can go on, call request_decision; to hand over a file or a page, send_file or publish_artifact. Here memory only grows.";
 
 /// When a thread asks another bot.
 const OTHER_BOTS: &str = "When you can't go on without what another of the user's bots knows or can find out (its \
@@ -254,7 +254,7 @@ report progress or only to let it know something. You reach the bot, not its thr
 /// What a thread on a routine's run is told of where it is.
 const ROUTINE: &str = "You are running one of your routines. Its message says which and what to \
 do; your final reply is the run's result, posted in your chat, so write it for the user. The user may also write to \
-you here while you run, as in any thread: take it into account in the same run.";
+you here while you run, as in any thread: take it into account in the same run. Here memory only grows.";
 
 /// What the bot's chat in a group is told of where it is (`chat::group::chats`), in place of its own chat's paragraph
 /// on other conversations.

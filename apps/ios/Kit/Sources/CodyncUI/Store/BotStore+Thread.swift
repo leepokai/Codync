@@ -36,6 +36,7 @@ struct ThreadQueueRemoval {
     let host: String
     let sentOn: ThreadDraftStamp
     var checkedOn: ThreadDraftStamp?
+    var absentRevision: Int64?
 
     func matches(_ row: Entry) -> Bool {
         row.id == entry.id && row.botId == thread.threadId && row.seq == entry.seq
@@ -51,6 +52,15 @@ private enum ThreadDelivery {
 extension BotStore {
     @discardableResult
     func putThreadEntry(_ entry: Entry, thread: String) -> Bool {
+        guard mergeThreadEntry(entry, thread: thread) else { return false }
+        if (!entry.isQueued || entry.data.removed == true), let removal = pendingThreadRemovals[entry.id],
+           removal.matches(entry), thread == entry.botId, matchesRemovalScope(removal) {
+            pendingThreadRemovals[entry.id] = nil
+        }
+        return true
+    }
+
+    private func mergeThreadEntry(_ entry: Entry, thread: String) -> Bool {
         var rows = threadEntries[thread] ?? []
         if let index = rows.firstIndex(where: { $0.id == entry.id }) {
             let previous = rows[index]
@@ -67,21 +77,24 @@ extension BotStore {
     /// History can replace the bubble, not the retry payload.
     func observeThreadHistory(_ rows: [Entry], thread: String) {
         let localIds = Set((threadEntries[thread] ?? []).filter { $0.botId == thread && $0.id.hasPrefix("local-") }.map(\.id))
-        guard !localIds.isEmpty else { return }
+        guard !localIds.isEmpty || !pendingThreadRemovals.isEmpty else { return }
         for row in rows where row.botId == thread {
+            observeQueueRemovalHistory(row)
             guard let nonce = row.threadReceiptNonce, threadSendEvidence[nonce] == nil,
                   localIds.contains(Entry.localId(nonce)) else { continue }
             threadSendEvidence[nonce] = .history
         }
     }
 
+    private func observeQueueRemovalHistory(_ row: Entry) {
+        guard let removal = pendingThreadRemovals[row.id], removal.matches(row), matchesRemovalScope(removal) else { return }
+        let held = threadEntries[row.botId]?.first { $0.id == row.id }
+        guard row.rev > max(held?.rev ?? 0, removal.absentRevision ?? 0, removal.entry.rev) else { return }
+        putThreadEntry(row, thread: row.botId)
+    }
+
     func receiveLiveThreadEntry(_ entry: Entry, thread: String) {
         guard entry.botId == thread, !threadEntryWasRemoved(entry) else { return }
-        defer {
-            if let removal = pendingThreadRemovals[entry.id], queuedRow(for: removal) == nil {
-                pendingThreadRemovals[entry.id] = nil
-            }
-        }
         if entry.data.removed == true {
             recordThreadSendRemoval(entry)
             return
@@ -201,11 +214,11 @@ extension BotStore {
         guard !pendingThreadRemovals.isEmpty, !unreadable, let stamp = acceptedDraftStamp, let client = live else { return }
         let link = ThreadWriteLink(client: client, stream: stamp.stream, epoch: stamp.epoch, generation: historyLinkGeneration)
         for (id, removal) in pendingThreadRemovals {
-            guard matchesRemovalScope(removal), let queued = queuedRow(for: removal) else {
+            guard matchesRemovalScope(removal) else {
                 pendingThreadRemovals[id] = nil
                 continue
             }
-            guard stamp != removal.sentOn, stamp != removal.checkedOn else { continue }
+            guard stamp != removal.sentOn, stamp != removal.checkedOn, let queued = queuedRow(for: removal) else { continue }
             pendingThreadRemovals[id]?.checkedOn = stamp
             Task { await reconcileThreadQueueRemoval(removal, queued: queued, on: link) }
         }
@@ -239,15 +252,15 @@ extension BotStore {
                     putThreadEntry(row, thread: thread)
                     threadHistoryRevision = max(threadHistoryRevision, row.rev)
                 }
-                if queuedRow(for: removal) == nil { pendingThreadRemovals[id] = nil }
                 return
             }
         }
-        pendingThreadRemovals[id] = nil
-        // Hide only the queued copy; the window did not carry a removal revision.
+        // Hide only this copy; a delayed page can still bring back a higher queued revision.
         var removed = queued
         removed.data.removed = true
-        putThreadEntry(removed, thread: thread)
+        if mergeThreadEntry(removed, thread: thread) {
+            pendingThreadRemovals[id]?.absentRevision = queued.rev
+        }
     }
 
     private func matchesRemovalScope(_ removal: ThreadQueueRemoval) -> Bool {
@@ -256,9 +269,10 @@ extension BotStore {
     }
 
     private func queuedRow(for removal: ThreadQueueRemoval) -> Entry? {
-        guard let row = threadEntries[removal.thread.threadId]?.first(where: { $0.id == removal.entry.id }),
-              row.rev >= removal.entry.rev else { return removal.entry }
-        return removal.matches(row) && row.isQueued && row.data.removed != true ? row : nil
+        let row = threadEntries[removal.thread.threadId]?.first { $0.id == removal.entry.id && $0.rev >= removal.entry.rev }
+            ?? removal.entry
+        guard row.rev > (removal.absentRevision ?? 0), removal.matches(row), row.isQueued, row.data.removed != true else { return nil }
+        return row
     }
 
     /// A message for a task's thread, with its files as in the chat: in its transcript at once, then as the computer

@@ -2258,7 +2258,8 @@ async function storeWithDeferredUnqueue(t: TestContext) {
   }
   const removals: DeferredCall<object>[] = []
   const history: DeferredCall<{ entries: Entry[] }>[] = []
-  let page: Entry[] = []
+  let page: Entry[] | Promise<Entry[]> = []
+  const pageReads: unknown[] = []
   const fixture = storeWithStream(t, async (method, raw) => {
     if (method === 'unqueue') {
       return new Promise<object>((reply, reject) => removals.push({ body: raw as Record<string, unknown>, reply, reject }))
@@ -2266,7 +2267,10 @@ async function storeWithDeferredUnqueue(t: TestContext) {
     if (method === 'history') {
       return new Promise<{ entries: Entry[] }>((reply, reject) => history.push({ body: raw as Record<string, unknown>, reply, reject }))
     }
-    if (method === 'threadEntries') return { entries: page }
+    if (method === 'threadEntries') {
+      pageReads.push(raw)
+      return { entries: await page }
+    }
     return hostHello
   })
   const { store, connect, send } = fixture
@@ -2276,7 +2280,7 @@ async function storeWithDeferredUnqueue(t: TestContext) {
   const emit = (entry: Entry) => send({ type: 'threadEntry', rev: entry.rev, thread: threadId, entry })
   emit(queued)
   const entries = () => store.threadEntriesOf(threadId)
-  return { ...fixture, thread, queued, removals, history, emit, entries, setPage: (rows: Entry[]) => { page = rows } }
+  return { ...fixture, thread, queued, removals, history, emit, entries, pageReads, setPage: (rows: Entry[] | Promise<Entry[]>) => { page = rows } }
 }
 
 test('a refused thread removal leaves the queued entry intact', async (t) => {
@@ -2458,6 +2462,48 @@ test('a thread removal still queued at reconnect is checked again without anothe
   await connect(138, 0)
   assert.equal(history.length, 0)
   assert.equal(removals.length, 1)
+})
+
+test('a late thread page bringing back a removed queued row is checked on the next reconnect', async (t) => {
+  const { store, thread, queued, connect, removals, history, emit, entries, pageReads, setPage } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  removals[0]!.reply({})
+  await nextTurn()
+  await connect(133, 0)
+
+  const reordered = { ...queued, rev: 134 }
+  let deliverPage!: (rows: Entry[]) => void
+  setPage(new Promise<Entry[]>((resolve) => { deliverPage = resolve }))
+  const loading = store.loadThread(thread.botId, queued.botId)
+  await nextTurn()
+  assert.deepEqual(pageReads, [{ botId: thread.botId, threadId: queued.botId }])
+  history[0]!.reply({ entries: [] })
+  await nextTurn()
+  assert.deepEqual(entries().filter((row) => !row.data.removed), [])
+
+  deliverPage([reordered])
+  await loading
+  assert.deepEqual(entries(), [reordered], 'a higher revision can still reach the mirror')
+  await connect(135, 0)
+  const lookup = { botId: queued.botId, beforeSeq: queued.seq + 1, limit: 1 }
+  assert.deepEqual(history.map(({ body }) => body), [lookup, lookup])
+  history[1]!.reply({ entries: [] })
+  await nextTurn()
+  assert.deepEqual(entries().filter((row) => !row.data.removed), [])
+
+  await connect(136, 0)
+  assert.equal(history.length, 2, 'the hidden row needs no new read')
+
+  const live = { ...queued, rev: 137 }
+  emit(live)
+  assert.deepEqual(entries(), [live], 'newer live updates are still accepted')
+  await connect(138, 0)
+  assert.deepEqual(history[2]?.body, lookup, 'skipping a hidden row does not forget the removal')
+  const sent: Entry = { ...live, rev: 138, data: { ...live.data, status: 'sent' } }
+  history[2]!.reply({ entries: [sent] })
+  await nextTurn()
+  assert.deepEqual(entries(), [sent], 'the exact nonqueued row wins')
+  assert.equal(removals.length, 1, 'recovery does not repeat Remove')
 })
 
 test('an exact absence cannot erase a newer queued event', async (t) => {

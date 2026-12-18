@@ -1736,7 +1736,7 @@ class RestoredHistoryTest {
         }
     }
 
-    private enum class QueuedRemovalRace { Unchanged, LiveReordered, LookupReordered, ReorderedDuringLookup }
+    private enum class QueuedRemovalRace { Unchanged, LiveReordered, LookupReordered, ReorderedDuringLookup, ReorderedAfterAbsence }
 
     @Test fun aQueuedRemovalSurvivesAnEarlyLookupUntilALaterStreamConfirmsAbsence() {
         for (race in QueuedRemovalRace.entries) withStore(query = { page() }, chatOpen = false) {
@@ -1774,15 +1774,22 @@ class RestoredHistoryTest {
                         "threadEntries" -> page()
                         "history" -> {
                             assertEquals(lookup, request)
-                            if (race == QueuedRemovalRace.ReorderedDuringLookup) {
-                                receiveReorder()
-                                page()
-                            } else page(visible)
+                            when (race) {
+                                QueuedRemovalRace.ReorderedDuringLookup -> { receiveReorder(); page() }
+                                QueuedRemovalRace.ReorderedAfterAbsence -> page()
+                                else -> page(visible)
+                            }
                         }
                         else -> error("Unexpected request: $method")
                     }
                 }
                 loadThread(BOT, queued.botId) { link }
+                if (race == QueuedRemovalRace.ReorderedAfterAbsence) {
+                    assertEquals(listOf(sibling), state.value.threadEntries[queued.botId])
+                    receiveThreadHistory(queued.botId, link.sync.epoch, listOf(queued), link)
+                    assertEquals(listOf(sibling), state.value.threadEntries[queued.botId])
+                    receiveThreadHistory(queued.botId, link.sync.epoch, listOf(reordered), link)
+                }
                 assertEquals("$race", listOf(visible, sibling), state.value.threadEntries[queued.botId])
             }
 

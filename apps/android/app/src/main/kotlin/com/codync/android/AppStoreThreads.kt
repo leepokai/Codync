@@ -258,7 +258,7 @@ private suspend fun AppStore.retryRemovedThreadSend(taskId: String, send: Pendin
 internal fun AppStore.updateThreadReceipts(streamReceipt: Boolean = false, update: (AppState) -> AppState): AppState {
     val before = state.value
     val after = mutableState.updateAndGet(update)
-    threadUnqueues.values.removeAll { it.queuedRow(after) == null }
+    threadUnqueues.values.removeAll { it.queuedRow(after) == null && !it.awaitingReorder(after) }
     if (before.threadSendEvidence.any { (nonce, evidence) ->
             evidence is ThreadSendEvidence.Live && after.threadSendEvidence[nonce] !is ThreadSendEvidence.Live &&
                 after.threadSends.values.any { sends -> sends.any { it.nonce == nonce } }
@@ -302,6 +302,11 @@ internal data class ThreadUnqueue(val target: ThreadDraftTarget, val sync: Threa
     fun matches(row: Entry): Boolean =
         row.id == entry.id && row.botId == entry.botId && row.seq == entry.seq && row.kind == entry.kind &&
             row.clientNonce == entry.clientNonce
+
+    // A delayed page can still carry a newer queue position after an exact miss.
+    fun awaitingReorder(state: AppState): Boolean =
+        state.threadHistoryEpoch == sync.epoch && state.staleQueuedCopy(entry) && !state.threadEntryWasRemoved(entry) &&
+            state.threadEntries[target.threadId]?.none { it.id == entry.id } == true
 
     fun queuedRow(state: AppState): Entry? = state.threadEntries[target.threadId].orEmpty().firstOrNull { it.id == entry.id }
         ?.takeIf {

@@ -894,6 +894,65 @@ private func reconnectChecksOnlyTheMessageAskedToBeRemoved(_ outcome: QueuedRemo
     #expect(await fake.calls.filter { $0 == "unqueue" }.count == 1)
 }
 
+@MainActor @Test func reconnectRechecksAQueuedThreadMessageBroughtBackByALatePage() async throws {
+    let (store, fake, suite) = await threadStore()
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    func row(_ rev: Int, status: String = "queued") -> String {
+        #"{"id":"q1","seq":2,"botId":"thread-1","rev":\#(rev),"kind":"user","turn":1,"data":{"text":"Waiting","status":"\#(status)"},"createdAt":1,"updatedAt":1}"#
+    }
+    func queue(_ page: [Entry] = []) -> [Entry] {
+        store.visibleThreadEntries(in: thread.threadId, fetched: page).threadTranscript.queue(working: true)
+    }
+    func reconnect(rev: Int) async throws -> ThreadDraftStamp {
+        let count = await fake.eventSubscriptionCount
+        await fake.set(.connecting)
+        try #require(await until { store.acceptedDraftStamp == nil })
+        await fake.set(.ready(.direct))
+        try #require(await until { await fake.eventSubscriptionCount == count + 1 })
+        await fake.emit(#"{"type":"hello","hostId":"h1","rev":\#(rev),"catchUp":1}"#)
+        await fake.emit(threadBotEvent(rev: rev))
+        try #require(await until { store.acceptedDraftStamp != nil })
+        return try #require(store.acceptedDraftStamp)
+    }
+
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(row(2))}"#)
+    try #require(await until { queue().first?.rev == 2 })
+    let queued = try #require(queue().first)
+    store.unqueue(queued, in: thread)
+    try #require(await until { store.answering[queued.id] == nil })
+
+    await fake.holdHistory(1)
+    _ = try await reconnect(rev: 3)
+    try #require(await until { await fake.historyRequests == [3] })
+    await fake.holdNextThreadEntries()
+    let fetch = Task { try await store.fetchThreadEntries(thread.botId, thread: thread.threadId) }
+    try #require(await until { await fake.hasHeldThreadEntries })
+
+    let empty = #"{"entries":[]}"#
+    await fake.answerHistory(0, with: empty)
+    try #require(await until { queue().isEmpty })
+    await fake.answerThreadEntries(#"{"entries":[\#(row(4))]}"#)
+    let page = try await fetch.value
+    #expect(queue(page).map(\.rev) == [4])
+    #expect(await fake.historyRequests == [3])
+
+    await fake.holdHistory(1)
+    let rechecked = try await reconnect(rev: 5)
+    try #require(await until { await fake.historyRequests == [3, 3] })
+    await fake.answerHistory(1, with: empty)
+    try #require(await until { queue(page).isEmpty })
+    _ = try await reconnect(rev: 6)
+    #expect(store.pendingThreadRemovals[queued.id]?.checkedOn == rechecked)
+    #expect(await fake.historyRequests == [3, 3])
+
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(row(7))}"#)
+    try #require(await until { queue(page).map(\.rev) == [7] })
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(row(8, status: "sent"))}"#)
+    try #require(await until { store.pendingThreadRemovals[queued.id] == nil })
+    #expect(store.visibleThreadEntries(in: thread.threadId, fetched: page).first?.data.status == "sent")
+    #expect(await fake.calls.filter { $0 == "unqueue" }.count == 1)
+}
+
 /// A thread the computer won't take a message for says why, and the message stays to send again or delete.
 @MainActor @Test func aRefusedThreadMessageSaysWhyAndCanGoAgain() async throws {
     let (store, fake, suite) = await threadStore()

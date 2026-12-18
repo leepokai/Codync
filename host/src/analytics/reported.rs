@@ -322,9 +322,13 @@ pub enum Reported {
         needs: VersionNeeds,
     },
     /// A change waited over 5 s for the desktop window to take it in (once per run): the window can't keep up, or hung.
-    /// Bots writing faster than it drew left it answering nothing until 2.64.0.
+    /// Bots writing faster than it drew left it answering nothing until 2.64.0. A connection's catch-up and a sleep
+    /// don't count from 2.65.0, which adds `catch_up`: the change came in while a catch-up was still being taken in.
     WindowFellBehind {
         seconds: u32,
+        /// Left out by desktop apps before 2.65.0, which counted catch-ups and sleeps too.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        catch_up: Option<bool>,
     },
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     HiddenSectionToggled {
@@ -1289,6 +1293,10 @@ mod tests {
                 Event::ChannelVersionRefused,
             ),
             (json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12}), Event::WindowFellBehind),
+            (
+                json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12, "catch_up": false}),
+                Event::WindowFellBehind,
+            ),
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),

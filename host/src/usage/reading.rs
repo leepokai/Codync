@@ -13,6 +13,8 @@ use std::sync::Mutex;
 
 /// Agents whose last reading failed, so a failure is reported once, not every poll.
 static FAILING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// Agents and the reasons their readings were skipped this run, so a skip is reported once, not every poll.
+static SKIPPED: Mutex<BTreeSet<(String, Stage)>> = Mutex::new(BTreeSet::new());
 
 impl App for Hub {
     fn start<'a>(
@@ -34,20 +36,26 @@ impl App for Hub {
         self.store.kv_set(&session_key(backend), id)
     }
 
-    /// For usage analytics (`usage_read_failed`): a failure once, not on every poll.
+    /// For usage analytics (`usage_read_failed`, `usage_read_skipped`): a failure or a skip once, not on every poll.
     fn report(&self, agent: &str, check: Result<(), Stage>) {
         self.report_failure(agent, agent, check);
     }
 }
 
 impl Hub {
-    /// Reports a failure under `key` (the agent, or one of its login profiles) once, as `agent`'s; whether it was
-    /// sent now.
+    /// Reports a failure under `key` (the agent, or one of its login profiles) once, as `agent`'s; whether a failure
+    /// was sent now. A reading that stopped where it was expected to ([`Stage::skipped`]: no usage command, no login it
+    /// can use) is no failure: it goes out once per run as `usage_read_skipped`.
     fn report_failure(&self, key: &str, agent: &str, check: Result<(), Stage>) -> bool {
         let Err(stage) = check else {
             FAILING.locked().remove(key);
             return false;
         };
+        if stage.skipped() {
+            FAILING.locked().remove(key);
+            self.report_skip(key, agent, stage);
+            return false;
+        }
         tracing::debug!(agent, key, ?stage, "couldn't read the agent's usage");
         let first = FAILING.locked().insert(key.to_owned());
         if first {
@@ -55,6 +63,16 @@ impl Hub {
             analytics::capture(self, Event::UsageReadFailed, properties.as_object().cloned().unwrap_or_default());
         }
         first
+    }
+}
+
+impl Hub {
+    fn report_skip(&self, key: &str, agent: &str, reason: Stage) {
+        tracing::debug!(agent, key, ?reason, "usage reading skipped");
+        if SKIPPED.locked().insert((key.to_owned(), reason)) {
+            let properties = json!({"agent": agent, "reason": reason});
+            analytics::capture(self, Event::UsageReadSkipped, properties.as_object().cloned().unwrap_or_default());
+        }
     }
 }
 

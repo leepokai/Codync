@@ -20,22 +20,26 @@ async fn read(app: &dyn App) -> Result<Vec<Window>, Stage> {
     let ask = async {
         match acp.request("x.ai/billing", json!({})).await {
             Ok(reply) => Ok(reply),
-            Err(_) => acp.request("_x.ai/billing", json!({})).await,
+            Err(first) => acp.request("_x.ai/billing", json!({})).await.map_err(|second| refusal(&first, &second)),
         }
     };
     let reply = tokio::time::timeout(READ_TIMEOUT, ask).await;
     acp.kill().await;
-    let reply = reply.map_err(|_| Stage::Timeout)?.map_err(|error| {
-        tracing::debug!(error = format!("{error:#}"), "Grok refused its billing request");
-        Stage::Prompt
-    })?;
+    let reply = reply.map_err(|_| Stage::Timeout)??;
     let windows = parse(&reply);
     if windows.is_empty() {
-        tracing::debug!(reply = %acp_read::head(&reply.to_string()), "Grok's billing reply has no reading");
+        tracing::debug!(fields = ?acp_read::fields(&reply), "Grok's billing reply has no reading");
         Err(Stage::Parse)
     } else {
         Ok(windows)
     }
+}
+
+/// Where both billing names were refused: signed out, or on an API key (`Authentication required to fetch billing
+/// data`, 1.0.117), is no plan to read, not a failure.
+fn refusal(first: &anyhow::Error, second: &anyhow::Error) -> Stage {
+    tracing::debug!(first = format!("{first:#}"), second = format!("{second:#}"), "Grok refused its billing request");
+    if [first, second].into_iter().any(crate::acp::needs_sign_in) { Stage::SignedOut } else { Stage::Prompt }
 }
 
 fn parse(reply: &Value) -> Vec<Window> {

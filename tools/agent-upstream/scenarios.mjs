@@ -561,15 +561,14 @@ const usage = {
     await t.bot();
     await t.api("setUsageShown", { id: t.backend, shown: true });
     await t.api("usage", { refresh: true });
-    const lines = () => t.log().slice(from).split("\n").filter((line) => /usage|quota|billing|agy /iu.test(line));
-    const checked = async () => {
-      const provider = (await t.api("usage")).providers?.find((row) => row.id === t.backend);
-      return Boolean(provider && (provider.updatedAt > 0 || provider.failedAt));
-    };
-    await t.until(checked, "the usage reading to end", 1000, 120);
+    // The host's lines from here on, without their colors.
+    // eslint-disable-next-line no-control-regex -- the escape that starts a terminal color
+    const lines = () => t.log().slice(from).replace(/\u001b\[[0-9;]*m/gu, "").split("\n").filter((line) => /usage|quota|billing|agy /iu.test(line));
+    const ended = (line) => line.includes("usage reading ended") && line.includes(`agent="${t.backend}"`);
+    await t.until(async () => lines().some(ended), "the usage reading to end", 1000, 120);
     const failed = lines().filter((line) => line.includes("couldn't read the agent's usage"));
     if (failed.length) throw new Error(`a reading with no plan login counted as failed:\n${lines().join("\n")}`);
-    return lines().join(" | ").slice(0, 1500) || "no usage lines";
+    return lines().map((line) => line.replace(/^\S+\s+\w+\s+/u, "")).join(" | ").slice(0, 1500);
   },
 };
 

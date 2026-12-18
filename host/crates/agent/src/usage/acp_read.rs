@@ -57,7 +57,7 @@ pub(super) async fn command_reading_for(
     reading::guarded_for(app, guard_key, backend, async {
         let text = ask(app, backend, command).await?;
         parse(&text).ok_or_else(|| {
-            tracing::debug!(backend, report = %head(&text), "the usage report has no reading");
+            tracing::debug!(backend, headings = ?headings(&text), "the usage report has no reading");
             Stage::Parse
         })
     })
@@ -93,7 +93,7 @@ impl Talk<'_> {
     ) -> Result<String, Stage> {
         let session = self.session(app, init, dir, backend).await.map_err(|error| {
             tracing::debug!(backend, error = format!("{error:#}"), "couldn't open the usage session");
-            Stage::Session
+            if crate::acp::needs_sign_in(&error) { Stage::SignedOut } else { Stage::Session }
         })?;
         self.wait_for_commands().await;
         if !self.commands.iter().flatten().any(|name| name == command) {
@@ -175,9 +175,14 @@ impl Talk<'_> {
     }
 }
 
-/// The start of an agent's answer, for a debug line.
-pub(super) fn head(text: &str) -> String {
-    text.chars().take(600).collect()
+/// A report's headings, for a debug line that tells a changed format without the numbers.
+fn headings(text: &str) -> Vec<&str> {
+    text.lines().map(str::trim).filter(|line| line.starts_with('#')).collect()
+}
+
+/// A reply's top-level fields, for a debug line that tells a changed format without the account's numbers.
+pub(super) fn fields(reply: &Value) -> Vec<&str> {
+    reply.as_object().map(|object| object.keys().map(String::as_str).collect()).unwrap_or_default()
 }
 
 fn can_resume(init: &Value) -> bool {

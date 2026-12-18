@@ -81,7 +81,7 @@ async fn read(bin: &Path) -> Result<Vec<Window>, Stage> {
             Stage::Prompt
         })?;
     parse(&reply, super::now_ms()).ok_or_else(|| {
-        tracing::debug!(reply = %super::acp_read::head(&reply.to_string()), "Copilot's quota reply has no reading");
+        tracing::debug!(fields = ?super::acp_read::fields(&reply), "Copilot's quota reply has no reading");
         Stage::Parse
     })
 }

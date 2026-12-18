@@ -231,6 +231,9 @@ pub enum Event {
     /// A full chat is offered a new conversation, as compacting it again wouldn't help (`reason`: `LoopGuard`).
     ContextRolledOver,
     UsageReadFailed,
+    /// An agent's usage reading stopped where it was expected to, once per run and reason (`reason`: `no_command`,
+    /// `signed_out`): not a failure.
+    UsageReadSkipped,
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
     ModelListFetched,
     /// An agent login's MCP servers read from the agent (`agent::mcp_status`): `outcome`, `reason` when it failed
@@ -779,6 +782,7 @@ impl Event {
             Self::ContextCompactionFailed => "context_compaction_failed",
             Self::ContextRolledOver => "context_rolled_over",
             Self::UsageReadFailed => "usage_read_failed",
+            Self::UsageReadSkipped => "usage_read_skipped",
             Self::ModelListFetched => "model_list_fetched",
             Self::AgentMcpRead => "agent_mcp_read",
             Self::SessionReset => "session_reset",

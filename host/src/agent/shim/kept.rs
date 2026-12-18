@@ -28,8 +28,10 @@ pub(crate) struct Kept {
     pub socket: PathBuf,
     /// The last line of the agent's the host handled, and recorded here: the shim is never told of a later one first.
     pub ack: u64,
-    /// Written as that host stopped cleanly and detached; else the row it kept while it ran (it crashed, or was killed).
-    pub left: bool,
+    /// The row a host kept while it ran, so it crashed or was killed; else written as it stopped cleanly and detached
+    /// (absent from a row an earlier build wrote, which wrote one only then).
+    #[serde(default)]
+    pub running: bool,
     /// The turn's `session/prompt`.
     pub prompt: Option<i64>,
     /// The turn's number in its chat (messages queued meanwhile hold the ones after it).
@@ -92,8 +94,6 @@ impl Durable for Kept {
                 let mut value = value;
                 value["turn_entries"] = json!([]);
                 value["turn_all_entries"] = json!([]);
-                // An older host wrote its record only as it stopped cleanly.
-                value["left"] = json!(true);
                 Ok(value)
             }
             _ => crate::store::no_upgrade(Self::KIND, from),
@@ -382,7 +382,7 @@ mod tests {
         Kept {
             socket: PathBuf::from("/tmp/shim.sock"),
             ack: 3,
-            left: true,
+            running: false,
             prompt: Some(7),
             turn: Some(2),
             session: "s".into(),

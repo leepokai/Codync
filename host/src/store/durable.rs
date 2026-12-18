@@ -75,7 +75,6 @@ impl Put {
     }
 
     pub(super) fn apply(&self, tx: &Transaction<'_>) -> Result<()> {
-        tracing::debug!(kind = self.kind, put = self.value.is_some(), "durable row written");
         match &self.value {
             Some(value) => tx.execute(
                 "INSERT INTO durable(kind, key, version, value) VALUES(?1, ?2, ?3, ?4)

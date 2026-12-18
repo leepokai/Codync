@@ -389,17 +389,23 @@ async fn a_kept_turn_that_cant_be_taken_over_stops_its_agent_and_resumes() {
     if common::python_missing() {
         return;
     }
-    // The bot runs another agent now; the record can't be read.
-    for change in [
+    // The bot runs another agent now; the record can't be read, or a newer host wrote it; after a clean stop and a
+    // crash alike.
+    let changes = [
         "UPDATE durable SET value = json_set(value, '$.backend', 'other') WHERE kind = 'actor'",
         "UPDATE durable SET value = 'x' WHERE kind = 'actor'",
-    ] {
+        "UPDATE durable SET version = 99 WHERE kind = 'actor'",
+    ];
+    for (change, crash) in changes.iter().flat_map(|change| [(*change, false), (*change, true)]) {
         let mut host = kept_host().await;
         let (bot, folder) = kept_bot(&host).await;
         host.call("send", json!({"botId": bot, "text": "go"})).await;
         wait_for(&host, &bot, "the turn starts", says("Started.")).await;
         let pid = starts(&folder)[0].clone();
 
+        if crash {
+            host.crash();
+        }
         host.restart(|home| {
             let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
             assert_eq!(db.execute(change, []).unwrap(), 1, "{change}");
@@ -409,6 +415,47 @@ async fn a_kept_turn_that_cant_be_taken_over_stops_its_agent_and_resumes() {
         idle(&host, &bot).await;
         assert!(!common::alive(&pid), "{change}: the kept agent stopped before the turn resumed");
         assert_eq!(starts(&folder).len(), 2, "{change}");
+    }
+}
+
+/// The first start after the update finds the records an older host left in `kv` as it stopped: one of today's shape is
+/// taken over in the same agent; one from before the session's modes were kept stops its agent, and the turn resumes.
+#[tokio::test]
+async fn a_turn_an_older_host_kept_is_taken_over_or_stopped_cleanly_and_resumed() {
+    if common::python_missing() {
+        return;
+    }
+    for drop in ["", ", '$.modes'"] {
+        let mut host = kept_host().await;
+        let (bot, folder) = kept_bot(&host).await;
+        host.call("send", json!({"botId": bot, "text": "go"})).await;
+        wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+        let pid = starts(&folder)[0].clone();
+        host.restart(|home| {
+            let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+            let actor = format!(
+                "INSERT INTO kv SELECT 'agent.kept.' || key,
+                 json_remove(value, '$.turn_entries', '$.turn_all_entries', '$.running'{drop}) FROM durable WHERE kind = 'actor'"
+            );
+            assert_eq!(db.execute(&actor, []).unwrap(), 1);
+            let turn = "INSERT INTO kv SELECT 'turn.inflight.' || key, CAST(json_extract(value, '$.started') AS TEXT)
+                FROM durable WHERE kind = 'turn'";
+            assert_eq!(db.execute(turn, []).unwrap(), 1);
+            db.execute("DELETE FROM durable", []).unwrap();
+        })
+        .await;
+        if drop.is_empty() {
+            assert!(common::alive(&pid));
+            std::fs::write(folder.join("release"), "").unwrap();
+            wait_for(&host, &bot, "the kept turn finishes", says("Finished.")).await;
+            idle(&host, &bot).await;
+            assert_eq!(starts(&folder), [pid.as_str()], "taken over in the same agent");
+        } else {
+            wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
+            idle(&host, &bot).await;
+            assert!(!common::alive(&pid), "the old agent stopped before the turn resumed");
+            assert_eq!(starts(&folder).len(), 2);
+        }
     }
 }
 

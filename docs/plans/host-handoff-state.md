@@ -405,7 +405,12 @@ Each phase is its own PR into `dev`, through after-code-change.
      every chunk once, a permission card and an idle agent's background command carry over, a queued message is
      handed on, a stopped turn stays stopped, a usage limit still moves to the fallback, six bots taken over at once,
      no host for longer than the shim waits (`CODYNC_SHIM_UNATTENDED_SECS`, debug builds) stops the agent and resumes
-     the turn, and a second host refuses to start while a hung one (SIGSTOP) still runs.
+     the turn, and a second host refuses to start while a hung one (SIGSTOP) still runs; a held turn stays held across a
+     crash (`local_rule_e2e`); a row of another agent, unreadable or from a newer host stops its agent after a crash
+     too; and an older host's `kv` records are taken over on the first start after the update (one from before the
+     session's modes were kept stops its agent first, then the turn resumes).
+   - A known window: a tool call's entry and the actor row are separate writes. A host killed between them (no await
+     in between, so microseconds) leaves the line unacked; the next host replays it and the tool call shows twice.
    - Write volume, measured on one host: a 5 s turn streaming 118 chunks with 5 tool calls writes 23 actor rows (and
      the 2 turn rows it wrote before); a quiet 5 s turn writes 3. Every write is one row by key; nothing scans a table.
    - Windows has no shim: its agents stop with the host and their turns resume, as before.

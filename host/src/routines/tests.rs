@@ -61,7 +61,7 @@ fn pending_runs_survive_restart_and_a_run_an_older_host_ran_in_the_chat_goes_to_
     store.kv_set(STATE_KEY, &raw.to_string()).unwrap();
     let run = raw["runs"][1]["id"].as_str().unwrap().to_owned();
     let session = crate::store::run_session_key("bot", &format!("routine-{run}"));
-    store.kv_set("turn.inflight.bot", "1").unwrap();
+    store.update_entries_kv(&[], &[], &[], &[crate::agent::bot::running_row("bot", 1)]).unwrap();
     store.kv_set(&session, "s1").unwrap();
 
     let restored = Routines::default();
@@ -71,7 +71,7 @@ fn pending_runs_survive_restart_and_a_run_an_older_host_ran_in_the_chat_goes_to_
     // `chat::work::sources::settle_runs` finds no task holding it, and interrupts it.
     assert!(state.runs[1].status == Status::Running && state.runs[1].boxed);
     assert!(state.runs[2].status == Status::Running && state.runs[2].boxed);
-    assert!(store.kv_get("turn.inflight.bot").is_none(), "the chat doesn't resume the run's turn");
+    assert!(crate::agent::bot::running_since(&store, "bot").is_none(), "the chat doesn't resume the run's turn");
     assert!(store.kv_get(&session).is_none());
 }
 #[test]

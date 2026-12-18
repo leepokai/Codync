@@ -51,6 +51,13 @@ export const WITHOUT_YOU: LimitSpec[] = [
   spec('watchdogWakes', 'Space out watchdog wake-ups', 'Wake the bot for one stuck thread at most once in this long. Off: as often as the watchdog looks, every 5 minutes.', [15, 240, 15, 60], 'minutes'),
 ]
 
+/** Allow the agent's own session messaging: a flat switch of a bot's own (`agentMessaging`), with no number, last in
+ * Work without you (docs/features/bot-collaboration.md#the-agents-own-session-messaging). */
+export const AGENT_MESSAGING = {
+  title: "Allow the agent's own session messaging",
+  detail: "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.",
+}
+
 /** A group's limits on its room turns. */
 export const GROUP: LimitSpec[] = [
   spec('groupRounds', 'Limit rounds', 'A room turn stops after this many rounds of members answering each other. Off: it goes on until no one is asked.', [1, 10, 1, 3]),

@@ -822,9 +822,11 @@ past that many. Analytics: `thread_messaged` (`fromApp`, `toApp`, `cant_hold`, `
 
 When to talk is in the prompts: the chat queues two tasks that will change the same code (`after`), or says in each
 brief what the other is doing; a thread tells the others only when it changed something they must follow. Claude
-Code's own messaging between sessions is closed to threads (they drop what other sessions send and have no
-`ListAgents`; `SendMessage` stays for their own subagents), so talk between threads goes through `tell_thread`,
-which the user sees. Why, and the sources: [thread communication](../design/thread-communication.md).
+Code's and Qwen Code's own messaging between sessions is closed to threads, as to every session of the bot's, unless
+the user allows it in the bot's Limits (Claude Code's threads drop what other sessions send and have no `ListAgents`;
+`SendMessage` stays for their own subagents), so talk between threads goes through `tell_thread`, which the user
+sees. Threads without a bot keep it. Why, and the sources: [thread communication](../design/thread-communication.md),
+[the agent's own session messaging](bot-collaboration.md#the-agents-own-session-messaging).
 
 ### Overlap notice
 

@@ -124,7 +124,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   turn of the agent's own, no stop the user (or a rewind) asked for that the agent hasn't answered yet (`cancel`: the
   next host wouldn't know of it and would let the turn go on, so the agent stops with this host), no prompt still to go out (`opening`), no switch waiting for the turn to end (`restart_after_turn`: another agent, model or
   folder, or a stale process that can't reopen its session), and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
-  the first message still unread in its inbox) and saves a record (`agent.kept.<bot>` in kv) with the socket, the
+  the first message still unread in its inbox) and saves a record (the actor row: `Durable` kind `actor` in the `durable` table, `store/durable.rs`) with the socket, the
   turn's `session/prompt` id and its number in the chat (messages queued meanwhile hold the ones after it), the
   `initialize` answer, the login profile it runs on (held again by the next host, so it isn't removed under the
   agent) and what the turn has shown so far (tool entries, plan, sent
@@ -148,11 +148,11 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   session isn't opened again. `bot_mode` names the bot's mode `mode_set` was true of: the next host counts it as set
   only while the bot still works in that mode, so a mode change that didn't reach the actor is set before its next turn. Without them, a bot whose mode isn't one that carries over (Bypass permissions) found
   no modes for the session and its next turn didn't start ("Claude Code doesn't have bypassPermissions"; 2026-12-12, a
-  release thread kept with work in the background through two host restarts). A record from a host that didn't keep
-  them leaves the session's modes unread (`Conn::modes_unread`): the bot's mode is asked for as it is, reported as
-  `approvals_sync_failed` stage `unread`.
+  release thread kept with work in the background through two host restarts). A record from an older host that didn't keep
+  them doesn't read (its upgrade arm refuses it, `handoff_restore_failed`): the agent is stopped and the turn resumed the
+  old way.
 - **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
-  names is stopped, waited for before any agent starts ([no agent left behind](#no-agent-left-behind)). A record stays in kv until its actor takes it, so a kept turn counts as resumable however long
+  names is stopped, waited for before any agent starts ([no agent left behind](#no-agent-left-behind)). A record stays until its actor takes it, so a kept turn counts as resumable however long
   it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped), for the bot and for its
   task's thread alike. A bot's actor then takes its record (`take_over`): it attaches, waits on the same
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports

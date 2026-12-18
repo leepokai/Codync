@@ -453,7 +453,12 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     p.insert("dreamModels".into(), agents.into());
                 }
                 // A usage brake turned on or off, or its percent moved (Usage limits).
-                for (key, was) in [("slowNearLimit", c.slow_near_limit), ("pauseNearLimit", c.pause_near_limit)] {
+                for (key, was) in [
+                    ("slowNearLimit", c.slow_near_limit),
+                    ("pauseNearLimit", c.pause_near_limit),
+                    // The agent's own session messaging allowed or closed again (Limits).
+                    ("agentMessaging", c.agent_messaging),
+                ] {
                     if let Some(on) = b[key].as_bool().filter(|on| *on != was) {
                         p.insert(key.into(), on.into());
                     }

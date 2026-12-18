@@ -977,6 +977,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "codync-handoff-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "codync-host"
 version = "2.65.0"
 dependencies = [
@@ -993,6 +1002,7 @@ dependencies = [
  "chrono-tz",
  "clap",
  "codync-agent",
+ "codync-handoff-derive",
  "codync-mem",
  "codync-network",
  "codync-sandbox",

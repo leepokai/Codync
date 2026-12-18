@@ -2768,6 +2768,8 @@
   "Hold background work near usage limit": "接近用量上限時暫停背景工作",
   "Near the agent's usage limit, dreaming, the lead's scheduled check-ins and watchdog wake-ups wait. Off: they run at any usage.": "接近代理的用量上限時，做夢、主導機器人的排程檢查和看門狗喚醒都會等待。關閉：不論用量都會執行。",
   "Limit waiting requests to bots": "限制等待中的對機器人請求",
+  "Allow the agent's own session messaging": "允許 agent 自己的跨 session 訊息",
+  "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.": "agent 可以用自己的工具傳訊息給這台電腦上的其他 session，不經過 Codync，你看不到。關閉：bot 和 thread 只透過 Codync 溝通。",
   "Refuse the bot's requests to other bots while this many wait to start.": "當這麼多請求在等待開始時，拒絕機器人發給其他機器人的請求。",
   "From thread {name}": "來自 thread「{name}」",
   "From {app}": "來自 {app}",

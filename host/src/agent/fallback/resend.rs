@@ -4,7 +4,7 @@
 //! one per chat or thread: a later one takes in the messages of the one before it, and every notice of them follows
 //! it. A notice's `resend` ([`Notice`]) says how it stands.
 //!
-//! The write that keeps a waiting turn also unmarks it as running (`over`, its `turn.inflight` row): a host that dies
+//! The write that keeps a waiting turn also unmarks it as running (`over`, its `Inflight` row): a host that dies
 //! before the turn's end is through would otherwise both resume the turn and send its messages again.
 //!
 //! A turn that failed while the computer was offline waits the same way, for the network instead of a time
@@ -86,7 +86,7 @@ fn saved(store: &Store, bot: &str) -> Option<Pending> {
 
 /// Keeps `bot`'s turn of `entries`, which goes out again at `at`, before its notice says so; [`told`] does the rest
 /// once the notice is there. A turn still waiting there goes with it, its messages first.
-pub fn hold(hub: &Hub, bot: &str, at: i64, entries: Vec<String>, over: (String, String)) -> Result<()> {
+pub fn hold(hub: &Hub, bot: &str, at: i64, entries: Vec<String>, over: crate::store::Put) -> Result<()> {
     keep(hub, bot, Until::Time { at }, entries, over).map(drop)
 }
 
@@ -116,14 +116,14 @@ pub fn told_since(store: &Store, bot: &str, started: i64) -> bool {
 
 /// `bot`'s turn of `entries`, which failed offline, goes out again once the computer is back online. A turn waiting
 /// for a time goes with it.
-pub fn for_network(hub: &Arc<Hub>, bot: &str, entries: Vec<String>, over: (String, String)) -> Result<()> {
+pub fn for_network(hub: &Arc<Hub>, bot: &str, entries: Vec<String>, over: crate::store::Put) -> Result<()> {
     let pending = keep(hub, bot, Until::Network { since: now_ms() }, entries, over)?;
     arm(hub, bot.to_owned(), pending);
     Ok(())
 }
 
 /// Saves `bot`'s waiting turn with `entries` added, waiting `until`, and the row `over` in the same write.
-fn keep(hub: &Hub, bot: &str, until: Until, entries: Vec<String>, over: (String, String)) -> Result<Pending> {
+fn keep(hub: &Hub, bot: &str, until: Until, entries: Vec<String>, over: crate::store::Put) -> Result<Pending> {
     let mut pending = saved(&hub.store, bot).unwrap_or(Pending { until, entries: Vec::new(), notices: Vec::new() });
     // Still waiting for the network: the outage began when it was first found.
     if !matches!((pending.until, until), (Until::Network { .. }, Until::Network { .. })) {
@@ -134,7 +134,7 @@ fn keep(hub: &Hub, bot: &str, until: Until, entries: Vec<String>, over: (String,
             pending.entries.push(entry);
         }
     }
-    hub.store.update_entries_kv(&[], &[], &[(key(bot), serde_json::to_string(&pending)?), over])?;
+    hub.store.update_entries_kv(&[], &[], &[(key(bot), serde_json::to_string(&pending)?)], &[over])?;
     Ok(pending)
 }
 

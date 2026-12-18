@@ -243,7 +243,8 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
   scrolling and wait for any active touch to finish before applying a deferred bottom follow.
   They move the list inside SwiftUI's update (in step with the keyboard's animation) without
   laying out its rows there: the rows follow in the next layout pass. Laying them out inside the
-  update re-entered UIKit's layout, which crashed or froze long chats.
+  update re-entered UIKit's layout, which crashed or froze long chats. `apps/maestro/chat-keyboard.yaml`
+  opens and closes the keyboard over a long chat on both phones, at its end and scrolled up.
   Android already follows viewport/padding changes; desktop observes transcript resizing, and
   the terminal renders its bottom-relative scroll position without a software keyboard.
 - iOS 26+ uses the native circular Liquid Glass button for "Jump to latest", with a material

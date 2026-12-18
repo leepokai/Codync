@@ -718,6 +718,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "respondDecision" => {
             crate::chat::decision::respond(hub, str_arg(&b, "entryId")?, str_arg(&b, "option")?, None).await?
         }
+        // The bridge asks what a call whose answer broke off did (`crate::actions`).
+        crate::actions::AWAIT => crate::actions::await_call(hub, str_arg(&b, "botId")?, str_arg(&b, "callId")?).await?,
         "respondPermission" => {
             let entry_id = str_arg(&b, "entryId")?;
             let e = hub.store.entry(entry_id).ok_or_else(|| anyhow!("unknown card"))?;

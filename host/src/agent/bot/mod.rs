@@ -77,7 +77,7 @@ use crate::chat::memory;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow};
-use codync_agent::acp::{self, Acp, Capabilities, Incoming};
+use codync_agent::acp::{self, Acp, Capabilities, Incoming, Request};
 use codync_agent::config::FastModeSupport;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -183,6 +183,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         unheard: Vec::new(),
         files: files::FileShares::default(),
         perms: HashMap::new(),
+        action_cards: HashSet::new(),
         asked: HashMap::new(),
         open_card: None,
         stop_requested: false,
@@ -469,8 +470,10 @@ struct Actor {
     // one joined, refused, still drops it; ACP doesn't say which step read the message.
     unheard: Vec<Queued>,
     files: files::FileShares,
-    /// permission entry id -> who waits for the answer
-    perms: HashMap<String, updates::Answer>,
+    /// Permission card id -> the agent's request waiting for the user's answer.
+    perms: HashMap<String, Request>,
+    /// The cards of Codync's own actions this turn asked (`crate::actions`), answered on their rows.
+    action_cards: HashSet<String>,
     /// Decision card id -> the agent's own question (`elicitations`) waiting for this turn's choice.
     asked: HashMap<String, decisions::Asked>,
     /// `request_decision`'s card, open until the user answers: their press or next message becomes the asker's next
@@ -611,7 +614,7 @@ impl Actor {
                     if let Some(conn) = &self.conn {
                         conn.acp.ack(&conn.rx).await;
                     }
-                    self.expire_abandoned().await;
+                    self.expire_abandoned_decisions();
                     if self.active_workflow.is_some() && self.turn.is_some() && self.routine_deadline.is_some_and(|deadline| Instant::now() >= deadline) && !self.routine_timed_out {
                         self.routine_timed_out = true;
                         self.stop_requested = true;
@@ -634,12 +637,16 @@ impl Actor {
             }
         }
         // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
-        self.leave_running().await;
+        let kept = self.leave_running().await;
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
         self.complete_group(Err(anyhow!("bot shut down")));
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it.
         self.expire_perms();
+        // A kept agent's calls wait on theirs across the restart.
+        if !kept {
+            self.expire_action_cards(self.hub.is_stopping());
+        }
         if let Some(c) = self.conn.take() {
             c.acp.kill().await;
         }
@@ -932,6 +939,7 @@ for line in sys.stdin:
             unheard: Vec::new(),
             files: super::files::FileShares::default(),
             perms: std::collections::HashMap::new(),
+            action_cards: std::collections::HashSet::new(),
             asked: std::collections::HashMap::new(),
             open_card: None,
             stop_requested: false,

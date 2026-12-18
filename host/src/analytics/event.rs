@@ -650,6 +650,9 @@ pub enum Event {
     /// One of Codync's own actions a bot asked for (a dev server, a team change) went ahead by its mode or waited on a
     /// card (`OwnAction`, `Approved`).
     OwnActionApproval,
+    /// One of Codync's own actions on its card moved on (`crate::actions`): `kind`, `outcome` (approved, denied,
+    /// expired, done, failed) and whether a host that started since finished it (`restored`).
+    StoredAction,
     /// A coding agent's session used its Network mailbox (`SessionAction`, with the agent's kind).
     NetworkSession,
     /// One of the account's cloud assistant apps was first seen here, renamed or forgotten (`AssistantAction`).
@@ -977,6 +980,7 @@ impl Event {
             Self::QueuedMessageRestored => "queued_message_restored",
             Self::CardAskedAgain => "card_asked_again",
             Self::OwnActionApproval => "own_action_approval",
+            Self::StoredAction => "stored_action",
             Self::NetworkSession => "network_session",
             Self::AssistantClient => "assistant_client",
             Self::AssistantTool => "assistant_tool",

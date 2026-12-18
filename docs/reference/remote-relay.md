@@ -335,7 +335,7 @@ blob = kct(1120) ‖ sig(64) ‖ ct
 
 | 類別 | 方法 | 允許的 caller |
 |---|---|---|
-| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
+| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `workflowCall`, `awaitAction`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
 | 配對中 | `pair` | 只在 pairing 狀態的 channel；配對完成後不可再呼叫 |
 | screen scope | `screenPrepare`, `screenOffer`, `screenCandidate`, `screenClose`, `screenTakeover` | Local，或 scopes 含 `screen` 的裝置 |
 | control scope | 其餘所有既有方法（`hello`, `joinAccount`, `history`, `createBot`, `updateBot`, `renameSection`, `deleteBot`, `markRead`, `send`, `stop`, `newSession`, `respondPermission`, `registerDevice`, `unregisterDevice`, `forgetDevice`, `registerActivity`, `refreshBackends`, `usage`, `listDirs`, market／skills／connectors、`agentSetup`, `agentAuth`, `agentAuthenticate`, `setAgentEnv`, `addLoginProfile`, `renameLoginProfile`, `removeLoginProfile`, `setLoginProfileKeys`, `loginShellVariables`, `botTerminal`, `termInput`, `termResize`, `termClose`, `screenStatus`, `mcpClients`, `mcpClientRevoke`） | Local，或 scopes 含 `control` 的裝置 |
@@ -639,7 +639,7 @@ The following implemented clarifications take precedence over the original contr
   provider at launch; `pq_tls_unavailable` reports a phone where it couldn't load); desktop SSH tunnels
   (`mlkem768x25519-sha256`, D8); Codync Network between computers (iroh QUIC, [codync-network](../features/codync-network.md));
   and WebRTC DTLS 1.3 (`X25519MLKEM768`) for remote screen and OpenAI Realtime voice on Desktop (`src/main/index.ts` forces the
-  `WebRTC-EnableDtlsPqc` field trial), iOS and the macOS screen helper (`stasel/WebRTC` 153 with `WebRTC-EnableDtlsPqc`), and Android
+  `WebRTC-EnableDtlsPqc` field trial), iOS and the macOS screen helper (`stasel/WebRTC` 159 with `WebRTC-EnableDtlsPqc`), and Android
   (`io.github.webrtc-sdk:android` 150.7871.09 with `WebRTC-EnableDtlsPqc`).
   The channel's own handshake (§6.2), the mailbox (§6.4) and the push seal (§6.7) are X-Wing (§6), so on direct
   `ws://` and inside Cloudflare the channel layer is post-quantum too. Linux `codync-screen` (`gstreamer-webrtc` / OpenSSL) waits on OpenSSL 4.1+ and

@@ -138,7 +138,8 @@
       "backend": "cursor",
       "registry": false,
       "real": true,
-      "model": "PLACEHOLDER",
+      "model": "gpt-5.4-nano",
+      "$model": "the cheapest of the models Cursor offers this account (CI run 50224336793 listed them; nano is OpenAI's lowest-price tier, below the flash and mini ones): never default (auto) or a bigger model, as every turn is paid",
       "key": "CURSOR_API_KEY",
       "renew": "renew CURSOR_API_KEY (Grok Build key, dashboard grok.com/dashboard) in the agent-upstream GitHub environment"
     }

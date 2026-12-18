@@ -558,8 +558,11 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   said. Before this, the host took that line as the report and stopped the agent as its own turn began.
 - **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::at_rest`), and once the last of
   it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be hours
-  past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_background`), the
-  host asks for the report (`settling`, `background_ended`). A thread that still reaches its idle stop with its task
+  past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_own_turn`), the
+  host asks for the report (`settling`, `background_ended`); while the thread still seems to wait on its work then,
+  the minute starts again. Limit: when the agent's processes or listening ports can't be read
+  (`detected::serving_commands` counts that as no server), a command that left a server listening counts as one
+  still at work, so the task stays working until a later read succeeds or that command ends. A thread that still reaches its idle stop with its task
   working and in no phase is a bug (`thread_phase_invalid` `found_by: idle`): it is asked for its report
   (`settling`, `invalid`) rather than stopped; one that waits on something else (a usage limit's reset, the network,
   a sign-in) stops as before.

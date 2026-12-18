@@ -114,7 +114,10 @@ impl Actor {
             }
             Cmd::TaskOver => {}
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
-            Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
+            Cmd::ShowAction { title, detail, action, reply } => {
+                reply.answer(|| self.show_action(&title, &detail, &action));
+            }
+            Cmd::CardSettled { entry_id } => self.card_settled(&entry_id),
             Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
                 // workflow steps still run, each in its own.

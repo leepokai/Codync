@@ -1,6 +1,7 @@
 //! `codync-host`: runs coding-agent bots over ACP and serves the Codync apps.
 
 mod access;
+mod actions;
 mod agent;
 mod analytics;
 mod analytics_cli;

@@ -17,6 +17,7 @@ pub(crate) use platform::process_start;
 pub use run::{remove, restart, stop};
 pub use scan::scan_loop;
 pub use tools::{BRIEF, START, TOOLS, call, tools};
+pub(crate) use tools::{check as check_start, execute as execute_start};
 
 use crate::LockExt;
 use crate::analytics::{self, Event};

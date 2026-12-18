@@ -402,6 +402,9 @@ async fn call(port: u16, token: &str, bot: &str, params: &Value, server: Server)
 /// Posts a tool call (`body` says who calls) to the host's method for `server`.
 async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: Value) -> Value {
     body["name"] = params["name"].clone();
+    // Fresh for each call (never the MCP request id, which each connection numbers on its own): an action it asks for
+    // is found by it after a restart (`crate::actions`).
+    body["callId"] = uuid::Uuid::new_v4().to_string().into();
     body["arguments"] = params.get("arguments").filter(|a| a.is_object()).cloned().unwrap_or_else(|| json!({}));
     let (method, timeout) = match server {
         Server::Connectors => ("connectorCall", Duration::from_secs(90)),
@@ -428,6 +431,11 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Network => ("agentCall", Duration::from_secs(30)),
     };
     let res = host_call(port, token, method, &body, timeout).await;
+    if broke_off(&res)
+        && let Some(answer) = awaited(port, token, &body).await
+    {
+        return answer;
+    }
     let unanswered = |why: &dyn std::fmt::Display| {
         let name = params["name"].as_str().unwrap_or_default();
         if !unanswered::reads(name) {
@@ -469,6 +477,30 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Err(e) => unanswered(&e),
     };
     json!({"content": [{"type": "text", "text": error}], "isError": true})
+}
+
+/// Whether the call reached the host and its answer broke off (a host that restarted under it).
+fn broke_off(res: &reqwest::Result<reqwest::Response>) -> bool {
+    match res {
+        Ok(_) => false,
+        Err(e) => !e.is_connect(),
+    }
+}
+
+/// The answer of a call whose answer broke off, when it asked for one of Codync's own actions: the host keeps what
+/// the action did (`awaitAction`, which waits for it to end). None when it asked for none, or the host can't tell.
+async fn awaited(port: u16, token: &str, body: &Value) -> Option<Value> {
+    let ask = json!({"botId": body.get("botId")?, "callId": body["callId"]});
+    let wait = crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30);
+    let res = host_call(port, token, crate::actions::AWAIT, &ask, wait).await.ok()?;
+    let ok = res.status().is_success();
+    let answer: Value = res.json().await.ok()?;
+    if ok {
+        return Some(json!({"content": [{"type": "text", "text": answer.to_string()}]}));
+    }
+    // None made: what the call did can't be told here.
+    let error = answer["error"].as_str().filter(|error| *error != crate::actions::NO_ACTION)?;
+    Some(json!({"content": [{"type": "text", "text": error}], "isError": true}))
 }
 
 /// How long a call waits for the host to come back: an update restarts it while its agents keep working

@@ -169,3 +169,69 @@ async fn a_stale_threads_first_turn_after_a_restart_runs_in_its_bots_mode() {
         db.query_row("SELECT json_extract(config, '$.mode') FROM bots WHERE id = ?1", [thread], |r| r.get(0)).unwrap();
     assert_eq!(mode.as_deref(), Some("default"), "the row follows its bot");
 }
+
+fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+    listener.local_addr().expect("a bound address").port()
+}
+
+fn serves(port: u16) -> bool {
+    std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+}
+
+fn dev_server_cards(history: &[Value]) -> Vec<Value> {
+    history
+        .iter()
+        .filter(|e| e["kind"] == "permission" && e["data"]["title"] == "Start a dev server")
+        .cloned()
+        .collect()
+}
+
+/// A dev server's approval card waiting as the host stops (docs/plans/host-handoff-state.md, stored actions): after a
+/// clean restart the same card is still open, the user's press starts the server once, and the agent's call, which
+/// waited through the restart, gets the result. After a crash its agent went with the host: the card expires and
+/// nothing starts, even when pressed.
+#[tokio::test]
+async fn a_dev_server_card_waiting_across_a_host_restart_still_works_or_expires_with_its_call() {
+    if common::python_missing() {
+        return;
+    }
+    for crash in [false, true] {
+        let mut host = kept_host().await;
+        let (bot, folder) = kept_bot(&host, json!({})).await;
+        let port = free_port();
+        let start = json!({"command": common::port_server(port), "name": "web"});
+        host.call("send", json!({"botId": bot, "text": format!("CHAT start_dev_server {start}")})).await;
+        let card = wait_for(&host, &bot, "the card", |e| {
+            dev_server_cards(std::slice::from_ref(e)).len() == 1 && e["data"]["status"] == "pending"
+        })
+        .await;
+
+        if crash {
+            host.crash();
+            let pid = starts(&folder)[0].clone();
+            common::eventually("the agent stops with its host", Duration::from_secs(40), async || !common::alive(&pid))
+                .await;
+        }
+        host.restart(|_| {}).await;
+        let after = entries(&host, &bot).await;
+        let shown = after.iter().find(|e| e["id"] == card["id"]).expect("the card is in the chat");
+        if crash {
+            assert_eq!(shown["data"]["status"], "expired", "{shown}");
+            host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert!(!serves(port), "a press on the expired card started nothing");
+        } else {
+            assert_eq!(shown["data"]["status"], "pending", "the same card stays open: {shown}");
+            host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+            let answer = wait_for(&host, &bot, "the call's answer", says("Answer: ")).await;
+            assert!(answer["data"]["text"].as_str().unwrap().contains("\"reused\":false"), "{answer}");
+            common::eventually("the server serves", Duration::from_secs(20), async || serves(port)).await;
+            let servers = common::bot(&host.snapshot().await, &bot)["devServers"].as_array().unwrap().clone();
+            assert_eq!(servers.len(), 1, "started once");
+            let stop = json!({"botId": bot, "name": "stop_dev_server", "arguments": {"id": servers[0]["id"]}});
+            host.call("chatCall", stop).await;
+        }
+        assert_eq!(dev_server_cards(&entries(&host, &bot).await).len(), 1, "crash: {crash}: no second card");
+    }
+}

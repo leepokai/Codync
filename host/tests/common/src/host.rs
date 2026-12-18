@@ -64,7 +64,8 @@ impl Host {
         super::stop(&mut self.child);
         between(&self.home);
         let env: Vec<(&str, &OsStr)> = self.env.iter().map(|(k, v)| (k.as_str(), v.as_os_str())).collect();
-        let (child, base) = super::serve_with(&self.home, &env).await;
+        let port = self.base.rsplit(':').next().and_then(|port| port.parse().ok());
+        let (child, base) = super::serve_on(&self.home, &env, port).await;
         self.child = child;
         self.base = base;
     }

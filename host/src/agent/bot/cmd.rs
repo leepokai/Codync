@@ -154,11 +154,17 @@ pub enum Cmd {
         entry_id: String,
         option_id: Option<String>,
     },
-    /// A Codync tool asks the user before it acts (`chat::manage`), on the agent's kind of approval card.
-    Approve {
+    /// One of Codync's own actions asks the user before it runs (`crate::actions`): its approval card, on the agent's
+    /// kind of card, names the action's row. The reply is the card's id.
+    ShowAction {
         title: String,
         detail: String,
-        reply: tokio::sync::oneshot::Sender<bool>,
+        action: String,
+        reply: super::Handover<String>,
+    },
+    /// An action's card this actor posted no longer waits (pressed or expired), for its status line.
+    CardSettled {
+        entry_id: String,
     },
     /// The bot's main session starts over: who asked decides whether the chat shows it.
     NewSession(StartedBy),

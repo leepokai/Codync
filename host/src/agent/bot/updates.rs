@@ -11,7 +11,6 @@ use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
 use codync_agent::events::{Event, Update};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
-use tokio::sync::oneshot;
 
 /// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd`: pending,
 /// with the agent's own options (`chat::side` posts a side agent's this way too).
@@ -32,14 +31,6 @@ pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str) -
         "status": "pending",
         "selected": Value::Null,
     })
-}
-
-/// Who waits for an approval card's answer.
-pub(super) enum Answer {
-    /// The agent's `session/request_permission`: dropped unanswered, it tells the agent `cancelled`.
-    Agent(Request),
-    /// A Codync tool (`Cmd::Approve`): true when the user allowed it.
-    Codync(oneshot::Sender<bool>),
 }
 
 impl Actor {
@@ -229,7 +220,10 @@ impl Actor {
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
-        self.show_card(&shown, data, Answer::Agent(request));
+        if let Some(card) = self.show_card(&shown, data) {
+            // Dropped unanswered, the request tells the agent `cancelled`.
+            self.perms.insert(card, request);
+        }
     }
 
     /// A permission request from work the agent goes on with after its turn ended (a background subagent): no turn
@@ -252,12 +246,33 @@ impl Actor {
         let _ = request.choose(pick).await;
     }
 
-    /// `Cmd::Approve`: Allow or Deny on a card, with what the tool will do in its details.
-    pub(super) fn ask_approval(&mut self, title: &str, detail: &str, reply: oneshot::Sender<bool>) {
-        if self.turn.is_none() {
-            return; // dropping `reply` refuses: no turn waits on it
+    /// `Cmd::ShowAction`: Allow or Deny on a card, with what the action will do in its details. Its card's id.
+    pub(super) fn show_action(&mut self, title: &str, detail: &str, action: &str) -> anyhow::Result<String> {
+        anyhow::ensure!(self.turn.is_some(), "no turn is running, so nobody would wait on its approval card");
+        let mut data = approval_card(title, detail);
+        data["action"] = action.into();
+        let card = self.show_card(title, data).ok_or_else(|| anyhow::anyhow!("couldn't post its approval card"))?;
+        // Before the call hears of it: an expiry from then on closes the card too.
+        self.hub.store.set_action_card(action, &card)?;
+        self.action_cards.insert(card.clone());
+        Ok(card)
+    }
+
+    /// `Cmd::CardSettled`: an action's card no longer waits.
+    pub(super) fn card_settled(&mut self, entry_id: &str) {
+        if self.action_cards.remove(entry_id) {
+            self.continue_when_answered();
         }
-        self.show_card(title, approval_card(title, detail), Answer::Codync(reply));
+    }
+
+    /// Back to work once no card of this turn waits.
+    fn continue_when_answered(&self) {
+        if self.perms.is_empty() && self.asked.is_empty() && self.action_cards.is_empty() && self.turn.is_some() {
+            self.hub.set_runtime(&self.cfg.id, |r| {
+                r.status = BotStatus::Working;
+                r.activity = "Continuing…".into();
+            });
+        }
     }
 
     /// An entry the user must see or act on, in the running turn: in its lane, or, from a thread, where the user is,
@@ -296,15 +311,12 @@ impl Actor {
         );
     }
 
-    /// Posts an approval card where the user is and tells them it needs them.
-    fn show_card(&mut self, title: &str, data: Value, answer: Answer) {
+    /// Posts an approval card where the user is and tells them it needs them. Its id.
+    fn show_card(&mut self, title: &str, data: Value) -> Option<String> {
         self.close_seg();
         let card = self.add_for_user(EntryKind::Permission, data);
         let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
         let target = self.alert_target(chat);
-        if let Some(e) = card {
-            self.perms.insert(e.id, answer);
-        }
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.status = BotStatus::NeedsYou;
             // The apps translate the whole line, the tool's sentence in it too (its `{tool}` slot).
@@ -321,53 +333,26 @@ impl Actor {
             AlertSource::Card,
             None,
         );
+        card.map(|card| card.id)
     }
 
-    /// A Codync card whose tool stopped waiting (it timed out, or its call was dropped) expires, buttons and all.
-    pub(super) async fn expire_abandoned(&mut self) {
-        self.expire_abandoned_decisions();
-        let gone: Vec<String> = self
-            .perms
-            .iter()
-            .filter(|(_, answer)| matches!(answer, Answer::Codync(reply) if reply.is_closed()))
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in gone {
-            self.answer_permission(&id, None).await;
-        }
-    }
-
+    /// The agent's permission request on card `entry_id` gets the user's press (none: cancelled).
     pub(super) async fn answer_permission(&mut self, entry_id: &str, option_id: Option<String>) {
-        let Some(answer) = self.perms.remove(entry_id) else { return };
+        let Some(request) = self.perms.remove(entry_id) else { return };
         // Defense-in-depth: refuse any option id not offered on the stored card (e.g., stripped `allow_always`).
         let option_id = option_id.filter(|id| {
             self.hub.store.entry(entry_id).is_some_and(|e| {
                 e.data["options"].as_array().is_some_and(|opts| opts.iter().any(|o| o["optionId"] == id.as_str()))
             })
         });
-        let mut status = if option_id.is_some() { "answered" } else { "cancelled" };
-        match answer {
-            Answer::Agent(request) => {
-                let _ = request.choose(option_id.as_deref()).await;
-            }
-            Answer::Codync(reply) => {
-                // The tool stopped waiting (see `expire_abandoned`): nothing acts on the answer.
-                if reply.send(option_id.as_deref() == Some("allow")).is_err() {
-                    status = "expired";
-                }
-            }
-        }
+        let status = if option_id.is_some() { "answered" } else { "cancelled" };
+        let _ = request.choose(option_id.as_deref()).await;
         if let Some(mut e) = self.hub.store.entry(entry_id) {
             e.data["status"] = status.into();
             e.data["selected"] = option_id.into();
             self.hub.set_entry(entry_id, &e.data);
         }
-        if self.perms.is_empty() && self.asked.is_empty() && self.turn.is_some() {
-            self.hub.set_runtime(&self.cfg.id, |r| {
-                r.status = BotStatus::Working;
-                r.activity = "Continuing…".into();
-            });
-        }
+        self.continue_when_answered();
     }
 
     /// A `send_message`: the user's next bubble, in the turn's lane, right away. In a chat of the bot's, its own or a

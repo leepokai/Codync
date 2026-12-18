@@ -36,11 +36,11 @@ fields to `Kept`. That is the pattern this plan replaces:
   `confirm`) are a `oneshot` inside the HTTP handler of the `codync-host mcp …` call. A restart drops it. `host_call`
   retries only a connection that never opened, so a call in flight fails (the bridge says it may have been done and how
   to check, `mcp/unanswered.rs`), and at the
-  next start `expire_pending` marks the card expired.
+  next start `expire_pending` marks the card expired. (Phase 2a made them stored actions.)
 - **The idle rule ties an agent to the old host when a card waits.** `idle_tie` returns `Tie::Card` for any pending
   card or question, so that agent stops with the host, even when the card is the agent's own `session/request_permission`.
   The shim already re-sends that request to the next host (it does so mid-turn today, `agent_kept_e2e.rs`). Phase 1
-  narrowed the rule to Codync's own approvals (`Answer::Codync`).
+  narrowed the rule to Codync's own approvals (`Answer::Codync`); phase 2a removed `Tie::Card`.
 
 ### What is lost on a restart today
 
@@ -51,8 +51,8 @@ proves them first):
 | --- | --- | --- |
 | A message the user queued behind a running turn is marked **failed**, even when the agent and its turn are kept | `Hub::start` → `expire_pending` fails every `user` entry `status: queued` before any actor starts; the queue itself (`Actor::queue`) is memory | `handoff_e2e`; fixed in phase 0 |
 | Every open card: the agent's permission requests, its questions, `request_decision` cards, plan-start cards, Codync's own approvals | `expire_pending` expires them all; mid-turn the shim re-asks the agent's requests and a **new** card appears, the old one shows expired (since phase 1 it reads "Asked again below", `askedAgain`) | code + `agent_kept_e2e` |
-| An idle agent with a card waiting, and everything it ran in the background | `idle_tie` → `Tie::Card`; since phase 1 only Codync's own approvals (`Answer::Codync`) tie | `turn_kept` `failed` `card`: 0 in the last 30 days, so rare |
-| Codync's own approval in flight (dev server, team change, workflow confirm) | the `oneshot` and the HTTP call die with the process | code |
+| An idle agent with a card waiting, and everything it ran in the background | `idle_tie` → `Tie::Card`; since phase 1 only Codync's own approvals (`Answer::Codync`) tie | `turn_kept` `failed` `card`: 0 in the last 30 days, so rare; `Tie::Card` gone in phase 2a |
+| Codync's own approval in flight (dev server, team change, workflow confirm) | the `oneshot` and the HTTP call die with the process | code; stored actions in phase 2a |
 | Any agent at all on a crash | no record is written; the shim stops the agent | design |
 | A kept turn the user had asked to stop, or was rewinding: the next host forgets the stop, and the rewind's reply is dropped | `leave_turn` has no tie for `stop_requested`, `cancel_deadline`, `rewinding` | `handoff_e2e`; fixed in phase 0 (a rewind stops the turn, so it is the same tie) |
 | A network rule's ceiling over an idle agent's later work: after the restart, its requests are answered under the bot's own mode | `idle_tie` doesn't check `ceilings.holds()`; the ceiling is memory | unit test; tied in phase 0 (`Tie::Ceiling`) until phase 4 persists ceilings |
@@ -315,6 +315,18 @@ Each phase is its own PR into `dev`, through after-code-change.
    existing card (`askedAgain` is no longer written; clients keep reading it from older hosts); (c) `request_decision`
    and plan-start cards kept open, and this page marked Built. Kill harness rows for every action state and card kind
    above, clean and SIGKILL.
+   **(a) Built** (`host/src/actions/`, `host/src/store/actions.rs`). Found while building it:
+   - A call the agent cancels (its MCP server drops it) still expires its card, as before: a guard expires the row
+     when the waiting call is dropped, unless the host is stopping (`Hub::is_stopping`; a clean stop ends the process
+     without dropping its handlers anyway), so a kept agent's card survives.
+   - The actor writes the card's id into the row before the call hears of it, so an expiry in between closes the card.
+   - A turn that ends expires its bot's pending rows; an actor that stops without keeping its agent expires them as
+     "the host restarted"; a failed or unclaimed take-over does the same.
+   - The test host keeps its port across `Host::restart`, as an installed host does: the bridge's `--port` is fixed.
+   - `approved` and `executing` can't be stopped at on purpose in a spawned host, so they are restore tests on a test
+     hub (`actions::tests`), and the kill harness covers `pending`, clean and SIGKILL
+     (`handoff_e2e::a_dev_server_card_waiting_across_a_host_restart_still_works_or_expires_with_its_call`).
+   - A failure nobody waits on any more (a restored run) leaves an error notice where its card is.
 3. **The actor row.** `Durable`, the `durable` table, `#[derive(Handoff)]` on `Actor`/`Conn`, `Kept` and
    `turn.inflight` replaced, the queue persisted. Written as state changes, so a crashed host's agent can be adopted.
    The shim keeps an agent on a crash ([decision 1](#decisions)).

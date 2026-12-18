@@ -178,45 +178,71 @@ table) needs a `// handoff: derived|durable|live — why` comment, and `durable`
 
 ## Approval cards as stored actions
 
-An approval card stops being a future and becomes a row:
+An approval card stops being a future and becomes a row (`host/src/store/actions.rs`, `host/src/actions/`):
 
 ```
-actions(id TEXT PRIMARY KEY, bot TEXT, kind TEXT, version INTEGER, payload TEXT,
-        state TEXT, card TEXT, call TEXT UNIQUE, hash TEXT, data_rev INTEGER,
-        result TEXT, created INTEGER, updated INTEGER, deadline INTEGER)
+actions(id TEXT PRIMARY KEY, bot TEXT, call TEXT UNIQUE, kind TEXT, version INTEGER, payload TEXT, access TEXT,
+        state TEXT, card TEXT, result TEXT, created INTEGER, updated INTEGER, deadline INTEGER)
 ```
 
 - **State machine:** `pending → approved → executing → done`, or `pending → denied`, or `pending → expired`, or
-  `executing → failed`. Each transition is one `UPDATE … WHERE state = <from>`, so two hosts (or a double tap) can't both
-  move it.
-- **The MCP call becomes submit, then wait.** `own_action::approve` inserts the row (`call` = a key the bridge
-  makes fresh for each tool call, a random UUID, and reuses only when it retries that same call; never the MCP
-  request id, which each connection numbers on its own, so two bots' calls could share one). A call retried after a
-  restart finds its row instead of making a second card. It shows the card, then waits on the
-  row. The bridge's `host_call` treats a reset connection like a refused one for this method: it reconnects and waits
-  on the same `call` (`awaitAction`), until the row is final or the deadline passes. A tool call made a moment before
-  the restart gets its answer from the next host.
-- **Executing what was approved:**
-  - **Local database actions** (a team change, a routine, a setting) run in the same SQLite transaction that marks
-    the row `done`. Either both happened or neither did, and a new host finding it `approved` runs it once.
-  - **External effects** (starting a dev server, a connector call, anything outside the database) carry an
-    idempotency key (the action id). The row moves to `executing` before the effect and `done` after it. A host
-    finding `executing` checks the effect by that key (a dev server named by its action id already running) before it
-    tries again. An effect that can't be checked ends `failed` with "interrupted by a host restart; check before
-    retrying", never a silent second run.
-  - **Stale approvals.** `hash` is the content hash of what the card showed, and `data_rev` is the `rev` of the data it
-    changes. At execution, a changed target (the team edited meanwhile, the routine deleted) ends `failed` with why,
-    instead of applying an approval to something the user didn't see.
-- **Deadline.** The 270 s `APPROVAL_TIMEOUT` exists because Codex gives up on an MCP call at 300 s. It stays as the
-  call's wait. When the call gives up, the row is `expired` and the agent's tool result says so. The card isn't left
-  open for an answer nobody waits on.
-- **The agent's own permission requests** use the same table with `kind: agent_permission` and the JSON-RPC request as
-  payload. The effect is answering the agent. On restart, the card row stays `pending` and keeps its entry id. When the
-  shim re-sends the request, the new host matches it by `(session, toolCallId)` and binds it to the existing card
-  instead of making a new one. An answer given while no host held the agent (impossible today; later from a phone
-  against a cloud relay) would be delivered on attach.
-- **Questions** (`asked`, elicitations) and `request_decision` cards follow the same table. A `request_decision` card
-  has no live caller at all (it already returns at once), so it simply stops being expired at start.
+  `approved | executing → failed`. Each transition is one `UPDATE … WHERE state = <from>`, in the same transaction
+  as the card entry it changes, so two hosts (or a double tap) can't both move it.
+- **Which actions.** Codync's own approvals: starting a dev server, a team change (`create_bot`, `update_bot`), and a
+  workflow's save, create or run. `workflows::confirm` didn't go through `own_action::approve` before (it always asks,
+  whatever the mode); it now goes through the same submit and wait, still always asking.
+- **Ask, then wait.** `actions::ask` checks the gate (`Ceilings::own_action`; the workflows always ask), inserts the row
+  with the turn's held level (`hub.ceilings.held(bot).access()`, its word only), has the bot's actor post the card
+  (`data.action` names the row), and waits on the row. `call` is a key the bridge makes fresh for each tool call (a
+  random UUID, never the MCP request id, which each connection numbers on its own). A call retried with its key finds
+  its row **before** the gate runs again: ceilings are memory, so a recomputed gate could say the mode asks nothing.
+- **A press goes to the row, not the actor.** `side::cards::press` sends a card with `action` to `actions::press`:
+  compare-and-set, then the waiters are woken. It works after a restart, when no actor holds the card.
+- **The bridge waits across a restart.** The `codync-host mcp` bridge sends `callId` with every tool call. When the
+  answer breaks off after the request went out, it asks `awaitAction {callId}` (which waits through a host that isn't
+  listening yet, as `host_call` does) and returns the row's result. Only when no row has that key does it fall back to
+  the unanswered text (`mcp/unanswered.rs`, #1195). `awaitAction` only reads, and only the row's own bot may read it.
+- **Executing what was approved: prepare, approve, execute(payload).** The handler's locals die with a host, so each
+  kind's payload carries everything its execution needs, and the result goes into the row; the live call and a
+  restored one read the same result. Execution starts on the press, not in the waiting handler.
+  - **Ids come before the card.** A new bot's id (`with_defaults`), a workflow run's request key (the action id;
+    `run::start` returns the existing run for a key it has seen).
+  - **A host finding `executing`** checks the effect where it can: the dev server for that folder and command
+    running (`DevServers::same`), the new bot present, the run with that key. Anything else ends `failed` with
+    "interrupted by a host restart; check before retrying" ([decision 3](#decisions)).
+  - **Stale approvals** reuse the checks each kind already has, kept in the payload: the team's `Seen` and roster
+    (`chat/manage/writes.rs`), a workflow's `baseRevision`. A changed target ends `failed` saying what changed
+    ([decision 2](#decisions)). This replaces the `hash`/`data_rev` columns.
+- **Deadline.** The row's `deadline` is wall-clock time, 270 s (`APPROVAL_TIMEOUT`, under Codex's 300 s call limit)
+  from the call's start, and stays that across a restart. When it passes with the row `pending`, the row and its card
+  expire and the call says so. A turn that ends or is stopped expires its bot's pending rows too.
+- **The level is stored, never re-derived.** A row whose `access` word can't be read fails instead of running. A
+  restart never approves anything: only the user's press moves a row to `approved`.
+- **The agent's own permission requests and questions** stay with the shim, which sends them again to the next host
+  (they are not rows: the shim already holds the request, and storing it would be a second copy). The cards the leaving
+  host records (`Kept::cards`) stay `pending` at start; when the shim sends a request again, the new host matches it to
+  its card by `toolCallId` (a question: by its JSON-RPC params) and binds it, **before** the bot's mode or ceiling may
+  answer it, so no new card appears and no request is approved by itself. A card no request comes back for once the
+  take-over is done, or a take-over that fails, expires with the reason.
+- **`request_decision` cards** have no live caller (the call returns at once), so they stop being expired at start:
+  the bot's actor takes back its open card from the chat when it starts (`open_card`), and a press answers it as its
+  next message. A plan-start card is answered by the host alone (`plan::start::answer`), so it stays open too.
+
+### What a restart does to each card
+
+Until phase 3 a SIGKILL also stops the agent and its bridge (the shim keeps an agent only through a clean stop), so a
+card whose asker was that agent has nobody waiting after a crash.
+
+| Card or action state | Clean restart, agent kept | Clean restart, take-over fails | SIGKILL |
+| --- | --- | --- | --- |
+| Codync approval `pending` | stays open; the bridge's `awaitAction` gets the answer | expires: "the host restarted and the call ended" | expires, same reason |
+| Codync approval `approved` (not run yet) | runs once; the bridge gets the result | runs once; the result stays in the row | runs once |
+| Codync approval `executing` | checked by its key: `done`, or `failed` "interrupted by a host restart; check before retrying" | same | same |
+| Agent's permission request | the same card stays open and is bound to the re-sent request | expires | expires |
+| Agent's question (elicitation) | the same card stays open and is bound | expires | expires |
+| `request_decision` | stays open; a press is the bot's next message | same | same |
+| Plan-start card | stays open | same | same |
+| A thread's card (in its bot's chat) | as its kind above; a press reaches the thread or its row | as its kind | as its kind |
 
 ## How today's pieces move onto it
 
@@ -230,7 +256,7 @@ record is read once through an upgrade arm, then deleted.
 | `#[serde(default)]` on new `Kept` fields | `VERSION` + an `upgrade` arm per change |
 | `Conn::modes_unread` (a record from before #948) | An upgrade arm that marks modes unknown. It stays only as long as a released host can have written such a record |
 | `expire_pending` expiring every card and failing every queued message | Restore step 4–5; `expire_pending` keeps only cards whose asker is gone |
-| `Answer::Codync(oneshot)`, workflows' `confirm` | Stored actions |
+| `Answer::Codync(oneshot)`, `Cmd::Approve`, workflows' `confirm` | Stored actions (`actions::ask`) |
 | `idle_tie` → `Tie::Card` for every card | Gone for the agent's own requests (phase 1); for Codync's own once they are stored actions (phase 2) |
 | Per-feature kv families (`fallback.*`, `context.*`, `compaction.*`, `cache.life.*`, `network_*`, …) | Moved kind by kind, each with a round-trip test (phase 4); the ones already behaving (routines, workflows, dev servers) only adopt the versioning |
 
@@ -283,9 +309,12 @@ Each phase is its own PR into `dev`, through after-code-change.
      agent.
    - This uses no new mechanism, so it ships alone. Binding the re-sent request to the same card (no void) comes with
      phase 2's table.
-2. **Stored actions.** The `actions` table, `own_action::approve` and the workflows' `confirm` on it, `awaitAction` in
-   the bridge, agent permissions and questions bound to their existing card, `expire_pending` narrowed. Kill harness
-   rows for every action state.
+2. **Stored actions.** Three pull requests, each narrowing `expire_pending` only for the kind it makes answerable:
+   (a) the `actions` table, Codync's own approvals and the workflows' `confirm` on it, presses routed to the row,
+   `awaitAction` in the bridge, `Tie::Card` gone; (b) the agent's permission requests and questions bound to their
+   existing card (`askedAgain` is no longer written; clients keep reading it from older hosts); (c) `request_decision`
+   and plan-start cards kept open, and this page marked Built. Kill harness rows for every action state and card kind
+   above, clean and SIGKILL.
 3. **The actor row.** `Durable`, the `durable` table, `#[derive(Handoff)]` on `Actor`/`Conn`, `Kept` and
    `turn.inflight` replaced, the queue persisted. Written as state changes, so a crashed host's agent can be adopted.
    The shim keeps an agent on a crash ([decision 1](#decisions)).

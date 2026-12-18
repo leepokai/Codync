@@ -14,6 +14,16 @@ export class QuitLifecycle {
     this.quitting = true
   }
 
+  /** A Quit something stopped (a staged update whose host couldn't stop): the app goes on running. */
+  cancelQuit() {
+    this.quitting = false
+  }
+
+  /** The app (or an update installing) began to quit: helpers it ends on the way out aren't crashes. */
+  get isQuitting() {
+    return this.quitting
+  }
+
   closeToBackground(event: { preventDefault(): void }, hide: () => void) {
     if (this.quitting) return
     event.preventDefault()

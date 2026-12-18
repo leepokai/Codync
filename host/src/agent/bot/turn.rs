@@ -821,6 +821,7 @@ impl Actor {
         self.end_seg(false);
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
+        self.expire_action_cards(false);
         for entry_id in self.tools.values() {
             if let Some(mut e) = self.hub.store.entry(entry_id)
                 && tool_open(&e.data)
@@ -829,6 +830,12 @@ impl Actor {
                 self.hub.set_entry(entry_id, &e.data);
             }
         }
+    }
+
+    /// The turn's cards of Codync's own actions expire with it (`restarted`: its agent goes with the host).
+    pub(super) fn expire_action_cards(&mut self, restarted: bool) {
+        self.action_cards.clear();
+        crate::actions::turn_ended(&self.hub, &self.cfg.id, restarted);
     }
 
     /// Expires the permission cards still unanswered: no one can answer them once their turn, or the actor, is

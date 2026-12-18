@@ -52,7 +52,7 @@ impl Host {
     /// Starts an older binary for a test that upgrades through [`Self::restart`].
     pub async fn start_from(binary: &Path, env: &[(&str, &OsStr)]) -> Self {
         let home = std::env::temp_dir().join(format!("codync-memory-e2e-{}", uuid::Uuid::new_v4()));
-        let (child, base) = super::serve_binary(binary, &home, env).await;
+        let (child, base) = super::serve_binary(binary, &home, env, None).await;
         let token = std::fs::read_to_string(home.join("token"))
             .expect("a host that answers has written its token")
             .trim()
@@ -74,10 +74,21 @@ impl Host {
 
     /// Stops the host, lets `between` change its files, and starts it again on the same data and env.
     pub async fn restart(&mut self, between: impl FnOnce(&Path)) {
+        self.restart_on(between, None).await;
+    }
+
+    /// [`Self::restart`] on the same port, as an installed host comes back: what a kept agent's Codync servers
+    /// (`codync-host mcp … --port`) call still reaches it. Only where that matters: another test may take the port.
+    pub async fn restart_on_same_port(&mut self, between: impl FnOnce(&Path)) {
+        let port = self.base.rsplit(':').next().and_then(|port| port.parse().ok());
+        self.restart_on(between, port).await;
+    }
+
+    async fn restart_on(&mut self, between: impl FnOnce(&Path), port: Option<u16>) {
         super::stop(&mut self.child);
         between(&self.home);
         let env: Vec<(&str, &OsStr)> = self.env.iter().map(|(k, v)| (k.as_str(), v.as_os_str())).collect();
-        let (child, base) = super::serve_with(&self.home, &env).await;
+        let (child, base) = super::serve_on(&self.home, &env, port).await;
         self.child = child;
         self.base = base;
     }

@@ -23,6 +23,7 @@ pub async fn scan_loop(hub: Arc<Hub>) {
     if let Err(error) = resume(&hub).await {
         tracing::warn!(error = format!("{error:#}"), "couldn't restore dev servers");
     }
+    hub.dev_servers.restored.send_replace(true);
     let mut interfaces = Vec::new();
     loop {
         scan(&hub, &mut interfaces).await;

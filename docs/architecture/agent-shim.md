@@ -54,9 +54,13 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   them at start (`expire_pending`) and, once it has taken the agent over, marks them `askedAgain` ("Asked again
   below", no buttons) beside the new cards the re-sent requests make, reported as `card_asked_again`. A host that
   can't take the agent over leaves them plainly expired. Nothing of the agent's own ties an idle agent to its host:
-  outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards, so only
-  Codync's own approval cards (`Answer::Codync`) tie it, until they become stored actions
-  ([host handoff state](../plans/host-handoff-state.md)). The shim puts back what the agent said of a tool call before into each tool call update and
+  outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards. Codync's
+  own approval cards don't either: they are stored actions (`host/src/actions/`, [host handoff
+  state](../plans/host-handoff-state.md#approval-cards-as-stored-actions)), rows that outlive the host. One a kept
+  agent's call waits on stays open at start (its bridge asks `awaitAction` with the call's `callId` and gets the
+  result once the user answers); one whose agent went with the host (a crash, a failed take-over) expires; one approved
+  but not run runs once; one cut off while it ran is checked by its key, else fails "interrupted by a host restart;
+  check before retrying". The shim puts back what the agent said of a tool call before into each tool call update and
   permission request it holds (`acp::calls`), so a host that never read the call's start still shows its kind and
   diff.
 - **Only `Detach { ack }` leaves the agent running.** A connection that ends any other way (the host crashed, or
@@ -96,7 +100,7 @@ affected turns already in progress at Ask and prevents unsent requests between t
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
 - **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
-  no approval card of Codync's own (`Answer::Codync`; the agent's own cards are asked again, above), request, group or routine turn, network rule's ceiling over the work it goes on with
+  no request, group or routine turn, network rule's ceiling over the work it goes on with
   (`ceiling`: the ceiling lives in memory, so the next host would answer its requests under the bot's own mode),
   compaction, steer, turn of the agent's own, unanswered stop (`cancel`), session still opening (`opening`), and no
   restart it is due for (`restart_before_turn` / `restart_after_turn`, or a spent session). Its record has no prompt or turn. A thread's idle agent is

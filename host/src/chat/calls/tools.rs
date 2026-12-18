@@ -136,7 +136,7 @@ fn option_word(o: &Value) -> &str {
     }
 }
 
-fn answer(hub: &Hub, cfg: &BotConfig, option: &str) -> Result<Value> {
+fn answer(hub: &Arc<Hub>, cfg: &BotConfig, option: &str) -> Result<Value> {
     let recent = hub.store.history(&cfg.id, i64::MAX, RECENT).unwrap_or_default();
     let Some(card) = waiting(&recent).map(|w| w.card) else {
         return Ok(json!({"error": "Nothing is waiting for approval."}));

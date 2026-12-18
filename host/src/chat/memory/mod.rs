@@ -27,6 +27,7 @@ use rusqlite::OptionalExtension;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Store};
+use codync_mem::check::Warning;
 
 /// Whether a bot uses the memory all bots share: unless the user turned it off, it does.
 pub fn shared(cfg: &BotConfig) -> bool {
@@ -218,6 +219,16 @@ fn note_key(bot: &str, session: &str) -> String {
 /// resumed once the run ends, hears nothing; another session didn't make the change, so it isn't told.
 pub fn put_back(store: &Store, bot: &str, session: &str, file: &str, why: &str) {
     add_note(store, bot, session, format!("Your change to {file} was put back: {why}"));
+}
+
+/// A bot's change to a memory file, made in `session` with its own file tools, was saved but past what memory should
+/// keep to (a size, a note's description): that session hears it on its next message, as `edit_memory` would have
+/// answered.
+pub fn saved_with_warnings(store: &Store, bot: &str, session: &str, file: &str, warnings: &[Warning]) {
+    if warnings.is_empty() {
+        return;
+    }
+    add_note(store, bot, session, format!("Your change to {file}: {}", Warning::said(warnings)));
 }
 
 /// The switches a session was told of since it opened.

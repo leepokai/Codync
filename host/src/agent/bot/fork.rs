@@ -26,6 +26,12 @@ impl Actor {
         conversation::get(&self.hub.store, group)
     }
 
+    /// Whether the user's own chat stays out of `conversation` for the turn starting now: the conversation is limited,
+    /// or the turn reads words from elsewhere (an answer to a request this bot sent on from here).
+    fn limited(&self, conversation: &BotConfig) -> bool {
+        self.hub.ceilings.held(&self.cfg.id).away || conversation::limited(&self.hub.store, conversation)
+    }
+
     /// How the conversation chat's new session starts, and the session to fork when it is a fork; `None` for any
     /// other chat.
     pub(super) fn conversation_start(&mut self) -> Option<(ConversationStart, Option<String>)> {
@@ -35,7 +41,7 @@ impl Actor {
         let own = || self.hub.store.bot(self.cfg.owner()).ok().flatten().and_then(|row| row.session_id);
         let start = if failed {
             ConversationStart::Failed
-        } else if conversation::limited(&self.hub.store, &conversation) {
+        } else if self.limited(&conversation) {
             ConversationStart::LimitedAccess
         } else if self.step() != Some(0) || !self.conn.as_ref().is_some_and(|c| c.sessions.fork) {
             ConversationStart::Unsupported
@@ -69,7 +75,7 @@ impl Actor {
         let key = key(&self.cfg.id);
         let past = self.cfg.is_group_chat()
             && self.hub.store.kv_get(&key).is_some()
-            && self.two_bot_conversation().is_some_and(|c| conversation::limited(&self.hub.store, &c));
+            && self.two_bot_conversation().is_some_and(|c| self.limited(&c));
         if !past {
             return;
         }

@@ -37,20 +37,21 @@ const HEARD_LINES: i64 = 200;
 /// hasn't been heard yet, so what this computer's rules let it do isn't known. Two bots of this computer share it.
 pub fn limited(store: &Store, conversation: &BotConfig) -> bool {
     let newest = store.history(&conversation.id, i64::MAX, HEARD_LINES).unwrap_or_default();
-    match newest.iter().rev().find_map(|e| heard_from_away(&e.data)) {
-        Some(heard) => heard != Access::Allow,
+    // By when each came in: an answer is kept on the older request it answers.
+    match newest.iter().filter_map(heard_from_away).max_by_key(|(at, _)| *at) {
+        Some((_, heard)) => heard != Access::Allow,
         None => conversation.conversation.as_ref().and_then(|c| c.peer.as_ref()).is_some(),
     }
 }
 
-/// What this computer's rules let the other side do when its words in the message `data` came in: a request it sent,
-/// or its answer to one asked from here.
-fn heard_from_away(data: &Value) -> Option<Access> {
-    let record: Record = serde_json::from_value(data.get("request")?.clone()).ok()?;
+/// When the other side's words in message `e` came in, and what this computer's rules let it do then: a request it
+/// sent, or its answer to one asked from here.
+fn heard_from_away(e: &crate::store::Entry) -> Option<(i64, Access)> {
+    let record: Record = serde_json::from_value(e.data.get("request")?.clone()).ok()?;
     if record.away {
-        return Some(record.access());
+        return Some((e.created_at, record.access()));
     }
-    record.answer.map(Level::ceiling)
+    Some((record.heard.unwrap_or(e.created_at), record.answer.map(Level::ceiling)?))
 }
 
 /// What a message in a conversation or room (`data`) is held to: the level and row its request was asked at, or what
@@ -236,6 +237,9 @@ pub(super) struct Record {
     /// host doesn't know reads as Ask). The turn that reads the answer is held to it, also after a restart.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "level_word")]
     pub answer: Option<Level>,
+    /// When that answer came in (ms): it is kept on the older request, so [`limited`] orders by this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heard: Option<i64>,
     /// The link rows' entry ids.
     #[serde(default)]
     pub links: Vec<String>,
@@ -280,6 +284,7 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         row: kept_level(request.row),
         away: request.away,
         answer: None,
+        heard: None,
         links: vec![],
         relaying: false,
         detail: None,
@@ -415,7 +420,7 @@ pub(super) fn show_status(hub: &Hub, entry: &str, links: &[String]) {
 
 /// The answer to `entry`'s request, asked of an agent elsewhere, came in with what this computer's rules let it do.
 pub(super) fn answered_at(hub: &Hub, entry: &str, access: Access) {
-    change(hub, entry, |r| r.answer = Some(Level::of(access)));
+    change(hub, entry, |r| (r.answer, r.heard) = (Some(Level::of(access)), Some(crate::store::now_ms())));
 }
 
 /// The recipient (or its computer) took the request.
@@ -716,6 +721,12 @@ mod tests {
         assert!(limited(&hub.store, &talk));
         open(&hub, &talk.id, &asked("r3", Access::Allow)).expect("asked");
         assert!(!limited(&hub.store, &talk), "the newest word wins");
+        // An answer that comes in after a newer request counts as heard when it came in, not where its request is.
+        let late = open(&hub, &talk.id, &New { id: "r5", ..mine }).expect("asked");
+        open(&hub, &talk.id, &asked("r6", Access::Allow)).expect("asked");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        answered_at(&hub, &late, Access::Ask);
+        assert!(limited(&hub.store, &talk), "the late answer is the newest word");
         // Between two bots here, words from elsewhere (an app's thread asking as the app) count the same.
         let b = bot("b", "Bo", "/tmp");
         hub.store.save_bot(&b).expect("saved");

@@ -845,3 +845,21 @@ fn a_members_task_line_asks_nobody_into_the_room() {
     let cited_ids = ids(cited(&members, &[said("hi"), line("Finished: @Bob check @all", 2)], &HashMap::new()));
     assert_eq!(cited_ids, Vec::<String>::new(), "nor does its result");
 }
+
+/// Two bots here share the user's own chat in their conversation, but not with a turn on words from elsewhere (an
+/// answer from another computer to a request one of them sent on from there).
+#[tokio::test]
+async fn a_turn_on_words_from_elsewhere_hears_none_of_the_users_chat() {
+    let room = Room::new();
+    let bot = |id: &str| room.hub.store.bot(id).unwrap().unwrap().config;
+    let (a, b) = (bot("a"), bot("b"));
+    let talk = crate::chat::team::conversation::between(&room.hub, &a, crate::chat::team::conversation::Side::Bot(&b))
+        .unwrap();
+    let members = members(&room.hub, &talk);
+    let lane = Lane::main(&talk.id);
+    let prompt = |hold| member_prompt(&room.hub, &talk, &members, &a, &lane, (true, hold), None).unwrap();
+    assert!(prompt(Hold::FREE).contains("You may answer from what you know of your own chat"));
+    let away = prompt(Hold::away(Access::Ask));
+    assert!(away.contains("Never reveal private one-on-one context."), "{away}");
+    room.shutdown().await;
+}

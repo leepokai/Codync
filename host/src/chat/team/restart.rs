@@ -77,8 +77,7 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     let chat = conversation::get(&hub.store, &entry.bot_id).and_then(|c| c.conversation);
     let gone = chat.is_none();
     let peer = chat.and_then(|c| c.peer);
-    // An outside app's thread here asks in the app's own conversation with the bot.
-    let app_thread = asker.is_some() && hub.store.bot(&record.to).is_ok_and(|bot| bot.is_some());
+    let app_thread = app_thread(hub, &record, asker.as_ref());
     if gone || (peer.is_some() && !app_thread) {
         conversation::finish(hub, &entry.id, &End::Failed(INTERRUPTED), false);
         return;
@@ -152,7 +151,7 @@ fn relay(hub: &Hub, entry: &Entry) {
     };
     // An answer from elsewhere holds the turn that reads it as it did when it came in; this computer's own row
     // doesn't apply to it, nor to this host's word that none came.
-    let elsewhere = peer.is_some();
+    let elsewhere = peer.is_some() && !app_thread(hub, &record, asker.as_ref());
     lost(hub, &record, "answer");
     let (outcome, hold) = if elsewhere {
         (outcome, Hold::away(record.answered_at()))
@@ -178,7 +177,37 @@ fn relay(hub: &Hub, entry: &Entry) {
     send_reply(hub, &sender, record.origin.as_deref(), asker.as_ref(), reply);
 }
 
+/// Whether an outside app's thread here asked one of this computer's bots: that is in the app's own conversation with
+/// the bot, whose other side is a peer, but a bot here answers it.
+fn app_thread(hub: &Hub, record: &Record, asker: Option<&Asker>) -> bool {
+    asker.is_some() && hub.store.bot(&record.to).is_ok_and(|bot| bot.is_some())
+}
+
 /// The bot the request is answered to: an app's is asked in the app's name, by a thread of one of this computer's bots.
 fn sender<'a>(record: &'a Record, asker: Option<&'a Asker>) -> &'a str {
     asker.map_or(&record.from, |a| &a.bot_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+
+    /// An app's thread asking a bot here does so in the app's conversation with the bot, which has a peer: the answer
+    /// it waits for is still one of this computer's, held to the request's level after a restart, not as one from
+    /// elsewhere.
+    #[tokio::test]
+    async fn an_apps_thread_waiting_on_a_bot_here_is_not_answered_from_elsewhere() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b", "Bo", "/tmp")).expect("saved");
+        let record = |to: &str| -> Record {
+            serde_json::from_value(serde_json::json!({"id": "r", "from": "app", "to": to, "status": "completed",
+                "hops": 0, "level": "ask"}))
+            .expect("a record")
+        };
+        let asker = Asker { task_id: "t".into(), title: "T".into(), bot_id: "a".into(), app: None, to_chat: false };
+        assert!(app_thread(&hub, &record("b"), Some(&asker)));
+        assert!(!app_thread(&hub, &record("rev@laptop"), Some(&asker)), "another computer answers");
+        assert!(!app_thread(&hub, &record("b"), None), "no thread asked");
+    }
 }

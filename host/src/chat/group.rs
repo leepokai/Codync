@@ -244,8 +244,7 @@ async fn ask_member(
         }
     };
     let members = members(hub, group);
-    let access = what.hold.access();
-    let (prompt, shown) = ask(hub, group, &members, member, lane, (fresh, access), what.lead.as_deref())?;
+    let (prompt, shown) = ask(hub, group, &members, member, lane, (fresh, what.hold), what.lead.as_deref())?;
     asked.insert(member.id.clone(), shown);
     let (reply, answer) = oneshot::channel();
     let kind = what.kind;
@@ -385,9 +384,8 @@ pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
     let group = group(hub, &turn.lane.chat)?;
     let members = members(hub, &group);
     let me = members.iter().find(|m| m.id == me).ok_or_else(|| anyhow!("no longer in the group"))?;
-    let access = turn.asked.hold.access();
     (turn.prompt, turn.shown) =
-        ask(hub, &group, &members, me, &turn.lane, (turn.fresh, access), turn.asked.lead.as_deref())?;
+        ask(hub, &group, &members, me, &turn.lane, (turn.fresh, turn.asked.hold), turn.asked.lead.as_deref())?;
     if turn.asked.kind == TurnKind::Room {
         turn.answers = answers(&since_last_user_message(hub, &turn.lane)?);
     }
@@ -399,7 +397,7 @@ pub(super) fn group(hub: &Hub, id: &str) -> Result<BotConfig> {
 }
 
 /// `me`'s prompt for a turn in the room, and the newest message it shows (its `seq`). `fresh`: its group chat's
-/// session is new; `access`: what holds the turn, whose room lines show only words it may read. `lead`: what it speaks
+/// session is new; `hold`: what holds the turn, whose room lines show only words it may read. `lead`: what it speaks
 /// up about ([`speak`]).
 fn ask(
     hub: &Hub,
@@ -407,11 +405,11 @@ fn ask(
     members: &[BotConfig],
     me: &BotConfig,
     lane: &Lane,
-    (fresh, access): (bool, Access),
+    (fresh, hold): (bool, Hold),
     lead: Option<&str>,
 ) -> Result<(String, i64)> {
     let shown = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
-    Ok((member_prompt(hub, group, members, me, lane, (fresh, access), lead)?, shown))
+    Ok((member_prompt(hub, group, members, me, lane, (fresh, hold), lead)?, shown))
 }
 
 /// The skills any of the group's members has on: what a `/<id>` in the room can ask for.
@@ -548,9 +546,10 @@ fn member_prompt(
     members: &[BotConfig],
     me: &BotConfig,
     lane: &Lane,
-    (fresh, access): (bool, Access),
+    (fresh, hold): (bool, Hold),
     lead: Option<&str>,
 ) -> Result<String> {
+    let access = hold.access();
     let peers: Vec<&BotConfig> = members.iter().filter(|m| m.id != me.id).collect();
     let away = group.conversation.as_ref().and_then(|c| c.peer.as_ref());
     let peer_names = if let Some(peer) = away {
@@ -582,8 +581,9 @@ fn member_prompt(
          you need their answer or action, and only then."
             .to_owned()
     };
-    // A conversation with a less trusted computer doesn't hear the user's own chat.
-    let limited = crate::chat::team::conversation::limited(&hub.store, group);
+    // A conversation with a less trusted computer doesn't hear the user's own chat, nor does a turn on words from
+    // elsewhere that came in where it is (an answer to a request this bot sent on from here).
+    let limited = hold.away || crate::chat::team::conversation::limited(&hub.store, group);
     // Two bots of the user's help each other from what they know; a room, or a stranger's computer, gets none of it.
     let private = if group.conversation.is_some() && !limited {
         "You may answer from what you know of your own chat with the user: share what a request needs of it and no \

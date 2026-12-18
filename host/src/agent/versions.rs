@@ -281,22 +281,25 @@ async fn commit(dir: &Path, message: &str) -> Result<Saved, (Stage, anyhow::Erro
     } else if !kept(dir) {
         return Ok(Saved { first: false, unreadable: None });
     } else if let Some(busy) = BUSY.iter().find(|name| dir.join(".git").join(name).exists()) {
-        let lock = *busy == "index.lock";
-        match if lock { clear_old_lock(&dir.join(".git").join(busy), git_runs()).await } else { Lock::Fresh } {
+        let lock = match *busy {
+            "index.lock" => clear_old_lock(&dir.join(".git").join(busy), git_runs()).await,
+            _ => Lock::Fresh,
+        };
+        match lock {
             Lock::Cleared => {}
             Lock::Fresh => return Err((Stage::Busy, anyhow!("git is at work there ({busy})"))),
             Lock::Stale => return Err((Stage::Busy, anyhow!("git is at work there ({busy}, a stale lock)"))),
         }
     }
-    let left_out = left_out(dir).await.map_err(|e| (Stage::Look, e))?;
+    let kept_out = left_out(dir).await.map_err(|e| (Stage::Look, e))?;
     // What stays out stays out even when the bot staged it itself; what else it staged (a `git rm --cached`) is kept.
-    let unstaged: Vec<String> = left_out.iter().map(|name| format!(":(literal){name}")).collect();
+    let unstaged: Vec<String> = kept_out.iter().map(|name| format!(":(literal){name}")).collect();
     let mut reset = vec!["reset", "-q", "--", ":(literal)uploads"];
     reset.extend(unstaged.iter().map(String::as_str));
     git(dir, &reset).await.map_err(|e| (Stage::Add, e))?;
-    let left_out: Vec<String> = left_out.iter().map(|name| format!(":(exclude,literal){name}")).collect();
+    let excluded: Vec<String> = kept_out.iter().map(|name| format!(":(exclude,literal){name}")).collect();
     let mut add = vec!["add", "-A", "--ignore-errors", "--", ".", UPLOADS];
-    add.extend(left_out.iter().map(String::as_str));
+    add.extend(excluded.iter().map(String::as_str));
     // With --ignore-errors, git stages every file it can read before it reports the ones it couldn't.
     let unreadable = git(dir, &add).await.err();
     let staged = git(dir, &["diff", "--cached", "--name-only"]).await.map_err(|e| (Stage::Add, e))?;
@@ -319,9 +322,11 @@ async fn commit(dir: &Path, message: &str) -> Result<Saved, (Stage, anyhow::Erro
 /// trusted whoever owns it (a bot's folder copied from another account, or on a drive Windows doesn't own).
 async fn git(dir: &Path, args: &[&str]) -> Result<String> {
     let safe = dir.to_str().map(|dir| format!("safe.directory={dir}"));
-    let trusted = safe.as_deref().map(|safe| ["-c", safe]);
-    let all: Vec<&str> =
-        AS_CODYNC.iter().copied().chain(trusted.into_iter().flatten()).chain(args.iter().copied()).collect();
+    let mut all = AS_CODYNC.to_vec();
+    if let Some(safe) = &safe {
+        all.extend(["-c", safe]);
+    }
+    all.extend(args);
     crate::git::run_to_end(dir, &all).await
 }
 

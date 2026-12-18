@@ -681,16 +681,16 @@ impl Store {
             ))?;
             st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
         };
-        let ids: Vec<String> = ids
-            .into_iter()
-            .filter(|id| !kept.contains(id))
-            .filter(|id| self.entry(id).is_none_or(|e| !crate::chat::decision::outlives_host(&e)))
-            .collect();
-        let mut decisions = 0;
+        let (mut closed, mut decisions) = (0, 0);
         // The chats whose badge counted a card that closes here (`Store::badge`).
         let mut badged = std::collections::BTreeSet::new();
-        for id in &ids {
-            if let Some(mut e) = self.entry(id) {
+        for id in ids.iter().filter(|id| !kept.contains(*id)) {
+            let entry = self.entry(id);
+            if entry.as_ref().is_some_and(crate::chat::decision::outlives_host) {
+                continue;
+            }
+            closed += 1;
+            if let Some(mut e) = entry {
                 if e.waits_on_user() {
                     badged.insert(e.bot_id.clone());
                 }
@@ -716,7 +716,7 @@ impl Store {
             let owner = self.bot(&chat)?.and_then(|row| row.config.thread_of);
             self.touch_bot(owner.as_deref().unwrap_or(&chat))?;
         }
-        Ok(Expired { closed: ids.len(), decisions })
+        Ok(Expired { closed, decisions })
     }
 }
 

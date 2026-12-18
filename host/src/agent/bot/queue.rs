@@ -86,7 +86,9 @@ impl Actor {
                     if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
                         self.answer_open_card(&entry_id, &choice, by.as_ref().map_or(Picked::User, Picked::App))
                     } else {
-                        self.decided(&entry_id, &choice, None, by.as_ref())
+                        // A kept card its question hasn't come back to yet keeps the press for it (`kept_cards`).
+                        self.hold_kept_question(&entry_id, &choice, by.as_ref())
+                            .unwrap_or_else(|| self.decided(&entry_id, &choice, None, by.as_ref()))
                     }
                 });
             }

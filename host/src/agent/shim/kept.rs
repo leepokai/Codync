@@ -73,8 +73,8 @@ pub(crate) struct Kept {
     pub bot_mode: Option<String>,
     #[serde(default)]
     pub fast_option: Option<Value>,
-    /// The cards the agent's own requests left waiting (permission requests, questions): the shim sends those requests
-    /// again to the next host, which makes new cards, so once it takes the agent over it marks these asked again.
+    /// The cards the agent's own requests left waiting (permission requests, questions): the next host keeps them open,
+    /// and the shim's requests, sent again, come back to them (`agent::bot::kept_cards`).
     #[serde(default)]
     pub cards: Vec<String>,
 }
@@ -270,11 +270,17 @@ impl Adoptions {
             for (bot, kept) in left {
                 forget(&hub.store, &record(&bot));
                 report(&hub, Keeping::Failed(Unkept::Unclaimed), Some(&kept.backend));
-                // Its calls end with the agent.
+                // Its calls and requests end with the agent.
                 crate::actions::turn_ended(&hub, &bot, true);
+                crate::agent::bot::expire_kept_cards(&hub, &kept.cards);
                 stop(&kept).await;
             }
         });
+    }
+
+    /// The cards the kept agents' requests wait on, which stay open at start (`Store::expire_pending_but`).
+    pub fn cards(&self) -> HashSet<String> {
+        self.0.locked().values().flat_map(|kept| kept.cards.iter().cloned()).collect()
     }
 
     /// `bot`'s kept turn, once.

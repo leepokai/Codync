@@ -5671,7 +5671,7 @@ mod tests {
         let hello = |rev, count| json!({"type": "hello", "hostId": "host", "computerId": "computer", "rev": rev, "catchUp": count});
         let target = row("remove", 2, 10, "queued");
         let point = json!({"botId": "thread-1", "beforeSeq": 3, "limit": 1});
-        for sent in [false, true] {
+        for (sent, page_rev) in [(false, 11), (true, 11), (false, 13)] {
             let (asked, mut removals) = unbounded_channel();
             let (opened, mut pages) = unbounded_channel();
             let routes = Router::new()
@@ -5747,8 +5747,19 @@ mod tests {
             let entries = if sent { vec![target.clone()] } else { Vec::new() };
             reply.send((StatusCode::OK, json!({"entries": entries}))).unwrap();
             read_history_reply(&mut app, &mut messages).await;
-            stale_page.send(json!({"entries": [row("remove", 2, 11, "queued")]})).unwrap();
+            stale_page.send(json!({"entries": [row("remove", 2, page_rev, "queued")]})).unwrap();
             read_thread_page(&mut app, &mut messages).await;
+            if page_rev > 12 {
+                drop(current);
+                let reconnected = expect_stream(&mut requests, 12).await;
+                reconnected.send(hello(14, 0)).unwrap();
+                read_events(&mut app, &mut messages, 1).await;
+                read_notification_support(&mut app, &mut messages).await;
+                let (query, reply) = receive(&mut history).await;
+                assert_eq!(query, point);
+                reply.send((StatusCode::OK, json!({"entries": []}))).unwrap();
+                read_history_reply(&mut app, &mut messages).await;
+            }
             let waiting = app.thread_entries.queued("thread-1");
             assert_eq!(waiting.iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(), ["other"]);
             assert_eq!(app.thread_entries.of("thread-1").any(|entry| entry.id == "remove"), sent);

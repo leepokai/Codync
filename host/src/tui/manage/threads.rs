@@ -748,8 +748,8 @@ impl App {
             && self.send_receipts.accept_rpc_revision(connection, 0)
             && let Some(row) = self.thread_entries.rows.get_mut(thread).and_then(|rows| rows.get_mut(&seq))
         {
+            // A delayed page can still bring back a higher queued revision for the next connection to check.
             row.absent_through = Some(revision.max(stream_rev));
-            self.thread_entries.removals.remove(id);
         }
     }
 
@@ -2018,11 +2018,16 @@ mod tests {
         let request = app.thread_entries.removals["asked"].check.unwrap().0;
         assert!(app.thread_removal_checked("thread-1", request, &Ok(json!({"entries": []}))));
         assert!(app.thread_entries.queued("thread-1").is_empty());
-        assert!(app.thread_entries.removals.is_empty());
+        connect(&mut app, 5);
+        assert!(app.thread_entries.removals["asked"].check.is_none(), "a hidden row needs no new read");
         stream_thread_entry(&mut app, &queued(5));
         assert!(app.thread_entries.queued("thread-1").is_empty());
         stream_thread_entry(&mut app, &queued(6));
         assert_eq!(app.thread_entries.queued("thread-1")[0].rev, Some(6));
+        let mut sent = queued(7);
+        sent["data"]["status"] = "sent".into();
+        stream_thread_entry(&mut app, &sent);
+        assert!(app.thread_entries.removals.is_empty());
     }
 
     #[tokio::test]

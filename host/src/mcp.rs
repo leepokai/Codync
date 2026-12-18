@@ -15,6 +15,7 @@ mod push;
 mod remote;
 pub(crate) mod stderr;
 mod tasks;
+mod unanswered;
 pub use local::serve_local;
 pub use remote::serve_remote;
 
@@ -42,7 +43,9 @@ pub fn acp_server(name: &str, exe: &std::path::Path, args: &[&str], port: u16) -
     })
 }
 
-#[derive(Clone, Copy)]
+/// Codync's MCP servers; the `server` of `tool_call_unanswered`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Server {
     Chat,
     Connectors,
@@ -425,6 +428,13 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Network => ("agentCall", Duration::from_secs(30)),
     };
     let res = host_call(port, token, method, &body, timeout).await;
+    let unanswered = |why: &dyn std::fmt::Display| {
+        let name = params["name"].as_str().unwrap_or_default();
+        if !unanswered::reads(name) {
+            unanswered::report(port, token, server);
+        }
+        unanswered::text(server, name, body["botId"].as_str().unwrap_or_default(), &why.to_string())
+    };
     let error = match res {
         Ok(r) => {
             let ok = r.status().is_success();
@@ -449,10 +459,14 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
                     };
                 }
                 Ok(v) => v["error"].as_str().unwrap_or("the Codync host refused the call").to_owned(),
+                // The answer broke off: the call may have been done.
+                Err(e) if ok => unanswered(&e),
                 Err(e) => format!("bad response from the Codync host: {e}"),
             }
         }
-        Err(e) => format!("can't reach the Codync host: {e}"),
+        // Never connected (`host_call` waited for a host that wasn't listening): nothing was done.
+        Err(e) if e.is_connect() => format!("can't reach the Codync host: {e}"),
+        Err(e) => unanswered(&e),
     };
     json!({"content": [{"type": "text", "text": error}], "isError": true})
 }
@@ -619,5 +633,30 @@ pub(crate) mod tests {
     fn the_network_server_refuses_a_bots_agent() {
         assert!(refuse_bot(Some("bot-1".into())).is_some_and(|v| v["isError"] == true));
         assert!(refuse_bot(None).is_none());
+    }
+
+    /// A host that read the call and went away without an answer.
+    async fn host_that_hangs_up() -> u16 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let _ = stream.read(&mut [0; 4096]).await;
+            }
+        });
+        port
+    }
+
+    /// #1117: a call the host got but never answered may have been done. Saying the host can't be reached made bots
+    /// send their message again, and the user got it twice.
+    #[tokio::test]
+    async fn a_call_the_host_got_but_never_answered_is_not_called_a_failure() {
+        let port = host_that_hangs_up().await;
+        let params = json!({"name": "send_message", "arguments": {"text": "Done."}});
+        let answer = send(port, "t", Server::Chat, &params, json!({"botId": "b1"})).await;
+        let text = answer["content"][0]["text"].as_str().unwrap_or_default();
+        assert_eq!(answer["isError"], true, "{answer}");
+        assert!(!text.contains("can't reach"), "the host got it: {text}");
+        assert!(text.contains("search_history"), "it says how to check before sending again: {text}");
     }
 }

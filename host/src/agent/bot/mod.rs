@@ -29,6 +29,7 @@ mod fallback;
 mod fast_mode;
 mod files;
 mod fork;
+mod handover;
 mod held;
 mod inflight;
 mod launch;
@@ -56,6 +57,7 @@ pub use commands::{
 };
 pub use compaction::{agents_own_size, offers_threshold};
 pub(crate) use fallback::{context_window, kept_step, leave_fallback, on_fallback, owe_move, owe_switch};
+pub use handover::{Handed, Handover, hand_over};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use launch::{

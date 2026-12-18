@@ -548,6 +548,11 @@ pub enum Event {
     FilePreviewOpened,
     /// A bot's `send_message` or `send_file` with `reply_to` (`tool`), quoted or sent without it (`outcome`).
     BotQuoted,
+    /// A bot's message, reaction, file, card or a press on a card that its bot's actor didn't take in time, taken back
+    /// so it never happens later (`tool`, #1117).
+    BotSendWithdrawn,
+    /// A Codync tool call whose MCP server got no answer from the host it had reached (`server`): it may have been done.
+    ToolCallUnanswered,
     CredentialSaved,
     /// Every saved credential deleted, for a computer whose key is gone (`outcome`).
     CredentialsReset,
@@ -930,6 +935,8 @@ impl Event {
             Self::DictationSoundLate => "dictation_sound_late",
             Self::FilePreviewOpened => "file_preview_opened",
             Self::BotQuoted => "bot_quoted",
+            Self::BotSendWithdrawn => "bot_send_withdrawn",
+            Self::ToolCallUnanswered => "tool_call_unanswered",
             Self::CredentialSaved => "credential_saved",
             Self::CredentialsReset => "credentials_reset",
             Self::AgentSetupStarted => "agent_setup_started",

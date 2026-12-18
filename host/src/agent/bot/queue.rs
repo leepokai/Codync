@@ -67,40 +67,40 @@ impl Actor {
             }
             Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,
             Cmd::Prompt { text, call } => self.enqueue(Queued::Prompt { text, call }, done_tx).await,
+            // Each is claimed first: one whose call gave up waiting was told it failed, and never happens.
             Cmd::SendToUser { text, quote, reply } => {
-                let _ = reply.send(self.send_to_user(text, quote));
+                reply.answer(|| self.send_to_user(text, quote));
             }
             Cmd::Ask { data, started_at, reply } => {
-                // A call that gave up waiting was told the card isn't up: it doesn't go up, or comes down again.
-                if !reply.is_closed() && reply.send(self.ask(data, started_at)).is_err_and(|posted| posted.is_ok()) {
+                // A call gone since it was claimed was never told the card is up: it comes down again.
+                if let Some(reply) = reply.claim()
+                    && reply.send(self.ask(data, started_at)).is_err_and(|posted| posted.is_ok())
+                {
                     self.expire_open_card(crate::chat::decision::Expiry::Cancelled);
                 }
             }
             Cmd::Decision { entry_id, choice, by, reply } => {
-                if !reply.is_closed() {
+                reply.answer(|| {
                     // `request_decision`'s card is open: a press on it is the asker's next message.
                     self.expire_abandoned_decisions();
-                    let answer = if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
+                    if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
                         self.answer_open_card(&entry_id, &choice, by.as_ref().map_or(Picked::User, Picked::App))
                     } else {
                         self.decided(&entry_id, &choice, None, by.as_ref())
-                    };
-                    let _ = reply.send(answer);
-                }
+                    }
+                });
             }
             Cmd::AnswerForUser { answer, message, reply } => {
-                if !reply.is_closed() {
-                    let _ = reply.send(self.answer_for_user(&answer, &message));
-                }
+                reply.answer(|| self.answer_for_user(&answer, &message));
             }
             Cmd::React { emoji, to, reply } => {
-                let _ = reply.send(self.react(&emoji, to.as_deref()));
+                reply.answer(|| self.react(&emoji, to.as_deref()));
             }
             Cmd::SendFile { path, name, text, quote, cancelled, reply } => {
                 self.begin_file(path, name, text, quote, cancelled, reply);
             }
             Cmd::PostArtifact { data, reply } => {
-                let _ = reply.send(self.post_artifact(data));
+                reply.answer(|| self.post_artifact(data));
             }
             Cmd::Stop => self.stop().await,
             Cmd::StopHung { step } => {
@@ -1339,5 +1339,86 @@ mod turbo_tests {
         assert_eq!(events[0]["properties"]["turbo"], false);
         assert_eq!(events[0]["properties"]["turbo_requested"], true);
         assert_eq!(events[0]["properties"]["ceiling"], "ask");
+    }
+}
+
+#[cfg(test)]
+mod late_tests {
+    // The stand-in agent the actor is built with runs on Unix.
+    #[cfg(unix)]
+    mod unix {
+        use super::super::*;
+        use crate::agent::bot::test_support::{TurboFixture, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use serde_json::{Value, json};
+        use std::time::Duration;
+
+        /// A bot in the middle of a turn, and what is sent to it: its actor takes nothing until the test says so.
+        async fn busy_bot(id: &str) -> (TurboFixture, mpsc::UnboundedReceiver<Cmd>) {
+            let dir = std::env::temp_dir().join(format!("codync-late-{id}-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).expect("create the fixture folder");
+            let cfg = turbo_cfg(id, &dir, None, false);
+            let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+            fixture.actor.hub.store.save_bot(&fixture.actor.cfg).expect("save the bot");
+            fixture.actor.turn = Some(1);
+            let waiting = fixture.actor.hub.attach_bot_for_test(id);
+            (fixture, waiting)
+        }
+
+        /// The actor gets to everything that waits for it.
+        async fn catch_up(fixture: &mut TurboFixture, waiting: &mut mpsc::UnboundedReceiver<Cmd>) {
+            let (done_tx, _done_rx) = mpsc::unbounded_channel();
+            while let Ok(cmd) = waiting.try_recv() {
+                fixture.actor.on_cmd(cmd, &done_tx).await;
+            }
+        }
+
+        fn messages(fixture: &TurboFixture) -> Vec<String> {
+            let sent =
+                fixture.actor.hub.store.search_messages(&fixture.actor.cfg.id, &[], None, 10).expect("read the chat");
+            sent.iter().map(|e| e.data["text"].as_str().unwrap_or_default().to_owned()).collect()
+        }
+
+        async fn send(fixture: &TurboFixture, name: &str, arguments: Value) -> Result<Value> {
+            crate::chat::outbox::call(&fixture.actor.hub, &fixture.actor.cfg.id, name, &arguments).await
+        }
+
+        /// #1117: the call says the message failed, so the bot sends it again: the first one must never show up too.
+        #[tokio::test]
+        async fn a_message_reported_as_failed_is_never_sent_later() {
+            let (mut fixture, mut waiting) = busy_bot("late-message").await;
+            tokio::time::pause();
+            send(&fixture, "send_message", json!({"text": "Done."})).await.expect_err("nobody took it");
+            tokio::time::resume();
+            catch_up(&mut fixture, &mut waiting).await;
+            assert_eq!(messages(&fixture), Vec::<String>::new(), "it was reported as failed");
+        }
+
+        /// The bridge gave up, or the agent cancelled its call: the request is gone, and so is what it asked for.
+        #[tokio::test]
+        async fn a_message_whose_caller_left_is_never_sent_later() {
+            let (mut fixture, mut waiting) = busy_bot("late-caller").await;
+            tokio::time::timeout(Duration::from_millis(50), send(&fixture, "send_message", json!({"text": "Done."})))
+                .await
+                .expect_err("nobody took it");
+            catch_up(&mut fixture, &mut waiting).await;
+            assert_eq!(messages(&fixture), Vec::<String>::new(), "nobody waits for it");
+        }
+
+        /// A message the bot takes in time is sent, and the call says so.
+        #[tokio::test]
+        async fn a_message_the_bot_takes_is_sent() {
+            let (mut fixture, mut waiting) = busy_bot("taken-message").await;
+            let hub = fixture.actor.hub.clone();
+            let (done_tx, _done_rx) = mpsc::unbounded_channel();
+            let text = json!({"text": "Done."});
+            let (sent, ()) =
+                tokio::join!(crate::chat::outbox::call(&hub, "taken-message", "send_message", &text), async {
+                    let cmd = waiting.recv().await.expect("the message reaches the bot");
+                    fixture.actor.on_cmd(cmd, &done_tx).await;
+                });
+            sent.expect("it was sent");
+            assert_eq!(messages(&fixture), ["Done."]);
+        }
     }
 }

@@ -181,7 +181,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum PromptSource: String, Sendable { case settings, widgets }
     public enum IconBadgeFailure: String, Sendable { case notAllowed = "not_allowed", other }
     public enum SetupTerminalAction: String, Sendable { case copyLink = "copy_link", paste }
-    public enum SetupTerminalFailure: String, Sendable { case start, reconnect, gone, input }
+    /// `start`: it didn't start and the computer didn't answer; `refused`: the computer refused the start; `outdatedHost`:
+    /// the computer's Codync is too old for it.
+    public enum SetupTerminalFailure: String, Sendable { case start, refused, outdatedHost = "outdated_host", reconnect, gone, input }
     public enum Setting: String, Sendable { case push, liveActivities = "live_activities", iconBadge = "icon_badge" }
     public enum ListName: String, Sendable { case bots, threads }
     /// Why the Threads list moved on open (`threadListMovedOnOpen`).

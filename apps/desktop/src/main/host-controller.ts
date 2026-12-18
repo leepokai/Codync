@@ -200,11 +200,11 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
       await this.verifyBinary(bin)
       const started = Date.now()
       const result = await run(bin, ['install', '--port', String(port)])
-      const slow = slowInstallSeconds(Date.now() - started)
-      if (result.status === 0 && slow !== null) this.emit('installSlow', slow)
       if (result.status !== 0) {
         this.setupFailed({ stage: 'install' }, { kind: 'failed', message: result.output || 'Install failed' })
       } else {
+        const slow = slowInstallSeconds(Date.now() - started)
+        if (slow !== null) this.emit('installSlow', slow)
         await sleep(1000)
         this.connect()
       }

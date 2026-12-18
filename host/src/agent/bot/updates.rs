@@ -47,7 +47,7 @@ impl Actor {
                 self.background_lost();
             }
             Some(Incoming::Update(update)) => {
-                if !self.on_session_wide(&update)
+                if !self.on_session_wide(&update).await
                     && update.session.as_deref() == self.turn_session.as_deref()
                     && self.turn.is_some()
                 {
@@ -68,13 +68,13 @@ impl Actor {
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
     /// itself, its commands, or work it runs in the background. Returns whether it was one.
-    pub(super) fn on_session_wide(&mut self, update: &Update) -> bool {
+    pub(super) async fn on_session_wide(&mut self, update: &Update) -> bool {
         let sid = update.session.as_deref();
         match (&update.event, sid) {
             (Event::ConfigOptions(options), Some(sid)) => self.note_options(sid, options, Listing::Update),
             (Event::ModeChanged { mode }, Some(sid)) => self.note_current_mode(sid, mode.as_deref()),
             (Event::Commands(commands), _) => self.note_commands(commands),
-            (Event::Task(task), sid) => self.on_task(task.clone(), sid),
+            (Event::Task(task), sid) => self.on_task(task.clone(), sid).await,
             _ => return false,
         }
         true
@@ -196,6 +196,8 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
+        // Before the mode or a ceiling: a request sent again after a host restart waits on the card it had.
+        let Some(request) = self.bind_kept_permission(request, &permission).await else { return };
         if self.hub.ceilings.approves_agent_requests(&self.cfg)
             && let Some(option) = permission.allow()
         {
@@ -342,7 +344,11 @@ impl Actor {
 
     /// The agent's permission request on card `entry_id` gets the user's press (none: cancelled).
     pub(super) async fn answer_permission(&mut self, entry_id: &str, option_id: Option<String>) {
-        let Some(request) = self.perms.remove(entry_id) else { return };
+        let Some(request) = self.perms.remove(entry_id) else {
+            // Its request, sent again after a host restart, takes it as it comes back (`kept_cards`).
+            self.hold_kept_permission(entry_id, option_id);
+            return;
+        };
         // Defense-in-depth: refuse any option id not offered on the stored card (e.g., stripped `allow_always`).
         let option_id = option_id.filter(|id| {
             self.hub.store.entry(entry_id).is_some_and(|e| {

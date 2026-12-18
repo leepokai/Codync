@@ -322,9 +322,13 @@ pub enum Reported {
         needs: VersionNeeds,
     },
     /// A change waited over 5 s for the desktop window to take it in (once per run): the window can't keep up, or hung.
-    /// Bots writing faster than it drew left it answering nothing until 2.64.0.
+    /// Bots writing faster than it drew left it answering nothing until 2.64.0. A connection's catch-up and a sleep
+    /// don't count from 2.65.0, which adds `catch_up`: the change came in while a catch-up was still being taken in.
     WindowFellBehind {
         seconds: u32,
+        /// Left out by desktop apps before 2.65.0, which counted catch-ups and sleeps too.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        catch_up: Option<bool>,
     },
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     HiddenSectionToggled {
@@ -352,6 +356,11 @@ pub enum Reported {
     DesktopNotificationOpened {
         kind: AlertKind,
     },
+    /// Windows settings turned the desktop's toasts off, so one wasn't shown (once per run and HRESULT); its Settings
+    /// says so. Each one went to error tracking as a `NotificationFailed` until 2.65.0.
+    NotificationsBlocked {
+        hresult: BlockedHresult,
+    },
     /// Settings → Chat → Show routine runs was switched on this device: off hides routines' run lines in the chats.
     RoutineRunsShown {
         on: bool,
@@ -378,6 +387,17 @@ pub enum AlertKind {
     NeedsInput,
     Failed,
     #[serde(other)]
+    Other,
+}
+
+/// The HRESULT of a toast Windows settings blocked: `WPN_E_NOTIFICATION_DISABLED` or `WPN_E_NOTIFICATION_TYPE_DISABLED`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BlockedHresult {
+    #[serde(rename = "0x803E0111")]
+    NotificationDisabled,
+    #[serde(rename = "0x803E0114")]
+    NotificationTypeDisabled,
+    #[serde(other, rename = "other")]
     Other,
 }
 
@@ -1273,6 +1293,10 @@ mod tests {
                 Event::ChannelVersionRefused,
             ),
             (json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12}), Event::WindowFellBehind),
+            (
+                json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12, "catch_up": false}),
+                Event::WindowFellBehind,
+            ),
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
@@ -1291,6 +1315,10 @@ mod tests {
             (
                 json!({"event": "desktop_notification_opened", "app": "desktop", "kind": "needs_input"}),
                 Event::DesktopNotificationOpened,
+            ),
+            (
+                json!({"event": "notifications_blocked", "app": "desktop", "hresult": "0x803E0114"}),
+                Event::NotificationsBlocked,
             ),
             (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
             (json!({"event": "fallback_reordered", "app": "desktop", "via": "keyboard"}), Event::FallbackReordered),

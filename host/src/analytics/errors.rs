@@ -29,12 +29,16 @@ pub struct Report {
     /// How it was caught: `panic`, `onerror`, `unhandledrejection`, `render-process-gone`, …
     pub mechanism: String,
     /// A panic's literal message, or only what the platform names (a crash reason, a helper's name and
-    /// exit code, a failed system call and its result code); never an error's text.
+    /// exit code, a failed system call and its result code) or a desktop host call's method and status;
+    /// never an error's text.
     #[serde(default)]
     pub value: String,
     /// Oldest call first, the failing one last.
     #[serde(default)]
     pub frames: Vec<Frame>,
+    /// What a failure the host got past ran into, as a fixed token ([`cause`]); never a client's.
+    #[serde(skip)]
+    pub cause: Option<&'static str>,
 }
 
 /// Where the exception happened.
@@ -75,12 +79,12 @@ impl Report {
             })
             .into_iter()
             .collect();
-        Self { process, kind: "Panic".into(), mechanism: "panic".into(), value, frames }
+        Self { process, kind: "Panic".into(), mechanism: "panic".into(), value, frames, cause: None }
     }
 
     /// A failure the host got past, where it was noticed. `what` names it in both the type's place and the
     /// frame's, so each failure is an issue of its own whatever line a release moves it to.
-    fn handled(what: &'static str, at: &Location<'_>) -> Self {
+    fn handled(what: &'static str, at: &Location<'_>, cause: Option<&'static str>) -> Self {
         let frame = Frame {
             function: what.into(),
             file: Some(at.file().into()),
@@ -93,6 +97,7 @@ impl Report {
             mechanism: HANDLED.into(),
             value: what.into(),
             frames: vec![frame],
+            cause,
         }
     }
 
@@ -128,7 +133,10 @@ impl Report {
         });
         let level = if self.kind == "Panic" { "fatal" } else { "error" };
         let process = serde_json::to_value(self.process).unwrap_or_default();
-        let p = json!({"$exception_list": [exception], "$exception_level": level, "process": process});
+        let mut p = json!({"$exception_list": [exception], "$exception_level": level, "process": process});
+        if let Some(cause) = self.cause {
+            p["cause"] = cause.into();
+        }
         p.as_object().cloned().unwrap_or_default()
     }
 }
@@ -160,20 +168,74 @@ pub fn report_panics(hub: &Arc<Hub>) {
 /// Reports a failure the host got past but that should never happen (a box that won't save, a thread that is gone):
 /// `what` failed, a literal written in the code, and where it was noticed; never the error's text. Queued like a
 /// panic, so it is safe under any lock.
-// ponytail: once per place while the host runs, so a full disk isn't a flood; count them and send the count if how
-// often one computer hits a place ever matters.
+// ponytail: once per place (and cause) while the host runs, so a full disk isn't a flood; count them and send the
+// count if how often one computer hits a place ever matters.
 #[track_caller]
 pub fn unexpected(hub: &Hub, what: &'static str) {
-    let at = Location::caller();
-    if first_time(at) {
-        let _ = hub.analytics.tx.send(Msg::Report(Report::handled(what, at)));
+    report_handled(hub, what, Location::caller(), None);
+}
+
+/// [`unexpected`], with what `error` ran into as its fixed `cause` ([`cause`]).
+#[track_caller]
+pub fn unexpected_with(hub: &Hub, what: &'static str, error: &anyhow::Error) {
+    report_handled(hub, what, Location::caller(), Some(cause(error)));
+}
+
+fn report_handled(hub: &Hub, what: &'static str, at: &'static Location<'static>, cause: Option<&'static str>) {
+    if first_time(at, cause) {
+        let _ = hub.analytics.tx.send(Msg::Report(Report::handled(what, at, cause)));
+    }
+}
+
+/// What a failure ran into, as a fixed token: `sqlite:<code>` (SQLite's primary result code: `busy`, `full`,
+/// `ioerr`, `readonly`, `error`…), `actor_gone` (the bot's actor wasn't running), `serde`, else `other`.
+pub fn cause(error: &anyhow::Error) -> &'static str {
+    for cause in error.chain() {
+        if let Some(e) = cause.downcast_ref::<rusqlite::Error>() {
+            return sqlite_cause(e);
+        }
+        if cause.is::<crate::hub::ActorGone>() {
+            return "actor_gone";
+        }
+        if cause.is::<serde_json::Error>() {
+            return "serde";
+        }
+    }
+    "other"
+}
+
+/// [`cause`] for a SQLite error: its primary result code, by name.
+fn sqlite_cause(e: &rusqlite::Error) -> &'static str {
+    use rusqlite::ffi;
+    let rusqlite::Error::SqliteFailure(failure, _) = e else { return "sqlite:other" };
+    match failure.extended_code & 0xff {
+        ffi::SQLITE_ERROR => "sqlite:error",
+        ffi::SQLITE_PERM => "sqlite:perm",
+        ffi::SQLITE_ABORT => "sqlite:abort",
+        ffi::SQLITE_BUSY => "sqlite:busy",
+        ffi::SQLITE_LOCKED => "sqlite:locked",
+        ffi::SQLITE_NOMEM => "sqlite:nomem",
+        ffi::SQLITE_READONLY => "sqlite:readonly",
+        ffi::SQLITE_IOERR => "sqlite:ioerr",
+        ffi::SQLITE_CORRUPT => "sqlite:corrupt",
+        ffi::SQLITE_FULL => "sqlite:full",
+        ffi::SQLITE_CANTOPEN => "sqlite:cantopen",
+        ffi::SQLITE_CONSTRAINT => "sqlite:constraint",
+        ffi::SQLITE_NOTADB => "sqlite:notadb",
+        _ => "sqlite:other",
     }
 }
 
 /// Logs a failure the host got past and reports it ([`unexpected`]) under one name, so the log's line and the issue
 /// never drift apart: `host_error!(hub, "couldn't save a task's end", thread = %cfg.id)`, the fields as
-/// `tracing::error!` takes them. The place reported is the caller's.
+/// `tracing::error!` takes them. With `error: &e` first, `e` is logged as `error` and reported as its [`cause`]:
+/// `host_error!(hub, "couldn't save a task's end", error: &e, thread = %cfg.id)`. The place reported is the caller's.
 macro_rules! host_error {
+    ($hub:expr, $what:literal, error: $error:expr $(, $($fields:tt)+)?) => {{
+        let error: &anyhow::Error = $error;
+        tracing::error!($($($fields)+,)? error = format!("{error:#}"), $what);
+        $crate::analytics::errors::unexpected_with($hub, $what, error);
+    }};
     ($hub:expr, $what:literal $(, $($fields:tt)+)?) => {{
         tracing::error!($($($fields)+,)? $what);
         $crate::analytics::errors::unexpected($hub, $what);
@@ -181,10 +243,10 @@ macro_rules! host_error {
 }
 pub(crate) use host_error;
 
-/// Whether nothing was reported from `at` since the host started.
-fn first_time(at: &'static Location<'static>) -> bool {
-    static SEEN: Mutex<BTreeSet<(&'static str, u32)>> = Mutex::new(BTreeSet::new());
-    SEEN.locked().insert((at.file(), at.line()))
+/// Whether nothing was reported from `at` for `cause` since the host started.
+fn first_time(at: &'static Location<'static>, cause: Option<&'static str>) -> bool {
+    static SEEN: Mutex<BTreeSet<(&'static str, u32, Option<&'static str>)>> = Mutex::new(BTreeSet::new());
+    SEEN.locked().insert((at.file(), at.line(), cause))
 }
 
 /// Captures what `report_panics` and [`unexpected`] queued.
@@ -207,10 +269,15 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
         return (*literal).to_owned();
     }
     let formatted = payload.downcast_ref::<String>().map_or("", String::as_str);
-    RUNTIME_PANICS
-        .iter()
-        .find(|known| formatted.starts_with(**known))
-        .map_or_else(String::new, |known| (*known).to_owned())
+    let Some(known) = RUNTIME_PANICS.iter().find(|known| formatted.starts_with(**known)) else { return String::new() };
+    os_error(formatted).map_or_else(|| (*known).to_owned(), |code| format!("{known} (os error {code})"))
+}
+
+/// The number at the end of an `io::Error`'s message (`… (os error 1455)`), which says why a thread couldn't start;
+/// the localized text before it is left out.
+fn os_error(message: &str) -> Option<&str> {
+    let code = message.strip_suffix(')')?.rsplit_once("(os error ")?.1;
+    (!code.is_empty() && code.bytes().all(|b| b.is_ascii_digit())).then_some(code)
 }
 
 /// A frame's file without anything outside the code base: an absolute path (a home folder,
@@ -282,14 +349,15 @@ mod tests {
     #[test]
     fn a_handled_failure_is_told_by_its_place_once() {
         let at = Location::caller();
-        let p = Report::handled("couldn't save a task's end", at).properties();
+        let p = Report::handled("couldn't save a task's end", at, None).properties();
         let e = &p["$exception_list"][0];
         assert_eq!((e["type"].as_str(), e["value"].as_str()), (Some("HostError"), Some("couldn't save a task's end")));
         assert_eq!(e["mechanism"], json!({"type": "handled", "handled": true, "synthetic": false}));
         let frame = &e["stacktrace"]["frames"][0];
         assert_eq!((frame["filename"].as_str(), frame["lineno"].as_u64()), (Some(file!()), Some(u64::from(at.line()))));
         assert_eq!((p["process"].as_str(), p["$exception_level"].as_str()), (Some("host"), Some("error")));
-        assert!(first_time(at) && !first_time(at), "a place reports once while the host runs");
+        assert!(first_time(at, None) && !first_time(at, None), "a place reports once while the host runs");
+        assert!(first_time(at, Some("sqlite:full")), "and again for another cause");
     }
 
     #[test]
@@ -325,15 +393,24 @@ mod tests {
         let _ = std::panic::catch_unwind(|| panic!("formatted {secret}"));
         let (len, index) = (1, 2);
         let _ = std::panic::catch_unwind(|| panic!("index out of bounds: the len is {len} but the index is {index}"));
+        let code = 1455;
+        let _ =
+            std::panic::catch_unwind(|| panic!("OS can't spawn worker thread: {secret} too small (os error {code})"));
+        let _ = std::panic::catch_unwind(|| panic!("OS can't spawn worker thread: no (os error {secret})"));
         std::panic::set_hook(previous);
         let mut reports = std::mem::take(&mut *caught.locked());
         // Other tests panic in parallel; only this file's panics are ours.
         reports.retain(|r| r.frames.first().and_then(|f| f.file.as_deref()) == Some(file!()));
-        assert_eq!(reports.len(), 3);
+        assert_eq!(reports.len(), 5);
         assert_eq!(reports[0].value, "literal");
         assert_eq!(reports[1].value, "", "a formatted message can carry runtime data");
         assert_eq!(reports[2].value, "index out of bounds");
-        let p = reports.into_iter().nth(1).expect("three reports").properties();
+        assert_eq!(
+            reports[3].value, "OS can't spawn worker thread (os error 1455)",
+            "the OS error's number, not its text"
+        );
+        assert_eq!(reports[4].value, "OS can't spawn worker thread", "only a number is kept");
+        let p = reports.into_iter().nth(1).expect("five reports").properties();
         let frame = &p["$exception_list"][0]["stacktrace"]["frames"][0];
         assert_eq!(frame["filename"], file!());
         assert_eq!((frame["lang"].as_str(), frame["in_app"].as_bool()), (Some("rust"), Some(true)));

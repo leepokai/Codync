@@ -292,7 +292,7 @@ impl Actor {
             match inc {
                 Incoming::Request(request) => self.answer_outside_turn(request).await,
                 Incoming::Update(update) => {
-                    self.on_session_wide(&update);
+                    self.on_session_wide(&update).await;
                 }
                 _ => {}
             }
@@ -339,7 +339,7 @@ impl Actor {
         };
         self.turn_context_bytes = prompt.len().saturating_sub(text.len());
         self.hub.set_runtime(&self.id(), |r| r.activity = "Thinking…".into());
-        let acp = self.conn.as_ref().ok_or_else(|| anyhow!("agent not running"))?.acp.clone();
+        let acp = self.conn.as_ref().ok_or_else(super::StartFailure::not_running)?.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.
         if let Some(version) = self.versions.before(&self.hub, &self.cfg, text).await {
@@ -762,6 +762,7 @@ impl Actor {
         self.end_seg(false);
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
+        self.expire_unbound_kept(true);
         self.expire_action_cards(false);
         for entry_id in self.tools.values() {
             if let Some(mut e) = self.hub.store.entry(entry_id)

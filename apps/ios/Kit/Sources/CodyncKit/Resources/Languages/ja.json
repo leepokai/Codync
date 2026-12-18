@@ -1585,7 +1585,7 @@
   "Icon with badge": "アイコンとバッジ",
   "Show each bot's agent picture, or keep your icon large with the agent's logo in the corner.": "各ボットのエージェント画像だけにするか、選んだアイコンを大きくしてエージェントのロゴを隅に置きます。",
   " · undone": " · 取り消し済み",
-  ", over the {cap} cap": ", 上限 {cap} を超えています",
+  ", over the recommended {cap}": ", 推奨の {cap} を超えています",
   "A deleted bot": "削除されたボット",
   "A persistent workspace allocated for this bot": "このボット用に割り当てられた永続ワークスペース",
   "About {name}": "{name} について",
@@ -2845,6 +2845,7 @@
   "Saved. MEMORY.md is over its size; dreaming will move detail into notes.": "保存しました。MEMORY.md が上限を超えています。記憶の整理で詳細がメモに移されます。",
   "Saved. This line is long for MEMORY.md.": "保存しました。この行は MEMORY.md には長すぎます。",
   "Saved. This note is over 2,000 tokens.": "保存しました。このメモは 2,000 トークンを超えています。",
+  "Saved. This note has no description: add one saying when to read it.": "保存しました。このノートには説明がありません。いつ読むべきかを書き添えてください。",
   "This changed meanwhile, so nothing was saved. It shows as it is now.": "その間に変更されたため、保存されませんでした。現在の内容を表示しています。",
   "No bot or dreaming will write it back.": "ボットも記憶の整理も、これを書き戻しません。",
   "Delete this note?": "このメモを削除しますか？",
@@ -2989,7 +2990,7 @@
   "From conversation {name}": "会話「{name}」から",
   "{used} of {cap}": "{used} / {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "削除した行は忘れられます。ボットも Dreaming も書き戻しません。",
-  "{tokens} tokens, over the {cap} cap": "{tokens} トークン, 上限 {cap} を超えています",
+  "{tokens} tokens, over the recommended {cap}": "{tokens} トークン, 推奨の {cap} を超えています",
   "Messaged": "メッセージ送信済み",
   "Message from": "メッセージの送信元",
   "{count} messages with": "{count} 件のメッセージ：",
@@ -3059,5 +3060,7 @@
   "Trusted": "信頼済み",
   "Not trusted": "信頼していません",
   "trusts": "信頼する",
-  "The answer didn't reach the computer. Try again.": "回答がコンピュータに届きませんでした。もう一度お試しください。"
+  "The answer didn't reach the computer. Try again.": "回答がコンピュータに届きませんでした。もう一度お試しください。",
+  "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Codync の Windows 通知がオフのため、通知は表示されません。Windows の設定でオンにしてください。",
+  "Open Windows Settings": "Windows の設定を開く"
 }

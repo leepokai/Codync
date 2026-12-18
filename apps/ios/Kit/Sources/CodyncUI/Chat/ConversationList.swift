@@ -168,7 +168,7 @@ private struct ConversationCollection: UIViewRepresentable {
                 animate(context.transaction.animation) {
                     container.size = parent.size
                     container.outsets = parent.outsets
-                    container.layoutIfNeeded()
+                    container.layoutViewport()
                 }
             }
 

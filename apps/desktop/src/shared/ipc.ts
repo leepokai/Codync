@@ -207,8 +207,11 @@ export type SpeechEvent =
 /** A dropped, pasted or picked file: its name and bytes. */
 export type PickedFile = { name: string; data: Uint8Array }
 
-/** One event's JSON from a stream, and when the main process passed it on (its clock, ms). */
-export type StreamData = (line: string, sentAt?: number) => void
+/** When the main process passed a stream event on, and when the computer last woke from sleep before that (its clock, ms). */
+export type StreamStamp = { sentAt: number; awakeSince: number }
+
+/** One event's JSON from a stream, and its stamp when the main process passed it on. */
+export type StreamData = (line: string, stamp?: StreamStamp) => void
 
 export interface CodyncBridge {
   platform: 'darwin' | 'linux' | 'win32'
@@ -273,6 +276,10 @@ export interface CodyncBridge {
     supported: boolean
     level(): Promise<DeviceLevel>
     setLevel(level: DeviceLevel): Promise<DeviceLevel>
+    /** Windows settings turned this app's notifications off: its last toast was refused, and none has shown since. */
+    blocked(): Promise<boolean>
+    /** Opens Windows Settings at Notifications. */
+    openSettings(): Promise<void>
     /** Shown only when the level sounds for it; a click opens its bot. */
     show(alert: DesktopAlert): void
   }

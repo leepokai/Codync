@@ -73,6 +73,9 @@ export type ReachOutcome = 'added' | 'own_relay' | 'cancelled' | 'failed'
 /** Why a computer couldn't be added to the account: the cloud couldn't be reached, it refused, or the host failed. */
 export type ClaimFailure = 'unreachable' | 'refused' | 'host'
 
+/** The HRESULTs Windows gives a toast its settings turned off (shared/error-report.ts). */
+export type BlockedHresult = '0x803E0111' | '0x803E0114'
+
 export type AnalyticsEvent =
   | { event: 'app_opened'; at_login: boolean }
   | { event: 'window_opened' }
@@ -179,10 +182,12 @@ export type AnalyticsEvent =
   /** A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text. */
   | { event: 'command_bubble_unresolved'; where: 'chat' | 'thread' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
+  /** Windows settings blocked a toast (`0x803E0111` or `0x803E0114`), once per run and HRESULT: Settings says notifications are off. */
+  | { event: 'notifications_blocked'; hresult: BlockedHresult }
   /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
   | { event: 'channel_version_refused'; needs: 'host' | 'app' }
   /** A bot's change waited over 5 s for the window to take it in (once per run): the window can't keep up, or hung. */
-  | { event: 'window_fell_behind'; seconds: number }
+  | { event: 'window_fell_behind'; seconds: number; catch_up: boolean }
 
 /** `track`'s body: the event with its properties, from the desktop app. */
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })

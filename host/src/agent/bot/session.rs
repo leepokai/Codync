@@ -2,16 +2,17 @@
 
 use super::fast_mode::Listing;
 use super::launch::{
-    Background, claude_meta, codex_config, has_own_command, launch_commands, resolve_candidate, select_model,
-    start_agent, start_first, system_prompt,
+    Background, claude_meta, codex_config, has_own_command, launch_commands, resolve_candidate, start_agent,
+    start_first, system_prompt,
 };
+use super::model_refused;
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
 use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
 use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
-use anyhow::{Result, anyhow, bail};
+use anyhow::Result;
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
@@ -382,7 +383,7 @@ impl Actor {
         let current = self.session_for(slot);
         // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
         let moved = std::mem::take(&mut self.model_moved);
-        let Some(conn) = self.conn.as_ref() else { bail!("agent not running") };
+        let Some(conn) = self.conn.as_ref() else { return Err(super::StartFailure::not_running()) };
         if let Some(sid) = current {
             // A session the agent holds is never loaded again for new instructions (`compose` sends them): Claude's
             // adapter would stop its process first, and what that runs in the background with it.
@@ -417,6 +418,8 @@ impl Actor {
                 params["systemPrompt"] = system_prompt(&self.snapshot(&sid).await?.system);
             }
             let res = self.session_request(reopen.method(), params).await;
+            let may_drop = self.may_drop_model(moved);
+            let mut picked = model_refused::Picked::Own;
             let Some(conn) = self.conn.as_mut() else { return res.map(drop) };
             let not_history = drop_replay(conn);
             match res {
@@ -425,8 +428,11 @@ impl Actor {
                     // keeps one for all its sessions), so the bot's own is set again; and after the chain moved it to
                     // another model, that one, even when the answer lists none.
                     let res = if res.get("configOptions").is_some() || res.get("models").is_some() || moved {
-                        match select_model(&conn.acp, &res, &sid, &self.cfg).await {
-                            Ok(selected) => selected,
+                        match model_refused::select_or_default(&conn.acp, &res, &sid, &self.cfg, may_drop).await {
+                            Ok((selected, how)) => {
+                                picked = how;
+                                selected
+                            }
                             Err(error) => {
                                 // The agent now holds a session the host doesn't track, and `session/resume` refuses
                                 // one it holds. Stopped, it takes the session again on the next message.
@@ -452,7 +458,7 @@ impl Actor {
                     watch_servers(conn).await;
                     self.note_options(&sid, &res, Listing::Session);
                     for update in &not_history {
-                        self.on_session_wide(update);
+                        self.on_session_wide(update).await;
                     }
                     if let Some(s) = snapshot {
                         // Its system prompt names the bot and holds memory as rendered, and the conversation keeps
@@ -463,11 +469,12 @@ impl Actor {
                         }
                     }
                     self.turn_session = Some(sid);
+                    self.settle_picked(picked);
                     return Ok(());
                 }
                 Err(e) => {
                     for update in &not_history {
-                        self.on_session_wide(update);
+                        self.on_session_wide(update).await;
                     }
                     tracing::warn!(bot = %self.cfg.id, method = reopen.method(), error = format!("{e:#}"), "couldn't reopen the session; starting fresh");
                 }
@@ -508,7 +515,7 @@ impl Actor {
         };
         let sid = self.adopt_opened(&res, slot, renamed).await?;
         for update in &not_history {
-            self.on_session_wide(update);
+            self.on_session_wide(update).await;
         }
         context::adopt(&self.hub.store, &self.cfg, &sid, system, revision)?;
         if let Some((start, _)) = start {
@@ -534,14 +541,16 @@ impl Actor {
     /// Takes the session the agent just opened (`res`: its answer to `session/new` or `session/fork`) as `slot`'s
     /// and this turn's: on the bot's model, with its options noted. Its id.
     async fn adopt_opened(&mut self, res: &Value, slot: Option<&str>, renamed: Renamed) -> Result<String> {
-        let Some(conn) = self.conn.as_mut() else { bail!("agent not running") };
-        let sid = res["sessionId"].as_str().ok_or_else(|| anyhow!("agent returned no sessionId"))?.to_owned();
+        let may_drop = self.may_drop_model(false);
+        let Some(conn) = self.conn.as_mut() else { return Err(super::StartFailure::not_running()) };
+        let sid = res["sessionId"].as_str().ok_or_else(super::StartFailure::no_session)?.to_owned();
         conn.loaded.insert(sid.clone(), Instant::now());
         conn.renamed.insert(sid.clone(), renamed);
         watch_servers(conn).await;
         self.unfiled.opened(conn.adapter(), &sid);
-        let options = select_model(&conn.acp, res, &sid, &self.cfg).await?;
+        let (options, picked) = model_refused::select_or_default(&conn.acp, res, &sid, &self.cfg, may_drop).await?;
         self.note_options(&sid, &options, Listing::Session);
+        self.settle_picked(picked);
         self.set_session(slot, Some(&sid));
         self.session_fresh = true;
         self.turn_session = Some(sid.clone());
@@ -551,7 +560,7 @@ impl Actor {
     /// A session request the agent doesn't answer in time stops the agent: a hung one
     /// would otherwise hold the bot, and its Stop, forever.
     pub(super) async fn session_request(&mut self, method: &str, params: Value) -> Result<Value> {
-        let conn = self.conn.as_mut().ok_or_else(|| anyhow!("agent not running"))?;
+        let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
         conn.opening = acp::opens_session(method);
         let answered = tokio::time::timeout(SESSION_TIMEOUT, conn.acp.request(method, params)).await;
         conn.opening = false;

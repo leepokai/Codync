@@ -97,10 +97,13 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
         }
     }
     if ask.detail.encode_utf16().count() > MAX_CARD_DETAIL {
-        bail!(
-            "this change is too long for its approval card to show in full (at most {MAX_CARD_DETAIL} characters): \
-             shorten the instructions or routines, or make it in smaller changes"
-        );
+        return Err(Refused::error(
+            "too_long",
+            format!(
+                "this change is too long for its approval card to show in full (at most {MAX_CARD_DETAIL} characters): \
+                 shorten the instructions or routines, or make it in smaller changes"
+            ),
+        ));
     }
     let now = now_ms();
     let left = ask.deadline.saturating_duration_since(Instant::now());
@@ -361,6 +364,11 @@ pub fn restore(hub: &Arc<Hub>) -> Resume {
         } else {
             expire(hub, &row, "expired", RESTARTED);
         }
+    }
+    // A card the last host posted but stopped before linking (`link_card`) is linked to its action now, or closed when
+    // the action no longer waits.
+    for (card, action) in hub.store.open_action_cards().unwrap_or_default() {
+        let _ = link_card(hub, &action, &card);
     }
     Resume { approved, executing }
 }

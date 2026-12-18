@@ -231,6 +231,9 @@ pub enum Event {
     /// A full chat is offered a new conversation, as compacting it again wouldn't help (`reason`: `LoopGuard`).
     ContextRolledOver,
     UsageReadFailed,
+    /// An agent's usage reading stopped where it was expected to, once per run and reason (`reason`: `no_command`,
+    /// `signed_out`): not a failure.
+    UsageReadSkipped,
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
     ModelListFetched,
     /// An agent login's MCP servers read from the agent (`agent::mcp_status`): `outcome`, `reason` when it failed
@@ -621,6 +624,8 @@ pub enum Event {
     NotificationLevelSet,
     /// A desktop system notification was clicked, opening its chat.
     DesktopNotificationOpened,
+    /// Windows settings blocked a desktop toast (`hresult`: `0x803E0111` or `0x803E0114`), once per run and HRESULT.
+    NotificationsBlocked,
     /// Show routine runs (Settings → Chat) was switched on this device.
     RoutineRunsShown,
     /// A bot's fallbacks (or its threads') were put in another order in its settings form (`via`).
@@ -641,12 +646,15 @@ pub enum Event {
     NetworkFailed,
     /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
+    /// A session opened on its agent's default model, the bot's stored one being refused and no longer listed; the
+    /// stored model was cleared.
+    BotModelDropped,
     /// A message the user queued behind a turn as the last host stopped went to its bot from the next host, or
     /// couldn't (`QueuedRestore`).
     QueuedMessageRestored,
-    /// A card the agent's request left waiting as the last host stopped, marked asked again once the next host took the
-    /// agent over (its shim sent the request again: a new card beside it).
-    CardAskedAgain,
+    /// A card the agent's request left waiting as the last host stopped: its request came back to it on the next host,
+    /// or it expired (`KeptCard`).
+    CardKept,
     /// One of Codync's own actions a bot asked for (a dev server, a team change) went ahead by its mode or waited on a
     /// card (`OwnAction`, `Approved`).
     OwnActionApproval,
@@ -781,6 +789,7 @@ impl Event {
             Self::ContextCompactionFailed => "context_compaction_failed",
             Self::ContextRolledOver => "context_rolled_over",
             Self::UsageReadFailed => "usage_read_failed",
+            Self::UsageReadSkipped => "usage_read_skipped",
             Self::ModelListFetched => "model_list_fetched",
             Self::AgentMcpRead => "agent_mcp_read",
             Self::SessionReset => "session_reset",
@@ -966,6 +975,7 @@ impl Event {
             Self::BotUnhidden => "bot_unhidden",
             Self::NotificationLevelSet => "notification_level_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
+            Self::NotificationsBlocked => "notifications_blocked",
             Self::RoutineRunsShown => "routine_runs_shown",
             Self::FallbackReordered => "fallback_reordered",
             Self::CloudKeeperChecked => "cloud_keeper_checked",
@@ -977,8 +987,9 @@ impl Event {
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
+            Self::BotModelDropped => "bot_model_dropped",
             Self::QueuedMessageRestored => "queued_message_restored",
-            Self::CardAskedAgain => "card_asked_again",
+            Self::CardKept => "card_kept",
             Self::OwnActionApproval => "own_action_approval",
             Self::StoredAction => "stored_action",
             Self::NetworkSession => "network_session",

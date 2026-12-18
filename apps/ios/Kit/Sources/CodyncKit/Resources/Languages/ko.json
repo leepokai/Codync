@@ -1585,7 +1585,7 @@
   "Icon with badge": "아이콘과 배지",
   "Show each bot's agent picture, or keep your icon large with the agent's logo in the corner.": "각 봇의 에이전트 그림만 표시하거나, 고른 아이콘을 크게 두고 에이전트 로고를 모서리에 둡니다.",
   " · undone": " · 실행 취소됨",
-  ", over the {cap} cap": ", 한도 {cap} 초과",
+  ", over the recommended {cap}": ", 권장 {cap} 초과",
   "A deleted bot": "삭제된 봇",
   "A persistent workspace allocated for this bot": "이 봇에 할당된 영구 작업 공간",
   "About {name}": "{name} 정보",
@@ -2845,6 +2845,7 @@
   "Saved. MEMORY.md is over its size; dreaming will move detail into notes.": "저장했습니다. MEMORY.md가 용량을 넘었습니다. 기억 정리가 세부 내용을 노트로 옮깁니다.",
   "Saved. This line is long for MEMORY.md.": "저장했습니다. 이 줄은 MEMORY.md에 비해 깁니다.",
   "Saved. This note is over 2,000 tokens.": "저장했습니다. 이 노트는 2,000 토큰을 넘습니다.",
+  "Saved. This note has no description: add one saying when to read it.": "저장했습니다. 이 노트에는 설명이 없습니다. 언제 읽을지 알려 주는 설명을 추가하세요.",
   "This changed meanwhile, so nothing was saved. It shows as it is now.": "그사이 변경되어 저장하지 않았습니다. 현재 내용을 보여 줍니다.",
   "No bot or dreaming will write it back.": "어떤 봇도, 기억 정리도 이를 다시 쓰지 않습니다.",
   "Delete this note?": "이 노트를 삭제할까요?",
@@ -2989,7 +2990,7 @@
   "From conversation {name}": "{name} 대화에서",
   "{used} of {cap}": "{used} / {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "삭제한 줄은 잊힙니다. 봇도 Dreaming도 다시 쓰지 않습니다.",
-  "{tokens} tokens, over the {cap} cap": "토큰 {tokens}개, 한도 {cap} 초과",
+  "{tokens} tokens, over the recommended {cap}": "토큰 {tokens}개, 권장 {cap} 초과",
   "Messaged": "메시지 보냄",
   "Message from": "보낸 사람",
   "{count} messages with": "메시지 {count}개:",
@@ -3059,5 +3060,7 @@
   "Trusted": "신뢰함",
   "Not trusted": "신뢰하지 않음",
   "trusts": "신뢰",
-  "The answer didn't reach the computer. Try again.": "응답이 컴퓨터에 전달되지 않았습니다. 다시 시도하세요."
+  "The answer didn't reach the computer. Try again.": "응답이 컴퓨터에 전달되지 않았습니다. 다시 시도하세요.",
+  "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Codync의 Windows 알림이 꺼져 있어 알림이 표시되지 않습니다. Windows 설정에서 켜세요.",
+  "Open Windows Settings": "Windows 설정 열기"
 }

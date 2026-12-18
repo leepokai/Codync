@@ -1585,7 +1585,7 @@
   "Icon with badge": "Ícone com emblema",
   "Show each bot's agent picture, or keep your icon large with the agent's logo in the corner.": "Mostre só a imagem do agente de cada bot, ou deixe seu ícone grande com o logotipo do agente no canto.",
   " · undone": " · desfeito",
-  ", over the {cap} cap": ", acima do limite de {cap}",
+  ", over the recommended {cap}": ", acima dos {cap} recomendados",
   "A deleted bot": "Um bot excluído",
   "A persistent workspace allocated for this bot": "Um espaço de trabalho persistente reservado para este bot",
   "About {name}": "Sobre {name}",
@@ -2845,6 +2845,7 @@
   "Saved. MEMORY.md is over its size; dreaming will move detail into notes.": "Salvo. O MEMORY.md passou do tamanho; a organização da memória vai mover detalhes para notas.",
   "Saved. This line is long for MEMORY.md.": "Salvo. Esta linha é longa para o MEMORY.md.",
   "Saved. This note is over 2,000 tokens.": "Salvo. Esta nota passa de 2.000 tokens.",
+  "Saved. This note has no description: add one saying when to read it.": "Salvo. Esta nota não tem descrição: adicione uma dizendo quando lê-la.",
   "This changed meanwhile, so nothing was saved. It shows as it is now.": "Isso mudou nesse meio-tempo, então nada foi salvo. Aparece como está agora.",
   "No bot or dreaming will write it back.": "Nenhum bot nem a organização da memória vai reescrevê-lo.",
   "Delete this note?": "Excluir esta nota?",
@@ -2989,7 +2990,7 @@
   "From conversation {name}": "Da conversa {name}",
   "{used} of {cap}": "{used} de {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "As linhas que você apaga são esquecidas: nem o bot nem o Dreaming vão reescrevê-las.",
-  "{tokens} tokens, over the {cap} cap": "{tokens} tokens, acima do limite de {cap}",
+  "{tokens} tokens, over the recommended {cap}": "{tokens} tokens, acima dos {cap} recomendados",
   "Messaged": "Mensagem enviada",
   "Message from": "Mensagem de",
   "{count} messages with": "{count} mensagens com",
@@ -3059,5 +3060,7 @@
   "Trusted": "Confiável",
   "Not trusted": "Não confiável",
   "trusts": "confiar",
-  "The answer didn't reach the computer. Try again.": "A resposta não chegou ao computador. Tente de novo."
+  "The answer didn't reach the computer. Try again.": "A resposta não chegou ao computador. Tente de novo.",
+  "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "As notificações do Windows estão desativadas para o Codync, então nenhuma aparece. Ative-as nas Configurações do Windows.",
+  "Open Windows Settings": "Abrir Configurações do Windows"
 }

@@ -255,3 +255,16 @@ async fn an_expiry_that_read_its_row_before_the_card_was_linked_still_closes_the
     expire(&hub, &read_before, "cancelled", CANCELLED);
     assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired");
 }
+
+/// A host killed after posting a card but before linking it to its action: the next host's start closes that card
+/// with its action, rather than leaving it waiting on nothing.
+#[tokio::test]
+async fn a_card_posted_but_not_linked_before_a_crash_closes_at_start() {
+    let hub = hub(&temp());
+    let mut actor = hub.attach_bot_for_test("lead");
+    let _call = rename(&hub, "k14", "Killed");
+    let (action, card) = post_unlinked(&hub, &mut actor).await;
+    restore(&hub).run(&hub);
+    assert_eq!(hub.store.action(&action).expect("read").expect("a row").state, ActionState::Expired);
+    assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired");
+}

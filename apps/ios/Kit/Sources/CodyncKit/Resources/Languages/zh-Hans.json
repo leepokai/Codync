@@ -1585,7 +1585,7 @@
   "Icon with badge": "图标加角标",
   "Show each bot's agent picture, or keep your icon large with the agent's logo in the corner.": "每个 bot 只显示它的智能体原图，或保持你选的图标为大图、智能体标志为角标。",
   " · undone": " · 已撤销",
-  ", over the {cap} cap": "，超过 {cap} 的上限",
+  ", over the recommended {cap}": "，超过建议的 {cap}",
   "A deleted bot": "已删除的 Bot",
   "A persistent workspace allocated for this bot": "为这个 Bot 分配的持久工作区",
   "About {name}": "关于 {name}",
@@ -2845,6 +2845,7 @@
   "Saved. MEMORY.md is over its size; dreaming will move detail into notes.": "已保存。MEMORY.md 超过容量，整理时会把细节移到笔记。",
   "Saved. This line is long for MEMORY.md.": "已保存。这一行对 MEMORY.md 来说太长。",
   "Saved. This note is over 2,000 tokens.": "已保存。这条笔记超过 2,000 tokens。",
+  "Saved. This note has no description: add one saying when to read it.": "已保存。这条笔记没有描述：补上一句说明何时该读它。",
   "This changed meanwhile, so nothing was saved. It shows as it is now.": "这段期间内容已被更改，所以没有保存。现在显示的是最新内容。",
   "No bot or dreaming will write it back.": "之后 Bot 和整理（dreaming）都不会再把它写回来。",
   "Delete this note?": "要删除这条笔记吗？",
@@ -2989,7 +2990,7 @@
   "From conversation {name}": "来自对话 {name}",
   "{used} of {cap}": "{used} / {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "删掉的行就是忘记：Bot 和 Dreaming 都不会再写回来。",
-  "{tokens} tokens, over the {cap} cap": "{tokens} 个 token，超过 {cap} 的上限",
+  "{tokens} tokens, over the recommended {cap}": "{tokens} 个 token，超过建议的 {cap}",
   "Messaged": "已发消息",
   "Message from": "消息来自",
   "{count} messages with": "{count} 条消息往来：",
@@ -3059,5 +3060,7 @@
   "Trusted": "已信任",
   "Not trusted": "未信任",
   "trusts": "信任",
-  "The answer didn't reach the computer. Try again.": "回答没有送到电脑。请再试一次。"
+  "The answer didn't reach the computer. Try again.": "回答没有送到电脑。请再试一次。",
+  "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Windows 已关闭 Codync 的通知，所以不会弹出。请在 Windows 设置中打开。",
+  "Open Windows Settings": "打开 Windows 设置"
 }

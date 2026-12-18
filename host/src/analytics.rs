@@ -135,7 +135,7 @@ pub fn queued_message_restored(hub: &Hub, outcome: QueuedRestore) {
     capture(hub, Event::QueuedMessageRestored, p);
 }
 
-/// A card the agent's own request raised (`card_asked_again`'s `kind`).
+/// A card the agent's own request raised (`card_kept`'s `kind`).
 #[derive(Clone, Copy, Debug)]
 pub enum CardKind {
     /// Its `session/request_permission`.
@@ -144,13 +144,26 @@ pub enum CardKind {
     Question,
 }
 
-/// Reports a card marked asked again after a host restart; never its text.
-pub fn card_asked_again(hub: &Hub, kind: CardKind) {
+/// What became of a card the last host left waiting on a kept agent's request (`card_kept`'s `outcome`).
+#[derive(Clone, Copy, Debug)]
+pub enum KeptCard {
+    /// The request came again and waits on it.
+    Bound,
+    /// No request came back for it, or the agent wasn't taken over: it expired.
+    Expired,
+}
+
+/// Reports a card the last host left waiting on a kept agent's request; never its text.
+pub fn card_kept(hub: &Hub, kind: CardKind, outcome: KeptCard) {
     let kind = match kind {
         CardKind::Permission => "permission",
         CardKind::Question => "question",
     };
-    capture(hub, Event::CardAskedAgain, Map::from_iter([("kind".into(), kind.into())]));
+    let outcome = match outcome {
+        KeptCard::Bound => "bound",
+        KeptCard::Expired => "expired",
+    };
+    capture(hub, Event::CardKept, Map::from_iter([("kind".into(), kind.into()), ("outcome".into(), outcome.into())]));
 }
 
 /// Where a bot's mode didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
@@ -173,6 +186,14 @@ pub enum ApprovalsStage {
     /// The agent began a turn by itself on a side session its conversation holds, and its session didn't take the hold
     /// in time: the turn was stopped.
     OwnTurn,
+}
+
+/// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
+/// bot's (`agent::bot::model_refused`); `cleared` when the bot's stored model was cleared (a thread's comes from its bot
+/// and isn't). Never which model: a custom one's name can be the user's own.
+pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool) {
+    let p = Map::from_iter([("agent".to_owned(), agent.into()), ("cleared".to_owned(), cleared.into())]);
+    capture(hub, Event::BotModelDropped, p);
 }
 
 /// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
@@ -438,6 +459,19 @@ impl Analytics {
             }
         }
         events
+    }
+
+    /// Drains queued exception reports in tests ([`errors::unexpected`]), without spawning the flush worker.
+    #[cfg(test)]
+    pub(crate) fn take_reports(&self) -> Vec<errors::Report> {
+        let mut rx = self.rx.locked().take().expect("analytics queue unread");
+        let mut reports = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            if let Msg::Report(report) = msg {
+                reports.push(report);
+            }
+        }
+        reports
     }
 }
 

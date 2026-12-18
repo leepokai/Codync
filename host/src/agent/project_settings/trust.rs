@@ -30,6 +30,21 @@ pub(super) fn config_file(store: &crate::store::Store, login_profile: Option<&st
         .map(|dir| dir.join("config.toml"))
 }
 
+/// Whose model Codex on `login_profile` runs: `openai` (no `model_provider` in its config, or `OpenAI`'s), which needs
+/// an `OpenAI` sign-in, else `custom` (a local model or a keyed gateway), which may need none. For analytics only.
+pub(crate) fn codex_provider(store: &crate::store::Store, login_profile: Option<&str>) -> &'static str {
+    let doc = config_file(store, login_profile).map(|config| load(&config)).unwrap_or_default();
+    provider_of(&doc)
+}
+
+/// [`codex_provider`] for the config `doc`.
+fn provider_of(doc: &DocumentMut) -> &'static str {
+    match doc.get("model_provider").and_then(Item::as_str) {
+        None | Some("openai") => "openai",
+        Some(_) => "custom",
+    }
+}
+
 /// Codex keys a folder by its real path (`/private/tmp/…` for `/tmp/…` on macOS; no `\\?\` on Windows).
 fn key(folder: &Path) -> String {
     real(folder).to_string_lossy().into_owned()
@@ -138,6 +153,14 @@ fn write(config: &Path, doc: &DocumentMut) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_on_a_provider_of_its_own_is_told_apart_from_openai() {
+        let parse = |text: &str| provider_of(&text.parse().expect("a config"));
+        assert_eq!(parse(""), "openai");
+        assert_eq!(parse("model_provider = \"openai\""), "openai");
+        assert_eq!(parse("model_provider = \"ollama\"\n[model_providers.ollama]\nbase_url = \"x\""), "custom");
+    }
 
     #[test]
     fn a_bot_folder_is_trusted_as_its_project_is_and_forgotten_after() {

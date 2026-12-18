@@ -51,6 +51,9 @@ class ConversationCollectionView: UICollectionView {
     }
 
     /// Keyboard/composer layout is one change: intermediate offsets aren't reader scrolling.
+    /// It never lays out the rows: it runs inside SwiftUI's update, where measuring hosted rows re-entered
+    /// SwiftUI and UIKit's own layout, which trapped and hung long chats. A viewport change keeps the width, so the
+    /// content size is already right; the rows follow in the next layout pass, whose `layoutSubviews` pins again.
     func updateViewport(frame: CGRect, insets: UIEdgeInsets, indicators: UIEdgeInsets) {
         guard self.frame != frame || contentInset != insets else { return }
         updatingViewport = true
@@ -59,7 +62,6 @@ class ConversationCollectionView: UICollectionView {
         self.frame = frame
         contentInset = insets
         verticalScrollIndicatorInsets = indicators
-        layoutIfNeeded()
         if following { pinToEnd() }
         if needsViewportFollow, window != nil { startFrames() }
     }
@@ -219,6 +221,12 @@ final class ConversationContainer: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        layoutViewport()
+    }
+
+    /// Places the list and its visible part from `size`, `outsets` and `hold`, without laying out the rows: safe
+    /// inside SwiftUI's update and its animation (a `layoutIfNeeded()` there measured every row on screen).
+    func layoutViewport() {
         let frame = CGRect(origin: .zero, size: size).inset(by: UIEdgeInsets(top: -outsets.top, left: 0, bottom: -outsets.bottom, right: 0))
         let insets = UIEdgeInsets(top: outsets.top + hold, left: 0, bottom: outsets.bottom, right: 0)
         list.updateViewport(frame: frame, insets: insets, indicators: outsets)

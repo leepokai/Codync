@@ -37,12 +37,15 @@ test("a bot's Notification level row saves its own level and goes back to follow
 
 type Alert = { botId: string; threadId?: string; kind: string; rings: string[] }
 
-/** The live `alert` events of the sandbox host from now on, until `stop` aborts the stream. */
+/** The live `alert` events of the sandbox host from when `ready` resolves, until `stop` aborts the stream. */
 function liveAlerts(page: Page, stop: AbortSignal) {
   const seen: Alert[] = []
+  let connected = () => {}
+  const ready = new Promise<void>((resolve) => { connected = resolve })
   const done = (async () => {
     const { rev } = await api<{ rev: number }>(page, 'hello', {})
     const res = await fetch(`http://127.0.0.1:${sandbox().port}/events?since=${rev}`, { headers: hostAuth(), signal: stop })
+    connected()
     const decoder = new TextDecoder()
     let text = ''
     for await (const chunk of res.body ?? []) {
@@ -55,7 +58,7 @@ function liveAlerts(page: Page, stop: AbortSignal) {
       }
     }
   })().catch((error: unknown) => { if (!stop.aborted) throw error })
-  return { seen, done }
+  return { seen, ready, done }
 }
 
 // At Important, a thread's finished reply waits in the thread and arrives silently; the bot's reply in its chat sounds.
@@ -67,6 +70,7 @@ test("a thread's finished reply rings only All while a bot's chat reply rings Im
   let thread: { botId: string; taskId: string } | undefined
   try {
     await standInAgent(page, 'devin')
+    await alerts.ready // Alerts are live only: one sent before the stream is open never comes.
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name: `Rings e2e ${Date.now()}`, backend: 'devin', connectors: [], skills: [], notify: true })
     botId = bot.id
     await api(page, 'send', { botId, text: 'hello' })

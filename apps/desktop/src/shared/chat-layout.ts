@@ -19,7 +19,10 @@ export type Size = readonly [width: number, height: number]
  * of the page, so the window's minimum is the page's plus what `frame` adds around `page` (#476, #1268).
  */
 export function frameMinimum(frame: Size, page: Size): Size {
-  return [chatWindowMinWidth + frame[0] - page[0], chatWindowMinHeight + frame[1] - page[1]]
+  return [
+    chatWindowMinWidth + Math.max(0, Math.ceil(frame[0] - page[0])),
+    chatWindowMinHeight + Math.max(0, Math.ceil(frame[1] - page[1])),
+  ]
 }
 
 /** Whether `page` is below the floor, which cuts the composer (bottom) or the details (right) off. */

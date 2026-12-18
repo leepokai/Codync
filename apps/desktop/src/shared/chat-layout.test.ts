@@ -22,6 +22,11 @@ test('a frameless window (macOS hides the title bar) keeps the page floor as its
   assert.deepEqual(frameMinimum([1100, 760], [1100, 760]), [chatWindowMinWidth, chatWindowMinHeight])
 })
 
+test('frameMinimum never drops below the page floor and rounds fractional chrome up', () => {
+  assert.deepEqual(frameMinimum([1000, 700], [1020, 720]), [chatWindowMinWidth, chatWindowMinHeight])
+  assert.deepEqual(frameMinimum([1100, 760], [1084.4, 695.2]), [chatWindowMinWidth + 16, chatWindowMinHeight + 65])
+})
+
 test('a page shorter or narrower than its floor is below it, the floor itself is not', () => {
   assert.equal(pageBelowFloor([chatWindowMinWidth, chatWindowMinHeight]), false)
   assert.equal(pageBelowFloor([chatWindowMinWidth - 16, chatWindowMinHeight]), true)

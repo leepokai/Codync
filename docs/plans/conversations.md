@@ -1,7 +1,7 @@
 # Conversations
 
-**Status: being built** (2026-12-18): the owner answered every question of the drafts the same day. PR 1 (side
-sessions and the conversation's level) is built; PRs 2 to 5 follow.
+**Status: being built** (2026-12-18): the owner answered every question of the drafts the same day. PRs 1 to 3
+(side sessions and the conversation's level, conclusions, threads as sides) are built; PRs 4 and 5 follow.
 Points the owner decided are marked **decided**; the rest is **proposed**, this plan's own, open to change while it
 is built. Once built, this page supersedes [trust domains § only the turn](trust-domains.md#conversations-with-other-computers) and
 the per-turn rules of that page, the round limits in [bot messaging limits](bot-messaging-limits.md), the task and
@@ -394,7 +394,7 @@ whole (AGENTS.md). Stacked PRs, merged in order.
 2. **Host: conclusions** (built). Settling, the conclusion turn and its fallback, delivery home at Allow, the below-Allow rules
    (it wakes its home, framed and shown, never held), `settled` across restarts. Host e2e with the
    force-push example.
-3. **Host: threads are sides.** `Conversation { sides, origin }` and its migration (moved here from PR 1: a side is
+3. **Host: threads are sides** (built). `Conversation { sides, origin }` and its migration (moved here from PR 1: a side is
    only ever a bot until threads are sides); thread side sessions; `add_task` opens the (bot, thread) conversation; report,
    `tell_thread` (with `now`), `ask_chat` and thread ⇄ thread `tell_thread` become its messages; `steer_task`'s
    `replace` opens a new conversation and `stop` settles one; delete `answer_thread`, `tell_thread`'s `reply`,

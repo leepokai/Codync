@@ -209,6 +209,26 @@ fn a_link_that_couldnt_be_made_shows_as_failed() {
     assert_eq!(status(".claude/skills/review"), "failed");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_link_that_keeps_failing_is_counted_once_a_host_run() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let w = world();
+    bot(&w, "t7-b", Some("project"));
+    let claude = w.dir.join("t7-b/.claude");
+    std::fs::create_dir_all(&claude).unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o555)).unwrap();
+    set(&w.hub, "t7-b", true, Via::Settings).unwrap();
+    // Every agent start syncs again, and the link fails again.
+    sync(&w.hub, &saved(&w, "t7-b"));
+    sync(&w.hub, &saved(&w, "t7-b"));
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let failed: Vec<Value> =
+        w.hub.analytics.take_events().into_iter().filter(|e| e["event"] == "project_settings_link_failed").collect();
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!(failed[0]["properties"]["reason"], "permission");
+}
+
 #[test]
 fn a_deleted_bots_links_and_record_go() {
     let w = world();

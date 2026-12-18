@@ -25,9 +25,17 @@ async fn read(app: &dyn App) -> Result<Vec<Window>, Stage> {
     };
     let reply = tokio::time::timeout(READ_TIMEOUT, ask).await;
     acp.kill().await;
-    let reply = reply.map_err(|_| Stage::Timeout)?.map_err(|_| Stage::Prompt)?;
+    let reply = reply.map_err(|_| Stage::Timeout)?.map_err(|error| {
+        tracing::debug!(error = format!("{error:#}"), "Grok refused its billing request");
+        Stage::Prompt
+    })?;
     let windows = parse(&reply);
-    if windows.is_empty() { Err(Stage::Parse) } else { Ok(windows) }
+    if windows.is_empty() {
+        tracing::debug!(reply = %acp_read::head(&reply.to_string()), "Grok's billing reply has no reading");
+        Err(Stage::Parse)
+    } else {
+        Ok(windows)
+    }
 }
 
 fn parse(reply: &Value) -> Vec<Window> {

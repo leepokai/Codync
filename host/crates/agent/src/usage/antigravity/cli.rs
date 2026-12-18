@@ -71,7 +71,12 @@ async fn run(mut cmd: tokio::process::Command) -> Result<Option<Vec<Window>>, St
     )?;
     let stdout = crate::shell::strip_ansi(&String::from_utf8_lossy(&output.stdout));
     let stderr = crate::shell::strip_ansi(&String::from_utf8_lossy(&output.stderr));
-    classify(&stdout, &stderr, output.status.success())
+    let classified = classify(&stdout, &stderr, output.status.success());
+    if classified.is_err() {
+        let (stdout, stderr) = (crate::usage::acp_read::head(&stdout), crate::usage::acp_read::head(&stderr));
+        tracing::debug!(%stdout, %stderr, status = ?output.status, "agy usage gave no reading");
+    }
+    classified
 }
 
 /// What a run of `agy usage --json` said: its windows, `Ok(None)` for a login that is missing or dead (nothing to

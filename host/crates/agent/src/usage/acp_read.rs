@@ -56,7 +56,10 @@ pub(super) async fn command_reading_for(
 ) -> Option<Vec<Window>> {
     reading::guarded_for(app, guard_key, backend, async {
         let text = ask(app, backend, command).await?;
-        parse(&text).ok_or(Stage::Parse)
+        parse(&text).ok_or_else(|| {
+            tracing::debug!(backend, report = %head(&text), "the usage report has no reading");
+            Stage::Parse
+        })
     })
     .await
 }
@@ -94,6 +97,7 @@ impl Talk<'_> {
         })?;
         self.wait_for_commands().await;
         if !self.commands.iter().flatten().any(|name| name == command) {
+            tracing::debug!(backend, commands = ?self.commands, "the session doesn't offer the usage command");
             return Err(Stage::NoCommand);
         }
         self.text.clear();
@@ -169,6 +173,11 @@ impl Talk<'_> {
             _ => {}
         }
     }
+}
+
+/// The start of an agent's answer, for a debug line.
+pub(super) fn head(text: &str) -> String {
+    text.chars().take(600).collect()
 }
 
 fn can_resume(init: &Value) -> bool {

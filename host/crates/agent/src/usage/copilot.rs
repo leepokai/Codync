@@ -80,7 +80,10 @@ async fn read(bin: &Path) -> Result<Vec<Window>, Stage> {
             tracing::debug!(error = format!("{error:#}"), "couldn't read Copilot's quota");
             Stage::Prompt
         })?;
-    parse(&reply, super::now_ms()).ok_or(Stage::Parse)
+    parse(&reply, super::now_ms()).ok_or_else(|| {
+        tracing::debug!(reply = %super::acp_read::head(&reply.to_string()), "Copilot's quota reply has no reading");
+        Stage::Parse
+    })
 }
 
 async fn read_quota(mut stdin: ChildStdin, stdout: ChildStdout) -> Result<Value> {

@@ -435,6 +435,19 @@ impl Analytics {
         }
         events
     }
+
+    /// Drains queued exception reports in tests ([`errors::unexpected`]), without spawning the flush worker.
+    #[cfg(test)]
+    pub(crate) fn take_reports(&self) -> Vec<errors::Report> {
+        let mut rx = self.rx.locked().take().expect("analytics queue unread");
+        let mut reports = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            if let Msg::Report(report) = msg {
+                reports.push(report);
+            }
+        }
+        reports
+    }
 }
 
 /// Saves the owner's choice; a host that isn't running reads it when it starts (`Analytics::load`).

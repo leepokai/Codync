@@ -285,7 +285,7 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
     let plan = match tasks::change(hub, bot, |tasks| plan(hub, &cfg, tasks, over)) {
         Ok(plan) => plan,
         Err(error) => {
-            host_error!(hub, "couldn't look over a bot's work", bot, error = format!("{error:#}"));
+            host_error!(hub, "couldn't look over a bot's work", error: &error, bot);
             // The hourly look tries again.
             super::sweep::arm(hub, bot);
             return;
@@ -538,7 +538,7 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
         message.and_then(|message| crate::chat::messages::post(hub, thread, message))
     };
     if let Err(error) = posted {
-        host_error!(hub, "couldn't hand work to a thread", thread = %thread.id, error = format!("{error:#}"));
+        host_error!(hub, "couldn't hand work to a thread", error: &error, thread = %thread.id);
         finished(hub, thread, Outcome::not_dispatched(&error));
     }
 }

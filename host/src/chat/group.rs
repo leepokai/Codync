@@ -229,13 +229,7 @@ async fn ask_member(
     let (chat, fresh) = match chats::ready(hub, &group.id, member) {
         Ok(ready) => ready,
         Err(error) => {
-            crate::analytics::errors::host_error!(
-                hub,
-                "couldn't ready a group chat",
-                group = group.id,
-                member = member.id,
-                error = format!("{error:#}")
-            );
+            crate::analytics::errors::host_error!(hub, "couldn't ready a group chat", error: &error, group = group.id, member = member.id);
             let text = format!("{} couldn't answer here: {error:#}", member.name);
             let data = serde_json::json!({"text": text, "style": NoticeStyle::Error});
             hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(&group.id), &data);

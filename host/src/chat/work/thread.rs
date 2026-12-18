@@ -222,7 +222,18 @@ pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result
         hub.spawn_bot(thread.clone());
     }
     let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsYou);
-    Ok((crate::chat::messages::post(hub, thread, data)?, queued))
+    let entry = crate::chat::messages::save(hub, thread, data)?;
+    // Its actor may end between the check above and the hand-over (a crash, a stop racing this): started again, the
+    // message is handed on once more rather than lost.
+    if let Err(error) = crate::chat::messages::hand_on(hub, thread, &entry) {
+        if !error.is::<crate::hub::ActorGone>() {
+            return Err(error);
+        }
+        tracing::info!(thread = %thread.id, "a thread's actor was gone: starting it again");
+        hub.spawn_bot(thread.clone());
+        crate::chat::messages::hand_on(hub, thread, &entry)?;
+    }
+    Ok((entry, queued))
 }
 
 /// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers
@@ -320,6 +331,24 @@ mod tests {
             "createdAt": 0, "thread": "thread-1"});
         task.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
         serde_json::from_value(task).expect("a task")
+    }
+
+    /// A thread whose actor ended between the check and the hand-over gets its message all the same: its actor starts
+    /// again and takes it (`couldn't ask a thread for its report` with `actor_gone` before).
+    #[tokio::test]
+    async fn a_message_to_a_thread_whose_actor_just_ended_starts_it_again() {
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread =
+            BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), command: Some("true".into()), ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        hub.list_ended_actor(&thread.id);
+
+        let posted = post_to(&hub, &thread, json!({"text": "Your report, please", "from": "host"}));
+
+        assert!(posted.is_ok(), "{posted:?}");
+        assert!(hub.send_cmd(&thread.id, crate::agent::bot::Cmd::Shutdown).is_ok(), "a running actor took it");
     }
 
     #[test]

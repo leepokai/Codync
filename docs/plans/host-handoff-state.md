@@ -1,7 +1,7 @@
 # Host handoff state: the database as the source of truth
 
 **Status: approved** (2026-12-12; the owner approved the design and every recommendation, see
-[decisions](#decisions)). Phases 0, 1 and 2(a) are built; 2(b), 2(c) and later phases are not started. The owner asked for the host's in-memory working state to be recorded through one
+[decisions](#decisions)). Phases 0, 1 and 2 are **Built**; phases 3 and 4 are not built yet. The owner asked for the host's in-memory working state to be recorded through one
 database mechanism, so that whatever a new host needs from the old one goes through a single consistent design and
 fewer things are forgotten ("盡量把在 RAM 裡面的工作狀態都 DUMP 出來透過統一 DB 架構紀錄，未來 host 有新的需要交接的資料也可以透過一致化的架構減少錯誤").
 
@@ -153,7 +153,9 @@ pub(crate) trait Durable: Serialize + DeserializeOwned {
 2. **Read every durable kind and upgrade it**, before any actor or service starts. A kind that fails is reported and
    treated as empty, and only for that key.
 3. **Shims.** `Adoptions::restore` reads each actor row's socket and stops every shim none names (as today, from the
-   new rows).
+   new rows), with whatever the [record beside a socket](../architecture/agent-shim.md#no-agent-left-behind) still names.
+   The record needs no field in the row: its path follows from `socket`. An agent that can't be adopted is stopped the
+   same way, before its turn resumes.
 4. **Stored actions.** Re-open the cards of actions still `pending` (new: instead of `expire_pending` expiring them).
    `approved` actions that never reached `done` are resumed per the [execution rules](#approval-cards-as-stored-actions).
 5. **Queues.** Queued user messages stay `queued` and are handed to their actor (new: instead of `failed`).
@@ -341,6 +343,28 @@ Each phase is its own PR into `dev`, through after-code-change.
      it finished.
    - A row whose payload `version` this host doesn't know fails rather than runs.
    - A failure nobody waits on any more (a restored run) leaves an error notice where its card is.
+   **(b) and (c) Built** together in one pull request: both narrow `expire_pending` (`Store::expire_pending_but`) and
+   share its tests.
+   - The agent's own cards stay open at start when their agent is kept (`Adoptions::cards`); the re-sent request
+     binds to its card in `agent/bot/kept_cards.rs` before `approves_agent_requests` or a ceiling may answer it (a
+     permission by `toolCallId`, a question by a hash of its parameters kept on the card as `request`). A card no
+     request comes back to within 10 s of the take-over expires, and so do all of them on a failed or unclaimed
+     take-over (`card_kept` replaces `card_asked_again`). A kept actor that stops again leaves its cards open
+     instead of expiring them.
+   - `request_decision` cards carry `asker: tool` and stay open; the actor takes its open card back as it starts
+     (`Actor::reopen_card`), outside any turn of its own, so the next question replaces it. A card from a host before
+     this change has no `asker` and still expires once. Plan start cards stay open; `plan_work_answered` `restart` is
+     gone.
+   - A press on a kept card before its request comes back is held and given to it as it binds (the first press
+     stands; a question's choice is checked first); a user message typed where a kept question waits, after its card,
+     answers it as it binds. A held press goes with its card when no request comes back.
+   - A thread no actor starts for at host start (its task cut off, or ended) can't take a press, so its
+     `request_decision` cards expire there (`decision::expire_idle`); a task started again asks on a new card.
+   - Found while building it: a host killed after posting a Codync approval card but before linking it to its action
+     left the card waiting on nothing; `actions::restore` now links such cards (`Store::open_action_cards`) or closes
+     them when their action no longer waits.
+   - Not covered end to end: a plan start card across a restart (unit test only), and the held press (unit test: an
+     end-to-end press always lands after the bind).
 3. **The actor row.** `Durable`, the `durable` table, `#[derive(Handoff)]` on `Actor`/`Conn`, `Kept` and
    `turn.inflight` replaced, the queue persisted. Written as state changes, so a crashed host's agent can be adopted.
    The shim keeps an agent on a crash ([decision 1](#decisions)).

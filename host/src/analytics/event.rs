@@ -33,6 +33,9 @@ pub enum Event {
     /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
     /// `failed` (resumed instead) by the next host (`agent::bot::adopt`).
     TurnKept,
+    /// Agents that had outlived their shim, or their adapter and shim both, were stopped before another took their
+    /// session (`count`; `outcome`: `stopped`, `failed`) (`agent::shim`).
+    OrphanAgentsStopped,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
     /// A client's bot form save put a bot's agent back on the one it left less than ten seconds before (`agent`: the
@@ -652,9 +655,9 @@ pub enum Event {
     /// A message the user queued behind a turn as the last host stopped went to its bot from the next host, or
     /// couldn't (`QueuedRestore`).
     QueuedMessageRestored,
-    /// A card the agent's request left waiting as the last host stopped, marked asked again once the next host took the
-    /// agent over (its shim sent the request again: a new card beside it).
-    CardAskedAgain,
+    /// A card the agent's request left waiting as the last host stopped: its request came back to it on the next host,
+    /// or it expired (`KeptCard`).
+    CardKept,
     /// One of Codync's own actions a bot asked for (a dev server, a team change) went ahead by its mode or waited on a
     /// card (`OwnAction`, `Approved`).
     OwnActionApproval,
@@ -688,6 +691,7 @@ impl Event {
             Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
+            Self::OrphanAgentsStopped => "orphan_agents_stopped",
             Self::BotActorMissing => "bot_actor_missing",
             Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",
@@ -989,7 +993,7 @@ impl Event {
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::BotModelDropped => "bot_model_dropped",
             Self::QueuedMessageRestored => "queued_message_restored",
-            Self::CardAskedAgain => "card_asked_again",
+            Self::CardKept => "card_kept",
             Self::OwnActionApproval => "own_action_approval",
             Self::StoredAction => "stored_action",
             Self::NetworkSession => "network_session",

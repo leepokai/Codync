@@ -135,7 +135,7 @@ pub fn queued_message_restored(hub: &Hub, outcome: QueuedRestore) {
     capture(hub, Event::QueuedMessageRestored, p);
 }
 
-/// A card the agent's own request raised (`card_asked_again`'s `kind`).
+/// A card the agent's own request raised (`card_kept`'s `kind`).
 #[derive(Clone, Copy, Debug)]
 pub enum CardKind {
     /// Its `session/request_permission`.
@@ -144,13 +144,26 @@ pub enum CardKind {
     Question,
 }
 
-/// Reports a card marked asked again after a host restart; never its text.
-pub fn card_asked_again(hub: &Hub, kind: CardKind) {
+/// What became of a card the last host left waiting on a kept agent's request (`card_kept`'s `outcome`).
+#[derive(Clone, Copy, Debug)]
+pub enum KeptCard {
+    /// The request came again and waits on it.
+    Bound,
+    /// No request came back for it, or the agent wasn't taken over: it expired.
+    Expired,
+}
+
+/// Reports a card the last host left waiting on a kept agent's request; never its text.
+pub fn card_kept(hub: &Hub, kind: CardKind, outcome: KeptCard) {
     let kind = match kind {
         CardKind::Permission => "permission",
         CardKind::Question => "question",
     };
-    capture(hub, Event::CardAskedAgain, Map::from_iter([("kind".into(), kind.into())]));
+    let outcome = match outcome {
+        KeptCard::Bound => "bound",
+        KeptCard::Expired => "expired",
+    };
+    capture(hub, Event::CardKept, Map::from_iter([("kind".into(), kind.into()), ("outcome".into(), outcome.into())]));
 }
 
 /// Where a bot's mode didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).

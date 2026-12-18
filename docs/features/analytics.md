@@ -26,7 +26,8 @@ UI: *About usage analytics…*) shows the same promise in the app, in one text p
   (`resources/installer.nsh`): *No* runs `codync-host analytics off`; *Yes* leaves the setting
   as it is (on for a new computer), so the first launch can still report `host_setup_failed`.
   Known gap: a reinstall answered *No* over an app that last saw analytics on can still report
-  `host_setup_failed` (once per stage and reason) if the host never starts (the app's `host-prefs.json` copy is stale).
+  `host_setup_failed` (once per stage and reason) if the host never starts, or `host_install_slow` from the install
+  before the host's first answer (the app's `host-prefs.json` copy is stale).
   Open source code signing (SignPath) requires this for a signed installer; the Mac and Linux
   packages have no install step that could ask.
 - **Identity.** Every device gets a person profile. Signed in to a Codync account: the Clerk

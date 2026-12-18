@@ -272,3 +272,23 @@ async fn the_team_lock_refuses_a_change_whose_card_went_stale_and_names_who_chan
     drop(writing);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A host cut off after making a bot but before noting it finds that bot by the id its card's payload holds.
+#[tokio::test]
+async fn a_create_cut_off_after_the_save_finds_the_bot_it_made() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    let id = uuid::Uuid::new_v4().to_string();
+    let cfg: BotConfig = serde_json::from_value(json!({"id": id, "name": "Analyst", "backend": "claude",
+        "cwd": dir.to_string_lossy(), "connectors": [], "skills": []}))
+    .unwrap();
+    let payload = json!({"cfg": cfg, "seen": writes::roster(&hub.store).unwrap(), "routines": [], "bot": "lead",
+        "caller": "lead"});
+    assert!(check_create(&hub, &payload).is_none(), "nothing made yet");
+    execute_create(&hub, &payload).await.unwrap();
+    let found = check_create(&hub, &payload).expect("found").unwrap();
+    assert_eq!(found["bot"]["id"], json!(id));
+    assert!(execute_create(&hub, &payload).await.is_err(), "never made twice");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

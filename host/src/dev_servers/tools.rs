@@ -2,8 +2,10 @@
 
 use super::run::{create, launch, stop};
 use super::{View, check_room, logs, report};
+use crate::actions::{self, Ask, Gate, Kind};
 use crate::analytics::Event;
-use crate::chat::own_action::{self, Approved, OwnAction};
+use crate::analytics::Refused;
+use crate::chat::own_action::OwnAction;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Context, Result, anyhow, bail};
@@ -106,19 +108,15 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
     let servers = &hub.dev_servers;
     if let Some(id) = servers.same(bot, &folder, &command) {
         // A stopped one comes back, with no second card if someone allowed it; in a mode that asks nothing nobody did.
-        if !servers.view(bot, &id)?.status.active() {
-            if !servers.approved(&id) {
-                check_room(hub, bot)?;
-                if ask(hub, &cfg, &command, &folder).await? != Approved::Mode {
-                    servers.note_approved(&hub.store, &id);
-                }
+        let active = servers.view(bot, &id)?.status.active();
+        if active || servers.approved(&id) {
+            if !active {
+                launch(hub, &id).await?;
             }
-            launch(hub, &id).await?;
+            return answer(hub, bot, &id, true).await;
         }
-        return answer(hub, bot, &id, true).await;
     }
     check_room(hub, bot)?;
-    let on_a_card = ask(hub, &cfg, &command, &folder).await? != Approved::Mode;
     let name = args["name"]
         .as_str()
         .map(str::trim)
@@ -126,10 +124,39 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
         .map(str::to_owned)
         .or_else(|| Path::new(&folder).file_name().map(|name| name.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "dev server".to_owned());
-    let (id, reused) = create(hub, bot, name, command, folder, on_a_card).await?;
+    let ask = Ask {
+        kind: Kind::DevServer,
+        detail: format!("{command}\n{folder}"),
+        payload: json!({"bot": bot, "name": name, "command": command, "folder": folder}),
+        title: "Start a dev server".to_owned(),
+        gate: Gate::Own(OwnAction::DevServer, &cfg),
+        deadline: actions::deadline(),
+    };
+    let started = actions::ask(hub, caller, ask).await;
+    if started.as_ref().is_err_and(|e| e.downcast_ref::<Refused>().is_some_and(|r| r.category == "denied")) {
+        report(hub, Event::DevServerStarted, "outcome", "refused");
+    }
+    started
+}
+
+/// The start [`start`] asked for, once allowed (`carded`: on a card), from its payload.
+pub(crate) async fn execute(hub: &Arc<Hub>, payload: &Value, carded: bool) -> Result<Value> {
+    let (bot, command, folder) = (field(payload, "bot")?, field(payload, "command")?, field(payload, "folder")?);
+    let servers = &hub.dev_servers;
+    if let Some(id) = servers.same(bot, folder, command) {
+        if carded {
+            servers.note_approved(&hub.store, &id);
+        }
+        if !servers.view(bot, &id)?.status.active() {
+            launch(hub, &id).await?;
+        }
+        return answer(hub, bot, &id, true).await;
+    }
+    let name = field(payload, "name")?.to_owned();
+    let (id, reused) = create(hub, bot, name, command.to_owned(), folder.to_owned(), carded).await?;
     if reused {
         // A parallel start added it while this one waited on its card, and it may have ended since.
-        if on_a_card {
+        if carded {
             servers.note_approved(&hub.store, &id);
         }
         launch(hub, &id).await?;
@@ -137,16 +164,16 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
     answer(hub, bot, &id, reused).await
 }
 
-/// Unless the bot's mode asks nothing, waits on the approval card with the command and folder. How it was approved.
-async fn ask(hub: &Hub, cfg: &BotConfig, command: &str, folder: &str) -> Result<Approved> {
-    let detail = format!("{command}\n{folder}");
-    let deadline = Instant::now() + own_action::APPROVAL_TIMEOUT;
-    let title = "Start a dev server".to_owned();
-    let answered = own_action::approve(hub, cfg, OwnAction::DevServer, title, detail, deadline).await;
-    if answered.is_err() {
-        report(hub, Event::DevServerStarted, "outcome", "refused");
-    }
-    answered
+/// A host that found [`execute`] cut off: the server it made for that folder and command, if it got that far.
+pub(crate) async fn check(hub: &Arc<Hub>, payload: &Value) -> Option<Result<Value>> {
+    let (bot, command, folder) =
+        (field(payload, "bot").ok()?, field(payload, "command").ok()?, field(payload, "folder").ok()?);
+    let id = hub.dev_servers.same(bot, folder, command)?;
+    Some(answer(hub, bot, &id, true).await)
+}
+
+fn field<'a>(payload: &'a Value, key: &str) -> Result<&'a str> {
+    payload[key].as_str().ok_or_else(|| anyhow!("this dev server's start has no {key}"))
 }
 
 /// A folder must exist: the error then says so, not a failed start. Written one way, so a folder written two ways

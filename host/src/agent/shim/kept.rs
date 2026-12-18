@@ -138,8 +138,6 @@ pub(crate) enum Tie {
     Grants,
     /// A turn the next host wouldn't resume (a group's, a workflow step's, one under a network rule's ceiling).
     NotResumable,
-    /// A card or question waiting on the user.
-    Card,
     /// A group turn or a workflow step it answers.
     Request,
     /// A network rule's ceiling over the work an idle agent goes on with.
@@ -171,7 +169,6 @@ impl Tie {
         match self {
             Self::Grants => "grants",
             Self::NotResumable => "not_resumable",
-            Self::Card => "card",
             Self::Request => "request",
             Self::Ceiling => "ceiling",
             Self::Compaction => "compaction",
@@ -273,6 +270,8 @@ impl Adoptions {
             for (bot, kept) in left {
                 forget(&hub.store, &record(&bot));
                 report(&hub, Keeping::Failed(Unkept::Unclaimed), Some(&kept.backend));
+                // Its calls end with the agent.
+                crate::actions::turn_ended(&hub, &bot, true);
                 stop(&kept).await;
             }
         });

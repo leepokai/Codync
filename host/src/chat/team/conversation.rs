@@ -294,6 +294,9 @@ pub(super) struct Record {
     /// Why it failed or was cancelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// While `relaying`: the answering turn's level, which a restart's reply keeps (`End::Replied::held`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<Access>,
 }
 
 /// A request about to be shown.
@@ -321,6 +324,7 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         links: vec![],
         relaying: false,
         detail: None,
+        held: None,
     };
     let mut data = json!({"text": request.text, "final": true, "author": request.from.id(), "request": record});
     if let Some(asker) = request.asker {
@@ -441,6 +445,9 @@ pub(super) enum End<'a> {
     Replied {
         text: &'a str,
         shown: bool,
+        /// The answering turn's own level (`Ceilings::answers_at`): a reply it read under Ask passes on under Ask,
+        /// however far the conversation itself lets it go.
+        held: Access,
     },
     Failed(&'a str),
     Cancelled(&'a str),
@@ -460,10 +467,15 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     {
         tracing::warn!(entry, error = format!("{error:#}"), "couldn't keep a reply for its sender's turn");
     }
+    let held = match end {
+        End::Replied { held, .. } if relaying => Some(*held),
+        _ => None,
+    };
     let Some(record) = change(hub, entry, |r| {
         r.status = status;
         r.relaying = relaying;
         r.detail.clone_from(&detail);
+        r.held = held;
     }) else {
         return;
     };
@@ -476,7 +488,7 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     let conversation = asked.bot_id.clone();
     let (lane, turn) = (Lane::main(&conversation), hub.store.max_turn(&conversation));
     match end {
-        End::Replied { text, shown: false } => {
+        End::Replied { text, shown: false, .. } => {
             let data = json!({"text": text, "final": true, "author": record.to});
             hub.add_entry(&lane, EntryKind::Agent, turn, &data);
         }
@@ -492,6 +504,7 @@ pub(super) fn taken(hub: &Hub, entry: &str) -> Option<(String, Value)> {
     let mut e = hub.store.entry(entry)?;
     let request = e.data.get_mut("request")?.as_object_mut()?;
     request.remove("relaying")?;
+    request.remove("held");
     Some((entry.to_owned(), e.data))
 }
 

@@ -996,6 +996,58 @@ async fn a_held_reply_to_the_private_chat_goes_to_its_side_session() {
     f.shutdown().await;
 }
 
+/// An answer the recipient's turn gave while held (it read a reply from a computer under Ask) passes on held though
+/// the conversation itself is at Allow: the stricter of the two holds the sender's turn, in its side session.
+#[tokio::test]
+async fn an_answer_from_a_held_turn_keeps_its_hold_past_a_freer_conversation() {
+    let f = Fixture::new();
+    f.careful("a");
+    f.careful("b");
+    let receipt = f.message("BLOCK work").unwrap();
+    let conversation = f.conversation(&receipt);
+    f.until(|| f.prompts_of("b").iter().any(|p| p.contains("BLOCK work"))).await;
+    // What the answering turn read since holds it.
+    f.hub.ceilings.set(&format!("groupchat-{conversation}.b"), Access::Ask);
+    std::fs::write(f.dir.join("b").join("release"), "").unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
+    let relayed = |p: &String| p.contains("b replied to your message_bot request");
+    f.until(|| f.prompts_of("a").iter().any(relayed)).await;
+    let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
+    assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+    assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
+    let side = format!("groupchat-{conversation}.a");
+    f.until(|| f.hub.store.bot(&side).unwrap().is_some()).await;
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+    f.shutdown().await;
+}
+
+/// An answer from a held turn still waiting for its sender as the host stopped keeps that hold: the request's row
+/// keeps it for the restart to send.
+#[tokio::test]
+async fn a_restart_keeps_the_hold_of_a_held_turns_waiting_answer() {
+    let f = Fixture::new();
+    f.careful("a");
+    f.send_to("a", "BLOCK user work").await;
+    f.until(|| f.prompts_of("a").len() == 1).await;
+    let receipt = f.message("work").unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
+    let waiting = f.hub.store.unrelayed_replies().unwrap().remove(0);
+    // As it ended had the answering turn been held.
+    conversation::finish(
+        &f.hub,
+        &waiting.id,
+        &End::Replied { text: "reply: work", shown: true, held: Access::Ask },
+        true,
+    );
+    assert_eq!(conversation::record(&f.hub, &waiting.id).unwrap().held, Some(Access::Ask));
+    let f = f.restart().await;
+    let relayed = |p: &String| p.contains("b replied to your message_bot request");
+    f.until(|| f.prompts_of("a").iter().any(relayed)).await;
+    let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
+    assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
     let f = Fixture::new();

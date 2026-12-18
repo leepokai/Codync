@@ -136,7 +136,9 @@ impl BotRequest {
 
     /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it.
     pub fn complete(mut self, text: &str, shown: bool) {
-        self.lifetime.end(&End::Replied { text, shown }, "reply");
+        let held =
+            self.lifetime.hub.ceilings.answers_at(&crate::chat::group::chats::id(&self.conversation, &self.member));
+        self.lifetime.end(&End::Replied { text, shown, held }, "reply");
     }
 
     pub fn fail(mut self, error: &anyhow::Error) {
@@ -437,6 +439,10 @@ impl MessageLifetime {
         }
         let properties = Map::from_iter([("how".into(), json!(how))]);
         analytics::capture(&self.hub, Event::BotRequestEnded, properties);
+        let held = match end {
+            End::Replied { held, .. } => Hold::message(*held),
+            _ => Hold::FREE,
+        };
         let outcome = match end {
             End::Replied { text, .. } => Ok(truncate(text, MAX_MESSAGE_BYTES)),
             End::Failed(why) | End::Cancelled(why) => Err((*why).to_owned()),
@@ -445,8 +451,12 @@ impl MessageLifetime {
         match &self.back {
             Back::Local { sender, origin, asker } => {
                 let origin = origin.as_deref();
-                let hold =
-                    self.entry.as_deref().map_or(Hold::message(Access::Ask), |e| answered_at(&self.hub, e, sender));
+                // The stricter of the conversation's level and the answering turn's own.
+                let hold = self
+                    .entry
+                    .as_deref()
+                    .map_or(Hold::message(Access::Ask), |e| answered_at(&self.hub, e, sender))
+                    .joined(held);
                 let (outcome, hold) = under_row(outcome, hold);
                 let reply = BotReply {
                     request_id: self.request_id.clone(),

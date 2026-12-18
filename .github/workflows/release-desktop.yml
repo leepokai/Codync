@@ -258,6 +258,9 @@ jobs:
             "$GITHUB_WORKSPACE/apps/desktop/tools/verify-build.cjs" ../Codync.exe codync-host.exe codync-hostw.exe
       - name: Smoke test the bundled host
         working-directory: ${{ env.CODYNC_INSTALLED_RESOURCES }}
+        # A production build: without the mark, every run counted as a new user on production charts.
+        env:
+          CODYNC_ANALYTICS_ENV: dev
         run: |
           ./codync-host.exe --version
           CODYNC_HOME="$RUNNER_TEMP/codync" ./codync-host.exe serve --port 19333 &

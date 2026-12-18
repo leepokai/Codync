@@ -34,7 +34,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Test cloud computers (Codync Cloud), isolated per worktree or on the persistent Dev | [Cloud computer testing](guides/cloud-computer-testing.md) |
 | Configure dev/main or deploy the services | [Environments and deployment](guides/environments-and-deployment.md) |
 | Run the host on a Linux server or cloud VM | [Linux servers](guides/linux-servers.md) |
-| Reproduce or check something on Windows (UTM VM) | [Windows testing](guides/windows-testing.md) |
+| Reproduce or check something on Windows (CI's Windows runner, or the optional UTM VM) | [Windows testing](guides/windows-testing.md) |
 | Test on a real second computer (build and install Codync Dev on the Mac mini) | [Mac mini testing](guides/mac-mini-testing.md) |
 | Test codync-network locally (crate tests and two daemons, Mac and Lima VM) | [codync-network testing](guides/codync-network-testing.md) |
 | Triage issues and PRs against the roadmap | [Roadmap maintenance](guides/roadmap-maintenance.md) |

@@ -2,7 +2,10 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, keepPrefs, openDetails, openPage, sandbox, shoot, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+
+/** Why the background-work specs skip themselves on Windows. */
+const NO_BACKGROUND_SESSIONS = "Windows has no sessions to tell what a thread left running in the background (host/src/agent/bot/background_work.rs)."
 
 /** The prompts of the thread working task `title`, as the scripted agent logged them in the bot's folder. */
 const threadPrompts = (botId: string, title: string) =>
@@ -915,6 +918,7 @@ test("grouped by bot, the threads without a bot are one No bot group, whose + st
 })
 
 test('a new thread without a bot starts on the agent the last one did', async () => {
+  test.skip(process.platform === 'win32', NO_STAND_INS)
   test.setTimeout(60_000)
   const { browser, page } = await attach()
   try {
@@ -1253,6 +1257,7 @@ test('the bot passes words on to a working task: its thread shows them as told, 
 })
 
 test('a thread that ends its turn while its background work runs waits in the background, then reports once', async () => {
+  test.skip(process.platform === 'win32', NO_BACKGROUND_SESSIONS)
   const { browser, page } = await attach()
   const name = `Work background e2e ${Date.now()}`
   let botId: string | undefined
@@ -1300,6 +1305,7 @@ test('a thread that ends without a report is asked for it, and its task fails wh
 })
 
 test('a thread that only points back once its background work ended reports with its progress line first', async () => {
+  test.skip(process.platform === 'win32', NO_BACKGROUND_SESSIONS)
   const { browser, page } = await attach()
   const name = `Work points back e2e ${Date.now()}`
   let botId: string | undefined

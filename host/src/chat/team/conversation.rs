@@ -470,9 +470,12 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     match end {
         End::Replied { text, shown: false } => {
             let mut data = json!({"text": text, "final": true, "author": record.to});
-            // An answer from elsewhere is held in the room as the turn that reads it is (`held`).
-            if record.answer.is_some() {
-                work::level::stamp(&mut data, record.answered_at());
+            // The answer is held in the room as the turn that reads it is (`held`): by its request's level and row,
+            // or as it came in from elsewhere.
+            let level = [record.access(), record.row(), record.answered_at()];
+            let level = level.into_iter().fold(Access::Allow, crate::access::stricter);
+            if level.is_ceiling() {
+                work::level::stamp(&mut data, level);
             }
             hub.add_entry(&lane, EntryKind::Agent, turn, &data);
         }
@@ -721,6 +724,34 @@ mod tests {
         let app = New { from: Side::Bot(&b), ..asked("r4", Access::Ask) };
         open(&hub, &here.id, &app).expect("asked");
         assert!(limited(&hub.store, &here));
+    }
+
+    /// An answer the recipient sent with `message_bot` is held in the room as the turn that reads it is.
+    #[tokio::test]
+    async fn an_answer_to_a_held_request_is_held_in_the_room_as_its_request_is() {
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = between(&hub, &a, Side::Bot(&b)).expect("made");
+        let new = New {
+            id: "r1",
+            from: Side::Bot(&b),
+            to: Side::Bot(&a),
+            text: "look",
+            hops: 1,
+            level: Access::Auto,
+            away: false,
+            row: Access::Ask,
+            origin: None,
+            asker: None,
+        };
+        let entry = open(&hub, &talk.id, &new).expect("asked");
+        finish(&hub, &entry, &End::Replied { text: "what I found", shown: false }, true);
+        let lines = hub.store.history(&talk.id, i64::MAX, 10).expect("read");
+        let answer = lines.iter().find(|e| e.data["text"] == "what I found").expect("the answer");
+        assert_eq!(held(&answer.data), Access::Ask, "{}", answer.data);
     }
 
     #[test]

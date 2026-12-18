@@ -399,7 +399,19 @@ whole (AGENTS.md). Stacked PRs, merged in order.
    `tell_thread` (with `now`), `ask_chat` and thread ⇄ thread `tell_thread` become its messages; `steer_task`'s
    `replace` opens a new conversation and `stop` settles one; delete `answer_thread`, `tell_thread`'s `reply`,
    `Work::questions`, `TaskReport`, `TaskAnswer`, `threadAsk`. Host e2e in
-   `work_e2e`. Docs: work, conversation runtime, permissions.
+   `work_e2e`. Docs: work, conversation runtime, permissions. Settled while building it (2026-12-18):
+   - **The wire waits for PR 5.** PR 3 changes the host's flow only: the rows the clients draw today (the `threadAsk`
+     notice, a thread's told and relay rows) are still sent, with the same data, and the clients and their Playwright
+     and Maestro checks are untouched. PR 5 deletes them with the capsule, every old row and check with them.
+   - **Sides are read, not stored.** A thread is already a bot row, so a conversation's `members` hold this computer's
+     sides (bots and threads) and `peer` is the side elsewhere: `sides` is read from `members` + `peer`, so no
+     migration and no wire change; only `origin` is added.
+   - **One conversation for a thread's life.** A thread that takes several tasks (`after`) has one (bot, thread)
+     conversation; each later task's brief is a new message in it, and `origin` names the first task.
+   - **`steer_task`'s `now` is like `replace`.** The task that gives way starts later in a new thread, in a new (bot,
+     thread) conversation; the old one ends there.
+   - **A thread's `message_bot` opens (thread, other)**, not (its bot, other): the link rows are in the thread and in
+     the other bot's chat.
 4. **Host: limits as guidance.** `conversationRounds` (rename and widen `botRounds`), delete `threadMessages` and
    `MAX_HOPS`; the floor travels with a letter to another computer (decided 2026-12-18: the receiving computer holds the
    side session to the stricter of its rule for the sender and the level the letter carries, which can only make it

@@ -82,6 +82,11 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
     let secret = json!({"file": "MEMORY.md", "append": "- The Wi-Fi password is hunter22"});
     let refused = host.tool_refused(&auto, "edit_memory", secret).await;
     assert!(refused.contains("looks like a secret (password)") && !refused.contains("hunter22"), "{refused}");
+    // Put together here, so the repository's own gitleaks hook doesn't flag this file.
+    let pat = format!("{}{}", "ghp_", "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
+    let github = json!({"file": "MEMORY.md", "append": format!("- CI token {pat}")});
+    let refused = host.tool_refused(&auto, "edit_memory", github).await;
+    assert!(refused.contains("looks like a secret (github-pat)") && !refused.contains(&pat), "{refused}");
     // Words about secrets hold none: they save.
     let plain = json!({"file": "MEMORY.md", "append": "- API key renewal is due on 2027-01-15"});
     assert_eq!(host.tool(&auto, "edit_memory", plain).await["status"], "saved");

@@ -97,10 +97,13 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
         }
     }
     if ask.detail.encode_utf16().count() > MAX_CARD_DETAIL {
-        bail!(
-            "this change is too long for its approval card to show in full (at most {MAX_CARD_DETAIL} characters): \
-             shorten the instructions or routines, or make it in smaller changes"
-        );
+        return Err(Refused::error(
+            "too_long",
+            format!(
+                "this change is too long for its approval card to show in full (at most {MAX_CARD_DETAIL} characters): \
+                 shorten the instructions or routines, or make it in smaller changes"
+            ),
+        ));
     }
     let now = now_ms();
     let left = ask.deadline.saturating_duration_since(Instant::now());

@@ -292,3 +292,22 @@ async fn a_create_cut_off_after_the_save_finds_the_bot_it_made() {
     assert!(execute_create(&hub, &payload).await.is_err(), "never made twice");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A refused team change names why in `team_managed`'s `error`, not `other`.
+#[tokio::test]
+async fn a_refused_team_change_names_why() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    let category = |e: anyhow::Error| crate::analytics::category(&e);
+    let off = call(&hub, "dev", "list_team", &json!({})).await.unwrap_err();
+    assert_eq!(category(off), "not_allowed");
+    let nameless = call(&hub, "lead", "create_bot", &json!({"instructions": "x"})).await.unwrap_err();
+    assert_eq!(category(nameless), "input");
+    let unknown = call(&hub, "lead", "update_bot", &json!({"botId": "nobody", "name": "x"})).await.unwrap_err();
+    assert_eq!(category(unknown), "unknown_bot");
+    let nothing = call(&hub, "lead", "update_bot", &json!({"botId": "dev"})).await.unwrap_err();
+    assert_eq!(category(nothing), "input");
+    let other = call(&hub, "lead", "create_bot", &json!({"name": "Reviewer", "agent": "codex"})).await.unwrap_err();
+    assert_eq!(category(other), "mode");
+}

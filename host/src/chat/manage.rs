@@ -12,7 +12,7 @@ use crate::chat::profile::{MAX_INSTRUCTIONS_CHARS, checked_instructions, checked
 use crate::hub::Hub;
 use crate::routines::{Folder, Trigger};
 use crate::store::{AVATAR_COLORS, AVATAR_SHAPES, BotConfig, EntryKind, Lane, LimitKey};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
@@ -61,7 +61,10 @@ pub fn arguments() -> &'static BTreeSet<String> {
 }
 
 /// A team change that was refused, with why for analytics (`category`): `options` (a model setting the agent doesn't
-/// list), `catalog` (its model list didn't load) or `denied` (the approval card wasn't allowed in time).
+/// list), `catalog` (its model list didn't load), `denied` (the approval card wasn't allowed in time), `too_long` (its
+/// card couldn't show it all), `not_allowed` (Manage the team is off), `input` (an argument it can't take),
+/// `unknown_bot`, `mode` (a new bot on an agent that may lack the manager's mode), `self_fallbacks` (the user keeps the
+/// manager's own fallbacks), `limit` and `stale` (`writes`).
 pub use crate::analytics::Refused;
 
 pub fn tools() -> Value {
@@ -114,7 +117,10 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Res
     let caller = hub.store.bot(caller)?.filter(|r| !r.deleted && !r.config.is_group()).context("unknown bot")?.config;
     let bot = if caller.is_thread() { agent_bot(hub, caller.owner())? } else { caller.clone() };
     if !(caller.manage_team && bot.manage_team) {
-        bail!("this bot may not manage the team: the user turns that on in its settings");
+        return Err(Refused::error(
+            "not_allowed",
+            "this bot may not manage the team: the user turns that on in its settings",
+        ));
     }
     let manager = Manager { caller, bot };
     match name {
@@ -134,7 +140,7 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Res
         }
         "create_bot" => create(hub, &manager, args).await,
         "update_bot" => update(hub, &manager, args).await,
-        _ => bail!("unknown manage tool: {name}"),
+        _ => Err(Refused::error("input", format!("unknown manage tool: {name}"))),
     }
 }
 
@@ -180,7 +186,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     check_created(&hub.store, &manager.bot)?;
     let mut fields = setup_patch(args, &[])?;
     if !fields.contains_key("name") {
-        bail!("name is required");
+        return Err(Refused::error("input", "name is required"));
     }
     // A random look, as a client's new bot gets, for what the manager didn't pick.
     for (key, all) in [("avatarColor", &AVATAR_COLORS[..]), ("avatarShape", &AVATAR_SHAPES[..])] {
@@ -193,7 +199,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     }
     if let Some(folder) = text(args, "folder")? {
         if !folder.is_empty() && !std::path::Path::new(&folder).is_absolute() {
-            bail!("folder must be an absolute path");
+            return Err(Refused::error("input", "folder must be an absolute path"));
         }
         fields.insert("cwd".into(), folder.into());
     }
@@ -214,11 +220,14 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     if cfg.backend != source.backend
         && let Some(mode) = source.mode.as_deref().filter(|m| !codync_agent::modes::carries_over(m))
     {
-        bail!(
-            "you work in your agent's {mode} mode, which {} may not have: create this bot on {}, or ask the user to",
-            crate::agent::fallback::name(&cfg.backend),
-            source.backend
-        );
+        return Err(Refused::error(
+            "mode",
+            format!(
+                "you work in your agent's {mode} mode, which {} may not have: create this bot on {}, or ask the user to",
+                crate::agent::fallback::name(&cfg.backend),
+                source.backend
+            ),
+        ));
     }
     crate::hub::validate(&cfg)?;
     check_model_options(hub, &cfg.backend, cfg.login_profile.as_deref(), cfg.model.as_deref(), &fields, deadline)
@@ -284,18 +293,19 @@ fn member_of(payload: &Value, key: &str, hub: &Hub) -> Result<BotConfig> {
 
 async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value> {
     let deadline = Instant::now() + APPROVAL_TIMEOUT;
-    let id = text(args, "botId")?.context("botId is required")?;
+    let id = text(args, "botId")?.ok_or_else(|| Refused::error("input", "botId is required"))?;
     let target = agent_bot(hub, &id)?;
     let mut fields = setup_patch(args, &target.fallbacks)?;
     if id == manager.bot.id && fields.contains_key("fallbacks") && !manager.bot.self_fallbacks {
-        bail!(crate::chat::fallbacks::SELF_OFF);
+        return Err(Refused::error("self_fallbacks", crate::chat::fallbacks::SELF_OFF));
     }
     if !args["hidden"].is_null() {
-        fields.insert("hidden".into(), args["hidden"].as_bool().context("hidden must be true or false")?.into());
+        let hidden = args["hidden"].as_bool().ok_or_else(|| Refused::error("input", "hidden must be true or false"))?;
+        fields.insert("hidden".into(), hidden.into());
     }
     let (routines, lines) = routines(hub, &id, args, &manager.bot)?;
     if fields.is_empty() && routines.is_empty() {
-        bail!("nothing to change");
+        return Err(Refused::error("input", "nothing to change"));
     }
     let model = model_after(&fields, target.model.as_deref());
     check_model_options(hub, &target.backend, target.login_profile.as_deref(), model, &fields, deadline).await?;
@@ -362,7 +372,7 @@ fn is_member(row: &crate::store::BotRow) -> bool {
 
 /// A bot of the team.
 fn agent_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
-    hub.store.bot(id)?.filter(is_member).map(|r| r.config).ok_or_else(|| anyhow!("unknown bot"))
+    hub.store.bot(id)?.filter(is_member).map(|r| r.config).ok_or_else(|| Refused::error("unknown_bot", "unknown bot"))
 }
 
 /// A bot's setup and routines, as `list_team` and the changes return it.
@@ -386,7 +396,7 @@ fn text(args: &Value, key: &str) -> Result<Option<String>> {
     match &args[key] {
         Value::Null => Ok(None),
         Value::String(s) => Ok(Some(s.trim().to_owned())),
-        _ => bail!("{key} must be text"),
+        _ => Err(Refused::error("input", format!("{key} must be text"))),
     }
 }
 
@@ -404,7 +414,8 @@ fn setup_patch(args: &Value, fallbacks: &[crate::store::Fallback]) -> Result<Map
     }
     if !args["modelOptions"].is_null() {
         let options = args["modelOptions"].as_object().filter(|o| o.values().all(Value::is_string));
-        let options = options.context("modelOptions must map each setting's id to its value")?;
+        let options =
+            options.ok_or_else(|| Refused::error("input", "modelOptions must map each setting's id to its value"))?;
         patch.insert("modelOptions".into(), options.clone().into());
     }
     if !args["fallbacks"].is_null() {
@@ -416,7 +427,7 @@ fn setup_patch(args: &Value, fallbacks: &[crate::store::Fallback]) -> Result<Map
     for (key, allowed) in [("avatarColor", &AVATAR_COLORS[..]), ("avatarShape", &AVATAR_SHAPES[..])] {
         if let Some(value) = text(args, key)? {
             if !allowed.contains(&value.as_str()) {
-                bail!("{key} must be one of: {}", allowed.join(", "));
+                return Err(Refused::error("input", format!("{key} must be one of: {}", allowed.join(", "))));
             }
             patch.insert(key.into(), value.into());
         }
@@ -468,7 +479,7 @@ fn routines(hub: &Hub, bot: &str, args: &Value, manager: &BotConfig) -> Result<(
     let list = match &args["routines"] {
         Value::Null => return Ok((vec![], vec![])),
         Value::Array(list) => list.clone(),
-        _ => bail!("routines must be a list"),
+        _ => return Err(Refused::error("input", "routines must be a list")),
     };
     if let Some(max) = manager.limits.count(LimitKey::CreatedRoutines).filter(|max| list.len() > *max) {
         return Err(Refused::error(

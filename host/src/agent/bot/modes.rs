@@ -177,7 +177,7 @@ impl Actor {
                 if on_fallback {
                     return Err(acp::Failure::error(acp::FailureKind::ModeMissing, message));
                 }
-                bail!(message);
+                return Err(super::StartFailure::error(super::StartKind::ModeMissing, message));
             }
         };
         let current = modes.and_then(|m| m.current.as_deref());
@@ -193,7 +193,9 @@ impl Actor {
         }
         if let Some((notice, kept)) = stand_in {
             self.notice(&notice, super::NoticeStyle::Info);
-            if let Some(kept) = kept.filter(|_| !on_fallback) {
+            // A thread's mode is its bot's (or its task's own), which `chat::work` gives it back at every host start:
+            // storing the stand-in on it made each start "put it right" again (`approvals_sync_failed` `stale`).
+            if let Some(kept) = kept.filter(|_| !on_fallback && !self.cfg.is_thread()) {
                 self.keep_stand_in(&kept);
             }
         }

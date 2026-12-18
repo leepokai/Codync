@@ -13,6 +13,7 @@ mod notice;
 mod offer;
 pub mod run;
 mod trust;
+pub(crate) use trust::codex_provider;
 
 pub use cache::Cache;
 pub(crate) use cache::snapshot;

@@ -640,6 +640,9 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         };
         return (kind, None);
     }
+    if let Some(f) = e.downcast_ref::<crate::agent::bot::StartFailure>() {
+        return (f.kind.category(), None);
+    }
     // A routine run's or workflow step's session setup ran past its time limit.
     if e.is::<crate::chat::work::SetupTimedOut>() {
         return ("setup_timeout", None);
@@ -770,6 +773,23 @@ mod tests {
         let limited = rpc_error(-32603, "x", Some("rate_limit"));
         assert_eq!(failure_kind(&limited).1.and_then(|r| r.kind.as_deref()), Some("rate_limit"));
         assert_eq!(code(&anyhow::anyhow!("something else")), ("other", None));
+    }
+
+    /// A turn that didn't start for a reason of the host's own names it, not `other` (`mode_missing` on the bot's own
+    /// agent, `no_session`, `not_running`, `none_started`), and a refused model option isn't `no_model`.
+    #[test]
+    fn a_turn_that_didnt_start_names_why() {
+        use crate::agent::bot::{StartFailure, StartKind};
+        use crate::agent::fallback::{Reason, reason};
+        let kind = |e: &anyhow::Error| failure_kind(e).0;
+        let mode = StartFailure::error(StartKind::ModeMissing, "Codex doesn't have plan");
+        assert_eq!((kind(&mode), reason::of(&mode)), ("mode_missing", None), "the bot's own agent: no fallback");
+        assert_eq!(kind(&StartFailure::no_session()), "no_session");
+        assert_eq!(kind(&StartFailure::not_running()), "not_running");
+        assert_eq!(kind(&StartFailure::error(StartKind::NoneStarted, "agent failed to start")), "none_started");
+        let option = StartFailure::error(StartKind::OptionRefused, "Couldn't select model o3 with effort=max");
+        assert_eq!(kind(&option), "option_refused");
+        assert_eq!(reason::of(&option), Some(Reason::ModelMissing), "the next agent may take it, as before");
     }
 
     #[test]

@@ -170,7 +170,6 @@ pub const FOLDER_VARS: &[&str] = &[
     "XDG_STATE_HOME",
     "PI_CODING_AGENT_DIR",
     "KIMI_CODE_HOME",
-    "KIMI_SHARE_DIR",
 ];
 
 pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
@@ -243,12 +242,10 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
             }
         }
         "kimi" => {
-            // Kimi Code (its installer's CLI, `kimi`) keeps its sessions and settings in `~/.kimi-code`; Kimi CLI, the
-            // registry's `kimi`, in `~/.kimi`.
+            // Kimi Code keeps its sessions and settings in `~/.kimi-code`; the archived Kimi CLI's `~/.kimi` it only
+            // reads, to import it.
             state.extend(var("KIMI_CODE_HOME"));
             state.push(home.join(".kimi-code"));
-            state.extend(var("KIMI_SHARE_DIR"));
-            state.push(home.join(".kimi"));
         }
         "goose" => {
             // Its sessions and logs; `~/.config/goose` (its settings and extensions) stays read only.
@@ -361,7 +358,7 @@ mod tests {
     fn kimi_writes_kimi_codes_home_and_goose_its_xdg_data_and_state() {
         let home = dirs::home_dir().expect("home");
         let kimi = footprint("kimi", &[]);
-        assert!(kimi.state.contains(&home.join(".kimi-code")) && kimi.state.contains(&home.join(".kimi")));
+        assert_eq!(kimi.state, [home.join(".kimi-code")]);
         assert!(kimi.locked.contains(&home.join(".kimi-code/config.toml")));
         let custom = footprint("kimi", &[("KIMI_CODE_HOME".into(), "/k".into())]).state;
         assert_eq!(custom[0], PathBuf::from("/k"));

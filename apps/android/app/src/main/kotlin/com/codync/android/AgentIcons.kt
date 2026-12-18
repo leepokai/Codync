@@ -30,6 +30,7 @@ import androidx.annotation.DrawableRes
     "junie" -> R.drawable.agent_junie
     "kilo" -> R.drawable.agent_kilo
     "kimchi" -> R.drawable.agent_kimchi
+    "kimi-code" -> R.drawable.agent_kimi_code
     "kimi" -> R.drawable.agent_kimi
     "minimax-code" -> R.drawable.agent_minimax_code
     "mistral-vibe" -> R.drawable.agent_mistral_vibe

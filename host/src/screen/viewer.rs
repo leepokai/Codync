@@ -157,7 +157,7 @@ impl Screen {
 
     /// The helper ended `session` because its stream failed (`error`): it ends as failed, saying why. Whether it was
     /// removed, as [`Screen::remove_session`] says.
-    #[cfg(any(unix, test))]
+    #[cfg(unix)]
     pub(super) fn session_failed(&self, session: &str, error: ScreenError) -> bool {
         if let Some(viewer) = self.sessions.locked().get_mut(session) {
             viewer.state = ViewerState::Failed(Some(error));

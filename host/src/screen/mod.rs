@@ -110,6 +110,7 @@ struct Control {
 /// paths and devices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(windows, expect(dead_code, reason = "only the Linux helper reports a failed stream"))]
 pub enum ScreenError {
     /// The helper couldn't answer the viewer's offer.
     Answer,
@@ -124,7 +125,7 @@ pub enum ScreenError {
 impl ScreenError {
     /// The kind the Linux helper's `session` notice names (`apps/screen-linux/src/bus.rs`); one it doesn't know is
     /// the stream's.
-    #[cfg(any(unix, test))]
+    #[cfg(unix)]
     fn from_helper(kind: Option<&str>) -> Self {
         match kind {
             Some("capture") => Self::Capture,

@@ -105,11 +105,42 @@ export function d1(sql: string): unknown[] {
  * doesn't leave it frozen for every later one: the next `attach()` thaws it. */
 const frozenNote = () => join(sandbox().home, 'e2e-frozen-host')
 
-/** Freezes the sandbox host, still connected and answering nothing, until the function it returns. Not on Windows. */
+/** The process listening on TCP `port`: `lsof`, or on Windows `netstat`'s owning PID column. */
+function listener(port: number) {
+  if (process.platform !== 'win32') return Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${port}`], { encoding: 'utf8' }).trim())
+  // "  TCP    0.0.0.0:19300    0.0.0.0:0    LISTENING    4242"
+  const row = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' })
+    .split(/\r?\n/)
+    .map((line) => line.trim().split(/\s+/))
+    .find((cols) => cols[3] === 'LISTENING' && cols[1]?.endsWith(`:${port}`))
+  if (!row) throw new Error(`Nothing listens on port ${port}.`)
+  return Number(row[4])
+}
+
+/**
+ * Stops (`freeze`) or lets go on a process. Windows has no SIGSTOP: ntdll's NtSuspendProcess / NtResumeProcess do the
+ * same for every thread of the process, called through PowerShell.
+ */
+function suspend(pid: number, freeze: boolean) {
+  if (process.platform !== 'win32') return void process.kill(pid, freeze ? 'SIGSTOP' : 'SIGCONT')
+  const call = freeze ? 'NtSuspendProcess' : 'NtResumeProcess'
+  const script = `Add-Type -Namespace E2E -Name Nt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int ${call}(IntPtr h);'
+$status = [E2E.Nt]::${call}((Get-Process -Id ${pid} -ErrorAction Stop).Handle)
+if ($status -ne 0) { throw "${call}: NTSTATUS $status" }`
+  try {
+    execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: 'pipe' })
+  } catch (error) {
+    // The process is gone: Get-Process finds no such ID.
+    if (!String((error as { stderr?: Buffer }).stderr ?? '').includes('Cannot find a process')) throw error
+    throw Object.assign(new Error(`No process ${pid}`), { code: 'ESRCH' })
+  }
+}
+
+/** Freezes the sandbox host, still connected and answering nothing, until the function it returns. */
 export function freezeHost() {
-  const pid = Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${sandbox().port}`], { encoding: 'utf8' }).trim())
+  const pid = listener(sandbox().port)
   writeFileSync(frozenNote(), String(pid))
-  process.kill(pid, 'SIGSTOP')
+  suspend(pid, true)
   return thawHost
 }
 
@@ -119,7 +150,7 @@ function thawHost() {
   const pid = Number(readFileSync(frozenNote(), 'utf8'))
   rmSync(frozenNote(), { force: true })
   try {
-    process.kill(pid, 'SIGCONT')
+    suspend(pid, false)
   } catch (error) {
     // The host it froze has gone since (the sandbox restarted): nothing to thaw.
     if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error

@@ -1211,38 +1211,7 @@ class RestoredHistoryTest {
     @Test fun aRepairedEditRechecksBothAttemptIdentitiesAfterRelaunchBeforeSending() =
         withStore(query = { page() }, head = 310, chatOpen = false) {
             val (task, original, draft) = restoredQueuedDraft()
-            val earlier = editReceipt(original, draft.nonce, "queued").copy(id = "earlier-edit", seq = 32, rev = 307)
-            val next = UUID.randomUUID().toString()
-            val failed = editReceipt(original, next, "failed")
-            withHistoryStream(308, 0) {
-                val sync = requireNotNull(state.first { it.threadRetrySync() != null }.threadRetrySync())
-                val held = draft.asThreadAttempt(40)
-                mutableState.update { it.copy(drafts = mapOf(held.botId to held)).restoringThreadAttempts() }
-                val removed = earlier.copy(rev = 308, data = JsonObject(earlier.data + ("removed" to JsonPrimitive(true))))
-                receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(original.botId, removed)))
-                mutableState.update { it.retryingThreadSend(task.id, held.nonce).preparingThreadRetry(task.id, held.nonce, sync, next) }
-                val later = requireNotNull(state.value.threadAttempt(next))
-                assertEquals(setOf(draft.nonce), later.priorThreadRemovals)
-                restoreEditWithMissingAttachment(later, failed)
-                val checked = mutableListOf<String>()
-                val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
-                    val request = payload().jsonObject
-                    when (method) {
-                        "threadEntries" -> page()
-                        "history" -> {
-                            val entryId = requireNotNull(request.text("entryId"))
-                            checked += entryId
-                            if (entryId == failed.id) page(failed) else page()
-                        }
-                        else -> error("Repair must not write: $method")
-                    }
-                }
-                retryThreadSend(task.id, state.value.threadSends.getValue(task.id).single()) { link }
-                actions[threadDraftSendKey(draft.botId)]?.join()
-                assertEquals(listOf(earlier.id, failed.id), checked)
-                assertTrue(state.value.threadSends.isEmpty())
-                draftWriter?.join()
-            }
+            val (earlier, failed) = repairEditAfterMissingAttachment(task, original, draft)
 
             val parent = Job()
             val fresh = AppStore(application, local, state.value.computer, local.contextId, 0, parent, {}, {})
@@ -1255,7 +1224,7 @@ class RestoredHistoryTest {
                 fresh.withHistoryStream(308, 0) {
                     val sync = requireNotNull(fresh.state.first { it.threadRetrySync() != null }.threadRetrySync())
                     val repaired = fresh.state.value.drafts.getValue(draft.botId)
-                    val prior = mapOf(draft.nonce to earlier.id, next to failed.id)
+                    val prior = mapOf(draft.nonce to earlier.id, requireNotNull(failed.clientNonce) to failed.id)
                     assertEquals(prior, repaired.priorThreadSends)
                     assertEquals(setOf(draft.nonce), repaired.priorThreadRemovals)
                     assertEquals(2, repaired.files.size)
@@ -1370,6 +1339,126 @@ class RestoredHistoryTest {
                 parent.cancel()
             }
         }
+
+    @Test fun replacingTheLastMissingAttachmentAfterRelaunchChecksBothPriorSends() =
+        withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            val (earlier, failed) = repairEditAfterMissingAttachment(task, original, draft)
+            val key = threadDraftKey(BOT, task.id)
+            val repaired = state.value.drafts.getValue(key)
+            val prior = mapOf(draft.nonce to earlier.id, requireNotNull(failed.clientNonce) to failed.id)
+            assertEquals(prior, repaired.priorThreadSends)
+            assertEquals(setOf(draft.nonce), repaired.priorThreadRemovals)
+
+            editDraft(key, "")
+            for (file in repaired.files) {
+                removeDraftFile(key, file)
+                actions["draft-file:${file.key}"]?.join()
+            }
+            editDraft(BOT, "Ordinary draft")
+            editDraft(BOT, "")
+            assertNull(state.value.drafts[BOT])
+            val emptyEdit = repaired.copy(text = "", files = emptyList(), missingThreadEditFiles = emptyList())
+            assertEquals(emptyEdit.copy(missingThreadEditFiles = listOf("missing.txt")), state.value.drafts[key])
+            removeMissingThreadEditFile(key, "missing.txt")
+            draftWriter?.join()
+            assertEquals(emptyEdit, state.value.drafts[key])
+            assertEquals(emptyEdit, withContext(Dispatchers.IO) { DraftBook(local.directory, id).read().single() })
+
+            val parent = Job()
+            val fresh = AppStore(application, local, state.value.computer, local.contextId, 0, parent, {}, {})
+            try {
+                fresh.open()
+                assertEquals(emptyEdit, fresh.state.value.drafts[key])
+                fresh.applyMirrorBatch(listOf(hello(308), MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 306, work = listOf(task)))))
+                fresh.refresh()
+                fresh.watchThread(original.botId)
+                fresh.mutableState.update { it.copy(threadEntries = mapOf(original.botId to emptyList())) }
+                fresh.withHistoryStream(308, 0) {
+                    val sync = requireNotNull(fresh.state.first { it.threadRetrySync() != null }.threadRetrySync())
+                    val sent = earlier.copy(data = JsonObject(earlier.data + ("status" to JsonPrimitive("sent"))))
+                    val calls = mutableListOf<Pair<String, JsonObject>>()
+                    val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
+                        val request = payload().jsonObject
+                        calls += method to request
+                        when (method) {
+                            "threadEntries" -> page()
+                            "history" -> when (request.text("entryId")) {
+                                earlier.id -> page(sent)
+                                failed.id -> page(failed)
+                                else -> error("Unexpected receipt check: $request")
+                            }
+                            else -> error("A restored send must not upload or write: $method")
+                        }
+                    }
+                    var linkReads = 0
+                    var queued = false
+                    suspend fun submit() {
+                        fresh.sendToThread(BOT, task.id, original.botId, key, "", acceptedLink = { linkReads++; link }, onQueued = { queued = true })
+                        fresh.actions[threadDraftSendKey(key)]?.join()
+                    }
+                    submit()
+                    assertEquals(0, linkReads)
+                    assertFalse(queued)
+                    assertTrue(fresh.state.value.threadSends.isEmpty())
+
+                    val replacement = withContext(Dispatchers.IO) {
+                        val file = File(AttachmentFiles.outgoingFolder(local.directory), "replacement").apply { writeText("new file") }
+                        OutgoingFile(file.path, "missing.txt", file.length())
+                    }
+                    fresh.addDraftFiles(key, listOf(replacement))
+                    submit()
+                    assertEquals(listOf(
+                        "threadEntries" to body("botId" to BOT, "threadId" to original.botId),
+                        "history" to body("botId" to original.botId, "entryId" to earlier.id),
+                        "history" to body("botId" to original.botId, "entryId" to failed.id),
+                    ), calls)
+                    assertEquals(THREAD_DRAFT_ALREADY_SENT, fresh.state.value.threadDraftNotice?.message)
+                    assertFalse(queued)
+                    assertTrue(fresh.state.value.threadSends.isEmpty())
+                    assertEquals(emptyEdit.copy(files = listOf(replacement)), fresh.state.value.drafts[key])
+                }
+            } finally {
+                fresh.retire(unregister = false)
+                parent.cancel()
+            }
+        }
+
+    private suspend fun AppStore.repairEditAfterMissingAttachment(task: WorkTask, original: Entry, draft: ComposerDraft): Pair<Entry, Entry> {
+        val earlier = editReceipt(original, draft.nonce, "queued").copy(id = "earlier-edit", seq = 32, rev = 307)
+        val next = UUID.randomUUID().toString()
+        val failed = editReceipt(original, next, "failed")
+        withHistoryStream(308, 0) {
+            val sync = requireNotNull(state.first { it.threadRetrySync() != null }.threadRetrySync())
+            val held = draft.asThreadAttempt(40)
+            mutableState.update { it.copy(drafts = mapOf(held.botId to held)).restoringThreadAttempts() }
+            val removed = earlier.copy(rev = 308, data = JsonObject(earlier.data + ("removed" to JsonPrimitive(true))))
+            receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(original.botId, removed)))
+            mutableState.update { it.retryingThreadSend(task.id, held.nonce).preparingThreadRetry(task.id, held.nonce, sync, next) }
+            val later = requireNotNull(state.value.threadAttempt(next))
+            assertEquals(setOf(draft.nonce), later.priorThreadRemovals)
+            restoreEditWithMissingAttachment(later, failed)
+            val checked = mutableListOf<String>()
+            val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
+                val request = payload().jsonObject
+                when (method) {
+                    "threadEntries" -> page()
+                    "history" -> {
+                        val entryId = requireNotNull(request.text("entryId"))
+                        checked += entryId
+                        if (entryId == failed.id) page(failed) else page()
+                    }
+                    else -> error("Repair must not write: $method")
+                }
+            }
+            retryThreadSend(task.id, state.value.threadSends.getValue(task.id).single()) { link }
+            actions[threadDraftSendKey(draft.botId)]?.join()
+            assertEquals(listOf(earlier.id, failed.id), checked)
+            assertTrue(state.value.threadSends.isEmpty())
+            draftWriter?.join()
+        }
+        return earlier to failed
+    }
 
     private fun editReceipt(original: Entry, nonce: String, status: String) =
         original.copy(id = "edited-entry", seq = 34, rev = 308, data = buildJsonObject {

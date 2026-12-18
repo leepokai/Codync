@@ -42,6 +42,10 @@ data class ComposerDraft(val botId: String, val text: String = "",
     val missingThreadEditFiles: List<String?> = emptyList(),
     @Transient internal val threadSendOn: ThreadRetrySync? = null)
 
+// A repaired edit keeps its earlier send identities even while waiting for replacement content.
+internal val ComposerDraft.shouldKeepRecord: Boolean
+    get() = text.isNotEmpty() || files.isNotEmpty() || threadSendAt != null || repairedThreadEdit
+
 /** One bounded draft book per account/computer; a draft's nonce also identifies its durable send. */
 class DraftBook(private val directory: File, private val computerId: String) {
     private val file = bookFile(directory, computerId)
@@ -118,7 +122,7 @@ class DraftBook(private val directory: File, private val computerId: String) {
                 }
                 else -> draft.copy(files = draft.files.filter { it.upload != null || File(it.path).isFile })
             }
-        }.filter { it.text.isNotEmpty() || it.files.isNotEmpty() || it.threadSendAt != null || it.repairedThreadEdit }
+        }.filter { it.shouldKeepRecord }
         val lost = drafts.sumOf { it.files.size } - kept.sumOf { it.files.size }
         if (lost > 0) save(kept)
         return kept to lost

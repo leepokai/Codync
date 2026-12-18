@@ -6,7 +6,7 @@ use gst::prelude::*;
 use serde_json::Value;
 
 /// Hardware encoders first; x264 is the always-there fallback.
-const ENCODERS: &[&str] = &[
+pub(crate) const ENCODERS: &[&str] = &[
     "vah264lpenc",
     "vah264enc",
     "nvh264enc",

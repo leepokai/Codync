@@ -66,7 +66,7 @@ It leaves alone whatever CI fails on by itself, style preferences, and docs.
 | Something it can't prove, a bug the diff didn't touch, a large refactor idea | One line in the pull request, no code change |
 | A proven problem whose fix is big | Doesn't fix it: the pull request opens with it at the top and **waits for the user** |
 
-**Proven** means a test that fails before the fix, or, when a test is impractical, the input, the lines it goes through and the wrong result. **Big** means any of: it changes what the wire means, the database schema or `MIN_APP`; it touches more than 3 files the diff didn't (porting to other clients doesn't count); it replaces the design; it needs a product choice.
+**Proven** means a test that fails before the fix, or, when a test is impractical, the input, the lines it goes through and the wrong result; an agent's bug is proven by a CI run of its latest CLI against the mocked model, the `agent-upstream` workflow dispatched on the branch ([real agents](test-stack.md#real-agents)). **Big** means any of: it changes what the wire means, the database schema or `MIN_APP`; it touches more than 3 files the diff didn't (porting to other clients doesn't count); it replaces the design; it needs a product choice.
 
 The reviewer first settles the `check` list: what the [security check](security-check.md) and the review's judge found. A security finding it doesn't fix, even one it thinks doesn't hold, holds the merge; so does the whole list on a diff of docs alone, which has no reviewer.
 

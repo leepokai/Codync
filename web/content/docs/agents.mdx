@@ -66,6 +66,8 @@ With `agy` 1.5.5 or later installed, Codync runs Google Antigravity through `agy
 
 Behind a proxy or VPN, agents use the same proxy as the rest of the computer. On a Mac with a proxy on in **System Settings → Network → Details → Proxies** (tools such as Clash and Surge turn it on for you), Codync gives the agents it starts that web and secure web proxy and its list of hosts to bypass, and always lets their connections to the computer itself go direct. An agent gets the proxy as it is when the agent starts: after turning a proxy on or off, choose **Restart host** in Codync's menu bar menu, so the agents start again with it. Earlier versions didn't, so with a SOCKS proxy on, every Google Antigravity session failed with "Internal error (connecting through a SOCKS proxy requires python-socks)": update Codync on that computer to fix it.
 
+Codync runs Kimi Code, Moonshot's current agent, never the Kimi CLI it replaced. Earlier versions of Codync downloaded and ran that archived Kimi CLI when `kimi` wasn't installed. Codync doesn't count an old Kimi CLI `kimi` (one installed with `uv` or `pip`) as Kimi Code: until you install Kimi Code, a Kimi bot runs Kimi Code's own package through Node.js instead. Install Kimi Code from **Extensions** or with its installer, which renames the old command to `kimi-legacy`, then sign in with `kimi login`: Kimi Code keeps its own sign-in in `~/.kimi-code`, not the old CLI's.
+
 On Windows, Antigravity's downloaded server unpacks itself into a `_MEI…` folder of about 130 MB in `%TEMP%` each time it starts, and removes it when it stops. Earlier versions of Codync ended it before it could, and a forced stop still does: updating Codync or restarting its host while Antigravity runs, signing out of Windows, or a crash. To get that space back, delete the `_MEI…` folders in `%TEMP%` that hold a `google3` folder while no Antigravity bot is working.
 
 WorkBuddy is separate from CodeBuddy Code. Codync runs the CLI bundled in the WorkBuddy app: `WorkBuddy AI.app` (from workbuddy.ai) or `WorkBuddy.app` (from codebuddy.cn) on macOS, or its install folder on Windows (`%LOCALAPPDATA%\Programs\WorkBuddy AI` or `WorkBuddy`). That CLI only ships WorkBuddy's lite build, so Codync starts it the way the app does. It runs on Node.js: if the computer has none, Codync offers to add its own. Codync does not install WorkBuddy, and there is no Linux build, so Codync on Linux doesn't list it. Sign in from Codync: the WorkBuddy app's login stays in the app, so this CLI asks again and opens a browser. A `codebuddy` command on your `PATH` stays CodeBuddy Code.
@@ -75,6 +77,15 @@ DeepSeek Harness runs its own `dsh --profile acp` mode; a `dsh` too old to have 
 Doubao runs its own `doubao acp serve` mode, added in Doubao CLI 2.38. The CLI ships for Apple silicon Macs, 64-bit Windows and 64-bit Linux, so other computers don't list it. Sign in with `doubao login` (a QR code in the terminal). A Doubao CLI older than 2.38 has no ACP mode and fails to start with the command that updates it. Install it from the npm registry (`registry.npmjs.org`); a mirror can miss the package or its native build.
 
 Hermes Agent runs its own `hermes acp` mode, with the provider and model you pick in `hermes acp --setup`. On Windows, Codync also finds it in its install folders (`%LOCALAPPDATA%\hermes\bin`) without a `PATH` change. Hermes and Gemini CLI keep a memory of their own that every bot on them shares; see [Memory](/docs/memory#agents-with-a-memory-of-their-own).
+
+## Cursor and folders it doesn't trust
+
+Cursor won't work in a folder you haven't trusted in Cursor itself, because a folder's own `.cursor` settings (its MCP servers and rules) load once it's trusted. The first time a Cursor bot or thread is refused a folder, its chat shows a card naming the folder:
+
+- **Trust** lets Cursor trust that folder from now on. Codync starts Cursor again with Cursor's own `--trust` option and sends your message again. A project you trust also covers the worktrees its threads work in.
+- **Not now** leaves the folder untrusted and the bot stopped. Your next message asks again.
+
+Codync's own empty folders, such as the one it checks Cursor's models in, need no card. A Cursor bot you gave a command of your own gets no card either, since Codync never changes that command: its chat shows Cursor's message, and you add `--trust` to the command yourself.
 
 ## Other agents from the ACP registry
 

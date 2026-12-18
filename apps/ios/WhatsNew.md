@@ -8,15 +8,23 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.65.0
 ### zh-Hant
+- Cursor 在還沒信任過的資料夾裡不肯啟動時，聊天裡會跳出卡片問你要不要讓 Cursor 信任這個資料夾；按「信任」才會用 Cursor 官方的 --trust 重新啟動並重送訊息，之後同一個資料夾不會再問。按「暫時不要」則 Bot 停下並說明原因，下一則訊息會再問一次。
 - 「網路」頁的「誰能在這裡做什麼」現在也列出預設規則，例如任何 App、任何電腦，以及你自己的 thread 和 Bot 之間；改過的會寫出原本的預設。在電腦上更改。
 - 訊息框的「+」選單新增「相機」：直接在訊息框打開相機拍照，照片會像從相簿選的一樣附加到訊息裡；「…」可以切換前後鏡頭和閃光燈。
 - 模型面板頂端的「切換回去」列和下方選中的模型之間留出間距，寬度也對齊了。
 - 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
+- 兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
+- 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
+- 用 Gemini 做語音輸入或朗讀時，回答較慢不會再於 15 秒就失敗；OpenAI 或 Gemini 忙線時會自動再試。
 ### en-US
+- When Cursor won't start in a folder it hasn't trusted, the chat asks whether Cursor may trust it. Trust starts Cursor again with its own --trust option and resends your message, and that folder isn't asked about again; Not now leaves the bot stopped and says why, and your next message asks again.
 - Network's "Who may do what here" now lists the defaults too, such as any app, any computer and between your own threads and bots, and says what a changed one came as. Change them on the computer.
 - Camera in the message box's + menu: take a photo right in the box and it's attached like one from Photos; "…" switches between the front and back camera and sets the flash.
 - In the model panel, the Switch back row now sits apart from the model in use, at the same width as the list.
 - A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
+- A conversation between two bots names the thread that asked and opens it.
+- Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
+- Dictation and speech with Gemini no longer fail when an answer takes longer than 15 seconds, and a busy OpenAI or Gemini is asked again.
 
 ## 2.64.3
 ### zh-Hant
@@ -24,23 +32,19 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 同一個登入可以再加一次，搭配還沒用過的模型；清單裡已用掉的模型會標示為無法選擇。
 - thread 收到別的 thread 或外部 App 傳來的訊息時，會以引用顯示並寫明是誰傳的；那一輪因為對方權限較低而改用較嚴格的模式時也會寫出來。
 - 你或外部 App 開的 thread 問了 Bot 的聊天，聊天裡會留一列「訊息來自」，點了就打開那個 thread。
-- 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot，回覆會回到發問的那個 thread；兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
+- 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot，回覆會回到發問的那個 thread。
 - Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會自動消失。
 - 同一個 routine 連續的執行，不論相隔多久（例如一天兩次），都會合併成一行並顯示次數，例如「Routine · Check in (13)」，上方時間是最近一次執行的時間。
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應訊息。
-- 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
-- 用 Gemini 做語音輸入或朗讀時，回答較慢不會再於 15 秒就失敗；OpenAI 或 Gemini 忙線時會自動再試。
 ### en-US
 - Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
 - Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
 - A message from another thread or an outside app shows in a thread as a quote that says who sent it, and whether its turn ran in a stricter mode for it.
 - When a thread you or an outside app started asks the bot's chat, the chat keeps a "Message from" line that opens the thread.
-- Any thread but a plan thread can ask your other bots on this computer; the answer comes back to that thread, and the bots' conversation names it and opens it.
+- Any thread but a plan thread can ask your other bots on this computer; the answer comes back to that thread.
 - When a bot moves to another agent or login, its old sign-in card and "Needs you" badge go away.
 - A routine's runs in a row now share one counted line however far apart they are (twice a day, say), such as "Routine · Check in (13)", under the time of its latest run.
 - The computer keeps answering when many bots work on long chats at once.
-- Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
-- Dictation and speech with Gemini no longer fail when an answer takes longer than 15 seconds, and a busy OpenAI or Gemini is asked again.
 
 ## 2.64.0
 ### zh-Hant

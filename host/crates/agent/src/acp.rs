@@ -238,6 +238,8 @@ pub enum FailureKind {
     ModeMissing,
     /// The agent exited losing a race with another of its processes started at once ([`first_session`]).
     StartRace,
+    /// The agent refuses to work in a folder its user never trusted (`trust`): it starts there only with its trust flag.
+    FolderUntrusted,
 }
 
 #[derive(Debug)]

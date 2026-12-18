@@ -97,6 +97,17 @@ Environment secrets, read only by the `deploy` job of `cloudflare-deploy.yml` ([
 
 The R2, rate limit and Durable Object bindings of the Workers need no extra permission: `wrangler deploy` uploads the Worker with them declared and doesn't call their own APIs. The `cloud/` Worker's own secrets (above) stay in Cloudflare and are not touched by a deploy.
 
+## GitHub environment `agent-upstream`
+
+Read only by the last step of the `cursor` job of `agent-upstream.yml`, Cursor's one real turn in the upstream agent
+check ([real agents](../guides/test-stack.md#real-agents)); no other job has the environment, so none of the other
+agents' CLIs runs beside the key. A fork's pull request gets no secrets and skips the job. Set with
+`gh secret set CURSOR_API_KEY --env agent-upstream`. Not in `.env.<env>`: CI is its only user.
+
+| Secret | Environments | What it does | Lost or leaked |
+|---|---|---|---|
+| `CURSOR_API_KEY` | agent-upstream | A Grok Build API key (`codync-ci-agent-upstream`; Cursor's CLI keys moved to Grok Build) that the Cursor CLI runs one short turn on, pinned to the cheapest model in `tools/agent-upstream/accepted.json`; it expires, and a missing or refused key fails the job with its `renew` message | Delete it at grok.com/dashboard, make a new one, set it again |
+
 ## Sign-in providers (in Clerk)
 
 Clerk holds these as an SSO connection's custom credentials ([accounts and SSH](../guides/accounts-and-ssh.md)).

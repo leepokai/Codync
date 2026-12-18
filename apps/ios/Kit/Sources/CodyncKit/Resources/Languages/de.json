@@ -3054,5 +3054,10 @@
   "Restore default": "Standard wiederherstellen",
   "Messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it.": "Nachrichten, die sich deine Threads und Bots hier schicken, Antworten eingeschlossen. Was du schreibst, Aufgaben, die ein Chat an seine Threads gibt, und deren Berichte fallen nicht darunter.",
   "The first rule that matches decides. Answers to this computer's own messages always get in.": "Die erste passende Regel entscheidet. Antworten auf die eigenen Nachrichten dieses Computers kommen immer an.",
-  "←/→ level · d default · n add rule · esc back": "←/→ Stufe · d Standard · n Regel hinzufügen · esc zurück"
+  "←/→ level · d default · n add rule · esc back": "←/→ Stufe · d Standard · n Regel hinzufügen · esc zurück",
+  "Trust": "Vertrauen",
+  "Trusted": "Vertraut",
+  "Not trusted": "Nicht vertraut",
+  "trusts": "vertrauen",
+  "The answer didn't reach the computer. Try again.": "Die Antwort hat den Computer nicht erreicht. Versuche es noch einmal."
 }

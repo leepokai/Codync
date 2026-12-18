@@ -154,7 +154,12 @@ impl Signaling {
 impl Viewer {
     /// The viewer is done: watchers close it and its candidate stream reports `reason`.
     fn fail(&mut self, reason: &str) {
-        self.state = ViewerState::Failed;
+        self.state = ViewerState::Failed(None);
+        self.end_signaling(reason);
+    }
+
+    /// Its candidate stream reports `reason` and ends; how far the session got stays as it was.
+    pub(super) fn end_signaling(&self, reason: &str) {
         if let Some(signaling) = &self.signaling {
             signaling.fail(reason);
         }
@@ -257,12 +262,6 @@ impl Screen {
         }
     }
 
-    pub(super) fn fail_signaling(&self, session: &str, message: &str) {
-        if let Some(viewer) = self.sessions.locked().get_mut(session) {
-            viewer.fail(message);
-        }
-    }
-
     /// Candidate delivery ends with the channel; established media has its own lifetime.
     fn signaling_disconnected(&self, session: &str) -> bool {
         let mut sessions = self.sessions.locked();
@@ -272,7 +271,7 @@ impl Screen {
         #[cfg(not(any(unix, test)))]
         let connected = false;
         let Some(signaling) = viewer.signaling.as_mut() else { return false };
-        if viewer.state != ViewerState::Failed && (connected || signaling.complete()) {
+        if !matches!(viewer.state, ViewerState::Failed(_)) && (connected || signaling.complete()) {
             signaling.detached = true;
             return false;
         }

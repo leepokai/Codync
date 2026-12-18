@@ -24,6 +24,8 @@ impl Inflight {
     const FOLLOW_UP: &str = "follow_up";
     const HOLD: &str = "hold";
     const ROW: &str = "row";
+    /// Words from elsewhere hold it (`Hold::away`): what it may send stays as narrow after a restart.
+    const AWAY: &str = "away";
 
     /// The turn of `bot` that is marked as running, if one is.
     pub(super) fn load(store: &Store, bot: &str) -> Option<Self> {
@@ -62,6 +64,10 @@ impl Inflight {
                     let carried = Level::parse(parts.next()?)?.ceiling();
                     hold = Some(Hold::thread(said, carried));
                 }
+                Self::AWAY => {
+                    let held = hold.unwrap_or(Hold::FREE);
+                    hold = Some(Hold { away: true, ..held });
+                }
                 Self::ROW if !own_row => {
                     own_row = true;
                     let row = Level::parse(parts.next()?)?.ceiling();
@@ -87,6 +93,9 @@ impl Inflight {
         }
         if self.own_row || hold.row.is_ceiling() {
             let _ = write!(out, " {} {}", Self::ROW, Level::of(hold.row).word());
+        }
+        if hold.away {
+            let _ = write!(out, " {}", Self::AWAY);
         }
         out
     }
@@ -138,6 +147,10 @@ mod tests {
         assert_eq!(Inflight::parse(&held.mark()), Some(held));
         let both = Inflight { started: 42, follow_up: Some(2), hold: Some(Hold::message(Access::Ask)), own_row: false };
         assert_eq!(Inflight::parse(&both.mark()), Some(both));
+        // Another computer's words: what the turn may send stays as narrow after a restart.
+        let away = Inflight { started: 42, follow_up: None, hold: Some(Hold::away(Access::Ask)), own_row: false };
+        assert_eq!(away.mark(), "42 hold allow ask away");
+        assert_eq!(Inflight::parse(&away.mark()), Some(away));
     }
 
     /// The user changes this computer's own row between the cut-off turn and the host that resumes it.

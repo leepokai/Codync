@@ -28,6 +28,7 @@ mod elicitations;
 mod fallback;
 mod fast_mode;
 mod files;
+mod folder_trust;
 mod fork;
 mod handover;
 mod held;
@@ -260,6 +261,9 @@ pub(crate) struct Conn {
     command: String,
     /// True when this process was started with Antigravity's `--dangerously-skip-permissions` flag.
     pub(crate) turbo: bool,
+    /// Started with its agent's trust flag (`agent::folder_trust`): a process started before the user trusted the
+    /// folder stops before the next turn, so the next one gets it.
+    pub(crate) trusted: bool,
     /// What the agent said it can do with sessions besides creating them. A reopened session's replay is thrown away
     /// (`drop_replay`), as the host keeps the chat itself.
     sessions: Capabilities,
@@ -715,6 +719,14 @@ impl Actor {
         data["author"] = self.author().into();
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
+        }
+        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld.
+        let held = self.hub.ceilings.held(&self.cfg.id);
+        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.access().is_ceiling() {
+            crate::chat::work::level::stamp(&mut data, held.access());
+            if held.away {
+                data[crate::chat::work::level::ELSEWHERE] = true.into();
+            }
         }
         self.hub.add_entry(&self.lane, kind, turn, &data)
     }

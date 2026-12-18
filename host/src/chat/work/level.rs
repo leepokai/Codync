@@ -29,6 +29,9 @@ pub const ROW: &str = "rowLevel";
 /// on too, even inside the same app.
 pub const CARRIED: &str = "carried";
 
+/// Marks a room message that holds words from elsewhere (`Hold::away`): only a turn that can't message on reads them.
+pub const ELSEWHERE: &str = "fromElsewhere";
+
 /// Keeps `level` on the message `data`.
 pub fn stamp(data: &mut Value, level: Access) {
     data[FIELD] = Level::of(level).word().into();

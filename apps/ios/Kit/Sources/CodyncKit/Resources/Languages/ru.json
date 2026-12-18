@@ -3054,5 +3054,10 @@
   "Restore default": "Вернуть значение по умолчанию",
   "Messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it.": "Сообщения, которые ваши потоки и боты отправляют здесь друг другу, включая ответы. Не касается того, что пишете вы, работы, которую чат поручает своим потокам, и их отчётов.",
   "The first rule that matches decides. Answers to this computer's own messages always get in.": "Решает первое подходящее правило. Ответы на сообщения этого компьютера проходят всегда.",
-  "←/→ level · d default · n add rule · esc back": "←/→ уровень · d по умолчанию · n добавить правило · esc назад"
+  "←/→ level · d default · n add rule · esc back": "←/→ уровень · d по умолчанию · n добавить правило · esc назад",
+  "Trust": "Доверять",
+  "Trusted": "Доверенная",
+  "Not trusted": "Не доверенная",
+  "trusts": "доверять",
+  "The answer didn't reach the computer. Try again.": "Ответ не дошёл до компьютера. Попробуйте ещё раз."
 }

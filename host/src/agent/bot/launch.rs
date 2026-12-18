@@ -85,7 +85,7 @@ pub(crate) async fn resolve_candidate(
     Ok((backends::prepare_launch(&cfg.backend, server, cmd, env).await?, server))
 }
 
-fn has_own_command(cfg: &BotConfig) -> bool {
+pub(super) fn has_own_command(cfg: &BotConfig) -> bool {
     cfg.command.as_deref().is_some_and(|c| !c.trim().is_empty())
 }
 
@@ -317,6 +317,7 @@ impl Conn {
             init,
             command: command.to_owned(),
             turbo: command.split_whitespace().any(|part| part == codync_agent::turbo::SKIP_PERMISSIONS),
+            trusted: codync_agent::trust::in_command(command),
             servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
             sessions,
             loaded: HashMap::new(),

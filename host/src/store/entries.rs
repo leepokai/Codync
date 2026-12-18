@@ -459,6 +459,16 @@ impl Store {
         )
     }
 
+    /// The pending folder trust cards of agent `backend` (`market::folder_trust`), in any chat.
+    pub fn pending_folder_trusts(&self, backend: &str) -> Result<Vec<Entry>> {
+        self.waiting_where(
+            "json_extract(data, '$.connectionRequest.kind') = 'folderTrust'
+               AND json_extract(data, '$.connectionRequest.status') = 'pending'
+               AND json_extract(data, '$.connectionRequest.backend') = ?1",
+            [backend],
+        )
+    }
+
     /// Bot `bot`'s pending agent sign-in cards, whatever agent each waits on, in any chat (a room's included), but
     /// not its background threads' (marked as the thread's task) nor one a rewind took. Read as each turn ends.
     pub fn pending_sign_ins_of(&self, bot: &str) -> Result<Vec<Entry>> {
@@ -495,7 +505,7 @@ impl Store {
     pub fn requests_waiting_since_before(&self, cutoff: i64) -> Result<Vec<Entry>> {
         self.waiting_where(
             "created_at < ?1 AND json_extract(data, '$.connectionRequest.status') = 'pending'
-               AND json_extract(data, '$.connectionRequest.kind') IS NOT 'agent'",
+               AND json_extract(data, '$.connectionRequest.kind') NOT IN ('agent', 'folderTrust')",
             [cutoff],
         )
     }

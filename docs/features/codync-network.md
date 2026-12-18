@@ -455,12 +455,20 @@ A request is a turn of the recipient's chat in its conversation with the sender,
 the turn's start. An answer is a turn where the sender asked: its own chat or a conversation. An answer that gets past
 a `deny` rule comes in at `ask`. The ceiling stands until the next thing in that chat's queue, past the turn's end.
 
-A conversation with such a sender keeps its words in its session, so **every turn there is held to its ceiling, the
-user's own messages included** (`team::conversation::ceiling`). That holds for a conversation its answer comes back
-to as well (a bot asked it from there). Each sender counts at the level its latest message came in at, and the
-strictest wins; a later message under `allow` lifts that sender's. The line the recipient's own chat gets about a
-request doesn't quote it. A bot's reply to another bot here goes back at its conversation's ceiling, so what the
-less trusted computer said isn't acted on freely one bot further.
+**Only the turn that handles its text is held** (`Hold::away`), as for a message on this computer: the user's own
+messages in that conversation start free turns, and a freer turn there reads that a held message is in the room,
+never its words ([message levels](../architecture/permissions.md#message-levels)). The level is kept with the
+message: a request's record keeps it, and an answer's level is kept on the request it answers, so a host restart
+relays a waiting answer at the level it came in at, and a turn held this way that resumes goes on held (a request
+whose turn was running ends failed, as every request does over a restart). A record from elsewhere that
+keeps no level, or a word this host doesn't know, is held as `ask`. A turn held this way can't call `message_bot`,
+`ask_chat` or `answer_thread`, so what a less trusted computer asked stops there. The conversation begins as a copy of
+the user's chat only while the newest request or answer heard from that computer came in at `allow`
+(`team::conversation::limited`), and the line the recipient's own chat gets about a held request doesn't quote it.
+Work such a turn left running in the background stays held until the next thing in the bot's queue, which a message
+from the user also is (holding it until it ends is the next stage). What that computer said stays in the
+conversation's session, so a later free turn there can act on it, as with an outside app's words: set a computer
+other people can run code on to `ask` or `deny`, or give the bots it reaches a mode that asks first.
 
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|

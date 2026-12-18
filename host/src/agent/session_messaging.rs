@@ -8,6 +8,7 @@
 //! through its session settings (`agent::bot::launch`).
 
 use crate::store::BotConfig;
+use anyhow::Context;
 use codync_agent::session_messaging;
 use serde_json::Value;
 
@@ -31,10 +32,11 @@ pub fn settle(cfg: &mut BotConfig, before: &BotConfig, patch: &Value) {
 }
 
 /// Closes the agent's own messaging between sessions for one launch, through its environment `env` (Qwen Code),
-/// unless it stays open.
-pub async fn apply(cfg: &BotConfig, env: &mut Vec<(String, String)>) {
+/// unless it stays open. An error means it couldn't be closed: the launch stops rather than open it against the
+/// user's switch.
+pub async fn apply(cfg: &BotConfig, env: &mut Vec<(String, String)>) -> anyhow::Result<()> {
     if open(cfg) || !session_messaging::closable(&cfg.backend) {
-        return;
+        return Ok(());
     }
     let (backend, mut owned) = (cfg.backend.clone(), std::mem::take(env));
     let dir = crate::service::data_dir().join("agents");
@@ -43,16 +45,9 @@ pub async fn apply(cfg: &BotConfig, env: &mut Vec<(String, String)>) {
         (owned, result)
     })
     .await;
-    let result = match closed {
-        Ok((owned, result)) => {
-            *env = owned;
-            result
-        }
-        Err(error) => Err(error.into()),
-    };
-    if let Err(error) = result {
-        tracing::warn!(error = format!("{error:#}"), "couldn't close the agent's own session messaging");
-    }
+    let (owned, result) = closed?;
+    *env = owned;
+    result.context("couldn't close the agent's own messaging between sessions")
 }
 
 #[cfg(test)]
@@ -82,6 +77,20 @@ mod tests {
         assert!(!open(&bot("claude", json!({"agentMessaging": null}))), "a client sending back no switch");
         assert!(open(&bot("claude", json!({"agentMessaging": true}))));
         assert!(open(&bot("claude", json!({"threadOf": "b", "plain": true}))));
+    }
+
+    #[tokio::test]
+    async fn a_launch_stops_when_it_cannot_be_closed() {
+        let dir = crate::service::data_dir().join(format!("broken-qwen-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let broken = dir.join("settings.json");
+        std::fs::write(&broken, "{ not json").unwrap();
+        let mut env = vec![("QWEN_CODE_SYSTEM_SETTINGS_PATH".to_owned(), broken.to_string_lossy().into_owned())];
+        assert!(apply(&bot("qwen", json!({})), &mut env).await.is_err());
+        assert!(
+            apply(&bot("qwen", json!({"agentMessaging": true})), &mut env).await.is_ok(),
+            "allowed: nothing to close"
+        );
     }
 
     #[test]

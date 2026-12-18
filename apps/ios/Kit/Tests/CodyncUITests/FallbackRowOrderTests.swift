@@ -32,4 +32,3 @@ private let (a, b, c) = (UUID(), UUID(), UUID())
     #expect(FallbackRowOrder(ids: [a, b], steps: ["opus", "sonnet"]).reordered([b, c]) == nil)
     #expect(FallbackRowOrder(ids: [a, b], steps: ["opus", "sonnet"]).reordered([b, b]) == nil)
 }
-

@@ -121,7 +121,7 @@ enum class SetupTerminalFailure(val wire: String) {
     Start("start"),
     /** The computer answered the start with a refusal. */
     Refused("refused"),
-    /** The computer's Codync is too old for this start (an unknown method or step). */
+    /** The computer's Codync is too old for this start (an unknown method or step, or a channel too old to name its version). */
     OutdatedHost("outdated_host"),
     Reconnect("reconnect"), Gone("gone"), Input("input");
     companion object {
@@ -129,21 +129,24 @@ enum class SetupTerminalFailure(val wire: String) {
         fun ofStart(error: Throwable): SetupTerminalFailure = when {
             error !is HostError -> Start
             error.status == 404 || error.message.startsWith("`step` is") -> OutdatedHost
+            // Only a host too old to name its version asks for its own update, whatever this app is.
+            error is VersionRefused && error.refusal.mismatch("") is VersionMismatch.UpdateHost -> OutdatedHost
             else -> Refused
         }
     }
 }
 /**
  * How long a setup terminal keeps reattaching (iOS `ReconnectBudget`): it gives up only once its failed attempts have taken
- * [limit] while the computer was reachable. Time away (the app in the background, the computer offline) never counts, and
- * any output starts it over.
+ * [limit] while the computer was reachable. Time away (the app in the background, the computer offline) never counts, any
+ * output starts it over, and one attempt counts for [perAttempt] at most: a stream that stayed open for minutes and then
+ * dropped is one failure, not minutes of them.
  */
-class ReconnectBudget(private val limit: Duration = 30.seconds) {
+class ReconnectBudget(private val limit: Duration = 30.seconds, private val perAttempt: Duration = 5.seconds) {
     private var spent = Duration.ZERO
     fun reset() { spent = Duration.ZERO }
     /** One failed attempt that took [elapsed] (with its wait before the next); true once it is time to give up. */
     fun failed(elapsed: Duration, reachable: Boolean): Boolean {
-        if (reachable) spent += elapsed
+        if (reachable) spent += minOf(elapsed, perAttempt)
         return spent >= limit
     }
 }
@@ -160,8 +163,8 @@ data class SetupTerminalState(val starting: Boolean = true, val connected: Boole
  * install, which runs on the computer on its own, so leaving only stops watching it (its Stop closes it on purpose).
  */
 class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupTerminalTransport, private val keepsRunning: Boolean = false,
-    private val retryDelay: Duration = 1.seconds, private val giveUpAfter: Duration = 30.seconds,
     private val clock: TimeSource = TimeSource.Monotonic) {
+    private val retryDelay = 1.seconds
     private val job = SupervisorJob(parent.coroutineContext[Job])
     private val scope = CoroutineScope(parent.coroutineContext + job)
     private val mutableState = MutableStateFlow(SetupTerminalState())
@@ -228,7 +231,7 @@ class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupT
         outputJob = scope.launch {
             val id = try { started.await() } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { return@launch }
-            val budget = ReconnectBudget(giveUpAfter)
+            val budget = ReconnectBudget()
             while (!closed) {
                 transport.awaitActive()
                 val attempt = clock.markNow()

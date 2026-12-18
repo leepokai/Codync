@@ -37,16 +37,30 @@ private func onlineStore(_ remote: FakeRemote, suite: String) async -> BotStore 
     await remote.scriptTerm(Array(repeating: .fail, count: 6) + [.exit(1)])
     let store = await onlineStore(remote, suite: suite)
     defer { store.retire() }
-    let session = TermSession(retryDelay: .milliseconds(10), giveUpAfter: .seconds(5))
+    let session = TermSession(retryDelay: .milliseconds(10), budget: ReconnectBudget(limit: .seconds(5)))
     await session.run(store, backend: "claude-acp", step: .login, method: nil)
     #expect(session.exitCode == 1)
     #expect(session.error == nil)
 
     await remote.scriptTerm(Array(repeating: .fail, count: 1_000))
-    let failing = TermSession(retryDelay: .milliseconds(10), giveUpAfter: .milliseconds(200))
+    let failing = TermSession(retryDelay: .milliseconds(10), budget: ReconnectBudget(limit: .milliseconds(200), perAttempt: .milliseconds(50)))
     await failing.run(store, backend: "claude-acp", step: .login, method: nil)
     #expect(failing.exitCode == nil)
     #expect(failing.error != nil)
+}
+
+@MainActor @Test func aTermStreamOpenLongerThanTheBudgetDropsOnceWithoutGivingUp() async throws {
+    let suite = "TermSessionTests.\(UUID().uuidString)"
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let remote = FakeRemote(.ready(.direct))
+    await remote.scriptTerm([.outputThenFail(after: .milliseconds(400)), .exit(0)])
+    let store = await onlineStore(remote, suite: suite)
+    defer { store.retire() }
+    let session = TermSession(retryDelay: .milliseconds(10), budget: ReconnectBudget(limit: .milliseconds(200), perAttempt: .milliseconds(50)))
+    await session.run(store, backend: "claude-acp", step: .login, method: nil)
+    #expect(await remote.termSubscriptions == 2)
+    #expect(session.exitCode == 0)
+    #expect(session.error == nil)
 }
 
 @Test func reconnectBudgetCountsOnlyTimeWhileReachable() {
@@ -55,11 +69,12 @@ private func onlineStore(_ remote: FakeRemote, suite: String) async -> BotStore 
     #expect(!away.contains(true))
     let reachable = (0..<29).map { _ in budget.failed(after: .seconds(1), reachable: true) }
     #expect(!reachable.contains(true))
-    budget.reset()
-    let fresh = budget.failed(after: .seconds(29), reachable: true)
-    #expect(!fresh)
     let last = budget.failed(after: .seconds(1), reachable: true)
     #expect(last)
+    budget.reset()
+    // A stream open for minutes that then dropped is one failure of five seconds.
+    let long = (0..<5).map { _ in budget.failed(after: .seconds(120), reachable: true) }
+    #expect(!long.contains(true))
 }
 
 @Test func aFailedStartSaysWhetherTheComputerRefusedOrIsTooOld() {

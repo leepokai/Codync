@@ -26,12 +26,13 @@ final class TermSession {
     @ObservationIgnored private var typing: Task<Void, Never>?
     @ObservationIgnored private var stopRequested = false
     @ObservationIgnored private let retryDelay: Duration
-    @ObservationIgnored private let giveUpAfter: Duration
+    /// When reattaching gives up; each run starts it fresh.
+    @ObservationIgnored private let budget: ReconnectBudget
 
-    init(retryDelay: Duration = .seconds(1), giveUpAfter: Duration = .seconds(30)) {
+    init(retryDelay: Duration = .seconds(1), budget: ReconnectBudget = ReconnectBudget()) {
         (keyStream, keys) = AsyncStream.makeStream()
         self.retryDelay = retryDelay
-        self.giveUpAfter = giveUpAfter
+        self.budget = budget
     }
 
     /// `attach`: a run the computer already has (an install, ended or not), shown instead of starting one.
@@ -68,7 +69,7 @@ final class TermSession {
             }
         }
         // Reattach after a dropped connection; the host replays the whole scrollback.
-        var budget = ReconnectBudget(limit: giveUpAfter)
+        var budget = budget
         let clock = ContinuousClock()
         while exitCode == nil, !Task.isCancelled {
             guard let client = await liveClient() else { return }

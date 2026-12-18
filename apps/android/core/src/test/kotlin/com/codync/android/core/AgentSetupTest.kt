@@ -102,37 +102,14 @@ class AgentSetupTest {
                 if (subscriptions > 6) emit(TerminalEvent.Exit(0))
             }
         }
-        val session = SetupTerminalSession(backgroundScope, transport, clock = testScheduler.timeSource)
+        // Only what the base already had, so the Prove check runs it against the old code (the rest: SetupTerminalReconnectTest).
+        val session = SetupTerminalSession(backgroundScope, transport)
         session.attach(Sink()); transport.start.complete("session"); runCurrent()
         advanceTimeBy(10_000); runCurrent()
         assertEquals(7, subscriptions)
         assertNull(session.state.value.failure); assertNull(session.state.value.error)
         assertEquals(0, session.state.value.exitCode)
         session.closeAndJoin()
-    }
-    @Test fun reattachingGivesUpOnlyAfterThirtySecondsOfFailingWhileReachable() = runTest {
-        var reachable = false
-        val transport = object : Transport() {
-            override fun reachable() = reachable
-            override fun output(term: String) = flow<TerminalEvent> { throw IOException("Drop") }
-        }
-        val session = SetupTerminalSession(backgroundScope, transport, clock = testScheduler.timeSource)
-        session.attach(Sink()); transport.start.complete("session"); runCurrent()
-        // Unreachable (a lagging route, the app away): a minute of failures counts for nothing.
-        advanceTimeBy(60_000); runCurrent()
-        assertNull(session.state.value.failure)
-        reachable = true
-        advanceTimeBy(28_000); runCurrent()
-        assertNull(session.state.value.failure)
-        advanceTimeBy(3_000); runCurrent()
-        assertEquals(SetupTerminalFailure.Reconnect, session.state.value.failure)
-        session.closeAndJoin()
-    }
-    @Test fun aFailedStartSaysWhetherTheComputerRefusedOrIsTooOld() {
-        assertEquals(SetupTerminalFailure.Start, SetupTerminalFailure.ofStart(IOException("Timed out")))
-        assertEquals(SetupTerminalFailure.OutdatedHost, SetupTerminalFailure.ofStart(HostError(404, "unknown method")))
-        assertEquals(SetupTerminalFailure.OutdatedHost, SetupTerminalFailure.ofStart(HostError(400, "`step` is install or login: unknown variant `node`")))
-        assertEquals(SetupTerminalFailure.Refused, SetupTerminalFailure.ofStart(HostError(400, "Claude Code is not installed")))
     }
     @Test fun authKeysRespectSavedNamesAndUnknownMethodsRemainAvailableForAnUpgrade() {
         val auth = WireJson.decodeFromString<AgentAuth>("""{"signedIn":false,"methods":[{"id":"keys","name":"API key","kind":"envVar","vars":[{"name":"KEY","label":"Key","secret":true,"optional":false}]},{"id":"future","name":"New method","kind":"newKind"}],"savedEnv":["KEY"]}""")

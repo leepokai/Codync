@@ -215,7 +215,7 @@ impl Actor {
         }
         self.hub.set_runtime(&self.cfg.id, |r| r.background.retain(|t| t.id != DETACHED));
         self.capture(BackgroundKind::Other, "completed");
-        if !self.awaits_background() && !self.held() {
+        if !self.held() && !self.awaits_background().await {
             work::settle(&self.hub, &self.cfg, SettleWhy::DetachedEnded);
         }
     }

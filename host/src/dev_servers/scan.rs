@@ -90,11 +90,11 @@ impl DevServers {
         agents.values().filter_map(Agent::running).collect()
     }
 
-    /// How many servers the agent of `id` (a bot or a thread) left listening through its own shell, read now.
-    pub async fn agent_servers(&self, id: &str) -> usize {
+    /// How many of the commands the agent of `id` (a bot or a thread) ran left a server listening, read now.
+    pub async fn agent_serving_commands(&self, id: &str) -> usize {
         let agent = self.agents.locked().get(id).and_then(Agent::running);
         match agent {
-            Some(agent) => detected::servers(&agent).await,
+            Some(agent) => detected::serving_commands(&agent).await,
             None => 0,
         }
     }

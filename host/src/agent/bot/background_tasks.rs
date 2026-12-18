@@ -42,7 +42,7 @@ impl AgentTurn {
 
 impl Actor {
     /// A report about the agent's background work, from session `session`.
-    pub(super) fn on_task(&mut self, task: Task, session: Option<&str>) {
+    pub(super) async fn on_task(&mut self, task: Task, session: Option<&str>) {
         let failure = task.failure();
         let Task { id, change, .. } = task;
         match change {
@@ -62,7 +62,7 @@ impl Actor {
             TaskChange::Ended(end) if self.agent_turn.as_ref().is_some_and(|t| t.id() == id) => {
                 self.agent_turn_ended(end, failure);
             }
-            TaskChange::Ended(end) => self.background_ended(&id, end),
+            TaskChange::Ended(end) => self.background_ended(&id, end).await,
             _ => {}
         }
     }
@@ -73,23 +73,23 @@ impl Actor {
     }
 
     /// Whether the thread's task waits on what the agent still runs: a turn it began by itself, or reported work
-    /// beyond the servers it left listening ([`awaited`]), as last counted (`count_servers`).
-    pub(super) fn awaits_background(&self) -> bool {
-        self.agent_turn.is_some() || awaited(&self.hub.runtime(&self.cfg.id).background, self.servers)
+    /// ([`waits_on_background`](Self::waits_on_background)).
+    pub(super) async fn awaits_background(&self) -> bool {
+        self.agent_turn.is_some() || self.waits_on_background().await
     }
 
-    /// Counts the servers the agent left listening, which hold no task ([`awaited`]).
-    pub(super) async fn count_servers(&mut self) {
-        self.servers = self.hub.dev_servers.agent_servers(&self.cfg.id).await;
+    /// Whether the thread's task waits on what the agent reports running ([`awaited`]), beside the commands that left
+    /// a server listening, read now: a server starts and stops while its command runs, so no count stays true.
+    pub(super) async fn waits_on_background(&self) -> bool {
+        let background = self.hub.runtime(&self.cfg.id).background;
+        // Nothing, or something besides commands, settles it without reading what listens.
+        if background.is_empty() || awaited(&background, usize::MAX) {
+            return !background.is_empty();
+        }
+        awaited(&background, self.hub.dev_servers.agent_serving_commands(&self.cfg.id).await)
     }
 
-    /// Whether a turn that ends now leaves its task waiting on what the agent reports running ([`awaited`]).
-    pub(super) async fn waits_on_background(&mut self) -> bool {
-        self.count_servers().await;
-        awaited(&self.hub.runtime(&self.cfg.id).background, self.servers)
-    }
-
-    fn background_ended(&mut self, id: &str, end: TaskEnd) {
+    async fn background_ended(&mut self, id: &str, end: TaskEnd) {
         let mut ended = None;
         self.hub.set_runtime(&self.cfg.id, |r| {
             if let Some(at) = r.background.iter().position(|t| t.id == id) {
@@ -100,7 +100,7 @@ impl Actor {
         let Some(task) = ended else { return };
         self.capture(task.kind, end.as_str());
         self.idle_from_now();
-        if self.turn.is_some() || self.awaits_background() {
+        if self.turn.is_some() || self.awaits_background().await {
             return;
         }
         // The agent hears nothing of a stop, or of work it lost track of, so no turn of its own follows: the thread is
@@ -115,13 +115,13 @@ impl Actor {
 
     /// On the actor's tick, for a thread between turns: the agent never began its own turn after its background work
     /// ended, so nothing runs any more and the thread is asked for its report (`work::settle`), once it waits on no one.
-    pub(super) fn tend_own_turn(&mut self) {
+    pub(super) async fn tend_own_turn(&mut self) {
         if !self.cfg.is_thread() || self.turn.is_some() || self.held() {
             return;
         }
         if self.own_turn_due.is_some_and(|due| Instant::now() >= due) {
             self.own_turn_due = None;
-            if !self.awaits_background() {
+            if !self.awaits_background().await {
                 work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundEnded);
             }
         }
@@ -228,13 +228,13 @@ impl Actor {
     }
 }
 
-/// Whether reported work holds a thread's task: anything but a command, or more commands than `servers`, the servers
-/// its agent left listening. A server left listening is meant to stay, as one left detached is
-/// ([`left_detached`](super::background_work)), and each runs from a command of its own; any command beyond those is
-/// still at work (a build, a test run beside a dev server).
-fn awaited(background: &[BackgroundTask], servers: usize) -> bool {
+/// Whether reported work holds a thread's task: anything but a command, or more commands than `serving`, those of its
+/// agent's commands that left a server listening. A server left listening is meant to stay, as one left detached is
+/// ([`left_detached`](super::background_work)); any command beyond those is still at work (a build, a test run beside
+/// a dev server).
+fn awaited(background: &[BackgroundTask], serving: usize) -> bool {
     background.iter().any(|t| t.kind != BackgroundKind::Shell)
-        || background.iter().filter(|t| t.kind == BackgroundKind::Shell).count() > servers
+        || background.iter().filter(|t| t.kind == BackgroundKind::Shell).count() > serving
 }
 
 /// How a prompt that a turn of the agent's own joined ended: failed when either did.

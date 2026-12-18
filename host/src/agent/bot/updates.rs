@@ -47,7 +47,7 @@ impl Actor {
                 self.background_lost();
             }
             Some(Incoming::Update(update)) => {
-                if !self.on_session_wide(&update)
+                if !self.on_session_wide(&update).await
                     && update.session.as_deref() == self.turn_session.as_deref()
                     && self.turn.is_some()
                 {
@@ -67,13 +67,13 @@ impl Actor {
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
     /// itself, its commands, or work it runs in the background. Returns whether it was one.
-    pub(super) fn on_session_wide(&mut self, update: &Update) -> bool {
+    pub(super) async fn on_session_wide(&mut self, update: &Update) -> bool {
         let sid = update.session.as_deref();
         match (&update.event, sid) {
             (Event::ConfigOptions(options), Some(sid)) => self.note_options(sid, options, Listing::Update),
             (Event::ModeChanged { mode }, Some(sid)) => self.note_current_mode(sid, mode.as_deref()),
             (Event::Commands(commands), _) => self.note_commands(commands),
-            (Event::Task(task), sid) => self.on_task(task.clone(), sid),
+            (Event::Task(task), sid) => self.on_task(task.clone(), sid).await,
             _ => return false,
         }
         true

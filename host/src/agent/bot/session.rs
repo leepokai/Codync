@@ -453,7 +453,7 @@ impl Actor {
                     watch_servers(conn).await;
                     self.note_options(&sid, &res, Listing::Session);
                     for update in &not_history {
-                        self.on_session_wide(update);
+                        self.on_session_wide(update).await;
                     }
                     if let Some(s) = snapshot {
                         // Its system prompt names the bot and holds memory as rendered, and the conversation keeps
@@ -468,7 +468,7 @@ impl Actor {
                 }
                 Err(e) => {
                     for update in &not_history {
-                        self.on_session_wide(update);
+                        self.on_session_wide(update).await;
                     }
                     tracing::warn!(bot = %self.cfg.id, method = reopen.method(), error = format!("{e:#}"), "couldn't reopen the session; starting fresh");
                 }
@@ -509,7 +509,7 @@ impl Actor {
         };
         let sid = self.adopt_opened(&res, slot, renamed).await?;
         for update in &not_history {
-            self.on_session_wide(update);
+            self.on_session_wide(update).await;
         }
         context::adopt(&self.hub.store, &self.cfg, &sid, system, revision)?;
         if let Some((start, _)) = start {

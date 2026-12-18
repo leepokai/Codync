@@ -1260,6 +1260,25 @@ async fn a_command_beside_its_listening_server_holds_the_task_until_it_ends() {
     assert_eq!(done["result"], "Report Build: the tests passed", "{done}");
 }
 
+/// A server that began listening only after its thread's turn ended still holds no task: once the command beside it
+/// is stopped, the thread is asked for its report (a server count kept from the turn's end left it working).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stopped_command_beside_a_server_that_listened_late_has_its_thread_asked_for_the_report() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    let port = free_port();
+    host.reply(&bot, &format!("ADD Late|SERVE:{port} LATE SHELL:tests STOP")).await;
+    let thread = task(&host, &bot, "Late", "working").await["thread"].clone();
+    thread_turn_ended(&host, &bot, &thread).await;
+    release(&host, &bot, "serve");
+    let listens = async || std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+    common::eventually("the server to listen", Duration::from_secs(10), listens).await;
+    release(&host, &bot, "tests");
+    let done = task(&host, &bot, "Late", "done").await;
+    assert!(done["result"].as_str().is_some_and(|r| r.ends_with("Report after the stop")), "{done}");
+}
+
 /// A thread whose agent's background work ended, with no turn of its own coming after it, isn't left working with
 /// nothing behind it (which the hourly look would then fail as lost): the thread is asked for its report, in the same
 /// agent, without waiting for its idle stop.

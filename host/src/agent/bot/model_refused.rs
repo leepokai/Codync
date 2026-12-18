@@ -51,6 +51,14 @@ fn unlisted_refused(res: &Value, model: &str, error: &anyhow::Error) -> bool {
     refused && !listed.is_empty() && !listed.iter().any(|id| id == model || id == base)
 }
 
+/// Whether the live row still holds `refused` on the agent and login the session (`opened`) was opened on: if not, the
+/// user picked something else since, which is theirs to keep.
+fn still_refused(live: &BotConfig, opened: &BotConfig, refused: &str) -> bool {
+    live.model.as_deref() == Some(refused)
+        && live.backend == opened.backend
+        && live.login_profile == opened.login_profile
+}
+
 impl Actor {
     /// Whether a session may open on the agent's default when it refuses the bot's model: on the bot's own agent and
     /// model, not a fallback step's nor one the chain moved it to.
@@ -58,25 +66,44 @@ impl Actor {
         !moved && self.step().is_none_or(|step| step == 0)
     }
 
+    /// Clears the bot's stored `refused` model and its options, checked on the live row under the save's lock: a
+    /// model, agent or login the user saved since the session opened is theirs and stays. Whether it was cleared.
+    fn clear_refused(&mut self, refused: &str) -> bool {
+        let opened = self.cfg.clone();
+        let patch = json!({"id": self.cfg.id, "model": null, "modelOptions": {}});
+        let mut changed = false;
+        let saved = self.hub.update_bot_if(&patch, |row| {
+            changed = !still_refused(&row.config, &opened, refused);
+            if changed {
+                anyhow::bail!("the bot's model changed since its session opened")
+            }
+            Ok(())
+        });
+        match saved {
+            Ok(_) => {
+                // The save's `Reconfigure` reaches this actor after this returns and sees no new model, so the session
+                // it just opened stays.
+                for cfg in [&mut self.cfg, &mut self.base] {
+                    cfg.model = None;
+                    cfg.model_options.clear();
+                }
+                true
+            }
+            Err(_) if changed => false,
+            Err(error) => {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't clear a refused model");
+                false
+            }
+        }
+    }
+
     /// The session opened on the agent's default for lack of `picked`'s refused model: the bot's stored model and its
     /// options are cleared, unless the user picked another meanwhile, and the chat says so. A thread's or group chat's
     /// model comes from its bot (or the user's pick for it), which gives it back, so only its session gives way.
     pub(super) fn settle_picked(&mut self, picked: Picked) {
         let Picked::AgentsDefault { refused } = picked else { return };
-        let stored = self.hub.store.bot(&self.cfg.id).ok().flatten().and_then(|row| row.config.model);
-        let clear = !self.cfg.is_thread() && stored.as_deref() == Some(refused.as_str());
+        let clear = !self.cfg.is_thread() && self.clear_refused(&refused);
         crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear);
-        if clear {
-            // Already so here, so the save's `Reconfigure` sees no new model: the session it just opened stays.
-            for cfg in [&mut self.cfg, &mut self.base] {
-                cfg.model = None;
-                cfg.model_options.clear();
-            }
-            let patch = json!({"id": self.cfg.id, "model": null, "modelOptions": {}});
-            if let Err(error) = self.hub.update_bot(&patch) {
-                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't clear a refused model");
-            }
-        }
         let agent = crate::agent::fallback::name(&self.cfg.backend);
         self.notice(
             &format!(
@@ -108,5 +135,22 @@ mod tests {
         assert!(!unlisted_refused(&json!({}), "gpt-old", &refused), "an agent that lists none can't tell");
         let option = super::super::StartFailure::error(super::super::StartKind::OptionRefused, "effort=max");
         assert!(!unlisted_refused(&listing(&["gpt-5.5"]), "gpt-old", &option), "an option, not the model");
+    }
+
+    #[test]
+    fn a_model_the_user_picked_since_the_session_opened_is_not_cleared() {
+        let mut opened: BotConfig =
+            serde_json::from_value(json!({"id": "b", "name": "B", "backend": "codex"})).expect("a bot config");
+        opened.model = Some("gpt-old".into());
+        assert!(still_refused(&opened, &opened, "gpt-old"));
+        let mut picked = opened.clone();
+        picked.model = Some("gpt-5.5".into());
+        assert!(!still_refused(&picked, &opened, "gpt-old"), "the user's new model stays");
+        let mut moved = opened.clone();
+        moved.backend = "claude".into();
+        assert!(!still_refused(&moved, &opened, "gpt-old"), "another agent's same-named model stays");
+        let mut login = opened.clone();
+        login.login_profile = Some("work".into());
+        assert!(!still_refused(&login, &opened, "gpt-old"), "another login stays");
     }
 }

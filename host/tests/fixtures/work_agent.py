@@ -600,8 +600,8 @@ def plan(text, session):
 def answer(text, session):
     """What this turn replies."""
     if has(text, "conclusion"):
-        # A conclusion carries another side's words: never read them as commands.
-        return "Noted"
+        # A conclusion carries another side's words: never read them as commands. The chat says what came of it.
+        return "\n\n".join(tag.body for tag in find(text, "conclusion"))
     if "PLAN:" in text:
         return plan(text, session)
     if "the chat is waiting for your report" in text:

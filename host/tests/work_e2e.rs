@@ -197,11 +197,13 @@ async fn a_task_starts_from_its_brief_alone_and_its_report_comes_back_as_a_turn(
     let relayed = reply(&host, &bot, "Relayed:").await;
     assert_eq!(relayed, "Relayed: Report Fix the login: briefed; no chat", "its last message reached the chat's turn");
 
-    // A new session of the thread's own, never a fork of the chat's, told the task and nothing of the chat.
-    assert_eq!(host.log(&bot, "forks.jsonl"), [] as [Value; 0]);
+    // A new session of the thread's own, never a fork of the chat's, told the task and nothing of the chat. The one
+    // fork is the bot's side of its conversation with the thread, which read the report.
     let prompts = host.log(&bot, "prompts.jsonl");
     let chat_session = prompts[0]["session"].as_str().unwrap();
     let thread_prompt = &task_prompts(&host, &bot, "Fix the login")[0];
+    let forks = host.log(&bot, "forks.jsonl");
+    assert!(forks.iter().all(|f| f["from"] == chat_session && f["to"] != thread_prompt["session"]), "{forks:?}");
     assert_ne!(thread_prompt["session"], chat_session);
     let text = thread_prompt["text"].as_str().unwrap();
     assert!(text.contains("Find why the redirect drops the path"));
@@ -333,7 +335,8 @@ async fn a_workflow_its_agent_reports_holds_its_task_until_the_agents_own_turn_r
     assert_eq!(done["result"], "Report Review: the workflow passed", "the agent's own turn reported: {done}");
     assert!(done.get("background").is_none(), "{done}");
     let prompts = host.log(&bot, "prompts.jsonl");
-    let to_thread = prompts.iter().filter(|p| p["session"] != prompts[0]["session"]).count();
+    let session = &task_prompts(&host, &bot, "Review")[0]["session"];
+    let to_thread = prompts.iter().filter(|p| &p["session"] == session).count();
     assert_eq!(to_thread, 1, "the thread was told nothing more than its task: {prompts:?}");
     let details = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
     let merged = details["entries"].as_array().into_iter().flatten().any(|e| e["data"]["title"] == "git merge");
@@ -860,7 +863,9 @@ async fn a_task_that_could_not_start_anyway_cuts_nothing_out() {
     let joined = task(&host, &bot, "More", "working").await;
     assert_eq!(joined["thread"], slow["thread"], "in the same session, as it asked");
     release(&host, &bot, "more");
-    wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
+    // One thread, one conversation: its conclusion carries both reports.
+    let reports = async || relayed(&host, &bot).await.join(" ").matches("Report ").count();
+    wait("both reports", async || (reports().await == 2).then_some(())).await;
 }
 
 #[tokio::test]
@@ -1051,7 +1056,9 @@ async fn a_task_that_follows_another_runs_in_its_session_when_it_is_done() {
     let prompts = host.log(&bot, "prompts.jsonl");
     let at = |prompt: &Value| prompts.iter().position(|p| p == prompt).unwrap();
     assert!(at(second) < at(&task_prompts(&host, &bot, "Other")[0]), "it had the place its thread kept");
-    assert_eq!(host.log(&bot, "forks.jsonl"), [] as [Value; 0], "no thread forks the chat");
+    // The chat is forked only for the bot's side of its conversations with its threads, never for a thread.
+    let briefed: Vec<&Value> = [first, second].map(|p| &p["session"]).into();
+    assert!(host.log(&bot, "forks.jsonl").iter().all(|f| !briefed.contains(&&f["to"])), "no thread forks the chat");
 
     // Once that thread has ended, a task can't follow into it.
     host.reply(&bot, "ADD Third|more|after=First").await;
@@ -1206,7 +1213,8 @@ async fn a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_r
     let report = relayed_for(&host, &bot, "Review").await;
     assert!(!report.contains("Codync restarted"), "{report}");
     let prompts = host.log(&bot, "prompts.jsonl");
-    let to_thread = prompts.iter().filter(|p| p["session"] != prompts[0]["session"]).count();
+    let thread = &task_prompts(&host, &bot, "Review")[0]["session"];
+    let to_thread = prompts.iter().filter(|p| &p["session"] == thread).count();
     assert_eq!(to_thread, 1, "the thread was told nothing again: {prompts:?}");
     assert_eq!(thread_agents_started(&host, &bot), 1, "the thread's agent never started again");
 }
@@ -1271,8 +1279,17 @@ async fn thread_turn_ended(host: &Host, bot: &str, thread: &Value) {
 
 /// How many agents started for `bot`'s threads (those that report background work).
 #[cfg(unix)]
+/// How many agent processes served `bot`'s threads: those that took a task's brief, or a later prompt in its session
+/// (a conversation's side session, also a thread's kind of row, isn't one).
 fn thread_agents_started(host: &Host, bot: &str) -> usize {
-    host.log(bot, "initialize.jsonl").iter().filter(|i| i["asyncTasks"] == true).count()
+    let prompts = host.log(bot, "prompts.jsonl");
+    let briefed = |p: &Value| p["text"].as_str().is_some_and(|t| t.contains("<task_brief "));
+    let sessions: Vec<&Value> = prompts.iter().filter(|p| briefed(p)).map(|p| &p["session"]).collect();
+    let mut pids: Vec<&Value> =
+        prompts.iter().filter(|p| sessions.contains(&&p["session"])).map(|p| &p["pid"]).collect();
+    pids.sort_by_key(ToString::to_string);
+    pids.dedup();
+    pids.len()
 }
 
 #[tokio::test]
@@ -1735,15 +1752,15 @@ async fn a_threads_edit_memory_is_its_own_turns_so_it_adds_and_never_takes_out()
     let detail = host.call("memoryFile", json!({"botId": bot, "file": "MEMORY.md"})).await;
     assert_eq!(detail["versions"][0]["author"], "bot", "{detail}");
     // It was written in the thread's session, not the chat's: the chat hears of it with its next message, which is
-    // the report's turn.
+    // the turn that reads the task's conclusion.
     host.call("stop", json!({"botId": bot})).await;
     relayed_for(&host, &bot, "Notes").await;
     let prompts = host.log(&bot, "prompts.jsonl");
     let heard = prompts
         .iter()
         .filter_map(|p| p["text"].as_str())
-        .find(|t| t.contains("<task_report ") && t.contains("title=\"Notes\""))
-        .expect("the report's turn");
+        .find(|t| t.contains("<conclusion ") && t.contains("Report Notes"))
+        .expect("the conclusion's turn");
     assert!(heard.contains("<memory_update>\nMemory updated: your MEMORY.md."), "{heard}");
 }
 

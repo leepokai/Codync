@@ -441,6 +441,17 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 
+/// What a thread is called: its task's title (its row carries its bot's name); any other bot's own name.
+pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
+    let thread = cfg.is_thread() && !cfg.is_group_chat();
+    thread.then(|| task_of(store, cfg)).flatten().map_or_else(|| cfg.name.clone(), |task| task.title)
+}
+
+/// Whether thread `cfg` still works on a task: its conversation with its bot doesn't settle meanwhile.
+pub fn works(store: &Store, cfg: &BotConfig) -> bool {
+    task_of(store, cfg).is_some_and(|task| !task.status.ended())
+}
+
 /// The project folder the task of thread `cfg` was set to work in, when it names one.
 pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
     task_of(store, cfg)?.setup.cwd
@@ -920,8 +931,24 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
         else {
             return;
         };
+        // The bot's own work: its side session in the conversation with the thread reads it, and the conclusion
+        // goes to the chat.
+        let handed = task.thread.as_deref().and_then(|thread| {
+            crate::chat::team::conversation::handed(hub, bot, thread, &task.id)
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        task = task.id,
+                        error = format!("{error:#}"),
+                        "couldn't open a thread's conversation"
+                    );
+                })
+                .ok()
+        });
         if let Some(group) = task.chat.group() {
             crate::chat::group::speak::report(hub, bot, group, report);
+        } else if let Some(talk) = handed {
+            let group = FromGroup { id: talk.id, name: talk.name };
+            crate::chat::group::speak::report(hub, bot, &group, report);
         } else if let Err(error) = hub.send_cmd(bot, Cmd::TaskReport(report)) {
             tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't hand a task's report to its bot");
         }

@@ -503,6 +503,12 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
         }
         // The task's own chain, not the one a task before it left on this thread.
         hub.work.answering(&thread.id, task.hops);
+        // Handed out by its bot: the two talk in a conversation of their own, which this task opens.
+        if task.source == Source::Bot
+            && let Err(error) = crate::chat::team::conversation::handed(hub, bot, &thread.id, &task.id)
+        {
+            tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't open a thread's conversation");
+        }
         let message = match task.source {
             // The first is what the thread was told, shown folded as sent; a later one is quoted where it happened,
             // in words.

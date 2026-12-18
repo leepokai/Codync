@@ -11,6 +11,7 @@ use crate::access::Level;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::chat::group::chats;
+use crate::chat::work;
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag};
 use crate::store::{BotConfig, EntryKind, Lane};
@@ -36,11 +37,17 @@ pub fn ask() -> String {
     )
 }
 
-/// Where a side session's conclusion waits for its home's turn: this, then the side session's id.
+/// Where a side session's conclusion waits for its home's turn: this, the side session's id, `#` and the newest entry
+/// it covers, so two of one conversation both wait.
 const PENDING: &str = "conversation.conclusion.";
 
-fn pending_key(side: &str) -> String {
-    format!("{PENDING}{side}")
+fn pending_key(side: &str, newest: i64) -> String {
+    format!("{PENDING}{side}#{newest}")
+}
+
+/// The bot whose chat pending row `key` waits for: its side session's id ends with it.
+fn home_of(key: &str) -> Option<&str> {
+    key.strip_prefix(PENDING)?.split_once('#')?.0.rsplit_once('.').map(|(_, bot)| bot)
 }
 
 /// The kv row with the newest message of the conversation a side session last concluded: none is handed on twice.
@@ -79,19 +86,18 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, said: Option<&str>, card_op
     }
     let side = chats::id(group, bot);
     let newest = hub.store.last_seq(group);
-    if hub.store.kv_get(&settled_key(&side)).and_then(|s| s.parse::<i64>().ok()) == Some(newest) {
+    let since = hub.store.kv_get(&settled_key(&side)).and_then(|s| s.parse::<i64>().ok());
+    if since == Some(newest) {
         return;
     }
-    let (text, written) = match said.map(written).or_else(|| last_said(hub, group, bot).map(|t| (t, false))) {
-        Some((text, written)) if !text.trim().is_empty() => (text, written),
-        _ => {
-            analytics::capture(
-                hub,
-                Event::ConclusionLost,
-                json!({"kind": conversation::kind(hub, &talk)}).as_object().cloned().unwrap_or_default(),
-            );
-            return;
-        }
+    // None written: what this side said since it last concluded, so nothing in between (a task's earlier report) is
+    // lost.
+    let fallback = || said_since(hub, group, bot, since.unwrap_or(0)).or_else(|| said.map(|s| written(s).0));
+    let found = said.map(written).filter(|(_, written)| *written).or_else(|| fallback().map(|text| (text, false)));
+    let Some((text, written)) = found.filter(|(text, _)| !text.trim().is_empty()) else {
+        let properties = json!({"kind": conversation::kind(hub, &talk)});
+        analytics::capture(hub, Event::ConclusionLost, properties.as_object().cloned().unwrap_or_default());
+        return;
     };
     let level = conversation::level(hub, &talk, bot);
     let from = other_side(hub, &talk, bot);
@@ -99,7 +105,7 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, said: Option<&str>, card_op
         Conclusion { conversation: group.to_owned(), from, text: truncate(&text, MAX_BYTES), level: Level::of(level) };
     if let Err(error) = hub
         .store
-        .kv_set_json(&pending_key(&side), &conclusion)
+        .kv_set_json(&pending_key(&side, newest), &conclusion)
         .and_then(|()| hub.store.kv_set(&settled_key(&side), &newest.to_string()))
     {
         tracing::warn!(chat = %side, error = format!("{error:#}"), "couldn't keep a conversation's conclusion");
@@ -118,8 +124,16 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, said: Option<&str>, card_op
 /// running, and no turn of another side session of this computer's running there.
 fn settled(hub: &Hub, talk: &BotConfig, bot: &str) -> bool {
     let open = |member: &str| hub.team.open_for(member).into_iter().any(|r| r.conversation == talk.id);
+    // A thread is its own side: it moves on while it works on its task, whatever it asked meanwhile.
+    let thread_works = |member: &str| {
+        hub.store.bot(member).ok().flatten().is_some_and(|row| {
+            row.config.is_thread()
+                && !row.config.is_group_chat()
+                && (hub.runtime(member).turn_runs() || work::works(&hub.store, &row.config))
+        })
+    };
     !conversation::busy(hub, bot, &talk.id)
-        && talk.members.iter().all(|m| !open(m))
+        && talk.members.iter().all(|m| !open(m) && !thread_works(m))
         && talk.members.iter().filter(|m| *m != bot).all(|m| !hub.runtime(&chats::id(&talk.id, m)).turn_runs())
 }
 
@@ -136,19 +150,35 @@ fn written(said: &str) -> (String, bool) {
     }
 }
 
-/// `bot`'s newest message in conversation `group`.
-fn last_said(hub: &Hub, group: &str, bot: &str) -> Option<String> {
+/// `bot`'s final messages in conversation `group` after entry `since`, oldest first; `None` when it said none.
+fn said_since(hub: &Hub, group: &str, bot: &str, since: i64) -> Option<String> {
     let lines = hub.store.history(group, i64::MAX, LAST_LINES).ok()?;
-    let mine = lines.into_iter().filter(|e| e.kind == EntryKind::Agent.as_str() && e.data["author"] == bot);
-    let newest = mine.max_by_key(|e| e.seq)?;
-    newest.data["text"].as_str().map(|t| written(t).0)
+    let mine: Vec<String> = lines
+        .into_iter()
+        .filter(|e| e.seq > since && e.kind == EntryKind::Agent.as_str() && e.data["author"] == bot)
+        .filter(|e| e.data["final"] == true)
+        .filter_map(|e| e.data["text"].as_str().map(|t| written(t).0))
+        .filter(|t| !t.trim().is_empty())
+        .collect();
+    (!mine.is_empty()).then(|| mine.join("\n\n"))
 }
 
 /// How `talk` names its side other than `bot`.
 fn other_side(hub: &Hub, talk: &BotConfig, bot: &str) -> String {
     let peer = talk.conversation.as_ref().and_then(|c| c.peer.as_ref());
     peer.map_or_else(
-        || talk.members.iter().find(|m| *m != bot).map_or_else(|| talk.name.clone(), |m| hub.bot_name(m)),
+        || {
+            talk.members.iter().find(|m| *m != bot).map_or_else(
+                || talk.name.clone(),
+                |m| {
+                    hub.store
+                        .bot(m)
+                        .ok()
+                        .flatten()
+                        .map_or_else(|| hub.bot_name(m), |row| work::side_name(&hub.store, &row.config))
+                },
+            )
+        },
         |p| p.name.clone(),
     )
 }
@@ -177,8 +207,7 @@ fn home(hub: &Hub, bot: &str) {
 /// until that turn ends ([`read`]), so a turn stopped, failed or cut by a restart hands them on again. `None` when
 /// there are none (another turn read them).
 pub fn take(hub: &Hub, bot: &str) -> Option<(String, Vec<String>)> {
-    let suffix = format!(".{bot}");
-    let keys: Vec<String> = hub.store.kv_prefix(PENDING).into_iter().filter(|k| k.ends_with(&suffix)).collect();
+    let keys: Vec<String> = hub.store.kv_prefix(PENDING).into_iter().filter(|k| home_of(k) == Some(bot)).collect();
     let taken: Vec<Conclusion> = keys.iter().filter_map(|key| hub.store.kv_get_json::<Conclusion>(key)).collect();
     if taken.is_empty() {
         return None;
@@ -218,12 +247,8 @@ fn prompt(conclusions: &[Conclusion]) -> String {
 
 /// At host start: the conclusions a stopped host never handed home go now.
 pub fn restore(hub: &Hub) {
-    let mut homes: Vec<String> = hub
-        .store
-        .kv_prefix(PENDING)
-        .into_iter()
-        .filter_map(|k| k.rsplit_once('.').map(|(_, bot)| bot.to_owned()))
-        .collect();
+    let mut homes: Vec<String> =
+        hub.store.kv_prefix(PENDING).into_iter().filter_map(|k| home_of(&k).map(str::to_owned)).collect();
     homes.sort();
     homes.dedup();
     for bot in homes {
@@ -264,9 +289,12 @@ mod tests {
         let f = super::super::tests::Fixture::new();
         let conclusion =
             Conclusion { conversation: "c".into(), from: "a".into(), text: "done".into(), level: Level::Allow };
-        f.hub.store.kv_set_json(&pending_key("groupchat-c.b"), &conclusion).unwrap();
+        f.hub.store.kv_set_json(&pending_key("groupchat-c.b", 3), &conclusion).unwrap();
+        // Another of the same conversation, later: both wait, neither in place of the other.
+        f.hub.store.kv_set_json(&pending_key("groupchat-c.b", 7), &conclusion).unwrap();
         // A turn that stopped or failed never read it: the next one takes it again.
         let (_, keys) = take(&f.hub, "b").expect("waiting");
+        assert_eq!(keys.len(), 2);
         assert!(take(&f.hub, "b").is_some());
         assert!(take(&f.hub, "a").is_none(), "another bot's chat has none");
         read(&f.hub, "b", &keys);

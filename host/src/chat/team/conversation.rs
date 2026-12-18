@@ -29,12 +29,21 @@ const LINK_BYTES: usize = 200;
 pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
     let Some(c) = conversation.conversation.as_ref() else { return Access::Allow };
     let rule = match &c.peer {
+        None if own_work(hub, conversation) => Level::Allow,
         None => crate::access::local_level(&hub.store),
         Some(peer) => peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot)),
     };
     let floor = c.floor.unwrap_or(Level::Allow);
     let held = crate::access::stricter(rule.ceiling(), floor.ceiling());
     crate::access::stricter(held, threads_act_as(hub, conversation))
+}
+
+/// Whether `conversation` is between a bot and its own thread: one bot's work, which the user's row for messages
+/// between this computer's bots and threads doesn't hold (handed-out work goes on at Read and Deny too).
+fn own_work(hub: &Hub, conversation: &BotConfig) -> bool {
+    let [a, b] = conversation.members.as_slice() else { return false };
+    let thread_of = |m: &str| hub.store.bot(m).ok().flatten().and_then(|row| row.config.thread_of);
+    thread_of(a).as_deref() == Some(b.as_str()) || thread_of(b).as_deref() == Some(a.as_str())
 }
 
 /// The stricter of what the threads among `conversation`'s sides act as now (an outside app's thread: the app's level
@@ -72,7 +81,9 @@ pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
     }
     let floor = conversation.conversation.as_ref().and_then(|c| c.floor).unwrap_or(Level::Allow);
     let message = crate::access::stricter(floor.ceiling(), threads_act_as(hub, conversation));
-    super::Hold::message(message).with_row(crate::access::local_level(&hub.store).ceiling())
+    let row =
+        if own_work(hub, conversation) { Access::Allow } else { crate::access::local_level(&hub.store).ceiling() };
+    super::Hold::message(message).with_row(row)
 }
 
 /// What this computer's rules let the peer `rule` names do with `bot` now.
@@ -142,6 +153,14 @@ impl<'a> Side<'a> {
     }
 }
 
+/// How the conversation names `side`: a thread by its task.
+fn other_name(hub: &Hub, side: Side<'_>) -> String {
+    match side {
+        Side::Bot(cfg) => work::side_name(&hub.store, cfg),
+        Side::Peer { name, .. } => name.to_owned(),
+    }
+}
+
 fn title(first: &str, second: &str) -> String {
     format!("{first} ⇄ {second}")
 }
@@ -186,7 +205,7 @@ pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Re
             && talk.peer != peer
         {
             talk.peer = peer;
-            found.name = title(&bot.name, other.name());
+            found.name = title(&work::side_name(&hub.store, bot), &other_name(hub, other));
             save(hub, &found)?;
         }
         return Ok(found);
@@ -197,7 +216,7 @@ pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Re
     };
     let mut cfg: BotConfig = serde_json::from_value(json!({
         "id": uuid::Uuid::new_v4().to_string(),
-        "name": title(&bot.name, other.name()),
+        "name": title(&work::side_name(&hub.store, bot), &other_name(hub, other)),
         "kind": BotKind::Group,
         "members": members,
     }))?;
@@ -206,6 +225,18 @@ pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Re
     save(hub, &cfg)?;
     announce(hub, &cfg, bot);
     Ok(cfg)
+}
+
+/// The conversation between `bot` and its thread `thread`, which `add_task` opens: made with `task` as its origin.
+pub fn handed(hub: &Hub, bot: &str, thread: &str, task: &str) -> Result<BotConfig> {
+    let row = |id: &str| hub.store.bot(id).ok().flatten().map(|row| row.config).ok_or_else(|| anyhow!("no bot {id}"));
+    let (bot, thread) = (row(bot)?, row(thread)?);
+    let mut talk = between(hub, &bot, Side::Bot(&thread), Access::Allow)?;
+    if let Some(c) = talk.conversation.as_mut().filter(|c| c.origin.is_none()) {
+        c.origin = Some(task.to_owned());
+        save(hub, &talk)?;
+    }
+    Ok(talk)
 }
 
 /// `conversation_started`: what kind of other side, and the level `bot`'s side session starts at.

@@ -111,7 +111,7 @@ A failing scheduled run opens an issue labeled `agent-upstream` (later failures 
 
 ```sh
 cd host && cargo build --bin codync-host
-cd ../tools/agent-upstream && npm ci && node check.mjs ../../host/target/debug/codync-host --all
+cd ../tools/agent-upstream && npm ci && node check.mjs ../../host/target/debug/codync-host --only <backend>  # once per installed agent
 ```
 
 ## Desktop: Playwright

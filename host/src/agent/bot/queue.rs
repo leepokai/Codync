@@ -570,8 +570,7 @@ impl Actor {
                         matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
-                    let hold = turn.asked.hold;
-                    self.hub.ceilings.hold(&self.cfg.id, hold);
+                    self.hub.ceilings.hold(&self.cfg.id, turn.asked.hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {

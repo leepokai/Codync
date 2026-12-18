@@ -486,7 +486,10 @@ impl Actor {
                 Some(Queued::Conclusions) => {
                     self.queue.pop_front();
                     // Another turn took them, or none are left: nothing to read.
-                    let Some(prompt) = crate::chat::team::conclusion::take(&self.hub, &self.cfg.id) else { continue };
+                    let Some((prompt, keys)) = crate::chat::team::conclusion::take(&self.hub, &self.cfg.id) else {
+                        continue;
+                    };
+                    self.conclusions = keys;
                     self.host_turn = Some(HostTurn::Conclusions);
                     if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
                         self.start_error(e, done_tx).await;
@@ -711,7 +714,14 @@ impl Actor {
                     work::ask_chat::unheard(&self.hub, &question);
                 }
             }
-            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::TaskAnswer | HostTurn::Conclusions) | None => {}
+            // Read to its end, they are handed on; else they wait for the chat's next turn of conclusions, or a restart.
+            Some(HostTurn::Conclusions) => {
+                let keys = std::mem::take(&mut self.conclusions);
+                if answered {
+                    crate::chat::team::conclusion::read(&self.hub, &self.cfg.id, &keys);
+                }
+            }
+            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::TaskAnswer) | None => {}
         }
         ended
     }

@@ -168,6 +168,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         host_turn: None,
         question: None,
         reports: Vec::new(),
+        conclusions: Vec::new(),
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
@@ -437,6 +438,8 @@ struct Actor {
     question: Option<crate::chat::work::ask_chat::Question>,
     /// The reports the running turn answers (`HostTurn::TaskReport`), kept until it ends (`end_host_turn`).
     reports: Vec<crate::chat::work::Report>,
+    /// The conclusions the running turn of them reads: cleared once it answered (`team::conclusion::read`).
+    conclusions: Vec<String>,
     /// The call the next host-started turn opens (`Cmd::Prompt`), whose replies are that call's.
     prompt_call: Option<String>,
     seg: Seg,
@@ -916,6 +919,7 @@ for line in sys.stdin:
             host_turn: None,
             question: None,
             reports: Vec::new(),
+            conclusions: Vec::new(),
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),

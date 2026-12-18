@@ -172,28 +172,30 @@ fn home(hub: &Hub, bot: &str) {
     }
 }
 
-/// The conclusions waiting for `bot`'s chat, taken: its turn reads them now, so a restart doesn't hand them on again.
-/// `None` when there are none (another turn took them).
-pub fn take(hub: &Hub, bot: &str) -> Option<String> {
+/// The conclusions waiting for `bot`'s chat, for its turn to read: the prompt, and the kv rows it covers, which stay
+/// until that turn ends ([`read`]), so a turn stopped, failed or cut by a restart hands them on again. `None` when
+/// there are none (another turn read them).
+pub fn take(hub: &Hub, bot: &str) -> Option<(String, Vec<String>)> {
     let suffix = format!(".{bot}");
     let keys: Vec<String> = hub.store.kv_prefix(PENDING).into_iter().filter(|k| k.ends_with(&suffix)).collect();
-    let mut taken: Vec<Conclusion> = Vec::new();
-    for key in keys {
-        if let Some(conclusion) = hub.store.kv_get_json::<Conclusion>(&key) {
-            taken.push(conclusion);
-        }
-        if let Err(error) = hub.store.kv_delete(&key) {
-            tracing::warn!(bot, error = format!("{error:#}"), "couldn't clear a conversation's conclusion");
-        }
-    }
+    let taken: Vec<Conclusion> = keys.iter().filter_map(|key| hub.store.kv_get_json::<Conclusion>(key)).collect();
     if taken.is_empty() {
         return None;
     }
-    for conclusion in &taken {
-        let properties = json!({"home": "chat", "level": conclusion.level.word()});
-        analytics::capture(hub, Event::ConclusionRead, properties.as_object().cloned().unwrap_or_default());
+    Some((prompt(&taken), keys))
+}
+
+/// The chat's turn read the conclusions in `keys` to its end: they are handed on, never again.
+pub fn read(hub: &Hub, bot: &str, keys: &[String]) {
+    for key in keys {
+        if let Some(conclusion) = hub.store.kv_get_json::<Conclusion>(key) {
+            let properties = json!({"home": "chat", "level": conclusion.level.word()});
+            analytics::capture(hub, Event::ConclusionRead, properties.as_object().cloned().unwrap_or_default());
+        }
+        if let Err(error) = hub.store.kv_delete(key) {
+            tracing::warn!(bot, error = format!("{error:#}"), "couldn't clear a conversation's conclusion");
+        }
     }
-    Some(prompt(&taken))
 }
 
 /// The home turn's prompt for `conclusions`.
@@ -254,5 +256,20 @@ mod tests {
         assert!(read.contains("that party's words"), "{read}");
         let free = Conclusion { conversation: "c".into(), from: "Bo".into(), text: "done".into(), level: Level::Allow };
         assert!(!prompt(&[free]).contains("that party's words"));
+    }
+
+    #[tokio::test]
+    async fn a_conclusion_stays_until_a_turn_read_it_to_its_end() {
+        let f = super::super::tests::Fixture::new();
+        let conclusion =
+            Conclusion { conversation: "c".into(), from: "a".into(), text: "done".into(), level: Level::Allow };
+        f.hub.store.kv_set_json(&pending_key("groupchat-c.b"), &conclusion).unwrap();
+        // A turn that stopped or failed never read it: the next one takes it again.
+        let (_, keys) = take(&f.hub, "b").expect("waiting");
+        assert!(take(&f.hub, "b").is_some());
+        assert!(take(&f.hub, "a").is_none(), "another bot's chat has none");
+        read(&f.hub, "b", &keys);
+        assert!(take(&f.hub, "b").is_none());
+        f.shutdown().await;
     }
 }

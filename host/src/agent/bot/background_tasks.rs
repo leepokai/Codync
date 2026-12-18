@@ -619,7 +619,7 @@ mod tests {
             started(actor, "sibling", "reply", "turn").await;
             assert!(actor.turn.is_none(), "the automatic reply belongs to a different session");
             actor.tend_detached().await;
-            assert!(actor.hub.runtime(THREAD).background.is_empty());
+            assert_eq!(actor.hub.runtime(THREAD).background, Vec::<TrackedBackgroundTask>::new());
             assert_eq!(report_requests(actor), 0, "the sibling is still replying");
         }
 

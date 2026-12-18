@@ -33,6 +33,7 @@ mod fork;
 mod handover;
 mod held;
 mod inflight;
+mod kept_cards;
 mod launch;
 mod lifecycle;
 mod modes;
@@ -61,6 +62,7 @@ pub(crate) use fallback::{context_window, kept_step, leave_fallback, on_fallback
 pub use handover::{Handed, Handover, hand_over};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};
+pub(crate) use kept_cards::expire_kept_cards;
 pub(crate) use launch::{
     Background, launch_commands, resolve_candidate, select_model, start_agent, start_first, system_prompt,
 };
@@ -184,6 +186,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         files: files::FileShares::default(),
         perms: HashMap::new(),
         action_cards: HashSet::new(),
+        kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
         stop_requested: false,
@@ -473,6 +476,8 @@ struct Actor {
     perms: HashMap<String, Request>,
     /// The cards of Codync's own actions this turn asked (`crate::actions`), answered on their rows.
     action_cards: HashSet<String>,
+    /// The cards the last host left waiting on the agent this actor took over (`kept_cards`).
+    kept_cards: kept_cards::KeptCards,
     /// Decision card id -> the agent's own question (`elicitations`) waiting for this turn's choice.
     asked: HashMap<String, decisions::Asked>,
     /// `request_decision`'s card, open until the user answers: their press or next message becomes the asker's next
@@ -586,6 +591,7 @@ impl Actor {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
+        self.reopen_card();
         if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
         } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
@@ -609,6 +615,7 @@ impl Actor {
                         conn.acp.ack(&conn.rx).await;
                     }
                     self.expire_abandoned_decisions();
+                    self.expire_unbound_kept(false);
                     if self.active_workflow.is_some() && self.turn.is_some() && self.routine_deadline.is_some_and(|deadline| Instant::now() >= deadline) && !self.routine_timed_out {
                         self.routine_timed_out = true;
                         self.stop_requested = true;
@@ -635,10 +642,13 @@ impl Actor {
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
         self.complete_group(Err(anyhow!("bot shut down")));
-        // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it.
-        self.expire_perms();
-        // A kept agent's calls wait on theirs across the restart.
-        if !kept {
+        // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it. A kept agent's stay
+        // open: its requests come back to them on the next host, and its calls wait on theirs across the restart.
+        if kept {
+            self.perms.clear();
+        } else {
+            self.expire_perms();
+            self.expire_unbound_kept(true);
             self.expire_action_cards(self.hub.is_stopping());
         }
         if let Some(c) = self.conn.take() {
@@ -937,6 +947,7 @@ for line in sys.stdin:
             files: super::files::FileShares::default(),
             perms: std::collections::HashMap::new(),
             action_cards: std::collections::HashSet::new(),
+            kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,
             stop_requested: false,

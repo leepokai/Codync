@@ -46,10 +46,13 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   before it, `Hello` gives the agent's pid, the next JSON-RPC id the host may use, and the
   host's requests whose answer it hasn't read.
 - The agent's requests that no host answered (a permission card, a question) are sent again to every host that
-  attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host expires
-  them at start (`expire_pending`) and, once it has taken the agent over, marks them `askedAgain` ("Asked again
-  below", no buttons) beside the new cards the re-sent requests make, reported as `card_asked_again`. A host that
-  can't take the agent over leaves them plainly expired. Nothing of the agent's own ties an idle agent to its host:
+  attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host keeps
+  them open at start (`expire_pending_but`), and each request the shim sends again comes back to its card
+  (`agent/bot/kept_cards.rs`: a permission by its `toolCallId`, a question by its parameters, `data.request`) before
+  the bot's mode or a ceiling could answer it, so no second card shows (`card_kept` `bound`). A card no request comes
+  back to within 10 s of the take-over, or every one when the agent isn't taken over, expires (`card_kept`
+  `expired`). Clients still read `askedAgain` ("Asked again below") from a host before 2.65.0, which made a new card
+  beside the old one. Nothing of the agent's own ties an idle agent to its host:
   outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards. Codync's
   own approval cards don't either: they are stored actions (`host/src/actions/`, [host handoff
   state](../plans/host-handoff-state.md#approval-cards-as-stored-actions)), rows that outlive the host. One a kept
@@ -146,9 +149,9 @@ bot's agent goes on until a host is back, or for `UNATTENDED` after it.
 ## Tests
 
 `cargo test -p codync-agent shim` (the shim and its protocol) and `host/tests/agent_kept_e2e.rs` (a real host
-restarted mid-turn, two hours in, the reply it was streaming going on in the same message, a permission asked again
-through two restarts, the old card of a permission or a question the agent waits on marked asked again after a
-clean restart and left expired after a crash, a crash that resumes as before, a record for another agent or one that can't be read stopping
+restarted mid-turn, two hours in, the reply it was streaming going on in the same message, a permission's card kept
+through two restarts, a permission's or a question's card the agent waits on kept after a clean restart and expired
+after a crash, a crash that resumes as before, a record for another agent or one that can't be read stopping
 the kept agent before the turn resumes, a message queued meanwhile leaving the taken-over turn its number, a
 switch waiting for the turn to end stopping the agent with the host, an idle agent and the command it runs detached
 outliving a restart and its next turn going on in it, what it asks while no host runs reaching the next one, an idle

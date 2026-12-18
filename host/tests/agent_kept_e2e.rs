@@ -185,11 +185,41 @@ async fn a_quota_notice_before_a_restart_still_ends_the_turn_as_a_usage_limit() 
     .await;
 }
 
-/// The card the agent's permission request waits on is asked again by the next host (its shim sends the request
-/// again): a new card, the old one marked asked again (no buttons, never a dead card), the answer reaching the agent
-/// once.
+/// The card the agent's permission request waits on stays the same through host restarts: the request its shim sends
+/// again to each next host comes back to it, no second card shows, and the answer reaches the agent once.
 #[tokio::test]
-async fn a_permission_the_agent_waits_on_is_asked_again_after_a_restart() {
+async fn a_permission_the_agent_waits_on_keeps_its_card_across_restarts() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "ask"})).await;
+    let pending = |e: &Value| e["kind"] == "permission" && e["data"]["status"] == "pending";
+    let first = wait_for(&host, &bot, "the card", pending).await;
+
+    // Unanswered through two restarts, past the time its request has to come back.
+    for _ in 0..2 {
+        host.restart(|_| {}).await;
+        tokio::time::sleep(Duration::from_secs(12)).await;
+    }
+    let history = entries(&host, &bot).await;
+    let cards: Vec<&Value> = history.iter().filter(|e| e["kind"] == "permission").collect();
+    assert_eq!(cards.len(), 1, "no second card: {cards:#?}");
+    assert_eq!((&cards[0]["id"], &cards[0]["data"]["status"]), (&first["id"], &json!("pending")), "{cards:#?}");
+    host.call("respondPermission", json!({"entryId": first["id"], "optionId": "allow"})).await;
+    let reply = wait_for(&host, &bot, "the answer reaches the agent", says("Answered:")).await;
+    assert!(reply["data"]["text"].as_str().unwrap().contains("\"allow\""), "{reply}");
+    idle(&host, &bot).await;
+    let answered = entries(&host, &bot).await.iter().filter(|e| says("Answered:")(e)).count();
+    assert_eq!(answered, 1, "the answer reached the agent once");
+    assert_eq!(starts(&folder).len(), 1, "no second agent started");
+}
+
+/// A press on a kept card as soon as the next host is up, before the request its shim sends again may have come back
+/// to it, still answers the agent, once.
+#[tokio::test]
+async fn a_kept_permission_card_pressed_right_after_a_restart_answers_the_agent() {
     if common::python_missing() {
         return;
     }
@@ -200,30 +230,22 @@ async fn a_permission_the_agent_waits_on_is_asked_again_after_a_restart() {
     let first = wait_for(&host, &bot, "the card", pending).await;
 
     host.restart(|_| {}).await;
-    let again = wait_for(&host, &bot, "the card again", move |e| pending(e) && e["id"] != first["id"]).await;
-    // Unanswered through a second restart too.
-    host.restart(|_| {}).await;
-    let card = wait_for(&host, &bot, "the card a third time", move |e| pending(e) && e["id"] != again["id"]).await;
-    let history = entries(&host, &bot).await;
-    let cards: Vec<&Value> = history.iter().filter(|e| e["kind"] == "permission").collect();
-    assert_eq!(cards.len(), 3, "{cards:#?}");
-    assert_eq!(cards.iter().filter(|e| pending(e)).count(), 1, "one live card: {cards:#?}");
-    for old in cards.iter().filter(|e| e["id"] != card["id"]) {
-        assert_eq!((&old["data"]["status"], &old["data"]["askedAgain"]), (&json!("expired"), &json!(true)), "{old}");
-    }
-    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    host.call("respondPermission", json!({"entryId": first["id"], "optionId": "allow"})).await;
     let reply = wait_for(&host, &bot, "the answer reaches the agent", says("Answered:")).await;
     assert!(reply["data"]["text"].as_str().unwrap().contains("\"allow\""), "{reply}");
     idle(&host, &bot).await;
-    let answered = entries(&host, &bot).await.iter().filter(|e| says("Answered:")(e)).count();
-    assert_eq!(answered, 1, "the answer reached the agent once");
+    let history = entries(&host, &bot).await;
+    assert_eq!(history.iter().filter(|e| says("Answered:")(e)).count(), 1, "the answer reached the agent once");
+    let cards: Vec<&Value> = history.iter().filter(|e| e["kind"] == "permission").collect();
+    assert_eq!(cards.len(), 1, "no second card: {cards:#?}");
+    assert_eq!(cards[0]["data"]["status"], "answered", "{cards:#?}");
     assert_eq!(starts(&folder).len(), 1, "no second agent started");
 }
 
-/// The agent's own question (`elicitation/create`) is asked again as its permission request is: a new card, the old
-/// one marked asked again, the answer reaching the agent once.
+/// A kept question pressed as soon as the next host is up, as [the permission
+/// card](a_kept_permission_card_pressed_right_after_a_restart_answers_the_agent).
 #[tokio::test]
-async fn a_question_the_agent_waits_on_is_asked_again_after_a_restart() {
+async fn a_kept_question_pressed_right_after_a_restart_answers_the_agent() {
     if common::python_missing() {
         return;
     }
@@ -236,12 +258,44 @@ async fn a_question_the_agent_waits_on_is_asked_again_after_a_restart() {
     let first = wait_for(&host, &bot, "the question", pending).await;
 
     host.restart(|_| {}).await;
-    let again = wait_for(&host, &bot, "the question again", pending).await;
-    assert_ne!(again["id"], first["id"], "a new card");
+    host.call("respondDecision", json!({"entryId": first["id"], "option": "sqlite"})).await;
+    wait_for(&host, &bot, "the answer reaches the agent", says("Reply:")).await;
+    idle(&host, &bot).await;
+    let replies: Vec<Value> = std::fs::read_to_string(folder.join("responses.jsonl"))
+        .expect("the agent logged its reply")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect();
+    assert_eq!(replies.len(), 1, "the answer reached the agent once: {replies:?}");
+    assert_eq!(replies[0]["result"], json!({"action": "accept", "content": {"answer": "sqlite"}}));
     let history = entries(&host, &bot).await;
-    let old = history.iter().find(|e| e["id"] == first["id"]).expect("the first card is in the chat");
-    assert_eq!((&old["data"]["status"], &old["data"]["askedAgain"]), (&json!("expired"), &json!(true)), "{old}");
-    host.call("respondDecision", json!({"entryId": again["id"], "option": "sqlite"})).await;
+    let questions: Vec<&Value> = history.iter().filter(|e| e["data"]["decision"] == true).collect();
+    assert_eq!(questions.len(), 1, "no second card: {questions:#?}");
+    assert_eq!(questions[0]["data"]["status"], "answered", "{questions:#?}");
+}
+
+/// The agent's own question (`elicitation/create`) keeps its card as its permission request does: the same card, the
+/// answer reaching the agent once.
+#[tokio::test]
+async fn a_question_the_agent_waits_on_keeps_its_card_across_a_restart() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) =
+        kept_bot_with(&host, json!({"command": common::fixture_command("elicitation_agent.py", "")})).await;
+    let pending =
+        |e: &Value| e["kind"] == "notice" && e["data"]["decision"] == true && e["data"]["status"] == "pending";
+    host.call("send", json!({"botId": bot, "text": "ASK_CHOICE"})).await;
+    let first = wait_for(&host, &bot, "the question", pending).await;
+
+    host.restart(|_| {}).await;
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    let history = entries(&host, &bot).await;
+    let questions: Vec<&Value> = history.iter().filter(|e| e["data"]["decision"] == true).collect();
+    assert_eq!(questions.len(), 1, "no second card: {questions:#?}");
+    assert_eq!(questions[0]["data"]["status"], "pending", "{questions:#?}");
+    host.call("respondDecision", json!({"entryId": first["id"], "option": "sqlite"})).await;
     wait_for(&host, &bot, "the answer reaches the agent", says("Reply:")).await;
     idle(&host, &bot).await;
     let replies: Vec<Value> = std::fs::read_to_string(folder.join("responses.jsonl"))
@@ -253,9 +307,9 @@ async fn a_question_the_agent_waits_on_is_asked_again_after_a_restart() {
     assert_eq!(replies[0]["result"], json!({"action": "accept", "content": {"answer": "sqlite"}}));
 }
 
-/// A host that crashes keeps no agent, so nothing asks its card again: it is plainly expired, and the turn resumes.
+/// A host that crashes keeps no agent, so no request comes back to its card: it expires, and the turn resumes.
 #[tokio::test]
-async fn a_card_left_by_a_crashed_host_is_expired_not_asked_again() {
+async fn a_card_left_by_a_crashed_host_expires() {
     if common::python_missing() {
         return;
     }
@@ -274,7 +328,6 @@ async fn a_card_left_by_a_crashed_host_is_expired_not_asked_again() {
     let history = entries(&host, &bot).await;
     let old = history.iter().find(|e| e["id"] == card["id"]).expect("the card is in the chat");
     assert_eq!(old["data"]["status"], "expired", "{old}");
-    assert!(old["data"]["askedAgain"].is_null(), "{old}");
 }
 
 #[tokio::test]

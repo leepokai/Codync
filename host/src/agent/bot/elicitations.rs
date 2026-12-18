@@ -15,13 +15,33 @@ impl Actor {
         if self.conn.is_none() {
             return;
         }
+        let key = super::kept_cards::request_key(request.params());
+        // Asked again after a host restart: it waits on the card it had.
+        if let Some(card) = self.kept_question(&key) {
+            let form = match Form::parse(request.params()) {
+                Ok(form) => form,
+                Err(why) => return self.decline_elicitation(request, why).await,
+            };
+            let (reply, answered) = oneshot::channel();
+            self.ask_again_on(&card, reply);
+            self.answer_when_chosen(request, form, answered);
+            return self.answer_held_question(&card.id);
+        }
         let form =
             match Form::parse(request.params()).and_then(|form| self.shows(&form, request.params()).map(|()| form)) {
                 Ok(form) => form,
                 Err(why) => return self.decline_elicitation(request, why).await,
             };
         let (reply, answered) = oneshot::channel();
-        self.ask_agents_question(form.card(), reply);
+        let mut card = form.card();
+        // How a host after this one knows the request when the shim sends it again (`kept_cards`).
+        card["request"] = key.into();
+        self.ask_agents_question(card, reply);
+        self.answer_when_chosen(request, form, answered);
+    }
+
+    /// Answers `request` with what its card's waiter (`answered`) gets, or as cancelled when the card stops waiting.
+    fn answer_when_chosen(&self, request: Request, form: Form, answered: oneshot::Receiver<anyhow::Result<Value>>) {
         let hub = self.hub.clone();
         let backend = self.cfg.backend.clone();
         // The card's waiter gets the answer, or is dropped or told it expired when the card stops waiting.

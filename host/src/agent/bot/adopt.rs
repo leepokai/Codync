@@ -52,15 +52,16 @@ impl Actor {
         }
         let Attached { acp, inbox, .. } = attach(kept, None, &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
-        self.asked_again(&kept.cards);
+        self.keep_cards(&kept.cards);
         Ok(())
     }
 
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
     pub(super) async fn drop_kept(&mut self, kept: &Kept, why: Unkept) {
         self.report_kept(Keeping::Failed(why));
-        // Their calls end with the agent.
+        // Their calls and requests end with the agent.
         crate::actions::turn_ended(&self.hub, &self.cfg.id, true);
+        super::kept_cards::expire_kept_cards(&self.hub, &kept.cards);
         self.conn = None;
         shim::stop(kept).await;
     }
@@ -86,7 +87,7 @@ impl Actor {
         let Attached { acp, inbox, answer } = attach(kept, Some(prompt), &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
-        self.asked_again(&kept.cards);
+        self.keep_cards(&kept.cards);
         // Its calls waiting on Codync's own actions still wait: their cards are this turn's.
         let pending = crate::actions::pending_of(&self.hub, &self.cfg.id);
         self.action_cards = pending.into_iter().filter_map(|row| row.card).collect();
@@ -324,23 +325,7 @@ impl Actor {
 
     /// The cards waiting on the agent's own requests: its permission requests and its questions.
     fn agents_cards(&self) -> Vec<String> {
-        self.perms.keys().chain(self.asked.keys()).cloned().collect()
-    }
-
-    /// The cards the last host left waiting on the agent's requests, which the shim sends again to this host (new
-    /// cards beside them): expired at start (`Store::expire_pending`), they now say they were asked again below.
-    fn asked_again(&self, cards: &[String]) {
-        for id in cards {
-            let Some(mut e) = self.hub.store.entry(id) else { continue };
-            e.data["askedAgain"] = true.into();
-            self.hub.set_entry(id, &e.data);
-            let kind = if e.kind == crate::store::EntryKind::Permission.as_str() {
-                crate::analytics::CardKind::Permission
-            } else {
-                crate::analytics::CardKind::Question
-            };
-            crate::analytics::card_asked_again(&self.hub, kind);
-        }
+        self.perms.keys().chain(self.asked.keys()).chain(self.unbound_kept()).cloned().collect()
     }
 
     /// Whether this is a thread whose task still works.

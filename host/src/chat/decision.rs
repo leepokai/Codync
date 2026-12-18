@@ -166,6 +166,14 @@ pub fn is_card(card: &Entry) -> bool {
     card.kind == "notice" && card.data["decision"] == true
 }
 
+/// Whether choice card `card` stays open across a host restart: `request_decision`'s (no call waits on it: its answer
+/// is its asker's next message) and a plan's start, which the host answers alone. An agent's question waits on its
+/// request, which the next host gets again only from an agent it takes over (`Kept::cards`).
+pub fn outlives_host(card: &Entry) -> bool {
+    is_card(card)
+        && (card.data["asker"] == "tool" || !card.data["planStart"].is_null() || card.data["planOpen"].is_object())
+}
+
 /// The choice card `id` while a press or reply can still answer it.
 pub fn pending_card(store: &Store, id: &str) -> Result<Entry> {
     let card = store.entry(id).filter(is_card).ok_or_else(|| anyhow!("unknown decision card"))?;

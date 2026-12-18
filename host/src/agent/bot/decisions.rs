@@ -85,7 +85,9 @@ impl Actor {
         self.close_seg();
         // In the bot's chat a thread's card takes a press alone: what the user types there is for the bot. A message in
         // the thread itself answers it (`try_decision_message`).
-        let data = if self.cfg.cards_in_chat() { decision::pressed_only(data) } else { data };
+        let mut data = if self.cfg.cards_in_chat() { decision::pressed_only(data) } else { data };
+        // Whether it outlives the host (`decision::outlives_host`).
+        data["asker"] = json!(asker);
         let card = self.add_for_user(EntryKind::Notice, data)?;
         let question = card.data["question"].as_str().unwrap_or_default();
         self.hub.set_runtime(&self.cfg.id, |r| {
@@ -122,6 +124,31 @@ impl Actor {
                 let _ = reply.send(Err(anyhow!("couldn't save the card")));
             }
         }
+    }
+
+    /// `request_decision`'s card the last actor (or host) left open is this one's again: a press answers it as the
+    /// bot's next message. It belongs to no turn of this actor, so the next question replaces it.
+    pub(super) fn reopen_card(&mut self) {
+        let chat = crate::chat::work::mark(&self.hub.store, &self.cfg).map_or_else(|| self.cfg.id.clone(), |m| m.bot);
+        let cards = self.hub.store.waiting_cards(&chat).unwrap_or_default();
+        let open = cards.into_iter().rev().find(|card| {
+            decision::is_card(card)
+                && card.data["asker"] == "tool"
+                && crate::chat::work::card_actor(card) == self.cfg.id
+        });
+        if let Some(card) = open {
+            self.open_card = Some(OpenCard { id: card.id, asked_in: 0 });
+        }
+    }
+
+    /// The agent's question, asked again after a host restart, waits on its card from before (`kept_cards`).
+    pub(super) fn ask_again_on(&mut self, card: &Entry, reply: oneshot::Sender<Result<Value>>) {
+        let question = card.data["question"].as_str().unwrap_or_default();
+        self.hub.set_runtime(&self.cfg.id, |r| {
+            r.status = BotStatus::NeedsYou;
+            r.activity = asks(question);
+        });
+        self.asked.insert(card.id.clone(), Asked { reply });
     }
 
     /// The question of a card whose agent stopped waiting on it (it cancelled its request) expires.

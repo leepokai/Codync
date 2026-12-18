@@ -642,9 +642,9 @@ pub enum Event {
     /// A message the user queued behind a turn as the last host stopped went to its bot from the next host, or
     /// couldn't (`QueuedRestore`).
     QueuedMessageRestored,
-    /// A card the agent's request left waiting as the last host stopped, marked asked again once the next host took the
-    /// agent over (its shim sent the request again: a new card beside it).
-    CardAskedAgain,
+    /// A card the agent's request left waiting as the last host stopped: its request came back to it on the next host,
+    /// or it expired (`KeptCard`).
+    CardKept,
     /// One of Codync's own actions a bot asked for (a dev server, a team change) went ahead by its mode or waited on a
     /// card (`OwnAction`, `Approved`).
     OwnActionApproval,
@@ -975,7 +975,7 @@ impl Event {
             Self::NetworkFailed => "network_failed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::QueuedMessageRestored => "queued_message_restored",
-            Self::CardAskedAgain => "card_asked_again",
+            Self::CardKept => "card_kept",
             Self::OwnActionApproval => "own_action_approval",
             Self::StoredAction => "stored_action",
             Self::NetworkSession => "network_session",

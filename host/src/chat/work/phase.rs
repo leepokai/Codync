@@ -136,7 +136,17 @@ impl PendingReport {
         }
         let _box = super::tasks::lock(hub);
         super::task_of(&hub.store, cfg).is_some_and(|task| self.matches(&task) && task.settling.is_none())
-            && hub.store.queued_messages(&cfg.id).is_ok_and(|messages| messages.is_empty())
+            && hub
+                .store
+                .queued_messages(&cfg.id)
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        thread = %cfg.id,
+                        error = format!("{error:#}"),
+                        "couldn't read a thread's waiting messages"
+                    );
+                })
+                .is_ok_and(|messages| messages.is_empty())
     }
 
     fn is_attempt(&self, id: &str, started_at: Option<i64>) -> bool {

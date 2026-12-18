@@ -106,7 +106,7 @@ async fn stopped_turn_stays_stopped(crash: bool) {
         host.crash();
     }
     host.restart(|_| {}).await;
-    std::fs::write(folder.join("release"), "").unwrap();
+    std::fs::write(folder.join("release"), "").expect("the test sets it up");
     common::eventually("the stopped turn's agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
     idle(&host, &bot).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
@@ -115,7 +115,7 @@ async fn stopped_turn_stays_stopped(crash: bool) {
     if crash {
         return;
     }
-    let log = std::fs::read_to_string(host.home.join("host.log")).unwrap();
+    let log = std::fs::read_to_string(host.home.join("host.log")).expect("the test sets it up");
     let stopped = log.lines().find(|l| l.contains("the agent stops with the host")).unwrap_or_default();
     assert!(stopped.contains("\"cancel\""), "the host said why the agent stopped with it: {stopped}");
 }
@@ -206,7 +206,7 @@ async fn a_dev_server_card_waiting_across_a_host_restart_still_works() {
     }
     for crash in [false, true] {
         let mut host = kept_host().await;
-        let (bot, folder) = kept_bot(&host, json!({})).await;
+        let (bot, _) = kept_bot(&host, json!({})).await;
         let port = free_port();
         let start = json!({"command": common::port_server(port), "name": "web"});
         host.call("send", json!({"botId": bot, "text": format!("CHAT start_dev_server {start}")})).await;
@@ -282,7 +282,7 @@ async fn an_approved_dev_server_start_runs_once_on_the_next_host() {
     }
     for crash in [false, true] {
         let mut host = kept_host().await;
-        let (bot, folder) = kept_bot(&host, json!({})).await;
+        let (bot, _) = kept_bot(&host, json!({})).await;
         let port = free_port();
         asked_start(&host, &bot, port).await;
         restart_at(&mut host, crash, "approved").await;
@@ -306,7 +306,7 @@ async fn a_dev_server_start_cut_off_while_it_ran_is_checked_rather_than_run_agai
     for crash in [false, true] {
         // It never got to start the server.
         let mut host = kept_host().await;
-        let (bot, folder) = kept_bot(&host, json!({})).await;
+        let (bot, _) = kept_bot(&host, json!({})).await;
         let port = free_port();
         asked_start(&host, &bot, port).await;
         restart_at(&mut host, crash, "executing").await;

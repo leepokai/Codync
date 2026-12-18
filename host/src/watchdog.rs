@@ -173,8 +173,7 @@ fn hangs_for_test() -> bool {
     if !cfg!(debug_assertions) {
         return false;
     }
-    std::env::var_os("CODYNC_WATCHDOG_TEST_HANG")
-        .is_some_and(|hang| hang == "1" || std::path::Path::new(&hang).exists())
+    std::env::var_os("CODYNC_WATCHDOG_TEST_HANG").is_some_and(|hang| hang == "1" || Path::new(&hang).exists())
 }
 
 #[cfg(test)]

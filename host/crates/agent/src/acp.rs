@@ -486,11 +486,6 @@ impl Acp {
         self.write(json!({"jsonrpc": "2.0", "method": method, "params": params})).await
     }
 
-    /// Whether the agent still owes the answer to request `id`.
-    pub fn owes(&self, id: i64) -> bool {
-        self.pending.locked().contains_key(&id)
-    }
-
     /// Stops the agent and everything it started, without waiting for it. Closing its stdin
     /// lets it exit by itself first: Claude Code killed during an OAuth refresh loses the new
     /// refresh token, and the user's login with it.

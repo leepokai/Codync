@@ -49,7 +49,8 @@ impl Link {
 
 impl Drop for Link {
     fn drop(&mut self) {
-        if !*self.let_go.get_mut() {
+        // Not one whose agent is gone already: its shim said so.
+        if !*self.let_go.get_mut() && !*self.closed.borrow() {
             kill_now(&self.socket);
         }
     }

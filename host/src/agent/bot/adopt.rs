@@ -18,7 +18,7 @@ impl Actor {
     pub(super) async fn take_over(&mut self, lane: Lane, kept: Option<Kept>, done_tx: &mpsc::UnboundedSender<Done>) {
         let Some(kept) = kept else { return self.resume_interrupted(lane, done_tx).await };
         match self.adopt_turn(&lane, &kept, done_tx).await {
-            Ok(()) => self.report_kept(Keeping::Adopted { idle: false }),
+            Ok(()) => self.report_kept(Keeping::Adopted { idle: false, crash: !kept.left }),
             Err(why) => {
                 tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept turn");
                 // Its agent was still at work on it and stops for the row alone: it goes on however old it is.
@@ -36,7 +36,7 @@ impl Actor {
     /// can't be, stopped.
     pub(super) async fn take_idle(&mut self, kept: &Kept) {
         match self.adopt_idle(kept).await {
-            Ok(()) => self.report_kept(Keeping::Adopted { idle: true }),
+            Ok(()) => self.report_kept(Keeping::Adopted { idle: true, crash: !kept.left }),
             Err(why) => {
                 tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept agent");
                 self.drop_kept(kept, why).await;
@@ -295,7 +295,8 @@ impl Actor {
             return Err(Unkept::Tied(Tie::Detach));
         };
         let conn = self.conn.as_ref().expect("still connected");
-        let kept = self.kept(conn, socket, ack).expect("leave_running checked its turn or session");
+        let kept =
+            Kept { left: true, ..self.kept(conn, socket, ack).expect("leave_running checked its turn or session") };
         let idle = kept.turn.is_none();
         if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept agent");
@@ -328,6 +329,7 @@ impl Actor {
         Some(Kept {
             socket,
             ack,
+            left: false,
             prompt,
             turn,
             backend: self.cfg.backend.clone(),
@@ -556,7 +558,7 @@ mod tests {
 
     /// What the actor row holds that isn't an actor's field: the shim's checkpoints, and what it reads from the bot's
     /// row and its runtime as it is written.
-    const NOT_FIELDS: &[&str] = &["socket", "ack", "backend", "bot_mode", "message", "background"];
+    const NOT_FIELDS: &[&str] = &["socket", "ack", "left", "backend", "bot_mode", "message", "background"];
 
     #[derive(Clone, Copy)]
     enum Row {

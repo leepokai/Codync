@@ -41,7 +41,7 @@ pub fn shims_dir(home: &std::path::Path) -> PathBuf {
         return own;
     }
     let digest = sha2::Sha256::digest(home.as_os_str().as_encoded_bytes());
-    let name: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
+    let name = digest.iter().take(6).fold(String::new(), |name, b| name + &format!("{b:02x}"));
     std::env::var_os("XDG_RUNTIME_DIR")
         .map_or_else(std::env::temp_dir, PathBuf::from)
         .join(format!("codync-shims-{name}"))

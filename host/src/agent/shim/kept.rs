@@ -28,6 +28,8 @@ pub(crate) struct Kept {
     pub socket: PathBuf,
     /// The last line of the agent's the host handled, and recorded here: the shim is never told of a later one first.
     pub ack: u64,
+    /// Written as that host stopped cleanly and detached; else the row it kept while it ran (it crashed, or was killed).
+    pub left: bool,
     /// The turn's `session/prompt`.
     pub prompt: Option<i64>,
     /// The turn's number in its chat (messages queued meanwhile hold the ones after it).
@@ -90,6 +92,8 @@ impl Durable for Kept {
                 let mut value = value;
                 value["turn_entries"] = json!([]);
                 value["turn_all_entries"] = json!([]);
+                // An older host wrote its record only as it stopped cleanly.
+                value["left"] = json!(true);
                 Ok(value)
             }
             _ => crate::store::no_upgrade(Self::KIND, from),
@@ -110,8 +114,8 @@ pub(crate) struct OpenSeg {
 pub(crate) enum Keeping {
     /// This host stopped and left the agent running (`idle`: no turn ran).
     Left { idle: bool },
-    /// This host took it over.
-    Adopted { idle: bool },
+    /// This host took it over; `crash`: from a host that didn't stop cleanly.
+    Adopted { idle: bool, crash: bool },
     /// It wasn't taken over: the agent was stopped and the turn resumed the old way, if at all.
     Failed(Unkept),
     /// This host stopped and didn't leave it running (`why`), mid-turn or idle (`idle`), with its thread's task still
@@ -207,7 +211,7 @@ impl Tie {
 pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
     let idle = matches!(
         keeping,
-        Keeping::Left { idle: true } | Keeping::Adopted { idle: true } | Keeping::Stopped { idle: true, .. }
+        Keeping::Left { idle: true } | Keeping::Adopted { idle: true, .. } | Keeping::Stopped { idle: true, .. }
     );
     let (outcome, error) = match keeping {
         Keeping::Left { .. } => ("left", None),
@@ -222,6 +226,9 @@ pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
     }
     if let Some(error) = error {
         props.insert("error".to_owned(), error.into());
+    }
+    if let Keeping::Adopted { crash, .. } = keeping {
+        props.insert("crash".to_owned(), crash.into());
     }
     if let Keeping::Stopped { task: true, .. } = keeping {
         props.insert("task".to_owned(), "working".into());
@@ -375,6 +382,7 @@ mod tests {
         Kept {
             socket: PathBuf::from("/tmp/shim.sock"),
             ack: 3,
+            left: true,
             prompt: Some(7),
             turn: Some(2),
             session: "s".into(),

@@ -1,6 +1,7 @@
 {
   "socket": "/tmp/codync-shims/b.sock",
   "ack": 41,
+  "left": true,
   "prompt": 7,
   "turn": 3,
   "session": "session-1",

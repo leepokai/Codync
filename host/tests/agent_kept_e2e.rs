@@ -80,14 +80,14 @@ async fn turn_goes_on(crash: bool) {
     }
     // Two hours in: a turn its agent still works on is taken over however long it has run.
     host.restart(|home| {
-        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("the test sets it up");
         let hours_ago = chrono::Utc::now().timestamp_millis() - 2 * 60 * 60 * 1000;
         db.execute("UPDATE durable SET value = json_set(value, '$.started', ?1) WHERE kind = 'turn'", [hours_ago])
-            .unwrap();
+            .expect("the test sets it up");
     })
     .await;
     assert!(common::alive(&pid), "the agent kept working while no host ran");
-    std::fs::write(folder.join("release"), "").unwrap();
+    std::fs::write(folder.join("release"), "").expect("the test sets it up");
     wait_for(&host, &bot, "the kept turn finishes", says("Finished.")).await;
     idle(&host, &bot).await;
 
@@ -96,7 +96,7 @@ async fn turn_goes_on(crash: bool) {
     let count = |text| history.iter().filter(|e| says(text)(e)).count();
     assert_eq!((count("Started."), count("Finished."), count("Resumed.")), (1, 1, 0), "crash {crash}: {history:#?}");
     // The reply it was streaming as the host stopped goes on in the same message, which ends the turn.
-    let reply = history.iter().find(|e| says("Finished.")(e)).unwrap();
+    let reply = history.iter().find(|e| says("Finished.")(e)).expect("the test sets it up");
     assert!(says("Started.")(reply), "{history:#?}");
     assert_eq!(reply["data"]["final"], true, "{reply}");
     assert!(!history.iter().any(|e| e["kind"] == "notice" && e["data"]["style"] == "error"), "{history:#?}");
@@ -503,13 +503,14 @@ async fn idle_agent_outlives(crash: bool) {
     host.call("send", json!({"botId": bot, "text": "bg"})).await;
     wait_for(&host, &bot, "the turn ends", says("In the background.")).await;
     idle(&host, &bot).await;
-    let (pid, bg) = (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).unwrap());
+    let (pid, bg) =
+        (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).expect("the test sets it up"));
 
     // What the agent asks while no host runs reaches the next one.
     if crash {
         host.crash();
     }
-    host.restart(|_| std::fs::write(folder.join("ping"), "").unwrap()).await;
+    host.restart(|_| std::fs::write(folder.join("ping"), "").expect("the test sets it up")).await;
     assert!(common::alive(&pid), "the idle agent outlived its host");
     assert!(common::alive(&bg), "so did what it runs in the background");
     common::eventually("the next host answers the agent", Duration::from_mins(1), async || {
@@ -518,7 +519,7 @@ async fn idle_agent_outlives(crash: bool) {
     .await;
 
     // The next turn goes on in the same agent, as a restart would end what it runs in the background.
-    std::fs::write(folder.join("release"), "").unwrap();
+    std::fs::write(folder.join("release"), "").expect("the test sets it up");
     host.call("send", json!({"botId": bot, "text": "again"})).await;
     wait_for(&host, &bot, "the next turn", says("Finished.")).await;
     idle(&host, &bot).await;

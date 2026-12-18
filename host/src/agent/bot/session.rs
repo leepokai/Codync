@@ -117,9 +117,12 @@ impl Actor {
     }
 
     /// ACP connectors, team collaboration, and optional team management and computer control.
+    /// A group chat gets its home session's (`Actor::home`).
     pub(super) fn mcp_servers(&self) -> Result<Value> {
+        let (cfg, source) = self.home();
+        let cfg = &cfg;
         // An agent on its own (`BotConfig::plain`) has its own tools only, and a thread building a workflow its tools.
-        if self.cfg.plain && self.cfg.workflow.is_none() {
+        if cfg.plain && cfg.workflow.is_none() {
             return Ok(json!([]));
         }
         let Ok(exe) = std::env::current_exe() else {
@@ -127,40 +130,39 @@ impl Actor {
             return Ok(json!([]));
         };
         let port = self.hub.port;
-        if self.cfg.plain {
-            return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
+        if cfg.plain {
+            return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &cfg.id], port)]));
         }
         // An outside app's sandboxed thread gets only the servers its token can call (`sandbox::Grant::allows`).
-        let app = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg) == crate::sandbox::Profile::AppThread;
+        let app = crate::sandbox::Profile::of_in(&self.hub.store, cfg) == crate::sandbox::Profile::AppThread;
         let mut servers: Vec<Value> =
             // A plan thread gets none of the user's connectors: their tools may write elsewhere. Nor does an app's
             // sandboxed thread: their secrets stay outside its sandbox.
-            (if self.cfg.connectors.is_empty() || self.cfg.plan || app { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
+            (if cfg.connectors.is_empty() || cfg.plan || app { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
                 .iter()
-                .filter(|c| self.cfg.connectors.contains(&c.id))
-                .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
-                .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
+                .filter(|c| cfg.connectors.contains(&c.id))
+                .filter(|c| !crate::market::unavailable::left_out(&self.hub, &cfg.id, c))
+                .filter_map(|c| c.acp(&exe, port, &cfg.id))
                 .collect();
-        let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
+        let composio = crate::market::composio::enabled_for(&self.hub.store, &cfg.connectors)?;
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
-        // is a chat of the bot's: both (there `message_bot` is refused, `work::acting_as`).
-        // A thread's side session in a conversation is the thread's: `team` (to answer there), not `routines`.
-        let group_chat = self.cfg.is_group_chat() && !self.cfg.is_thread_side();
-        let bots_own = !self.cfg.is_thread() || group_chat || !self.task_source.own();
+        // is its own chat's: both (there `message_bot` is refused in a room, `work::acting_as`); a thread's side
+        // session the thread's.
+        let bots_own = !cfg.is_thread() || !source.own();
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
-        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory) && (!app || app_server(name));
+        let gets = |name: &str| gets_server(name, cfg, bots_own, composio, memory) && (!app || app_server(name));
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
-            let mut args = vec![name, "--bot", &self.cfg.id];
+            let mut args = vec![name, "--bot", &cfg.id];
             // A plan thread's `chat` server lists its plan tools; the lead bot's lists `open_plan`.
-            if name == "chat" && self.cfg.plan {
+            if name == "chat" && cfg.plan {
                 args.push("--plan");
             }
-            if name == "chat" && self.cfg.lead && !self.cfg.is_thread() {
+            if name == "chat" && cfg.lead && !cfg.is_thread() {
                 args.push("--lead");
             }
             servers.push(crate::mcp::acp_server(name, &exe, &args, port));
@@ -170,12 +172,14 @@ impl Actor {
 
     /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before the
     /// agent starts, and the project's `.mcp.json` servers beside Codync's in every session.
+    /// A group chat gets its home session's, the folder left to that session to match.
     async fn add_project_servers(&self, servers: &mut Value) {
+        let (cfg, _) = self.home();
         // Nor a project's own servers.
-        if self.cfg.plan || !crate::agent::project_settings::applies(&self.cfg) {
+        if cfg.plan || !crate::agent::project_settings::applies(&cfg) {
             return;
         }
-        let (hub, cfg, starting) = (self.hub.clone(), self.cfg.clone(), self.conn.is_none());
+        let (hub, starting) = (self.hub.clone(), self.conn.is_none() && !self.cfg.is_group_chat());
         let codync = servers.as_array().cloned().unwrap_or_default();
         let Ok(exe) = std::env::current_exe() else { return };
         let port = self.hub.port;
@@ -479,15 +483,22 @@ impl Actor {
         if slot.is_none() {
             crate::chat::work::began(&self.hub, &self.cfg);
         }
+        let start = if slot.is_none() { self.conversation_start() } else { None };
+        let source = start.as_ref().and_then(|(_, source)| source.as_deref());
+        // A fork keeps its source's instructions to the byte (Claude Code keeps the system prompt a session recorded
+        // anyway, and any other text reads none of the copied history from the prompt cache); where it now is reaches
+        // it as a message after that history (`fork_note`).
         let (revision, system) = {
-            let (hub, cfg) = (self.hub.clone(), self.cfg.clone());
+            let (hub, cfg, source) = (self.hub.clone(), self.cfg.clone(), source.map(str::to_owned));
             tokio::task::spawn_blocking(move || {
-                (memory::current_revision(&hub.store, cfg.owner()), context::render(&hub.store, &cfg))
+                let kept = source.and_then(|source| context::system_of(&hub.store, cfg.owner(), &source));
+                (
+                    memory::current_revision(&hub.store, cfg.owner()),
+                    kept.unwrap_or_else(|| context::render(&hub.store, &cfg)),
+                )
             })
             .await?
         };
-        let start = if slot.is_none() { self.conversation_start() } else { None };
-        let source = start.as_ref().and_then(|(_, source)| source.as_deref());
         let mut params = self.session_params(&servers, source);
         self.instruct(&mut params, instructions, &system);
         let method = if source.is_some() { "session/fork" } else { "session/new" };
@@ -512,7 +523,13 @@ impl Actor {
         for update in &not_history {
             self.on_session_wide(update);
         }
-        context::adopt(&self.hub.store, &self.cfg, &sid, system, revision)?;
+        let copied = match source {
+            Some(source) => context::fork(&self.hub.store, self.cfg.owner(), source, &sid)?,
+            None => None,
+        };
+        if copied.is_none() {
+            context::adopt(&self.hub.store, &self.cfg, &sid, system, revision)?;
+        }
         if let Some((start, _)) = start {
             self.conversation_started(&sid, start);
         }

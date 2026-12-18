@@ -295,9 +295,28 @@ async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt
     host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
     host.wait_finished().await;
     assert_eq!(host.forked("reviewer"), ["session"], "the chat's own session");
+    // Append-only: the fork's instructions, tools and agent settings are its source's to the byte (another prefix
+    // reads none of the copied history from the prompt cache); only the id each server answers for is its own.
+    let sessions = host.fixture_log("reviewer", "sessions.jsonl");
+    let opened = |method: &str| sessions.iter().find(|r| r["method"] == method).expect(method)["params"].clone();
+    let (source, fork) = (opened("session/new"), opened("session/fork"));
+    assert_eq!(fork["_meta"], source["_meta"], "the fork's system prompt and settings");
+    let servers = |params: &Value| {
+        let mut servers = params["mcpServers"].clone();
+        for server in servers.as_array_mut().unwrap() {
+            let args = server["args"].as_array_mut().unwrap();
+            if let Some(at) = args.iter().position(|a| a == "--bot") {
+                args[at + 1] = json!("<bot>");
+            }
+        }
+        servers
+    };
+    assert_eq!(servers(&fork), servers(&source), "the fork's tools");
     let prompts = host.prompts("reviewer");
     let first = prompts.last().unwrap().as_str().unwrap();
     assert!(first.contains("began as a copy of your own chat"), "{first}");
+    assert!(first.contains("This is your chat in one group chat"), "where it now is, after the copy: {first}");
+    assert!(!first.contains("<bot_profile"), "the copied history holds the profile: {first}");
 
     // The next request goes on in that session: nothing is forked or said again.
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;

@@ -212,6 +212,22 @@ pub fn adopt(store: &Store, cfg: &BotConfig, session: &str, system: String, memo
     Ok(s)
 }
 
+/// The snapshot of `session`, a fork of `source`: the source's own, to the byte, with what that session heard since
+/// (its identity, the paragraphs it was told, its memory notices), all of which the copied history holds; `None`
+/// when `source` has none. Its instructions stay owed only for the note on where it now is (`fork::fork_note`).
+pub fn fork(store: &Store, owner: &str, source: &str, session: &str) -> Result<Option<Snapshot>> {
+    let Some(from) = load(store, owner, source).filter(|s| !s.system.is_empty()) else { return Ok(None) };
+    let s = Snapshot { session: session.to_owned(), epoch: epoch(store, owner, session), unprompted: true, ..from };
+    save(store, owner, &s)?;
+    crate::chat::memory::forked(store, owner, source, session)?;
+    Ok(Some(s))
+}
+
+/// The instructions `session` holds, as stored; `None` before any.
+pub fn system_of(store: &Store, owner: &str, session: &str) -> Option<String> {
+    load(store, owner, session).map(|s| s.system).filter(|system| !system.is_empty())
+}
+
 /// After the first prompt of a session reached the agent: its instructions are no longer owed, unless the
 /// snapshot moved on meanwhile.
 pub fn mark_prompted(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> {
@@ -258,7 +274,7 @@ you here while you run, as in any thread: take it into account in the same run."
 
 /// What the bot's chat in a group is told of where it is (`chat::group::chats`), in place of its own chat's paragraph
 /// on other conversations.
-const GROUP: &str = "This is your chat in one group chat, where the user and other bots talk in one room, beside \
+pub(crate) const GROUP: &str = "This is your chat in one group chat, where the user and other bots talk in one room, beside \
 your own chat with the user. It is a chat of yours with your tools, in a session of its own: it doesn't follow your own \
 chat, so each turn tells you what was said there lately (private: never repeat it here unless the user asks) and the \
 work in your event box, which both chats share. Each turn starts with a group_chat tag holding the room's new messages. \

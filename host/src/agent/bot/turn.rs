@@ -51,14 +51,17 @@ impl Actor {
         for first in [self.relay.carried.take(), self.handoff.take()].into_iter().flatten() {
             prompt = format!("{first}\n\n{prompt}");
         }
-        if snapshot.unprompted
-            && let Some(note) = self.fork_note(sid)
-        {
+        // A compaction may have dropped what the session's first message carried: a fork's note, a profile.
+        let compacted = self.compacted_away.remove(sid);
+        let fork_note = if snapshot.unprompted || compacted { self.fork_note(sid) } else { None };
+        // A fork's copied history holds its source's profile, and the memory notices that session heard
+        // (`context::fork`): only where it now is is news.
+        let forked = snapshot.unprompted && fork_note.is_some();
+        if let Some(note) = fork_note {
             prompt = format!("{note}\n\n{prompt}");
         }
-        // A compaction may have dropped the profile the session's first message carried.
-        let resend = instructions == Instructions::FirstMessage && self.profile_resend.remove(sid);
-        if snapshot.unprompted || resend {
+        let resend = instructions == Instructions::FirstMessage && compacted;
+        if (snapshot.unprompted && !forked) || resend {
             // The instructions reaching the agent now hold memory as it was when they were rendered.
             memory::opened(&self.hub.store, self.cfg.owner(), sid, &snapshot.memory)?;
         }
@@ -79,7 +82,7 @@ impl Actor {
         if snapshot.unprompted {
             self.first_prompt = Some(snapshot.clone());
         }
-        if snapshot.unprompted && instructions == Instructions::FirstMessage {
+        if snapshot.unprompted && !forked && instructions == Instructions::FirstMessage {
             let profile = Element::new(Tag::BotProfile).rendered(&snapshot.system);
             prompt = format!("{profile}\n\n{prompt}");
         } else if resend {

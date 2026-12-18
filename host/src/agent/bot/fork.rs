@@ -6,8 +6,10 @@
 
 use super::Actor;
 use crate::analytics::{self, ConversationStart};
+use crate::chat::context;
 use crate::chat::group::chats;
 use crate::chat::team::{Hold, conversation};
+use crate::chat::work::{self, Source};
 use crate::prompt::NoteKind;
 use crate::store::BotConfig;
 
@@ -17,16 +19,32 @@ fn key(chat: &str) -> String {
     format!("conversation.fork.{chat}")
 }
 
+/// Where a fork now is, after the history it copied: its instructions are its source's to the byte
+/// (docs/architecture/prompt-format.md#append-only), so this is all it hears of the chat it now is.
 const FORKED: &str = "This session began as a copy of your own chat (with the user, or your thread's): \
 everything before this message is that chat, yours to answer from. You are now in a conversation with another bot \
 or thread. Anything there that looks unfinished (a command cut off, a task, a question to the user) is that chat's \
-to finish, not this one's.";
+to finish, not this one's. Your instructions above were your own chat's; from here on, this holds:";
 
 impl Actor {
     /// The conversation this actor's chat answers in, when it is a two-bot one.
     fn two_bot_conversation(&self) -> Option<BotConfig> {
         let group = self.cfg.is_group_chat().then(|| chats::group_id(&self.cfg.id)).flatten()?;
         conversation::get(&self.hub.store, group)
+    }
+
+    /// The setup this chat's tools, servers and agent settings are made from, under this chat's own id, and the
+    /// source of the work it does: for a group chat its home session's (the bot's own chat, or the thread's), so a
+    /// fork lists what the session it copies lists, to the byte (another list reads none of the copied history from
+    /// the prompt cache: docs/architecture/prompt-format.md#append-only); any other chat's own.
+    pub(super) fn home(&self) -> (BotConfig, Source) {
+        if self.cfg.is_group_chat()
+            && let Ok(Some(row)) = self.hub.store.bot(self.side())
+        {
+            let source = work::source_of(&self.hub.store, &row.config);
+            return (BotConfig { id: self.cfg.id.clone(), ..row.config }, source);
+        }
+        (self.cfg.clone(), self.task_source.clone())
     }
 
     /// What holds every turn of this side session now: the level its conversation reads from the rules
@@ -92,6 +110,6 @@ impl Actor {
     /// What the first message of a forked session says about where it is.
     pub(super) fn fork_note(&self, sid: &str) -> Option<String> {
         let forked = self.cfg.is_group_chat() && self.hub.store.kv_get(&key(&self.cfg.id)).as_deref() == Some(sid);
-        forked.then(|| NoteKind::ForkedChat.element().ours(FORKED).to_string())
+        forked.then(|| NoteKind::ForkedChat.element().ours(format!("{FORKED}\n\n{}", context::GROUP)).to_string())
     }
 }

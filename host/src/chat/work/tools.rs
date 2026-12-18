@@ -89,18 +89,22 @@ fn chat_only(name: &str) -> bool {
         || fallbacks::TOOLS.contains(&name)
 }
 
-/// Whether `chat`'s `chat` server lists and answers tool `name`: a bot's every tool, in its own chat or a group's, a
-/// thread's none of the [`chat_only`] ones.
+/// Whether `chat`'s `chat` server answers tool `name`, and lists it unless `chat` is a side session (which lists its
+/// home's, `ChatOf::home`): a bot's every tool, a thread's none of the [`chat_only`] ones.
 pub fn thread_may(chat: ChatOf, name: &str) -> bool {
     use super::plan::tools::{IN_PLAN, OPEN, PLAN_ONLY};
     match chat {
         // A plan thread: its plan tools and what reads, and anything added later is refused until listed.
         ChatOf::Plan => IN_PLAN.contains(&name),
         _ if PLAN_ONLY.contains(&name) => false,
-        // The bot's chats with the user (only the lead bot's call to open a plan goes through).
-        ChatOf::Bot | ChatOf::Group => true,
+        // The bot's chat with the user (only the lead bot's call to open a plan goes through).
+        ChatOf::Bot => true,
         _ if name == OPEN => false,
-        ChatOf::Thread | ChatOf::ThreadSide => !chat_only(name),
+        // The bot's chat in a group: its own chat's tools, but for opening a plan.
+        ChatOf::Group => true,
+        ChatOf::Thread => !chat_only(name),
+        // A thread's side session answers there: it asks its chat nothing.
+        ChatOf::ThreadSide => !chat_only(name) && name != super::ask_chat::TOOL,
     }
 }
 
@@ -117,6 +121,12 @@ pub fn refuse_chat_only(hub: &Hub, bot: &str, name: &str) -> Result<()> {
     }
     if super::plan::tools::PLAN_ONLY.contains(&name) {
         bail!("{name} works only in a plan thread");
+    }
+    // A side session lists its home session's tools (`mcp::chat_tools`), so the call is where it hears what isn't its.
+    if matches!(chat, ChatOf::Group | ChatOf::ThreadSide) {
+        let properties = json!({"tool": name});
+        analytics::capture(hub, Event::ThreadToolRefused, properties.as_object().cloned().unwrap_or_default());
+        bail!("{name} isn't available in this conversation: answer here, and leave it to your own chat or thread");
     }
     refuse_in_thread(hub, bot, name)
 }

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use super::fallback::context_window;
-use super::{Actor, Adapter, Conn, Done, Instructions, Queued};
+use super::{Actor, Adapter, Conn, Done, Queued};
 use crate::agent::fallback::login;
 use crate::analytics::{CompactBy, CompactionFailure};
 use crate::chat::{context, handoff, memory};
@@ -272,9 +272,7 @@ impl Actor {
         if let Err(error) = memory::compacted(&self.hub.store, self.cfg.owner(), &sid) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
         }
-        if self.conn.as_ref().is_some_and(|c| c.instructions() == Instructions::FirstMessage) {
-            self.profile_resend.insert(sid.clone());
-        }
+        self.compacted_away.insert(sid.clone());
         let mut c = self.conversation(&sid);
         c.compacted(self.compacting.is_some(), self.compacting == Some(true), now_ms());
         self.save_conversation(&sid, &c);

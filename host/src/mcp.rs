@@ -264,6 +264,16 @@ pub async fn serve_chat(bot: String, port: u16, plan: bool, lead: bool) -> Resul
 }
 
 impl ChatOf {
+    /// The chat whose session a side session copies: the bot's own for its chat in a group, the thread's for a
+    /// thread's side session.
+    pub(crate) fn home(self) -> Self {
+        match self {
+            Self::Group => Self::Bot,
+            Self::ThreadSide => Self::Thread,
+            chat => chat,
+        }
+    }
+
     /// Whose `chat` server `bot`'s is, as the host's config says (`BotConfig::plan` for a plan thread).
     pub(crate) fn of_config(cfg: &crate::store::BotConfig) -> Self {
         if cfg.plan { Self::Plan } else { Self::of(&cfg.id) }
@@ -285,8 +295,11 @@ impl ChatOf {
 }
 
 /// The `chat` server's tools, from each part of the host that answers them: a bot's all of them; a thread's only
-/// what `work::thread_may` lets it call, a box's thread's with `ask_chat`.
+/// what `work::thread_may` lets it call, a box's thread's with `ask_chat`. A side session lists what its home session
+/// lists, to the byte (a fork with another tool list reads none of the history it copied from the prompt cache), and
+/// the host refuses at the call what it may not do there (`work::refuse_chat_only`).
 pub(crate) fn chat_tools(chat: ChatOf) -> Value {
+    let chat = chat.home();
     let mut tools = crate::chat::outbox::tools();
     if let Some(list) = tools.as_array_mut() {
         list.extend(crate::chat::artifacts::tools());
@@ -623,13 +636,16 @@ pub(crate) mod tests {
         // refused there by `work::acting_as`).
         assert_eq!(group, chat);
         assert_eq!(ChatOf::of("groupchat-g.b"), ChatOf::Group);
-        // A thread's side session in a conversation acts for no box: none of the bot's work tools, nor the thread's
-        // own talk (its reply there is its answer).
+        // A thread's side session lists the thread's tools, to the byte, as the fork it is must (append-only); it
+        // acts for no box and doesn't talk as the thread itself (its reply there is its answer): the host refuses
+        // those at the call.
         assert_eq!(ChatOf::of("groupchat-g.thread-1"), ChatOf::ThreadSide);
-        let side = names(ChatOf::ThreadSide);
+        assert_eq!(chat_tools(ChatOf::ThreadSide), chat_tools(ChatOf::Thread));
+        assert_eq!(chat_tools(ChatOf::Group), chat_tools(ChatOf::Bot));
         for gone in ["add_task", "steer_task", "tell_thread", "send_message", "ask_chat", "work_status"] {
-            assert!(!side.iter().any(|n| n == gone), "{gone} offered to a thread's side session");
+            assert!(!crate::chat::work::thread_may(ChatOf::ThreadSide, gone), "a thread's side session calls {gone}");
         }
+        assert!(!crate::chat::work::thread_may(ChatOf::Group, crate::chat::work::plan::tools::OPEN));
     }
 
     #[test]

@@ -353,6 +353,17 @@ pub fn opened(store: &Store, bot: &str, session: &str, revision: &str) -> anyhow
     mark_announced(store, bot, session, revision)
 }
 
+/// `session` began as a fork of `source`: it holds the memory `source`'s opening holds, and every notice `source`
+/// heard since.
+pub fn forked(store: &Store, bot: &str, source: &str, session: &str) -> anyhow::Result<()> {
+    for key in [opening_key, announced_key] {
+        if let Some(revision) = store.kv_get(&key(bot, source)) {
+            store.kv_set(&key(bot, session), &revision)?;
+        }
+    }
+    Ok(())
+}
+
 /// A session the agent took up again (after it was stopped while idle) holds memory at `revision` in its
 /// instructions, and still holds every notice it heard since in its conversation: what it heard never goes back.
 /// Only a compaction can drop those notices (`compacted`). Returns whether it kept a newer revision than `revision`.

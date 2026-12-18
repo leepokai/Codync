@@ -455,18 +455,27 @@ the session it has.
 
 ## Report
 
-When a thread's turn ends, its last message is its task's `result` and goes to its bot as `Cmd::TaskReport`, one per
-task, which becomes a turn in the chat (`HostTurn::TaskReport`; reports that arrive together are one turn). A task
-added from the bot's chat in a group reports back there instead (`work::deliver`), where the bot speaks up in the
-room ([groups](groups-and-replies.md#speaking-up-by-itself)); to its own chat once it left the group or the group is
-gone. The
-bot's reply there is an ordinary message with the usual alert; `(pass)` stays silent. Since the report comes by
-itself, the bot is told not to set a [follow-up](follow-ups.md#not-for-the-bots-own-tasks) to wait for a task, and
-one it sets while its tasks are under way says so in its answer. A report is kept on the task
-until that turn has ended: a host restart before then sends it again (the cut-off report turn isn't resumed). When
-the turn ends without the bot's answer (stopped, failed, or it never started), the chat shows the report as a notice
-(`"<title>" finished in the background: …`), so what the thread found isn't lost with the turn. A task the user
-stopped reports nothing. Reports are `from: host`: memory and dreaming don't take them as the user's words. A
+When a thread's turn ends, its last message is its task's `result`, the thread's last message in its (bot, thread)
+conversation (`work::deliver`): the bot's side session there reads it, and once that conversation settles its
+conclusion is a turn of the chat (`Cmd::Conclusions`; conclusions that wait together are one turn,
+[conversations](../plans/conversations.md#conclusions)). A routine's run reopened by a message reports the same way.
+A task added from the bot's chat in a group reports back there instead, where the bot speaks up in the room
+([groups](groups-and-replies.md#speaking-up-by-itself)). A report with no conversation to take it (the conversation
+couldn't be opened, the bot left the group, or its side session's turn there failed or never ran) comes home as a
+conclusion of its own (`team::conclusion::report_home`): the chat shows `Settled with <title>: …`, and its turn reads
+the report's words (`"<title>" finished in the background: …` or `"<title>" did not finish: …`) at the level its
+thread's turn was held to, framed and never held, as any conclusion. The bot's reply is an ordinary message; a turn
+on a conclusion that carries a report of its own work alerts as a report the user waits for (`AlertSource::Report`,
+which sounds at the Important level), one on other conversations' conclusions as a continuation; `(pass)` stays
+silent. Since the report comes by itself, the bot is told not to set a
+[follow-up](follow-ups.md#not-for-the-bots-own-tasks) to wait for a task, and one it sets while its tasks are under
+way says so in its answer. A report is kept on the task until its conversation took it, or its conclusion is kept: a
+host restart before then sends it again, through the conversation. A conclusion waits in the store until a turn of
+the chat read it to its end: a Stop keeps one still queued for its turn (a bot ⇄ bot conversation's too), and one
+whose turn was stopped or failed is read with the chat's next conclusions or at the next host start, so what the
+thread found isn't lost with a turn. The chat's turn carries the report's chain on (`Conclusion::hops`), so the
+[usage brake](usage-limits.md#usage-brakes) still sees a lead that keeps handing work on.
+A task the user stopped reports nothing. Reports are `from: host`: memory and dreaming don't take them as the user's words. A
 report of a task that worked in a [worktree](#worktrees) says where its changes are (the branch and the folder,
 unless its report says it merged them as the project's own rules ask), that the worktree had none and was removed,
 or that its folder is gone (`Left::Gone`: its commits stay on the branch), and ends with what the user wrote to its

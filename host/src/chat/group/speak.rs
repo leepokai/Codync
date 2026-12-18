@@ -186,13 +186,15 @@ fn home_cmd(hub: &Hub, bot: &str, cmd: Cmd) {
     }
 }
 
-/// `reports` go to `bot`'s own chat, and `group` gets each task's line.
+/// `reports` go to `bot`'s own chat, each as a conclusion of its own (`team::conclusion::report_home`), and `group`
+/// gets each task's line.
 fn hand_home(hub: &Hub, bot: &str, group: &str, reports: Vec<Report>) {
     for report in reports {
         ended_line(hub, bot, group, &report);
-        let outcome = report.outcome.clone();
-        home_cmd(hub, bot, Cmd::TaskReport(report));
-        team::conversation::work_over(hub, bot, group, &outcome);
+        if team::conclusion::report_home(hub, bot, Some(group), &report) {
+            work::reported(hub, bot, std::slice::from_ref(&report.task));
+        }
+        team::conversation::work_over(hub, bot, group, &report.outcome);
     }
 }
 

@@ -1,7 +1,7 @@
 //! Commands from clients and the queue of turns waiting for the bot.
 
 use super::decisions::Picked;
-use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, Seg, StartedBy};
+use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_PROMPT, Seg, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::chat::group::TurnKind;
@@ -12,7 +12,6 @@ use crate::prompt::{self, NoteKind};
 use crate::store::{Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::StoppedPrompt;
-use codync_network::Access;
 use std::time::Instant;
 use tokio::sync::mpsc;
 
@@ -23,7 +22,6 @@ impl Actor {
             Cmd::FolderNotTrusted { name } => self.folder_not_trusted(&name),
             Cmd::KeeperRestarted => self.keeper_restarted().await,
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
-            Cmd::TaskReport(report) => self.enqueue(Queued::TaskReport(report), done_tx).await,
             Cmd::WorkflowStep { step_id } => self.enqueue(Queued::WorkflowStep(step_id), done_tx).await,
             Cmd::WorkflowStop { step_id } => self.stop_workflow(&step_id).await,
             Cmd::Watchdog(stuck) => {
@@ -295,8 +293,8 @@ impl Actor {
                 Queued::WorkflowStep(step) => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
-                // A task's report is news the user still wants.
-                Queued::TaskReport(_) => self.queue.push_back(queued),
+                // Conclusions are news the user still wants (a task's report among them): they wait in the store.
+                Queued::Conclusions => self.queue.push_back(queued),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
                 Queued::User { entry_id, .. } => {
@@ -385,7 +383,7 @@ impl Actor {
         while self.turn.is_none() && !self.queue.is_empty() {
             // What the rest of the queue works on is the user's, or this computer's own: only bot replies, held
             // reports/answers or restricted messages carry a ceiling. Don't retire a process here before the item's
-            // own access is known (a restricted Group, BotReply, TaskReport or thread sets it below).
+            // own access is known (a restricted Group, BotReply or thread sets it below).
             self.turn_carried = None;
             self.own_row = false;
             // A conversation's side session runs every turn at the level its conversation reads from the rules now.
@@ -447,41 +445,18 @@ impl Actor {
                     crate::chat::team::relayed(&self.hub, &replies, running.as_slice());
                     continue;
                 }
-                Some(Queued::TaskReport(_)) => {
-                    // Reports that came in while the bot worked are one turn, as replies are: those at the same
-                    // carried level only, so a restricted report never lowers or mixes with an unheld one.
-                    let mut reports: Vec<work::Report> = Vec::new();
-                    while let Some(Queued::TaskReport(next)) = self.queue.front()
-                        && reports.first().is_none_or(|first| first.access() == next.access())
-                    {
-                        if let Some(Queued::TaskReport(report)) = self.queue.pop_front() {
-                            reports.push(report);
-                        }
-                    }
-                    let access = reports.first().map_or(Access::Allow, work::Report::access);
-                    self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
-                    self.enforce_turn_turbo_boundary().await;
-                    self.host_turn = Some(HostTurn::TaskReport);
-                    let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
-                    let prompt = work::report_prompt(&reports);
-                    self.reports = reports;
-                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
-                        // A task this turn adds carries the chain on.
-                        Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
-                        Err(e) => self.start_error(e, done_tx).await,
-                    }
-                    continue;
-                }
                 Some(Queued::Conclusions) => {
                     self.queue.pop_front();
                     // Another turn took them, or none are left: nothing to read.
-                    let Some((prompt, keys)) = crate::chat::team::conclusion::take(&self.hub, &self.cfg.id) else {
+                    let Some(taken) = crate::chat::team::conclusion::take(&self.hub, &self.cfg.id) else {
                         continue;
                     };
-                    self.conclusions = keys;
-                    self.host_turn = Some(HostTurn::Conclusions);
-                    if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
-                        self.start_error(e, done_tx).await;
+                    self.conclusions = taken.keys;
+                    self.host_turn = Some(HostTurn::Conclusions { work: taken.work });
+                    match self.start_turn(main.clone(), &[], &taken.prompt, false, done_tx).await {
+                        // A task this turn adds carries the chain on, as a report's did.
+                        Ok(()) => self.hub.work.answering(&self.cfg.id, taken.hops),
+                        Err(e) => self.start_error(e, done_tx).await,
                     }
                     continue;
                 }
@@ -680,9 +655,8 @@ impl Actor {
         let ended = self.host_turn.take();
         match ended {
             Some(HostTurn::FollowUp) => self.hub.routines.end_follow_up(&self.cfg.id),
-            Some(HostTurn::TaskReport) => self.reports_over(answered),
             // Read to its end, they are handed on; else they wait for the chat's next turn of conclusions, or a restart.
-            Some(HostTurn::Conclusions) => {
+            Some(HostTurn::Conclusions { .. }) => {
                 let keys = std::mem::take(&mut self.conclusions);
                 if answered {
                     crate::chat::team::conclusion::read(&self.hub, &self.cfg.id, &keys);
@@ -691,19 +665,6 @@ impl Actor {
             Some(HostTurn::Opening | HostTurn::Watchdog) | None => {}
         }
         ended
-    }
-
-    /// The turn for the tasks' reports is over. Unanswered (stopped, failed, never started), they show in the chat
-    /// as they came, so what a thread found isn't lost with the turn.
-    fn reports_over(&mut self, answered: bool) {
-        let reports = std::mem::take(&mut self.reports);
-        if !answered {
-            for report in &reports {
-                self.notice(&work::report_notice(report), NoticeStyle::Info);
-            }
-        }
-        let tasks: Vec<String> = reports.into_iter().map(|report| report.task).collect();
-        work::reported(&self.hub, &self.cfg.id, &tasks);
     }
 
     /// The turn is over, however it ended (or never began): a thread's task says how and its bot gets the report;
@@ -725,6 +686,8 @@ impl Actor {
 
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
+            // How far into its chain the turn was, for its conclusion to carry on.
+            let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
             self.hub.work.answered(&self.cfg.id);
             let card_open = self.open_card.is_some();
             // A request whose turn still waits here is answered by that turn, not by this one's end.
@@ -740,7 +703,8 @@ impl Actor {
             crate::chat::team::conversation::turn_ended(&self.hub, side, &turn, &result, card_open, &waiting);
             let said = result.as_ref().ok().and_then(Option::as_deref);
             let group = &turn.lane.chat;
-            crate::chat::team::conclusion::turn_ended(&self.hub, side, group, said, card_open, &waiting);
+            let ended = crate::chat::team::conclusion::Ended { said, hops, card_open, waiting: &waiting };
+            crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
             let _ = turn.reply.send(result);
         }
     }
@@ -1315,6 +1279,7 @@ mod late_tests {
         use super::super::*;
         use crate::agent::bot::test_support::{TurboFixture, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::hub;
+        use codync_network::Access;
         use serde_json::{Value, json};
         use std::time::Duration;
 

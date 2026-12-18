@@ -344,8 +344,8 @@ pub fn report_prompt(reports: &[Report]) -> String {
     format!("{}\n\n{end}", parts.join("\n\n"))
 }
 
-/// A report as the chat shows it when the bot's turn for it didn't answer.
-pub fn report_notice(report: &Report) -> String {
+/// A report in plain words: what a report that came home without its conversation says (`team::conclusion`).
+pub fn report_words(report: &Report) -> String {
     let said = match &report.outcome {
         Ok(text) => format!("\"{}\" finished in the background:\n\n{text}", report.title),
         Err(why) => format!("\"{}\" did not finish: {why}", report.title),
@@ -393,7 +393,7 @@ mod tests {
         };
         let done = report("i1", "Fix login", Ok("All green."));
         let failed = report("i2", "Docs", Err("it was cut off"));
-        assert_eq!(report_notice(&failed), "\"Docs\" did not finish: it was cut off");
+        assert_eq!(report_words(&failed), "\"Docs\" did not finish: it was cut off");
         let prompt = report_prompt(&[done, failed]);
         let finished = Element::new(Tag::TaskReport)
             .attr("task", "i1")

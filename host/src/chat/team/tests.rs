@@ -1146,16 +1146,17 @@ fn a_chain_with_the_brake_off_goes_on_near_the_usage_limit() {
     assert!(sent.iter().all(|e| e["event"] != "chain_paused"), "{sent:?}");
 }
 
-/// A report's turn (its chain counted by work) brakes `message_bot` too, and carries its hops on.
+/// A turn whose chain work counts (a watchdog's look, a thread's task) brakes `message_bot` too, and carries its hops
+/// on.
 #[test]
-fn a_reports_turn_brakes_its_messages() {
+fn a_turn_on_work_brakes_its_messages() {
     let lead: BotConfig =
         serde_json::from_value(json!({"id": "b", "name": "b", "backend": "claude", "pauseNearLimit": true})).unwrap();
     analytics::tests::queued(|hub| {
         hub.store.save_bot(&lead).unwrap();
         hub.team.start_turn("b", 0);
         hub.work.answering("b", 3);
-        assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 4, "the report's hops go on");
+        assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 4, "the work's hops go on");
         hub.claude_usage_for_test(95.0);
         let refusal = reserve(hub, &lead, "b", None).unwrap_err().to_string();
         assert!(refusal.contains("near its usage limit"), "{refusal}");

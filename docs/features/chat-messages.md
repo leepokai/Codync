@@ -135,10 +135,11 @@ A [thread](work.md)'s own transcript never enters the chat. Three things of it d
 - **Its approval cards**: a permission entry in the bot's chat with `data.thread = {id, title}` (the title is its
   task's) and `data.task`, the task's id, shown with the line
   `Work · <title>` and answered like any card (`respondPermission` reaches the thread's actor).
-- **Its report**: a host-started turn (`HostTurn::TaskReport`) whose reply is the bot's ordinary message. The prompt
-  is `from: host`, shows no bubble, and isn't the user's words to memory.
-- **A report the bot didn't answer** (its turn was stopped, failed or never started): an info notice,
-  `"<title>" finished in the background: …` or `"<title>" did not finish: …`.
+- **Its report**: read by the bot's side session in its (bot, thread) conversation; the conclusion comes to the chat
+  as a host-started turn (`HostTurn::Conclusions`) whose reply is the bot's ordinary message, after an info notice
+  `Settled with <title>: …`. The prompt is `from: host`, shows no bubble, and isn't the user's words to memory.
+- **A report with no conversation to take it**: the same notice and turn, the report's words as its conclusion
+  (`"<title>" finished in the background: …` or `"<title>" did not finish: …`).
 
 The capsule above the composer isn't an entry: it is the bot's `work`.
 

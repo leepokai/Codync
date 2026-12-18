@@ -1301,8 +1301,10 @@ async fn a_task_whose_agent_cannot_start_says_so_and_lets_the_next_start() {
     std::fs::write(&no_start, "").unwrap();
 
     host.reply(&bot, "ADD Broken|anything").await;
-    let relayed = reply(&host, &bot, "Relayed:").await;
-    assert!(relayed.contains("\"Broken\" did not finish: it could not start"), "{relayed}");
+    // No thread ever started, so no conversation took its report: it comes home as a conclusion of its own.
+    reply(&host, &bot, "\"Broken\" did not finish: it could not start").await;
+    let shown = history(&host, &bot).await;
+    assert!(shown.iter().any(|e| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Settled with Broken"))));
     let failed = task(&host, &bot, "Broken", "failed").await;
     assert!(failed["result"].as_str().unwrap().starts_with("it could not start"), "{failed}");
 

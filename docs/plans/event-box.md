@@ -108,7 +108,8 @@ the box in a few lines (counts, then the live and waiting titles with their ids)
 doing?" and place an `after` without a tool call.
 
 A thread's first message is the task (title, brief, words, notes). A thread's last message of a turn is its task's
-result and report: `Cmd::TaskReport` as today, one per task, reports that arrive together taken in one turn.
+result and report: the thread's last message in its (bot, thread) conversation, whose conclusion reaches the chat
+([work](../features/work.md#report); `Cmd::TaskReport` until the conversations plan's PR 3).
 
 ## API (clients)
 

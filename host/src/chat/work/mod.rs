@@ -6,8 +6,8 @@
 //! process, session and transcript, because everything a running turn touches is keyed by bot id. Its memory is its
 //! bot's (`BotConfig::as_owner`). It starts in a new session of its own with its task's message, never told the chat;
 //! its instructions depend on where the task came from (`chat::context::render`). [`dispatch`] gives waiting tasks to
-//! threads, up to the bot's `maxThreads`; a thread's last message of a turn is its task's result and goes back as a turn
-//! in the bot's chat (`Cmd::TaskReport`). A routine run and another bot's request are tasks too ([`sources`]): their
+//! threads, up to the bot's `maxThreads`; a thread's last message of a turn is its task's result and goes back to the bot's
+//! side of their conversation, whose conclusion reaches the chat (`team::conclusion`). A routine run and another bot's request are tasks too ([`sources`]): their
 //! result goes to the chat as the routine's message, or to the asking bot as its reply. No client lists a thread bot:
 //! they see `work` on the bot and fetch a thread's transcript by id.
 //!
@@ -54,7 +54,7 @@ mod worktree;
 
 pub use dispatch::{Wait, as_side, dispatch};
 pub use prompts::Writer;
-pub use prompts::{BRIEF, EACH_TURN, in_thread, relayed, report_notice, report_prompt};
+pub use prompts::{BRIEF, EACH_TURN, in_thread, relayed, report_prompt, report_words};
 pub use rename::rename;
 pub use seen::{card_alert_target, mark_seen, user_started};
 pub use sources::{access_of, add_routine, add_thread, ceiling_of, routines_changed, source_of};
@@ -943,8 +943,8 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
         } else if let Some(talk) = handed {
             let group = FromGroup { id: talk.id, name: talk.name };
             crate::chat::group::speak::report(hub, bot, &group, report);
-        } else if let Err(error) = hub.send_cmd(bot, Cmd::TaskReport(report)) {
-            tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't hand a task's report to its bot");
+        } else if crate::chat::team::conclusion::report_home(hub, bot, None, &report) {
+            reported(hub, bot, std::slice::from_ref(&report.task));
         }
     } else if sources::deliver(hub, bot, task) && task.report.is_some() {
         // Nothing of the bot's takes a turn for it: it has arrived.

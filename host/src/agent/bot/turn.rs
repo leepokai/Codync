@@ -908,10 +908,10 @@ enum WaitingCard {
 const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
     match host_turn {
         None | Some(HostTurn::Opening) => AlertSource::Reply,
-        Some(HostTurn::TaskReport) => AlertSource::Report,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
         Some(HostTurn::Watchdog) => AlertSource::Watchdog,
-        Some(HostTurn::Conclusions) => AlertSource::Continuation,
+        Some(HostTurn::Conclusions { work: true }) => AlertSource::Report,
+        Some(HostTurn::Conclusions { work: false }) => AlertSource::Continuation,
     }
 }
 

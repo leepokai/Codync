@@ -412,6 +412,13 @@ whole (AGENTS.md). Stacked PRs, merged in order.
      thread) conversation; the old one ends there.
    - **A thread's `message_bot` opens (thread, other)**, not (its bot, other): the link rows are in the thread and in
      the other bot's chat.
+   - **`Cmd::TaskReport` is gone.** Every report of the bot's own work, a reopened routine run's too, is its (bot,
+     thread) conversation's. One that no conversation takes (it couldn't be opened, the bot left the group, its side
+     session's turn there failed or never ran) is a conclusion of its own (`conclusion::report_home`: the pending row,
+     the `Settled with …` notice and `Cmd::Conclusions`), at the level the report's turn was held to. A chat's turn
+     on conclusions that carry a report of its own work alerts as a report (`AlertSource::Report`, which sounds at
+     Important), others as a continuation; a Stop keeps queued conclusions. The unanswered-report notice goes: the
+     conclusion stays in the store until a turn read it.
    - **Thread ⇄ thread is built.** `tell_thread` from a thread is a request of the two threads' conversation: the
      receiver answers from a side session `groupchat-<conv>.<thread>` forked from its own session (its mode, held to
      the conversation's level), the teller's task waits for the answer, and the conclusion goes home to the receiver

@@ -205,21 +205,22 @@ pub fn cause(error: &anyhow::Error) -> &'static str {
 
 /// [`cause`] for a SQLite error: its primary result code, by name.
 fn sqlite_cause(e: &rusqlite::Error) -> &'static str {
+    use rusqlite::ffi;
     let rusqlite::Error::SqliteFailure(failure, _) = e else { return "sqlite:other" };
     match failure.extended_code & 0xff {
-        1 => "sqlite:error",
-        3 => "sqlite:perm",
-        4 => "sqlite:abort",
-        5 => "sqlite:busy",
-        6 => "sqlite:locked",
-        7 => "sqlite:nomem",
-        8 => "sqlite:readonly",
-        10 => "sqlite:ioerr",
-        11 => "sqlite:corrupt",
-        13 => "sqlite:full",
-        14 => "sqlite:cantopen",
-        19 => "sqlite:constraint",
-        26 => "sqlite:notadb",
+        ffi::SQLITE_ERROR => "sqlite:error",
+        ffi::SQLITE_PERM => "sqlite:perm",
+        ffi::SQLITE_ABORT => "sqlite:abort",
+        ffi::SQLITE_BUSY => "sqlite:busy",
+        ffi::SQLITE_LOCKED => "sqlite:locked",
+        ffi::SQLITE_NOMEM => "sqlite:nomem",
+        ffi::SQLITE_READONLY => "sqlite:readonly",
+        ffi::SQLITE_IOERR => "sqlite:ioerr",
+        ffi::SQLITE_CORRUPT => "sqlite:corrupt",
+        ffi::SQLITE_FULL => "sqlite:full",
+        ffi::SQLITE_CANTOPEN => "sqlite:cantopen",
+        ffi::SQLITE_CONSTRAINT => "sqlite:constraint",
+        ffi::SQLITE_NOTADB => "sqlite:notadb",
         _ => "sqlite:other",
     }
 }

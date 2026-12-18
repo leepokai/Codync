@@ -63,9 +63,20 @@ class ImageViewerTest {
         compose.runOnUiThread { clipboard.clearPrimaryClip() }
     }
 
-    /** Whether `node`'s picture has taken its placeholder's place: the seeded blue, near its top left. */
-    private fun drawn(node: SemanticsNodeInteraction) =
-        node.captureToImage().asAndroidBitmap().let { it.getPixel((it.width * 0.3f).toInt(), (it.height * 0.3f).toInt()) } == blue
+    /**
+     * Whether `node`'s picture has taken its placeholder's place: the seeded blue at a fraction of its size, near its top
+     * left unless told otherwise. On a busy emulator the screenshot itself can time out ("Failed waiting for
+     * PixelCopy!"): not drawn yet, so the wait around this goes on.
+     */
+    private fun drawn(node: SemanticsNodeInteraction, x: Float = 0.3f, y: Float = 0.3f): Boolean {
+        val shot = try {
+            node.captureToImage().asAndroidBitmap()
+        } catch (error: AssertionError) {
+            if (error.message?.contains("PixelCopy") != true) throw error
+            return false
+        }
+        return shot.getPixel((shot.width * x).toInt(), (shot.height * y).toInt()) == blue
+    }
     private val sharedCard get() = compose.onNode(hasContentDescription("$sharedName, ", substring = true))
     private val thumbnail get() = compose.onAllNodesWithContentDescription(name).onFirst()
     /** The open viewer's picture: drawn over the chat, so after its thumbnail. */
@@ -90,7 +101,7 @@ class ImageViewerTest {
 
     private fun openViewer() {
         thumbnail.performClick()
-        compose.waitUntil(15_000) { viewerOpen() && colorAt(0.5f, 0.5f) == blue }
+        compose.waitUntil(15_000) { viewerOpen() && drawn(picture, 0.5f, 0.5f) }
     }
 
     @Test fun holdingASentPictureOffersCopyImageAndCopyNameInPlaceOfCopy() {

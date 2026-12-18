@@ -1,0 +1,60 @@
+# A note past the recommended size, or without a description, saves on the phones with a warning instead of being
+# refused (details > Memory > This bot): the list says the long note is over the recommended size, and saving either
+# note keeps the edit and says why it is worth a look. The phone must already be signed in and paired with the host
+# (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its
+# own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - bot-settings
+onFlowComplete:
+  - runScript:
+      file: memory-warnings.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: memory-warnings.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Memory"
+- tapOn: "This bot"
+- extendedWaitUntil:
+    visible: ".*tokens, over the recommended 2,?000.*"
+    timeout: 10000
+# The long note: an edit saves, and says it is over 2,000 tokens.
+- tapOn: "deploy.md.*"
+- tapOn: ".*Deploys go through the staging step.*"
+- tapOn:
+    id: "memory-editor-text"
+- inputText: " Rollbacks too."
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Saved. This note is over 2,000 tokens."
+    timeout: 10000
+- tapOn: "Close"
+# The note without a description: an edit saves, and names the missing description.
+- tapOn: "plain.md.*"
+- tapOn: ".*Just a line with no frontmatter.*"
+- tapOn:
+    id: "memory-editor-text"
+- inputText: " More."
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Saved. This note has no description: add one saying when to read it."
+    timeout: 10000

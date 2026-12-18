@@ -275,3 +275,107 @@ async fn a_helpers_refused_hosts_are_reported() {
     }
     assert_eq!(*reports.locked(), [(PeerSide::Helper, Refusal::WrongSignature, 4)]);
 }
+
+/// A fake helper that answers every request and connects each answered session; a `close` of `fail:<id>` fails `id`'s
+/// stream first.
+fn answering_helper(peer: UnixStream) {
+    tokio::spawn(async move {
+        let (rd, mut wr) = peer.into_split();
+        let mut lines = BufReader::new(rd).lines();
+        while let Ok(Some(l)) = lines.next_line().await {
+            let m: Value = serde_json::from_str(&l).unwrap();
+            let res = json!({"jsonrpc": "2.0", "id": m["id"], "result": {"sdp": "answer"}});
+            let mut out = format!("{res}\n");
+            let session = m["params"]["session"].as_str().unwrap_or_default();
+            let notice = match (m["method"].as_str(), session.strip_prefix("fail:")) {
+                (Some("answer"), _) => Some(json!({"session": session, "state": "connected"})),
+                (Some("close"), Some(failing)) => {
+                    Some(json!({"session": failing, "state": "failed", "error": "capture"}))
+                }
+                _ => None,
+            };
+            if let Some(notice) = notice {
+                let line = format!("{}\n", json!({"jsonrpc": "2.0", "method": "session", "params": notice}));
+                // A failure goes before the reply, so it has been handled once `close` returns.
+                out = if m["method"] == "close" { line + &out } else { out + &line };
+            }
+            wr.write_all(out.as_bytes()).await.unwrap();
+        }
+    });
+}
+
+/// How `session` ended, once the host has it.
+async fn ended(screen: &Screen, session: &str) -> crate::screen::EndedViewer {
+    for _ in 0..100 {
+        if let Some(ended) = screen.take_ended(session) {
+            return ended;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{session} never ended");
+}
+
+#[tokio::test]
+async fn a_viewer_closing_its_session_ends_it_as_far_as_it_got() {
+    let screen = screen();
+    answering_helper(
+        connect_helper(&screen, &json!({"platform": "test", "capture": true, "displays": [retina()]})).await,
+    );
+    let watched = screen.prepare("phone", IceConfig::default(), false).unwrap()["session"].as_str().unwrap().to_owned();
+    screen.offer("phone", "offer", &watched, None).await.unwrap();
+    for _ in 0..100 {
+        if matches!(screen.sessions.locked()[&watched].state, super::super::ViewerState::Connected) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    screen.close(&watched).await.unwrap();
+    assert_eq!(ended(&screen, &watched).await.outcome, "connected", "the viewer leaving isn't a failure");
+}
+
+/// A helper that answers offers and refuses every `close`.
+fn close_refusing_helper(peer: UnixStream) {
+    tokio::spawn(async move {
+        let (rd, mut wr) = peer.into_split();
+        let mut lines = BufReader::new(rd).lines();
+        while let Ok(Some(l)) = lines.next_line().await {
+            let m: Value = serde_json::from_str(&l).unwrap();
+            let res = if m["method"] == "close" {
+                json!({"jsonrpc": "2.0", "id": m["id"], "error": {"message": "busy"}})
+            } else {
+                json!({"jsonrpc": "2.0", "id": m["id"], "result": {"sdp": "answer"}})
+            };
+            wr.write_all(format!("{res}\n").as_bytes()).await.unwrap();
+        }
+    });
+}
+
+#[tokio::test]
+async fn a_close_the_helper_refused_is_retried_without_failing_the_session() {
+    let screen = screen();
+    close_refusing_helper(
+        connect_helper(&screen, &json!({"platform": "test", "capture": true, "displays": [retina()]})).await,
+    );
+    let watched = screen.prepare("phone", IceConfig::default(), false).unwrap()["session"].as_str().unwrap().to_owned();
+    screen.offer("phone", "offer", &watched, None).await.unwrap();
+    assert!(screen.close(&watched).await.is_err());
+    let sessions = screen.sessions.locked();
+    let viewer = &sessions[&watched];
+    assert!(viewer.expired(crate::store::now_ms()), "its watcher closes it again");
+    assert!(!viewer.failed(), "closing isn't failing");
+}
+
+#[tokio::test]
+async fn a_session_whose_stream_failed_ends_as_failed_saying_why() {
+    let screen = screen();
+    answering_helper(
+        connect_helper(&screen, &json!({"platform": "test", "capture": true, "displays": [retina()]})).await,
+    );
+    let broken = screen.prepare("phone", IceConfig::default(), false).unwrap()["session"].as_str().unwrap().to_owned();
+    screen.offer("phone", "offer", &broken, None).await.unwrap();
+    screen.close(&format!("fail:{broken}")).await.unwrap();
+    let failed = ended(&screen, &broken).await;
+    assert_eq!((failed.outcome, failed.error), ("failed", Some(super::super::ScreenError::Capture)));
+    assert_eq!(failed.fields()["error"], "capture");
+    assert!(!screen.sessions.locked().contains_key(&broken), "the session is gone");
+}

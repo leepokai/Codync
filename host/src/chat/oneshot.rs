@@ -7,7 +7,7 @@ use crate::chat::side::cards::{Outcome, Waiting};
 use crate::hub::Hub;
 use crate::sandbox::Profile;
 use crate::store::BotConfig;
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail};
 use codync_agent::acp::{self, Acp, Incoming};
 use codync_agent::events::{Event, Update};
 use codync_agent::modes::{Modes, Switch};
@@ -85,7 +85,13 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
     let candidates = crate::agent::bot::launch_commands(cfg).await?;
     let workspace = cwd.as_str();
     let started = crate::agent::bot::start_first(hub, cfg, candidates, &env, |candidate, mut env, _| async move {
-        let (cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
+        let (mut cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
+        // The background folder is Codync's own and empty; the bot's own folder only once the user trusted it.
+        let trusted = crate::agent::folder_trust::codync_owned(std::path::Path::new(workspace))
+            || crate::agent::folder_trust::trusts(&hub.store, cfg);
+        if server != codync_agent::backends::Server::Custom && trusted {
+            codync_agent::trust::add_flag(&cfg.backend, &mut cmd);
+        }
         let mut command = [cmd.acp()];
         if profile.is_some() {
             // The bot's folder is the user's: its settings there stay as they are.
@@ -138,7 +144,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
             Instructions::FirstMessage => (format!("{system}\n\n---\n\n{user}"), false),
         };
         let res = acp.request("session/new", params).await?;
-        let sid = res["sessionId"].as_str().ok_or_else(|| anyhow!("agent returned no sessionId"))?.to_owned();
+        let sid = res["sessionId"].as_str().ok_or_else(crate::agent::bot::StartFailure::no_session)?.to_owned();
         opened = Some(sid.clone());
         // Same model as the bot: the harness default may be another (local) model that
         // would load next to the bot's, or a cloud one the user kept these chats away from;

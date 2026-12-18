@@ -335,7 +335,7 @@ blob = kct(1120) ‖ sig(64) ‖ ct
 
 | 類別 | 方法 | 允許的 caller |
 |---|---|---|
-| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
+| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `workflowCall`, `awaitAction`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
 | 配對中 | `pair` | 只在 pairing 狀態的 channel；配對完成後不可再呼叫 |
 | screen scope | `screenPrepare`, `screenOffer`, `screenCandidate`, `screenClose`, `screenTakeover` | Local，或 scopes 含 `screen` 的裝置 |
 | control scope | 其餘所有既有方法（`hello`, `joinAccount`, `history`, `createBot`, `updateBot`, `renameSection`, `deleteBot`, `markRead`, `send`, `stop`, `newSession`, `respondPermission`, `registerDevice`, `unregisterDevice`, `forgetDevice`, `registerActivity`, `refreshBackends`, `usage`, `listDirs`, market／skills／connectors、`agentSetup`, `agentAuth`, `agentAuthenticate`, `setAgentEnv`, `addLoginProfile`, `renameLoginProfile`, `removeLoginProfile`, `setLoginProfileKeys`, `loginShellVariables`, `botTerminal`, `termInput`, `termResize`, `termClose`, `screenStatus`, `mcpClients`, `mcpClientRevoke`） | Local，或 scopes 含 `control` 的裝置 |
@@ -453,7 +453,7 @@ Channel 訊息與 DO 訊息的 `t` 值不重疊：channel 只有 `hello`/`welcom
 
 ### 7.6 心跳、重連、限流
 
-- 心跳：host 與 device 每 30 秒送 `{"t":"ping"}`（中繼）；直連時 host 每 15 秒送 WebSocket Ping frame，client 45 秒沒收到任何資料視為斷線。
+- 心跳：host 與 device 每 30 秒送 `{"t":"ping"}`（中繼）。host 每個 ping 最多等 10 秒，每 5 秒看一次（`remote/relay/pulse.rs`），沒收到任何資料就重連；發現電腦剛睡醒（兩次查看之間牆上時鐘走了超過 10 秒）會立刻送 ping 並重新計時，所以睡醒後約 20 秒內就會發現失效的連線並重連。醒著時換網路不會被偵測到，要等下一個定期 ping 沒有回應，最多約 45 秒；10 秒以內的短暫睡眠也一樣。寫入也有上限：socket 的緩衝區滿了、一則訊息 30 秒（ping 10 秒）還送不出去，也視為斷線並重連；30 秒是留給慢速上傳送完一整個 chunk 的時間。重連仍照 §4.3：帳號裝置要等這次連線的 state pull 成功。直連時 host 每 15 秒送 WebSocket Ping frame，client 45 秒沒收到任何資料視為斷線。
 - DO alarm：只要有 socket 或 mailbox 項目就每 60 秒一次：任何 socket（host 與 device）的 `ctx.getWebSocketAutoResponseTimestamp()` 超過 90 秒 → **退役**：attachment 記 `retired`，之後 DO 不再送任何東西給它；host 標記離線，device 通知 host `close` 該 link。退役的 socket 不立刻關：它的 peer 多半已經連不到，close 等不到回應。它之後再說話（收到訊息、或 ping 時間晚於退役時間）就以記下的 code 關閉；若 DO 從退役起一直沒睡過（同一個 instance 還記得它），下一次 alarm 也關它，因為卡在它佇列裡的資料可能正是 DO 睡不著的原因，只有關掉才會釋放。**DO 主動關的 socket 只關一次**（attachment 記 `retired.closed`）：實測對連不到的 peer 關一次不計費，重複關才會。再說話的 peer 可能在 alarm 看到它之前又不見了（睡眠中的筆電短暫醒來，送一次 ping 又睡回去），這時 close 等不到對方回應，若每次 alarm 都再呼叫一次 `close()`，DO 會一直醒著（計 duration）到連線死掉為止，約 15 分鐘。配對過期（`4410`）與撤銷（`4003`）的 socket 對方還在，所以退役後立刻關，同樣只關一次。清除過期 mailbox（通知 `mbox.expired`）與過期 nonces。
 - 重連退避：host 1 s 起倍增至 60 s、device 1 s 起倍增至 30 s，皆 full jitter；穩定 60 秒後重置。
 - `4100 paired` → 立即以一般模式重連（§4.1）。
@@ -639,7 +639,7 @@ The following implemented clarifications take precedence over the original contr
   provider at launch; `pq_tls_unavailable` reports a phone where it couldn't load); desktop SSH tunnels
   (`mlkem768x25519-sha256`, D8); Codync Network between computers (iroh QUIC, [codync-network](../features/codync-network.md));
   and WebRTC DTLS 1.3 (`X25519MLKEM768`) for remote screen and OpenAI Realtime voice on Desktop (`src/main/index.ts` forces the
-  `WebRTC-EnableDtlsPqc` field trial), iOS and the macOS screen helper (`stasel/WebRTC` 153 with `WebRTC-EnableDtlsPqc`), and Android
+  `WebRTC-EnableDtlsPqc` field trial), iOS and the macOS screen helper (`stasel/WebRTC` 159 with `WebRTC-EnableDtlsPqc`), and Android
   (`io.github.webrtc-sdk:android` 150.7871.09 with `WebRTC-EnableDtlsPqc`).
   The channel's own handshake (§6.2), the mailbox (§6.4) and the push seal (§6.7) are X-Wing (§6), so on direct
   `ws://` and inside Cloudflare the channel layer is post-quantum too. Linux `codync-screen` (`gstreamer-webrtc` / OpenSSL) waits on OpenSSL 4.1+ and

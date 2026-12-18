@@ -310,7 +310,7 @@ async fn the_refresh_loop_leaves_reading_the_saved_registry_to_its_task_and_list
     registry::set_cache(Some(json!({"agents": [{"id": "saved"}]})));
     let moment = std::time::Duration::from_millis(50);
 
-    let refresh = registry::refresh_loop();
+    let refresh = registry::refresh_loop(|_| {});
     let early = tokio::time::timeout(moment, registry::first_download()).await;
     // Dropped at the first of the two to end, so the loop's download never gets to replace the registry.
     let waited = tokio::select! {
@@ -361,4 +361,45 @@ async fn codex_signs_in_with_a_device_code_unless_asked_for_the_browser() {
     assert!(browser_login_command("codex").await.expect("a command").ends_with(" login"));
     // An agent with one way to sign in keeps it.
     assert_eq!(browser_login_command("claude").await.expect("a command"), login_command("claude").await.expect("one"));
+}
+
+/// The registry lists Moonshot's archived Kimi CLI as `kimi` and Kimi Code as `kimi-code`. Kimi runs on Kimi Code's
+/// build, is listed once with its description, and an archived `kimi` on the search path counts as no Kimi Code: the
+/// install hint and the build take over, and the launch says why.
+#[tokio::test]
+async fn kimi_runs_kimi_code_never_the_archived_kimi_cli() {
+    let dir = TempDir::new();
+    let _path = TestSearchPath::set(dir.0.clone());
+    let binary = json!({registry::platform().expect("a platform with builds"): {"archive": "x", "cmd": "./kimi"}});
+    let agents = [
+        json!({"id": "kimi", "name": "Kimi CLI (Legacy)", "description": "Archived", "distribution": {"binary": binary}}),
+        json!({"id": "kimi-code", "name": "Kimi Code", "description": "Kimi Code itself",
+            "distribution": {"npx": {"package": "@moonshot-ai/kimi-code@2.10.1", "args": ["acp"]}}}),
+    ];
+    registry::set_cache(Some(json!({"agents": agents})));
+    let not_installed = launch_candidates("kimi");
+    let listed = list();
+    let launcher = dir.0.join(if cfg!(windows) { "kimi.cmd" } else { "kimi" });
+    std::fs::write(&launcher, "#!/usr/bin/python3\nfrom kimi_cli.cli import main\nmain()\n").expect("the old launcher");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).expect("mark it executable");
+    }
+    let archived = (installed("kimi"), launch_candidates_async("kimi").await);
+    registry::set_cache(None);
+
+    let build = |ways: &[registry::Candidate]| match ways {
+        [registry::Candidate::Build(agent)] => agent["id"].as_str().map(str::to_owned),
+        _ => None,
+    };
+    assert_eq!(build(&not_installed.expect("Kimi can start")).as_deref(), Some("kimi-code"));
+    let kimi: Vec<_> = listed.iter().filter(|b| b["name"] == "Kimi Code" || b["id"] == "kimi-code").collect();
+    assert_eq!(kimi.len(), 1, "{kimi:?}");
+    assert_eq!((kimi[0]["id"].as_str(), kimi[0]["description"].as_str()), (Some("kimi"), Some("Kimi Code itself")));
+    let (installed, launch) = archived;
+    let launch = launch.expect("Kimi can start");
+    assert!(!installed, "the archived Kimi CLI isn't Kimi Code");
+    assert_eq!(build(&launch.candidates).as_deref(), Some("kimi-code"));
+    assert_eq!(launch.cli_skipped.map(antigravity::Fallback::as_str), Some("archived"));
 }

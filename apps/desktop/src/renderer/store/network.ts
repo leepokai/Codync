@@ -81,6 +81,10 @@ export const network = {
     saveAccess(store, accessTable(changedRow(store.network?.accessRules ?? [], kind, at, level))),
   /** `row` first in access rules group `kind`, replacing one for the same sender and bot. */
   addAccessRow: (store: BotStore, kind: string, row: AccessRow) => saveAccess(store, accessTable(withRow(store.network?.accessRules ?? [], kind, row))),
+  /** This computer's own row, between its threads and bots. */
+  setLocalAccess: (store: BotStore, local: AccessLevel) => changing(store, () => call(store, 'setAccessRules', { local })),
+  /** What a computer no rule matches gets in `net`. */
+  setDefaultAccess: (store: BotStore, net: Network, defaultAccess: AccessLevel) => changing(store, () => call(store, 'setNetworkRules', { network: net.id, defaultAccess })),
   /** A cloud assistant's address is the account's: the host changes it there, for every computer. */
   renameAssistant: (store: BotStore, clientId: string, name: string) => changing(store, () => call(store, 'renameAssistant', { clientId, name })),
   forgetAssistant: (store: BotStore, clientId: string) => changing(store, () => call(store, 'forgetAssistant', { clientId })),

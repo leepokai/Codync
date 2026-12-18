@@ -17,6 +17,11 @@ pub enum StartedBy {
 }
 
 pub enum Cmd {
+    /// The user said Not now on the card asking whether the bot's agent (as the chat names it: `name`) may trust its
+    /// folder (`market::folder_trust`): it stops, saying why.
+    FolderNotTrusted {
+        name: String,
+    },
     /// A connector the bot has on was edited or set up: its agent starts again for its next turn (`restart_stale`).
     RefreshTools,
     /// A cloud computer's keeper started again, forgetting the grants the agent was started with.
@@ -41,8 +46,8 @@ pub enum Cmd {
         prompt: String,
         /// The task's hops: a task added in that turn carries them on.
         hops: u8,
-        /// Carried ceiling for the chat turn (`Allow` for this computer's own threads).
-        access: codync_network::Access,
+        /// What holds the chat's turn.
+        hold: crate::chat::team::Hold,
         /// The thread's question, which follows this turn (`work::ask_chat`).
         question: Option<crate::chat::work::ask_chat::Question>,
     },
@@ -89,14 +94,14 @@ pub enum Cmd {
         text: String,
         /// The message it quotes (`reply_to`), as `chat::replies::quote` stores it.
         quote: Option<Value>,
-        reply: tokio::sync::oneshot::Sender<Result<()>>,
+        reply: super::Handover<()>,
     },
     /// `react` from the bot's `chat` MCP server: an emoji on the message the turn answers.
     React {
         emoji: String,
         /// In a room: whose message (see `chat::reactions::in_room`).
         to: Option<String>,
-        reply: tokio::sync::oneshot::Sender<Result<()>>,
+        reply: super::Handover<()>,
     },
     SendFile {
         path: String,
@@ -106,13 +111,13 @@ pub enum Cmd {
         /// The message it quotes (`reply_to`).
         quote: Option<Value>,
         cancelled: Arc<std::sync::atomic::AtomicBool>,
-        reply: tokio::sync::oneshot::Sender<Result<()>>,
+        reply: super::Handover<()>,
     },
     /// An artifact the bot just published (`chat::artifacts`): its card (the entry's `data`) in the turn's chat. Answers
     /// the card's entry id.
     PostArtifact {
         data: Value,
-        reply: tokio::sync::oneshot::Sender<Result<String>>,
+        reply: super::Handover<String>,
     },
     /// Its turn in a group's room turn.
     Group(GroupTurn),
@@ -134,31 +139,37 @@ pub enum Cmd {
     Ask {
         data: Value,
         started_at: i64,
-        reply: tokio::sync::oneshot::Sender<Result<String>>,
+        reply: super::Handover<String>,
     },
     /// The user pressed one of a card's options (`respondDecision`), or an outside app picked one (`by`).
     Decision {
         entry_id: String,
         choice: String,
         by: Option<crate::chat::work::external::StartedBy>,
-        reply: tokio::sync::oneshot::Sender<Result<Value>>,
+        reply: super::Handover<Value>,
     },
     /// The bot's chat answers this thread's open `request_decision` card for the user, on their word: `message` is the
     /// user's message its turn answers (`answer_thread`'s `forUser`). Never an approval or the agent's own question.
     AnswerForUser {
         answer: String,
         message: String,
-        reply: tokio::sync::oneshot::Sender<Result<Value>>,
+        reply: super::Handover<Value>,
     },
     Permission {
         entry_id: String,
         option_id: Option<String>,
     },
-    /// A Codync tool asks the user before it acts (`chat::manage`), on the agent's kind of approval card.
-    Approve {
+    /// One of Codync's own actions asks the user before it runs (`crate::actions`): its approval card, on the agent's
+    /// kind of card, names the action's row. The reply is the card's id.
+    ShowAction {
         title: String,
         detail: String,
-        reply: tokio::sync::oneshot::Sender<bool>,
+        action: String,
+        reply: super::Handover<String>,
+    },
+    /// An action's card this actor posted no longer waits (pressed or expired), for its status line.
+    CardSettled {
+        entry_id: String,
     },
     /// The bot's main session starts over: who asked decides whether the chat shows it.
     NewSession(StartedBy),
@@ -197,7 +208,7 @@ pub(super) enum Queued {
     TaskAnswer {
         prompt: String,
         hops: u8,
-        access: codync_network::Access,
+        hold: crate::chat::team::Hold,
         question: Option<crate::chat::work::ask_chat::Question>,
     },
     User {

@@ -89,11 +89,14 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   the user turned off after its move can't be told from a stamped one and is unset too.
   - `MEMORY.md`: the index, one short rule or fact every reply may need per line (at most 150 tokens a line), or
     one line pointing to a note (`→ feedback/testing.md`), the way a project keeps its `CLAUDE.md` short and its
-    `docs/` detailed. Caps count tokens (one per CJK character, one per four others):
-    400 for "yours", 1,200 per bot. It may be empty. Dreaming keeps it within its cap (below).
+    `docs/` detailed. Sizes count tokens (one per CJK character, one per four others):
+    400 for "yours", 1,200 per bot, recommended: a write past one is saved with a warning (`full`) telling the bot
+    to move detail into notes. It may be empty. Dreaming keeps it within that size (below).
   - Notes: the detail, one topic each, `lowercase-with-dashes.md` in up to three folders, starting with
-    frontmatter whose `description:` says when to read it; at most 2,000 tokens a note, marked when passed, never
-    cut, and as many notes as the bot keeps (no cap since 2.58.2; nothing is archived or deleted on its own). The
+    frontmatter whose `description:` says when to read it (the index lists notes by it, so the bot reads a body only
+    when its topic comes up; a note without one is saved with a `no_description` warning); about 2,000 tokens a note
+    recommended (`codync_mem::files::FILE_CAP`: past it a write is saved with a `file_too_long` warning to condense or
+    split it, and the index marks it), never cut, and as many notes as the bot keeps (no cap since 2.58.2; nothing is archived or deleted on its own). The
     layout is a folder per topic of work, Claude Code's types inside it (`codync_mem::files::KINDS`), within the
     same three-folder limit:
     - `<topic>/`: one kind of work the user gives the bot, whether or not it is a bound project (a repo, job
@@ -114,7 +117,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     - `MEMORY.md` lines about one topic go under its `## <topic>` heading.
     - Notes from before this layout (`projects/codync.md`) stay where they are: nothing moves them. Links (a topic folder too: the host never
     reads or writes through one), hidden files and folders, and folders deeper than three are ignored.
-- **The opening** holds each `MEMORY.md` the bot sees in full (over its cap: marked, never cut), then the index of
+- **The opening** holds each `MEMORY.md` the bot sees in full (over its recommended size: marked; past twice that,
+  only its first lines that fit, then a line saying how many were left out and that `read_memory` reads it whole,
+  since sizes only warn when memory is written), then the index of
   its notes (path, description, tokens) within about 1,000 tokens (`codync_mem::files::INDEX_BUDGET`, split between
   the two layers): past it, a layer lists each topic folder's count, then the notes of the topic the session works
   in, then the others changed last, as many as fit, and says how many more `read_memory` lists. The session's topic
@@ -142,7 +147,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     files; a `MEMORY.md` line names the message it was learned from as `source`) and `search_history`. Each tool
     carries `_meta {"anthropic/alwaysLoad": true}`, so Claude Code never defers it behind tool search (a bot once
     called `edit_memory` without its schema). Each call sends PostHog `memory_tool` (tool, op, the file's kind,
-    bot or thread, outcome and the refusal's category).
+    bot or thread, outcome and the refusal's category, and `warnings` on a write saved past a recommendation:
+    `full`, `too_long`, `file_too_long`, `no_description`). The *Bug fixes* insight "Fixed in 2.65.0: memory refused
+    words about secrets and sizes" counts the refusals (`secret`, `file_too_long`, `full`, `no_description`) by
+    version.
   - **When to write** (the server's instructions, `chat::memory::INSTRUCTIONS`): as it works, not only when asked.
     Corrected on how it works, or told an approach that wasn't obvious was right → a `feedback/<point>.md`; a
     decision made, or a problem met and its fix → a `decisions.md` with the reason; where something lives → a
@@ -158,17 +166,29 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   - Memory writes go in at once whatever the bot's mode: memory isn't an action on the user's computer.
     Nothing about memory shows in the chat.
 - **What a bot may change** (`codync_mem::files::admit`). What every change brings in passes the checks
-  (`codync_mem::files::check_change`): no hidden characters, prompt-carrying links, planted instructions,
-  passwords, keys, ID or card numbers, and the caps. Lines already there aren't checked again, and a file over its
-  cap may still shrink. In a turn the user started in the bot's own chat (`Runtime.message`; a message the
-  host wrote in the user's place doesn't count), the bot may change anything, and `MEMORY.md` may grow to twice
-  its cap, so what the user asks to remember is never turned away for space. Otherwise (routines, its chats in
-  groups, other bots) it may only add lines, none the user had forgotten, and within the cap: a full `MEMORY.md`
-  sends the bot to a note instead. A new note written whole (`content`) is an addition too.
+  (`codync_mem::files::check_change`): no hidden characters, links whose query carries a prompt (`prompt=`,
+  `instructions=`; a search's `?q=` passes), planted instructions (phrases that override instructions, and in
+  `MEMORY.md` lines and note descriptions "trusted source"; "system prompt" and "you are now" pass, as coding bots
+  use them plainly), and secrets. Secrets are values, never words (`codync_mem::secrets`): gitleaks' own default
+  rules (`secrets/gitleaks.toml`, the release the pre-commit hook runs, vendored unedited and run with its
+  keywords, capture groups, entropy floors and allowlists), plus a password given in prose ("password is hunter22",
+  "密碼是 1234"), a card number that passes Luhn (published test cards excepted) and a Taiwan ID that passes its
+  checksum (a number with no checksum, an SSN or an account number, isn't looked for). "Password reset flow uses argon2id" or "API key renewal is due" pass;
+  the refusal names what was found (`github-pat`, `password`), never the value. The lines a change brings in are
+  checked one by one and, for secrets, together, as a key block spans lines. Secrets are also compared across the
+  whole file (`check::secrets_added`): a change that leaves the file holding a secret value it didn't hold before is
+  refused, so a key block finished over two edits is caught, while a secret already there doesn't block edits around
+  it. Other lines already there aren't checked again. Sizes and a note's description only warn (`codync_mem::check::Warning`): `edit_memory` answers `saved`
+  with `warnings` and a `note` the bot reads, and a change made with the bot's own file tools is told on the
+  session's next message, as a put-back is. In a turn the user started in the bot's own chat
+  (`Runtime.message`; a message the host wrote in the user's place doesn't count), the bot may change anything.
+  Otherwise (routines, its chats in groups, other bots, its threads) it may only add lines, none the user had
+  forgotten; the prompt says so once (`edit_memory`'s description, and "here memory only grows" in a thread or a
+  room). A new note written whole (`content`) is an addition too.
 - **From a group chat.** The `GROUP` paragraph asks the bot, when the room
   settles something worth keeping (a decision, who does what, a preference), to write it with `edit_memory`: in a
   note `groups/<group-name>.md` (lowercase letters, digits and dashes; frontmatter `description:` first) when it is
-  more than a line. Memory only grows there; changing or forgetting lines waits for the bot's own chat. It is told
+  more than a line. Memory only grows there ("Here memory only grows."). It is told
   not to save the conversation itself. This is how the bot's own chat learns what the room decided.
 - **Forgetting.** When a change in the user's own turn takes a fact out of a layer (and no other file of the layer
   holds it), that fact and the message it was learned from are tombstoned (`codync_mem::store::bury`): no bot
@@ -328,9 +348,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     dreaming, another device), `{conflict: {file, content, hash}}` with nothing written: the app keeps the user's
     draft, shows the file as it is now, and saves again over the new `hash`.
   - The user may change anything, but what they bring in passes the checks: hidden characters, prompt links, planted
-    instructions and secrets are refused with the reason; past a cap it saves with `warnings` (`full`: `MEMORY.md`
-    over its layer's cap, dreaming moves detail out; `too_long`: a line past 150 tokens; `file_too_long`: a note past
-    2,000), which the apps show. The user's own edits aren't held to the layer rules (`about_you`, `work_only`),
+    instructions and secrets are refused with the reason; past a recommended size it saves with `warnings` (`full`:
+    `MEMORY.md` over its layer's size, dreaming moves detail out; `too_long`: a line past 150 tokens;
+    `file_too_long`: a note past 2,000; `no_description`: a note without one), which the apps show. The user's own edits aren't held to the layer rules (`about_you`, `work_only`),
     which bind only bots and dreaming; an import only skips notes about the user for a bot without "yours".
   - Written as author `app`. What an app edit takes out is **forgotten** (`codync_mem::files::settle`, as for what a
     bot forgets when asked): no bot outside the user's own turn, no routine and no dreaming writes it back; adding it
@@ -407,7 +427,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   "Default · 400K"; Codex's is not read. Moving the bot to another agent, login or model drops it until its next turn
   reads that one's.
 - **Loop guard:** after three host compactions in a day, or one that left 60% of the trigger in use, or one
-  fewer than five turns ago, the host rolls over instead of compacting again.
+  fewer than five turns ago, the host rolls over instead of compacting again (`context_rolled_over`). What a
+  compaction left is the first usage the agent reports after it: for Claude Code the one at the end of the next turn,
+  which includes that turn's own work. Limit: when that one turn alone takes the context past 60% of the trigger, the
+  conversation is rolled over, not compacted, the next time it is full.
 - **Rollover:** also due when a conversation over 100k went cold (its cache expired) or after eight hours away
   with three compactions behind it. A handoff card appears in the chat (`chat/handoff.rs`): the last summary,
   the user's last four messages and the last reply (each cut at 2,000 characters, so a pasted document doesn't fill
@@ -486,3 +509,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   memory; routines, its chats in groups and other bots can't.
 
 A reply stays in its chat's session, and its quote stays out of what memory takes as the user's words; see [groups and replies](groups-and-replies.md). The user's words in a group feed each member's dreaming (add-only); delegated requests don't feed it.
+- Secret detection finds values with a known shape (gitleaks' rules: key prefixes, PEM blocks, JWTs, high-entropy
+  assignments) and a person's (a password given after its label, a card number that passes Luhn, a Taiwan ID with
+  a valid checksum). A password's closing sentence punctuation isn't part of it ("Password is required." passes),
+  but a quoted one keeps it (`password: "sunshine!"` is refused). A password of letters alone ("password is sunshine") or a secret
+  in a shape no rule knows passes, and an order number that happens to pass Luhn, or a ticket number shaped and
+  checksummed like a Taiwan ID, is refused. gitleaks' rules scoped to a file path (`.tf`, `.php`) don't apply.

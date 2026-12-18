@@ -549,7 +549,76 @@ const limit = {
   },
 };
 
+/** A usage reading of an agent with no plan login (the check's mock key): `/usage`, `agy usage` and Grok's quota request
+ * find nothing to read, which is a skipped reading, never a failed one (`usage_read_failed`). The failures are looked
+ * for in the host's whole log: a reading made before this one (a bot's first poll) may be what this refresh gives back
+ * from a reader's cache, without a report of its own. Not on Copilot: its reader never reaches the quota request in the
+ * check, so a pass would check nothing; the unit tests cover its refusal (`copilot_quota_server.py`). The passed detail
+ * keeps the reader's log lines, which name what the agent answered. */
+const usage = {
+  name: "usage",
+  agents: ["antigravity", "grok"],
+  model: () => ({ content: "ok" }),
+  async run(t) {
+    const from = t.log().length;
+    await t.bot();
+    await t.api("setUsageShown", { id: t.backend, shown: true });
+    await t.api("usage", { refresh: true });
+    // The host's lines from `start` on, without their colors.
+    const lines = (start = 0) =>
+      t.log().slice(start)
+        // eslint-disable-next-line no-control-regex -- the escape that starts a terminal color
+        .replace(/\u001b\[[0-9;]*m/gu, "").split("\n").filter((line) => /usage|quota|billing|agy /iu.test(line));
+    const ended = `agent="${t.backend}"`;
+    await t.until(async () => lines(from).some((line) => line.includes("usage reading ended") && line.includes(ended)), "the usage reading to end", 1000, 120);
+    // A reader reports under its own name: Antigravity's registry build reads as `antigravity-acp` (acp_read.rs).
+    const reader = new RegExp(`agent="${t.backend}(-acp)?"`, "u");
+    const failed = lines().filter((line) => line.includes("couldn't read the agent's usage") && reader.test(line));
+    if (failed.length) throw new Error(`a reading with no plan login counted as failed:\n${failed.join("\n")}`);
+    return lines(from).map((line) => line.replace(/^\S+\s+\w+\s+/u, "")).join(" | ").slice(0, 1500);
+  },
+};
+
+/** One short turn of an agent aimock can't stand in for (Cursor: `real` in accepted.json), on its real provider and
+ * pinned to its cheapest model (accepted.json `model`), since every turn is paid: the reply comes back and the turn
+ * completes. Its only scenario: no mocked one runs on a real agent (selection.mjs). */
+const realTurn = {
+  name: "real-turn",
+  real: true,
+  agents: ["cursor"],
+  async run(t) {
+    const { models = [] } = await t.api("agentModels", { backend: t.backend });
+    if (!models.some((m) => m.id === t.model)) throw new Error(`the pinned model ${t.model} is not among ${models.map((m) => m.id).join(", ")}: pin the cheapest in accepted.json`);
+    const bot = await t.bot();
+    await t.api("updateBot", { id: bot.id, model: t.model });
+    // Cursor refuses the bot's new folder until it is trusted: the turn ends at its card, which holds the message, and
+    // Trust sends it again on Cursor started with `--trust` (docs/features/folder-trust.md). The model list above ran in
+    // Codync's own probe folder, which needs no card.
+    const first = await t.send(bot.id, "Reply with exactly the word: ok").done;
+    const card = (await t.history(bot.id)).find((e) => e.data?.connectionRequest?.kind === "folderTrust" && e.data.connectionRequest.status === "pending");
+    if (!card) return completedReply(first, await t.history(bot.id));
+    await t.api("answerFolderTrust", { entryId: card.id, trust: true });
+    let reply;
+    await t.until(async () => {
+      const after = (await t.history(bot.id)).filter((e) => e.seq > card.seq);
+      const failure = after.find((e) => e.kind === "notice" && e.data.style === "error");
+      if (failure) throw new Error(`the trusted turn failed: ${failure.data.text}`);
+      reply = after.findLast((e) => e.kind === "agent" && e.data.final)?.data.text;
+      return reply !== undefined && (await t.state(bot.id))?.status === "idle";
+    }, "the reply after Trust", 1000, 180);
+    if (!/\bok\b/iu.test(reply)) throw new Error(`the reply wasn't ok: ${JSON.stringify(reply)}`);
+    return `${t.model} answered ${JSON.stringify(reply)} after Trust`;
+  },
+};
+
+/** The reply of `answer`, a turn that had to complete with ok. */
+function completedReply(answer, entries) {
+  completed(answer, entries);
+  if (!/\bok\b/iu.test(answer.reply ?? "")) throw new Error(`the reply wasn't ok: ${JSON.stringify(answer.reply)}`);
+  return `answered ${JSON.stringify(answer.reply)} without a trust card`;
+}
+
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, question, openingMode, compaction, background, commands, resume, limit]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

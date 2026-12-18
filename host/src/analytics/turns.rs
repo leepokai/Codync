@@ -4,6 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::registry::FirstDownload;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -479,7 +480,8 @@ pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent:
     if let Some(fallback) = report.fallback {
         p["fallback"] = fallback.as_str().into();
     }
-    if report.server == Some(codync_agent::backends::Server::Registry)
+    if agent == "antigravity"
+        && report.server == Some(codync_agent::backends::Server::Registry)
         && let Some(build) = codync_agent::backends::antigravity::registry_build()
     {
         p["registry_build"] = build.as_str().into();
@@ -515,6 +517,18 @@ pub fn context_compacted(
     let when = if idle { "idle" } else { "turn_end" };
     let p = json!({"agent": agent, "when": when, "threshold": threshold.kind(), "how": how});
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `context_rolled_over`: a full chat is offered a new conversation instead of another compaction, and what ruled that
+/// out. `little_gained` is also where a size from before a compaction, taken for what it left, would show.
+pub fn context_rolled_over(
+    hub: &Hub,
+    agent: &str,
+    threshold: codync_mem::compaction::Threshold,
+    reason: codync_mem::compaction::LoopGuard,
+) {
+    let p = json!({"agent": agent, "threshold": threshold.kind(), "reason": reason});
+    capture(hub, Event::ContextRolledOver, p.as_object().cloned().unwrap_or_default());
 }
 
 /// Why a compaction came to nothing or to less than it should (`context_compaction_failed`): one Codync ran with the
@@ -621,8 +635,13 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
             FailureKind::NoModel => "no_model",
             FailureKind::ModeMissing => "mode_missing",
             FailureKind::StartRace => "start_race",
+            // Cursor refused an untrusted folder (`codync_agent::trust`): its card asks the user (fixed in 2.65.0).
+            FailureKind::FolderUntrusted => "folder_untrusted",
         };
         return (kind, None);
+    }
+    if let Some(f) = e.downcast_ref::<crate::agent::bot::StartFailure>() {
+        return (f.kind.category(), None);
     }
     // A routine run's or workflow step's session setup ran past its time limit.
     if e.is::<crate::chat::work::SetupTimedOut>() {
@@ -701,6 +720,23 @@ pub fn plugin_skills_checked(hub: &Hub, skills: usize, commands: usize, unknown:
     capture(hub, Event::PluginSkillsChecked, obj(json!({"skills": skills, "commands": commands, "unknown": unknown})));
 }
 
+/// `agent_skills_unread`: the list of what the built-in `agent` brings misses `skills` skills in its own folder.
+pub fn agent_skills_unread(hub: &Hub, agent: &str, skills: usize) {
+    capture(hub, Event::AgentSkillsUnread, obj(json!({"agent": agent, "skills": skills})));
+}
+
+/// `agent_registry_missing`: the first download of the ACP registry failed on a host with no saved copy, or a later try
+/// got it.
+pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {
+    let p = match first {
+        FirstDownload::Failed(error) => json!({"outcome": "failed", "error": error}),
+        FirstDownload::Recovered { attempts, waited } => {
+            json!({"outcome": "recovered", "attempts": attempts, "seconds": waited.as_secs()})
+        }
+    };
+    capture(hub, Event::AgentRegistryMissing, obj(p));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -737,6 +773,23 @@ mod tests {
         let limited = rpc_error(-32603, "x", Some("rate_limit"));
         assert_eq!(failure_kind(&limited).1.and_then(|r| r.kind.as_deref()), Some("rate_limit"));
         assert_eq!(code(&anyhow::anyhow!("something else")), ("other", None));
+    }
+
+    /// A turn that didn't start for a reason of the host's own names it, not `other` (`mode_missing` on the bot's own
+    /// agent, `no_session`, `not_running`, `none_started`), and a refused model option isn't `no_model`.
+    #[test]
+    fn a_turn_that_didnt_start_names_why() {
+        use crate::agent::bot::{StartFailure, StartKind};
+        use crate::agent::fallback::{Reason, reason};
+        let kind = |e: &anyhow::Error| failure_kind(e).0;
+        let mode = StartFailure::error(StartKind::ModeMissing, "Codex doesn't have plan");
+        assert_eq!((kind(&mode), reason::of(&mode)), ("mode_missing", None), "the bot's own agent: no fallback");
+        assert_eq!(kind(&StartFailure::no_session()), "no_session");
+        assert_eq!(kind(&StartFailure::not_running()), "not_running");
+        assert_eq!(kind(&StartFailure::error(StartKind::NoneStarted, "agent failed to start")), "none_started");
+        let option = StartFailure::error(StartKind::OptionRefused, "Couldn't select model o3 with effort=max");
+        assert_eq!(kind(&option), "option_refused");
+        assert_eq!(reason::of(&option), Some(Reason::ModelMissing), "the next agent may take it, as before");
     }
 
     #[test]

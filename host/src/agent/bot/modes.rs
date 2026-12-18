@@ -177,7 +177,7 @@ impl Actor {
                 if on_fallback {
                     return Err(acp::Failure::error(acp::FailureKind::ModeMissing, message));
                 }
-                bail!(message);
+                return Err(super::StartFailure::error(super::StartKind::ModeMissing, message));
             }
         };
         let current = modes.and_then(|m| m.current.as_deref());
@@ -193,7 +193,9 @@ impl Actor {
         }
         if let Some((notice, kept)) = stand_in {
             self.notice(&notice, super::NoticeStyle::Info);
-            if let Some(kept) = kept.filter(|_| !on_fallback) {
+            // A thread's mode is its bot's (or its task's own), which `chat::work` gives it back at every host start:
+            // storing the stand-in on it made each start "put it right" again (`approvals_sync_failed` `stale`).
+            if let Some(kept) = kept.filter(|_| !on_fallback && !self.cfg.is_thread()) {
                 self.keep_stand_in(&kept);
             }
         }
@@ -303,7 +305,7 @@ impl Actor {
     /// Says on each of `entries` another party's level lowered this turn for (`data.held`), as the clients show it.
     pub(super) fn mark_held(&self, entries: &[String]) {
         let Some(level) = self.lowered_to() else { return };
-        for id in entries.iter().filter(|id| self.entries_hold(std::slice::from_ref(id)).carried.is_ceiling()) {
+        for id in entries.iter().filter(|id| self.entries_hold(std::slice::from_ref(id)).is_from_message()) {
             let marked = self.hub.edit_entry(id, |e| {
                 e.data["held"] = level.word().into();
                 Ok(true)
@@ -335,7 +337,7 @@ impl Actor {
 /// What [`Actor::lowered_to`] says of a session listing `modes`, held by `hold`, of a bot that wants `wanted` (`turbo`:
 /// Antigravity's launch flag, freer than any mode).
 fn lowered(modes: &Modes, wanted: Option<&str>, turbo: bool, hold: Hold) -> Option<Level> {
-    ceiling(hold.carried)?;
+    ceiling(crate::access::stricter(hold.carried, hold.row))?;
     let held = ceiling(hold.access())?;
     let careful = if turbo { None } else { wanted };
     let under = |ceiling| modes.under(careful, ceiling).or_else(|| modes.under(careful, Ceiling::Ask));
@@ -427,7 +429,7 @@ mod tests {
         hub.ceilings.set(&turbo.id, Access::Ask);
         assert!(!turbo_process_allowed(&turbo, &hub), "Ask ceiling is a permission boundary");
         hub.ceilings.set(&turbo.id, Access::Deny);
-        assert!(turbo_process_allowed(&turbo, &hub), "Deny isn't a turn ceiling; it has no process to run");
+        assert!(!turbo_process_allowed(&turbo, &hub), "words from elsewhere at Deny hold the turn as Ask, never free");
         hub.ceilings.set(&turbo.id, Access::Allow);
         let auto = cfg("antigravity", Some("auto"), None);
         assert!(crosses_turbo(&auto, &turbo));

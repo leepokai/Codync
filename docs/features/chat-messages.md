@@ -8,7 +8,7 @@ When the user should pick among a few ways forward, a bot sends a card instead o
 
 The card is a `notice` entry with optional additive data: `decision: true`, `question`, `choices` (strings), `recommended` (an index or null), `status` `pending`/`answered`/`expired`, and `selected`. `text` always holds the full question, numbered choices and suggestion. It does not reuse permission `options`, whose elements remain objects for older phone decoders. Older clients already render notices. Any message the user writes in the chat (or the thread) where the card waits answers it: an exact option, its one-based number, or else the message itself as the user's own words, which the agent reads as it likes (a message with files and no text answers with the files' names). Exact labels take priority, including numeric labels. Only `/` commands (skills and agent commands, which must reach the agent as typed) and speech from a call are ordinary messages that expire the waiting card; a call's own transcript can still name an option or its number. What the host, the bot or an outside app writes never answers it with words. The card's own-words row sends an ordinary message, so it needs no host method and degrades to a plain message on an older host.
 
-The call is [asynchronous](../architecture/conversation-runtime.md): it puts the card up and returns at once (`{asked: true, decisionId, note}`), so nothing holds the bot's turn while the user decides. The card stays `pending` as the actor's open card (one per chat, in memory) past the turn that asked it. The bot shows as needing the user while the asking turn runs, and the usual response-needed notification goes out; between turns its chat reads idle (every client takes `needsYou` for a running turn), a thread's task as needing the user. A press marks it answered and posts the choice as the user's next message (`from: decision`, `decisionId`, `replyTo` quoting the question), a new turn (behind the asking turn while that still runs); the user's next message answers it under the typed rules above (it goes to the bot as their next message, with `decisionId`, `decisionChoice` and the same `replyTo`, plus a `<decision_answer>` (`Selected:` and the option) when they typed an option or its number; a message that quotes something else keeps its own `replyTo` and adds a `<decision_answer>` `Answers your card:` with the question), or expires it when it's a `/` command. One question a turn: a second `request_decision` in the turn that asked is refused; one in a later turn (a thread's, say) replaces the open card (`asked_again`). Stop, a new card or a host restart expires it; a thread's card also expires when its task ends. A thread's card is answered by a press in the bot's chat, where what the user types is for the bot, or by the user's message in the thread itself; either way the answer becomes the thread's next message ([work](work.md#asking-and-sharing-from-a-thread)). Answers and expiry clear the waiting state unless a permission card still waits.
+The call is [asynchronous](../architecture/conversation-runtime.md): it puts the card up and returns at once (`{asked: true, decisionId, note}`), so nothing holds the bot's turn while the user decides. The card stays `pending` as the actor's open card (one per chat) past the turn that asked it, and past a host restart too: it is marked `asker: tool`, `expire_pending_but` leaves it, and the next actor takes it back (`Actor::reopen_card`); a thread no actor starts for at host start (its task cut off or ended) has its card expired there (`decision::expire_idle`). The bot shows as needing the user while the asking turn runs, and the usual response-needed notification goes out; between turns its chat reads idle (every client takes `needsYou` for a running turn), a thread's task as needing the user. A press marks it answered and posts the choice as the user's next message (`from: decision`, `decisionId`, `replyTo` quoting the question), a new turn (behind the asking turn while that still runs); the user's next message answers it under the typed rules above (it goes to the bot as their next message, with `decisionId`, `decisionChoice` and the same `replyTo`, plus a `<decision_answer>` (`Selected:` and the option) when they typed an option or its number; a message that quotes something else keeps its own `replyTo` and adds a `<decision_answer>` `Answers your card:` with the question), or expires it when it's a `/` command. One question a turn: a second `request_decision` in the turn that asked is refused; one in a later turn (a thread's, say) replaces the open card (`asked_again`). Stop or a new card expires it; a thread's card also expires when its task ends. A thread's card is answered by a press in the bot's chat, where what the user types is for the bot, or by the user's message in the thread itself; either way the answer becomes the thread's next message ([work](work.md#asking-and-sharing-from-a-thread)). Answers and expiry clear the waiting state unless a permission card still waits.
 
 A press (`respondDecision {entryId, option}`, the option's full text) answers the card; the API succeeds once the actor took it, so a stale card can't claim success. Room turns, routines, bot requests and other host-started turns ask in a message instead. The actor reports `decision_asked` after publication and `decision_answered` after an answer (`via`: a press or typed words; `chat`: in a chat or a thread). Terminal keys F1–F12 reach all choices; keys 1–9 also select the first nine by position while the bot waits on the card or the card is picked, and otherwise jump to a bot, so a card left open between turns never takes a jump key.
 
@@ -82,6 +82,18 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   use `send_message` instead. The host can't tell a background call from the running turn's own (the `chat` MCP
   call names no session), so one that lands during a routine turn is refused like that turn's
   and told to send again once it ends.
+- A send either happens or is reported as not done, never both (#1117). The bot's actor may be busy (a host under
+  load), so `send_message`, `react`, `send_file`, `publish_artifact`'s card, `request_decision`, a press on a card
+  and `answer_thread`'s `forUser` wait for it only so long (10 s, a file 1 min): the actor claims the command before
+  acting on it, and a call that stops waiting takes it back, one atomic swap deciding which came first
+  (`agent/bot/handover.rs`). Taken back, it never happens, and the agent reads that it is safe to try again; taken
+  in time, the call waits for its result. A request that goes away (the agent cancelled it, or its MCP server gave
+  up) takes it back the same way (`bot_send_withdrawn`).
+- An MCP server that reached the host but got no answer (its own time limit, a host restarting mid-call) can't know
+  whether the call was done, so it never says the host couldn't be reached: it says the call may have been done and
+  how to check before doing it again (`search_history` for a message, `list_artifacts`, `work_status`, a
+  `clientRequestId` for the network tools, …; `mcp/unanswered.rs`, `tool_call_unanswered`). Only a host it never
+  connected to is "can't reach the Codync host".
 - A bot request is answered in [the two bots' conversation](groups-and-replies.md#two-bots-conversations); nothing of
   it becomes a bubble in the recipient's chat. The reply reaches the sender as a turn of its own where it asked.
 - The rules are the Messages paragraph of the frozen instruction snapshot (`chat/context.rs`); the `chat`
@@ -229,6 +241,10 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
 - Opening or closing the phone keyboard keeps a bottom-following chat on its latest message;
   reading older messages preserves that position. iPhone viewport updates do not count as user
   scrolling and wait for any active touch to finish before applying a deferred bottom follow.
+  They move the list inside SwiftUI's update (in step with the keyboard's animation) without
+  laying out its rows there: the rows follow in the next layout pass. Laying them out inside the
+  update re-entered UIKit's layout, which crashed or froze long chats. `apps/maestro/chat-keyboard.yaml`
+  opens and closes the keyboard over a long chat on both phones, at its end and scrolled up.
   Android already follows viewport/padding changes; desktop observes transcript resizing, and
   the terminal renders its bottom-relative scroll position without a software keyboard.
 - iOS 26+ uses the native circular Liquid Glass button for "Jump to latest", with a material
@@ -240,7 +256,11 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
   below the loading orb that takes the arrow's place, then eases back. A pull that isn't full refreshes nothing. The desktop
   reconnects from the computer menu instead.
 - Android: the phone stores each chat on disk and holds only a window of it in memory: the newest
-  300 messages of the open chat and the 5 opened last, the newest 30 rows of every other chat.
+  300 messages of the open chat (and of the chat a thread is open over), the newest 30 rows of every
+  other chat, the chats with the latest messages first, within 3 million characters for all of
+  them together (past it a chat keeps only its newest row). A refresh reuses the rows it already
+  holds instead of reading them again. When loading runs out of memory, the chats on screen stay as
+  they were and the rows paged back are let go (`chat_out_of_memory`; not yet seen on a device).
   Earlier messages load once the top of the chat is on screen: rows the phone already stored come
   first, then a page from the computer, and the window grows by 200 messages each time. It stops at
   3,000 messages or a per-chat memory budget (tool-heavy chats sooner); the iPhone pages to the

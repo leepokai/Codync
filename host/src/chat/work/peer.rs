@@ -36,6 +36,10 @@ pub const STATUS: &str = "work_status";
 /// ([`named`]).
 pub const FROM: &str = "fromThread";
 
+/// The field of such a message's `data` that holds the id of the task it was sent to: the thread it waits in may work
+/// on another by the time it is dropped ([`undelivered`]).
+const TO: &str = "toTask";
+
 /// How a thread's wait for another thread ended: `thread_wait_ended`'s `outcome`.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -208,6 +212,13 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         let row = msg_level::between(hub, sender_by.as_ref(), target_by.as_ref());
         let domain = msg_level::domain_on_owner(hub, &owner, sender_by.as_ref()).min(row);
         let level = access::stricter(domain.access(), held);
+        // Between this computer's own threads, its own row, the same both ways.
+        let local = msg_level::own_row(hub, &[sender_by.as_ref(), target_by.as_ref()]);
+        if !local.sends() {
+            let why = "the user closed messages between this computer's bots and threads: nothing was sent".to_owned();
+            return Err(refused("local_rule", why));
+        }
+        let local = local.ceiling();
         if !domain.sends() || level == codync_network::Access::Deny {
             msg_level::record_cross_domain(hub, sender_by.as_ref(), target_by.as_ref(), "tell", domain, "refused");
             if !row.sends() {
@@ -224,7 +235,8 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         if let Some(exchange) = overlap::exchange(hub, &sender_id, id) {
             from["overlap"] = json!(exchange);
         }
-        if !hub.ceilings.can_hold(&hub.store, &thread, level) {
+        let held = access::stricter(level, local);
+        if !hub.ceilings.can_hold(&hub.store, &thread, held) {
             msg_level::record_cross_domain(
                 hub,
                 sender_by.as_ref(),
@@ -235,7 +247,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
             );
             let why = format!(
                 "{target_label}'s agent has no mode careful enough to handle a message at {}: nothing was sent",
-                Level::of(level).word()
+                Level::of(held).word()
             );
             return Err(refused("cant_hold", why));
         }
@@ -256,7 +268,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
                     format!("{target_label}'s access rules don't allow it to send an answer back: send without reply");
                 return Err(refused(if back_row.sends() { "denied" } else { "app_rule" }, why));
             }
-            let back_level = access::stricter(back_domain.ceiling(), level);
+            let back_level = access::stricter(access::stricter(back_domain.ceiling(), level), local);
             if back_level.is_ceiling() && !hub.ceilings.can_hold(&hub.store, me, back_level) {
                 msg_level::record_cross_domain(
                     hub,
@@ -273,10 +285,11 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
                 return Err(refused("cant_hold", why));
             }
         }
-        let mut data = json!({"text": text, "from": "host", FROM: from});
+        let mut data = json!({"text": text, "from": "host", FROM: from, TO: id});
         if level.is_ceiling() || sender_by.is_some() {
             msg_level::stamp(&mut data, level);
         }
+        msg_level::stamp_row(&mut data, local);
         if carried.is_ceiling() {
             data[msg_level::CARRIED] = true.into();
         }
@@ -526,6 +539,58 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool)
     }
 }
 
+/// What ended before a thread's message reached thread `to` (`thread_message_undelivered`'s `after`).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Undelivered {
+    /// The host restarted and `to`'s task no longer takes it.
+    Restart,
+    /// `to` was stopped, or gave way to another task.
+    Stop,
+}
+
+/// The messages `dropped` that waited for thread `to` never went out: each thread that sent any hears so once, while its
+/// own task works. A wait for an answer that a Stop cuts off is told by [`gone`]; a restart forgot the wait itself.
+pub fn undelivered(hub: &Arc<Hub>, to: &str, dropped: &[Value], after: Undelivered) {
+    let mut senders = std::collections::HashSet::new();
+    for data in dropped {
+        let Some(sender) = data[FROM]["taskId"].as_str().filter(|_| data[FROM]["ended"] != true) else { continue };
+        let Some(target) = data[TO].as_str() else { continue };
+        if !(after == Undelivered::Stop && data["ask"] == true) && senders.insert(sender) {
+            tell_undelivered(hub, to, sender, target, after);
+        }
+    }
+}
+
+/// [`undelivered`] for the task `sender`, whose message to the task `target` waited for thread `to`.
+fn tell_undelivered(hub: &Arc<Hub>, to: &str, sender: &str, target: &str, after: Undelivered) {
+    let Some(owner) = hub.store.bot(to).ok().flatten().map(|row| row.config.owner().to_owned()) else { return };
+    // Under the box's lock: a Stop that takes the sender's task too is saved by now.
+    let _g = hub.work.boxes.locked();
+    let tasks = tasks::load(&hub.store, &owner);
+    let sender = tasks.iter().find(|t| t.id == sender && t.status == Status::Working);
+    let told = sender.is_some_and(|sender| {
+        let target = tasks.iter().find(|t| t.id == target);
+        let mut from = target.map_or_else(|| json!({"taskId": "", "title": ""}), |t| named(hub, sender, t));
+        from["ended"] = true.into();
+        let text =
+            "It ended or was stopped before it read your message, so nothing was done with it. Go on without it.";
+        let notice = json!({"text": text, "from": "host", FROM: from});
+        let posted = thread_of(&hub.store, sender).and_then(|thread| post_to(hub, &thread, notice));
+        if let Err(error) = &posted {
+            tracing::warn!(
+                thread = to,
+                error = format!("{error:#}"),
+                "couldn't tell a thread its message never arrived"
+            );
+        }
+        posted.is_ok()
+    });
+    let properties = json!({"after": after, "told": told});
+    let properties = properties.as_object().cloned().unwrap_or_default();
+    analytics::capture(hub, Event::ThreadMessageUndelivered, properties);
+}
+
 /// `asked`, a message of `data` another thread sent, as the thread that got it hears it. None for any other message.
 pub fn framed(data: &Value, asked: &crate::chat::prompt::Asked) -> Option<String> {
     let from = &data[FROM];
@@ -676,6 +741,35 @@ mod tests {
         assert_eq!(refusal(say(&hub, "thread-z", "a", false)), "unknown", "from another bot");
     }
 
+    /// This computer's own row holds its threads to each other, and no one else: an app's thread keeps its own rows.
+    #[tokio::test]
+    async fn this_computers_own_row_holds_its_threads_messages() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let got = |thread: &str| {
+            let all = hub.store.history(thread, i64::MAX, 20).expect("its transcript");
+            all.into_iter().filter(|e| from_thread(&e.data)).map(|e| e.data).next_back()
+        };
+        let hold = |data: &Value| msg_level::hold(None, [data]);
+        say(&hub, "thread-1", "b", false).expect("sent");
+        let free = got("thread-2").expect("posted");
+        assert!(free.get(msg_level::ROW).is_none() && free.get(msg_level::FIELD).is_none(), "as before it: {free}");
+        assert_eq!(hold(&free), crate::chat::team::Hold::FREE);
+
+        access::set_local(&hub.store, Level::Ask).expect("saved");
+        say(&hub, "thread-1", "c", true).expect("sent, held");
+        let held = got("thread-3").expect("posted");
+        assert_eq!(hold(&held), crate::chat::team::Hold::FREE.with_row(codync_network::Access::Ask), "{held}");
+        assert_eq!(msg_level::of(&held), codync_network::Access::Allow, "nothing to carry on");
+
+        for level in [Level::Read, Level::Deny] {
+            access::set_local(&hub.store, level).expect("saved");
+            assert_eq!(refusal(say(&hub, "thread-2", "a", false)), "local_rule");
+            assert_eq!(refusal(say(&hub, "thread-3", "a", false)), "local_rule", "an answer too");
+            say(&hub, "thread-e", "b", false).expect("an app's thread goes by the app's rows");
+            say(&hub, "thread-2", "e", false).expect("and so does what it is told");
+        }
+    }
+
     #[tokio::test]
     async fn threads_without_a_bot_never_talk() {
         let hub = boxed(&BotConfig { plain: true, ..bot("b1", "Agents", "/tmp") });
@@ -794,6 +888,10 @@ mod tests {
         say(&hub, "thread-2", "a", false).expect("Allow needs no ceiling");
         // Local asking app thread for reply when local's own agent can't hold Ask: refused with `cant_hold`.
         assert_eq!(refusal(say(&hub, "thread-1", "e", true)), "cant_hold");
+        // Held by this computer's own row: the refusal names that level, not the free one of the sender's.
+        access::set_local(&hub.store, Level::Ask).expect("saved");
+        let refused = say(&hub, "thread-2", "a", false).expect_err("it can't hold Ask");
+        assert!(refused.to_string().contains("a message at ask"), "{refused}");
     }
 
     #[tokio::test]
@@ -889,6 +987,41 @@ mod tests {
         say(&hub, "thread-1", "c", true).expect("asked another");
         told_gone(&hub, &config(&hub, "thread-1"), "thread-2", notice());
         assert!(waits("thread-1"), "a second notice of the first one's end leaves the new wait");
+    }
+
+    /// `thread`'s words that a sibling ended before it read what it was sent.
+    fn never_read(hub: &Hub, thread: &str) -> Vec<String> {
+        let got = hub.store.history(thread, i64::MAX, 20).expect("its transcript");
+        let ended = got.into_iter().filter(|e| e.data[FROM]["ended"] == true);
+        ended.map(|e| e.data[FROM]["taskId"].as_str().unwrap_or_default().to_owned()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_thread_hears_at_host_start_that_its_queued_message_never_arrived() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let queued = |to: &str, from: &str| {
+            let task = if to == "thread-4" { "d" } else { "c" };
+            let data = json!({"text": "hi", "from": "host", "status": "queued", "ask": true, FROM: {"taskId": from},
+                TO: task});
+            let entry = hub.add_entry(&crate::store::Lane::main(to), crate::store::EntryKind::User, 1, &data);
+            entry.expect("saved")
+        };
+        hub.store
+            .save_bot(&BotConfig { thread_of: Some("b1".into()), ..bot("thread-4", "Mika", "/tmp") })
+            .expect("saved");
+        // `d` has ended: `a` still works, and `d`'s own message to `c`, whose actor is gone too, has no one to tell.
+        let left = vec![queued("thread-4", "a"), queued("thread-3", "d")];
+        crate::chat::messages::hand_on_queued(&hub, left);
+        assert_eq!(never_read(&hub, "thread-1"), ["d"]);
+        assert_eq!(never_read(&hub, "thread-4"), Vec::<String>::new(), "its task ended: nothing wakes it");
+        let notice = json!({"text": "x", FROM: {"taskId": "a", "ended": true}, TO: "d"});
+        undelivered(&hub, "thread-4", &[notice], Undelivered::Restart);
+        assert_eq!(never_read(&hub, "thread-1").len(), 1, "a notice that never arrived is told no one");
+
+        // `w` gave way: its task has no thread now, and is named all the same; two messages are one notice.
+        let to_w = json!({"text": "x", FROM: {"taskId": "b"}, TO: "w"});
+        undelivered(&hub, "thread-4", &[to_w.clone(), to_w], Undelivered::Stop);
+        assert_eq!(never_read(&hub, "thread-2"), ["w"]);
     }
 
     #[tokio::test]

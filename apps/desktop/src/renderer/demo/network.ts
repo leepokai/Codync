@@ -1,4 +1,4 @@
-import type { AccessGroup, AccessRow, Network, NetworkComputer, NetworkRule, NetworkView } from '@shared/network'
+import type { AccessGroup, AccessLevel, AccessRow, Network, NetworkComputer, NetworkRule, NetworkView } from '@shared/network'
 import { macBook, macMini, type DemoComputer } from './story'
 import { demoOnly } from './notice'
 
@@ -50,7 +50,7 @@ export class DemoNetwork {
       assistantsAvailable: false,
       sessionWakes: { on: true, at: 12 },
       sessions: own ? sessions(Date.now()) : [],
-      accessRules: own ? accessGroups() : [],
+      accessRules: own ? accessGroups() : [homeComputers],
     }
   }
 
@@ -68,7 +68,10 @@ export class DemoNetwork {
       case 'networkPeers':
         return {}
       case 'setNetworkRules':
-        this.change(net.id, { rules: Array.isArray(b.rules) ? (b.rules as NetworkRule[]) : net.rules })
+        this.change(net.id, {
+          rules: Array.isArray(b.rules) ? (b.rules as NetworkRule[]) : net.rules,
+          defaultAccess: (b.defaultAccess as NetworkRule['access'] | undefined) ?? net.defaultAccess,
+        })
         return {}
       case 'networkPromote':
         this.change(net.id, { computers: net.computers.map((c) => (c.name === b.computer ? { ...c, role: 'admin', canPromote: false } : c)) })
@@ -77,7 +80,7 @@ export class DemoNetwork {
         this.set({ ...this.view, sessionWakes: { on: b.on === true, at: typeof b.at === 'number' ? b.at : 12 } })
         return {}
       case 'setAccessRules':
-        this.set({ ...this.view, accessRules: regrouped(this.view.accessRules ?? [], (b.rows as AccessRow[] | undefined) ?? []) })
+        this.set({ ...this.view, accessRules: saved(this.view.accessRules ?? [], b.rows as AccessRow[] | undefined, b.local as AccessLevel | undefined) })
         return {}
       // An invite no computer can use, and a network only this computer is in: they show what the real ones look like.
       case 'networkInvite':
@@ -105,6 +108,7 @@ export class DemoNetwork {
     const me = home.computers.find((c) => c.me)!
     this.set({
       ...this.view,
+      accessRules: [...(this.view.accessRules ?? []), { ...homeComputers, network: name }],
       networks: [...this.view.networks, {
         id: name, key: `demo-network-${crypto.randomUUID()}`, name, computer: home.computer, role: 'owner', canInvite: true, canRecover: false,
         connector: 'public', computers: [{ ...me, role: 'owner' }], rules: [], defaultAccess: 'auto',
@@ -114,7 +118,10 @@ export class DemoNetwork {
   }
 
   private change(id: string, patch: Partial<Network>) {
-    this.set({ ...this.view, networks: this.view.networks.map((n) => (n.id === id ? { ...n, ...patch } : n)) })
+    const networks = this.view.networks.map((n) => (n.id === id ? { ...n, ...patch } : n))
+    // A network's default shows in its group of the access rules too.
+    const accessRules = this.view.accessRules?.map((g) => (g.network === id && patch.defaultAccess ? { ...g, defaultAccess: patch.defaultAccess } : g))
+    this.set({ ...this.view, networks, accessRules })
   }
 
   private set(view: NetworkView) {
@@ -132,23 +139,37 @@ function sessions(now: number): NetworkView['sessions'] {
   ]
 }
 
-/** Who may do what here: sessions and apps, each group ending in its catch-all. */
+const LEVELS: AccessLevel[] = ['deny', 'read', 'ask', 'auto', 'allow']
+
+/** A network's computers: what one no rule matches gets (its rules show on the network's own card). */
+const homeComputers: AccessGroup = { kind: 'computer', network: 'home', levels: ['deny', 'ask', 'auto', 'allow'], defaultAccess: 'auto', defaultLevel: 'auto', rows: [] }
+
+/** Who may do what here: sessions and apps, each group ending in its defaults, and this computer's own row. */
 function accessGroups(): AccessGroup[] {
   return [
+    homeComputers,
     {
-      kind: 'session', levels: ['deny', 'read', 'ask', 'auto', 'allow'], rows: [
+      kind: 'session', levels: LEVELS, rows: [
         { from: 'session:claude-pace', to: 'reviewer', access: 'allow', label: 'Fix the isoWeek year', toLabel: 'Reviewer' },
-        { from: 'session:*', to: '*', access: 'ask', default: true },
+        { from: 'session:*', to: '*', access: 'ask', defaultLevel: 'auto' },
       ],
     },
     {
-      kind: 'app', levels: ['deny', 'read', 'ask', 'auto', 'allow'], rows: [
+      kind: 'app', levels: LEVELS, targets: [{ id: 'app:raycast', label: 'Raycast' }], rows: [
         { from: 'app:raycast', to: '*', access: 'read', label: 'Raycast' },
-        { from: 'app:*', to: '*', access: 'deny', default: true },
+        { from: 'app:*', to: '*', access: 'auto', default: true, defaultLevel: 'auto' },
       ],
+    },
+    {
+      kind: 'local', levels: LEVELS, rows: [], access: 'allow', defaultLevel: 'allow',
+      detail: "Messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it.",
     },
   ]
 }
+
+/** The groups after `setAccessRules`: the rows, this computer's own level, or both. */
+const saved = (groups: AccessGroup[], rows?: AccessRow[], local?: AccessLevel) =>
+  (rows ? regrouped(groups, rows) : groups).map((g) => (g.kind === 'local' && local ? { ...g, access: local } : g))
 
 /** The groups after a save of the whole table: each row back in its group, keeping the labels the apps show. */
 function regrouped(groups: AccessGroup[], rows: AccessRow[]): AccessGroup[] {

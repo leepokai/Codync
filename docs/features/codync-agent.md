@@ -77,7 +77,7 @@ memory can be turned off ([own memory](#the-agents-own-memory)).
 | Qwen Code (`qwen`) | `qwen` | `--acp` | `qwen-code` | script | | | | off in a folder the app owns |
 | Hermes Agent (`hermes`) | `hermes` | `acp` | none | script | | | yes | one shared, stays on |
 | goose (`goose`) | `goose` | `acp` | `goose` | script (Unix) | | | | stays on |
-| Kimi Code (`kimi`) | `kimi` | `acp` | `kimi` | script | | | yes | stays on |
+| Kimi Code (`kimi`) | `kimi` | `acp` | `kimi-code` | script | | | yes | stays on |
 | Factory Droid (`droid`) | `droid` | `exec --output-format acp-daemon` | `factory-droid` | script | | | | stays on |
 | Amp (`amp`) | `amp` | build | `amp-acp` | script | | | yes | stays on |
 | Kilo (`kilo`) | `kilo` | `acp` | `kilo` | npm | `profile --json` | | yes | stays on |
@@ -155,7 +155,8 @@ reads the models of one only when a bot has run on it ([model selection](marketp
   `<data dir>/node/<version>`. `node::npm` (`codync-host npm …`) runs npm on the computer's Node, else on Codync's,
   whose global installs go to `<data dir>/node/global` so they outlive a Node update. Older Codync Nodes are removed.
 - **A registry build** (`registry.rs`): fetched only when it is tried. The registry JSON is refreshed once a day
-  (`refresh_loop`; a failed refresh keeps the cached copy) and is **untrusted input**: an id, version or command
+  (`refresh_loop`; a failed refresh keeps the cached copy; with none, as on a new host that
+  starts offline, it is tried again after 5 s, then twice as long each time, up to every 10 minutes) and is **untrusted input**: an id, version or command
   becomes a path, so each must be one plain path component or a relative path that stays inside its folder. A build
   is one of three kinds (`launch_kind`), tried in this order:
 
@@ -186,6 +187,12 @@ candidate goes through `backends::prepare_launch` (its `--gemini-dir`; an error 
 once started, `backends::check_start` (the official server's `initialize`, and a login `agy` can read). `Server`
 (`Custom`/`Cli`/`Registry`) says which kind a candidate is, and `LaunchTrail` reports which one started and why
 not the CLI. Sign-in checks and model lists keep its registry build behind `agy` (`backends::checks_fall_back`).
+
+Kimi Code runs on its own `kimi`, else on the registry's `kimi-code` (`npx @moonshot-ai/kimi-code acp`). The registry's
+`kimi` is Moonshot's archived Kimi CLI, which also installed a `kimi`: one on the search path whose launcher names the
+`kimi_cli` package (`backends/kimi.rs`, the test Kimi Code's installer uses before renaming it `kimi-legacy`) counts
+as no Kimi Code, so the agent shows its install hint, a bot runs the `kimi-code` build, and `LaunchTrail` reports
+the launch with `fallback: archived`. Kimi Code signs in apart from it (`~/.kimi-code`).
 
 `Acp::spawn(command, cwd, env)` then starts it:
 
@@ -289,8 +296,10 @@ What is left is ended by `process.rs`, which owns everything the agent started:
 
 `acp::stopped()` waits for every agent being stopped; `acp::stop_all()` stops every agent left and refuses new ones,
 which the host calls before it exits (`main.rs`). The same `Process` runs the host's
-[dev servers](dev-servers.md), and `process::list_processes` / `Acp::job_processes` list a tree for
-[background work](work.md#background-work-left-running).
+[dev servers](dev-servers.md), and `process::list_processes` (every process on the computer, on Unix and Windows) /
+`Acp::job_processes` list a tree for [background work](work.md#background-work-left-running); the host's
+[versions](bot-workspaces.md#versions) also use `list_processes` to see whether any git runs before removing an old
+`index.lock`.
 
 ## Events
 
@@ -406,7 +415,8 @@ Two agents lose servers an app asks for, and the crate gets them through.
 - **An agent's skill files** (`skill_files.rs`): `skill_files::find(agent, project, home, name)` gives the
   `SKILL.md` of a skill the agent lists as a `/` command, from the folders that agent reads and in its own order
   (Claude Code: `~/.claude/skills` before the project's, never `.agents/skills`; others: the project's first, with
-  the Agent Skills `.agents/skills`), for a plain name only; a plugin's or bundled skill isn't found. Codync's use:
+  the Agent Skills `.agents/skills` after the agent's own folder, such as DeepSeek Harness's `.dsh/skills`), for a plain
+  name only; a plugin's or bundled skill isn't found. Codync's use:
   [commands](marketplace.md#commands).
 
 ## The agent's own memory
@@ -465,8 +475,9 @@ module with its own `collect`:
 - A reader returns `None` when it has no reading this time (not installed, signed out). The ones that start the
   agent's ACP server take the app as `usage::App` (it starts the agent its way and keeps the one session an agent's
   readings share, as each new session leaves a conversation behind) and tell where a failing check stopped
-  (`Stage`: `Start`, `Session`, `NoCommand`, `Prompt`, `Timeout`, `Parse`), so a changed report format shows as
-  `Parse`.
+  (`Stage`: `Start`, `Session`, `NoCommand`, `SignedOut`, `Prompt`, `Timeout`, `Parse`), so a changed report format
+  shows as `Parse`. `Stage::skipped` marks `NoCommand` and `SignedOut` (the agent's sign-in error: signed out, or on
+  an API key with no plan) as expected stops with nothing to read, which the host reports as skipped, not failed.
 - A slash command is sent only once the session advertised it (`usage/acp_read.rs`): sent to an agent that doesn't
   know it, it would reach the model and spend the plan it was meant to read.
 - One reading of an agent at a time (`usage::busy`).
@@ -538,5 +549,5 @@ The protocol, what the host leaves running and how the next host takes a turn ov
   --edition 2024 --test crates/agent/README.md` with `-L dependency=target/debug/deps` and an `--extern` for the
   crate and each crate an example uses).
   `tests/stop_all.rs` is its own binary, as `stop_all` closes the process-wide list for good.
-- The real agents are checked by the scheduled `agent-upstream` workflow ([test stack](../guides/test-stack.md#upstream-agents)),
+- The real agents are checked by the `agent-upstream` workflow, daily, on agent-code PRs and on every release branch ([test stack](../guides/test-stack.md#upstream-agents)),
   and each one's bugs are on its page under [upstream agent bugs](../upstream-agents/README.md).

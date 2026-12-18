@@ -134,6 +134,26 @@ impl AgentStep {
     }
 }
 
+/// A bot's actor that doesn't run, so a command couldn't reach it ([`Hub::send_cmd`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActorGone {
+    /// None was started for it (or it was stopped and taken out).
+    Unknown,
+    /// Its actor ended by itself while still listed.
+    Stopped,
+}
+
+impl std::fmt::Display for ActorGone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Unknown => "unknown bot",
+            Self::Stopped => "bot stopped",
+        })
+    }
+}
+
+impl std::error::Error for ActorGone {}
+
 pub struct Hub {
     pub analytics: crate::analytics::Analytics,
     pub routines: crate::routines::Routines,
@@ -142,6 +162,8 @@ pub struct Hub {
     pub ceilings: crate::chat::team::Ceilings,
     /// Side questions' approval cards (`chat::side::cards`).
     pub side_cards: crate::chat::side::cards::Cards,
+    /// Wakes the calls waiting on Codync's own actions (`crate::actions`).
+    pub actions: crate::actions::Actions,
     /// The team lock: changes to the team through `manage`, one at a time.
     pub team_writes: crate::chat::manage::Writes,
     /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
@@ -245,6 +267,7 @@ impl Hub {
             team: crate::chat::team::Requests::default(),
             ceilings: crate::chat::team::Ceilings::default(),
             side_cards: crate::chat::side::cards::Cards::default(),
+            actions: crate::actions::Actions::default(),
             team_writes: crate::chat::manage::Writes::default(),
             control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
@@ -285,14 +308,13 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
-        // Approval and choice cards from a previous run can't be honored anymore; queued messages go on below.
-        let expired = self.store.expire_pending()?;
+        // Cards from a previous run nobody can answer any more close (`Store::expire_pending_but`); queued messages go on
+        // below. A kept agent's cards stay open for its requests to come back to.
+        let expired = self.store.expire_pending_but(&self.adoptions.cards())?;
+        let resume = crate::actions::restore(self);
         let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);
-        }
-        for _ in 0..expired.plan_starts {
-            crate::chat::work::plan::start::expired_by_restart(self);
         }
         crate::chat::memory::import_old_memory(self);
         // Before the routines and the bots' actors read what it changes.
@@ -318,6 +340,8 @@ impl Hub {
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);
         crate::workflows::start(self);
+        // Once the bots' actors and the workflows are up: an approved action that runs now needs them.
+        resume.run(self);
         crate::analytics::start(self);
         crate::agent::term::setups::start(self);
         Ok(())
@@ -389,10 +413,19 @@ impl Hub {
         self.update_keep_awake();
     }
 
+    /// Hands `cmd` to `bot_id`'s actor; fails with [`ActorGone`] when it doesn't run (never started, or ended).
     pub fn send_cmd(&self, bot_id: &str, cmd: Cmd) -> Result<()> {
         let bots = self.bots.locked();
-        let h = bots.get(bot_id).ok_or_else(|| anyhow!("unknown bot"))?;
-        h.tx.send(cmd).map_err(|_| anyhow!("bot stopped"))
+        let h = bots.get(bot_id).ok_or(ActorGone::Unknown)?;
+        Ok(h.tx.send(cmd).map_err(|_| ActorGone::Stopped)?)
+    }
+
+    /// An actor for `bot_id` that ended by itself while still listed, as a crashed one is until it is taken out.
+    #[cfg(test)]
+    pub(crate) fn list_ended_actor(&self, bot_id: &str) {
+        let (tx, _) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(async {});
+        self.bots.locked().insert(bot_id.to_owned(), BotHandle { tx, task });
     }
 
     /// [`Self::send_cmd`], giving `cmd` back when `bot_id`'s actor doesn't run.
@@ -633,6 +666,26 @@ impl Hub {
     /// Updates and broadcasts an entry; failures are logged here, like [`Self::add_entry`].
     pub fn set_entry(&self, id: &str, data: &Value) -> Option<Entry> {
         self.set_entry_turn(id, None, data)
+    }
+
+    /// Moves one of Codync's own actions (`Store::move_action`), its card with it, broadcasts the card and wakes the
+    /// calls waiting on it. Whether it moved: not when its state was no longer `from`.
+    pub fn move_action(&self, change: &crate::store::Move<'_>) -> Result<bool> {
+        let (moved, card) = {
+            let _g = self.emit_lock.locked();
+            let (moved, card) = self.store.move_action(change)?;
+            if let Some(card) = &card {
+                let _ = self.events.send(entry_event(card));
+            }
+            (moved, card)
+        };
+        if let Some(card) = card {
+            self.cards_changed(&card.bot_id);
+        }
+        if moved {
+            self.actions.changed();
+        }
+        Ok(moved)
     }
 
     /// [`Self::set_entry`] that also moves the entry into `turn` when given.

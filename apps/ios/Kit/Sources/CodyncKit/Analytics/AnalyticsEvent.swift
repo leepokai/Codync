@@ -154,6 +154,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none
     /// could be read; never names or content.
     case composerFilesPasted(PasteFrom, files: Int, failure: PasteFailure? = nil)
+    /// The message box's camera card opened (+ → Camera).
+    case composerCameraOpened
+    /// The camera card closed: a photo attached, cancelled, or why it took none (access off, no camera, a failure's
+    /// category), with the lens it was on. Never the photo.
+    case composerCameraClosed(CameraOutcome, lens: CameraLens)
     /// A message box's saved draft came back without `files` of its files: their kept copies were gone or unreadable.
     case draftFilesRestoreFailed(files: Int)
 
@@ -176,7 +181,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum PromptSource: String, Sendable { case settings, widgets }
     public enum IconBadgeFailure: String, Sendable { case notAllowed = "not_allowed", other }
     public enum SetupTerminalAction: String, Sendable { case copyLink = "copy_link", paste }
-    public enum SetupTerminalFailure: String, Sendable { case start, reconnect, gone, input }
+    /// `start`: it didn't start and the computer didn't answer; `refused`: the computer refused the start; `outdatedHost`:
+    /// the computer's Codync is too old for it.
+    public enum SetupTerminalFailure: String, Sendable { case start, refused, outdatedHost = "outdated_host", reconnect, gone, input }
     public enum Setting: String, Sendable { case push, liveActivities = "live_activities", iconBadge = "icon_badge" }
     public enum ListName: String, Sendable { case bots, threads }
     /// Why the Threads list moved on open (`threadListMovedOnOpen`).
@@ -462,6 +469,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
+        case .composerCameraOpened: "composer_camera_opened"
+        case .composerCameraClosed: "composer_camera_closed"
         case .draftFilesRestoreFailed: "draft_files_restore_failed"
         }
     }
@@ -479,7 +488,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .signInFailed(provider, reason): return ["provider": .string(provider.rawValue), "reason": .string(reason.rawValue)]
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened, .openChatBotDeleted,
-             .detailsPageOutOfView: return [:]
+             .detailsPageOutOfView, .composerCameraOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found),
              let .conversationOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
@@ -566,6 +575,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
             var p: [String: Analytics.Value] = ["from": .string(from.rawValue), "files": .int(files),
                                                 "outcome": .string(failure == nil ? "attached" : "failed")]
             p["error"] = failure.map { .string($0.rawValue) }
+            return p
+        case let .composerCameraClosed(outcome, lens):
+            var p: [String: Analytics.Value] = ["outcome": .string(outcome.name), "lens": .string(lens.rawValue)]
+            p["error"] = outcome.failure.map { .string($0.rawValue) }
             return p
         case let .shareSent(share):
             var p: [String: Analytics.Value] = ["outcome": .string(share.outcome.rawValue), "files": .int(share.files),

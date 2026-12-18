@@ -3,7 +3,6 @@
 //! turn it can't take over is resumed as before (`resume_interrupted`), with the kept agent stopped first, so no
 //! session ever has two.
 
-use super::updates::Answer as CardAnswer;
 use super::{Actor, Conn, Done, HostTurn, Inflight, Seg};
 use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Tie, Unkept};
 use crate::hub::BotStatus;
@@ -21,9 +20,11 @@ impl Actor {
             Ok(()) => self.report_kept(Keeping::Adopted { idle: false }),
             Err(why) => {
                 tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept turn");
+                // Its agent was still at work on it and stops for the row alone: it goes on however old it is.
+                let lowered = matches!(why, Unkept::RowLowered);
                 self.drop_kept(&kept, why).await;
-                // An old turn is resumed only as any cut-off turn would be.
-                if super::inflight::resumable(&self.hub.store, &self.cfg.id) {
+                // Any other old turn is resumed only as a cut-off turn would be.
+                if lowered || super::inflight::resumable(&self.hub.store, &self.cfg.id) {
                     self.resume_interrupted(lane, done_tx).await;
                 }
             }
@@ -51,13 +52,16 @@ impl Actor {
         }
         let Attached { acp, inbox, .. } = attach(kept, None, &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
-        self.asked_again(&kept.cards);
+        self.keep_cards(&kept.cards);
         Ok(())
     }
 
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
     pub(super) async fn drop_kept(&mut self, kept: &Kept, why: Unkept) {
         self.report_kept(Keeping::Failed(why));
+        // Their calls and requests end with the agent.
+        crate::actions::turn_ended(&self.hub, &self.cfg.id, true);
+        super::kept_cards::expire_kept_cards(&self.hub, &kept.cards);
         self.conn = None;
         shim::stop(&self.hub, kept).await;
     }
@@ -75,11 +79,18 @@ impl Actor {
             return Err(Unkept::PlanThread);
         }
         let marked = Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
+        if marked.under_row_now(&self.hub.store).hold != marked.hold {
+            // Its session still runs in the freer mode: stopped, the turn is resumed under the row as it is now.
+            return Err(Unkept::RowLowered);
+        }
         let (Some(prompt), Some(turn)) = (kept.prompt, kept.turn) else { return Err(Unkept::NoMark) };
         let Attached { acp, inbox, answer } = attach(kept, Some(prompt), &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
-        self.asked_again(&kept.cards);
+        self.keep_cards(&kept.cards);
+        // Its calls waiting on Codync's own actions still wait: their cards are this turn's.
+        let pending = crate::actions::pending_of(&self.hub, &self.cfg.id);
+        self.action_cards = pending.into_iter().filter_map(|row| row.card).collect();
         await_answer(answer, done_tx);
         Ok(())
     }
@@ -111,6 +122,7 @@ impl Actor {
             self.turn_carried = Some(hold);
             self.hub.ceilings.hold(&self.cfg.id, hold);
         }
+        self.own_row = marked.own_row;
         self.begin_task_source();
         if let Some(chain) = marked.follow_up {
             // Still the follow-up's turn, as `resume_interrupted` keeps it.
@@ -235,8 +247,6 @@ impl Actor {
     /// What ties an agent no turn runs on to this process ([`Self::leave_idle`]), if anything.
     fn idle_tie(&self, conn: &Conn) -> Option<Tie> {
         idle_tie(&IdleWaits {
-            // The agent's own requests and questions don't: the shim asks the next host again.
-            cards: self.perms.values().any(|answer| matches!(answer, CardAnswer::Codync(_))),
             request: self.active_group.is_some() || self.active_workflow.is_some(),
             ceiling: self.hub.ceilings.holds(&self.cfg.id),
             compaction: self.compacting.is_some(),
@@ -315,24 +325,7 @@ impl Actor {
 
     /// The cards waiting on the agent's own requests: its permission requests and its questions.
     fn agents_cards(&self) -> Vec<String> {
-        let perms = self.perms.iter().filter(|(_, answer)| matches!(answer, CardAnswer::Agent(_))).map(|(id, _)| id);
-        perms.chain(self.asked.keys()).cloned().collect()
-    }
-
-    /// The cards the last host left waiting on the agent's requests, which the shim sends again to this host (new
-    /// cards beside them): expired at start (`Store::expire_pending`), they now say they were asked again below.
-    fn asked_again(&self, cards: &[String]) {
-        for id in cards {
-            let Some(mut e) = self.hub.store.entry(id) else { continue };
-            e.data["askedAgain"] = true.into();
-            self.hub.set_entry(id, &e.data);
-            let kind = if e.kind == crate::store::EntryKind::Permission.as_str() {
-                crate::analytics::CardKind::Permission
-            } else {
-                crate::analytics::CardKind::Question
-            };
-            crate::analytics::card_asked_again(&self.hub, kind);
-        }
+        self.perms.keys().chain(self.asked.keys()).chain(self.unbound_kept()).cloned().collect()
     }
 
     /// Whether this is a thread whose task still works.
@@ -348,8 +341,6 @@ impl Actor {
 /// What waits on this process for an agent no turn runs on ([`idle_tie`]).
 #[derive(Default)]
 struct IdleWaits {
-    /// A card or question waiting on the user.
-    cards: bool,
     /// A group turn or a workflow step it answers.
     request: bool,
     /// A network rule's ceiling over the work it goes on with: memory only, so the next host would answer its requests
@@ -366,7 +357,6 @@ struct IdleWaits {
 /// What of `w` ties the agent to this process, if anything; the first that does.
 fn idle_tie(w: &IdleWaits) -> Option<Tie> {
     [
-        (w.cards, Tie::Card),
         (w.request, Tie::Request),
         (w.ceiling, Tie::Ceiling),
         (w.compaction, Tie::Compaction),

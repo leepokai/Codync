@@ -7,6 +7,30 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.65.0
+### zh-Hant
+- Cursor 不肯在沒信任過的資料夾啟動時，聊天會跳卡片問你；按「信任」才用 --trust 重啟並重送，之後不再問。
+- 「網路」頁也列出預設規則，改過的會寫出原本的預設。
+- 「+」→「相機」直接在訊息框拍照並附加到訊息。
+- 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
+- 開過很多長對話後，App 佔用的記憶體大幅減少。
+- 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
+- Gemini 回答較慢或語音服務忙線時也不再失敗。
+- 在另一台裝置改了備用 agent 後刪除或排序不再閃退；兩個 Bot 的對話互相打開時不再閃退。
+- 安裝或登入 agent 的終端機斷線後會持續重連，不再幾秒就放棄。
+- 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
+### en-US
+- Cursor asks on a card before trusting a new folder.
+- Network lists the default rules.
+- + → Camera takes a photo in the message box.
+- A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
+- The app uses far less memory after you open many long chats.
+- Very long model lists load instead of timing out.
+- Slow or busy voice providers work.
+- Removing or reordering fallbacks changed on another device, or opening two bots' conversations from each other, no longer crashes.
+- Agent setup terminals reconnect instead of giving up.
+- Memory saves sentences that mention passwords, and past its size it saves with a reminder.
+
 ## 2.64.3
 ### zh-Hant
 - 備用 agent 不再限制 3 個；同一個登入可再加一次，搭配還沒用過的模型。
@@ -15,15 +39,15 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會消失。
 - 同一個 routine 連續的執行不論相隔多久都合併成一行並顯示次數。
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應。
-- 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
+- 圖片還在載入時點一下，也會打開全螢幕檢視。
 ### en-US
-- No limit of 3 fallbacks; reuse a login with another model.
-- Messages from other threads or apps name the sender; a thread that asks the chat leaves a "Message from" line.
+- No limit of 3 fallbacks; add a login again with a model not yet in the list.
+- Messages from other threads or apps show as quotes naming the sender.
 - Any thread but a plan thread can ask your other bots on this computer.
-- A bot moved to another agent drops its old sign-in card.
+- Moving a bot to another agent clears its old sign-in card and "Needs you" badge.
 - A routine's runs in a row share one counted line.
 - Stays responsive with many bots on long chats.
-- Very long model lists load instead of timing out.
+- Tapping a picture while it loads opens it.
 
 ## 2.64.0
 ### zh-Hant

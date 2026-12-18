@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 struct Host {
     child: Child,
@@ -430,7 +430,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     assert_eq!(switched(&desk, "Reviewer"), ["default"]);
     let prompts = std::fs::read_to_string(common::folder(&desk.home, "Reviewer").join("prompts.jsonl")).unwrap();
     let told = prompts.lines().last().unwrap();
-    assert!(told.contains("a computer the user trusts less than this one"), "{told}");
+    assert!(told.contains("hold this turn to a lower level because of where its text comes from"), "{told}");
 
     // The reviewer's chat in the conversation answers it: only reading and answering the user are left to it.
     let session = format!("groupchat-{}.{reviewer}", card["botId"].as_str().expect("the conversation's card"));
@@ -458,7 +458,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     assert_eq!(switched(&laptop, "Lead"), ["default"]);
     let prompts = std::fs::read_to_string(common::folder(&laptop.home, "Lead").join("prompts.jsonl")).unwrap();
     let told = prompts.lines().last().unwrap();
-    assert!(told.contains("These are bot replies") && told.contains("a computer the user trusts less"), "{told}");
+    assert!(told.contains("These are bot replies") && told.contains("hold this turn to a lower level"), "{told}");
     // The ceiling stands past that turn's end: background work would run without it.
     let work = json!({"botId": lead, "name": "add_task", "arguments": {"title": "More", "brief": "More"}});
     let refused = laptop.refused("chatCall", work).await;
@@ -472,7 +472,59 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
         .wait_for(&lead, |e| is_final(e) && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Chain stopped")))
         .await;
     let text = stopped["data"]["text"].as_str().unwrap();
-    assert!(text.contains("a computer the user trusts less"), "{text}");
+    assert!(text.contains("hold it to a lower level"), "{text}");
+}
+
+/// A request from a computer under `ask` holds its own turn alone: a restart ends it, never runs it free, and the
+/// user's own message in that conversation then runs as the bot is set.
+#[tokio::test]
+async fn a_held_request_from_another_computer_holds_its_turn_alone() {
+    let (mut desk, laptop, reviewer, lead) = two_computers().await;
+    list_modes(&desk, "Reviewer", &["bypassPermissions", "default"]);
+    desk.call("updateBot", json!({"id": reviewer, "mode": "approveAll"})).await;
+    let rules = json!([{"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "ask"}]);
+    desk.call("setNetworkRules", json!({"rules": rules})).await;
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk PERMISSION held"})).await;
+    let conversation = desk.card().await["botId"].as_str().expect("the conversation's card").to_owned();
+
+    desk.restart(|_| {}).await;
+    let ended = |e: &Value| e["data"]["request"]["status"] == "failed";
+    let request = desk.wait_for(&conversation, ended).await;
+    assert_eq!(request["data"]["request"]["level"], "ask", "kept with the request");
+
+    // The user's own turn there approves by itself, as the bot is set: no card.
+    desk.call("send", json!({"botId": conversation, "text": "PERMISSION mine"})).await;
+    desk.wait_for(&conversation, |e| is_final(e) && e["data"]["text"] == "reply: group").await;
+}
+
+/// The turn that reads an answer from a computer under `ask` goes on held after a host restart.
+#[tokio::test]
+async fn a_turn_held_by_an_answer_from_another_computer_goes_on_held_after_a_restart() {
+    let (desk, mut laptop, _reviewer, lead) = two_computers().await;
+    list_modes(&laptop, "Lead", &["bypassPermissions", "default"]);
+    laptop.call("updateBot", json!({"id": lead, "mode": "approveAll"})).await;
+    let rules = json!([{"fromComputer": "desk", "fromAgent": "*", "toAgent": "*", "access": "ask"}]);
+    laptop.call("setNetworkRules", json!({"rules": rules})).await;
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk HOLD_REPLY"})).await;
+    let prompts =
+        || std::fs::read_to_string(common::folder(&laptop.home, "Lead").join("prompts.jsonl")).unwrap_or_default();
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while !prompts().contains("reply: HOLD_REPLY") {
+        assert!(Instant::now() < deadline, "the answer never came");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(switched(&laptop, "Lead"), ["default"]);
+    let before = switched(&laptop, "Lead").len();
+    laptop.restart(|_| {}).await;
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while switched(&laptop, "Lead").len() == before {
+        assert!(Instant::now() < deadline, "the turn didn't go on");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    std::fs::write(common::folder(&laptop.home, "Lead").join("release"), "").unwrap();
+    let after = switched(&laptop, "Lead")[before..].to_vec();
+    assert!(!after.iter().any(|m| m == "bypassPermissions"), "never freer than it was: {after:?}");
+    drop(desk);
 }
 
 /// The `session/fork` and `session/new` requests the agent of `bot` on `host` got, oldest first.
@@ -527,6 +579,40 @@ async fn a_computer_no_rule_matches_works_under_auto() {
     desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     let relayed = |e: &Value| is_final(e) && e["data"]["text"] == "Relayed: reply: PERMISSION review";
     laptop.wait_for(&lead, relayed).await;
+}
+
+/// The user's default for a network's computers: it applies where no rule matches, moves no rule, outlives a restart and
+/// goes back to Auto.
+#[tokio::test]
+async fn a_networks_default_is_set_kept_and_put_back() {
+    let (mut desk, laptop, reviewer, lead) = two_computers().await;
+    list_modes(&desk, "Reviewer", &["bypassPermissions", "default", "auto"]);
+    desk.call("updateBot", json!({"id": reviewer, "mode": "approveAll"})).await;
+    let rules = json!([{"fromComputer": "laptop", "fromAgent": "other", "toAgent": "*", "access": "allow"}]);
+    desk.call("setNetworkRules", json!({"rules": rules})).await;
+    let view = desk.call("setNetworkRules", json!({"defaultAccess": "deny"})).await;
+    let group = |view: &Value| {
+        view["accessRules"].as_array().unwrap().iter().find(|g| g["kind"] == "computer").expect("its group").clone()
+    };
+    assert_eq!(view["networks"][0]["rules"], rules, "no rule is added or moved");
+    assert_eq!((&group(&view)["defaultAccess"], &group(&view)["defaultLevel"]), (&json!("deny"), &json!("auto")));
+    assert!(desk.refused("setNetworkRules", json!({"defaultAccess": "read"})).await.contains("defaultAccess"));
+    desk.refused("setNetworkRules", json!({})).await;
+    laptop.call("send", json!({"botId": lead, "text": "TRY reviewer@desk review this"})).await;
+    let refused = laptop.wait_for(&lead, is_final).await;
+    assert!(refused["data"]["text"].as_str().unwrap().starts_with("Refused: "), "{refused}");
+
+    desk.restart(|_| {}).await;
+    assert_eq!(desk.rules().await, rules);
+    let view = desk.call("networkStatus", json!({})).await;
+    assert_eq!(view["networks"][0]["defaultAccess"], "deny", "kept");
+
+    let view = desk.call("setNetworkRules", json!({"defaultAccess": "auto"})).await;
+    assert_eq!((&view["networks"][0]["defaultAccess"], &view["networks"][0]["rules"]), (&json!("auto"), &rules));
+    // A rule that names the sender still comes first, and an older client's save leaves the default.
+    desk.call("setNetworkRules", json!({"defaultAccess": "ask"})).await;
+    let view = desk.call("setNetworkRules", json!({"rules": rules})).await;
+    assert_eq!(view["networks"][0]["defaultAccess"], "ask");
 }
 
 #[tokio::test]

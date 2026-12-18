@@ -15,6 +15,7 @@ mod push;
 mod remote;
 pub(crate) mod stderr;
 mod tasks;
+mod unanswered;
 pub use local::serve_local;
 pub use remote::serve_remote;
 
@@ -42,7 +43,9 @@ pub fn acp_server(name: &str, exe: &std::path::Path, args: &[&str], port: u16) -
     })
 }
 
-#[derive(Clone, Copy)]
+/// Codync's MCP servers; the `server` of `tool_call_unanswered`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Server {
     Chat,
     Connectors,
@@ -399,6 +402,9 @@ async fn call(port: u16, token: &str, bot: &str, params: &Value, server: Server)
 /// Posts a tool call (`body` says who calls) to the host's method for `server`.
 async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: Value) -> Value {
     body["name"] = params["name"].clone();
+    // Fresh for each call (never the MCP request id, which each connection numbers on its own): an action it asks for
+    // is found by it after a restart (`crate::actions`).
+    body["callId"] = uuid::Uuid::new_v4().to_string().into();
     body["arguments"] = params.get("arguments").filter(|a| a.is_object()).cloned().unwrap_or_else(|| json!({}));
     let (method, timeout) = match server {
         Server::Connectors => ("connectorCall", Duration::from_secs(90)),
@@ -425,6 +431,18 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Network => ("agentCall", Duration::from_secs(30)),
     };
     let res = host_call(port, token, method, &body, timeout).await;
+    if broke_off(&res)
+        && let Some(answer) = awaited(port, token, &body).await
+    {
+        return answer;
+    }
+    let unanswered = |why: &dyn std::fmt::Display| {
+        let name = params["name"].as_str().unwrap_or_default();
+        if !unanswered::reads(name) {
+            unanswered::report(port, token, server);
+        }
+        unanswered::text(server, name, body["botId"].as_str().unwrap_or_default(), &why.to_string())
+    };
     let error = match res {
         Ok(r) => {
             let ok = r.status().is_success();
@@ -449,12 +467,51 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
                     };
                 }
                 Ok(v) => v["error"].as_str().unwrap_or("the Codync host refused the call").to_owned(),
+                // The answer broke off: the call may have been done, and the host may have kept what it did.
+                Err(e) if ok => match awaited(port, token, &body).await {
+                    Some(answer) => return answer,
+                    None => unanswered(&e),
+                },
                 Err(e) => format!("bad response from the Codync host: {e}"),
             }
         }
-        Err(e) => format!("can't reach the Codync host: {e}"),
+        // Never connected (`host_call` waited for a host that wasn't listening): nothing was done.
+        Err(e) if e.is_connect() => format!("can't reach the Codync host: {e}"),
+        Err(e) => unanswered(&e),
     };
     json!({"content": [{"type": "text", "text": error}], "isError": true})
+}
+
+/// Whether the call reached the host and its answer broke off (a host that restarted under it).
+fn broke_off(res: &reqwest::Result<reqwest::Response>) -> bool {
+    matches!(res, Err(e) if !e.is_connect())
+}
+
+/// How many more times an `awaitAction` whose own answer broke off asks again.
+const AWAIT_AGAIN: usize = 3;
+
+/// The answer of a call whose answer broke off, when it asked for one of Codync's own actions: the host keeps what
+/// the action did (`awaitAction`, which waits for it to end). None when it asked for none, or the host can't tell.
+async fn awaited(port: u16, token: &str, body: &Value) -> Option<Value> {
+    let ask = json!({"botId": body.get("botId")?, "callId": body["callId"]});
+    let wait = crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30);
+    // A host that restarts again while this waits breaks this answer off too: ask again, a few times.
+    let mut res = host_call(port, token, crate::actions::AWAIT, &ask, wait).await;
+    for _ in 0..AWAIT_AGAIN {
+        if !broke_off(&res) {
+            break;
+        }
+        res = host_call(port, token, crate::actions::AWAIT, &ask, wait).await;
+    }
+    let res = res.ok()?;
+    let ok = res.status().is_success();
+    let answer: Value = res.json().await.ok()?;
+    if ok {
+        return Some(json!({"content": [{"type": "text", "text": answer.to_string()}]}));
+    }
+    // None made: what the call did can't be told here.
+    let error = answer["error"].as_str().filter(|error| *error != crate::actions::NO_ACTION)?;
+    Some(json!({"content": [{"type": "text", "text": error}], "isError": true}))
 }
 
 /// How long a call waits for the host to come back: an update restarts it while its agents keep working
@@ -619,5 +676,60 @@ pub(crate) mod tests {
     fn the_network_server_refuses_a_bots_agent() {
         assert!(refuse_bot(Some("bot-1".into())).is_some_and(|v| v["isError"] == true));
         assert!(refuse_bot(None).is_none());
+    }
+
+    /// A host that read the call and went away without an answer.
+    async fn host_that_hangs_up() -> u16 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let _ = stream.read(&mut [0; 4096]).await;
+            }
+        });
+        port
+    }
+
+    /// #1117: a call the host got but never answered may have been done. Saying the host can't be reached made bots
+    /// send their message again, and the user got it twice.
+    #[tokio::test]
+    async fn a_call_the_host_got_but_never_answered_is_not_called_a_failure() {
+        let port = host_that_hangs_up().await;
+        let params = json!({"name": "send_message", "arguments": {"text": "Done."}});
+        let answer = send(port, "t", Server::Chat, &params, json!({"botId": "b1"})).await;
+        let text = answer["content"][0]["text"].as_str().unwrap_or_default();
+        assert_eq!(answer["isError"], true, "{answer}");
+        assert!(!text.contains("can't reach"), "the host got it: {text}");
+        assert!(text.contains("search_history"), "it says how to check before sending again: {text}");
+    }
+
+    /// A call whose answer broke off after its headers still reads what the host kept (`awaitAction`), rather than
+    /// saying it may or may not have been done.
+    #[tokio::test]
+    async fn a_call_whose_answer_breaks_off_mid_body_reads_the_kept_result() {
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0; 8192];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let reply = if request.contains(crate::actions::AWAIT) {
+                    let body = r#"{"bot":{"name":"Kept"}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"bo".to_owned()
+                };
+                let _ = stream.write_all(reply.as_bytes()).await;
+            }
+        });
+        let params = json!({"name": "update_bot", "arguments": {"botId": "dev", "name": "Kept"}});
+        let answer = send(port, "t", Server::Manage, &params, json!({"botId": "lead"})).await;
+        assert_ne!(answer["isError"], true, "{answer}");
+        assert!(answer["content"][0]["text"].as_str().unwrap_or_default().contains("Kept"), "{answer}");
     }
 }

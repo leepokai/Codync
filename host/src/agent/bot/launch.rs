@@ -3,7 +3,7 @@
 
 use super::{Conn, ServerWatch};
 use crate::store::BotConfig;
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use codync_agent::acp::{self, Acp, Capabilities, Incoming};
 use codync_agent::backends::{self, Launch, LaunchTrail, Server};
 use codync_agent::registry::{Candidate, Cmd};
@@ -85,7 +85,7 @@ pub(crate) async fn resolve_candidate(
     Ok((backends::prepare_launch(&cfg.backend, server, cmd, env).await?, server))
 }
 
-fn has_own_command(cfg: &BotConfig) -> bool {
+pub(super) fn has_own_command(cfg: &BotConfig) -> bool {
     cfg.command.as_deref().is_some_and(|c| !c.trim().is_empty())
 }
 
@@ -101,18 +101,18 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
     let mut current = res.clone();
     if selected.is_some() {
         if let Some(config_id) = acp::models::model_config(res).and_then(|c| c["id"].as_str()) {
-            let answer = set(config_id, model).await.map_err(|e| model_error(model, &e))?;
+            let answer = set(config_id, model).await.map_err(|e| model_error(model, e))?;
             if answer["configOptions"].is_array() {
                 current = answer;
             }
         } else {
             acp.request("session/set_model", json!({"sessionId": sid, "modelId": model}))
                 .await
-                .map_err(|e| model_error(model, &e))?;
+                .map_err(|e| model_error(model, e))?;
         }
     }
     for (id, value) in options {
-        let answer = set(id, value).await.map_err(|e| model_error(&format!("{model} with {id}={value}"), &e))?;
+        let answer = set(id, value).await.map_err(|e| option_error(model, id, value, &e))?;
         if answer["configOptions"].is_array() {
             current = answer;
         }
@@ -140,9 +140,24 @@ fn model_choice<'a>(
     (model, options)
 }
 
-fn model_error(model: &str, e: &anyhow::Error) -> anyhow::Error {
+/// The agent didn't take `model`: refused (an error answer), `NoModel`; any other failure (it timed out or quit) stays
+/// what it was, so a session that never answered isn't read as a model the agent dropped (`model_refused`).
+fn model_error(model: &str, e: anyhow::Error) -> anyhow::Error {
     tracing::warn!(model, error = format!("{e:#}"), "couldn't set model");
-    acp::Failure::error(acp::FailureKind::NoModel, format!("Couldn't select model {model}: {e:#}"))
+    let message = format!("Couldn't select model {model}");
+    if e.chain().any(|cause| cause.downcast_ref::<acp::RpcError>().is_some()) {
+        return acp::Failure::error(acp::FailureKind::NoModel, format!("{message}: {e:#}"));
+    }
+    e.context(message)
+}
+
+/// The agent refused option `id`=`value` of `model` (an effort level that model doesn't have).
+fn option_error(model: &str, id: &str, value: &str, e: &anyhow::Error) -> anyhow::Error {
+    tracing::warn!(model, option = id, error = format!("{e:#}"), "couldn't set a model option");
+    super::StartFailure::error(
+        super::StartKind::OptionRefused,
+        format!("Couldn't select model {model} with {id}={value}: {e:#}"),
+    )
 }
 
 /// A Cursor model variant ([`cursor_variant`](acp::models::cursor_variant)): when the agent lists plain
@@ -228,7 +243,7 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
         return Ok(conn);
     }
     crate::analytics::agent_server_started(hub, &cfg.backend, trail.gave_up());
-    Err(last_err.unwrap_or_else(|| anyhow!("agent failed to start")))
+    Err(last_err.unwrap_or_else(|| super::StartFailure::error(super::StartKind::NoneStarted, "agent failed to start")))
 }
 
 /// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).
@@ -318,6 +333,7 @@ impl Conn {
             init,
             command: command.to_owned(),
             turbo: command.split_whitespace().any(|part| part == codync_agent::turbo::SKIP_PERMISSIONS),
+            trusted: codync_agent::trust::in_command(command),
             servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
             sessions,
             loaded: HashMap::new(),
@@ -342,6 +358,18 @@ impl Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the agent's own refusal is a model it won't take: a request that timed out or whose agent quit keeps its
+    /// kind, so the model isn't read as one the agent dropped.
+    #[test]
+    fn only_a_refusal_is_a_refused_model() {
+        let refused = anyhow::Error::new(acp::RpcError { code: -32602, message: "invalid model".into(), kind: None });
+        let kind = |e: &anyhow::Error| e.downcast_ref::<acp::Failure>().map(|f| f.kind);
+        assert_eq!(kind(&model_error("gpt-old", refused)), Some(acp::FailureKind::NoModel));
+        let hung = model_error("gpt-old", acp::Failure::error(acp::FailureKind::Timeout, "no answer"));
+        assert_eq!(kind(&hung), Some(acp::FailureKind::Timeout));
+        assert_eq!(format!("{hung:#}"), "Couldn't select model gpt-old: no answer");
+    }
 
     #[tokio::test]
     async fn an_outdated_agent_that_quits_at_start_is_told_to_update() {

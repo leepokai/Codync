@@ -8,6 +8,8 @@ pub(crate) use super::process_unix::{
 };
 #[cfg(unix)]
 pub use super::process_unix::{end_sessions_under, list_processes, session, sessions_under};
+#[cfg(windows)]
+pub use super::process_windows::list_processes;
 #[cfg(unix)]
 use super::shim::record::{self, Role};
 use anyhow::Result;

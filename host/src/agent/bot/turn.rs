@@ -161,6 +161,13 @@ impl Actor {
         work::level::hold(by.as_ref(), entries.iter().map(|e| &e.data))
     }
 
+    /// Whether a message of this computer's own bots or threads is among `entry_ids`, on this thread.
+    fn takes_own(&self, entry_ids: &[String]) -> bool {
+        let by = work::external::of_thread(&self.hub.store, &self.cfg);
+        let own = |entry: Entry| work::level::from_own(by.as_ref(), &entry.data);
+        entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).any(own)
+    }
+
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
     pub(super) async fn start_turn(
         &mut self,
@@ -172,6 +179,7 @@ impl Actor {
     ) -> Result<()> {
         if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
             self.turn_carried = Some(self.entries_hold(entry_ids));
+            self.own_row = self.takes_own(entry_ids);
         }
         self.begin_task_source();
         // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
@@ -284,7 +292,7 @@ impl Actor {
             match inc {
                 Incoming::Request(request) => self.answer_outside_turn(request).await,
                 Incoming::Update(update) => {
-                    self.on_session_wide(&update);
+                    self.on_session_wide(&update).await;
                 }
                 _ => {}
             }
@@ -331,7 +339,7 @@ impl Actor {
         };
         self.turn_context_bytes = prompt.len().saturating_sub(text.len());
         self.hub.set_runtime(&self.id(), |r| r.activity = "Thinking…".into());
-        let acp = self.conn.as_ref().ok_or_else(|| anyhow!("agent not running"))?.acp.clone();
+        let acp = self.conn.as_ref().ok_or_else(super::StartFailure::not_running)?.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.
         if let Some(version) = self.versions.before(&self.hub, &self.cfg, text).await {
@@ -545,7 +553,7 @@ impl Actor {
         match (&done, stop_reason.as_str()) {
             (Err(e), _) if !self.stop_requested => {
                 let tail = self.exit_tail.take().filter(|t| !t.is_empty());
-                if !self.invite_sign_in(e) {
+                if !self.invite_folder_trust(e) && !self.invite_sign_in(e) {
                     let detail = tail.map(|t| format!("\n\n{}", acp::truncate(&t, 1200))).unwrap_or_default();
                     self.failure_notice(e, &format!("The agent failed: {e}{detail}"), "error");
                 }
@@ -754,6 +762,8 @@ impl Actor {
         self.end_seg(false);
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
+        self.expire_unbound_kept(true);
+        self.expire_action_cards(false);
         for entry_id in self.tools.values() {
             if let Some(mut e) = self.hub.store.entry(entry_id)
                 && tool_open(&e.data)
@@ -762,6 +772,12 @@ impl Actor {
                 self.hub.set_entry(entry_id, &e.data);
             }
         }
+    }
+
+    /// The turn's cards of Codync's own actions expire with it (`restarted`: its agent goes with the host).
+    pub(super) fn expire_action_cards(&mut self, restarted: bool) {
+        self.action_cards.clear();
+        crate::actions::turn_ended(&self.hub, &self.cfg.id, restarted);
     }
 
     /// Expires the permission cards still unanswered: no one can answer them once their turn, or the actor, is

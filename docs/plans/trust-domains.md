@@ -107,8 +107,8 @@ The 2026-12-17 decisions name outside apps. Sessions and cloud assistants start 
 this plan treats them as apps, each its own domain. That needs a key of its own per
 session: `StartedBy` gains the sender's kind and a session's address, since `client` alone is `local` for every session
 without a token, and "no check inside one app" would take them all for one. Another computer keeps its network
-rules as they are: a request from there still holds every later turn of its conversation to its ceiling
-([ceilings](../features/codync-network.md#ceilings-auto-and-ask)), and the rule that the user's own chat is shared only
+rules as they are, and since stage 6 its text holds only the turn that handles it, as an app's does
+([below](#conversations-with-other-computers-only-the-turn)); the rule that the user's own chat is shared only
 with computers at `allow` stays (that conversation never starts as a copy of the chat). Only an app's thread asking
 its own bot's chat may get the chat's private content (decided).
 
@@ -123,9 +123,10 @@ its own bot's chat may get the chat's private content (decided).
 | An app's thread below Allow can't reach a thread without a ceiling, and an app's `thread_send` is refused above its level (`access::within`, `mode_escalation_denied`) | its message is delivered, held to `min`; `thread_steer`, `thread_interrupt` and answering cards keep `within` |
 | Two apps' threads at the same level talk freely | they still talk, the turn held to `min`; an app-to-app row can lower or deny one direction |
 | Overlap notice: the higher of two levels is told, the lower isn't | the later-started thread is told, always; an app's thread that may not see the other's title is told without it ([below](#who-sees-whom)) |
-| A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). A turn held by its conversation still can't |
+| A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). A turn held by words from elsewhere (`Hold::away`) still can't |
 | Sessions without a token are one principal (`local`) | each session its own domain, keyed by its address (`Sender::Session`) |
-| Network rules, letter ceilings, conversations with other computers | unchanged |
+| Network rules and letter ceilings | unchanged |
+| A conversation with another computer, an app (X ⇄ bot B), a session or a cloud assistant holds every later turn there, the user's included (`conversation.ceiling.*`) | only the turn that handles that side's text is held; a restart resumes it held (stage 6) |
 
 ## How the host does it
 
@@ -196,7 +197,7 @@ Every way a held turn's words leave it carries its level, or is refused:
 `UNDER_CEILING` (`chat/team/ceilings.rs`) gains `ask_chat`, `message_bot` and `answer_thread` for a turn held
 by its thread's own level (an app's thread) or by a message's. A turn held by its conversation (another computer's
 network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops there. The refusal text (`Ceilings::check_tool`) and the prompt's caution
-(`team::caution`, "a computer the user trusts less") also name an outside app.
+(`team::caution`, "the user's access rules hold this turn to a lower level") names them all.
 
 ### Asking the bot's chat (decided)
 
@@ -266,18 +267,60 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 - **Turbo**: Antigravity's launch flag can't be lowered, so a held turn on it restarts its process first
   (`enforce_turn_turbo_boundary`), as for a network ceiling today.
 
+### Conversations with other computers: only the turn
+
+> To be superseded by [conversations](conversations.md) (decided, not built), which holds each side for the whole conversation instead of
+> the turn. This section stays the current behavior until that plan is built.
+
+**Decided** by the owner (2026-12-17, 「統一成只有那一輪，接著跑限制還在」): in a conversation with a bot on another
+computer, an outside app (X ⇄ bot B), a session or a cloud assistant, only the turn that handles that side's text is
+held, as for messages on this computer, and after a host restart it goes on, still held. Kept as they are (decided):
+a turn held by such text can't `message_bot` (nor `ask_chat` or `answer_thread`), and the user's private chat reaches
+only a computer the rules set to `allow`. How (built in stage 6):
+
+- **The source is a fact on the message.** A request's record keeps its level and that it came from elsewhere
+  (`Record::away`), and so does an answer from another computer (on the request it answers, which a restart relays
+  from, `BotReply::entry`). `Hold::away` replaces `Hold::conversation`: it keeps the tools above refused and marks the
+  text as another party's, but holds that turn alone. The running mark keeps it (`Inflight`'s `away`), so a turn that
+  resumes (one reading an answer from elsewhere, a waiting answer relayed again) goes on held.
+- **A request whose turn was running when the host restarted ends failed** (decided, 2026-12-18), on this computer
+  and from elsewhere alike, never run again free; its sender decides whether to ask again. Stage 3 of the
+  [host handoff](host-handoff-state.md) changes this: a new host picks the old agent's turn up, at the level kept on
+  the message.
+- **The private chat goes by the level last heard from elsewhere.** `conversation::limited` reads the newest request
+  from elsewhere or answer from another computer in the conversation (its latest 200 lines): only one that came in at
+  `allow` lets the session begin as a copy of the user's chat. A level that can't be read is limited, and so is
+  another computer not heard from yet; two bots of this computer that heard nothing from elsewhere share it.
+- **A level that can't be read is never Allow.** A record from elsewhere that keeps no level, or one this host doesn't
+  know, is Ask; a level is always written for such a record, Allow included, so lost and Allow differ.
+- **The kv rows go.** `conversation.ceiling.*` and every read of it (`ceiling`, `carry`, the turn's hold, restart,
+  the bot's chat's news, forks) are deleted, with nothing kept for an old host's rows: the conversation's next turns
+  are held by their own messages from the next start on.
+- **A freer turn in the same room** reads that a held message is there, never its words (stage 6's first part, built:
+  [message levels](../architecture/permissions.md#message-levels)).
+- **Background work** a turn held this way left running: decided 2026-12-18 (「背景任務也應該算做那一輪的一部分」), it
+  is part of that turn, runs to its end and stays held until then; built in the next stage
+  ([only the turn's background work](#stages)).
+- **Its words stay in the conversation's session** (decided, known): see [what stays open](#what-stays-open).
+
 ### Host restart
 
 - A turn under a ceiling isn't resumed today: the ceiling lived in memory (`Actor::resumes`). With the level on the
   entries, the running mark (`Inflight`) keeps the turn's ceiling, and the turn resumes under it. A thread's turn that
   was handling X's message is resumed held, not ended as lost.
-- A waiting message fails at restart, as in a chat; its sender hears so, as a request's sender does.
+- A turn on a message between this computer's own threads and bots resumes at the stricter of its mark and this computer's
+  own row as it is now.
+- A waiting message goes to its thread or chat again, still at its level (`messages::hand_on_queued`). Only one whose
+  thread no longer works on its task fails; the thread that sent it hears so (`peer::undelivered`), as it does when a
+  Stop drops its message.
 
 ## What stays open
 
-- **X's words stay in the session** (decided, known): only the turn that handles X's message is held; what X said
-  stays in the thread's or chat's session, and a later turn in Bypass can act on it. Give a thread that talks to an
-  app at a low level a careful mode of its own, or end it and start another.
+- **X's words stay in the session** (decided, known; for another computer, a session or a cloud assistant too, decided
+  2026-12-18): only the turn that handles X's message is held; what X said stays in the thread's or chat's session
+  (for another computer, the conversation's), and a later turn in Bypass can act on it. Give a thread that talks to an
+  app at a low level a careful mode of its own, or end it and start another; set a computer other people can run code
+  on to Ask or Deny, or give the bots it reaches a mode that asks first.
 - **X may read the user's private chat** (decided): the chat answering X's thread answers from its session, the
   user's private chat with that bot included. An app gets only what the chat says in its answer, at X's level.
 - **The receiving turn relies on its ceiling alone** (decided): a message at Auto runs at Auto in this computer's
@@ -325,6 +368,40 @@ host finds them missing.
 | 4 | `networkView` `accessRules`, the group of `kind: "app"` | a row `{from: "app:X", to: "app:Y", access, levels, label, toLabel, toKind: "app"}`; the group's `targets: [{id: "app:Y", label}]` | a rule between two apps, and the apps a new one can name |
 | 4 | `setAccessRules {rows}` | `{from: "app:X", to: "app:Y", access}` among the whole table's rows | writes it: on the computer only, as every row; one app on each side, not the same one, never `*` |
 
+### Default rules
+
+**Built**, the host and every client ([access rules](../features/codync-network.md#access-rules)). Decided by the owner on 2026-12-17: the built-in defaults show in the access
+rules, can be changed and put back; an app without a level of its own follows the Any app default, one with its own
+stays; the default for other computers can be changed; so can this computer's own row, Allow by default. All fields are
+additive.
+
+| Where | Shape | Means |
+|---|---|---|
+| `networkView` `accessRules`: a default row (`cloud:* → *`, `session:* → *`, `app:* → app:*`, `app:* → *`) | `defaultLevel` beside `access` | always listed, last in its group; putting it back is `setAccessRules` with the row at `defaultLevel`. `default: true`: it is at it now |
+| the same, `app:* → *` | `defaultLevel: "auto"`, `label: "Any app"` | what an app without a row gets; the English label is for clients that don't know `app:*` |
+| the same, `app:* → app:*` | `defaultLevel: "allow"`, `label` and `toLabel` `"Any app"`, `toKind: "app"` | what a pair of apps without a row gets; `allow` is "as the sending app", holding nothing more |
+| the same, `app:X → *` | `inherited: true` | the table has no such row: the host filled in what X inherits. New clients don't list it; older ones do |
+| a group of `kind: "computer"` | `defaultAccess` (there today), `defaultLevel: "auto"`, `levels` | what a computer no row matches gets in that network; no `read` |
+| a new group `{kind: "local"}` | `access`, `defaultLevel: "allow"`, `levels` (all five), `detail`, `rows: []` | this computer's own row. `detail`: English, what it covers and what it doesn't. No rows, since older clients send back every row they get |
+| `setAccessRules {rows?, local?}` | `local`: a level | sets this computer's own row; either may be left out and stays as it was |
+| `setNetworkRules {network, rules?, defaultAccess?}` | `defaultAccess`: `deny`, `ask`, `auto`, `allow` | sets the network's default; either may be left out and stays as it was. `networkView`'s `networks[].defaultAccess` follows |
+| a message in a thread (`data`) | `rowLevel`: `ask`, `auto` | this computer's own row holds the turn that handles it; not for show by itself (`held` is) |
+
+- **Deleting** an app's own row (`app:X → *`) makes it follow the default again.
+- **A filled-in row is never saved.** A client sends the whole table back, so the host skips an `app:X → *` the table
+  doesn't have whose level is what X inherited before the save; at any other level it is the user's. It goes by its own
+  table, never by an `inherited` a client sends. Rows an older client wrote out already stay as they are: they can't be
+  told from the user's own, and dropping one would widen that app once the default is raised. They show as rules, and
+  deleting one makes the app follow the default.
+- **This computer's own row** holds messages between its threads (`tell_thread`), from a thread to its bot's chat
+  (`ask_chat`) and between its bots (`message_bot`), answers included, at `min(row, the recipient's own mode)`. Read and
+  Deny refuse when sent. It holds only the turn that handles the message: that turn's reports and answers to its own
+  chat don't carry it. Not covered: what the user writes, work a chat hands to its threads and tells them, a thread's
+  report, `answer_thread`, group chats, and the host's own notices.
+- **What can't be read is never wider**: a table, a network default or a local row the host can't read counts as Deny.
+- `setAccessRules`, `setNetworkRules` and `mcpClientUpdate` are for this computer only (`devices::LOCAL_ONLY`): no
+  phone, outside app or bot changes a level.
+
 ## Analytics
 
 Feature use only, never content:
@@ -371,11 +448,14 @@ Feature use only, never content:
 4. **App-to-app rows** (host): **built** ([access rules](../features/codync-network.md#access-rules)). The rows, their
    storage and API (`toKind`, `targets`); they hold the app's other calls on the other app's threads too
    (`thread_steer`, `thread_interrupt`, answering cards).
-5. **Clients and docs**: the source line, the held turn and the question's row are **built** on iOS, Android, desktop and
-   the TUI; left: the asking thread in the two bots' conversation and the rows in the access rules sheet;
+5. **Clients and docs**: **built** on iOS, Android, desktop and the TUI: the source line, the held turn, the question's
+   row, the asking thread in the two bots' conversation and the rows in the access rules; left to go over:
    [permissions](../architecture/permissions.md), [work](../features/work.md), [bot collaboration](../features/bot-collaboration.md),
    [MCP access](../features/mcp-access.md), [thread communication](../design/thread-communication.md) and the user
    manual (`web/content/docs/`). Each stage's built part moves to `docs/features/` as it lands.
+
+6. **Conversations with other computers hold only the turn**: the room's words a freer turn reads (built),
+   [only the turn](#conversations-with-other-computers-only-the-turn) (built), then its background work (open).
 
 ## Why this model
 

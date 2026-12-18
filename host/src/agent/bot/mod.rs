@@ -28,11 +28,15 @@ mod elicitations;
 mod fallback;
 mod fast_mode;
 mod files;
+mod folder_trust;
 mod fork;
+mod handover;
 mod held;
 mod inflight;
+mod kept_cards;
 mod launch;
 mod lifecycle;
+mod model_refused;
 mod modes;
 mod opencode_logins;
 mod queue;
@@ -40,6 +44,7 @@ mod recall;
 mod rewind;
 mod session;
 mod sign_in;
+mod start_failure;
 mod steer;
 mod tool_entry;
 mod tool_input;
@@ -56,8 +61,10 @@ pub use commands::{
 };
 pub use compaction::{agents_own_size, offers_threshold};
 pub(crate) use fallback::{context_window, kept_step, leave_fallback, on_fallback, owe_move, owe_switch};
+pub use handover::{Handed, Handover, hand_over};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};
+pub(crate) use kept_cards::expire_kept_cards;
 pub(crate) use launch::{
     Background, launch_commands, resolve_candidate, select_model, start_agent, start_first, system_prompt,
 };
@@ -65,6 +72,7 @@ pub(crate) use modes::{antigravity_cli_usable, mode_request};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
+pub use start_failure::{StartFailure, StartKind};
 pub(crate) use updates::permission_card;
 
 use crate::agent::shim::{Kept, Unkept};
@@ -74,7 +82,7 @@ use crate::chat::memory;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow};
-use codync_agent::acp::{self, Acp, Capabilities, Incoming};
+use codync_agent::acp::{self, Acp, Capabilities, Incoming, Request};
 use codync_agent::config::FastModeSupport;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -160,6 +168,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         joined_failure: None,
         task_source: crate::chat::work::Source::Bot,
         turn_carried: None,
+        own_row: false,
         reply_hops: None,
         host_turn: None,
         question: None,
@@ -179,6 +188,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         unheard: Vec::new(),
         files: files::FileShares::default(),
         perms: HashMap::new(),
+        action_cards: HashSet::new(),
+        kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
         stop_requested: false,
@@ -241,6 +252,9 @@ pub(crate) struct Conn {
     command: String,
     /// True when this process was started with Antigravity's `--dangerously-skip-permissions` flag.
     pub(crate) turbo: bool,
+    /// Started with its agent's trust flag (`agent::folder_trust`): a process started before the user trusted the
+    /// folder stops before the next turn, so the next one gets it.
+    pub(crate) trusted: bool,
     /// What the agent said it can do with sessions besides creating them. A reopened session's replay is thrown away
     /// (`drop_replay`), as the host keeps the chat itself.
     sessions: Capabilities,
@@ -418,6 +432,8 @@ struct Actor {
     /// The hold from the messages this turn handles (or restored across a restart from `Inflight`), combined with
     /// the thread's own ceiling in `hold_to_ceiling`.
     turn_carried: Option<crate::chat::team::Hold>,
+    /// The running turn handles a message between this computer's own bots and threads (`Inflight::own_row`).
+    own_row: bool,
     /// During a turn that takes bot replies: the hops of their chain (see `chat::team::BotReply`).
     reply_hops: Option<u8>,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
@@ -459,8 +475,12 @@ struct Actor {
     // one joined, refused, still drops it; ACP doesn't say which step read the message.
     unheard: Vec<Queued>,
     files: files::FileShares,
-    /// permission entry id -> who waits for the answer
-    perms: HashMap<String, updates::Answer>,
+    /// Permission card id -> the agent's request waiting for the user's answer.
+    perms: HashMap<String, Request>,
+    /// The cards of Codync's own actions this turn asked (`crate::actions`), answered on their rows.
+    action_cards: HashSet<String>,
+    /// The cards the last host left waiting on the agent this actor took over (`kept_cards`).
+    kept_cards: kept_cards::KeptCards,
     /// Decision card id -> the agent's own question (`elicitations`) waiting for this turn's choice.
     asked: HashMap<String, decisions::Asked>,
     /// `request_decision`'s card, open until the user answers: their press or next message becomes the asker's next
@@ -574,6 +594,7 @@ impl Actor {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
+        self.reopen_card();
         if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
         } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
@@ -596,7 +617,8 @@ impl Actor {
                     if let Some(conn) = &self.conn {
                         conn.acp.ack(&conn.rx).await;
                     }
-                    self.expire_abandoned().await;
+                    self.expire_abandoned_decisions();
+                    self.expire_unbound_kept(false);
                     if self.active_workflow.is_some() && self.turn.is_some() && self.routine_deadline.is_some_and(|deadline| Instant::now() >= deadline) && !self.routine_timed_out {
                         self.routine_timed_out = true;
                         self.stop_requested = true;
@@ -608,7 +630,7 @@ impl Actor {
                         self.report_stop_forced();
                         self.kill_agent().await;
                     }
-                    self.tend_own_turn();
+                    self.tend_own_turn().await;
                     self.tend_detached().await;
                     self.release_idle().await;
                     // The idle check may have queued a compaction.
@@ -619,12 +641,19 @@ impl Actor {
             }
         }
         // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
-        self.leave_running().await;
+        let kept = self.leave_running().await;
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
         self.complete_group(Err(anyhow!("bot shut down")));
-        // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it.
-        self.expire_perms();
+        // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it. A kept agent's stay
+        // open: its requests come back to them on the next host, and its calls wait on theirs across the restart.
+        if kept {
+            self.perms.clear();
+        } else {
+            self.expire_perms();
+            self.expire_unbound_kept(true);
+            self.expire_action_cards(self.hub.is_stopping());
+        }
         if let Some(c) = self.conn.take() {
             c.acp.kill().await;
         }
@@ -660,6 +689,14 @@ impl Actor {
         data["author"] = self.author().into();
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
+        }
+        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld.
+        let held = self.hub.ceilings.held(&self.cfg.id);
+        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.access().is_ceiling() {
+            crate::chat::work::level::stamp(&mut data, held.access());
+            if held.away {
+                data[crate::chat::work::level::ELSEWHERE] = true.into();
+            }
         }
         self.hub.add_entry(&self.lane, kind, turn, &data)
     }
@@ -891,6 +928,7 @@ for line in sys.stdin:
             held_done: None,
             task_source: crate::chat::work::Source::Bot,
             turn_carried: None,
+            own_row: false,
             reply_hops: None,
             host_turn: None,
             question: None,
@@ -911,6 +949,8 @@ for line in sys.stdin:
             unheard: Vec::new(),
             files: super::files::FileShares::default(),
             perms: std::collections::HashMap::new(),
+            action_cards: std::collections::HashSet::new(),
+            kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,
             stop_requested: false,

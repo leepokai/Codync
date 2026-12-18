@@ -1,5 +1,6 @@
 use super::*;
 use crate::prompt::{Element, NoteKind, Tag};
+use codync_network::Access;
 use serde_json::json;
 
 /// `text` as the fake agents log a prompt holding it (a JSON string), for looking it up in `prompts.jsonl`.
@@ -287,6 +288,36 @@ async fn a_skill_command_reaches_the_members_that_have_the_skill_on() {
         "a member without it reads what was typed: {}",
         prompts("b")
     );
+    room.shutdown().await;
+}
+
+/// The user's reply to a message held further than the turn that reads it quotes that it is there, not its words.
+#[tokio::test]
+async fn a_reply_to_a_held_message_quotes_no_words_of_it_to_a_freer_turn() {
+    let room = Room::new();
+    let main = Lane::main(&room.group);
+    let held = json!({"text": "HELD words", "final": true, "author": "b", "level": "ask"});
+    let held = room.hub.add_entry(&main, EntryKind::Agent, 1, &held).expect("added");
+    room.send("@a about that", Some(&held.id)).await;
+    room.settle().await;
+    let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
+    assert!(prompts.contains("about that") && !prompts.contains("HELD words"), "{prompts}");
+    room.shutdown().await;
+}
+
+/// Words from elsewhere are read only by a turn that can't message on, even at the same level.
+#[tokio::test]
+async fn words_from_elsewhere_are_read_only_by_a_turn_that_cant_message_on() {
+    let room = Room::new();
+    let main = Lane::main(&room.group);
+    let add = |data: serde_json::Value| room.hub.add_entry(&main, EntryKind::Agent, 1, &data).expect("added");
+    let away =
+        add(json!({"text": "from the laptop", "final": true, "author": "b", "level": "ask", "fromElsewhere": true}));
+    let here = add(json!({"text": "held here", "final": true, "author": "b", "level": "ask"}));
+    let (ask, held_away) = (Hold::message(Access::Ask), Hold::away(Access::Ask));
+    assert!(!covers(ask, &away), "this computer's held turn could message on");
+    assert!(covers(held_away, &away));
+    assert!(covers(ask, &here) && covers(held_away, &here));
     room.shutdown().await;
 }
 
@@ -830,4 +861,22 @@ fn a_members_task_line_asks_nobody_into_the_room() {
     assert_eq!(asked, ["a"], "a task's title names nobody");
     let cited_ids = ids(cited(&members, &[said("hi"), line("Finished: @Bob check @all", 2)], &HashMap::new()));
     assert_eq!(cited_ids, Vec::<String>::new(), "nor does its result");
+}
+
+/// Two bots here share the user's own chat in their conversation, but not with a turn on words from elsewhere (an
+/// answer from another computer to a request one of them sent on from there).
+#[tokio::test]
+async fn a_turn_on_words_from_elsewhere_hears_none_of_the_users_chat() {
+    let room = Room::new();
+    let bot = |id: &str| room.hub.store.bot(id).unwrap().unwrap().config;
+    let (a, b) = (bot("a"), bot("b"));
+    let talk = crate::chat::team::conversation::between(&room.hub, &a, crate::chat::team::conversation::Side::Bot(&b))
+        .unwrap();
+    let members = members(&room.hub, &talk);
+    let lane = Lane::main(&talk.id);
+    let prompt = |hold| member_prompt(&room.hub, &talk, &members, &a, &lane, (true, hold), None).unwrap();
+    assert!(prompt(Hold::FREE).contains("You may answer from what you know of your own chat"));
+    let away = prompt(Hold::away(Access::Ask));
+    assert!(away.contains("Never reveal private one-on-one context."), "{away}");
+    room.shutdown().await;
 }

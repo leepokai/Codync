@@ -49,11 +49,12 @@ pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, si
 pub use turns::{
     Carried, CompactBy, CompactionFailure, ConversationStart, IdleStop, IdleTimer, Missed, NetworkWait, Recall, Resend,
     Retired, Returned, Steer, StepKind, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_command_sent,
-    agent_fell_back, agent_idle_held, agent_retired, agent_returned, agent_server_started, agent_skills_remarked,
-    agent_switched_by_user, chat_model_picked, context_compacted, context_compaction_failed,
-    conversation_session_started, fallback_flapped, fallback_missed, handoff_carried, memory_notice, message_steered,
-    model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend,
-    skill_command_sent, stop_forced, thread_phase_invalid, turbo_launch, turn_finished,
+    agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned, agent_server_started,
+    agent_skills_remarked, agent_skills_unread, agent_switched_by_user, chat_model_picked, context_compacted,
+    context_compaction_failed, context_rolled_over, conversation_session_started, fallback_flapped, fallback_missed,
+    handoff_carried, memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported,
+    plugin_skills_checked, queued_message_recalled, resend, skill_command_sent, stop_forced, thread_phase_invalid,
+    turbo_launch, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -134,7 +135,7 @@ pub fn queued_message_restored(hub: &Hub, outcome: QueuedRestore) {
     capture(hub, Event::QueuedMessageRestored, p);
 }
 
-/// A card the agent's own request raised (`card_asked_again`'s `kind`).
+/// A card the agent's own request raised (`card_kept`'s `kind`).
 #[derive(Clone, Copy, Debug)]
 pub enum CardKind {
     /// Its `session/request_permission`.
@@ -143,13 +144,26 @@ pub enum CardKind {
     Question,
 }
 
-/// Reports a card marked asked again after a host restart; never its text.
-pub fn card_asked_again(hub: &Hub, kind: CardKind) {
+/// What became of a card the last host left waiting on a kept agent's request (`card_kept`'s `outcome`).
+#[derive(Clone, Copy, Debug)]
+pub enum KeptCard {
+    /// The request came again and waits on it.
+    Bound,
+    /// No request came back for it, or the agent wasn't taken over: it expired.
+    Expired,
+}
+
+/// Reports a card the last host left waiting on a kept agent's request; never its text.
+pub fn card_kept(hub: &Hub, kind: CardKind, outcome: KeptCard) {
     let kind = match kind {
         CardKind::Permission => "permission",
         CardKind::Question => "question",
     };
-    capture(hub, Event::CardAskedAgain, Map::from_iter([("kind".into(), kind.into())]));
+    let outcome = match outcome {
+        KeptCard::Bound => "bound",
+        KeptCard::Expired => "expired",
+    };
+    capture(hub, Event::CardKept, Map::from_iter([("kind".into(), kind.into()), ("outcome".into(), outcome.into())]));
 }
 
 /// Where a bot's mode didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
@@ -169,6 +183,14 @@ pub enum ApprovalsStage {
     /// A session taken over from the last host came without its modes (a host older than the fix that keeps them),
     /// so the bot's mode was asked for as it is rather than refused.
     Unread,
+}
+
+/// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
+/// bot's (`agent::bot::model_refused`); `cleared` when the bot's stored model was cleared (a thread's comes from its bot
+/// and isn't). Never which model: a custom one's name can be the user's own.
+pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool) {
+    let p = Map::from_iter([("agent".to_owned(), agent.into()), ("cleared".to_owned(), cleared.into())]);
+    capture(hub, Event::BotModelDropped, p);
 }
 
 /// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
@@ -203,6 +225,13 @@ pub fn own_action_approval(hub: &Hub, action: OwnAction, how: Approved) {
     };
     let props = [("action".into(), action.into()), ("how".into(), how.into()), ("free".into(), free.into())];
     capture(hub, Event::OwnActionApproval, Map::from_iter(props));
+}
+
+/// Reports one of Codync's own actions moving on (`StoredAction`); never what it does.
+pub fn stored_action(hub: &Hub, kind: &str, outcome: &str, restored: bool) {
+    let props =
+        [("kind".into(), kind.into()), ("outcome".into(), outcome.into()), ("restored".into(), restored.into())];
+    capture(hub, Event::StoredAction, Map::from_iter(props));
 }
 
 /// What a coding agent's session did with its Network mailbox.
@@ -426,6 +455,19 @@ impl Analytics {
             }
         }
         events
+    }
+
+    /// Drains queued exception reports in tests ([`errors::unexpected`]), without spawning the flush worker.
+    #[cfg(test)]
+    pub(crate) fn take_reports(&self) -> Vec<errors::Report> {
+        let mut rx = self.rx.locked().take().expect("analytics queue unread");
+        let mut reports = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            if let Msg::Report(report) = msg {
+                reports.push(report);
+            }
+        }
+        reports
     }
 }
 

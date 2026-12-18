@@ -99,7 +99,8 @@ two cards next to each other read as one family:
 
 ## Controls
 
-- Icon-only wherever an icon is unambiguous, with a tooltip / accessibility label; words only for answers and choices.
+- Icon-only wherever an icon is unambiguous, with a tooltip / accessibility label; words only for answers and choices,
+  and for a failed message's **Try again** link ([ui conventions](ui-conventions.md)).
 - Hover and press are fills (`field`), never outlines or color shifts; disabled is 40 % opacity.
 - Every tap that shows or hides something animates with `Motion` (`layout` for size, `fade` for appearance); nothing
   moves on its own (no pulses, shimmers or loops beyond a spinner while waiting).

@@ -150,6 +150,25 @@ fn turned_off_in_settings_the_links_go_and_the_answer_stays_for_that_project() {
 }
 
 #[test]
+fn a_projects_deepseek_harness_skills_are_linked_one_by_one() {
+    let w = world();
+    let skill = w.dir.join("project/.dsh/skills/triage");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "skill").unwrap();
+    bot(&w, "t5-dsh", Some("project"));
+    set(&w.hub, "t5-dsh", true, Via::Settings).unwrap();
+    let cfg = saved(&w, "t5-dsh");
+    let linked = Path::new(&cfg.cwd).join(".dsh/skills/triage");
+    assert!(linked.join("SKILL.md").is_file(), "dsh reads it from the folder it starts in");
+    let files = wire(&w.hub.store, &cfg)["files"].clone();
+    let shown = files.as_array().unwrap().iter().find(|f| f["agent"] == "dsh").expect("shown under its agent");
+    assert_eq!(
+        *shown,
+        json!({"path": ".dsh/skills/triage", "name": "triage", "agent": "dsh", "category": "skills", "status": "linked"})
+    );
+}
+
+#[test]
 fn only_a_claude_code_chat_gets_the_projects_mcp_servers() {
     let w = world();
     std::fs::write(w.dir.join("project/.mcp.json"), r#"{"mcpServers": {"db": {"command": "node"}}}"#).unwrap();
@@ -188,6 +207,26 @@ fn a_link_that_couldnt_be_made_shows_as_failed() {
     };
     assert_eq!(status("CLAUDE.md"), "linked");
     assert_eq!(status(".claude/skills/review"), "failed");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_keeps_failing_is_counted_once_a_host_run() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let w = world();
+    bot(&w, "t7-b", Some("project"));
+    let claude = w.dir.join("t7-b/.claude");
+    std::fs::create_dir_all(&claude).unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o555)).unwrap();
+    set(&w.hub, "t7-b", true, Via::Settings).unwrap();
+    // Every agent start syncs again, and the link fails again.
+    sync(&w.hub, &saved(&w, "t7-b"));
+    sync(&w.hub, &saved(&w, "t7-b"));
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let failed: Vec<Value> =
+        w.hub.analytics.take_events().into_iter().filter(|e| e["event"] == "project_settings_link_failed").collect();
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!(failed[0]["properties"]["reason"], "permission");
 }
 
 #[test]

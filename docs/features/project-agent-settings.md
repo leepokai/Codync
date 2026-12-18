@@ -25,10 +25,17 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
 | Gemini CLI | `GEMINI.md`, `.gemini/settings.json` | links |
 | Cursor | `.cursor/mcp.json`, `.cursor/rules/*` | links |
 | OpenCode | `opencode.json` | link |
+| DeepSeek Harness | `.dsh/skills/*` (it reads `.agents/skills/*`, above, too) | one link per entry |
 
-- **Links** are symlinks (on Windows, file and folder symlinks: they need Developer Mode or the right to make them; a
-  link that can't be made is left out, counted (`project_settings_link_failed`) and recorded, and settings show it as
-  *Couldn't link it*). Codync records the links it made, each with its target, in
+- **Links** are symlinks. On Windows, where a symlink needs Developer Mode or the right to make one, a refused symlink
+  (error 1314) becomes a junction for a folder (as live, and needing no right) and a copy for a file (written whole, or
+  not at all); each sync (before every agent start) remakes a copy that fell behind its project file, so the next
+  session still reads the project's file as it is. Never a hard link: an in-place edit of the project's file would
+  change it too, and once that file was saved anew the bot's would match neither, reading as the user's. A copy is
+  recorded as one, with the SHA-256 of what Codync put there: a copy the user edited in the bot's folder is theirs
+  from then on, like a link they pointed elsewhere. A link that can't be made at all is left out, counted
+  (`project_settings_link_failed`, once per bot and reason a host run: every agent start tries again) and recorded,
+  and settings show it as *Couldn't link it*. Codync records the links it made, each with its target, in
   `<data>/bots/<id>/project-links.json` and only ever removes those, while they still point where it made them: one
   the user pointed elsewhere is theirs from then on. A link the user made at the place, even to the same project
   file, is theirs too: settings show the file as linked (it is), and Codync never records or removes it. It lists its
@@ -200,5 +207,5 @@ All four show the same things:
 ## Analytics
 
 `project_settings_set` (`on`, `via`, `files`, `agent`), `project_settings_offered` (`files`),
-`project_settings_migrated` (`count`), `project_settings_link_failed` (`reason`), `project_mcp_failed` (`stage`:
-`start` | `exit`). Never paths, file names or server names.
+`project_settings_migrated` (`count`), `project_settings_link_failed` (`reason`; once per bot and reason a host run),
+`project_mcp_failed` (`stage`: `start` | `exit`). Never paths, file names or server names.

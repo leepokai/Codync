@@ -91,15 +91,25 @@ pub fn is_limit_notice(text: &str) -> bool {
 
 /// Why `error` moves the bot on, or `None` when it shouldn't (a stop, a refusal, a bug in the request).
 pub fn of(error: &anyhow::Error) -> Option<Reason> {
+    // The user decides on its card whether the agent may trust the folder: no other agent takes over meanwhile
+    // (`Actor::invite_folder_trust`). Its `Failure` is context, which the chain below doesn't find.
+    if codync_agent::trust::refused(error) {
+        return None;
+    }
     for cause in error.chain() {
+        // A refused option of the step's model, like a refused model: another agent may take it.
+        if let Some(f) = cause.downcast_ref::<crate::agent::bot::StartFailure>() {
+            return (f.kind == crate::agent::bot::StartKind::OptionRefused).then_some(Reason::ModelMissing);
+        }
         if let Some(f) = cause.downcast_ref::<Failure>() {
-            return Some(match f.kind {
+            return match f.kind {
                 FailureKind::NotSetUp | FailureKind::Timeout | FailureKind::Exited | FailureKind::StartRace => {
-                    Reason::NotStarting
+                    Some(Reason::NotStarting)
                 }
-                FailureKind::NoModel => Reason::ModelMissing,
-                FailureKind::ModeMissing => Reason::ModeMissing,
-            });
+                FailureKind::NoModel => Some(Reason::ModelMissing),
+                FailureKind::ModeMissing => Some(Reason::ModeMissing),
+                FailureKind::FolderUntrusted => None,
+            };
         }
         if let Some(r) = cause.downcast_ref::<RpcError>() {
             return of_rpc(r);
@@ -193,6 +203,14 @@ mod tests {
         assert_eq!(of(&no_model), Some(Reason::ModelMissing));
         let no_mode = Failure::error(FailureKind::ModeMissing, "OpenCode doesn't have bypassPermissions");
         assert_eq!(of(&no_mode), Some(Reason::ModeMissing));
+    }
+
+    #[test]
+    fn an_untrusted_folder_waits_for_the_user_instead_of_moving_on() {
+        let refusal = rpc(-32600, "Invalid request: Workspace Trust Required: /w is not trusted.", None);
+        let typed = codync_agent::trust::typed(refusal);
+        assert_eq!(of(&typed), None, "no other agent takes the turn while its card asks");
+        assert!(!needs_setup(&typed), "not a sign-in");
     }
 
     #[test]

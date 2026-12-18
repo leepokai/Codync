@@ -580,14 +580,15 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     let (source, name) = (asker.id.as_str(), asker.name.as_str());
     let other = Side::Peer { id: source, name };
     let conversation = super::conversation::between(hub, &target, other)?;
-    super::conversation::hold(&hub.store, &conversation.id, source, access)?;
     let new = super::conversation::New {
         id: &request,
         from: other,
         to: Side::Bot(&target),
         text: message,
         hops: 1,
-        level: Access::Allow,
+        level: access,
+        away: true,
+        row: Access::Allow,
         origin: None,
         asker: None,
     };
@@ -596,7 +597,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     let reply = Reply::queued(&asker.id, &asker.mailbox.key, &request, &target.name, &from, message);
     remote::keep_reply(hub, reply)?;
     let prompt = request_prompt(&asker.who, name, source, &request, access, message);
-    lifetime.deliver(&target.id, &conversation.id, access, prompt)?;
+    lifetime.deliver(&target.id, &conversation.id, super::Hold::away(access), prompt)?;
     Ok(json!({
         "requestId": request, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. Bots can take minutes: the reply comes to your inbox (check_inbox), with replyTo = this requestId.",

@@ -25,6 +25,11 @@ the client.
 - iOS keeps its native multiline field, keyboard and existing Motion animations.
   Programmatic draft replacements clear the previous `TextSelection` before changing
   the string; iOS 18 can otherwise trap while converting stale indices to UTF-16.
+  The field can still hand back a selection of an older, longer draft, in UTF-16
+  indices that pass a plain `<= endIndex` check and trap on CJK or emoji text (the
+  `/` list crash), so `ComposerText` reads the caret only after mapping it onto the
+  current text (`String.position(of:)`; `String.Index(_:within:)` traps here too).
+  Android's `TextFieldState` keeps Int offsets bounded by the text, so it has no such case.
   Keyboard edits bind directly to the local text and selection to preserve IME input.
   With a hardware keyboard (iPhone/iPad), Return inserts a newline at the cursor
   and ⌘↩ sends (send state only); on Android, Enter inserts a newline and
@@ -46,7 +51,8 @@ On the iPhone a copied image goes in through the field's own Paste (its edit
 menu, ⌘V) or **Paste** in the + menu. To offer Paste, the composer only checks
 whether the clipboard holds an image (`hasImages`, and `changeCount` while the
 field edits: no content read, no paste notice); it never suggests the clipboard
-on its own and attaches nothing until the user pastes. Picking a photo or image file uses the same preview.
+on its own and attaches nothing until the user pastes. Picking a photo or image file, or taking one with + → Camera
+([the camera card](../features/file-attachments.md#the-camera-card)), uses the same preview.
 A draft containing only attachments shows Send, including when another reply is
 running (the message is queued).
 

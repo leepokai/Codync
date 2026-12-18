@@ -46,13 +46,20 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   before it, `Hello` gives the agent's pid, the next JSON-RPC id the host may use, and the
   host's requests whose answer it hasn't read.
 - The agent's requests that no host answered (a permission card, a question) are sent again to every host that
-  attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host expires
-  them at start (`expire_pending`) and, once it has taken the agent over, marks them `askedAgain` ("Asked again
-  below", no buttons) beside the new cards the re-sent requests make, reported as `card_asked_again`. A host that
-  can't take the agent over leaves them plainly expired. Nothing of the agent's own ties an idle agent to its host:
-  outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards, so only
-  Codync's own approval cards (`Answer::Codync`) tie it, until they become stored actions
-  ([host handoff state](../plans/host-handoff-state.md)). The shim puts back what the agent said of a tool call before into each tool call update and
+  attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host keeps
+  them open at start (`expire_pending_but`), and each request the shim sends again comes back to its card
+  (`agent/bot/kept_cards.rs`: a permission by its `toolCallId`, a question by its parameters, `data.request`) before
+  the bot's mode or a ceiling could answer it, so no second card shows (`card_kept` `bound`). A card no request comes
+  back to within 10 s of the take-over, or every one when the agent isn't taken over, expires (`card_kept`
+  `expired`). Clients still read `askedAgain` ("Asked again below") from a host before 2.65.0, which made a new card
+  beside the old one. Nothing of the agent's own ties an idle agent to its host:
+  outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards. Codync's
+  own approval cards don't either: they are stored actions (`host/src/actions/`, [host handoff
+  state](../plans/host-handoff-state.md#approval-cards-as-stored-actions)), rows that outlive the host. One a kept
+  agent's call waits on stays open at start (its bridge asks `awaitAction` with the call's `callId` and gets the
+  result once the user answers); one whose agent went with the host (a crash, a failed take-over) expires; one approved
+  but not run runs once; one cut off while it ran is checked by its key, else fails "interrupted by a host restart;
+  check before retrying". The shim puts back what the agent said of a tool call before into each tool call update and
   permission request it holds (`acp::calls`), so a host that never read the call's start still shows its kind and
   diff.
 - **Only `Detach { ack }` leaves the agent running.** A connection that ends any other way (the host crashed, or
@@ -108,7 +115,8 @@ reported (`turn_kept` `failed`, `error`: the same name). An agent that runs with
 with the host (`unshimmed`). A plan thread's agent always stops with the host (`sandbox`): it runs in the OS sandbox, which
 the next host couldn't tell, nor put back the locked files it changed (Linux); and a host never takes over a plan
 thread's agent another host left (`plan_thread`: an older one may have run it outside the sandbox), so its turn
-resumes in a new sandboxed start. A plan thread idle while its task still works (on a background subagent) has no
+resumes in a new sandboxed start. Nor does it take over a turn this computer's own access row now holds lower than its
+agent runs (`row_lowered`): that turn resumes in a new start too. A plan thread idle while its task still works (on a background subagent) has no
 turn to resume: its task ends as cut off by the restart (`work::pick_up`), as any thread's whose agent stopped.
 
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
@@ -123,7 +131,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
 - **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
-  no approval card of Codync's own (`Answer::Codync`; the agent's own cards are asked again, above), request, group or routine turn, network rule's ceiling over the work it goes on with
+  no request, group or routine turn, network rule's ceiling over the work it goes on with
   (`ceiling`: the ceiling lives in memory, so the next host would answer its requests under the bot's own mode),
   compaction, steer, turn of the agent's own, unanswered stop (`cancel`), session still opening (`opening`), and no
   restart it is due for (`restart_before_turn` / `restart_after_turn`, or a spent session). Its record has no prompt or turn. A thread's idle agent is
@@ -177,9 +185,9 @@ bot's agent goes on until a host is back, or for `UNATTENDED` after it.
 ## Tests
 
 `cargo test -p codync-agent shim` (the shim and its protocol) and `host/tests/agent_kept_e2e.rs` (a real host
-restarted mid-turn, two hours in, the reply it was streaming going on in the same message, a permission asked again
-through two restarts, the old card of a permission or a question the agent waits on marked asked again after a
-clean restart and left expired after a crash, a crash that resumes as before, a record for another agent or one that can't be read stopping
+restarted mid-turn, two hours in, the reply it was streaming going on in the same message, a permission's card kept
+through two restarts, a permission's or a question's card the agent waits on kept after a clean restart and expired
+after a crash, a crash that resumes as before, a record for another agent or one that can't be read stopping
 the kept agent before the turn resumes, a message queued meanwhile leaving the taken-over turn its number, a
 switch waiting for the turn to end stopping the agent with the host, an idle agent and the command it runs detached
 outliving a restart and its next turn going on in it, what it asks while no host runs reaching the next one, an idle

@@ -25,9 +25,9 @@ fn temp() -> std::path::PathBuf {
 /// `lead` asks to rename `dev` (its mode asks, so a card shows) in a call keyed `call`.
 fn rename(hub: &Arc<Hub>, call: &str, to: &str) -> tokio::task::JoinHandle<Result<Value>> {
     let (hub, call, args) = (hub.clone(), call.to_owned(), json!({"botId": "dev", "name": to}));
-    tokio::spawn(
-        async move { with_call(Some(call), crate::chat::manage::call(&hub, "lead", "update_bot", &args)).await },
-    )
+    tokio::spawn(async move {
+        Box::pin(with_call(Some(call), crate::chat::manage::call(&hub, "lead", "update_bot", &args))).await
+    })
 }
 
 /// Plays `lead`'s actor: posts the next action card it is asked for, as `Actor::show_action` does.

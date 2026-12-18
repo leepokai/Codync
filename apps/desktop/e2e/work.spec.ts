@@ -28,7 +28,7 @@ const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
 interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> }; permissions?: { mode?: string | null; own?: boolean } }
-interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; work: Task[] }
+interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; agentMessaging?: boolean | null; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
 const botState = async (page: Page, botId: string) => (await api<{ bot: BotState }>(page, 'updateBot', { id: botId })).bot
@@ -1111,6 +1111,37 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
     await shoot(usage, 'test-results/limits-section.png')
   } finally {
     await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test("the agent's own session messaging is a closed switch, last in Work without you, only for an agent Codync can close it for", async () => {
+  const { browser, page } = await attach()
+  const name = `Claude messaging e2e ${Date.now()}`
+  const other = `Custom messaging e2e ${Date.now()}`
+  const ids: string[] = []
+  try {
+    // An agent without a channel Codync can close (here the custom one, like Codex) has no switch and no value.
+    ids.push(await openBot(page, other, 1))
+    expect((await botState(page, ids[0])).agentMessaging).toBe(null)
+    const plain = (await openDetails(page, 'Settings')).locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+    await expect(plain.getByText('Work without you', { exact: true })).toBeVisible()
+    await expect(plain.getByRole('switch').filter({ hasText: "Allow the agent's own session messaging" })).toHaveCount(0)
+
+    ids.push(await openBot(page, name, 1, 'claude'))
+    expect((await botState(page, ids[1])).agentMessaging).toBe(false)
+    const limits = (await openDetails(page, 'Settings')).locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+    const allow = limits.getByRole('switch').filter({ hasText: "Allow the agent's own session messaging" })
+    await expect(allow).toHaveAttribute('aria-checked', 'false')
+    await expect(limits.getByRole('switch').last()).toHaveText(/Allow the agent's own session messaging/)
+    await allow.click()
+    await expect.poll(async () => (await botState(page, ids[1])).agentMessaging).toBe(true)
+    await expect(allow).toHaveAttribute('aria-checked', 'true')
+    await shoot(limits, 'test-results/limits-agent-messaging.png')
+    await allow.click()
+    await expect.poll(async () => (await botState(page, ids[1])).agentMessaging).toBe(false)
+  } finally {
+    for (const id of ids) await cleanUp(page, id)
     await browser.close()
   }
 })

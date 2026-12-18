@@ -107,7 +107,8 @@ a bot (its chat, its threads, its group chats, its conversations), unless the us
 own session messaging** in the bot's Limits card (`agentMessaging`, off by default, `null` for an agent with no
 channel to close; [the Limits section](usage-limits.md#the-limits-section)). The switch holds for all of a bot's sessions at once, never one open and
 another closed: its threads and group chats take it from the bot (`work::follow`, `group::chats::follow`), and a
-change restarts each one's agent before its next turn (the setting is read when the agent starts). That is also for
+change restarts each one's agent before its next turn (the setting is read when the agent starts). Moving the bot to another agent turns
+the switch off again unless the same edit allows it (`session_messaging::settle`). That is also for
 the prompt cache: Claude Code reads a session's cache only with the very same tool list as the session it was cached
 from (a fork too), and the `ListAgents` deny rule changes that list, so a chat and a thread that differed here would
 share no cache. `host/src/agent/session_messaging.rs`; how each
@@ -127,7 +128,10 @@ agent's is closed is the agent crate's `session_messaging`.
   system settings file of Codync's (`<data>/agents/qwen-system-settings-<hash>.json`, one per source file, so login profiles with their own never read each other's): the computer's own system settings
   (the variable's file when the user set one) with `agents.crossSessionMessaging: false` added. System settings come
   over the user's and the project's, so it closes in any folder without touching either; an allowed bot launches
-  without the variable.
+  without the variable. When Codync can't build that file (the computer's system settings aren't valid JSON or can't
+  be read, or the file can't be written), the agent doesn't start (`agent::session_messaging::apply` fails the launch)
+  rather than run with the channel open against the switch; fixing the settings file or allowing the bot's messaging
+  lets it start.
 - **No channel Codync can close**, checked in the official docs on 2026-12-19:
   - Kilo's `agent_manager` (<https://github.com/Kilo-Org/kilocode/blob/main/packages/kilo-docs/pages/automate/agent-manager.md>)
     is in its VS Code extension only, not the CLI Codync runs.

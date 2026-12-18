@@ -2,8 +2,8 @@
 
 use super::fast_mode::Listing;
 use super::launch::{
-    Background, claude_meta, codex_config, launch_commands, resolve_candidate, select_model, start_agent, start_first,
-    system_prompt,
+    Background, claude_meta, codex_config, has_own_command, launch_commands, resolve_candidate, select_model,
+    start_agent, start_first, system_prompt,
 };
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
@@ -214,6 +214,13 @@ impl Actor {
             }
             cmd.args.push_str(codync_agent::turbo::SKIP_PERMISSIONS);
         }
+        // The agent's official trust flag, only for a folder the user trusted on its card, and never on a command
+        // the user set (it is theirs as it is).
+        if server != codync_agent::backends::Server::Custom
+            && crate::agent::folder_trust::trusts(&self.hub.store, &self.cfg)
+        {
+            codync_agent::trust::add_flag(&self.cfg.backend, &mut cmd);
+        }
         let mut command = [cmd.acp()];
         // A user-scope `codync` network server the agent loads knows it serves a bot.
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
@@ -230,6 +237,8 @@ impl Actor {
             match start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await {
                 Ok(mut conn) => {
                     conn.command.clone_from(&agent_line);
+                    // Read off the agent's own line: a sandbox's helper quotes it, or (Windows) carries it apart.
+                    conn.trusted = codync_agent::trust::in_command(&agent_line);
                     // Only the flag Codync added is Turbo's: one in the user's own command is theirs to keep.
                     conn.turbo = turbo_flag;
                     if turbo_flag {
@@ -289,6 +298,12 @@ impl Actor {
         // The agent the turn settled on (a fallback's) may not be the one its ceiling was set for.
         self.hold_to_ceiling();
         if self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox != crate::sandbox::Profile::Off)) {
+            self.kill_agent().await;
+        }
+        // The user trusted the folder since the agent started without its trust flag: it starts again with it.
+        if self.conn.as_ref().is_some_and(|c| !c.trusted && !has_own_command(&self.cfg))
+            && crate::agent::folder_trust::trusts(&self.hub.store, &self.cfg)
+        {
             self.kill_agent().await;
         }
         if self.cfg.plan {
@@ -542,7 +557,8 @@ impl Actor {
         let answered = tokio::time::timeout(SESSION_TIMEOUT, conn.acp.request(method, params)).await;
         conn.opening = false;
         if let Ok(result) = answered {
-            return result;
+            // Cursor's refusal of a folder it doesn't trust comes as `session/new`'s error answer.
+            return result.map_err(codync_agent::trust::typed);
         }
         self.kill_agent().await;
         let message = format!("the agent didn't answer {method} within {}s", SESSION_TIMEOUT.as_secs());

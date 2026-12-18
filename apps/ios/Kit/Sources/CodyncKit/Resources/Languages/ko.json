@@ -3054,5 +3054,10 @@
   "Restore default": "기본값으로 복원",
   "Messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it.": "여기서 내 스레드와 봇이 서로 보내는 메시지(답장 포함)입니다. 내가 쓴 글, 채팅이 스레드에 맡긴 작업과 그 보고에는 적용되지 않습니다.",
   "The first rule that matches decides. Answers to this computer's own messages always get in.": "처음 일치하는 규칙이 결정합니다. 이 컴퓨터가 보낸 메시지에 대한 답장은 항상 들어옵니다.",
-  "←/→ level · d default · n add rule · esc back": "←/→ 수준 · d 기본값 · n 규칙 추가 · esc 뒤로"
+  "←/→ level · d default · n add rule · esc back": "←/→ 수준 · d 기본값 · n 규칙 추가 · esc 뒤로",
+  "Trust": "신뢰",
+  "Trusted": "신뢰함",
+  "Not trusted": "신뢰하지 않음",
+  "trusts": "신뢰",
+  "The answer didn't reach the computer. Try again.": "응답이 컴퓨터에 전달되지 않았습니다. 다시 시도하세요."
 }

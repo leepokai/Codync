@@ -6,6 +6,7 @@ pub mod bot;
 pub mod bypass_to_turbo;
 pub mod elicitation;
 pub mod fallback;
+pub mod folder_trust;
 pub mod gear;
 pub mod login_profiles;
 pub mod mcp_status;

@@ -560,6 +560,12 @@ export class BotStore extends BotSync {
     })
   }
 
+  /** Answers a folder trust card (an agent refused a folder it doesn't trust): Trust starts the agent trusting it and
+   *  resends the held messages; Not now leaves it untrusted. The card's own update follows on the events stream. */
+  answerFolderTrust(entry: Entry, trust: boolean) {
+    this.answer(entry, trust ? 'trust' : 'notNow', (c) => c.call('answerFolderTrust', { entryId: entry.id, trust }, 120_000))
+  }
+
   /** Presses one of a choice card's options (`request_decision`): the choice reaches the bot (or the thread that
    *  asked) as the user's next message, from the computer. */
   decide(entry: Entry, option: string) {

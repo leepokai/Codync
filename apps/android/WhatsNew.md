@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.65.0
 ### zh-Hant
+- Cursor 不肯在沒信任過的資料夾啟動時，聊天會跳卡片問你；按「信任」才用 --trust 重啟並重送，之後不再問。
 - 「網路」頁也列出預設規則，改過的會寫出原本的預設。
 - 「+」→「相機」直接在訊息框拍照並附加到訊息。
 - 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
@@ -16,6 +17,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
 - Gemini 回答較慢或語音服務忙線時也不再失敗。
 ### en-US
+- Cursor asks on a card before trusting a new folder.
 - Network lists the default rules.
 - + → Camera takes a photo in the message box.
 - A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.

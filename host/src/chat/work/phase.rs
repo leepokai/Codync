@@ -8,6 +8,7 @@ use super::ask_chat::On;
 use super::tasks::{Status, Task};
 use crate::LockExt;
 use crate::hub::{BotStatus, Hub};
+use crate::store::BotConfig;
 use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -127,6 +128,15 @@ impl PendingReport {
 
     pub(crate) fn same_attempt(&self, other: &Self) -> bool {
         self.is_attempt(&other.task, other.started_at)
+    }
+
+    pub(crate) fn can_request(&self, hub: &Hub, cfg: &BotConfig) -> bool {
+        if !cfg.in_box() {
+            return false;
+        }
+        let _box = super::tasks::lock(hub);
+        super::task_of(&hub.store, cfg).is_some_and(|task| self.matches(&task) && task.settling.is_none())
+            && hub.store.queued_messages(&cfg.id).is_ok_and(|messages| messages.is_empty())
     }
 
     fn is_attempt(&self, id: &str, started_at: Option<i64>) -> bool {

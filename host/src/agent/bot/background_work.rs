@@ -217,18 +217,20 @@ impl Actor {
             return;
         }
         let report = report.filter(|_| !self.held());
-        let mut queued_due_report = false;
+        let mut queued_due_report = None;
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.background.retain(|t| !t.is_detached());
             if r.background.is_empty()
                 && let Some(report) = report
                 && !r.pending_report.as_ref().is_some_and(|pending| pending.same_attempt(&report))
             {
-                queued_due_report = report.due <= Instant::now();
+                if report.due <= Instant::now() {
+                    queued_due_report = Some(report.clone());
+                }
                 r.pending_report = Some(report);
             }
         });
-        self.capture_detached_completion(queued_due_report);
+        self.capture_detached_completion(queued_due_report.as_ref());
         self.tend_own_turn();
     }
 }

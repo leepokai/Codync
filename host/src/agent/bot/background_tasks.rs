@@ -6,7 +6,7 @@
 use super::{Actor, Done, UnpreparedReopen};
 use crate::LockExt;
 use crate::analytics::{self, Event as Analytics};
-use crate::chat::work::{self, SettleWhy};
+use crate::chat::work::{self, PendingReport, SettleWhy};
 use crate::hub::{BackgroundKind, BackgroundOrigin, BackgroundTask, BotStatus, TrackedBackgroundTask};
 use codync_agent::acp::RpcError;
 use codync_agent::events::{Task, TaskChange, TaskEnd, TaskKind};
@@ -335,11 +335,12 @@ impl Actor {
         self.capture_background(kind, outcome, false);
     }
 
-    /// Tag a newly queued, due report only when an independent reply is its sole actor-side blocker.
-    pub(super) fn capture_detached_completion(&self, queued_due_report: bool) {
-        let deferred = queued_due_report
-            && self.independent_reply_active()
-            && !self.report_blocked(Self::runs_other_background_work);
+    pub(super) fn capture_detached_completion(&self, queued_due_report: Option<&PendingReport>) {
+        let deferred = queued_due_report.is_some_and(|report| {
+            self.independent_reply_active()
+                && !self.report_blocked(Self::runs_other_background_work)
+                && report.can_request(&self.hub, &self.cfg)
+        });
         self.capture_background(BackgroundKind::Other, "completed", deferred);
     }
 
@@ -719,6 +720,32 @@ mod tests {
             assert_eq!(report_requests(actor), 1);
             assert!(matches!(rx.try_recv(), Ok(Cmd::Send { .. })));
             assert_detached_completion_event(actor, false);
+            actor.kill_agent().await;
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_saved_waiting_message_takes_priority_over_a_detached_report() {
+            let (mut fixture, dir, mut rx) = thread().await;
+            let actor = &mut fixture.actor;
+            actor
+                .hub
+                .store
+                .insert_entry(
+                    &crate::store::Lane::main(THREAD),
+                    crate::store::EntryKind::User,
+                    1,
+                    &json!({ "text": "I have another question", "status": "queued" }),
+                )
+                .unwrap();
+            assert!(actor.queue.is_empty(), "the actor has not received the saved message");
+            detach_during_sibling_reply(actor, false).await;
+            assert_detached_completion_event(actor, false);
+
+            ended(actor, "sibling", "reply", "completed").await;
+            actor.tend_own_turn();
+            assert_eq!(report_requests(actor), 0);
+            assert!(rx.try_recv().is_err());
             actor.kill_agent().await;
             std::fs::remove_dir_all(dir).unwrap();
         }

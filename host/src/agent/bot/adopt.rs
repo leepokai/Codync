@@ -313,18 +313,18 @@ impl Actor {
         self.next_in_queue(done_tx).await;
     }
 
-    fn same_session_reply_starts(&self, inc: &Incoming) -> bool {
+    pub(super) fn same_session_reply_starts(&self, inc: &Incoming) -> bool {
         let Incoming::Update(Update { session, event: Event::Task(task), .. }) = inc else { return false };
         matches!(task.change, TaskChange::Started { kind: TaskKind::Turn, .. })
             && self.cfg.is_thread()
             && session.as_deref().is_some_and(|sid| !sid.is_empty() && Some(sid) == self.session_id.as_deref())
-            && self
-                .conn
-                .as_ref()
-                .is_some_and(|conn| !conn.independent_turns.contains(&(session.clone(), task.id.clone())))
+            && self.conn.as_ref().is_some_and(|conn| {
+                !conn.independent_turns.contains(&(session.clone(), task.id.clone()))
+                    && !matches!(&conn.unprepared_reopen, Some(super::UnpreparedReopen::Close(sid)) if Some(sid) == session.as_ref())
+            })
     }
 
-    fn queued_user_send(&self) -> bool {
+    pub(super) fn queued_user_send(&self) -> bool {
         self.hub
             .store
             .queued_messages(&self.cfg.id)

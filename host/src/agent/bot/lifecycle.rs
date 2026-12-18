@@ -6,8 +6,10 @@
 //! An agent whose keeper grants are gone (a cloud computer's keeper started again) starts again too, and so does one
 //! whose sign-in was replaced or whose connector was edited ([`Actor::restart_stale`]).
 
+use super::adopt::HandoffEnd;
+use super::background_tasks::AgentTurn;
 use super::background_work::{background_work, holds_restart};
-use super::{Actor, Conn, UnpreparedReopen};
+use super::{Actor, Conn, Done, UnpreparedReopen};
 use crate::analytics::{IdleStop, IdleTimer, LockRestoreReason, Retired};
 use crate::sandbox::{self, Ran};
 use codync_agent::acp::{Incoming, Request};
@@ -44,6 +46,12 @@ pub(super) enum ReopenServerProbe {
 pub(super) enum ReopenBlocker {
     Busy,
     ServerCheckFailed,
+}
+
+#[derive(Default)]
+struct ReopenInbox {
+    requests: Vec<Request>,
+    completed_reply: Option<Done>,
 }
 
 impl ReopenBlocker {
@@ -351,16 +359,38 @@ impl Actor {
     }
 
     pub(super) async fn try_retire_unprepared_reopen(&mut self, probe: ReopenServerProbe) -> Result<(), ReopenBlocker> {
+        let mut inbox = ReopenInbox::default();
+        let result = self.cleanup_failed_reopen(probe, &mut inbox).await;
+        // Closing the failed session can queue a successor before the last completion goes to the actor.
+        if inbox.completed_reply.is_some() {
+            self.drain_failed_reopen_inbox(&mut inbox).await;
+        }
+        if self.conn.is_some() {
+            for request in inbox.requests {
+                self.answer_outside_turn(request).await;
+            }
+        }
+        if let Some(done) = inbox.completed_reply
+            && let Some(done_tx) = &self.done_tx
+        {
+            let _ = done_tx.send(done);
+        }
+        result
+    }
+
+    async fn cleanup_failed_reopen(
+        &mut self,
+        probe: ReopenServerProbe,
+        inbox: &mut ReopenInbox,
+    ) -> Result<(), ReopenBlocker> {
         let Some(reopen) = self.conn.as_ref().and_then(|c| c.unprepared_reopen.as_ref()) else { return Ok(()) };
         let may_own_reply = self.turn.is_none() || self.agent_turn.is_some();
-        let mut requests = Vec::new();
         let (reason, restore_if_held) = match reopen {
             UnpreparedReopen::Close(sid) => {
                 let sid = sid.clone();
-                self.drain_failed_reopen_inbox(&mut requests).await;
+                self.drain_failed_reopen_inbox(inbox).await;
                 let Some(conn) = &self.conn else { return Ok(()) };
                 if self.reopen_session_has_work(conn, &sid) {
-                    self.answer_failed_reopen_requests(requests).await;
                     return Err(ReopenBlocker::Busy);
                 }
                 let reason = match tokio::time::timeout(FAILED_REOPEN_CLOSE_TIMEOUT, self.close_session(&sid)).await {
@@ -388,19 +418,17 @@ impl Actor {
             }
         };
         let Some(reason) = reason else {
-            self.answer_failed_reopen_requests(requests).await;
             return if may_own_reply && self.has_ready_turn() { Err(ReopenBlocker::Busy) } else { Ok(()) };
         };
         // A reply can start and end in the drain; its turn still needs to finish before the agent stops.
         let blocker = self
-            .failed_reopen_blocker(&mut requests, probe)
+            .failed_reopen_blocker(inbox, probe)
             .await
             .or_else(|| (may_own_reply && self.has_ready_turn()).then_some(ReopenBlocker::Busy));
         if let Some(blocker) = blocker {
             if restore_if_held {
                 self.restore_deferred_reopen_locks(LockRestoreReason::FailedReopen).await;
             }
-            self.answer_failed_reopen_requests(requests).await;
             return Err(blocker);
         }
         self.retire(reason).await;
@@ -421,18 +449,12 @@ impl Actor {
                 .is_some_and(|(conn, sid)| conn.loaded.contains_key(sid))
     }
 
-    async fn answer_failed_reopen_requests(&self, requests: Vec<Request>) {
-        for request in requests {
-            self.answer_outside_turn(request).await;
-        }
-    }
-
     async fn failed_reopen_blocker(
         &mut self,
-        requests: &mut Vec<Request>,
+        inbox: &mut ReopenInbox,
         probe: ReopenServerProbe,
     ) -> Option<ReopenBlocker> {
-        self.drain_failed_reopen_inbox(requests).await;
+        self.drain_failed_reopen_inbox(inbox).await;
         let conn = self.conn.as_ref()?;
         if self.runs_in_background() || holds_restart(&conn.acp).await {
             return Some(ReopenBlocker::Busy);
@@ -462,22 +484,40 @@ impl Actor {
             }
         }
         // The process checks can yield while more live updates reach the inbox.
-        self.drain_failed_reopen_inbox(requests).await;
+        self.drain_failed_reopen_inbox(inbox).await;
         self.runs_in_background().then_some(ReopenBlocker::Busy)
     }
 
-    async fn drain_failed_reopen_inbox(&mut self, requests: &mut Vec<Request>) {
+    async fn drain_failed_reopen_inbox(&mut self, inbox: &mut ReopenInbox) {
         let already_running = self.runs_in_background();
         let queued = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
         for _ in 0..queued {
             let Some(inc) = self.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) else { break };
+            if let Some(done) = inbox.completed_reply.take_if(|_| {
+                self.turn_session == self.session_id && self.has_ready_turn() && self.same_session_reply_starts(&inc)
+            }) {
+                self.finish_before_reopen_reply(done, inc).await;
+                continue;
+            }
+
+            let ready_reply = self.agent_turn.is_some() && self.has_ready_turn();
+            let intercept = ready_reply
+                && matches!(self.agent_turn, Some(AgentTurn::Own { .. }))
+                && self.steers_in_flight.is_empty()
+                && self.handoff_end.is_none();
+            if intercept {
+                self.handoff_end = Some(HandoffEnd::default());
+            }
             // Buffered requests keep outside-turn handling, even if an update starts a reply.
             match inc {
-                Incoming::Update(ref update) if self.agent_turn.is_none() || !self.has_ready_turn() => {
+                Incoming::Update(ref update) if !ready_reply => {
                     self.on_live_session_wide(update).await;
                 }
-                Incoming::Request(request) => requests.push(request),
+                Incoming::Request(request) => inbox.requests.push(request),
                 inc => self.on_incoming(Some(inc)).await,
+            }
+            if intercept && let Some((done, _)) = self.handoff_end.take().and_then(|end| end.done) {
+                inbox.completed_reply = Some(done);
             }
         }
         if !already_running && self.runs_in_background() {
@@ -486,6 +526,24 @@ impl Actor {
                 crate::analytics::Event::SessionReopenBackgroundWorkPreserved,
                 serde_json::Map::new(),
             );
+        }
+    }
+
+    async fn finish_before_reopen_reply(&mut self, done: Done, next: Incoming) {
+        use crate::chat::work;
+
+        // Don't dispatch a dependent task or release the session before the buffered reply starts.
+        let dispatch = if work::replay_holds_dispatch(&self.hub, &self.cfg.id) {
+            None
+        } else {
+            work::hold_replay_dispatch(&self.hub, &self.cfg)
+        };
+        self.restore_locked(LockRestoreReason::TurnEnded).await;
+        let done = self.turn_result(done);
+        let _ = self.finish_with_result(&done, self.queued_user_send()).await;
+        self.on_incoming(Some(next)).await;
+        if let Some(dispatch) = dispatch {
+            dispatch.resume();
         }
     }
 
@@ -960,6 +1018,65 @@ mod tests {
                 assert!(actor.conn.is_some(), "the sibling session remains reusable");
                 actor.kill_agent().await;
             }
+            fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_reopen_cleanup_saves_two_ready_replies_and_reports_only_the_first() {
+        use super::super::Cmd;
+        use crate::chat::{calls::context::tests::bot, work};
+
+        const FIRST: &str = "The task finished.";
+        const SECOND: &str = "A separate update.";
+        for guarded in [false, true] {
+            let (mut fixture, locked) = locked_settings().await;
+            let actor = &mut fixture.actor;
+            let hub = actor.hub.clone();
+            hub.store.save_bot(&bot("owner", "Owner", &actor.cfg.cwd)).unwrap();
+            hub.store.save_bot(&actor.cfg).unwrap();
+            work::put_working_for_test(&hub.store, "owner", &actor.cfg.id);
+            let mut reports = hub.attach_bot_for_test("owner");
+            let _commands = hub.attach_bot_with_turn_for_test(&actor.cfg.id, actor.thread_turn.clone());
+
+            let conn = actor.conn.as_mut().unwrap();
+            if !guarded {
+                conn.locks = None;
+            }
+            conn.sessions.tasks = true;
+            conn.loaded.insert(SID.into(), Instant::now());
+            conn.unprepared_reopen = Some(UnpreparedReopen::Close("unprepared".into()));
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            conn.rx = rx;
+            let (done_tx, mut done_rx) = tokio::sync::mpsc::unbounded_channel();
+            actor.done_tx = Some(done_tx.clone());
+
+            for (id, text) in [("first", FIRST), ("second", SECOND)] {
+                for update in [
+                    json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": id, "taskType": "turn"}),
+                    json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}),
+                    json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": id, "state": "completed"}),
+                ] {
+                    tx.send(work_update_in(SID, &update)).unwrap();
+                }
+            }
+
+            assert!(!actor.retire_unprepared_reopen().await, "the last reply still needs to finish normally");
+            assert!(hub.has_actor(&actor.cfg.id), "finishing the first reply must not stop the thread");
+            let first_report = reports.try_recv();
+            let done = done_rx.try_recv().expect("the last completion follows the normal done path");
+            actor.turn_ended(done, &done_tx).await;
+
+            let entries = hub.store.history(&actor.cfg.id, i64::MAX, 10).unwrap();
+            let replies: Vec<_> = entries.iter().filter(|e| e.kind == "agent" && e.data["final"] == true).collect();
+            assert_eq!(replies.iter().map(|e| e.data["text"].as_str().unwrap()).collect::<Vec<_>>(), [FIRST, SECOND]);
+            assert!(replies[0].turn < replies[1].turn);
+            assert!(matches!(first_report, Ok(Cmd::TaskReport(report))
+                if report.task == "i1" && report.outcome.as_deref() == Ok(FIRST)));
+            assert!(reports.try_recv().is_err(), "the second reply is not a task report");
+            assert!(done_rx.try_recv().is_err(), "neither completion is handled twice");
+            actor.kill_agent().await;
             fs::remove_dir_all(locked.parent().unwrap()).unwrap();
         }
     }

@@ -49,8 +49,9 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
     writeFileSync: (_name: string, value: string) => { Object.assign(persisted, JSON.parse(value)) },
     promises: {
       readFile: async (name: string) => {
-        if (name.endsWith('/token') ? !behavior.tokenReadable : !behavior.binaryReadable) throw new Error('EACCES')
-        return name.endsWith('/token') ? 'fixture-token' : binaryBytes
+        const token = name.endsWith('/token')
+        if (!(token ? behavior.tokenReadable : behavior.binaryReadable)) throw new Error('EACCES')
+        return token ? 'fixture-token' : binaryBytes
       },
     },
   }

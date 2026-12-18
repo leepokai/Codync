@@ -167,8 +167,10 @@ test('development service installs on its own port', async () => {
   assert.equal(f.host.state.kind, 'running')
 })
 
+type Behavior = ReturnType<typeof hostUpdateFixture>['behavior']
+
 /** A host that starts with the given behavior, checked `checks` times five seconds apart, and the failures it reported. */
-async function checked(set: (b: ReturnType<typeof hostUpdateFixture>['behavior']) => void, checks = 7) {
+async function checked(set: (b: Behavior) => void, checks = 7) {
   const f = hostUpdateFixture()
   const failures: unknown[] = []
   f.host.on('setupFailed', (failure) => failures.push(failure))
@@ -188,7 +190,7 @@ for (const [reason, set] of [
   ['port_taken', (b) => { b.portTaken = true }],
   ['token_unreadable', (b) => { b.tokenReadable = false }],
   ['hash_unreadable', (b) => { b.binaryReadable = false }],
-] as const satisfies readonly (readonly [string, (b: ReturnType<typeof hostUpdateFixture>['behavior']) => void])[]) {
+] as const satisfies readonly (readonly [string, (b: Behavior) => void])[]) {
   test(`a host that can't be used reports why after six checks: ${reason}`, async () => {
     const { f, failures } = await checked(set)
     assert.deepEqual(failures, [{ stage: 'not_responding', reason }])

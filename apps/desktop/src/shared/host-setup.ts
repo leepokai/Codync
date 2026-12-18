@@ -78,8 +78,9 @@ export function hostProblem(facts: HostFacts): SetupProblem | null {
   if (mismatch) return { stage: 'environment', message: mismatch }
   if (!facts.token) return notResponding('token_unreadable', `The host is running, but its token (${facts.tokenPath}) can't be read.`)
   if (!facts.own) return null
-  if (!facts.own.hash) return notResponding('hash_unreadable', "Couldn't read this app's host to check the one that's running.")
-  const build = buildMismatch(probe.health, facts.own as OwnBuild & { hash: string }, facts.windows)
+  const { hash, path } = facts.own
+  if (!hash) return notResponding('hash_unreadable', "Couldn't read this app's host to check the one that's running.")
+  const build = buildMismatch(probe.health, { hash, path }, facts.windows)
   if (!build) return null
   const running = probe.health.binaryPath ? ` (${probe.health.binaryPath})` : ''
   return {
@@ -91,7 +92,7 @@ export function hostProblem(facts: HostFacts): SetupProblem | null {
 const notResponding = (reason: NotRespondingReason, message: string): SetupProblem => ({ stage: 'not_responding', reason, message })
 
 /** How the running host differs from this app's, or `null` when it is this app's. */
-export function buildMismatch(health: Health, own: { hash: string; path: string }, windows: boolean): BuildMismatch | null {
+function buildMismatch(health: Health, own: { hash: string; path: string }, windows: boolean): BuildMismatch | null {
   const hash = health.binaryHash !== own.hash
   const path = windows ? health.binaryPath?.toLowerCase() !== own.path.toLowerCase() : health.binaryPath !== own.path
   if (hash && path) return 'both'

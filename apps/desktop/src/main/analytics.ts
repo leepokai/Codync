@@ -53,7 +53,7 @@ export function reportHostSetupFailure(failure: SetupFailure) {
   reported.add(key)
   const distinctId = analyticsId()
   prefs.set(PENDING, { stage: failure.stage, reason: failure.reason, distinctId, at: Date.now(), launch: LAUNCH })
-  send('host_setup_failed', distinctId, { ...failure })
+  send('host_setup_failed', distinctId, failure)
 }
 
 /** The host answered after a reported failure: says so once, as whoever the failure was reported as. */

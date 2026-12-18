@@ -14,6 +14,11 @@ export class QuitLifecycle {
     this.quitting = true
   }
 
+  /** The app (or an update installing) began to quit: helpers it ends on the way out aren't crashes. */
+  get isQuitting() {
+    return this.quitting
+  }
+
   closeToBackground(event: { preventDefault(): void }, hide: () => void) {
     if (this.quitting) return
     event.preventDefault()

@@ -48,7 +48,10 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
             "Look for it with search_history before sending it again; without that tool, don't send it again."
         }
         (Server::Chat, "react") => "If it went through, the user sees it already: don't react again.",
-        (Server::Chat, "request_decision") => "Asking again is safe: while its card is up, a second one is refused.",
+        // The user may have answered it already, which clears the card a second ask would be refused by.
+        (Server::Chat, "request_decision") => {
+            "Don't ask again: if its card went up, the user's answer comes back as their next message."
+        }
         (Server::Chat, "publish_artifact") => "list_artifacts shows whether it was published.",
         (Server::Chat, "start_dev_server" | "stop_dev_server") => "list_dev_servers shows whether it was done.",
         // Words to a thread, a chat or another bot.
@@ -61,7 +64,12 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
         (Server::Network, "message_bot") => {
             "read_replies lists your requests still running: check it before sending again."
         }
-        (Server::Network, "thread_launch" | "thread_send" | "routine_run" | "workflow_run") => {
+        // thread_list shows a thread's status, not the words sent to it.
+        (Server::Network, "thread_send") => {
+            "Calling it again with the same clientRequestId never does it twice; without one, check thread_read with \
+             view steps, and don't send it again unless you know it didn't arrive."
+        }
+        (Server::Network, "thread_launch" | "routine_run" | "workflow_run") => {
             "Calling it again with the same clientRequestId never does it twice; without one, check thread_list, \
              routine_list or workflow_list first."
         }
@@ -100,6 +108,14 @@ mod tests {
     fn a_message_in_a_group_chat_is_never_sent_again() {
         let group = format!("{}x", crate::store::GROUP_CHAT_PREFIX);
         assert!(text(Server::Chat, "send_message", &group, "timed out").contains("don't send it again"));
+    }
+
+    #[test]
+    fn a_choice_or_a_thread_message_is_never_called_safe_to_repeat() {
+        let decision = text(Server::Chat, "request_decision", "b1", "timed out");
+        assert!(decision.contains("Don't ask again") && !decision.contains("safe"), "{decision}");
+        let sent = text(Server::Network, "thread_send", "b1", "timed out");
+        assert!(sent.contains("thread_read") && !sent.contains("thread_list"), "{sent}");
     }
 
     #[test]

@@ -171,7 +171,7 @@ async fn a_member_busy_in_its_own_chat_answers_the_room_from_its_reply_thread() 
             .as_str()
             .unwrap()
             .to_owned();
-    // Busy in its own chat until `release` exists. The room's prompt quotes the chat clipped, past the word.
+    // Busy in its own chat until `release` exists.
     let busy = format!("{} BLOCK", "long work ".repeat(40));
     host.call("send", json!({"botId": member, "text": busy})).await;
     let started = Instant::now();
@@ -189,7 +189,8 @@ async fn a_member_busy_in_its_own_chat_answers_the_room_from_its_reply_thread() 
     let prompts = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap();
     let room = prompts.lines().find(|p| p.contains("<group_chat ")).unwrap();
     let first = r#"from=\"user\">\nfirst\n</room_message>"#;
-    assert!(room.contains("Your own chat with the user lately") && room.contains(first), "{room}");
+    // Its session is a copy of the chat's (the busy turn's words are its history): none of it is pasted in.
+    assert!(room.contains(first) && !room.contains("long work"), "{room}");
     std::fs::write(folder.join("release"), "").unwrap();
 }
 

@@ -544,5 +544,5 @@ The protocol, what the host leaves running and how the next host takes a turn ov
   --edition 2024 --test crates/agent/README.md` with `-L dependency=target/debug/deps` and an `--extern` for the
   crate and each crate an example uses).
   `tests/stop_all.rs` is its own binary, as `stop_all` closes the process-wide list for good.
-- The real agents are checked by the scheduled `agent-upstream` workflow ([test stack](../guides/test-stack.md#upstream-agents)),
+- The real agents are checked by the `agent-upstream` workflow, daily, on agent-code PRs and on every release branch ([test stack](../guides/test-stack.md#upstream-agents)),
   and each one's bugs are on its page under [upstream agent bugs](../upstream-agents/README.md).

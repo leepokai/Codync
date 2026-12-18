@@ -124,7 +124,7 @@ agent's is closed is the agent crate's `session_messaging`.
   <https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/commands.md>): it has no flag or variable for
   this one setting, so `QWEN_CODE_SYSTEM_SETTINGS_PATH`
   (<https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/settings.md>) points the launch at a
-  system settings file of Codync's (`<data>/agents/qwen-system-settings.json`): the computer's own system settings
+  system settings file of Codync's (`<data>/agents/qwen-system-settings-<hash>.json`, one per source file, so login profiles with their own never read each other's): the computer's own system settings
   (the variable's file when the user set one) with `agents.crossSessionMessaging: false` added. System settings come
   over the user's and the project's, so it closes in any folder without touching either; an allowed bot launches
   without the variable.

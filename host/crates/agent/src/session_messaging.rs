@@ -10,7 +10,6 @@
 //!   <https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/settings.md>,
 //!   <https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/commands.md>
 
-use crate::own_memory::edit;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -23,8 +22,9 @@ pub fn closable(id: &str) -> bool {
 const QWEN_SYSTEM_SETTINGS: &str = "QWEN_CODE_SYSTEM_SETTINGS_PATH";
 
 /// Blocking: closes agent `id`'s messaging between sessions for one launch through its environment `env`, with the
-/// files it needs written in `dir` (a folder of the app's own). Claude Code's goes through its session settings
-/// instead, and nothing happens here.
+/// files it needs written in `dir` (a folder of the app's own): one per system settings file it starts from, so
+/// launches from different ones (login profiles) never read each other's, each written whole before it replaces the
+/// last. Claude Code's goes through its session settings instead, and nothing happens here.
 pub fn close(id: &str, env: &mut Vec<(String, String)>, dir: &Path) -> Result<()> {
     if id != "qwen" {
         return Ok(());
@@ -35,7 +35,8 @@ pub fn close(id: &str, env: &mut Vec<(String, String)>, dir: &Path) -> Result<()
         .map(|(_, v)| PathBuf::from(v))
         .or_else(|| std::env::var_os(QWEN_SYSTEM_SETTINGS).map(PathBuf::from))
         .unwrap_or_else(qwen_system_settings);
-    let file = dir.join("qwen-system-settings.json");
+    let source = crate::registry::sha256_hex(system.to_string_lossy().as_bytes());
+    let file = dir.join(format!("qwen-system-settings-{}.json", &source[..16]));
     write_qwen_settings(&system, &file)?;
     env.retain(|(k, _)| k != QWEN_SYSTEM_SETTINGS);
     env.push((QWEN_SYSTEM_SETTINGS.into(), file.to_string_lossy().into_owned()));
@@ -49,13 +50,18 @@ fn write_qwen_settings(system: &Path, file: &Path) -> Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
         Err(e) => return Err(e).with_context(|| format!("reading {}", system.display())),
     };
-    edit(file, |settings| {
-        *settings = base;
-        if !settings["agents"].is_object() {
-            settings["agents"] = json!({});
-        }
-        settings["agents"]["crossSessionMessaging"] = false.into();
-    })
+    let mut settings = base;
+    if !settings["agents"].is_object() {
+        settings["agents"] = json!({});
+    }
+    settings["agents"]["crossSessionMessaging"] = false.into();
+    let dir = file.parent().context("settings file has no folder")?;
+    std::fs::create_dir_all(dir)?;
+    // Written aside and renamed: a launch reading it at the same moment never sees half of it.
+    let partial = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
+    std::fs::write(&partial, serde_json::to_string_pretty(&settings)?)
+        .with_context(|| format!("writing {}", partial.display()))?;
+    std::fs::rename(&partial, file).with_context(|| format!("writing {}", file.display()))
 }
 
 /// Where Qwen Code reads the computer's system settings by default.
@@ -90,8 +96,9 @@ mod tests {
             .expect("settings");
         let mut env = vec![(QWEN_SYSTEM_SETTINGS.to_owned(), system.to_string_lossy().into_owned())];
         close("qwen", &mut env, &dir).expect("closed");
-        let file = dir.join("qwen-system-settings.json");
-        assert_eq!(env, [(QWEN_SYSTEM_SETTINGS.to_owned(), file.to_string_lossy().into_owned())]);
+        let file = PathBuf::from(&env[0].1);
+        assert_eq!(env.len(), 1);
+        assert_eq!(file.parent(), Some(dir.as_path()));
         let written: Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("read")).expect("json");
         assert_eq!(
             written,
@@ -102,8 +109,12 @@ mod tests {
         let missing = dir.join("none.json");
         let mut env = vec![(QWEN_SYSTEM_SETTINGS.to_owned(), missing.to_string_lossy().into_owned())];
         close("qwen", &mut env, &dir).expect("closed");
-        let written: Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("read")).expect("json");
+        let other = PathBuf::from(&env[0].1);
+        assert_ne!(other, file, "another source settings file gets a file of its own");
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(&other).expect("read")).expect("json");
         assert_eq!(written, json!({"agents": {"crossSessionMessaging": false}}), "no system settings of its own");
+        let first: Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("read")).expect("json");
+        assert_eq!(first["model"]["name"], "qwen3", "the first launch's file keeps its own model");
 
         let mut env = Vec::new();
         close("claude", &mut env, &dir.join("claude")).expect("nothing");

@@ -332,7 +332,13 @@ async fn restart_keeps_the_open_card(crash: bool) {
     host.base = base;
     host.status(&bot, "idle").await;
     let history = host.call("history", json!({"botId": bot})).await;
-    let kept = history["entries"].as_array().unwrap().iter().find(|e| e["id"] == card["id"]).unwrap().clone();
+    let kept = history["entries"]
+        .as_array()
+        .expect("entries is a list")
+        .iter()
+        .find(|e| e["id"] == card["id"])
+        .expect("the card is still there")
+        .clone();
     assert_eq!(kept["data"]["status"], "pending", "{kept}");
     host.call("respondDecision", json!({"entryId":card["id"],"option":"Left"})).await;
     host.wait_for(&bot, "user", |e| e["data"]["from"] == "decision" && e["data"]["text"] == "Left").await;

@@ -9,7 +9,7 @@ use crate::analytics::{CardKind, KeptCard};
 use crate::chat::decision;
 use crate::chat::work::external::StartedBy;
 use crate::hub::{BotStatus, Hub};
-use crate::store::Entry;
+use crate::store::{Entry, EntryKind};
 use codync_agent::acp::{Permission, Request};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -59,10 +59,14 @@ impl Actor {
     /// The kept card `matches` finds, no longer waiting for its request.
     fn take_kept(&mut self, matches: impl Fn(&Entry) -> bool) -> Option<Entry> {
         let store = &self.hub.store;
-        let at =
-            self.kept_cards.ids.iter().position(|id| store.entry(id).is_some_and(|e| pending(&e) && matches(&e)))?;
-        let id = self.kept_cards.ids.remove(at);
-        store.entry(&id)
+        let (at, card) = self
+            .kept_cards
+            .ids
+            .iter()
+            .enumerate()
+            .find_map(|(at, id)| store.entry(id).filter(|e| pending(e) && matches(e)).map(|card| (at, card)))?;
+        self.kept_cards.ids.remove(at);
+        Some(card)
     }
 
     /// Whether `id` is a kept card whose request hasn't come back yet.
@@ -101,7 +105,8 @@ impl Actor {
     /// it is handed back when it has none.
     pub(super) async fn bind_kept_permission(&mut self, request: Request, permission: &Permission) -> Option<Request> {
         let tool = permission.tool.id.as_str();
-        let Some(card) = self.take_kept(|e| e.kind == "permission" && e.data["toolCallId"] == tool) else {
+        let Some(card) = self.take_kept(|e| e.kind == EntryKind::Permission.as_str() && e.data["toolCallId"] == tool)
+        else {
             return Some(request);
         };
         let title = card.data["tool"]["title"].as_str().or_else(|| card.data["title"].as_str()).unwrap_or_default();

@@ -669,11 +669,11 @@ impl Store {
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;
-            let ids: Vec<String> = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-            ids.into_iter().filter(|id| !kept.contains(id)).collect()
+            st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
         };
         let ids: Vec<String> = ids
             .into_iter()
+            .filter(|id| !kept.contains(id))
             .filter(|id| self.entry(id).is_none_or(|e| !crate::chat::decision::outlives_host(&e)))
             .collect();
         let mut decisions = 0;

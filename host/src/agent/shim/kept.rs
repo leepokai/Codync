@@ -74,7 +74,7 @@ pub(crate) struct Kept {
     #[serde(default)]
     pub fast_option: Option<Value>,
     /// The cards the agent's own requests left waiting (permission requests, questions): the next host keeps them open,
-    /// and the shim's requests, sent again, come back to them (`Actor::bind_kept_card`).
+    /// and the shim's requests, sent again, come back to them (`agent::bot::kept_cards`).
     #[serde(default)]
     pub cards: Vec<String>,
 }

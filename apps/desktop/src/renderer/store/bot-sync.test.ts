@@ -1060,6 +1060,91 @@ test('a rendered card blocks offline artifact exports while its newer HTML is st
   assert.deepEqual(opened, ['<p>Cached report</p>', '<p>New report card</p>', '<p>New report card</p>'])
 })
 
+for (const refresh of ['Library', 'readArtifact', 'newer card'] as const) {
+  test(`a restored report rechecks a card-only hint from the previous connection (${refresh})`, { timeout: 5000 }, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    t.mock.method(analytics, 'track', () => {})
+    const cached = artifactVersion('Cached report', 15, 15)
+    const restored = artifactVersion('Restored report', 20, 20)
+    const abandoned = artifactVersion('Abandoned card', 32, 32)
+    const newer = artifactVersion('Current card', 25, 36)
+    const opened = recordArtifactOpens(t)
+    const begin = t.mock.fn(async (_file: SharedFile) => 'save')
+    const saved: string[] = []
+    Object.assign(window.codync, { files: {
+      begin,
+      write: async (_handle: string, _offset: number, bytes: Uint8Array) => { saved.push(new TextDecoder().decode(bytes)) },
+      finish: async () => {},
+      cancel: async () => {},
+    } })
+    let finishRead!: (html: ArtifactChunk) => void
+    let reads = 0
+    const { store, connect, update, send, drop, nextStream, requests } = storeWithStream(t, async (method, body) => {
+      if (method === 'library') return { items: [{ kind: 'artifact', at: restored.artifact.updatedAt, artifact: restored.artifact }] }
+      if (method !== 'readArtifact') return { ...hostHello, hostId: 'host' }
+      assert.deepEqual(body, { botId: 'a', artifactId: 'report', offset: 0 })
+      if (++reads === 1) return cached
+      return new Promise<ArtifactChunk>((resolve) => { finishRead = resolve })
+    })
+    const loadCard = ({ artifact }: ArtifactChunk) => store.artifacts.load(store.client, artifact.botId, artifact.id, artifact.updatedAt)
+    const open = () => store.artifacts.openInBrowser(store.client, cached.artifact)
+    const save = () => store.artifacts.save(store.client, cached.artifact)
+    await connect(28, 1)
+    update('a', 28, 'idle')
+    const epoch = store.syncEpoch
+    await open()
+    loadCard(abandoned)
+    assert.equal(reads, 2)
+    const finishAbandoned = finishRead
+    assert.equal(store.artifacts.byId.get('report')?.rev, 15, 'only the card, not its details, was seen')
+    drop()
+    await nextTurn()
+    await assert.rejects(open(), /Connect to this computer/)
+    await assert.rejects(save(), /Connect to this computer/)
+
+    const reconnecting = nextStream()
+    t.mock.timers.tick(1000)
+    await reconnecting
+    send({ type: 'hello', hostId: 'host', rev: 35, catchUp: 1 })
+    update('a', 35, 'idle')
+    assert.deepEqual(requests, [0, 28], 'unrelated writes put the restored host beyond the old cursor')
+    assert.equal(store.syncEpoch, epoch, 'the restore does not reset the mirror')
+    finishAbandoned(abandoned)
+    await nextTurn()
+    assert.equal(store.artifacts.byId.get('report')?.rev, 15, 'the old read cannot confirm its card')
+    loadCard(abandoned)
+    if (refresh === 'newer card') loadCard(newer)
+    if (refresh !== 'readArtifact') {
+      const items = await store.artifacts.library(store.client, 'a')
+      assert.deepEqual(items, [{ kind: 'artifact', at: 20, artifact: restored.artifact }])
+      assert.equal(store.artifacts.html.has('report'), false, 'the old hash cannot satisfy the restored row')
+    }
+    const exporting = refresh === 'newer card'
+      ? Promise.all([assert.rejects(open(), /Try again/), assert.rejects(save(), /Try again/)])
+      : open()
+    finishRead(restored)
+    await exporting
+    if (refresh === 'newer card') {
+      assert.equal(store.artifacts.html.get('report')?.sha256, restored.artifact.sha256, 'even verified HTML is behind this connection’s card')
+      drop()
+      await nextTurn()
+      await assert.rejects(open(), /Connect to this computer/)
+      await assert.rejects(save(), /Connect to this computer/)
+      assert.equal(begin.mock.callCount(), 0)
+      assert.deepEqual(opened, ['<p>Cached report</p>'])
+    } else {
+      loadCard(abandoned)
+      await save()
+      assert.equal(reads, 3, 'the restored bytes can be reused after the stale card renders again')
+      assert.deepEqual(begin.mock.calls.map(({ arguments: [file] }) => file), [{
+        id: 'report', name: 'Restored report.html', size: restored.size, sha256: restored.artifact.sha256,
+      }])
+      assert.deepEqual(saved, ['<p>Restored report</p>'])
+      assert.deepEqual(opened, ['<p>Cached report</p>', '<p>Restored report</p>'])
+    }
+  })
+}
+
 test('a rewind shows an older artifact title and reads its HTML again', { timeout: 5000 }, async (t) => {
   const backup = artifactVersion('Before the edit', 21)
   let current = artifactVersion('After the edit', 129)

@@ -20,10 +20,8 @@ export class Artifacts {
   readonly html = new Map<string, ArtifactHTML>()
   readonly failed = new Map<string, string>()
   private reading = new Map<string, Promise<ArtifactHTML>>()
-  private readonly cardTimes = new Map<string, number>()
-  private readonly discardedCardTimes = new Map<string, number>()
-  // Retained rows stay visible but only this connection's rows can outrank new data.
-  private readonly seenOnConnection = new Set<string>()
+  private readonly cardEpochs = new Map<string, Map<number, number>>()
+  private readonly metadataEpochs = new Map<string, number>()
   private reportedCatchUp = false
   private client: HostClient | null = null
   private epoch = 0
@@ -39,7 +37,6 @@ export class Artifacts {
   disconnect() {
     this.client = null
     this.epoch++
-    this.seenOnConnection.clear()
     this.reportedCatchUp = false
     this.failed.clear()
     this.reading.clear()
@@ -49,8 +46,8 @@ export class Artifacts {
     this.disconnect()
     this.byId.clear()
     this.html.clear()
-    this.cardTimes.clear()
-    this.discardedCardTimes.clear()
+    this.cardEpochs.clear()
+    this.metadataEpochs.clear()
   }
 
   private checkEpoch(epoch: number) {
@@ -58,15 +55,19 @@ export class Artifacts {
   }
 
   private matchesNewest(artifact: Artifact, html: ArtifactHTML) {
-    const announced = this.cardTimes.get(artifact.id) ?? 0
-    const cardTime = announced > (this.discardedCardTimes.get(artifact.id) ?? 0) ? announced : 0
-    return html.updatedAt >= Math.max(artifact.updatedAt, cardTime) && html.sha256 === artifact.sha256
+    if (html.updatedAt < artifact.updatedAt || html.sha256 !== artifact.sha256) return false
+    // Only a fresh metadata row can supersede card hints carried over from an earlier connection.
+    const confirmed = this.metadataEpochs.get(artifact.id) ?? -1
+    for (const [updatedAt, seen] of this.cardEpochs.get(artifact.id) ?? []) {
+      if (seen >= confirmed && updatedAt > html.updatedAt) return false
+    }
+    return true
   }
 
   private canExport(artifact: Artifact, html: ArtifactHTML) {
     const known = this.byId.get(artifact.id)
     return known?.botId === artifact.botId && this.matchesNewest(known, html)
-      && (!this.client || this.seenOnConnection.has(artifact.id))
+      && (!this.client || this.metadataEpochs.get(artifact.id) === this.epoch)
   }
 
   private checkExport(artifact: Artifact, html: ArtifactHTML, epoch: number) {
@@ -83,21 +84,27 @@ export class Artifacts {
 
   private remember(artifact: Artifact): { row: Artifact; regressed: boolean } {
     const known = this.byId.get(artifact.id)
-    const earlierConnection = !this.seenOnConnection.has(artifact.id)
+    const previousEpoch = this.metadataEpochs.get(artifact.id)
+    const earlierConnection = previousEpoch !== this.epoch
     const rev = artifact.rev ?? 0
     const knownRev = known?.rev ?? 0
     if (known && !earlierConnection && (knownRev > 0 && rev > 0 ? knownRev > rev : known.updatedAt > artifact.updatedAt)) {
       return { row: known, regressed: false }
     }
     const regressed = earlierConnection && known != null && rev > 0 && knownRev > rev && known.title !== artifact.title
-    this.seenOnConnection.add(artifact.id)
+    this.metadataEpochs.set(artifact.id, this.epoch)
     this.byId.set(artifact.id, artifact)
     if (earlierConnection) {
-      if (known && known.updatedAt > artifact.updatedAt) {
-        this.discardedCardTimes.set(artifact.id, Math.max(this.discardedCardTimes.get(artifact.id) ?? 0, known.updatedAt))
+      if (known && previousEpoch !== undefined && known.updatedAt > artifact.updatedAt) {
+        this.noteCardTime(known.id, known.updatedAt, previousEpoch)
       }
       const html = this.html.get(artifact.id)
       if (html && (html.updatedAt > artifact.updatedAt || html.sha256 !== artifact.sha256)) this.html.delete(artifact.id)
+    }
+    const cards = this.cardEpochs.get(artifact.id)
+    if (cards) {
+      for (const time of cards.keys()) if (time <= artifact.updatedAt) cards.delete(time)
+      if (!cards.size) this.cardEpochs.delete(artifact.id)
     }
     this.changed()
     return { row: artifact, regressed }
@@ -120,11 +127,21 @@ export class Artifacts {
     return rows.sort((a, b) => b.at - a.at)
   }
 
+  private noteCardTime(id: string, time: number, epoch: number) {
+    let cards = this.cardEpochs.get(id)
+    if (!cards) this.cardEpochs.set(id, cards = new Map())
+    // Re-rendering a retained card does not make it evidence from the new connection.
+    if (!cards.has(time)) cards.set(time, epoch)
+  }
+
   /** Reads the artifact's HTML in the background unless the newest version known is already here; a failure shows. */
   load(client: HostClient | null, botId: string, id: string, updatedAt = 0) {
     if (this.client && client !== this.client) return
-    // A card can announce a newer version before either its metadata or HTML reaches us.
-    if (updatedAt > (this.cardTimes.get(id) ?? 0)) this.cardTimes.set(id, updatedAt)
+    const knownTime = this.byId.get(id)?.updatedAt ?? 0
+    const confirmed = this.metadataEpochs.get(id) === this.epoch
+    if (updatedAt > (confirmed ? knownTime : 0) && updatedAt !== knownTime) {
+      this.noteCardTime(id, updatedAt, this.client ? this.epoch : this.epoch - 1)
+    }
     if (!client || !this.client || this.current(id) || this.reading.has(id)) return
     const epoch = this.epoch
     this.failed.delete(id)
@@ -185,7 +202,7 @@ export class Artifacts {
   private current(id: string) {
     const html = this.html.get(id)
     const artifact = this.byId.get(id)
-    return this.seenOnConnection.has(id) && !!artifact && !!html && this.matchesNewest(artifact, html)
+    return this.metadataEpochs.get(id) === this.epoch && !!artifact && !!html && this.matchesNewest(artifact, html)
   }
 
   /** One read of an artifact at a time; callers share it. */

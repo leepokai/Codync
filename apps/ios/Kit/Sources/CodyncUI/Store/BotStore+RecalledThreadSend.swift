@@ -263,6 +263,7 @@ extension BotStore {
         let key = attempt.thread.draftKey
         let kept = composerDraft(for: attempt.outboxKey)
         let available = availableEditFiles(attempt)
+        let notice = L10n.tr("Some draft files are missing. Attach them again before sending.")
         if composerDrafts[key] == nil, composerFiles(for: key).isEmpty, composerDraftRecalls[key] == nil, threadEditProofs[key] == nil,
            !kept.isEmpty || !available.isEmpty {
             var proof = attempt.proof ?? SavedThreadEditProof(source: source)
@@ -275,11 +276,12 @@ extension BotStore {
             copyComposerFiles(from: attempt.outboxKey, to: key, excluding: attempt.missingFiles)
             setComposerDraft(kept, for: key)
             dropThreadEntry(local.id, thread: thread)
+            reportRecalledDraftFeedback(notice, for: key)
         } else {
             guard attempt.repairableOn != stamp else { return }
             recalledThreadSends[attempt.retry.nonce]?.repairableOn = stamp
+            lastError = notice
         }
-        lastError = L10n.tr("Some draft files are missing. Attach them again before sending.")
     }
 
     private func checkIncompleteEdit(_ nonce: String, on stamp: ThreadDraftStamp, recent: [Entry]? = nil) {
@@ -494,7 +496,9 @@ extension BotStore {
                         if let attempt = recalledThreadSends.removeValue(forKey: nonce) { clearRecalledOutbox(attempt) }
                         discard(local, in: thread)
                     }
-                    if !transferred || isCurrentDraftTarget(thread) { blockRecalledDraft(reason) }
+                    if !transferred || isCurrentDraftTarget(thread) {
+                        blockRecalledDraft(reason, draftKey: transferred ? nil : thread.draftKey)
+                    }
                 } else {
                     let timedOut = (error as? HostError)?.isTransient == true
                     await failEditedWrite(local, thread: thread, nonce: nonce, link: link, transferDraft: timedOut)

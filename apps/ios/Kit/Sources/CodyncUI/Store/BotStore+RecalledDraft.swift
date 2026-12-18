@@ -76,6 +76,21 @@ extension BotStore {
         !Self.isRecalledOutboxKey(key) && threadEditProofs[key]?.repaired != nil
     }
 
+    func canDiscardRepairedComposerDraft(in thread: WorkThread) -> Bool {
+        let key = thread.draftKey
+        return !retired && isCurrentDraftTarget(thread) && isRepairedComposerDraft(key)
+            && !submittingThreadDrafts.contains(where: { $0.draftKey == key })
+            && !recalledThreadSends.values.contains(where: { $0.thread.draftKey == key && $0.retry.shadowsComposer })
+    }
+
+    func discardRepairedComposerDraft(in thread: WorkThread, matching proof: SavedThreadEditProof) -> Bool {
+        let key = thread.draftKey
+        guard canDiscardRepairedComposerDraft(in: thread), threadEditProofs[key] == proof else { return false }
+        clearComposerDraft(key)
+        if recalledDraftErrorKey == key { lastError = nil }
+        return true
+    }
+
     func pruneEmptyDraftRecalls(_ key: String) {
         // An empty repaired composer may still be waiting for replacement files.
         guard composerDrafts[key] == nil, composerFiles[key] == nil,
@@ -100,10 +115,10 @@ extension BotStore {
         let key = thread.draftKey
         guard !threadDraftBusy(thread) else { return }
         if let missing = missingRepairedDraftFiles[key] {
-            return blockRecalledDraft(.missingFiles(missing.values.map(\.name).sorted()))
+            return blockRecalledDraft(.missingFiles(missing.values.map(\.name).sorted()), draftKey: key)
         }
         guard let stamp = acceptedDraftStamp, holdsRecalledTarget(thread, recalls: recalls) else {
-            return blockRecalledDraft(.unconfirmed)
+            return blockRecalledDraft(.unconfirmed, draftKey: key)
         }
         let snapshot = RecalledDraftSnapshot(text: text, fileIds: files.map(\.id), version: recalledDraftVersions[key],
                                              editProof: threadEditProofs[key])
@@ -136,16 +151,16 @@ extension BotStore {
                     }
                     if takenBack {
                         captureAnalytics(.restoredThreadDraftDeliveryBlocked)
-                        lastError = L10n.tr("The original message was taken back again. Tap Send to send your edits.")
+                        reportRecalledDraftFeedback(L10n.tr("The original message was taken back again. Tap Send to send your edits."), for: key)
                     } else {
-                        lastError = L10n.tr("Original message checked. Tap Send to send your edits.")
+                        reportRecalledDraftFeedback(L10n.tr("Original message checked. Tap Send to send your edits."), for: key)
                     }
                     return
                 }
                 send(text, to: thread, files: files, recalledDraft: draft)
                 transferred = true
             } catch {
-                blockRecalledDraft(error as? RecalledDraftBlock ?? .unconfirmed)
+                blockRecalledDraft(error as? RecalledDraftBlock ?? .unconfirmed, draftKey: key)
             }
         }
     }
@@ -164,13 +179,18 @@ extension BotStore {
         }
     }
 
-    func blockRecalledDraft(_ reason: RecalledDraftBlock) {
+    func reportRecalledDraftFeedback(_ message: String, for key: String?) {
+        lastError = message
+        recalledDraftErrorKey = key
+    }
+
+    func blockRecalledDraft(_ reason: RecalledDraftBlock, draftKey: String? = nil) {
         guard !retired else { return }
         switch reason {
         case .unconfirmed, .alreadySent, .missingFiles: captureAnalytics(.restoredThreadDraftDeliveryBlocked)
         case .uploadFailed, .hostNeedsUpdate: break
         }
-        lastError = switch reason {
+        let message = switch reason {
         case .unconfirmed: L10n.tr("Couldn't confirm the original message. Your draft was kept.")
         case .alreadySent: L10n.tr("The original message was already sent. Your draft was kept.")
         case let .missingFiles(names):
@@ -178,6 +198,7 @@ extension BotStore {
         case .uploadFailed: L10n.tr("Couldn't send the files. Your draft was kept.")
         case .hostNeedsUpdate: L10n.tr(UpdateNeededText.how(os: hello?.os, cloud: cloudHosting != nil))
         }
+        reportRecalledDraftFeedback(message, for: draftKey)
     }
 
     func checkOriginalRecall(_ recall: ThreadDraftRecall, link: ThreadWriteLink, exact: Bool = false,

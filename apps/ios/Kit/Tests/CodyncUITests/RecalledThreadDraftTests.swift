@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import CodyncKit
 @testable import CodyncUI
@@ -1386,6 +1387,7 @@ func replacingTheOnlyMissingFileAfterRelaunchRechecksPriorThreadSends() async th
     try #require(await until { await fake.historyRequests == [-1, -1, -1] })
     #expect(await fake.bodies["history"]?["botId"] == thread.threadId)
     #expect(await fake.bodies["history"]?["entryId"] == removedId)
+    #expect(!reopened.discardRepairedComposerDraft(in: thread, matching: proof))
     let restored = editReceipt(removedNonce, id: removedId, status: "sent", seq: 13, rev: 13)
     await fake.answerHistory(2, with: #"{"entries":[\#(restored)]}"#)
     try #require(await until { !reopened.threadDraftBusy(thread) })
@@ -1395,13 +1397,83 @@ func replacingTheOnlyMissingFileAfterRelaunchRechecksPriorThreadSends() async th
     #expect(reopened.composerFiles(for: key).map(\.id) == [replacement.id])
     #expect(reopened.threadEditProofs[key] == proof)
 
-    reopened.removeComposerFile(replacement.id, for: key)
-    #expect(reopened.threadEditProofs[key] == proof)
-    reopened.clearComposerDraft(key)
+    #expect(reopened.discardRepairedComposerDraft(in: thread, matching: proof))
+    #expect(reopened.composerFiles(for: key).isEmpty)
+    #expect(!reopened.isRepairedComposerDraft(key))
     #expect(reopened.composerDraftRecalls[key] == nil)
-    #expect(reopened.threadEditProofs[key] == nil)
+    #expect(reopened.lastError == nil)
     #expect(fixture.storage.composerDraftRecalls[computer]?[key] == nil)
     #expect(fixture.storage.threadEditProofs[computer]?[key] == nil)
+    #expect(fixture.storage.composerDraftFiles[computer]?[key] == nil)
+    try #require(await until { !FileManager.default.fileExists(atPath: copy.path()) })
+}
+
+@MainActor @Test
+func discardingAnEmptyRepairedEditAfterTheThreadMovesSendsNormallyAfterReopen() async throws {
+    let fixture = EditFixture()
+    defer { fixture.erase() }
+    let computer = fixture.computer.id
+    let storage = fixture.storage
+    let key = thread.draftKey
+    let source = ThreadDraftRecall(computerId: computer, hostId: "h1", thread: thread, entryId: recalledEntryId, seq: 12)
+    var proof = SavedThreadEditProof(source: source)
+    proof.repaired = [UUID().uuidString: "failed-edit"]
+    let missing = SavedDraftFile(id: fixture.file.id, name: fixture.file.name)
+    let oldThread = WorkThread(botId: thread.botId, taskId: thread.taskId, threadId: "older-thread")
+    let pending = ThreadDraftRecall(computerId: computer, hostId: "h1", thread: oldThread, entryId: "pending-original", seq: 9)
+    let nonce = UUID().uuidString
+    let outbox = SharedStore.recalledThreadSendPrefix + nonce
+    storage.composerDraftRecalls[computer] = [key: [source], outbox: [pending]]
+    storage.threadEditProofs[computer] = [key: proof]
+    storage.composerDraftFiles[computer] = [key: [missing]]
+    storage.composerDrafts[computer] = [thread.botId: "Keep unrelated chat draft", outbox: "Keep pending edit"]
+    storage.threadEditRetries[computer] = [outbox: SavedThreadEditRetry(nonce: nonce)]
+
+    let first = FakeRemote(.ready(.direct))
+    let store = try await fixture.open(first)
+    defer { if !store.retired { store.retire() } }
+    let original = try JSONDecoder().decode(Entry.self, from: Data(originalRow().utf8))
+    let backup = try store.keepMovedThreadRecall(RecallAnswer(text: "Keep moved backup"), source: source, original: original)
+    #expect(!store.sendComposerDraft(to: thread.botId, draft: key, thread: thread))
+    try #require(store.lastError?.contains(missing.name) == true)
+    store.removeComposerFile(missing.id, for: key)
+    #expect(store.composerDraft(for: key).isEmpty && store.composerFiles(for: key).isEmpty)
+    let replacement = WorkThread(botId: thread.botId, taskId: thread.taskId, threadId: "thread-2")
+    await first.emit(threadRoster(rev: 11, threadId: replacement.threadId))
+    try #require(await until { store.rev == 11 && store.isCurrentDraftTarget(replacement) })
+    #expect(!store.discardRepairedComposerDraft(in: thread, matching: proof))
+    #expect(!store.discardRepairedComposerDraft(in: replacement, matching: SavedThreadEditProof(source: source)))
+    #expect(store.canDiscardRepairedComposerDraft(in: replacement))
+    await confirmation("Discard invalidates the composer's observed repair state") { changed in
+        withObservationTracking {
+            #expect(store.isRepairedComposerDraft(key))
+        } onChange: {
+            changed()
+        }
+        #expect(store.discardRepairedComposerDraft(in: replacement, matching: proof))
+    }
+    #expect(!store.isRepairedComposerDraft(key))
+    #expect(store.lastError == nil)
+    #expect(await first.historyRequests.isEmpty)
+    #expect(await editWrites(first).isEmpty)
+    store.retire()
+
+    let fake = FakeRemote(.ready(.direct))
+    let reopened = try await fixture.open(fake, rev: 11, threadId: replacement.threadId)
+    defer { reopened.retire() }
+    #expect(!reopened.isRepairedComposerDraft(key))
+    #expect(reopened.composerDraftRecalls[key] == nil)
+    #expect(reopened.composerDraft(for: thread.botId) == "Keep unrelated chat draft")
+    #expect(reopened.movedThreadEdits(for: replacement).contains { $0.id == backup && $0.text == "Keep moved backup" })
+    #expect(reopened.recalledThreadSends[nonce]?.retry.nonce == nonce)
+    #expect(reopened.composerDraft(for: outbox) == "Keep pending edit")
+    #expect(storage.threadEditRetries[computer]?[outbox]?.nonce == nonce)
+    reopened.setComposerDraft("New message", for: key)
+    #expect(reopened.sendComposerDraft(to: replacement.botId, draft: key, thread: replacement))
+    try #require(await until { await fake.sent == ["New message"] })
+    #expect(await editWrites(fake) == ["send"])
+    #expect(await fake.bodies["send"]?["expectedThreadId"] == replacement.threadId)
+    #expect(await fake.historyRequests.isEmpty)
 }
 
 private enum RepairedEditHistory: CaseIterable, Sendable {

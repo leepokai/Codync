@@ -134,7 +134,7 @@ public final class BotStore {
     public internal(set) var historyComplete: Set<String> = []
     var composerDrafts: [String: String] = [:]
     @ObservationIgnored var composerDraftRecalls: [String: [ThreadDraftRecall]] = [:]
-    @ObservationIgnored var threadEditProofs: [String: SavedThreadEditProof] = [:]
+    var threadEditProofs: [String: SavedThreadEditProof] = [:]
     @ObservationIgnored var checkedDraftRecalls: [ThreadDraftRecall: RecalledDraftEvidence] = [:]
     var submittingThreadDrafts: Set<WorkThread> = []
     @ObservationIgnored var recalledDraftVersions: [String: UUID] = [:]
@@ -148,7 +148,8 @@ public final class BotStore {
     var artifactEpoch = 0
     /// The agents' model lists this computer gave (`models(for:)`): a model panel opens on one at once.
     private var modelLists: [AgentLogin: AgentModels] = [:]
-    public var lastError: String?
+    @ObservationIgnored var recalledDraftErrorKey: String?
+    public var lastError: String? { didSet { recalledDraftErrorKey = nil } }
     /// The open conversation (navigation path).
     public var selection: String?
     /// The remote screen viewer (iPhone); `codync://screen` opens it.

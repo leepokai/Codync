@@ -50,6 +50,7 @@ struct Composer: View {
     @State private var starting: Task<Void, Never>?
     /// Why a Plan item just chosen opens no plan thread here (the bot's `planUnavailable`), shown as a notice.
     @State private var planHeldBack: String?
+    @State private var discardingEdit: SavedThreadEditProof?
 
     private var bot: Bot? { model.bots[botId] }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
@@ -316,6 +317,7 @@ struct Composer: View {
                 .padding(.top, 8)
             HStack(spacing: 8) {
                 if canAttach { addButton }
+                discardEditButton
                 Spacer(minLength: 0)
                 // A bot's own chat: a group's bots each run on their own; a thread, on its task's agent, fixed.
                 if let start { start.controls }
@@ -332,6 +334,16 @@ struct Composer: View {
             }
         }
         .padding(8)
+        .confirmation("Discard the draft and its attachments?", isPresented: Binding(
+            get: { discardingEdit != nil }, set: { if !$0 { discardingEdit = nil } }
+        )) {
+            guard let thread, let proof = discardingEdit else { return [] }
+            return [DialogAction("Delete", destructive: true) {
+                withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
+                    if model.discardRepairedComposerDraft(in: thread, matching: proof) { draft = "" }
+                }
+            }]
+        }
         .onChange(of: draftKey, initial: true) {
             dictation.stop()
             draft = model.composerDraft(for: draftKey)
@@ -378,6 +390,14 @@ struct Composer: View {
         .padding(.leading, 18)
         .padding(.trailing, 6)
         .padding(.top, 6)
+    }
+
+    @ViewBuilder private var discardEditButton: some View {
+        if let thread, draftKey == thread.draftKey, ownsDraft, model.isRepairedComposerDraft(draftKey) {
+            IconButton("Delete", systemImage: "trash") { discardingEdit = model.threadEditProofs[draftKey] }
+                .disabled(!model.canDiscardRepairedComposerDraft(in: thread))
+                .accessibilityIdentifier("discard-repaired-thread-edit")
+        }
     }
 
     /// The camera, photos, files or the clipboard, from a system menu; dropping files on the box works too. In a bot's own chat on a

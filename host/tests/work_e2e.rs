@@ -8,8 +8,12 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-async fn wait<T>(what: &str, mut check: impl AsyncFnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(30);
+async fn wait<T>(what: &str, check: impl AsyncFnMut() -> Option<T>) -> T {
+    wait_within(what, Duration::from_secs(30), check).await
+}
+
+async fn wait_within<T>(what: &str, within: Duration, mut check: impl AsyncFnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + within;
     loop {
         if let Some(found) = check().await {
             return found;
@@ -582,7 +586,9 @@ async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_st
     assert_eq!(now["status"], "working", "{now}");
     release(&host, &bot, "review");
     let asked = "What you left running has ended";
-    let prompts = wait("the host to ask for the report", async || {
+    // The host looks for what a thread left running every 15 s (`DETACHED_EVERY`): a look that still finds it (it
+    // ends a moment after `release`, later on a loaded machine) leaves the next one 15 s on, past a 30 s wait.
+    let prompts = wait_within("the host to ask for the report", Duration::from_secs(60), async || {
         let prompts = host.log(&bot, "prompts.jsonl");
         prompts.iter().any(|p| p["text"].as_str().unwrap_or_default().contains(asked)).then_some(prompts)
     })

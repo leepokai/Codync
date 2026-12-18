@@ -184,7 +184,7 @@ caught, function names, and file names and line numbers inside Codync's code (on
 code addresses and binary UUIDs instead); an absolute path keeps only its file name. Never the
 error's message: only a panic message or a handled failure's name written as a literal in the
 code, the fixed start of a runtime panic whose rest carries data (`OS can't spawn worker thread`,
-`index out of bounds`), an Electron crash reason, helper name and exit code, the failed
+`index out of bounds`) with the number of an OS error at its end (`(os error 1455)`, not its text), an Electron crash reason, helper name and exit code, the failed
 step and HRESULT of a Windows notification, or a signal name. Release host builds are
 stripped, so a host panic is its location only.
 

@@ -206,6 +206,13 @@ pub fn own_action_approval(hub: &Hub, action: OwnAction, how: Approved) {
     capture(hub, Event::OwnActionApproval, Map::from_iter(props));
 }
 
+/// Reports one of Codync's own actions moving on (`StoredAction`); never what it does.
+pub fn stored_action(hub: &Hub, kind: &str, outcome: &str, restored: bool) {
+    let props =
+        [("kind".into(), kind.into()), ("outcome".into(), outcome.into()), ("restored".into(), restored.into())];
+    capture(hub, Event::StoredAction, Map::from_iter(props));
+}
+
 /// What a coding agent's session did with its Network mailbox.
 #[derive(Clone, Copy)]
 pub enum SessionAction {

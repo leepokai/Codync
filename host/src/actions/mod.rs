@@ -122,7 +122,7 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
     };
     hub.store.insert_action(&row)?;
     // From here a call dropped (even before its card is up) takes its row with it.
-    let abandoned = Abandoned { hub, row: Some(&row) };
+    let mut abandoned = Abandoned { hub, row: Some(&row) };
     let (title, detail, action) = (ask.title, ask.detail, row.id.clone());
     let posted =
         hand_over(hub, caller, Handed::Approval, POSTED, |reply| Cmd::ShowAction { title, detail, action, reply })
@@ -135,7 +135,7 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
         return Err(e);
     }
     let answer = until_ended(hub, &row).await;
-    drop(abandoned.disarm());
+    abandoned.row = None;
     answer
 }
 
@@ -143,9 +143,9 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
 /// call stopped waiting (the agent cancelled it, or its MCP server gave up), unless the host is on its way out: then
 /// the next host keeps it for a kept agent.
 async fn wait(hub: &Hub, row: &ActionRow) -> Result<Value> {
-    let abandoned = Abandoned { hub, row: Some(row) };
+    let mut abandoned = Abandoned { hub, row: Some(row) };
     let answer = until_ended(hub, row).await;
-    drop(abandoned.disarm());
+    abandoned.row = None;
     answer
 }
 
@@ -176,13 +176,6 @@ struct Abandoned<'a> {
     hub: &'a Hub,
     /// None once the call heard how it ended.
     row: Option<&'a ActionRow>,
-}
-
-impl Abandoned<'_> {
-    fn disarm(mut self) -> Self {
-        self.row = None;
-        self
-    }
 }
 
 impl Drop for Abandoned<'_> {
@@ -238,12 +231,17 @@ async fn execute(hub: Arc<Hub>, id: String, restored: bool) {
     if !hub.move_action(&start).unwrap_or(false) {
         return;
     }
-    let done = match (Kind::parse(&row.kind).filter(|_| row.version == VERSION), readable(&row.access)) {
+    let done = match (kind_of(&row), readable(&row.access)) {
         (Some(kind), true) => exec::run(&hub, kind, &row.payload, true).await,
         (None, _) => Err(Refused::error("invalid", format!("this host can't do this {} action", row.kind))),
         (_, false) => Err(Refused::error("invalid", NO_ACCESS)),
     };
     finish(&hub, &row, &done, restored);
+}
+
+/// The kind of `row`, when this host can do it (its kind and payload format).
+fn kind_of(row: &ActionRow) -> Option<Kind> {
+    Kind::parse(&row.kind).filter(|_| row.version == VERSION)
 }
 
 /// Whether `access` is a level this host reads and lets a press go ahead under: unreadable, or Deny, isn't.
@@ -347,7 +345,7 @@ pub fn restore(hub: &Arc<Hub>) {
     for row in hub.store.actions_in(ActionState::Executing).unwrap_or_default() {
         let hub = hub.clone();
         tokio::spawn(async move {
-            let found = match Kind::parse(&row.kind).filter(|_| row.version == VERSION) {
+            let found = match kind_of(&row) {
                 Some(kind) => {
                     exec::loaded(&hub, kind).await;
                     exec::check(&hub, kind, &row.payload).await

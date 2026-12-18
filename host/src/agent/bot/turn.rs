@@ -773,14 +773,14 @@ impl Actor {
         }
     }
 
-    /// Expires the permission cards still unanswered: no one can answer them once their turn, or the actor, is
-    /// gone, and a pending card would stay in its chat's badge (`Store::badge`).
     /// The turn's cards of Codync's own actions expire with it (`restarted`: its agent goes with the host).
     pub(super) fn expire_action_cards(&mut self, restarted: bool) {
         self.action_cards.clear();
         crate::actions::turn_ended(&self.hub, &self.cfg.id, restarted);
     }
 
+    /// Expires the permission cards still unanswered: no one can answer them once their turn, or the actor, is
+    /// gone, and a pending card would stay in its chat's badge (`Store::badge`).
     pub(super) fn expire_perms(&mut self) {
         // The agent would wait on a card no one can answer any more: its request, dropped, answers `cancelled`.
         for (id, _answer) in self.perms.drain() {

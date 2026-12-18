@@ -481,10 +481,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
 
 /// Whether the call reached the host and its answer broke off (a host that restarted under it).
 fn broke_off(res: &reqwest::Result<reqwest::Response>) -> bool {
-    match res {
-        Ok(_) => false,
-        Err(e) => !e.is_connect(),
-    }
+    matches!(res, Err(e) if !e.is_connect())
 }
 
 /// How many more times an `awaitAction` whose own answer broke off asks again.

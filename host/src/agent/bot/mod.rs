@@ -28,6 +28,7 @@ mod elicitations;
 mod fallback;
 mod fast_mode;
 mod files;
+mod folder_trust;
 mod fork;
 mod handover;
 mod held;
@@ -244,6 +245,9 @@ pub(crate) struct Conn {
     command: String,
     /// True when this process was started with Antigravity's `--dangerously-skip-permissions` flag.
     pub(crate) turbo: bool,
+    /// Started with its agent's trust flag (`agent::folder_trust`): a process started before the user trusted the
+    /// folder stops before the next turn, so the next one gets it.
+    pub(crate) trusted: bool,
     /// What the agent said it can do with sessions besides creating them. A reopened session's replay is thrown away
     /// (`drop_replay`), as the host keeps the chat itself.
     sessions: Capabilities,

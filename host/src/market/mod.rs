@@ -22,6 +22,7 @@ pub mod agent_sign_in;
 pub mod composio;
 pub mod connector_update;
 pub mod details;
+pub mod folder_trust;
 pub mod health;
 pub mod logins;
 pub mod oauth;

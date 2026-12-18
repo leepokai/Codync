@@ -446,6 +446,16 @@ pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
     task_of(store, cfg)?.setup.cwd
 }
 
+/// The project thread `cfg` made its Codync worktree of (`worktree::is_worktree`): its task's folder, as the host
+/// saved it, never read from the worktree. None for any other folder.
+pub fn worktree_project(store: &Store, cfg: &BotConfig) -> Option<String> {
+    if !cfg.is_thread() || !is_worktree(&cfg.cwd) {
+        return None;
+    }
+    let owner = store.bot(cfg.thread_of.as_deref()?).ok().flatten()?;
+    Some(task_of(store, cfg)?.folder(&owner.config))
+}
+
 /// Changes the task thread `cfg` works on, for a change whose loss only costs a detail (`what`, for the log).
 fn update(hub: &Hub, cfg: &BotConfig, what: &str, change: impl FnOnce(&mut Task)) -> bool {
     let Some(bot) = cfg.thread_of.as_deref() else { return false };

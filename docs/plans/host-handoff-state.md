@@ -1,7 +1,7 @@
 # Host handoff state: the database as the source of truth
 
 **Status: approved** (2026-12-12; the owner approved the design and every recommendation, see
-[decisions](#decisions)). Phases 0 and 1 are built; later phases are not started. The owner asked for the host's in-memory working state to be recorded through one
+[decisions](#decisions)). Phases 0, 1 and 2(a) are built; 2(b), 2(c) and later phases are not started. The owner asked for the host's in-memory working state to be recorded through one
 database mechanism, so that whatever a new host needs from the old one goes through a single consistent design and
 fewer things are forgotten ("盡量把在 RAM 裡面的工作狀態都 DUMP 出來透過統一 DB 架構紀錄，未來 host 有新的需要交接的資料也可以透過一致化的架構減少錯誤").
 
@@ -328,8 +328,13 @@ Each phase is its own PR into `dev`, through after-code-change.
      `executing` (the last two set in the database between the hosts, its card answered as a press leaves it) and
      checks what the next host does; `actions::tests` covers the same states and the stale, denied, cancelled and
      unreadable-level cases on a test hub.
-   - Approved and executing actions found at start wait for what they read to be loaded: a dev server's for the
-     saved servers (`DevServers::restored`), which come back in the background after `Hub::start`.
+   - Approved and executing actions found at start are read before a press can move any (`actions::restore`) and run
+     once the bots' actors are up (`Resume::run`), each after what it reads is loaded: a dev server's for the saved
+     servers (`DevServers::restored`), which come back in the background after `Hub::start`.
+   - Limit: only a dev server start (its folder and command), a `create_bot` (its id, made before the card) and a
+     workflow run (its request key) can be checked after a cut-off (`actions::exec::check`). An `update_bot` or a
+     workflow save cut off while it ran always fails "interrupted by a host restart; check before retrying", even when
+     it finished.
    - A row whose payload `version` this host doesn't know fails rather than runs.
    - A failure nobody waits on any more (a restored run) leaves an error notice where its card is.
 3. **The actor row.** `Durable`, the `durable` table, `#[derive(Handoff)]` on `Actor`/`Conn`, `Kept` and

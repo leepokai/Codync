@@ -36,12 +36,16 @@ on:
 permissions:
   contents: read
 
+# A targeted manual run (only or scenario) has a group of its own, so it never cancels the full run of the same branch.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.only }}-${{ inputs.scenario }}
   cancel-in-progress: true
 
 jobs:
   check:
+    # The release gate requires `agent-upstream / check` (tools/pr-gate.py RELEASE_CHECKS): a targeted manual run tests
+    # only part of the agents, so it reports under another name and never stands in for the full check.
+    name: ${{ (inputs.only || inputs.scenario) && 'check (targeted)' || 'check' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -51,9 +55,12 @@ jobs:
       - name: Install Rust (rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
+      # zizmor's cache-poisoning (the release-branch push trigger): release branches only restore what the scheduled run
+      # on main saved; pull request runs can't write main's scope, and the job publishes nothing (it runs the agents
+      # against a mock and exits).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: host
+          workspaces: host # zizmor: ignore[cache-poisoning] -- see the comment above the step
           shared-key: agent-upstream
           # The nightly run on main saves it; PRs and release branches only read it (rust-cache.yml says why).
           save-if: ${{ github.event_name == 'schedule' }}
@@ -63,6 +70,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          # Nothing to cache: npm ci reads the lockfile, and a restored cache would be one more thing a release run trusts.
+          package-manager-cache: false
       - working-directory: tools/agent-upstream
         run: npm ci
       # A harness the host knows by name runs only when its CLI is on the computer: the latest of each, from npm where it

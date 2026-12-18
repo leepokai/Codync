@@ -19,6 +19,7 @@ import { driver, sleep } from "./driver.mjs";
 import { turnOf } from "./model.mjs";
 import { stopDaemons, stopHost } from "./processes.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
+import { checkSelection, scenariosOf } from "./selection.mjs";
 
 const REGISTRY = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
@@ -28,8 +29,8 @@ const flag = (name) => (flags.includes(name) ? flags[flags.indexOf(name) + 1] : 
 const all = flags.includes("--all");
 const only = flag("--only");
 const picked = flag("--scenario")?.split(",");
-for (const name of picked ?? []) if (!SCENARIOS.some((s) => s.name === name)) throw new Error(`no scenario ${name}: ${SCENARIOS.map((s) => s.name).join(", ")}`);
 const accepted = JSON.parse(readFileSync(new URL("accepted.json", import.meta.url), "utf8")).agents;
+checkSelection(accepted, SCENARIOS, only, picked);
 const registry = await (await fetch(REGISTRY, { signal: AbortSignal.timeout(30_000) })).json();
 const latest = Object.fromEntries(registry.agents.map((agent) => [agent.id, agent.version]));
 
@@ -47,7 +48,11 @@ for (const [id, { backend, version = "-", mode, registry: listed = true, server,
     rows.push({ id, scenario: "-", version, now, result: "unchanged" });
     continue;
   }
-  const scenarios = SCENARIOS.filter((s) => (!s.agents || s.agents.includes(backend)) && (!picked || picked.includes(s.name)));
+  const scenarios = scenariosOf(SCENARIOS, backend, picked);
+  if (!scenarios.length) {
+    console.log(`${id}: none of ${picked.join(", ")} runs on ${backend}`);
+    continue;
+  }
   console.log(`${id} ${version} -> ${now}: ${scenarios.map((s) => s.name).join(", ")} on ${backend}`);
   const at = Date.now();
   for (const result of await runAgent(backend, mode, scenarios, server)) {

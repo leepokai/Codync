@@ -812,7 +812,7 @@ func historyShowingAThreadSendWithoutAReplyKeepsItsRetryCopy(untilLive: Bool) as
 }
 
 private enum QueuedRemovalReconnect: CaseIterable, Sendable {
-    case acknowledged, lostReply, alreadySent, stillQueued
+    case acknowledged, lostReply, alreadySent, stillQueued, cancelled
 }
 
 @MainActor @Test(arguments: QueuedRemovalReconnect.allCases)
@@ -822,8 +822,8 @@ private func reconnectChecksOnlyTheMessageAskedToBeRemoved(_ outcome: QueuedRemo
     func row(_ id: String, seq: Int, rev: Int, status: String) -> String {
         #"{"id":"\#(id)","seq":\#(seq),"botId":"thread-1","rev":\#(rev),"kind":"user","turn":1,"data":{"text":"Waiting","status":"\#(status)"},"createdAt":1,"updatedAt":1}"#
     }
-    let waiting = row("q1", seq: 1, rev: 2, status: "queued")
-    let other = row("q2", seq: 2, rev: 3, status: "queued")
+    let waiting = row("q1", seq: 2, rev: 2, status: "queued")
+    let other = row("q2", seq: 3, rev: 3, status: "queued")
     await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(waiting)}"#)
     try #require(await until { store.rev == 2 })
     let queued = try #require(store.threadEntries[thread.threadId]?.first)
@@ -854,12 +854,18 @@ private func reconnectChecksOnlyTheMessageAskedToBeRemoved(_ outcome: QueuedRemo
     #expect(history.map(\.id) == ["q2"])
     #expect(transcript().queue(working: true).map(\.id) == ["q1", "q2"])
     try #require(await until { await fake.historyRequests.count == 1 })
-    #expect(await fake.bodies["history"] == ["botId": "thread-1", "entryId": "q1"])
+    #expect(await fake.historyRequests == [3])
+    #expect(await fake.bodies["history"] == ["botId": "thread-1"])
+    let body = try #require(await fake.rawBodies["history"])
+    let query = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+    #expect(query["limit"] as? Int == 1)
     let exact: String
     switch outcome {
-    case .acknowledged, .lostReply: exact = #"{"entries":[]}"#
-    case .alreadySent: exact = #"{"entries":[\#(row("q1", seq: 1, rev: 4, status: "sent"))]}"#
-    case .stillQueued: exact = #"{"entries":[\#(row("q1", seq: 1, rev: 4, status: "queued"))]}"#
+    case .acknowledged: exact = #"{"entries":[]}"#
+    case .lostReply: exact = #"{"entries":[\#(row("prior", seq: 1, rev: 1, status: "sent"))]}"#
+    case .alreadySent: exact = #"{"entries":[\#(row("q1", seq: 2, rev: 4, status: "sent"))]}"#
+    case .cancelled: exact = #"{"entries":[\#(row("q1", seq: 2, rev: 4, status: "cancelled"))]}"#
+    case .stillQueued: exact = #"{"entries":[\#(row("q1", seq: 2, rev: 4, status: "queued"))]}"#
     }
     await fake.answerHistory(0, with: exact)
     switch outcome {
@@ -867,6 +873,8 @@ private func reconnectChecksOnlyTheMessageAskedToBeRemoved(_ outcome: QueuedRemo
         #expect(await until { transcript().rest.map(\.id) == ["q2"] })
     case .alreadySent:
         #expect(await until { transcript().rest.first?.data.status == "sent" })
+    case .cancelled:
+        #expect(await until { transcript().rest.first?.data.status == "cancelled" })
     case .stillQueued:
         #expect(await until { transcript().queue(working: true).first?.rev == 4 })
     }

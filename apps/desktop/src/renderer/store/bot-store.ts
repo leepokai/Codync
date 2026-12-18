@@ -1265,7 +1265,7 @@ export class BotStore extends BotSync {
 
   private queuedUnqueueRow({ threadId, entryId, seq }: RecalledThreadEntry) {
     return this.threadEntriesOf(threadId).find((row) => row.id === entryId && row.botId === threadId && row.seq === seq &&
-      row.kind === 'user' && row.data.status === 'queued' && !row.data.removed)
+      row.kind === 'user' && row.data.status === 'queued' && !row.data.removed && !isTold(row))
   }
 
   private checkThreadUnqueues() {
@@ -1278,7 +1278,7 @@ export class BotStore extends BotSync {
     if (!link || !matchesRecallHost(origin, link)) return
     const task = this.currentDraftTask(origin, link)
     const before = this.queuedUnqueueRow(origin)
-    if (!before || (task && task.thread !== origin.threadId)) {
+    if (!before || (task && (!task.talk || task.thread !== origin.threadId))) {
       this.threadUnqueues.delete(origin.entryId)
       return
     }
@@ -1286,22 +1286,29 @@ export class BotStore extends BotSync {
     const read = { stream: link.stream, pending: true }
     removal.read = read
     this.changed()
-    const current = () => sameDraftLink(this.acceptedThreadLink(), link) && this.threadUnqueues.get(origin.entryId) === removal &&
-      this.currentDraftTask(origin, link)?.thread === origin.threadId
+    const current = () => this.threadDraftLinkCurrent(origin, origin.threadId, link) &&
+      this.threadUnqueues.get(origin.entryId) === removal
     try {
       // This one-row window reaches the original seq; a newest page may not.
       const rows = await link.stream.client.history(origin.threadId, origin.seq + 1, 1)
       const held = this.queuedUnqueueRow(origin)
       if (!current() || !held) return
-      const delivery = originalDelivery(rows, origin)
-      if (delivery === 'unconfirmed') return
-      const row = rows[0]
-      if (row?.id === origin.entryId && this.threadRowSuperseded(row)) return
-      if (delivery === 'absent') {
-        if (held.rev !== before.rev) return
+      if (!Array.isArray(rows) || rows.length > 1) return
+      const [row] = rows
+      if (rows.length && (!row || typeof row.id !== 'string' || !row.id.trim() || row.id.startsWith('local-') ||
+          row.botId !== origin.threadId || typeof row.kind !== 'string' || !row.kind.trim() ||
+          !Number.isSafeInteger(row.seq) || row.seq <= 0 || row.seq > origin.seq ||
+          !Number.isSafeInteger(row.rev) || row.rev <= 0 || !row.data || typeof row.data !== 'object' || Array.isArray(row.data) ||
+          (row.seq === origin.seq) !== (row.id === origin.entryId))) return
+      if (row?.id === origin.entryId) {
+        if (row.kind !== 'user' || isTold(row) || this.threadRowSuperseded(row) ||
+            (row.data.clientNonce && held.data.clientNonce && row.data.clientNonce !== held.data.clientNonce)) return
+        if (row.rev > held.rev && !this.reconcileSavedThreadEdit(row, link.stream, { botId: origin.botId, queueRemoval: true })) {
+          this.mergeThread(origin.threadId, [row])
+        }
+      } else {
+        if (held !== before) return
         this.discardUnqueuedThreadRow(held)
-      } else if (row && !this.reconcileSavedThreadEdit(row, link.stream, { botId: origin.botId })) {
-        this.mergeThread(origin.threadId, [row])
       }
       this.threadUnqueues.delete(origin.entryId)
     } catch (error) {
@@ -1599,7 +1606,9 @@ export class BotStore extends BotSync {
       (botId === undefined || origin.botId === botId))
   }
 
-  private reconcileSavedThreadEdit(entry: Entry, stream: Readonly<EventStream>, { live = false, botId }: { live?: boolean; botId?: string } = {}) {
+  private reconcileSavedThreadEdit(entry: Entry, stream: Readonly<EventStream>, {
+    live = false, botId, queueRemoval = false,
+  }: { live?: boolean; botId?: string; queueRemoval?: boolean } = {}) {
     for (const [nonce, slot] of this.threadEditSlots) {
       const edit = this.draftFiles.savedThreadEdits.get(slot)
       if (!edit || !matchesSavedThreadEdit(entry, edit, slot) || !this.matchesEditReceiptScope(nonce, stream, botId)) continue
@@ -1609,7 +1618,7 @@ export class BotStore extends BotSync {
       this.threadSendReceipts.delete(nonce)
       if (!acceptsThreadEdit(entry)) {
         this.unstreamedSends.delete(nonce)
-        const cancelled = entry.data.status === 'cancelled' && (live || !entry.data.removed)
+        const cancelled = entry.data.status === 'cancelled' && (live || queueRemoval || !entry.data.removed)
         if (cancelled || (entry.data.removed && typeof entry.data.recalled === 'number')) {
           this.mergeThread(entry.botId, [entry])
           this.discardFromThread(local)

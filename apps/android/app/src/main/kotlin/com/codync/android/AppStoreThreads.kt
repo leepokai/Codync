@@ -37,7 +37,7 @@ sealed interface ThreadSendEvidence {
  * A thread's transcript opened: as the computer has it (newest 500), kept current from `threadEntry` events until
  * [closeThread].
  */
-internal suspend fun AppStore.loadThread(botId: String, threadId: String,
+internal suspend fun AppStore.loadThread(botId: String, threadId: String, onLoaded: () -> Unit = {},
     acceptedLink: suspend () -> ThreadDraftLink = { waitForReady { _, _ -> acceptedThreadDraftLink() } },
 ) {
     // Held before the computer answers, so entries arriving meanwhile are kept and merged.
@@ -49,7 +49,8 @@ internal suspend fun AppStore.loadThread(botId: String, threadId: String,
     val request = body("botId" to botId, "threadId" to threadId)
     val entries = entriesOf(link?.write?.invoke("threadEntries", 20_000) { request } ?: hostCall("threadEntries", request, 20_000))
     receiveThreadHistory(threadId, epoch, entries, link)
-    if (link != null) recoverThreadUnqueues(botId, threadId, entries, link)
+    onLoaded()
+    if (link != null) recoverThreadUnqueues(botId, threadId, link)
 }
 
 internal suspend fun AppStore.receiveThreadHistory(threadId: String, epoch: Int, entries: List<Entry>, link: ThreadDraftLink? = null) {
@@ -314,7 +315,7 @@ internal fun AppStore.unqueueThread(botId: String, taskId: String, entry: Entry,
         command("unqueue", request, queuedKey(entry))
         return
     }
-    if (!entry.isQueued || entry.isRemoved || entry.isToldToThread || entry.id.isBlank() || entry.seq <= 0) return
+    if (!entry.isQueued || entry.isRemoved || entry.isToldToThread || !entry.isPersistedThreadRow()) return
     val check = ThreadUnqueue(target, link.sync, entry)
     action(queuedKey(entry)) {
         link.write("unqueue", 20_000) {
@@ -330,37 +331,48 @@ private fun AppStore.isCurrentThreadUnqueue(check: ThreadUnqueue, link: ThreadDr
     link.isCurrent() && now.threadRetrySync() == link.sync && check.isHeld(now) && check.target.computerId == id &&
         now.matchesThreadSendTarget(check.target)
 
-private suspend fun AppStore.recoverThreadUnqueues(botId: String, threadId: String, page: List<Entry>, link: ThreadDraftLink) {
-    if (threadUnqueues.isEmpty()) return
-    val listed = page.filter { it.botId == threadId }.mapTo(mutableSetOf(), Entry::id)
+private suspend fun AppStore.recoverThreadUnqueues(botId: String, threadId: String, link: ThreadDraftLink) {
     val checks = threadUnqueues.values.filter {
-        it.target.botId == botId && it.target.threadId == threadId && it.sync != link.sync && it.entry.id !in listed
+        it.target.botId == botId && it.target.threadId == threadId && it.sync != link.sync
     }
-    for (check in checks) recoverThreadUnqueue(check, link)
+    for (check in checks) try {
+        recoverThreadUnqueue(check, link)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        android.util.Log.w("Codync", "Couldn't confirm the thread removal: ${error.javaClass.simpleName}")
+    }
 }
 
 private suspend fun AppStore.recoverThreadUnqueue(check: ThreadUnqueue, link: ThreadDraftLink) {
     val entry = check.entry
     fun current(now: AppState) = threadUnqueues[entry.id] === check && isCurrentThreadUnqueue(check, link, now)
     if (!current(state.value)) return
-    // A partial transcript omits older rows as well as removed ones; ask for this id alone.
     val reply = link.write("history", 20_000) {
-        buildJsonObject { put("botId", entry.botId); put("entryId", entry.id); put("limit", 1) }
+        buildJsonObject { put("botId", entry.botId); put("beforeSeq", entry.seq + 1); put("limit", 1) }
     }
     if (!current(state.value)) return
     val rows = reply.jsonObject["entries"] as? JsonArray ?: throw IOException("Couldn't check the removed message.")
-    val found = rows.singleOrNull()?.let { Entry.decode(it.jsonObject) }
-    if (rows.isNotEmpty() && (found == null || found.botId != entry.botId || found.id != entry.id ||
-            found.seq != entry.seq || found.kind != entry.kind || found.rev < entry.rev)) return
+    if (rows.size > 1) return
+    val row = rows.singleOrNull()?.jsonObject?.let {
+        if (it["data"] !is JsonObject) throw IOException("Couldn't read the removed message.")
+        Entry.decode(it)
+    }
+    if (row != null && (!row.isPersistedThreadRow() || row.botId != entry.botId || row.seq > entry.seq ||
+            (row.seq == entry.seq) != (row.id == entry.id))) return
+    val found = row?.takeIf { it.id == entry.id }
+    if (found != null && (found.kind != entry.kind || found.isToldToThread || found.rev < entry.rev)) return
     historyChanges.withLock {
         currentCoroutineContext().ensureActive()
         updateThreadReceipts(streamReceipt = true) { now ->
             when {
                 !current(now) -> now
-                found != null -> now.receivingThreadHistory(entry.botId, link.sync.epoch, listOf(found), accepted = true)
-                else -> now.withoutStaleQueuedCopy(entry)
+                found == null -> now.withoutStaleQueuedCopy(entry)
+                found.rev > entry.rev -> now.receivingThreadHistory(entry.botId, link.sync.epoch, listOf(found), accepted = true)
+                else -> now
             }
         }
+        if (current(state.value)) threadUnqueues.remove(entry.id)
     }
 }
 

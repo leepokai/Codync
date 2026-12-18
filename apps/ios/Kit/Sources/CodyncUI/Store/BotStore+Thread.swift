@@ -1,5 +1,8 @@
 import CodyncKit
 import Foundation
+import OSLog
+
+private let log = Logger(subsystem: "com.pokai.Codync", category: "BotStore")
 
 enum ThreadSendEvidence: Equatable {
     case history
@@ -178,7 +181,7 @@ extension BotStore {
         guard link.epoch == epoch, acceptedDraftStamp == link.draftStamp, matchesRemovalScope(removal) else {
             throw HostError.unreachable
         }
-        guard queuedRow(for: removal) != nil else { return }
+        guard entry.seq > 0, entry.seq < .max, entry.rev > 0, queuedRow(for: removal) != nil else { return }
         do {
             try await link.client.unqueue(botId: thread.botId, entryId: entry.id, taskId: thread.taskId)
         } catch let error as HostError where error.isTransient {
@@ -211,26 +214,45 @@ extension BotStore {
     private func reconcileThreadQueueRemoval(_ removal: ThreadQueueRemoval, queued: Entry, on link: ThreadWriteLink) async {
         let id = queued.id
         let thread = removal.thread.threadId
-        // The bounded transcript may omit a queued row. Only the exact history lookup proves absence.
-        guard let rows = try? await link.client.history(botId: thread, entryId: id, threadWriteLink: link.generation),
-              (try? await link.client.threadWriteGeneration() == link.generation) == true,
-              !unreadable, acceptedDraftStamp == link.draftStamp, pendingThreadRemovals[id]?.checkedOn == link.draftStamp else { return }
-        pendingThreadRemovals[id] = nil
-        guard matchesRemovalScope(removal), queuedRow(for: removal) == queued else { return }
-        if rows.isEmpty {
-            // No removal revision was returned: hide the stale row without settling an outstanding send.
-            var removed = queued
-            removed.data.removed = true
-            putThreadEntry(removed, thread: thread)
-        } else if rows.count == 1, let row = rows.first, removal.matches(row), row.rev >= queued.rev {
-            putThreadEntry(row, thread: thread)
-            threadHistoryRevision = max(threadHistoryRevision, row.rev)
+        let rows: [Entry]
+        do {
+            rows = try await link.client.history(botId: thread, beforeSeq: queued.seq + 1, limit: 1, threadWriteLink: link.generation)
+            guard try await link.client.threadWriteGeneration() == link.generation else { return }
+            try Task.checkCancellation()
+        } catch is CancellationError {
+            return
+        } catch {
+            log.debug("Couldn't confirm the thread removal: \(String(describing: type(of: error)))")
+            return
         }
+        guard !unreadable, acceptedDraftStamp == link.draftStamp, historyLinkGeneration == link.generation,
+              pendingThreadRemovals[id]?.checkedOn == link.draftStamp,
+              matchesRemovalScope(removal), queuedRow(for: removal) == queued, !threadEntryWasRemoved(queued) else { return }
+        guard rows.count <= 1 else { return }
+        if let row = rows.first {
+            guard row.botId == thread, !row.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !row.id.hasPrefix("local-"), !row.kind.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  row.seq > 0, row.seq <= queued.seq, row.rev > 0, (row.seq == queued.seq) == (row.id == id) else { return }
+            if row.id == id {
+                guard removal.matches(row), row.rev >= queued.rev else { return }
+                pendingThreadRemovals[id] = nil
+                if row.rev > queued.rev {
+                    putThreadEntry(row, thread: thread)
+                    threadHistoryRevision = max(threadHistoryRevision, row.rev)
+                }
+                return
+            }
+        }
+        pendingThreadRemovals[id] = nil
+        // Hide only the queued copy; the window did not carry a removal revision.
+        var removed = queued
+        removed.data.removed = true
+        putThreadEntry(removed, thread: thread)
     }
 
     private func matchesRemovalScope(_ removal: ThreadQueueRemoval) -> Bool {
         !retired && computer.id == removal.computer && hostId == removal.host && threadHistoryEpoch == removal.sentOn.epoch
-            && currentDraftTask(removal.thread)?.thread == removal.thread.threadId
+            && isCurrentDraftTarget(removal.thread)
     }
 
     private func queuedRow(for removal: ThreadQueueRemoval) -> Entry? {

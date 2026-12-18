@@ -2378,6 +2378,48 @@ test('a replacement stream applies the exact sent row and ignores stale absence 
   assert.equal(removals.length, 1)
 })
 
+test('a replacement stream applies the exact cancelled row without reviving its queue copy', async (t) => {
+  const { store, thread, queued, connect, removals, history, entries, setPage } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  removals[0]!.reply({})
+  await nextTurn()
+  await connect(133, 0)
+
+  const cancelled = { ...queued, rev: 133, data: { ...queued.data, status: 'cancelled' } }
+  history[0]!.reply({ entries: [cancelled] })
+  await nextTurn()
+  assert.deepEqual(entries(), [cancelled])
+
+  setPage([queued])
+  await store.loadThread(thread.botId, queued.botId)
+  assert.deepEqual(entries(), [cancelled])
+  assert.equal(removals.length, 1)
+})
+
+test('an unrelated, malformed, or stale point read does not confirm a thread removal', async (t) => {
+  const { store, thread, queued, connect, removals, history, entries } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  removals[0]!.reply({})
+  await nextTurn()
+
+  const preceding = { ...queued, id: 'earlier', seq: queued.seq - 1 }
+  const unconfirmed = [
+    [{ ...queued, id: 'another-row' }],
+    [{ ...preceding, botId: 'another-thread' }],
+    [{ ...preceding, kind: '' }],
+    [{ ...queued, rev: queued.rev - 1, data: { status: 'cancelled' } }],
+    [{ ...queued, id: 'newer', seq: queued.seq + 1 }],
+    [preceding, queued],
+  ]
+  for (const [index, rows] of unconfirmed.entries()) {
+    await connect(133 + index, 0)
+    history[index]!.reply({ entries: rows })
+    await nextTurn()
+    assert.deepEqual(entries(), [queued])
+  }
+  assert.equal(removals.length, 1)
+})
+
 test('a replacement stream keeps the exact queued row actionable', async (t) => {
   const { store, thread, queued, connect, removals, history, entries } = await storeWithDeferredUnqueue(t)
   store.unqueue(queued, thread)

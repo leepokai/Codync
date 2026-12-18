@@ -45,13 +45,20 @@ struct ThreadRow {
 
 impl ThreadRow {
     fn stale_queue_copy(&self, row: &Entry) -> bool {
-        self.absent && self.entry.id == row.id && row.queued() && row.data["removed"] != true
+        self.absent
+            && self.entry.id == row.id
+            && row.queued()
+            && row.data["removed"] != true
+            && row.rev.unwrap_or_default() <= self.entry.rev.unwrap_or_default()
     }
 }
 
 struct PendingThreadRemoval {
+    bot: String,
+    task: String,
     thread: String,
     seq: i64,
+    rev: i64,
     epoch: u64,
     connection: u64,
     check: Option<Uuid>,
@@ -629,7 +636,7 @@ impl App {
             return;
         }
         let connection = self.mirror_connection();
-        for (id, removal) in &mut self.thread_entries.removals {
+        for removal in self.thread_entries.removals.values_mut() {
             if removal.connection == connection {
                 continue;
             }
@@ -638,7 +645,7 @@ impl App {
             removal.check = Some(request);
             self.client.spawn_call(
                 "history",
-                json!({"botId": removal.thread, "entryId": id, "beforeSeq": removal.seq.saturating_add(1), "limit": 1}),
+                json!({"botId": removal.thread, "beforeSeq": removal.seq + 1, "limit": 1}),
                 After::History(removal.thread.clone(), request),
                 self.tx.clone(),
             );
@@ -652,17 +659,23 @@ impl App {
         answer: &Result<Value, String>,
     ) -> bool {
         let Some((id, check)) =
-            self.thread_entries.removals.iter_mut().find(|(_, r)| r.thread == thread && r.check == Some(request))
+            self.thread_entries.removals.iter().find(|(_, r)| r.thread == thread && r.check == Some(request))
         else {
             return false;
         };
-        check.check = None;
-        let (id, seq, epoch, connection) = (id.clone(), check.seq, check.epoch, check.connection);
-        if self.accepts_mirror_reply(epoch)
+        let (id, seq, rev, epoch, connection) = (id.clone(), check.seq, check.rev, check.epoch, check.connection);
+        let same_task = self
+            .task_of(&check.bot, &check.task)
+            .is_some_and(|task| task.talk && task.thread.as_deref() == Some(thread));
+        if let Some(check) = self.thread_entries.removals.get_mut(&id) {
+            check.check = None;
+        }
+        if same_task
+            && self.accepts_mirror_reply(epoch)
             && self.thread_drafts_confirmed()
             && self.rpc_mirror_connection() == Some(connection)
         {
-            self.reconcile_thread_removal(thread, &id, seq, connection, answer);
+            self.reconcile_thread_removal(thread, &id, (seq, rev), connection, answer);
         }
         true
     }
@@ -671,7 +684,7 @@ impl App {
         &mut self,
         thread: &str,
         id: &str,
-        seq: i64,
+        (seq, revision): (i64, i64),
         connection: u64,
         answer: &Result<Value, String>,
     ) {
@@ -682,27 +695,52 @@ impl App {
                 return;
             }
         };
-        match entries {
-            Some([]) if self.send_receipts.accept_rpc_revision(connection, 0) => {
-                if let Some(row) = self.thread_entries.rows.get_mut(thread).and_then(|rows| rows.get_mut(&seq))
-                    && row.entry.id == id
-                    && row.entry.queued()
-                {
-                    row.absent = true;
+        let Some(held) = self.thread_entries.rows.get(thread).and_then(|rows| rows.get(&seq)) else {
+            return;
+        };
+        if held.entry.id != id || !held.entry.queued() || held.entry.told() || held.entry.data["removed"] == true {
+            return;
+        }
+        let held_rev = held.entry.rev.unwrap_or_default();
+        if let Some([entry]) = entries {
+            let Some((owner, row)) = Entry::parse(entry) else { return };
+            let rev = row.rev.unwrap_or_default();
+            if owner != thread
+                || row.id.trim().is_empty()
+                || row.id.starts_with("local-")
+                || entry["kind"].as_str().is_none_or(|kind| kind.trim().is_empty())
+                || row.seq <= 0
+                || row.seq > seq
+                || rev <= 0
+                || !row.data.is_object()
+                || (row.seq == seq) != (row.id == id)
+            {
+                return;
+            }
+            if row.id == id {
+                if row.kind != Kind::User || row.told() || rev < held_rev {
+                    return;
+                }
+                if !self.send_receipts.accept_rpc_revision(connection, rev) {
+                    return;
+                }
+                if rev > held_rev {
+                    let delivered =
+                        row.data["status"].as_str().is_none_or(|s| matches!(s, "queued" | "sent" | "completed"));
+                    self.keep_thread_row(thread, row, delivered, Some(connection));
                 }
                 self.thread_entries.removals.remove(id);
+                return;
             }
-            Some([entry]) => {
-                if let Some((owner, row)) = Entry::parse(entry)
-                    && owner == thread
-                    && row.id == id
-                    && row.seq == seq
-                    && self.send_receipts.accept_rpc_revision(connection, row.rev.unwrap_or_default())
-                {
-                    self.keep_thread_row(thread, row, true, Some(connection));
-                }
-            }
-            _ => {}
+        } else if !matches!(entries, Some([])) {
+            return;
+        }
+        if held_rev == revision
+            && self.send_receipts.accept_rpc_revision(connection, 0)
+            && let Some(row) = self.thread_entries.rows.get_mut(thread).and_then(|rows| rows.get_mut(&seq))
+        {
+            row.absent = true;
+            self.thread_entries.removals.remove(id);
         }
     }
 
@@ -1127,15 +1165,20 @@ impl App {
             Queued::SendNow => queued.first(),
             Queued::Remove => queued.last(),
         };
-        let picked = picked.map(|row| (row.id.clone(), row.seq));
+        let picked = picked.map(|row| (row.id.clone(), row.seq, row.rev));
         let connection = self.thread_drafts_confirmed().then(|| self.mirror_connection());
-        if self.on_queued(act, json!({"botId": s.bot, "taskId": s.task}), picked.as_ref().map(|(id, _)| id.as_str()))
-            && let (Queued::Remove, Some((id, seq)), Some(connection)) = (act, picked, connection)
+        if self.on_queued(act, json!({"botId": s.bot, "taskId": s.task}), picked.as_ref().map(|(id, _, _)| id.as_str()))
+            && let (Queued::Remove, Some((id, seq, Some(rev))), Some(connection)) = (act, picked, connection)
+            && (1..i64::MAX).contains(&seq)
+            && rev > 0
             && self.thread_draft_host().is_some()
         {
             let removal = PendingThreadRemoval {
+                bot: s.bot.clone(),
+                task: s.task.clone(),
                 thread: s.thread.clone(),
                 seq,
+                rev,
                 epoch: self.mirror_epoch(),
                 connection,
                 check: None,
@@ -1861,6 +1904,71 @@ mod tests {
     fn append_file(app: &mut App, file: PathBuf) {
         let Some(Overlay::Thread(thread)) = app.overlays.last_mut() else { panic!("thread is open") };
         thread.files.push(file);
+    }
+
+    #[tokio::test]
+    async fn a_preceding_history_row_confirms_only_the_requested_queue_removal() {
+        let mut app = test_app();
+        let receipts = SendReceipts::default();
+        let (connection, _) = receipts.begin_request();
+        app.on_msg(Msg::Connected { since: 0, connection, send_receipts: receipts });
+        hello(&mut app);
+        app.on_msg(writable_task());
+        let queued = |id, seq| {
+            json!({"id": id, "botId": "thread-1", "seq": seq, "rev": seq, "kind": "user",
+                "data": {"status": "queued"}})
+        };
+        stream_thread_entry(&mut app, &queued("removed", 2));
+        stream_thread_entry(&mut app, &queued("untouched", 3));
+
+        let previous = thread_entry(1, 1, "previous");
+        let mut wrong_thread = previous.clone();
+        wrong_thread["botId"] = "another-thread".into();
+        let mut malformed = previous.clone();
+        malformed["data"] = Value::Null;
+        for reply in [
+            Ok(json!({"entries": [queued("not-the-target", 2)]})),
+            Ok(json!({"entries": [wrong_thread]})),
+            Ok(json!({"entries": [malformed]})),
+            Ok(json!({"entries": [queued("untouched", 3)]})),
+            Err("timed out".to_owned()),
+        ] {
+            app.reconcile_thread_removal("thread-1", "removed", (2, 2), connection, &reply);
+            assert_eq!(app.thread_entries.queued("thread-1").len(), 2);
+        }
+        app.reconcile_thread_removal("thread-1", "removed", (2, 2), connection, &Ok(json!({"entries": [previous]})));
+
+        let ids = app.thread_entries.queued("thread-1").into_iter().map(|row| row.id.as_str()).collect::<Vec<_>>();
+        assert_eq!(ids, ["untouched"]);
+        stream_thread_entry(&mut app, &queued("removed", 2));
+        assert_eq!(app.thread_entries.queued("thread-1").len(), 1, "the stale row cannot come back");
+        let mut live = queued("removed", 2);
+        live["rev"] = 4.into();
+        stream_thread_entry(&mut app, &live);
+        assert_eq!(app.thread_entries.queued("thread-1")[0].rev, Some(4), "a newer live row still wins");
+    }
+
+    #[tokio::test]
+    async fn an_exact_thread_removal_read_preserves_a_later_revision() {
+        let mut app = test_app();
+        let receipts = SendReceipts::default();
+        let (connection, _) = receipts.begin_request();
+        app.on_msg(Msg::Connected { since: 0, connection, send_receipts: receipts });
+        hello(&mut app);
+        app.on_msg(writable_task());
+        let row = |rev, status| {
+            json!({"id": "asked", "botId": "thread-1", "seq": 2, "rev": rev, "kind": "user",
+            "data": {"status": status}})
+        };
+        stream_thread_entry(&mut app, &row(3, "queued"));
+        for answer in [json!({"entries": []}), json!({"entries": [row(2, "cancelled")]})] {
+            app.reconcile_thread_removal("thread-1", "asked", (2, 2), connection, &Ok(answer));
+            assert_eq!(app.thread_entries.queued("thread-1")[0].rev, Some(3));
+        }
+        let cancelled = Ok(json!({"entries": [row(4, "cancelled")]}));
+        app.reconcile_thread_removal("thread-1", "asked", (2, 2), connection, &cancelled);
+        assert!(app.thread_entries.queued("thread-1").is_empty());
+        assert_eq!(app.thread_entries.of("thread-1").next().unwrap().rev, Some(4));
     }
 
     fn send_across_reconnect(app: &mut App, added: Option<PathBuf>) -> Value {

@@ -31,6 +31,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -1710,9 +1711,12 @@ class RestoredHistoryTest {
                         }
                         "history" -> {
                             assertEquals(queued.botId, request.text("botId"))
-                            assertEquals(queued.id, request.text("entryId"))
+                            assertEquals(queued.seq + 1, request.before())
+                            assertEquals(1L, request.getValue("limit").jsonPrimitive.long)
+                            assertNull(request["entryId"])
                             assertEquals(listOf(queued, other), threadTranscript(state.value.threadEntries.getValue(queued.botId)).queue(true))
-                            page()
+                            val preceding = row(queued.seq - 1, queued.rev - 1).copy(botId = queued.botId, kind = "agent")
+                            if (ack == UnqueueReply.Lost) page(preceding) else page()
                         }
                         else -> error("Unexpected request: $method")
                     }
@@ -1732,12 +1736,15 @@ class RestoredHistoryTest {
         }
     }
 
-    private enum class RemovalCheck { LookupSent, LiveSent, TaskMoved, ComputerChanged, StreamReplaced }
+    private enum class RemovalCheck {
+        LookupSent, LookupCancelled, Stale, WrongIdentity, WrongThread, Malformed, LiveSent, TaskMoved, ComputerChanged, StreamReplaced
+    }
 
     @Test fun exactRemovalChecksKeepSentRowsAndCannotApplyOutsideTheirScope() {
         for (change in RemovalCheck.entries) withStore(query = { page() }, chatOpen = false) {
             val (task, queued) = openQueuedThread()
             val sent = queued.copy(rev = 310, data = buildJsonObject { put("status", "sent") })
+            val cancelled = sent.copy(data = buildJsonObject { put("status", "cancelled") })
             withHistoryStream(305, 0) {
                 state.first { it.threadRetrySync() != null }
                 val link = threadRpc { method, _ ->
@@ -1750,11 +1757,23 @@ class RestoredHistoryTest {
             val asked = CompletableDeferred<Unit>()
             val answer = CompletableDeferred<JsonElement>()
             val read = CompletableDeferred<Result<Unit>>()
-            fun expected() = if (change in listOf(RemovalCheck.LookupSent, RemovalCheck.LiveSent)) sent else queued
             suspend fun finish() {
-                answer.complete(if (change == RemovalCheck.LookupSent) page(sent) else page())
+                answer.complete(when (change) {
+                    RemovalCheck.LookupSent -> page(sent)
+                    RemovalCheck.LookupCancelled -> page(cancelled)
+                    RemovalCheck.Stale -> page(sent.copy(rev = queued.rev - 1))
+                    RemovalCheck.WrongIdentity -> page(sent.copy(id = "different"))
+                    RemovalCheck.WrongThread -> page(sent.copy(id = "preceding", seq = queued.seq - 1, botId = "different-thread"))
+                    RemovalCheck.Malformed -> buildJsonObject { put("entries", JsonArray(listOf(JsonPrimitive("row")))) }
+                    else -> page()
+                })
                 read.await().getOrThrow()
-                assertEquals(listOf(expected()), state.value.threadEntries[queued.botId])
+                val expected = when (change) {
+                    RemovalCheck.LookupSent, RemovalCheck.LiveSent -> sent
+                    RemovalCheck.LookupCancelled -> cancelled
+                    else -> queued
+                }
+                assertEquals(listOf(expected), state.value.threadEntries[queued.botId])
             }
             coroutineScope {
                 val reads = this
@@ -1787,6 +1806,56 @@ class RestoredHistoryTest {
             }
         }
     }
+
+    @Test fun aFailedQueueLookupDoesNotFailTheLoadedTranscriptAndCanBeRetriedOnRefresh() =
+        withStore(query = { page() }, chatOpen = false) {
+            val (task, queued) = openQueuedThread()
+            withHistoryStream(305, 0) {
+                state.first { it.threadRetrySync() != null }
+                val link = threadRpc { method, _ ->
+                    assertEquals("unqueue", method)
+                    JsonObject(emptyMap())
+                }
+                unqueueThread(BOT, task.id, queued) { link }
+                actions[queuedKey(queued)]?.join()
+            }
+
+            withHistoryStream(310, 0) {
+                state.first { it.threadRetrySync() != null }
+                val next = row(queued.seq + 1, 310).copy(botId = queued.botId, kind = "agent")
+                var lookups = 0
+                val asked = CompletableDeferred<Unit>()
+                val failLookup = CompletableDeferred<Unit>()
+                val loaded = CompletableDeferred<Unit>()
+                val link = threadRpc { method, _ ->
+                    when (method) {
+                        "threadEntries" -> page(next)
+                        "history" -> if (++lookups == 1) {
+                            asked.complete(Unit)
+                            failLookup.await()
+                            throw IOException("Lookup timed out")
+                        } else page()
+                        else -> error("Unexpected request: $method")
+                    }
+                }
+                coroutineScope {
+                    val read = async { loadThread(BOT, queued.botId, onLoaded = { loaded.complete(Unit) }) { link } }
+                    asked.await()
+                    try {
+                        assertTrue("transcript reports loaded while the lookup is pending", loaded.isCompleted)
+                        assertEquals(listOf(queued, next), state.value.threadEntries[queued.botId])
+                    } finally {
+                        failLookup.complete(Unit)
+                    }
+                    read.await()
+                }
+                assertEquals(listOf(queued, next), state.value.threadEntries[queued.botId])
+                assertEquals(1, lookups)
+                loadThread(BOT, queued.botId) { link }
+                assertEquals(listOf(next), state.value.threadEntries[queued.botId])
+                assertEquals(2, lookups)
+            }
+        }
 
     private suspend fun AppStore.openQueuedThread(): Pair<WorkTask, Entry> {
         val task = WorkTask("task-1", "Fix login", WorkStatus.Working, thread = "thread-1", talk = true)

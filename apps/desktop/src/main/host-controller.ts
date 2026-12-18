@@ -330,6 +330,8 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
     const probe = await probeHealth(baseURL, 2000)
     const token = await readToken()
     const bin = devPort === null ? this.binary : null
+    // An unreadable host may be a passing lock (an update, antivirus): tried again on each check.
+    if (bin && !this.expectedHash) this.expectedHash = await hashFile(bin)
     const check = () => hostProblem({
       probe,
       environment: identity.environment,
@@ -342,8 +344,9 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
     })
     let problem = check()
     if (problem?.reason === 'other_build' && probe.kind === 'host' && bin && !this.replaced.has(buildKey(probe.health))) {
-      // This app's host may have changed since the check began (an update, a rebuild): read it again first.
-      this.expectedHash = await hashFile(bin)
+      // This app's host may have changed since the check began (an update, a rebuild): read it again
+      // first, keeping the last good hash when it can't be read just then.
+      this.expectedHash = (await hashFile(bin)) ?? this.expectedHash
       problem = check()
       if (problem?.reason === 'other_build') {
         // Replaced right away, once per build: `install` stops the old service and waits for it to exit

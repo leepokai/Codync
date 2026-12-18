@@ -227,3 +227,22 @@ test('another build that survives its replacement is reported as other_build, on
   assert.deepEqual(failures, [{ stage: 'not_responding', reason: 'other_build', mismatch: 'hash' }])
   if (f.host.state.kind === 'failed') assert.match(f.host.state.message, /\/bundle\/codync-host/)
 })
+
+test("another build is still replaced once this app's host, unreadable at first, can be read", async () => {
+  const { f } = await checked((b) => { b.wrongBinary = true; b.binaryReadable = false }, 1)
+  assert.deepEqual(f.calls, [])
+  f.behavior.binaryReadable = true
+  await f.tick(5000)
+  await settle()
+  assert.deepEqual(f.calls, [['install', '--port', '19222']])
+})
+
+test("another build is replaced even when this app's host can't be read again just then", async () => {
+  const { f } = await checked(() => {}, 1)
+  assert.equal(f.host.state.kind, 'running')
+  f.behavior.wrongBinary = true
+  f.behavior.binaryReadable = false
+  await f.tick(5000)
+  await settle()
+  assert.deepEqual(f.calls, [['install', '--port', '19222']])
+})

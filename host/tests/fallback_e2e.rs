@@ -303,6 +303,39 @@ async fn a_stand_in_as_free_as_the_bots_mode_is_stored_and_a_lower_one_is_not() 
     assert_eq!(bot_value(&host, &lower).await["mode"], "acceptEdits", "the pick stays");
 }
 
+/// A thread on an agent without its bot's mode runs in the stand-in but never stores it: its mode is its bot's, which
+/// every host start gives back, so a stored stand-in was "put right" at each start (`approvals_sync_failed` `stale`).
+#[tokio::test]
+async fn a_threads_stand_in_mode_is_not_stored_on_it() {
+    let host = Host::start().await;
+    let bot = json!({"name": "Moded", "backend": "custom", "command": moded("own read-only agent-full-access"),
+        "connectors": [], "notify": false, "mode": "bypassPermissions"});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let folder = host.home.join("project");
+    std::fs::create_dir_all(&folder).expect("create the test folder");
+    let started =
+        host.call("startThread", json!({"botId": bot, "text": "Fix the login tests", "setup": {"cwd": folder}}));
+    let task = started.await["taskId"].clone();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let thread = loop {
+        let work = bot_value(&host, &bot).await["work"].clone();
+        let thread = work.as_array().expect("a list").iter().find(|t| t["id"] == task).map(|t| t["thread"].clone());
+        if let Some(thread) = thread.filter(Value::is_string) {
+            let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+            let ran = entries["entries"].as_array().expect("a list").iter();
+            if ran.clone().any(|e| e["data"]["text"] == "own mode agent-full-access") {
+                break thread.as_str().expect("a string").to_owned();
+            }
+        }
+        assert!(Instant::now() < deadline, "the thread never ran: {work}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the host's database");
+    let mode: Option<String> =
+        db.query_row("SELECT json_extract(config, '$.mode') FROM bots WHERE id = ?1", [&thread], |r| r.get(0)).unwrap();
+    assert_eq!(mode.as_deref(), Some("bypassPermissions"), "the thread keeps its bot's mode");
+}
+
 #[tokio::test]
 async fn a_step_with_only_freer_modes_moves_on_to_the_next() {
     let host = Host::start().await;

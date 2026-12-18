@@ -407,6 +407,7 @@ fn align_threads(hub: &Hub) {
         .collect();
     if let Err(error) = hub.store.save_bots(&aligned) {
         tracing::warn!(error = format!("{error:#}"), "couldn't give threads their bots' settings");
+        analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Save);
     }
 }
 

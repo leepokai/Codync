@@ -1,17 +1,15 @@
 //! Threads of one bot talking to each other, without the bot's chat in between: `tell_thread` and `work_status` as a
 //! thread has them. A message reaches only a thread that is working now (a turn, background work, or waiting on a
-//! card or another thread); a waiting or ended task refuses it, so nothing is kept for later or woken. It goes in as a
+//! card or an answer); a waiting or ended task refuses it, so nothing is kept for later or woken. It goes in as a
 //! message of that thread marked `fromThread`, at its next step where its agent takes one mid-turn (and the running
 //! turn already covers its level), else once its turn ends: a sibling never stops a turn. Asynchronous like all talk
-//! between agents (docs/architecture/conversation-runtime.md): with `reply` the call returns at once too, and the
-//! asker's task then waits (`ask_chat`'s wait, [`On::Thread`]) until the other thread sends it a message or its task
-//! ends. A thread that already waits on another can't be asked, so two never wait on each other. Every working thread
+//! between agents (docs/architecture/conversation-runtime.md): the call returns at once, and nothing waits for an
+//! answer; the other thread answers, if it does, with a message of its own. Every working thread
 //! of one bot takes part, whoever started it (the bot, the user, an outside app over MCP, a routine's run); never a
 //! plan thread, another bot's thread or a thread without a bot ([`takes_part`]). A message carries its sender's level
 //! (`super::level`), and the recipient handles it in a turn held to `min(level, its own mode)`
 //! (`docs/plans/trust-domains.md`).
 
-use super::ask_chat::{On, Waiting, counted};
 use super::level as msg_level;
 use super::tasks::{self, Kind, Status, Task};
 use super::tell;
@@ -27,7 +25,6 @@ use crate::store::{BotConfig, LimitKey};
 use anyhow::{Result, anyhow};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const STATUS: &str = "work_status";
@@ -39,18 +36,6 @@ pub const FROM: &str = "fromThread";
 /// The field of such a message's `data` that holds the id of the task it was sent to: the thread it waits in may work
 /// on another by the time it is dropped ([`undelivered`]).
 const TO: &str = "toTask";
-
-/// How a thread's wait for another thread ended: `thread_wait_ended`'s `outcome`.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub(super) enum WaitEnded {
-    /// The other thread sent it a message.
-    Answered,
-    /// The other thread's task ended or was set aside first.
-    TargetEnded,
-    /// Its own task ended or was set aside first.
-    Abandoned,
-}
 
 /// A thread's two tools, in place of the chat's of the same names.
 pub fn tools() -> Vec<Value> {
@@ -67,7 +52,6 @@ pub fn tools() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {
                 "thread": {"type": "string", "description": "The other thread's id, from work_status or from the message it sent you."},
                 "text": {"type": "string", "description": "What to tell it, standing alone: it sees nothing of your session."},
-                "reply": {"type": "boolean", "description": "You need its answer to go on. It comes later as a message of its own: go on with what doesn't depend on it, or end your turn, and your task waits until that thread sends you a message or ends. Refused for a thread that itself waits on another thread."},
             }, "required": ["thread", "text"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
         }),
@@ -158,18 +142,17 @@ fn status(hub: &Hub, me: &BotConfig) -> Result<Value> {
 }
 
 fn send(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<Value> {
-    let reply = args["reply"] == true;
-    let sent = deliver(hub, me, args, reply);
+    let sent = deliver(hub, me, args);
     let tasks = tasks::load(&hub.store, me.owner());
     let from = tasks::of_thread(&tasks, &me.id);
     let mut properties = match &sent {
         Ok(to) => {
             let after = from.is_some_and(|from| overlap::exchange(hub, &from.id, to).is_some());
-            json!({"outcome": "sent", "reply": reply, "afterOverlap": after})
+            json!({"outcome": "sent", "afterOverlap": after})
         }
         Err(error) => {
             let category = error.downcast_ref::<Refused>().map_or("other", |refused| refused.category);
-            json!({"outcome": "failed", "error": category, "reply": reply})
+            json!({"outcome": "failed", "error": category})
         }
     };
     let app = |task: &Task| task.started_by.is_some();
@@ -178,18 +161,13 @@ fn send(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<Value> {
         properties["toApp"] = app(to).into();
     }
     analytics::capture(hub, Event::ThreadMessaged, properties.as_object().cloned().unwrap_or_default());
-    let note = if reply {
-        "Sent. Its answer comes to you later as a message of its own: go on with what doesn't depend on it, or end \
-         your turn, and your task waits for it."
-    } else {
-        "Sent. It reads it at its next step, or once its current turn ends."
-    };
+    let note = "Sent. It reads it at its next step, or once its current turn ends.";
     sent.map(|id| json!({"thread": id, "note": note}))
 }
 
 /// Posts the message to the thread `args` name, under the box's lock, so its task can't end in between. Answers the
 /// task's id.
-fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<String> {
+fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<String> {
     let refused = |category, why: String| Refused::error(category, why);
     let id = tell::named(args)?;
     let text = args["text"].as_str().map(str::trim).filter(|t| !t.is_empty());
@@ -251,40 +229,6 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
             );
             return Err(refused("cant_hold", why));
         }
-        // If we ask for a reply, check that the target may answer back and our own agent can hold its level.
-        if reply {
-            let back_row = msg_level::between(hub, target_by.as_ref(), sender_by.as_ref());
-            let back_domain = msg_level::domain_on_owner(hub, &owner, target_by.as_ref()).min(back_row);
-            if !back_domain.sends() {
-                msg_level::record_cross_domain(
-                    hub,
-                    sender_by.as_ref(),
-                    target_by.as_ref(),
-                    "tell",
-                    back_domain,
-                    "refused",
-                );
-                let why =
-                    format!("{target_label}'s access rules don't allow it to send an answer back: send without reply");
-                return Err(refused(if back_row.sends() { "denied" } else { "app_rule" }, why));
-            }
-            let back_level = access::stricter(access::stricter(back_domain.ceiling(), level), local);
-            if back_level.is_ceiling() && !hub.ceilings.can_hold(&hub.store, me, back_level) {
-                msg_level::record_cross_domain(
-                    hub,
-                    sender_by.as_ref(),
-                    target_by.as_ref(),
-                    "tell",
-                    Level::of(back_level),
-                    "cant_hold",
-                );
-                let why = format!(
-                    "your agent has no mode careful enough to handle {target_label}'s answer at {}: send it without reply",
-                    Level::of(back_level).word()
-                );
-                return Err(refused("cant_hold", why));
-            }
-        }
         let mut data = json!({"text": text, "from": "host", FROM: from, TO: id});
         if level.is_ceiling() || sender_by.is_some() {
             msg_level::stamp(&mut data, level);
@@ -293,29 +237,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         if carried.is_ceiling() {
             data[msg_level::CARRIED] = true.into();
         }
-        if reply {
-            data["ask"] = true.into();
-        }
-        let ask = reply.then(|| {
-            let on =
-                On::Thread { thread: thread.id.clone(), task: target.id.clone(), from: named(hub, sender, target) };
-            Waiting { on }
-        });
-        // The waits change before the message goes out: the turn it starts must find them so.
-        let answered = open_wait(&mut hub.work.questions.locked(), &me.id, &thread.id, &target_label, ask)?;
-        let was_answer = answered.is_some();
-        let (entry, queued) = post_to(hub, &thread, data).inspect_err(|_| {
-            let mut waits = hub.work.questions.locked();
-            if reply {
-                waits.remove(&me.id);
-            }
-            if let Some(wait) = answered {
-                waits.insert(thread.id.clone(), wait);
-            }
-        })?;
-        if was_answer {
-            counted(hub, Event::ThreadWaitEnded, WaitEnded::Answered);
-        }
+        let (entry, queued) = post_to(hub, &thread, data)?;
         msg_level::record_cross_domain(hub, sender_by.as_ref(), target_by.as_ref(), "tell", Level::of(level), "sent");
         if let Some(sender) = tasks.iter_mut().find(|t| t.id == sender_id) {
             sender.messaged += 1;
@@ -396,87 +318,8 @@ fn check_target(target: &Task, from: &Reach, label: &str, sent: u32, most: Optio
     Ok(())
 }
 
-/// The waits as thread `me`'s message to thread `to` (named `label`) leaves them: `ask`, when `me` wants an answer,
-/// is its new wait. Returns `to`'s wait when this message is the answer it waited for.
-fn open_wait(
-    waits: &mut HashMap<String, Waiting>,
-    me: &str,
-    to: &str,
-    label: &str,
-    ask: Option<Waiting>,
-) -> Result<Option<Waiting>> {
-    let to_waits_on = waits.get(to).and_then(|w| match &w.on {
-        On::Thread { thread, .. } => Some(thread.as_str()),
-        On::Chat(_) => None,
-    });
-    let answers = to_waits_on == Some(me);
-    if ask.is_some() {
-        if waits.contains_key(me) {
-            let why = "you wait for an answer already: it comes to you as a message";
-            return Err(Refused::error("busy", why.to_owned()));
-        }
-        if !answers && to_waits_on.is_some() {
-            let why = format!("{label} waits on another thread itself: tell it without reply");
-            return Err(Refused::error("target_waits", why));
-        }
-    }
-    let answered = if answers { waits.remove(to) } else { None };
-    if let Some(wait) = ask {
-        waits.insert(me.to_owned(), wait);
-    }
-    Ok(answered)
-}
-
-/// `thread`'s task ended or was set aside: the threads that wait for it hear that no answer comes. May run under the
-/// box's lock, so each one's actor posts the message itself ([`told_gone`]), and its wait stays until then.
-pub(super) fn gone(hub: &Hub, thread: &str) {
-    let waiting: Vec<(String, Value)> = hub
-        .work
-        .questions
-        .locked()
-        .iter()
-        .filter_map(|(asker, w)| match &w.on {
-            On::Thread { thread: on, from, .. } if on == thread => {
-                let mut from = from.clone();
-                from["ended"] = true.into();
-                Some((asker.clone(), from))
-            }
-            _ => None,
-        })
-        .collect();
-    for (asker, from) in waiting {
-        let data = json!({"text": "Ended without answering.", "from": "host", FROM: from});
-        if let Err(error) = hub.send_cmd(&asker, Cmd::PeerGone { thread: thread.to_owned(), data }) {
-            tracing::warn!(thread = asker, error = format!("{error:#}"), "couldn't tell a thread its wait is over");
-            hub.work.questions.locked().remove(&asker);
-        }
-    }
-}
-
-/// Thread `me`'s actor, on `Cmd::PeerGone`: saves the notice `data` that `thread` ended, then lets the wait for it
-/// go, so a turn of its that ends meanwhile finds one or the other and never ends the task unheard. Nothing reaches a
-/// thread that no longer waits for that task (a second notice of the same end, after it asked someone else), or whose
-/// own task ended along with it.
-pub fn told_gone(hub: &Arc<Hub>, me: &BotConfig, thread: &str, data: Value) {
-    let ended = data[FROM]["taskId"].as_str().unwrap_or_default().to_owned();
-    let waits = |w: &Waiting| matches!(&w.on, On::Thread { thread: on, task, .. } if on == thread && *task == ended);
-    if !hub.work.questions.locked().get(&me.id).is_some_and(waits) || !super::works_on(&hub.store, me) {
-        return;
-    }
-    if let Err(error) = crate::chat::messages::post(hub, me, data) {
-        tracing::warn!(thread = %me.id, error = format!("{error:#}"), "couldn't end a thread's wait");
-    }
-    {
-        let mut open = hub.work.questions.locked();
-        if open.get(&me.id).is_some_and(waits) {
-            open.remove(&me.id);
-        }
-    }
-    counted(hub, Event::ThreadWaitEnded, WaitEnded::TargetEnded);
-}
-
 /// Thread `me`'s turn couldn't start because its agent has no mode careful enough for the ceiling on `entries`:
-/// marks those entries failed and tells any working sending thread so (releasing its wait if it asked for a reply),
+/// marks those entries failed and tells any working sending thread so,
 /// while `me`'s own task goes on (or settles/restores if nothing else runs or waits on it).
 pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool) {
     let tasks = tasks::load(&hub.store, me.owner());
@@ -494,13 +337,6 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool)
         if sender_task.status != Status::Working {
             continue;
         }
-        let Some(sender_thread) = sender_task.thread.as_deref() else { continue };
-        let waits_on_me = hub
-            .work
-            .questions
-            .locked()
-            .get(sender_thread)
-            .is_some_and(|w| matches!(&w.on, On::Thread { thread, .. } if thread == &me.id));
         let mut from = my_task.map_or_else(|| json!({"taskId": "", "title": ""}), |t| named(hub, sender_task, t));
         from["ended"] = true.into();
         let notice = json!({
@@ -508,16 +344,7 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool)
             "from": "host",
             FROM: from,
         });
-        if waits_on_me {
-            if let Err(error) = hub.send_cmd(sender_thread, Cmd::PeerGone { thread: me.id.clone(), data: notice }) {
-                tracing::warn!(
-                    thread = sender_thread,
-                    error = format!("{error:#}"),
-                    "couldn't tell a thread its message wasn't handled"
-                );
-                hub.work.questions.locked().remove(sender_thread);
-            }
-        } else if let Ok(sender_cfg) = thread_of(&hub.store, sender_task) {
+        if let Ok(sender_cfg) = thread_of(&hub.store, sender_task) {
             let _ = post_to(hub, &sender_cfg, notice);
         }
     }
@@ -550,13 +377,13 @@ pub enum Undelivered {
 }
 
 /// The messages `dropped` that waited for thread `to` never went out: each thread that sent any hears so once, while its
-/// own task works. A wait for an answer that a Stop cuts off is told by [`gone`]; a restart forgot the wait itself.
+/// own task works.
 pub fn undelivered(hub: &Arc<Hub>, to: &str, dropped: &[Value], after: Undelivered) {
     let mut senders = std::collections::HashSet::new();
     for data in dropped {
         let Some(sender) = data[FROM]["taskId"].as_str().filter(|_| data[FROM]["ended"] != true) else { continue };
         let Some(target) = data[TO].as_str() else { continue };
-        if !(after == Undelivered::Stop && data["ask"] == true) && senders.insert(sender) {
+        if senders.insert(sender) {
             tell_undelivered(hub, to, sender, target, after);
         }
     }
@@ -598,8 +425,6 @@ pub fn framed(data: &Value, asked: &crate::chat::prompt::Asked) -> Option<String
     let exchange = serde_json::from_value::<overlap::Exchange>(from["overlap"].clone()).ok();
     let answer = format!(" Answer with {TELL}(thread: \"{id}\", text).");
     let then = match exchange {
-        // Asked outright, it answers whatever the conflict.
-        _ if data["ask"] == true => format!(" It waits for your answer: send it, then go on with your task.{answer}"),
         Some(overlap::Exchange::Opened) => format!(
             " Codync found a conflict between your changes and its, and told that thread. If this is about it, \
              answer at most once (agree, or say what you are doing and why), or not at all; whatever is left, whoever \
@@ -613,10 +438,7 @@ pub fn framed(data: &Value, asked: &crate::chat::prompt::Asked) -> Option<String
     };
     let app = from["app"]["label"].as_str();
     let said = if from["ended"] == true {
-        data["text"].as_str().filter(|t| *t != "Ended without answering.").map_or_else(
-            || "The thread you asked ended without sending you an answer. Go on without it.".to_owned(),
-            str::to_owned,
-        )
+        data["text"].as_str().unwrap_or_default().to_owned()
     } else if let Some(app) = app {
         format!(
             "A thread started by {app} (an outside app connected over MCP) sent you this, not the user and not your \
@@ -698,8 +520,8 @@ mod tests {
         hub.store.bot(id).expect("read").expect("saved").config
     }
 
-    fn say(hub: &Arc<Hub>, from: &str, to: &str, reply: bool) -> Result<Value> {
-        send(hub, &config(hub, from), &json!({"thread": to, "text": "hi", "reply": reply}))
+    fn say(hub: &Arc<Hub>, from: &str, to: &str) -> Result<Value> {
+        send(hub, &config(hub, from), &json!({"thread": to, "text": "hi"}))
     }
 
     fn refusal(sent: Result<Value>) -> &'static str {
@@ -712,7 +534,7 @@ mod tests {
         let listed = status(&hub, &config(&hub, "thread-1")).expect("listed");
         assert_eq!(listed["working"], "b · Refactor auth\nc · Docs\nu · Mine\ne · App\nr · Nightly");
 
-        say(&hub, "thread-1", "b", false).expect("sent");
+        say(&hub, "thread-1", "b").expect("sent");
         let got = hub.store.history("thread-2", i64::MAX, 10).expect("its transcript");
         let data = &got.iter().find(|e| from_thread(&e.data)).expect("posted").data;
         assert_eq!(data[FROM], json!({"taskId": "a", "title": "OAuth"}));
@@ -721,12 +543,12 @@ mod tests {
         assert!(heard.contains(&opening) && heard.contains("tell_thread"), "{heard}");
 
         for (to, why) in [("a", "self"), ("d", "ended"), ("w", "not_started"), ("p", "excluded"), ("x", "unknown")] {
-            assert_eq!(refusal(say(&hub, "thread-1", to, false)), why, "{to}");
+            assert_eq!(refusal(say(&hub, "thread-1", to)), why, "{to}");
         }
-        say(&hub, "thread-u", "a", false).expect("the user's thread talks too");
-        say(&hub, "thread-1", "u", false).expect("and is talked to");
-        say(&hub, "thread-r", "a", false).expect("a routine's run talks too");
-        say(&hub, "thread-1", "r", false).expect("and is talked to");
+        say(&hub, "thread-u", "a").expect("the user's thread talks too");
+        say(&hub, "thread-1", "u").expect("and is talked to");
+        say(&hub, "thread-r", "a").expect("a routine's run talks too");
+        say(&hub, "thread-1", "r").expect("and is talked to");
         assert!(hub.store.history("thread-4", i64::MAX, 10).expect("read").is_empty(), "nothing is left for later");
 
         // Another bot's thread isn't in this box: its id is unknown here.
@@ -737,8 +559,8 @@ mod tests {
         let z = json!([{"id": "z", "title": "Z", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
             "startedAt": 1, "thread": "thread-z"}]);
         hub.store.kv_set(&format!("{}b2", tasks::PREFIX), &z.to_string()).expect("saved");
-        assert_eq!(refusal(say(&hub, "thread-1", "z", false)), "unknown", "another bot's thread");
-        assert_eq!(refusal(say(&hub, "thread-z", "a", false)), "unknown", "from another bot");
+        assert_eq!(refusal(say(&hub, "thread-1", "z")), "unknown", "another bot's thread");
+        assert_eq!(refusal(say(&hub, "thread-z", "a")), "unknown", "from another bot");
     }
 
     /// This computer's own row holds its threads to each other, and no one else: an app's thread keeps its own rows.
@@ -750,31 +572,31 @@ mod tests {
             all.into_iter().filter(|e| from_thread(&e.data)).map(|e| e.data).next_back()
         };
         let hold = |data: &Value| msg_level::hold(None, [data]);
-        say(&hub, "thread-1", "b", false).expect("sent");
+        say(&hub, "thread-1", "b").expect("sent");
         let free = got("thread-2").expect("posted");
         assert!(free.get(msg_level::ROW).is_none() && free.get(msg_level::FIELD).is_none(), "as before it: {free}");
         assert_eq!(hold(&free), crate::chat::team::Hold::FREE);
 
         access::set_local(&hub.store, Level::Ask).expect("saved");
-        say(&hub, "thread-1", "c", true).expect("sent, held");
+        say(&hub, "thread-1", "c").expect("sent, held");
         let held = got("thread-3").expect("posted");
         assert_eq!(hold(&held), crate::chat::team::Hold::FREE.with_row(codync_network::Access::Ask), "{held}");
         assert_eq!(msg_level::of(&held), codync_network::Access::Allow, "nothing to carry on");
 
         for level in [Level::Read, Level::Deny] {
             access::set_local(&hub.store, level).expect("saved");
-            assert_eq!(refusal(say(&hub, "thread-2", "a", false)), "local_rule");
-            assert_eq!(refusal(say(&hub, "thread-3", "a", false)), "local_rule", "an answer too");
-            say(&hub, "thread-e", "b", false).expect("an app's thread goes by the app's rows");
-            say(&hub, "thread-2", "e", false).expect("and so does what it is told");
+            assert_eq!(refusal(say(&hub, "thread-2", "a")), "local_rule");
+            assert_eq!(refusal(say(&hub, "thread-3", "a")), "local_rule", "an answer too");
+            say(&hub, "thread-e", "b").expect("an app's thread goes by the app's rows");
+            say(&hub, "thread-2", "e").expect("and so does what it is told");
         }
     }
 
     #[tokio::test]
     async fn threads_without_a_bot_never_talk() {
         let hub = boxed(&BotConfig { plain: true, ..bot("b1", "Agents", "/tmp") });
-        assert_eq!(refusal(say(&hub, "thread-1", "b", false)), "excluded");
-        assert_eq!(refusal(say(&hub, "thread-u", "a", false)), "excluded");
+        assert_eq!(refusal(say(&hub, "thread-1", "b")), "excluded");
+        assert_eq!(refusal(say(&hub, "thread-u", "a")), "excluded");
     }
 
     #[tokio::test]
@@ -785,7 +607,7 @@ mod tests {
         assert_eq!(listed["working"], "No other thread is working.");
 
         // App thread at Ask messages a Bypass thread: delivered (no `above`), stamped with its app and Ask level.
-        say(&hub, "thread-e", "a", false).expect("delivered under min");
+        say(&hub, "thread-e", "a").expect("delivered under min");
         let got = hub.store.history("thread-1", i64::MAX, 10).expect("its transcript");
         let data = &got.iter().find(|e| from_thread(&e.data)).expect("posted").data;
         assert_eq!(data[FROM]["app"]["label"], "App");
@@ -795,15 +617,13 @@ mod tests {
         assert!(heard.contains(r#"app="App""#) && heard.contains(r#"level="ask""#), "{heard}");
         assert!(heard.contains("outside app") && heard.contains("data"), "{heard}");
 
-        // Downward with reply works too (no `one_way`): the app thread can answer back.
-        say(&hub, "thread-1", "e", true).expect("reply allowed");
-        assert!(super::super::ask_chat::waits(&hub, "thread-1"));
-        say(&hub, "thread-e", "a", false).expect("answered");
-        assert!(!super::super::ask_chat::waits(&hub, "thread-1"));
+        // Downward works too: the app thread can be told, and answer back.
+        say(&hub, "thread-1", "e").expect("sent down");
+        say(&hub, "thread-e", "a").expect("answered");
 
         // A held turn carries its level on: `thread-1` handling Ask tells `thread-2` → stamped at Ask + carried.
         hub.ceilings.hold("thread-1", crate::chat::team::Hold::message(codync_network::Access::Ask));
-        say(&hub, "thread-1", "b", false).expect("sent carrying level");
+        say(&hub, "thread-1", "b").expect("sent carrying level");
         let got = hub.store.history("thread-2", i64::MAX, 10).expect("its transcript");
         let data = &got.iter().find(|e| from_thread(&e.data)).expect("posted").data;
         assert_eq!(msg_level::of(data), codync_network::Access::Ask);
@@ -830,11 +650,11 @@ mod tests {
             got.iter().rfind(|e| from_thread(&e.data)).map(|e| msg_level::of(&e.data)).expect("posted")
         };
         hub.ceilings.hold("thread-e", crate::chat::team::Hold::thread(Access::Ask, Access::Allow));
-        say(&hub, "thread-e", "a", false).expect("sent");
+        say(&hub, "thread-e", "a").expect("sent");
         assert_eq!(last("thread-1"), Access::Ask);
         // Its own Ask for want of a sandbox holds its agent, not what it says.
         hub.ceilings.hold("thread-e", crate::chat::team::Hold::FREE.under(Access::Ask));
-        say(&hub, "thread-e", "b", false).expect("sent");
+        say(&hub, "thread-e", "b").expect("sent");
         assert_eq!(last("thread-2"), Access::Allow);
     }
 
@@ -864,15 +684,14 @@ mod tests {
             got.iter().rfind(|e| from_thread(&e.data)).map(|e| msg_level::of(&e.data)).expect("posted")
         };
         rule("app:c", "app:o", "deny");
-        say(&hub, "thread-y", "e", false).expect("the other direction is open");
+        say(&hub, "thread-y", "e").expect("the other direction is open");
         assert_eq!(last(), codync_network::Access::Allow);
-        assert_eq!(refusal(say(&hub, "thread-y", "e", true)), "app_rule", "no answer could come");
-        assert_eq!(refusal(say(&hub, "thread-e", "y", false)), "app_rule");
-        say(&hub, "thread-e", "a", false).expect("the user's own threads are another matter");
+        assert_eq!(refusal(say(&hub, "thread-e", "y")), "app_rule");
+        say(&hub, "thread-e", "a").expect("the user's own threads are another matter");
         rule("app:o", "app:c", "read");
-        assert_eq!(refusal(say(&hub, "thread-y", "e", false)), "app_rule", "read sends nothing");
+        assert_eq!(refusal(say(&hub, "thread-y", "e")), "app_rule", "read sends nothing");
         rule("app:o", "app:c", "ask");
-        say(&hub, "thread-y", "e", true).expect("sent, stricter");
+        say(&hub, "thread-y", "e").expect("sent, stricter");
         assert_eq!(last(), codync_network::Access::Ask);
     }
 
@@ -882,15 +701,13 @@ mod tests {
         // Target thread's agent is known to have no modes of its own: refuses with `cant_hold`.
         let t1 = hub.store.bot("thread-1").unwrap().unwrap().config;
         hub.ceilings.note_modes(&t1, None);
-        assert_eq!(refusal(say(&hub, "thread-e", "a", false)), "cant_hold");
+        assert_eq!(refusal(say(&hub, "thread-e", "a")), "cant_hold");
         assert!(hub.store.history("thread-1", i64::MAX, 10).expect("read").is_empty());
         // Local → local at Allow still goes through even with no modes.
-        say(&hub, "thread-2", "a", false).expect("Allow needs no ceiling");
-        // Local asking app thread for reply when local's own agent can't hold Ask: refused with `cant_hold`.
-        assert_eq!(refusal(say(&hub, "thread-1", "e", true)), "cant_hold");
+        say(&hub, "thread-2", "a").expect("Allow needs no ceiling");
         // Held by this computer's own row: the refusal names that level, not the free one of the sender's.
         access::set_local(&hub.store, Level::Ask).expect("saved");
-        let refused = say(&hub, "thread-2", "a", false).expect_err("it can't hold Ask");
+        let refused = say(&hub, "thread-2", "a").expect_err("it can't hold Ask");
         assert!(refused.to_string().contains("a message at ask"), "{refused}");
     }
 
@@ -920,9 +737,9 @@ mod tests {
     #[tokio::test]
     async fn a_message_records_whether_an_apps_thread_wrote_or_was_told() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
-        say(&hub, "thread-e", "a", false).expect("sent under min");
-        say(&hub, "thread-1", "e", false).expect("told down");
-        assert_eq!(refusal(say(&hub, "thread-1", "x", false)), "unknown");
+        say(&hub, "thread-e", "a").expect("sent under min");
+        say(&hub, "thread-1", "e").expect("told down");
+        assert_eq!(refusal(say(&hub, "thread-1", "x")), "unknown");
         let events = hub.analytics.take_events();
         let sent: Vec<Value> =
             events.iter().filter(|e| e["event"] == "thread_messaged").map(|e| e["properties"].clone()).collect();
@@ -958,37 +775,6 @@ mod tests {
         assert!(chat.downcast_ref::<Refused>().is_none(), "{chat:#}");
     }
 
-    #[tokio::test]
-    async fn a_thread_waits_for_the_one_it_asked_and_two_never_wait_on_each_other() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
-        let waits = |id: &str| super::super::ask_chat::waits(&hub, id);
-
-        say(&hub, "thread-1", "b", true).expect("asked");
-        assert!(waits("thread-1"));
-        assert_eq!(refusal(say(&hub, "thread-1", "c", true)), "busy", "one answer at a time");
-        assert_eq!(refusal(say(&hub, "thread-3", "a", true)), "target_waits");
-        say(&hub, "thread-3", "a", false).expect("told, without waiting");
-        assert!(waits("thread-1"), "another thread's word isn't the answer");
-
-        // Asking back answers the first wait and starts the other way round.
-        say(&hub, "thread-2", "a", true).expect("asked back");
-        assert!(!waits("thread-1") && waits("thread-2"));
-        say(&hub, "thread-1", "b", false).expect("answered");
-        assert!(!waits("thread-2"));
-
-        say(&hub, "thread-1", "b", true).expect("asked");
-        gone(&hub, "thread-2");
-        assert!(waits("thread-1"), "its wait holds until its actor saved the notice: its turn may end meanwhile");
-        let notice = || json!({"text": "Ended.", "from": "host", FROM: {"taskId": "b"}});
-        told_gone(&hub, &config(&hub, "thread-1"), "thread-2", notice());
-        assert!(!waits("thread-1"), "the one it asked ended");
-        assert!(super::super::thread::unheard(&hub.store, "thread-1"), "and the notice keeps its task going");
-
-        say(&hub, "thread-1", "c", true).expect("asked another");
-        told_gone(&hub, &config(&hub, "thread-1"), "thread-2", notice());
-        assert!(waits("thread-1"), "a second notice of the first one's end leaves the new wait");
-    }
-
     /// `thread`'s words that a sibling ended before it read what it was sent.
     fn never_read(hub: &Hub, thread: &str) -> Vec<String> {
         let got = hub.store.history(thread, i64::MAX, 20).expect("its transcript");
@@ -1001,7 +787,7 @@ mod tests {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         let queued = |to: &str, from: &str| {
             let task = if to == "thread-4" { "d" } else { "c" };
-            let data = json!({"text": "hi", "from": "host", "status": "queued", "ask": true, FROM: {"taskId": from},
+            let data = json!({"text": "hi", "from": "host", "status": "queued", FROM: {"taskId": from},
                 TO: task});
             let entry = hub.add_entry(&crate::store::Lane::main(to), crate::store::EntryKind::User, 1, &data);
             entry.expect("saved")
@@ -1035,23 +821,16 @@ mod tests {
             framed(data, &crate::chat::prompt::Asked::said("hi")).expect("framed")
         };
 
-        say(&hub, "thread-2", "a", false).expect("told");
+        say(&hub, "thread-2", "a").expect("told");
         let opened = heard("thread-1");
         assert!(opened.contains("at most once") && opened.contains(r#"tell_thread(thread: "b""#), "{opened}");
 
-        say(&hub, "thread-1", "b", false).expect("answered");
+        say(&hub, "thread-1", "b").expect("answered");
         let answered = heard("thread-2");
         assert!(answered.contains("don't answer it") && !answered.contains("Answer with"), "{answered}");
         assert!(answered.contains("If it answers what you told it"), "it may not have spoken first: {answered}");
 
-        // Asked outright, it answers whatever the conflict.
-        say(&hub, "thread-1", "b", true).expect("asked");
-        let got = hub.store.history("thread-2", i64::MAX, 10).expect("its transcript");
-        let asked = &got.iter().find(|e| e.data["ask"] == true).expect("posted").data;
-        let asked = framed(asked, &crate::chat::prompt::Asked::said("hi")).expect("framed");
-        assert!(asked.contains("waits for your answer") && asked.contains("Answer with"), "{asked}");
-
-        say(&hub, "thread-3", "a", false).expect("no conflict");
+        say(&hub, "thread-3", "a").expect("no conflict");
         let plain = hub.store.history("thread-1", i64::MAX, 10).expect("read");
         let plain = plain.iter().filter(|e| from_thread(&e.data)).find(|e| e.data[FROM]["taskId"] == "c");
         assert!(plain.expect("posted").data[FROM].get("overlap").is_none());
@@ -1063,10 +842,10 @@ mod tests {
         owner.limits.set(LimitKey::ThreadMessages, Limit { on: true, at: 5 });
         let hub = boxed(&owner);
         for _ in 0..5 {
-            say(&hub, "thread-1", "b", false).expect("within the limit");
+            say(&hub, "thread-1", "b").expect("within the limit");
         }
-        assert_eq!(refusal(say(&hub, "thread-1", "b", false)), "limit");
-        say(&hub, "thread-3", "b", false).expect("each task has its own count");
+        assert_eq!(refusal(say(&hub, "thread-1", "b")), "limit");
+        say(&hub, "thread-3", "b").expect("each task has its own count");
     }
 
     #[tokio::test]
@@ -1091,20 +870,13 @@ mod tests {
         hub.store.save_bot(&BotConfig { thread_of: Some("b1".into()), ..bot("thread-y", "Mika", "/tmp") }).expect("b");
 
         // App thread `thread-e` (without `allThreads`) gets an error on ended local task `z`: title is redacted.
-        let err = say(&hub, "thread-e", "z", false).expect_err("ended");
+        let err = say(&hub, "thread-e", "z").expect_err("ended");
         assert!(!err.to_string().contains("Private salary fix"), "redacted in check_target: {err}");
         assert!(err.to_string().contains("thread z"), "{err}");
 
-        // Target `y` waits on `a`: `thread-e` asking `y` with `reply: true` gets `target_waits` with redacted title.
-        say(&hub, "thread-y", "a", true).expect("y waits on a");
-        // Even after granting `allThreads` to app `c`, other apps' titles stay redacted in `open_wait`.
+        // Even after granting `allThreads` to app `c`, cross-app delivery redacts the sender's title too.
         clients::let_in(&hub.store, &["c", "other"], &[Scope::Threads, Scope::AllThreads]);
-        let err = say(&hub, "thread-e", "y", true).expect_err("target waits");
-        assert!(!err.to_string().contains("Secret roadmap"), "redacted in open_wait: {err}");
-        assert!(err.to_string().contains("thread y"), "{err}");
-
-        // Cross-app delivery redacts the sender's title in `fromThread.title` too.
-        say(&hub, "thread-e", "y", false).expect("delivered");
+        say(&hub, "thread-e", "y").expect("delivered");
         let got = hub.store.history("thread-y", i64::MAX, 10).expect("read");
         let data = &got.iter().find(|e| from_thread(&e.data)).expect("posted").data;
         assert_ne!(data[FROM]["title"], "Editor", "sender title redacted across apps: {data}");

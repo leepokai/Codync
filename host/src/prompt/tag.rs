@@ -42,7 +42,6 @@ tags! {
     /// A thread asking its bot's chat (`ask_chat`).
     ThreadQuestion => "thread_question",
     /// A thread answering its bot's chat.
-    ThreadAnswer => "thread_answer",
     /// A message from another thread of the same bot.
     ThreadMessage => "thread_message",
     /// Another bot's reply to `message_bot`.

@@ -36,7 +36,6 @@ mod prompts;
 pub mod pull;
 mod recall;
 mod rename;
-pub mod reply;
 mod seen;
 mod sources;
 mod steer;
@@ -55,7 +54,7 @@ mod worktree;
 
 pub use dispatch::{Wait, as_side, dispatch};
 pub use prompts::Writer;
-pub use prompts::{BRIEF, EACH_TURN, asked, in_thread, relayed, report_notice, report_prompt};
+pub use prompts::{BRIEF, EACH_TURN, in_thread, relayed, report_notice, report_prompt};
 pub use rename::rename;
 pub use seen::{card_alert_target, mark_seen, user_started};
 pub use sources::{access_of, add_routine, add_thread, ceiling_of, routines_changed, source_of};
@@ -232,11 +231,8 @@ pub struct Work {
     overlap_busy: AtomicBool,
     /// (task, stage) whose failure to look for a conflict was reported (`overlap`).
     overlap_failures: Mutex<HashSet<(String, overlap::Stage)>>,
-    /// Thread → the question of its bot's it hasn't answered (`reply`). Gone with the host process: an answer that
-    /// comes after a restart is the thread's report's.
-    replies: Mutex<HashMap<String, reply::Pending>>,
-    /// Thread → its question that waits for the answer: to its bot (`ask_chat`) or another thread (`peer`).
-    questions: Mutex<HashMap<String, ask_chat::Waiting>>,
+    /// Thread → its newest question to its bot that waits for the answer (`ask_chat`).
+    questions: Mutex<HashMap<String, ask_chat::Question>>,
     /// Threads whose turn the host stops because it hung instead of reporting (`watch`), until it ended.
     hung: Mutex<HashSet<String>>,
     /// Thread → its `message_bot` requests that wait for their answer (`thread_reply`).
@@ -631,10 +627,6 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     match ended {
         Ok(Some(over)) => close(hub, bot, over, next),
         Ok(None) => {
-            // Set aside to start again, it never reaches `task_over`.
-            if !works_on(&hub.store, cfg) {
-                peer::gone(hub, &cfg.id);
-            }
             next(hub);
         }
         Err(error) => {
@@ -958,13 +950,11 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
     }
 }
 
-/// `thread`'s task ended or was set aside: what it waited on goes unanswered (its reply, its question to its chat, its
-/// open choice card).
+/// `thread`'s task ended or was set aside: what it waited on goes unanswered (its question to its bot, another bot's
+/// answer, its open choice card).
 fn task_over(hub: &Hub, thread: &str) {
-    reply::forget(hub, thread);
     ask_chat::forget(hub, thread);
     thread_reply::forget(hub, thread);
-    peer::gone(hub, thread);
     // Its actor may be gone already: then nothing of it waits.
     let _ = hub.send_cmd(thread, Cmd::TaskOver);
 }

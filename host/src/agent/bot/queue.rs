@@ -31,9 +31,6 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Watchdog(s) if s.thread() == stuck.thread()));
                 self.enqueue(Queued::Watchdog(stuck), done_tx).await;
             }
-            Cmd::TaskAnswer { prompt, hops, hold, question } => {
-                self.enqueue(Queued::TaskAnswer { prompt, hops, hold, question }, done_tx).await;
-            }
             Cmd::Send { lane, entry_id, mut text } => {
                 // What the user writes where a card waits answers it (a thread's too): the agent reads it.
                 if !self.try_decision_message(&lane, &entry_id, &mut text) {
@@ -41,7 +38,6 @@ impl Actor {
                 }
             }
             Cmd::Steer { entry_id } => self.steer(entry_id).await,
-            Cmd::PeerGone { thread, data } => work::peer::told_gone(&self.hub, &self.cfg, &thread, data),
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
             Cmd::Unqueue { entry_id } => self.unqueue(&entry_id),
             Cmd::Recall { entry_id, ask, reply } => {
@@ -300,15 +296,14 @@ impl Actor {
                 Queued::WorkflowStep(step) => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
-                // A task's report, and a thread's answer to the bot's question, are news the user still wants.
-                Queued::TaskReport(_) | Queued::TaskAnswer { .. } => self.queue.push_back(queued),
+                // A task's report is news the user still wants.
+                Queued::TaskReport(_) => self.queue.push_back(queued),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
                 Queued::User { entry_id, .. } => {
                     if let Some(mut e) = self.hub.store.entry(&entry_id) {
                         e.data["status"] = "cancelled".into();
                         self.hub.set_entry(&entry_id, &e.data);
-                        work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
                         dropped.push(e.data);
                     }
                 }
@@ -393,7 +388,7 @@ impl Actor {
         while self.turn.is_none() && !self.queue.is_empty() {
             // What the rest of the queue works on is the user's, or this computer's own: only bot replies, held
             // reports/answers or restricted messages carry a ceiling. Don't retire a process here before the item's
-            // own access is known (a restricted Group, BotReply, TaskReport, TaskAnswer or thread sets it below).
+            // own access is known (a restricted Group, BotReply, TaskReport or thread sets it below).
             self.turn_carried = None;
             self.own_row = false;
             // A conversation's side session runs every turn at the level its conversation reads from the rules now.
@@ -504,25 +499,6 @@ impl Actor {
                         // A task this turn adds carries the chain on, as a report's turn does.
                         Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
                         Err(e) => self.start_error(e, done_tx).await,
-                    }
-                    continue;
-                }
-                Some(Queued::TaskAnswer { .. }) => {
-                    let Some(Queued::TaskAnswer { prompt, hops, hold, question }) = self.queue.pop_front() else {
-                        unreachable!("front is a thread's answer")
-                    };
-                    self.hub.ceilings.hold(&self.cfg.id, hold);
-                    self.enforce_turn_turbo_boundary().await;
-                    self.host_turn = Some(HostTurn::TaskAnswer);
-                    self.question = question;
-                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
-                        // A task this turn adds carries the chain on, as a report's turn does.
-                        Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
-                        Err(e) => self.start_error(e, done_tx).await,
-                    }
-                    // Started by this agent or a fallback one; one that never started closed the question already.
-                    if let Some(question) = self.question.as_ref().filter(|_| self.turn.is_some()) {
-                        work::ask_chat::taken(&self.hub, question, self.lowered_to());
                     }
                     continue;
                 }
@@ -705,16 +681,9 @@ impl Actor {
     /// with a reply of its own.
     pub(super) fn end_host_turn(&mut self, answered: bool) -> Option<HostTurn> {
         let ended = self.host_turn.take();
-        let question = self.question.take();
         match ended {
             Some(HostTurn::FollowUp) => self.hub.routines.end_follow_up(&self.cfg.id),
             Some(HostTurn::TaskReport) => self.reports_over(answered),
-            // One that ended by itself may still answer in a later turn (it asked the user first).
-            Some(HostTurn::TaskAnswer) if !answered => {
-                if let Some(question) = question {
-                    work::ask_chat::unheard(&self.hub, &question);
-                }
-            }
             // Read to its end, they are handed on; else they wait for the chat's next turn of conclusions, or a restart.
             Some(HostTurn::Conclusions) => {
                 let keys = std::mem::take(&mut self.conclusions);
@@ -722,7 +691,7 @@ impl Actor {
                     crate::chat::team::conclusion::read(&self.hub, &self.cfg.id, &keys);
                 }
             }
-            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::TaskAnswer) | None => {}
+            Some(HostTurn::Opening | HostTurn::Watchdog) | None => {}
         }
         ended
     }

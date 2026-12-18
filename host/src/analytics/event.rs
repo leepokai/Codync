@@ -415,9 +415,6 @@ pub enum Event {
     ThreadPhaseInvalid,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), `now` and `reply`.
     WorkTold,
-    /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
-    /// chat, answered but not delivered there, or its task ended first.
-    ThreadReplied,
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
     /// A message crossed trust domains (`from`, `to`: `local` | `app` | `session` | `cloud`; `via`: `tell` |
@@ -427,8 +424,6 @@ pub enum Event {
     ThreadOverlapNoticed,
     /// Looking for threads whose changes conflict failed for a thread (`stage`), once a host run.
     ThreadOverlapFailed,
-    /// A thread's wait for another thread's answer ended.
-    ThreadWaitEnded,
     /// A thread's message never reached the thread it was for (`after`, `told`: whether the sender heard so).
     ThreadMessageUndelivered,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
@@ -860,12 +855,10 @@ impl Event {
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",
-            Self::ThreadReplied => "thread_replied",
             Self::ThreadMessaged => "thread_messaged",
             Self::CrossDomainMessage => "cross_domain_message",
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
             Self::ThreadOverlapFailed => "thread_overlap_failed",
-            Self::ThreadWaitEnded => "thread_wait_ended",
             Self::ThreadMessageUndelivered => "thread_message_undelivered",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",

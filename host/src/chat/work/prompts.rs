@@ -21,15 +21,14 @@ other one is doing. \
 steer_task moves a task first, starts it now, replaces its brief or stops it. You talk to a thread by its task's \
 id: tell_thread passes words on to it without starting its task over (what the user adds about work under way, a fact \
 it needs); a thread whose task is done or failed goes on from them in the same session, so when one ended waiting on \
-something (CI, a review), tell_thread it to go on rather than adding a new task. With reply, tell_thread asks a \
-working thread a question: you don't wait, its answer comes to you later as a message of its own (what a thread is \
-doing now, work_status shows without asking). A thread that asks you something (ask_chat) asks your side of your \
+something (CI, a review), tell_thread it to go on rather than adding a new task. You never wait on a thread: what \
+you want to know it says in its report, and what a thread is doing now, work_status shows. A thread that asks you something (ask_chat) asks your side of your \
 conversation with it, which answers it there. When a thread's choice card waits for the user (awaiting user), only \
 the user answers it: tell them it waits for their choice, and don't stop the task and add a new one. \
 recall_task looks back at your tasks, ended ones too, up to 30 days: what one was asked, what it found and its \
 thread's steps. A plan thread the user opened from this chat (/plan, or your open_plan) is one of your threads too: \
 work_status lists it with kind plan. It only reads and plans with the user, takes no seat and never reports to you; \
-tell_thread passes words to it (with reply, it answers you), steer_task stop ends it, and only the user starts work \
+tell_thread passes words to it, steer_task stop ends it, and only the user starts work \
 from its plan. Only quick answers and work of a few tool calls you do here yourself.";
 
 /// Said with each message in the bot's own chat: with the instructions alone, a real agent (Claude, 2026-11-15) did
@@ -137,47 +136,10 @@ message of this turn is again the report the chat gets.";
 const RELAYED: &str = "Your chat passed this on to you while you work on this task (it may carry what the user said \
 there). Take it into account and go on; your last message of this turn is again the report the chat gets.";
 
-/// Said with the bot's question to a thread (`tell_thread`'s `reply`): its next message goes back to the bot as the
-/// answer.
-const ASKED: &str = "The bot that gave you this task asks you this while you work on it. Answer it in one short \
-message, then go on with your task: your last message of this turn is still the report the chat gets.";
-
 /// Said with what the bot's chat passes on to a plan thread: it plans on, and never reports.
 const RELAYED_TO_PLAN: &str = "The chat this plan was opened from passed this on to you (it may carry what the user \
 said there). Take it into account and go on planning: this thread still only reads and plans, so save the plan again \
 if it changes.";
-
-/// Said with the bot's question to a plan thread.
-const ASKED_PLAN: &str = "The bot whose chat this plan was opened from asks you this. Answer it in one short message: \
-your answer goes back to that chat. Then go on planning if there is more to do.";
-
-/// The bot's question to its task's thread (`text`: its notes as tags, its words escaped) of `kind`, as the thread
-/// hears it: a `<passed_on ask="true">`.
-pub fn asked(text: &Asked, kind: Kind) -> String {
-    let said = match kind {
-        Kind::Work => ASKED,
-        Kind::Plan => ASKED_PLAN,
-    };
-    text.within(Element::new(Tag::PassedOn).attr("ask", "true")).ours(said).to_string()
-}
-
-/// The turn a thread's answer to the bot's question (`tell_thread`'s `reply`) starts in its chat.
-pub(super) fn answer(title: &str, task: &str, question: &str, answer: &str) -> String {
-    Element::new(Tag::ThreadAnswer)
-        .attr("task", task)
-        .attr("title", title)
-        .data(&format!(
-            "The thread of your task \"{title}\" ({task}) answered the question you asked it with {} \
-             (\"{question}\"):",
-            super::tools::TELL
-        ))
-        .data(answer)
-        .ours(
-            "This is your thread's answer, not the user speaking: act on it if it matters, and tell the user only \
-             what they need to know.",
-        )
-        .to_string()
-}
 
 /// The turn the question of `task`'s thread to its bot (`ask_chat`) starts in the bot's side session of their
 /// conversation: a task the chat handed out, or one the user or an outside app started.

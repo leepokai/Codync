@@ -674,13 +674,13 @@ async fn a_rule_between_two_apps_closes_one_direction_and_its_answers() {
         host.call("setAccessRules", json!({"rows": rows})).await
     };
 
-    // No row: X's thread asks Y's, which works on it at Ask and answers.
+    // No row: X's thread tells Y's, which reads it at Ask.
     let theirs = launch(&token_y, "HOLD:first").await;
     task(&host, &bot, &id(&theirs), |t| t["status"] == "working").await;
     let asks = launch(&token_x, "PEERQ:AppY;").await;
-    task(&host, &bot, &id(&asks), |t| t["awaiting"] == "thread").await;
+    result(&asks, "Sent: ").await;
     std::fs::write(host.workspace(&bot).join("release-first"), "").expect("released");
-    result(&asks, "Heard thread: only new files").await;
+    result(&theirs, "Heard thread: what will you change?").await;
     let modes = std::fs::read_to_string(host.workspace(&bot).join("modes.jsonl")).expect("modes");
     assert!(modes.contains("\"default\""), "Y's turn on X's message was held to Ask: {modes}");
 
@@ -692,11 +692,9 @@ async fn a_rule_between_two_apps_closes_one_direction_and_its_answers() {
     assert_eq!((&row["label"], &row["toLabel"], &row["toKind"]), (&json!("AppY"), &json!("AppX"), &json!("app")));
     assert!(apps["targets"].as_array().expect("targets").contains(&json!({"id": y, "label": "AppY"})), "{apps}");
 
-    // Y's way to X is closed: X can tell Y's thread something, not ask it.
+    // Y's way to X is closed: X can still tell Y's thread something.
     let theirs = launch(&token_y, "HOLD:second").await;
     task(&host, &bot, &id(&theirs), |t| t["status"] == "working").await;
-    let refused = result(&launch(&token_x, "PEERQ:AppY;").await, "Refused:").await;
-    assert!(refused.contains("send an answer back"), "{refused}");
     host.call("agentCall", call(&token_x, "thread_send", with(&theirs, json!({"message": "open this way"})))).await;
 
     // X's way to Y is closed: neither its thread nor the app itself writes there, or stops it.

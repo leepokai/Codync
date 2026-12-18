@@ -40,7 +40,7 @@ computer itself) on one bot; it belongs to who asked, not to the agent.** It doe
 In that example a thread app X starts on bot A runs at Ask: every request is a card, though the bot's chat asks
 nothing. The other way round, the user starts two threads on one bot, one in Bypass permissions and one in the
 agent's ask-first mode: neither came from an app, so both are Allow (`work::external::level_of`), take no ceiling and
-can `tell_thread` each other both ways, with `reply`. The ask-first thread still shows an approval card before it
+can `tell_thread` each other both ways. The ask-first thread still shows an approval card before it
 acts, because its own mode asks.
 
 ## Levels
@@ -211,7 +211,7 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 | A thread the user opened | `ask_chat` | the chat answers at its own mode | both run at Allow |
 | An app's thread at Ask | `tell_thread` to the chat's own thread | sent; recipient's turn runs at Ask (`min`) | next turn on that thread runs free again |
 | An app's thread at Ask | `tell_thread` to another app's thread at Ask | sent; the other runs at Ask | same level, both ways |
-| App X's thread | `tell_thread` to app Y's, with a row X → Y at Read or Deny | refused (`app_rule`) | Y's to X still goes through; with `reply` it is refused, since no answer could come |
+| App X's thread | `tell_thread` to app Y's, with a row X → Y at Read or Deny | refused (`app_rule`) | Y's to X still goes through |
 | An app's thread at Ask | `edit_memory`, `start_dev_server` | refused (ceiling) | it says in its last message what it would do |
 | An app's thread at Ask | `send_file`, `request_decision` | at Ask: shown to the user | the user decides on the card |
 | The chat's own thread | `tell_thread` to an app's thread at Ask | sent, with or without `reply` | recipient runs at Ask, answer back holds the asker's turn to Ask |

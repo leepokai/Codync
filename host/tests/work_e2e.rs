@@ -2822,91 +2822,6 @@ async fn a_bots_thread_keeps_its_conversation_on_another_model() {
 }
 
 #[tokio::test]
-async fn the_bot_asks_a_working_task_and_its_answer_comes_back_later_as_a_turn_of_its_own() {
-    let host = Host::start().await;
-    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
-    host.reply(&bot, "ADD Working|HOLD:working").await;
-    let working = task(&host, &bot, "Working", "working").await;
-    // The call returns at once: the thread answers a moment later, and the bot's turn is long over by then.
-    host.reply(&bot, "TELL Working|SLOW How far along are you?|now|reply").await;
-    let asked = reply(&host, &bot, "Told:").await;
-    let said = async |prefix: &str| text_starting(&host, &bot, prefix).await;
-    assert!(asked.contains("comes to you later"), "{asked}");
-    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": working["thread"]})).await;
-    let answer = entries["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|e| e["data"]["text"].as_str())
-        .any(|t| t.contains("Answer:"));
-    assert!(!answer, "the call returned before the thread answered");
-    common::eventually("the answer's turn", Duration::from_secs(30), async || said("Answered:").await.is_some()).await;
-    assert_eq!(said("Answered:").await.unwrap(), "Answered: Answer: SLOW How far along are you?");
-    // The thread heard it as its bot's question, in its running turn.
-    let heard = logged(&host.workspace(&bot), "prompts.jsonl");
-    assert!(heard.iter().all(|p| !p["text"].as_str().unwrap().contains("asks you this")), "it joined the turn");
-
-    // It goes on with its task, and its report is its last message, not the answer.
-    release(&host, &bot, "working");
-    let report = relayed_for(&host, &bot, "Working").await;
-    assert!(!report.contains("Answer:"), "{report}");
-    task(&host, &bot, "Working", "done").await;
-    // An ended task has no turn to answer from: it goes on from the question, and answers in its report.
-    host.reply(&bot, "TELL Working|And now?|reply").await;
-    let reopened = wait("the second Told:", async || {
-        let texts =
-            history(&host, &bot).await.into_iter().filter_map(|e| e["data"]["text"].as_str().map(str::to_owned));
-        texts.filter(|t| t.starts_with("Told:") || t.starts_with("Refused:")).nth(1)
-    })
-    .await;
-    assert!(reopened.contains("works again") && reopened.contains("its answer is in its report"), "{reopened}");
-}
-
-/// Without `now` the question waits for the thread's running turn to end, which doesn't end the task: the question is
-/// a turn of its own, whose answer comes to the bot's chat apart, and, the turn's last message, is the report too.
-#[tokio::test]
-async fn a_question_without_now_is_answered_once_the_running_turn_ends() {
-    let host = Host::start().await;
-    let bot = bot_with(&host, 1).await;
-    host.reply(&bot, "ADD Working|HOLD:working").await;
-    task(&host, &bot, "Working", "working").await;
-    host.reply(&bot, "TELL Working|How far?|reply").await;
-    let asked = reply(&host, &bot, "Told:").await;
-    assert!(asked.contains("once its current turn ends"), "{asked}");
-    release(&host, &bot, "working");
-    let answered = async || text_starting(&host, &bot, "Answered:").await;
-    common::eventually("the answer's turn", Duration::from_secs(30), async || answered().await.is_some()).await;
-    assert_eq!(answered().await.unwrap(), "Answered: Answer: How far?");
-    task(&host, &bot, "Working", "done").await;
-    let report = wait("its report", async || relayed(&host, &bot).await.pop()).await;
-    assert_eq!(report, "Relayed: Answer: How far?");
-}
-
-/// The first message in `bot`'s chat that starts with `prefix`.
-async fn text_starting(host: &Host, bot: &str, prefix: &str) -> Option<String> {
-    // What the bot said: a settled conversation's line quotes the other side's conclusion, which isn't the bot's.
-    let said = history(host, bot).await.into_iter().filter(|e| e["kind"] != "notice");
-    let texts = said.filter_map(|e| e["data"]["text"].as_str().map(str::to_owned));
-    texts.into_iter().find(|t| t.starts_with(prefix))
-}
-
-#[tokio::test]
-async fn an_agent_that_cannot_take_the_question_mid_turn_answers_it_in_a_turn_of_its_own() {
-    let host = Host::start().await;
-    let bot = bot_with(&host, 1).await;
-    host.reply(&bot, "ADD Working|HOLD:working").await;
-    task(&host, &bot, "Working", "working").await;
-    host.reply(&bot, "TELL Working|Which file?|now|reply").await;
-    // Its running turn stopped for the question, and its answer, the turn's last message, is its report too.
-    task(&host, &bot, "Working", "done").await;
-    let report = wait("its report", async || relayed(&host, &bot).await.pop()).await;
-    assert_eq!(report, "Relayed: Answer: Which file?");
-    let answered = async || text_starting(&host, &bot, "Answered:").await;
-    common::eventually("the answer's turn", Duration::from_secs(30), async || answered().await.is_some()).await;
-    assert_eq!(answered().await.unwrap(), "Answered: Answer: Which file?");
-}
-
-#[tokio::test]
 async fn a_task_names_its_place_and_a_new_worktree_gets_the_ignored_files_and_shared_folders() {
     let host = Host::start().await;
     let (bot, dir) = project_bot(&host, 3).await;
@@ -3190,30 +3105,25 @@ async fn a_question_whose_turn_the_user_stopped_leaves_no_thread_waiting() {
     .await;
 }
 
+/// A thread tells another working thread something: it returns at once, nothing waits for an answer, and the other
+/// thread reads it once its turn ends.
 #[tokio::test]
-async fn a_thread_asks_another_thread_waits_and_goes_on_with_its_answer() {
+async fn a_thread_tells_another_working_thread_which_reads_it_after_its_turn() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
     host.reply(&bot, "ADD Refactor|HOLD:refactor").await;
     task(&host, &bot, "Refactor", "working").await;
     host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
-
-    // Its turn ends with the question open: the task waits for the other thread, still working.
-    wait("OAuth to wait for the other thread", async || {
-        let waits = task(&host, &bot, "OAuth", "working").await;
-        (waits["awaiting"] == "thread").then_some(())
-    })
-    .await;
+    let asked = task(&host, &bot, "OAuth", "done").await;
+    assert!(asked["result"].as_str().is_some_and(|r| r.contains("Sent: ")), "it waits for nothing: {asked}");
     let refactor = task(&host, &bot, "Refactor", "working").await;
     let thread = refactor["thread"].as_str().unwrap().to_owned();
     let got = history(&host, &thread).await.into_iter().find(|e| e["data"]["fromThread"].is_object());
     assert_eq!(got.expect("the message in its thread")["data"]["fromThread"]["title"], "OAuth");
 
     release(&host, &bot, "refactor");
-    // Refactor reads it, answers, and both report: the chat was never asked to pass anything on.
-    let asked = task(&host, &bot, "OAuth", "done").await;
-    assert_eq!(asked["result"], "Heard thread: only new files", "{asked}");
-    task(&host, &bot, "Refactor", "done").await;
+    let done = task(&host, &bot, "Refactor", "done").await;
+    assert_eq!(done["result"], "Heard thread: what will you change?", "{done}");
 
     // An ended thread takes nothing more.
     host.reply(&bot, "ADD Late|HOLD:late").await;
@@ -3223,22 +3133,6 @@ async fn a_thread_asks_another_thread_waits_and_goes_on_with_its_answer() {
     let refused = host.refused("chatCall", tell).await;
     assert!(refused.contains("has ended: nothing was sent"), "{refused}");
     release(&host, &bot, "late");
-}
-
-#[tokio::test]
-async fn a_thread_stops_waiting_when_the_thread_it_asked_is_stopped() {
-    let host = Host::start().await;
-    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.reply(&bot, "ADD Refactor|HOLD:never").await;
-    task(&host, &bot, "Refactor", "working").await;
-    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
-    wait("OAuth to wait for the other thread", async || {
-        (task(&host, &bot, "OAuth", "working").await["awaiting"] == "thread").then_some(())
-    })
-    .await;
-    host.reply(&bot, "STEER stop|Refactor").await;
-    let done = task(&host, &bot, "OAuth", "done").await;
-    assert_eq!(done["result"], "Heard thread: Ended without answering.", "{done}");
 }
 
 /// A message that waits behind a sibling's turn goes with that sibling's Stop: whoever sent it hears so.
@@ -3265,21 +3159,6 @@ async fn a_thread_hears_that_its_message_was_never_read_when_the_other_one_is_st
 }
 
 #[tokio::test]
-async fn stopping_everything_leaves_a_waiting_thread_no_message() {
-    let host = Host::start().await;
-    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.reply(&bot, "ADD Refactor|HOLD:never").await;
-    task(&host, &bot, "Refactor", "working").await;
-    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
-    let asker = wait_for_row(&host, &bot, "OAuth", |row| row["awaiting"] == "thread").await;
-    host.call("stopWork", json!({"botId": bot})).await;
-    task(&host, &bot, "OAuth", "stopped").await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let entries = history(&host, asker["thread"].as_str().unwrap()).await;
-    assert!(entries.iter().all(|e| !e["data"]["fromThread"].is_object()), "{entries:?}");
-}
-
-#[tokio::test]
 async fn another_threads_message_never_stops_the_users_turn() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
@@ -3291,16 +3170,18 @@ async fn another_threads_message_never_stops_the_users_turn() {
     wait("the user's turn", async || (!thread_prompts(&host, &bot).is_empty()).then_some(())).await;
 
     host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
-    wait_for_row(&host, &bot, "OAuth", |row| row["awaiting"] == "thread").await;
+    task(&host, &bot, "OAuth", "done").await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     release(&host, &bot, "mine");
 
-    // The user's turn ran to its end, then the sibling's message was read and answered.
-    let asked = task(&host, &bot, "OAuth", "done").await;
-    assert_eq!(asked["result"], "Heard thread: only new files", "{asked}");
+    // The user's turn ran to its end, then the sibling's message was read.
+    let heard = |t: &str| t == "Heard thread: what will you change?";
+    wait_for_row(&host, &bot, "Refactor", |row| row["result"].as_str().is_some_and(heard)).await;
     let thread = history(&host, refactor["thread"].as_str().unwrap()).await;
-    let finished = |e: &Value| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Thread again HOLD:mine"));
-    assert!(thread.iter().any(finished), "{thread:?}");
+    let text = |e: &Value| e["data"]["text"].as_str().unwrap_or_default().to_owned();
+    let finished = thread.iter().position(|e| text(e).starts_with("Thread again HOLD:mine"));
+    let read = thread.iter().position(|e| heard(&text(e)));
+    assert!(finished.is_some() && finished < read, "{thread:?}");
 }
 
 /// The bot's side passes on a question: no answer comes, the thread hears so and its task goes on to its report.

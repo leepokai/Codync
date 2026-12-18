@@ -246,8 +246,6 @@ impl Actor {
         let text = rebuilt.as_deref().unwrap_or(text);
         self.note_detached().await;
         let (written, users) = self.written_to_thread(entry_ids);
-        // A question of its bot's among them: the thread's next message answers it.
-        work::reply::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
         self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
         if let Some(sid) = session {
@@ -753,7 +751,7 @@ impl Actor {
     /// answered after the turn) and tool calls the agent never closed out (they'd spin forever in the trace).
     pub(super) fn close_attempt(&mut self, failed: bool) {
         self.files.cancel();
-        self.end_seg(false);
+        self.close_seg();
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
         for entry_id in self.tools.values() {
@@ -913,7 +911,7 @@ const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
         Some(HostTurn::TaskReport) => AlertSource::Report,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
         Some(HostTurn::Watchdog) => AlertSource::Watchdog,
-        Some(HostTurn::TaskAnswer | HostTurn::Conclusions) => AlertSource::Continuation,
+        Some(HostTurn::Conclusions) => AlertSource::Continuation,
     }
 }
 

@@ -1,7 +1,7 @@
 """Deterministic ACP agent for the tests of a bot's box: a bot that adds and steers work, and the thread that does it.
 
 In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<here or worktree>]`, `STEER how|title[|brief, or the title that gives way]`,
-`TELL title|words[|now][|reply]` (passes words on to a thread, or with `reply` asks it), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
+`TELL title|words[|now]` (passes words on to a thread), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result, thread's steps and, while it works, phase). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
 `release-<name>` is there), `ASK` asks the user to
@@ -44,8 +44,7 @@ does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
 session can't be picked up again. `claude`: it says it is Claude's adapter, so it takes the instructions as a system prompt;
 each `session/load` is logged to `loads.jsonl`, and `COMPACT` in a thread's message summarizes its context. It always advertises `session/fork`, which no thread may take. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
-ends with `joined <the message>`; the bot's question (`tell_thread`'s `reply`) it answers at once with `Answer: <the question>` (`SLOW` in it: after 3 seconds), and
-the answer's turn in the chat replies `Answered: <the answer>`. A `no-start` file in its folder: it doesn't start.
+ends with `joined <the message>`. A `no-start` file in its folder: it doesn't start.
 A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread-signedout` / `thread-limit`: a thread's
 turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit. A brief that
 says `SIGNIN` does that once: its turn leaves a `sign-in-asked` file and fails asking to sign in, and the message,
@@ -251,29 +250,26 @@ def ask_bot(words):
     return [said(result, "Asked bot: ")[:200]]
 
 
-def tell_sibling(thread, words, reply=False):
-    result = chat_tool("tell_thread", {"thread": thread, "text": words, "reply": reply})
+def tell_sibling(thread, words):
+    result = chat_tool("tell_thread", {"thread": thread, "text": words})
     log("peer.jsonl", result)
     return said(result, "Sent: ")[:200 if result.get("isError") else 60]
 
 
 def ask_sibling(words):
-    """`PEERQ:<title>;`: asks the working thread listed with that title or app."""
+    """`PEERQ:<title>;`: asks the working thread listed with that title or app (nothing waits for its answer)."""
     sibling = re.search(r"PEERQ:([^;]+);", words)
     if not sibling:
         return []
     listed = json.loads(chat_tool("work_status", {})["content"][0]["text"])["working"]
     thread = next(line.split(" · ")[0] for line in listed.splitlines() if sibling.group(1) in line)
-    return [tell_sibling(thread, "what will you change?", reply=True)]
+    return [tell_sibling(thread, "what will you change?")]
 
 
 def heard_sibling(text):
-    """A turn on another thread's message: a question is answered."""
-    message = first(text, "thread_message")
-    words = message.lines()[-1]
+    """A turn on another thread's message."""
+    words = first(text, "thread_message").lines()[-1]
     hold(words)
-    if "It waits for your answer" in message.body:
-        return f"Answered {words}: " + tell_sibling(message.get("thread"), "only new files")
     return "Heard thread: " + words
 
 
@@ -494,22 +490,6 @@ def thread(text, session):
     return f"Thread {' + '.join(words)}: " + "; ".join(notes)
 
 
-def asked_of(text):
-    """The bot's question to its thread (`tell_thread`'s `reply`), or None."""
-    asked = first(text, "passed_on", ask="true")
-    return asked.lines()[:-1][-1] if asked else None
-
-
-def answer_asked(session, question):
-    """The bot's question, steered into a running turn: one short message, closed by a step, then on with the task.
-    `SLOW` in it answers a moment later, long after the bot's call returned."""
-    if "SLOW" in question:
-        cancel.wait(3)
-    for update in ({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Answer: " + question}},
-                   {"sessionUpdate": "tool_call", "toolCallId": "after-answer", "title": "Go on", "status": "completed"}):
-        send({"method": "session/update", "params": {"sessionId": session, "update": update}})
-
-
 def chat_answer(text):
     """The bot's side session's turn on its thread's question (`ask_chat`): its reply is the answer."""
     question = first(text, "thread_question").lines()[1]
@@ -602,11 +582,6 @@ def answer(text, session):
         return plan(text, session)
     if "the chat is waiting for your report" in text:
         return settled(text, session)
-    if asked_of(text):
-        # An agent that can't take it mid-turn: the question is a turn of its own.
-        return "Answer: " + asked_of(text)
-    if has(text, "thread_answer"):
-        return "Answered: " + first(text, "thread_answer").lines()[1]
     if has(text, "watchdog"):
         return "(pass)" if "PASS" in text else "Watchdog: " + text.split("looks stuck: ", 1)[1].split(". Look at it", 1)[0]
     if has(text, "thread_question"):
@@ -666,7 +641,7 @@ def answer(text, session):
         return said(chat_tool("steer_task", arguments), "Steered: ")
     if name == "TELL":
         title, words, *flags = rest.split("|")
-        arguments = {"thread": task_id(title), "text": words, "now": "now" in flags, "reply": "reply" in flags}
+        arguments = {"thread": task_id(title), "text": words, "now": "now" in flags}
         return said(chat_tool("tell_thread", arguments), "Told: ")
     if name == "RECALL":
         found = json.loads(chat_tool("recall_task", {"query": rest})["content"][0]["text"])["tasks"]
@@ -764,10 +739,7 @@ for line in sys.stdin:
     elif method == "_session/steering" and CAN_STEER:
         # The user's words, inside Codync's tags (their message's, and a thread's note after it).
         text = check(params["prompt"][0]["text"])
-        if asked_of(text):
-            threading.Thread(target=answer_asked, args=(params["sessionId"], asked_of(text)), daemon=True).start()
-        else:
-            joined.append(words_of(text)[-1])
+        joined.append(words_of(text)[-1])
         send({"id": message["id"], "result": {"outcome": "injected"}})
     elif method == "session/cancel":
         cancel.set()

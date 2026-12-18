@@ -212,11 +212,6 @@ impl Ceilings {
         crate::access::stricter(held.said, held.carried)
     }
 
-    /// The level what `bot`'s turn answers or reports goes back at ([`Hold::without_row`]).
-    pub fn answers_at(&self, bot: &str) -> Access {
-        self.held(bot).without_row()
-    }
-
     /// Whether `bot` works under a ceiling.
     pub fn holds(&self, bot: &str) -> bool {
         self.access(bot).is_ceiling()
@@ -399,7 +394,7 @@ mod tests {
         // A side session held by its conversation: what it answers or tells others goes at that level, one bot further.
         ceilings.set("t", Access::Ask);
         assert_eq!(ceilings.carried("t"), Access::Ask);
-        assert_eq!((ceilings.answers_at("t"), ceilings.passes_on("t")), (Access::Ask, Access::Ask));
+        assert_eq!((ceilings.held("t").without_row(), ceilings.passes_on("t")), (Access::Ask, Access::Ask));
         assert!(ceilings.check_tool("t", "message_bot").is_ok());
         // `covers`: a freer turn never covers a stricter hold; a stricter turn covers a freer one.
         assert!(!Hold::FREE.covers(Hold::message(Access::Ask)));
@@ -471,12 +466,12 @@ mod tests {
         assert_eq!(ceilings.access("t"), Access::Ask);
         assert!(ceilings.check_tool("t", "add_task").is_err() && ceilings.check_tool("t", "ask_chat").is_ok());
         assert_eq!((ceilings.carried("t"), ceilings.passes_on("t")), (Access::Allow, Access::Allow));
-        assert_eq!(ceilings.answers_at("t"), Access::Allow);
+        assert_eq!(ceilings.held("t").without_row(), Access::Allow);
         assert!(ceilings.held("t").is_from_message());
         // Held by an app's words too, those are carried.
         let both = Hold::message(Access::Auto).with_row(Access::Ask);
         ceilings.hold("t", both);
-        assert_eq!((ceilings.access("t"), ceilings.answers_at("t")), (Access::Ask, Access::Auto));
+        assert_eq!((ceilings.access("t"), ceilings.held("t").without_row()), (Access::Ask, Access::Auto));
         let row = Hold::FREE.with_row(Access::Ask);
         assert!(!Hold::FREE.covers(row) && Hold::message(Access::Ask).covers(row) && !row.covers(both));
         assert_eq!(Hold::FREE.with_row(Access::Deny).access(), Access::Ask, "a hold never opens up");

@@ -166,7 +166,6 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         own_row: false,
         reply_hops: None,
         host_turn: None,
-        question: None,
         reports: Vec::new(),
         conclusions: Vec::new(),
         prompt_call: None,
@@ -433,9 +432,6 @@ struct Actor {
     reply_hops: Option<u8>,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
     host_turn: Option<HostTurn>,
-    /// The thread's question the running turn is for (`HostTurn::TaskAnswer`), also while a fallback agent
-    /// takes it over: a turn cut short leaves no thread waiting for an answer (`ask_chat::unheard`).
-    question: Option<crate::chat::work::ask_chat::Question>,
     /// The reports the running turn answers (`HostTurn::TaskReport`), kept until it ends (`end_host_turn`).
     reports: Vec<crate::chat::work::Report>,
     /// The conclusions the running turn of them reads: cleared once it answered (`team::conclusion::read`).
@@ -917,7 +913,6 @@ for line in sys.stdin:
             own_row: false,
             reply_hops: None,
             host_turn: None,
-            question: None,
             reports: Vec::new(),
             conclusions: Vec::new(),
             prompt_call: None,

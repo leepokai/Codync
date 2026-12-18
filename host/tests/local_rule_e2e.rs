@@ -102,10 +102,9 @@ async fn at_allow_messages_between_this_computers_bots_and_threads_run_as_before
         host.reply(&mika, &format!("ADD {waits}|HOLD:{round}")).await;
         task(&host, &mika, &waits, "working", |_| true).await;
         host.reply(&mika, &format!("ADD Peer {round}|PEERQ:{waits};")).await;
-        task(&host, &mika, &format!("Peer {round}"), "working", |t| t["awaiting"] == "thread").await;
+        task(&host, &mika, &format!("Peer {round}"), "done", says("Sent: ")).await;
         release(&host, &mika, round);
-        task(&host, &mika, &format!("Peer {round}"), "done", says("only new files")).await;
-        task(&host, &mika, &waits, "done", |_| true).await;
+        task(&host, &mika, &waits, "done", says("Heard thread:")).await;
     }
     for bot in [&mika, &bo] {
         let lowered: Vec<_> = host.log(bot, "modes.jsonl").into_iter().filter(|m| m["mode"] != BYPASS).collect();
@@ -149,15 +148,15 @@ async fn at_ask_only_the_turn_that_handles_the_message_is_held() {
     let thread = thread_modes(&host, &mika, "CHATQ:which cache");
     assert!(thread.iter().all(|m| m == BYPASS), "its answer isn't held to the row: {thread:?}");
 
-    // One thread to another, and back.
+    // One thread to another: the turn that reads it is held, the sender's isn't.
     host.reply(&mika, "ADD Refactor|HOLD:refactor").await;
     task(&host, &mika, "Refactor", "working", |_| true).await;
     host.reply(&mika, "ADD OAuth|PEERQ:Refactor;").await;
-    task(&host, &mika, "OAuth", "working", |t| t["awaiting"] == "thread").await;
+    task(&host, &mika, "OAuth", "done", says("Sent: ")).await;
     release(&host, &mika, "refactor");
-    task(&host, &mika, "OAuth", "done", says("only new files")).await;
+    task(&host, &mika, "Refactor", "done", says("Heard thread:")).await;
     assert_eq!(thread_modes(&host, &mika, "HOLD:refactor"), [BYPASS, "default"]);
-    assert_eq!(thread_modes(&host, &mika, "PEERQ:Refactor"), [BYPASS, "default"]);
+    assert_eq!(thread_modes(&host, &mika, "PEERQ:Refactor"), [BYPASS]);
 }
 
 /// Closed, such a message is refused as it is sent, and the work itself never strands: what the user writes, tasks, words

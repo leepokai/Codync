@@ -32,21 +32,8 @@ use std::sync::Arc;
 /// The thread's tool.
 pub const TOOL: &str = "ask_chat";
 
-/// What a thread's task waits on between turns (`Work::questions`, by thread): who it asked.
-pub(super) struct Waiting {
-    pub on: On,
-}
-
-/// Who a waiting thread asked.
-pub(super) enum On {
-    /// Its bot's chat (`ask_chat`).
-    Chat(Question),
-    /// Another thread (`tell_thread`'s `reply`, `super::peer`): that thread, its task and how the asker is told of it
-    /// (`peer::FROM`).
-    Thread { thread: String, task: String, from: Value },
-}
-
-/// A question a thread put to its bot, which the bot's side session's turn on it follows.
+/// A question a thread put to its bot, which the bot's side session's turn on it follows; the newest a thread asked is
+/// what its task waits on between turns (`Work::questions`, by thread).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Question {
     thread: String,
@@ -251,9 +238,9 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
         None => conversation::handed(hub, &owner.id, thread, &task.id)?.id,
     };
     let mut asked = Question::new(thread, &task.id);
-    hub.work.questions.locked().insert(thread.to_owned(), Waiting { on: On::Chat(asked.clone()) });
+    hub.work.questions.locked().insert(thread.to_owned(), asked.clone());
     asked.row = add_row(hub, &owner.id, &task);
-    let open = hub.work.questions.locked().get_mut(thread).map(|wait| wait.on = On::Chat(asked.clone()));
+    let open = hub.work.questions.locked().get_mut(thread).map(|wait| *wait = asked.clone());
     if open.is_none() {
         if let Some(row) = &asked.row {
             show(hub, row, Shown::Failed);
@@ -311,7 +298,7 @@ pub fn waits(hub: &Hub, thread: &str) -> bool {
 /// Whether `question` is the one its thread waits for.
 fn is_open(hub: &Hub, question: &Question) -> bool {
     let questions = hub.work.questions.locked();
-    questions.get(&question.thread).is_some_and(|w| matches!(&w.on, On::Chat(open) if open == question))
+    questions.get(&question.thread) == Some(question)
 }
 
 /// The bot's side session answered `question` with `text`, its final message: the answer goes to the thread as words
@@ -324,7 +311,7 @@ pub fn answered(hub: &Arc<Hub>, question: &Question, text: &str, hold: Hold) {
     let mut closed = false;
     let close = || {
         let mut questions = hub.work.questions.locked();
-        if questions.get(thread).is_some_and(|w| matches!(&w.on, On::Chat(open) if open == question)) {
+        if questions.get(thread) == Some(question) {
             questions.remove(thread);
             closed = true;
         }
@@ -363,17 +350,11 @@ fn answer_of(said: &str) -> String {
 
 /// `thread`'s task ended or was set aside: its open question goes unanswered.
 pub(super) fn forget(hub: &Hub, thread: &str) {
-    let open = hub.work.questions.locked().remove(thread);
-    match open.map(|w| w.on) {
-        Some(On::Chat(question)) => {
-            if let Some(row) = question.row {
-                show(hub, &row, Shown::Failed);
-            }
-            counted(hub, Event::ChatAnswered, Closed::Unanswered);
-        }
-        Some(On::Thread { .. }) => counted(hub, Event::ThreadWaitEnded, super::peer::WaitEnded::Abandoned),
-        None => {}
+    let Some(question) = hub.work.questions.locked().remove(thread) else { return };
+    if let Some(row) = question.row {
+        show(hub, &row, Shown::Failed);
     }
+    counted(hub, Event::ChatAnswered, Closed::Unanswered);
 }
 
 #[cfg(test)]
@@ -409,10 +390,7 @@ mod tests {
     }
 
     fn waiting(hub: &Hub) {
-        hub.work
-            .questions
-            .locked()
-            .insert("thread-1".into(), Waiting { on: On::Chat(Question::new("thread-1", "i1")) });
+        hub.work.questions.locked().insert("thread-1".into(), Question::new("thread-1", "i1"));
     }
 
     #[test]
@@ -465,7 +443,7 @@ mod tests {
         let x = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "x").expect("task");
         let row = add_row(&hub, "b1", &x).expect("a row");
         let asked = Question { row: Some(row.clone()), ..Question::new("thread-x", "x") };
-        let wait = Waiting { on: On::Chat(asked.clone()) };
+        let wait = asked.clone();
         hub.work.questions.locked().insert("thread-x".into(), wait);
         unheard(&hub, &Question::new("thread-x", "x"));
         assert!(waits(&hub, "thread-x"), "an earlier question's turn leaves this one open");
@@ -479,7 +457,7 @@ mod tests {
         assert_eq!(hub.store.entry(&row).expect("the row").data[ROW]["status"], "failed");
         // One of a task the chat handed out has no row, and closes all the same.
         let own = Question::new("thread-1", "i1");
-        let wait = Waiting { on: On::Chat(own.clone()) };
+        let wait = own.clone();
         hub.work.questions.locked().insert("thread-1".into(), wait);
         unheard(&hub, &own);
         assert!(!waits(&hub, "thread-1"));
@@ -494,7 +472,7 @@ mod tests {
         let x = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "x").expect("task");
         let earlier = Question { row: add_row(&hub, "b1", &x), ..Question::new("thread-x", "x") };
         let newest = Question { row: add_row(&hub, "b1", &x), ..Question::new("thread-x", "x") };
-        let wait = Waiting { on: On::Chat(newest.clone()) };
+        let wait = newest.clone();
         hub.work.questions.locked().insert("thread-x".into(), wait);
         let status = |q: &Question| {
             let row = q.row.as_deref().expect("a row");

@@ -3105,25 +3105,53 @@ async fn a_question_whose_turn_the_user_stopped_leaves_no_thread_waiting() {
     .await;
 }
 
-/// A thread tells another working thread something: it returns at once, nothing waits for an answer, and the other
-/// thread reads it once its turn ends.
+/// The words a thread's side session in a conversation was asked: its sibling's `<thread_message>`.
+fn sibling_heard(host: &Host, bot: &str, words: &str) -> Option<Value> {
+    let prompts = logged(&host.workspace(bot), "prompts.jsonl");
+    let asked = |t: &str| t.contains("<thread_message") && t.contains(words);
+    prompts.into_iter().find(|p| p["text"].as_str().is_some_and(asked))
+}
+
+/// The entries of `thread` that a conversation's conclusion brought it.
+async fn concluded(host: &Host, thread: &str) -> Vec<Value> {
+    history(host, thread).await.into_iter().filter(|e| e["data"]["concluded"] == true).collect()
+}
+
+/// A thread tells another working thread something: the other answers from a side session of their conversation, a
+/// fork of its own session, while its own turn goes on; the teller waits for that answer and goes on with it, and the
+/// other thread's own session gets the conversation's conclusion once, after its turn.
 #[tokio::test]
-async fn a_thread_tells_another_working_thread_which_reads_it_after_its_turn() {
+async fn a_thread_asks_another_thread_waits_and_goes_on_with_its_answer() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
     host.reply(&bot, "ADD Refactor|HOLD:refactor").await;
-    task(&host, &bot, "Refactor", "working").await;
-    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
-    let asked = task(&host, &bot, "OAuth", "done").await;
-    assert!(asked["result"].as_str().is_some_and(|r| r.contains("Sent: ")), "it waits for nothing: {asked}");
     let refactor = task(&host, &bot, "Refactor", "working").await;
     let thread = refactor["thread"].as_str().unwrap().to_owned();
+    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
+
+    // Refactor still works on its own turn: its side session answered, and OAuth went on with the answer.
+    let asked = task(&host, &bot, "OAuth", "done").await;
+    let result = asked["result"].as_str().unwrap();
+    assert!(result.contains("Heard bot:") && result.contains("Heard thread: what will you change?"), "{asked}");
+    assert!(result.contains("answered your message (\"what will you change?\")"), "{result}");
+    assert_eq!(task(&host, &bot, "Refactor", "working").await["id"], refactor["id"]);
+    let side = sibling_heard(&host, &bot, "what will you change?").expect("its side session's turn");
+    let brief = logged(&host.workspace(&bot), "prompts.jsonl")
+        .into_iter()
+        .find(|p| p["text"].as_str().is_some_and(|t| t.contains("<task_brief") && t.contains("HOLD:refactor")))
+        .expect("Refactor's own turn");
+    assert_ne!(side["session"], brief["session"], "a side session, not Refactor's own");
+    let forks = logged(&host.workspace(&bot), "forks.jsonl");
+    let fork = forks.iter().find(|f| f["to"] == side["session"]).expect("the side session is a fork");
+    assert_eq!(fork["from"], brief["session"], "of Refactor's own session: {forks:?}");
     let got = history(&host, &thread).await.into_iter().find(|e| e["data"]["fromThread"].is_object());
     assert_eq!(got.expect("the message in its thread")["data"]["fromThread"]["title"], "OAuth");
 
+    // Refactor's own session reads the conclusion once its turn ends, and that is its report.
     release(&host, &bot, "refactor");
     let done = task(&host, &bot, "Refactor", "done").await;
     assert_eq!(done["result"], "Heard thread: what will you change?", "{done}");
+    assert_eq!(concluded(&host, &thread).await.len(), 1, "one conclusion");
 
     // An ended thread takes nothing more.
     host.reply(&bot, "ADD Late|HOLD:late").await;
@@ -3135,9 +3163,35 @@ async fn a_thread_tells_another_working_thread_which_reads_it_after_its_turn() {
     release(&host, &bot, "late");
 }
 
-/// A message that waits behind a sibling's turn goes with that sibling's Stop: whoever sent it hears so.
+/// The thread told is stopped before its side session answered: the teller stops waiting, hearing that no answer comes,
+/// and the side session stops with it.
 #[tokio::test]
-async fn a_thread_hears_that_its_message_was_never_read_when_the_other_one_is_stopped() {
+async fn a_thread_stops_waiting_when_the_thread_it_asked_is_stopped() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Refactor|HOLD:refactor").await;
+    let refactor = task(&host, &bot, "Refactor", "working").await;
+    host.reply(&bot, "ADD OAuth|HOLD:oauth").await;
+    let oauth = task(&host, &bot, "OAuth", "working").await;
+    let tell = json!({"botId": oauth["thread"], "name": "tell_thread",
+        "arguments": {"thread": refactor["id"], "text": "HOLD:never"}});
+    host.call("chatCall", tell).await;
+    wait("the side session's turn", async || sibling_heard(&host, &bot, "HOLD:never")).await;
+    release(&host, &bot, "oauth");
+    wait_for_row(&host, &bot, "OAuth", |row| row["awaiting"] == "bot").await;
+    host.reply(&bot, "STEER stop|Refactor").await;
+    task(&host, &bot, "Refactor", "stopped").await;
+    let done = task(&host, &bot, "OAuth", "done").await;
+    assert!(done["result"].as_str().is_some_and(|r| r.contains("couldn't answer your message")), "{done}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let entries = history(&host, oauth["thread"].as_str().unwrap()).await;
+    let answers = entries.iter().filter(|e| e["data"]["botReply"] == true).count();
+    assert_eq!(answers, 1, "once: {entries:?}");
+}
+
+/// Stopping all work stops the waiting teller too: the answer that never comes reaches no one.
+#[tokio::test]
+async fn stopping_everything_leaves_a_waiting_thread_no_message() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
     host.reply(&bot, "ADD Refactor|HOLD:never").await;
@@ -3145,17 +3199,18 @@ async fn a_thread_hears_that_its_message_was_never_read_when_the_other_one_is_st
     host.reply(&bot, "ADD OAuth|HOLD:oauth").await;
     let oauth = task(&host, &bot, "OAuth", "working").await;
     let tell = json!({"botId": oauth["thread"], "name": "tell_thread",
-        "arguments": {"thread": refactor["id"], "text": "the API moved"}});
-    host.call("chatCall", tell.clone()).await;
+        "arguments": {"thread": refactor["id"], "text": "HOLD:never"}});
     host.call("chatCall", tell).await;
-    host.reply(&bot, "STEER stop|Refactor").await;
-    task(&host, &bot, "Refactor", "stopped").await;
+    wait("the side session's turn", async || sibling_heard(&host, &bot, "HOLD:never")).await;
     release(&host, &bot, "oauth");
-    let done = task(&host, &bot, "OAuth", "done").await;
-    assert!(done["result"].as_str().is_some_and(|r| r.contains("before it read your message")), "{done}");
-    let entries = history(&host, oauth["thread"].as_str().unwrap()).await;
-    let heard = entries.iter().filter(|e| e["data"]["fromThread"]["ended"] == true).count();
-    assert_eq!(heard, 1, "once: {entries:?}");
+    let asker = wait_for_row(&host, &bot, "OAuth", |row| row["awaiting"] == "bot").await;
+    host.call("stopWork", json!({"botId": bot})).await;
+    task(&host, &bot, "OAuth", "stopped").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let entries = history(&host, asker["thread"].as_str().unwrap()).await;
+    assert!(entries.iter().all(|e| e["data"]["botReply"] != true), "{entries:?}");
+    let chat = history(&host, &bot).await;
+    assert!(chat.iter().all(|e| !e.to_string().contains("couldn't answer your message")), "nor the chat: {chat:?}");
 }
 
 #[tokio::test]
@@ -3174,7 +3229,7 @@ async fn another_threads_message_never_stops_the_users_turn() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     release(&host, &bot, "mine");
 
-    // The user's turn ran to its end, then the sibling's message was read.
+    // The user's turn ran to its end, then the conversation's conclusion was read.
     let heard = |t: &str| t == "Heard thread: what will you change?";
     wait_for_row(&host, &bot, "Refactor", |row| row["result"].as_str().is_some_and(heard)).await;
     let thread = history(&host, refactor["thread"].as_str().unwrap()).await;

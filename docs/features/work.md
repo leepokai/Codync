@@ -337,7 +337,6 @@ With the rest:
 | **Stop** on the task | The messages that waited are dropped (`cancelled`, **Not sent — stopped** in a client), as a chat's Stop drops its queue |
 | The task gives way (cut in) or gets a new brief | Its thread is closed; what waited and no turn took goes with the task as `notes`, so the session that starts it again reads it. The entries end `cancelled` |
 | Host restart | A waiting message goes to the thread again, behind the turn it picks up. One whose task no longer works is `failed` |
-| Another thread sent it, and it never goes out (a Stop, the task gave way, a restart that ended the task) | The thread that sent it, while it still works, hears so as a message (`peer::undelivered`, analytics `thread_message_undelivered`); one that waited for the answer hears that the other thread ended |
 | The task's thread is on a task that followed it (`after`) | The message goes to that session and waits behind its turn; the ended task isn't reopened |
 
 ### A thread's model
@@ -752,8 +751,10 @@ model](#a-threads-model), [its permissions](#a-threads-permissions-fast-mode-and
 ## Threads talking to each other
 
 Two threads of one bot talk directly (`chat/work/peer.rs`), without the bot's chat in between: when one changed
-something the other must follow, needs to agree on a conflict Codync told it about, or needs a fact the other has. A thread's `chat` server has its own two tools of
-these names (the chat's are unchanged):
+something the other must follow, needs to agree on a conflict Codync told it about, or needs a fact the other has.
+Their talk is a [conversation](../plans/conversations.md#who-talks-from-where) of the two threads (a group whose two
+members are the threads, `kind` `thread_thread`), like a bot's with another bot. A thread's `chat` server has its own
+two tools of these names (the chat's are unchanged):
 
 - `work_status {}` → `{working, note}`: the other threads that are working now and that it may list, one a line:
   `<taskId> · <title> · <branch>` (no branch outside a worktree). An outside app's thread lists other threads only when
@@ -762,16 +763,36 @@ these names (the chat's are unchanged):
   memory, which keeps a thread's context small.
 - `tell_thread {thread, text}` → `{thread, note}`: sends a message to a **working** thread (a turn running,
   background work, or waiting on a card or the chat). One that waits to start, or is done, failed or
-  stopped, refuses, and nothing is sent, kept or woken. It lands in that thread as a host message marked
-  `data.fromThread = {taskId, title, app?, overlap?}` plus `data.level` (the sender's level; `data.carried` when
-  narrowed by an incoming message; every client [says whose words it is](#whose-words-a-thread-got)), reaching the agent as
-  `<thread_message thread title>` (marked as data from an outside app when the sender is one): at its next step where
-  the agent takes a message mid-turn and its running turn already covers that level, else once its turn ends, before it
-  reports. It never stops a running turn.
+  stopped, refuses, and nothing is sent. Otherwise it is a request of the two threads' conversation
+  (`team::tell_thread`, opened by `conversation::between` with the message's level as its floor):
+  - **The thread told answers from its side session** there, `groupchat-<conversation>.<thread>`, built from the
+    thread's own setup (its agent, mode and folder; still its bot's side row, `thread_of` the bot) and always a fork of
+    the thread's own session (`fork.rs` takes the session to fork from the side's member, the thread). It hears the
+    message as `<thread_message thread title app? level?>` (marked as data from an outside app when the sender is one),
+    and its reply is the answer. The thread's own turn goes on untouched: nothing is posted to its session then, so
+    nothing waits for its turn or stops it. Its side session has a thread's `chat` tools minus the box's and the
+    thread's own talk (`mcp::ChatOf::ThreadSide`), no `routines`, and `message_bot` only to answer there.
+  - **The teller waits for the answer** as for another bot's (`thread_reply::sent` / `waits`; its row reads
+    `awaiting: bot`) and goes on with it in its own session, as words (`<bot_reply>`, "… answered your message
+    ("…")"). One whose task ended or was stopped meanwhile takes it nowhere else: neither the bot's chat nor anyone
+    is told. When the thread told stops, gives way or ends first, the request is cancelled, so the teller hears no
+    answer comes, and the thread's side sessions stop (`work::told_over`). A host restart ends an open one
+    `interrupted` (the side session's turn isn't picked up again).
+  - **The thread told gets the conclusion** once the conversation settles (the side session's turn over, no request
+    open: a thread that is only one side of a talk keeps no conversation open while it works, unlike a bot's own
+    thread with its bot): as words in its own session (`work::conclude`, `data.concluded`, its prompt a
+    `<conclusion from level>`), kept with the task, read at its next step and never stopping its turn. A thread whose
+    task ended takes none: the conclusion is dropped (`conclusion_lost` `why: home_ended`), so nothing reopens a task
+    for it and nothing loops.
+  - Its transcript still shows the message, for the user only: a row with
+    `data.fromThread = {taskId, title, titleHidden?, app?, overlap?}`, `toTask`, and `data.level` (the sender's level;
+    `data.carried` when narrowed by an incoming message; every client [says whose words it
+    is](#whose-words-a-thread-got)); no status, so no turn takes it. The teller's thread has the request's link row,
+    as for `message_bot`.
 - Between the two threads of an [overlap notice](#overlap-notice) a conversation is one round at most, by prompt
   alone (no host block): `overlap: "opened"` marks the told thread's message to the earlier one, which hears it may
-  answer at most once (agree, or say what it does and why) or not at all; `overlap: "answered"` marks the earlier
-  thread's message back, which hears it doesn't answer, and whatever is left the one that merges second resolves.
+  answer (agree, or say what it does and why); `overlap: "answered"` marks the earlier thread's message back, which
+  hears it answers with `(pass)`, and whatever is left the one that merges second resolves.
 ### Who talks to whom
 
 Every working thread of one bot takes part, whoever started it: the bot's chat (`add_task`), the user, or an outside
@@ -781,10 +802,13 @@ threads without a bot, which don't talk to each other at all (`peer::takes_part`
 
 Each thread works at its domain level (`work::level::domain_on_owner`, combined with its turn's carried ceiling): an
 app's thread at its app's row for the bot (and its own level), any local thread at Allow. Any working thread of the bot
-can message any other (`tell_thread`): the message carries the sender's level, and the
-recipient's turn that handles it runs at `min(sender level, recipient mode)` (refused `cant_hold` when the recipient's
+can message any other (`tell_thread`): the message carries the sender's level, which is the conversation's floor, and
+the recipient's side session that answers it runs at that level and what the recipient acts as
+(`conversation::level`), never the recipient's own session, which isn't held (refused `cant_hold` when the recipient's
 agent has no mode that can hold that ceiling). Between two local threads this computer's own row of the
-[access rules](codync-network.md#access-rules) joins that `min`, and at Read or Deny refuses the message (`local_rule`).
+[access rules](codync-network.md#access-rules) joins that level, and at Read or Deny refuses the message (`local_rule`).
+Names that cross are the ones each may see: the conversation's name, the conclusion's `from` and the answer's name
+use `peer::seen_title`.
 The levels and what runs at which:
 [permissions](../architecture/permissions.md#who-talks-to-whom). These are
 host checks, a boundary, not a brake: unlike the limit below they can't be turned off. So the ceiling an app's thread

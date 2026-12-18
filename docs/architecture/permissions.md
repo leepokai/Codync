@@ -148,9 +148,11 @@ held to `min(source level, recipient mode)`. Message levels (`tell_thread`, `thr
 
 Between threads of one bot (`work::peer`, [details](../features/work.md#who-talks-to-whom)):
 
-- Every working thread of a bot can message every other working thread of that bot (`tell_thread`), with or without
-  `reply`. The recipient's turn that handles the message runs at `min(sender level, recipient mode)`, and any answer or
-  downstream report carries that lower level.
+- Every working thread of a bot can message every other working thread of that bot (`tell_thread`). The message opens
+  (or continues) the two threads' conversation: the recipient answers from a side session forked from its own session,
+  whose turn runs at `min(sender level, recipient mode)`; the recipient thread itself is never held by it. The answer
+  comes back to the sender at that level, and what the conversation settles on goes home to the recipient thread as
+  words of its own.
 - Between two outside apps' threads the user may add an [access rule](../features/codync-network.md#access-rules)
   `app:X → app:Y`: it joins the `min`, and at Read or Deny closes that direction, answers included (`app_rule`). It
   holds the app's own `thread_send` there too. A pair without one goes by the Any app → Any app row, Allow unless

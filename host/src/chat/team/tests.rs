@@ -826,6 +826,7 @@ async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
         hold: Hold::FREE,
         entry: None,
         elsewhere: false,
+        via: Via::MessageBot,
     };
     let read = |text: &str| f.prompts_of("a").iter().any(|prompt| prompt.contains(text));
     // The sender's turn there runs on, past the room's patience.
@@ -906,6 +907,7 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
         hold: Hold::FREE,
         entry: Some(notice.id.clone()),
         elsewhere: false,
+        via: Via::MessageBot,
     };
     send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -976,6 +978,7 @@ async fn a_held_reply_in_a_freer_side_session_keeps_its_hold() {
         hold: Hold::message(Access::Ask),
         entry: notice.map(|n| n.id),
         elsewhere: true,
+        via: Via::MessageBot,
     };
     send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("pong from elsewhere"))).await;
@@ -1029,6 +1032,7 @@ async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
         hold: Hold::FREE,
         entry: Some(notice.id.clone()),
         elsewhere: false,
+        via: Via::MessageBot,
     };
     // Another bot's mark, so a's own running turn doesn't overwrite it.
     relayed(&f.hub, &[reply], &[("turn.inflight.other".into(), "42".into())]);

@@ -649,6 +649,42 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     assert!(cut.contains("couldn't finish your message_bot request"), "{cut}");
 }
 
+/// The modes of the session of `bot`'s agent that first heard `words`, in order.
+fn session_modes(host: &Host, bot: &str, words: &str) -> Vec<String> {
+    let lines = |file: &str| -> Vec<Value> {
+        let text = std::fs::read_to_string(host.workspace(bot).join(file)).unwrap_or_default();
+        text.lines().map(|l| serde_json::from_str(l).expect("json")).collect()
+    };
+    let heard = lines("prompts.jsonl").into_iter().find(|p| p["text"].as_str().is_some_and(|t| t.contains(words)));
+    let session = heard.unwrap_or_else(|| panic!("no session heard {words}"))["session"].clone();
+    let modes = lines("modes.jsonl").into_iter().filter(|m| m["session"] == session);
+    modes.map(|m| m["mode"].as_str().expect("a mode").to_owned()).collect()
+}
+
+/// An app's thread at Ask tells a thread of the user's on a Bypass bot: the side session that answers it, a fork of that
+/// thread's session, runs at Ask, and the thread itself goes on free, its conclusion read free too.
+#[tokio::test]
+async fn an_apps_thread_tells_a_bypass_thread_whose_side_session_alone_is_held() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
+    host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
+    let (token, _) = app_all_threads(&host, "AppX", "ask").await;
+    let local = host.call("startThread", json!({"botId": bot, "text": "Local HOLD:local"})).await;
+    let local = local["taskId"].as_str().expect("a task id").to_owned();
+    task(&host, &bot, &local, |t| t["status"] == "working").await;
+    let args = json!({"message": "PEERQ:Local;", "botId": bot});
+    let asks = host.call("agentCall", call(&token, "thread_launch", args)).await["thread"].clone();
+    let asked = |t: &Value| t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains("Heard thread:"));
+    task(&host, &bot, asks["taskId"].as_str().expect("a task id"), asked).await;
+    std::fs::write(host.workspace(&bot).join("release-local"), "").expect("released");
+    let heard = |t: &Value| t["status"] == "done" && t["result"] == "Heard thread: what will you change?";
+    task(&host, &bot, &local, heard).await;
+    let side = session_modes(&host, &bot, "<thread_message");
+    assert_eq!(side.last().map(String::as_str), Some("default"), "its side session held to the app's Ask: {side:?}");
+    let own = session_modes(&host, &bot, "Local HOLD:local");
+    assert!(!own.is_empty() && own.iter().all(|m| m == "bypassPermissions"), "the thread itself never held: {own:?}");
+}
+
 /// Two apps' threads on one bot, and the user's rows between them: none lets messages through at the stricter level;
 /// one that is closed stops that direction, its answers and the app's own `thread_send` too.
 #[tokio::test]
@@ -674,15 +710,16 @@ async fn a_rule_between_two_apps_closes_one_direction_and_its_answers() {
         host.call("setAccessRules", json!({"rows": rows})).await
     };
 
-    // No row: X's thread tells Y's, which reads it at Ask.
+    // No row: X's thread tells Y's, whose side session answers it at Ask; Y reads the conclusion once its own turn
+    // ends.
     let theirs = launch(&token_y, "HOLD:first").await;
     task(&host, &bot, &id(&theirs), |t| t["status"] == "working").await;
     let asks = launch(&token_x, "PEERQ:AppY;").await;
-    result(&asks, "Sent: ").await;
+    result(&asks, "Heard thread: what will you change?").await;
     std::fs::write(host.workspace(&bot).join("release-first"), "").expect("released");
     result(&theirs, "Heard thread: what will you change?").await;
-    let modes = std::fs::read_to_string(host.workspace(&bot).join("modes.jsonl")).expect("modes");
-    assert!(modes.contains("\"default\""), "Y's turn on X's message was held to Ask: {modes}");
+    let side = session_modes(&host, &bot, "<thread_message");
+    assert_eq!(side.last().map(String::as_str), Some("default"), "Y's side session was held to Ask: {side:?}");
 
     // The apps see the row with both names, and which apps a new one can name.
     let view = rule(&y, &x, "deny").await;

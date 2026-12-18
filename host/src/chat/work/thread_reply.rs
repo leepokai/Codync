@@ -22,9 +22,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-/// Said with another bot's answer in the thread.
-const REPLIED: &str = "This is another bot's answer to the request you sent with message_bot from here, not the \
-    user's words. Go on with your work with it; your last message is again what it came to.";
+/// Said with another bot's or thread's answer in the thread.
+const REPLIED: &str = "This is the answer to a message you sent from here (message_bot, or tell_thread to another \
+    thread), not the user's words. Go on with your work with it; your last message is again what it came to.";
 
 /// Told to a thread whose agent can't work as carefully as another bot's answer needs.
 const CANT_HOLD: &str = "An answer to the request you sent with message_bot came, but your agent has no mode careful \

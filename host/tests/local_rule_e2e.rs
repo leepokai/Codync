@@ -102,7 +102,7 @@ async fn at_allow_messages_between_this_computers_bots_and_threads_run_as_before
         host.reply(&mika, &format!("ADD {waits}|HOLD:{round}")).await;
         task(&host, &mika, &waits, "working", |_| true).await;
         host.reply(&mika, &format!("ADD Peer {round}|PEERQ:{waits};")).await;
-        task(&host, &mika, &format!("Peer {round}"), "done", says("Sent: ")).await;
+        task(&host, &mika, &format!("Peer {round}"), "done", says("Heard thread:")).await;
         release(&host, &mika, round);
         task(&host, &mika, &waits, "done", says("Heard thread:")).await;
     }
@@ -148,15 +148,17 @@ async fn at_ask_only_the_turn_that_handles_the_message_is_held() {
     let thread = thread_modes(&host, &mika, "CHATQ:which cache");
     assert!(thread.iter().all(|m| m == BYPASS), "its answer isn't held to the row: {thread:?}");
 
-    // One thread to another: the turn that reads it is held, the sender's isn't.
+    // One thread to another: the side session that answers it is held, and nothing else; the teller reads the
+    // answer under the row, and the thread told reads the conclusion free.
     host.reply(&mika, "ADD Refactor|HOLD:refactor").await;
     task(&host, &mika, "Refactor", "working", |_| true).await;
     host.reply(&mika, "ADD OAuth|PEERQ:Refactor;").await;
-    task(&host, &mika, "OAuth", "done", says("Sent: ")).await;
+    task(&host, &mika, "OAuth", "done", says("Heard thread:")).await;
     release(&host, &mika, "refactor");
     task(&host, &mika, "Refactor", "done", says("Heard thread:")).await;
-    assert_eq!(thread_modes(&host, &mika, "HOLD:refactor"), [BYPASS, "default"]);
-    assert_eq!(thread_modes(&host, &mika, "PEERQ:Refactor"), [BYPASS]);
+    assert_eq!(modes(&host, &mika, "<thread_message"), ["default"], "the side session's turn, never free");
+    assert_eq!(thread_modes(&host, &mika, "HOLD:refactor"), [BYPASS], "the thread told isn't held");
+    assert_eq!(thread_modes(&host, &mika, "PEERQ:Refactor"), [BYPASS, "default"], "its answer is read held");
 }
 
 /// Closed, such a message is refused as it is sent, and the work itself never strands: what the user writes, tasks, words
@@ -190,7 +192,11 @@ async fn at_read_and_deny_messages_are_refused_and_handed_out_work_goes_on() {
     assert!(host.log(&mika, "modes.jsonl").iter().all(|m| m["mode"] == BYPASS), "and nothing was lowered");
 }
 
-/// With the row at `level`, one of Mika's threads is in the middle of a turn on another's `HOLD:cut`: Mika's id.
+/// What the teller's turn on its sibling's answer heard, in [`cut_in_a_held_turn`].
+const CUT: &str = "answered your message (\"AWAIT:cut\")";
+
+/// With the row at `level`, one of Mika's threads is in the middle of a turn on another thread's answer, held by the
+/// row (`AWAIT:cut`): Mika's id.
 async fn cut_in_a_held_turn(host: &Host, level: &str) -> String {
     let mika = bot(host, "Mika").await;
     set(host, level).await;
@@ -199,12 +205,12 @@ async fn cut_in_a_held_turn(host: &Host, level: &str) -> String {
     host.reply(&mika, "ADD Target|HOLD:target").await;
     let target = task(host, &mika, "Target", "working", |t| t["thread"].is_string()).await;
     let tell = json!({"botId": asker["thread"], "name": "tell_thread",
-        "arguments": {"thread": target["id"], "text": "HOLD:cut"}});
+        "arguments": {"thread": target["id"], "text": "AWAIT:cut"}});
     host.call("chatCall", tell).await;
-    release(host, &mika, "target");
+    release(host, &mika, "asker");
     wait("the held turn", async || {
         let heard = host.log(&mika, "prompts.jsonl");
-        heard.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains("HOLD:cut"))).then_some(())
+        heard.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains(CUT))).then_some(())
     })
     .await;
     mika
@@ -213,9 +219,9 @@ async fn cut_in_a_held_turn(host: &Host, level: &str) -> String {
 /// The cut-off turn of [`cut_in_a_held_turn`] ends: the modes it was put in since the `before` first ones.
 async fn finish_cut_turn(host: &Host, mika: &str, before: usize) -> Vec<String> {
     release(host, mika, "cut");
-    release(host, mika, "asker");
-    task(host, mika, "Target", "done", |_| true).await;
-    modes(host, mika, "HOLD:cut")[before..].to_vec()
+    release(host, mika, "target");
+    task(host, mika, "Asker", "done", |_| true).await;
+    modes(host, mika, CUT)[before..].to_vec()
 }
 
 /// A host restart in the middle of a held turn: it goes on held, and the row itself is still set.
@@ -223,7 +229,7 @@ async fn finish_cut_turn(host: &Host, mika: &str, before: usize) -> Vec<String> 
 async fn a_held_turn_goes_on_held_after_a_host_restart() {
     let mut host = Host::start().await;
     let mika = cut_in_a_held_turn(&host, "ask").await;
-    let before = modes(&host, &mika, "HOLD:cut");
+    let before = modes(&host, &mika, CUT);
     assert_eq!(before.last().unwrap(), "default");
     host.restart(|_| {}).await;
     let after = finish_cut_turn(&host, &mika, before.len()).await;
@@ -241,7 +247,7 @@ async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart() {
     for &shims in shims {
         let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
         let mika = cut_in_a_held_turn(&host, "allow").await;
-        let before = modes(&host, &mika, "HOLD:cut");
+        let before = modes(&host, &mika, CUT);
         assert_eq!(before.last().unwrap(), BYPASS);
         set(&host, "ask").await;
         // Two hours in: a turn its agent still worked on goes on however old it is.

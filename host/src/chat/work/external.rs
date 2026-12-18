@@ -162,9 +162,11 @@ pub fn client_of(row: &Value) -> Option<&str> {
 /// when the box no longer holds one), so a turn of a thread being reopened never runs as one no app started.
 pub fn of_thread(store: &Store, cfg: &BotConfig) -> Option<StartedBy> {
     let bot = cfg.thread_of.as_deref()?;
-    let on = |task: &Task| task.thread.as_deref() == Some(cfg.id.as_str());
+    // A thread's side session in a conversation is that thread to the app's rules and the sandbox.
+    let thread = crate::store::group_chat_member(&cfg.id).filter(|_| cfg.is_thread_side()).unwrap_or(&cfg.id);
+    let on = |task: &Task| task.thread.as_deref() == Some(thread);
     let boxed = tasks::load(store, bot).into_iter().filter(on).max_by_key(|task| task.started_at);
-    boxed.or_else(|| super::archive::last_of(store, bot, &cfg.id))?.started_by
+    boxed.or_else(|| super::archive::last_of(store, bot, thread))?.started_by
 }
 
 /// What a thread an app started is told of it, beside what any thread the user opened is.

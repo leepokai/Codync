@@ -654,7 +654,13 @@ impl Actor {
 
     /// Who the entries it writes are by: the bot itself, also in its chat in a group (the room shows who spoke).
     fn author(&self) -> &str {
-        if self.cfg.is_group_chat() { self.cfg.owner() } else { &self.cfg.id }
+        if self.cfg.is_group_chat() { self.side() } else { &self.cfg.id }
+    }
+
+    /// Who this actor is to its group or chat: in a group, the member its chat is there (the bot, or for a thread's
+    /// side session in a conversation the thread); anywhere else, the bot it is to the user.
+    fn side(&self) -> &str {
+        crate::store::group_chat_member(&self.cfg.id).unwrap_or_else(|| self.cfg.owner())
     }
 
     fn set_activity(&self, a: &str) {

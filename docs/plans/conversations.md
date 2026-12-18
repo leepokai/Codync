@@ -412,6 +412,15 @@ whole (AGENTS.md). Stacked PRs, merged in order.
      thread) conversation; the old one ends there.
    - **A thread's `message_bot` opens (thread, other)**, not (its bot, other): the link rows are in the thread and in
      the other bot's chat.
+   - **Thread ⇄ thread is built.** `tell_thread` from a thread is a request of the two threads' conversation: the
+     receiver answers from a side session `groupchat-<conv>.<thread>` forked from its own session (its mode, held to
+     the conversation's level), the teller's task waits for the answer, and the conclusion goes home to the receiver
+     as words read at its next step (`work::conclude`; the pending row stays until they are posted, and a restart
+     posts them then). A conclusion
+     whose thread has ended is dropped and counted (`conclusion_lost`, `why: home_ended`): handing it to the bot's
+     chat instead could start a new turn there that answers into a conversation already settled. Only (bot, thread)
+     conversations count a thread's work for settling. The boundary checks (`check_target`, the refusal texts,
+     `threadMessages`) and the `fromThread` row stay; a restart ends a waiting thread's message as interrupted.
 4. **Host: limits as guidance.** `conversationRounds` (rename and widen `botRounds`), delete `threadMessages` and
    `MAX_HOPS`; the floor travels with a letter to another computer (decided 2026-12-18: the receiving computer holds the
    side session to the stricter of its rule for the sender and the level the letter carries, which can only make it

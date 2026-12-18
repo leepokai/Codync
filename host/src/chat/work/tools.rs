@@ -100,7 +100,7 @@ pub fn thread_may(chat: ChatOf, name: &str) -> bool {
         // The bot's chats with the user (only the lead bot's call to open a plan goes through).
         ChatOf::Bot | ChatOf::Group => true,
         _ if name == OPEN => false,
-        ChatOf::Thread => !chat_only(name),
+        ChatOf::Thread | ChatOf::ThreadSide => !chat_only(name),
     }
 }
 

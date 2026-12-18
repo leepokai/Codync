@@ -98,14 +98,12 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
 }
 
 /// What the host wrote to a thread, as it hears it: what a bot's chat passed on to its task's thread (`tell_thread`)
-/// says so; so does a message from another thread of the bot.
+/// says so; so does another bot's or thread's answer to a message it sent.
 fn passed(bot: &BotConfig, data: &Value, asked: &Asked) -> String {
     let kind = if bot.plan { crate::chat::work::Kind::Plan } else { crate::chat::work::Kind::Work };
     match crate::chat::work::Passed::of(data).filter(|_| !bot.plain) {
         Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(asked, kind),
         Some(crate::chat::work::Passed::Replied { .. }) => crate::chat::work::thread_reply::framed(asked),
-        // A message another thread of the bot sent this one (`work::peer`).
-        None if !bot.plain => crate::chat::work::peer::framed(data, asked).unwrap_or_else(|| asked.plain()),
         None => asked.plain(),
     }
 }

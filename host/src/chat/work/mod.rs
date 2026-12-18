@@ -66,7 +66,7 @@ pub use tasks::{
     wire, working_threads,
 };
 pub use tasks::{rewrite_approvals, task_title, thread_of_task, thread_works};
-pub use tell::{Passed, tell_choice};
+pub use tell::{Passed, conclude, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, users_words, wake, went_on,
     written,
@@ -265,7 +265,7 @@ impl Work {
 
 /// Whether the host message `data` waits for the running turn to end rather than stop it.
 pub fn never_interrupts(data: &Value) -> bool {
-    peer::from_thread(data) || data[overlap::FIELD] == true
+    data[tell::CONCLUDED] == true || data[overlap::FIELD] == true
 }
 
 /// The hop that work `bot`'s running turn adds, or has go on, takes in its chain (work that goes on in a row with no
@@ -377,6 +377,8 @@ fn align_threads(hub: &Hub) {
         .thread_bots()
         .unwrap_or_default()
         .into_iter()
+        // A thread's side session takes its thread's setup at its next turn (`group::chats::sync`).
+        .filter(|row| !row.config.is_thread_side())
         .filter_map(|row| {
             let was = row.config;
             let bot = bots.entry(was.owner().to_owned()).or_insert_with_key(|owner| {
@@ -951,12 +953,29 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
 }
 
 /// `thread`'s task ended or was set aside: what it waited on goes unanswered (its question to its bot, another bot's
-/// answer, its open choice card).
+/// answer, its open choice card), and what other threads told it too: its side sessions stop.
 fn task_over(hub: &Hub, thread: &str) {
     ask_chat::forget(hub, thread);
     thread_reply::forget(hub, thread);
     // Its actor may be gone already: then nothing of it waits.
     let _ = hub.send_cmd(thread, Cmd::TaskOver);
+    told_over(hub, thread);
+}
+
+/// What other threads told `thread` (`peer`) goes unanswered, and its side sessions there stop. Off the box's lock,
+/// which this may be called under and which the tellers' answers take.
+fn told_over(hub: &Hub, thread: &str) {
+    let (Some(hub), Ok(runtime)) = (hub.me(), tokio::runtime::Handle::try_current()) else { return };
+    let thread = thread.to_owned();
+    runtime.spawn_blocking(move || {
+        crate::chat::team::conversation::forget_bot(&hub, &thread);
+        for talk in crate::chat::team::conversation::of(&hub.store, &thread) {
+            let side = crate::chat::group::chats::id(&talk, &thread);
+            if hub.has_actor(&side) {
+                let _ = hub.send_cmd(&side, Cmd::Stop);
+            }
+        }
+    });
 }
 
 /// `task` of `bot` ended: says so (`work_finished`), and its result goes where its source reads it.

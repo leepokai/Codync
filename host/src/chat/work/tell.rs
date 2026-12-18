@@ -123,6 +123,30 @@ pub(super) fn tell_closing(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words, c
     Ok(told)
 }
 
+/// The field that marks words of a conversation's conclusion (`team::conclusion`) in a thread: they never stop its turn.
+pub const CONCLUDED: &str = "concluded";
+
+/// The conclusion of a conversation thread `thread` was a side of goes home to it (`team::conclusion`): words passed
+/// on (`shown` in its transcript, `told` the agent hears), kept with its task, which it reads at its next step and
+/// which never stop its turn. Refused once its task ended: nothing reopens it for that.
+pub fn conclude(hub: &Arc<Hub>, thread: &BotConfig, shown: &str, told: &str) -> Result<()> {
+    let steer = tasks::change(hub, thread.owner(), |tasks| {
+        let working = |task: &&mut Task| matches!(task.status, Status::Working | Status::NeedsYou);
+        let task = tasks::of_thread_mut(tasks, &thread.id).filter(working);
+        let task = task.ok_or_else(|| Refused::error("ended", "its task has ended".to_owned()))?;
+        let mut data = Passed::Told.data(shown);
+        data[crate::chat::prompt::TOLD] = told.into();
+        data[CONCLUDED] = true.into();
+        note(&mut task.relayed, shown);
+        let (entry, queued) = post_to(hub, thread, data)?;
+        Ok(queued.then_some(entry.id))
+    })?;
+    if let Some(entry_id) = steer {
+        hub.send_cmd(&thread.id, Cmd::Steer { entry_id })?;
+    }
+    Ok(())
+}
+
 /// The user's choice on thread `thread`'s open `request_decision` card (`data`, their message) goes to it as its next
 /// message, under its box's lock as words passed on do: at its next step, or as a turn of its own when its turn ended
 /// waiting for it. Refused once its task ended.

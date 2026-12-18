@@ -145,7 +145,9 @@ impl Actor {
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
         // is a chat of the bot's: both (there `message_bot` is refused, `work::acting_as`).
-        let bots_own = !self.cfg.is_thread() || self.cfg.is_group_chat() || !self.task_source.own();
+        // A thread's side session in a conversation is the thread's: `team` (to answer there), not `routines`.
+        let group_chat = self.cfg.is_group_chat() && !self.cfg.is_thread_side();
+        let bots_own = !self.cfg.is_thread() || group_chat || !self.task_source.own();
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);

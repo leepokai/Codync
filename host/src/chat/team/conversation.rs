@@ -40,7 +40,7 @@ pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
 
 /// Whether `conversation` is between a bot and its own thread: one bot's work, which the user's row for messages
 /// between this computer's bots and threads doesn't hold (handed-out work goes on at Read and Deny too).
-fn own_work(hub: &Hub, conversation: &BotConfig) -> bool {
+pub(super) fn own_work(hub: &Hub, conversation: &BotConfig) -> bool {
     let [a, b] = conversation.members.as_slice() else { return false };
     let thread_of = |m: &str| hub.store.bot(m).ok().flatten().and_then(|row| row.config.thread_of);
     thread_of(a).as_deref() == Some(b.as_str()) || thread_of(b).as_deref() == Some(a.as_str())
@@ -165,6 +165,17 @@ fn title(first: &str, second: &str) -> String {
     format!("{first} ⇄ {second}")
 }
 
+/// The name of `bot`'s conversation with `other`. Two threads are named as each may see the other (an app's thread may
+/// not see another app's title, `work::peer`): the first as the second sees it, the second as the first does.
+fn pair_title(hub: &Hub, bot: &BotConfig, other: Side<'_>) -> String {
+    if let Side::Bot(o) = other
+        && let (Some(first), Some(second)) = (work::peer::seen_title(hub, o, bot), work::peer::seen_title(hub, bot, o))
+    {
+        return title(&first, &second);
+    }
+    title(&work::side_name(&hub.store, bot), &other_name(hub, other))
+}
+
 /// The conversation `id`, when it is one that is still there.
 pub fn get(store: &Store, id: &str) -> Option<BotConfig> {
     chats::group(store, id).filter(|group| group.conversation.is_some())
@@ -205,7 +216,7 @@ pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Re
             && talk.peer != peer
         {
             talk.peer = peer;
-            found.name = title(&work::side_name(&hub.store, bot), &other_name(hub, other));
+            found.name = pair_title(hub, bot, other);
             save(hub, &found)?;
         }
         return Ok(found);
@@ -216,7 +227,7 @@ pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Re
     };
     let mut cfg: BotConfig = serde_json::from_value(json!({
         "id": uuid::Uuid::new_v4().to_string(),
-        "name": title(&work::side_name(&hub.store, bot), &other_name(hub, other)),
+        "name": pair_title(hub, bot, other),
         "kind": BotKind::Group,
         "members": members,
     }))?;
@@ -348,11 +359,15 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
     let entry = message.ok_or_else(|| anyhow!("couldn't save bot message"))?.id;
     // The thread that asked has the asker's row, in place of its bot's chat (it is the conversation's side).
     let thread = request.asker.and_then(|a| work::thread_of_task(&hub.store, &a.bot_id, &a.task_id));
-    let rows: Vec<(String, &str, i64)> = [(request.from, request.to, 0), (request.to, request.from, 1)]
+    // A thread told by another (`work::peer`) shows its own row for it instead.
+    let rows: Vec<(String, String, i64)> = [(request.from, request.to, 0), (request.to, request.from, 1)]
         .into_iter()
         .filter_map(|(side, other, new_turn)| match side {
-            Side::Bot(_) if new_turn == 0 && thread.is_some() => thread.clone().map(|t| (t, other.name(), new_turn)),
-            Side::Bot(bot) => Some((bot.id.clone(), other.name(), new_turn)),
+            Side::Bot(_) if new_turn == 0 && thread.is_some() => {
+                thread.clone().map(|t| (t, other_name(hub, other), new_turn))
+            }
+            Side::Bot(bot) if bot.in_box() => None,
+            Side::Bot(bot) => Some((bot.id.clone(), other_name(hub, other), new_turn)),
             Side::Peer { .. } => None,
         })
         .collect();
@@ -511,6 +526,8 @@ pub(super) fn taken(hub: &Hub, entry: &str) -> Option<(String, Value)> {
 /// turn is `bot`'s in a conversation and `to` is the other side there, the oldest open one (talking to your peer there
 /// is answering it).
 pub(super) fn answers(hub: &Hub, bot: &str, turn: &str, to: &str, reply_to: Option<&str>) -> Result<Option<String>> {
+    // A thread's side session answers what its thread was asked.
+    let bot = crate::store::group_chat_member(turn).filter(|_| crate::store::is_thread_side_id(turn)).unwrap_or(bot);
     let open = hub.team.open_for(bot);
     if let Some(id) = reply_to {
         return open

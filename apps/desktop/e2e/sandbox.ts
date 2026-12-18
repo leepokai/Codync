@@ -486,11 +486,16 @@ export async function openVoiceSettings(page: Page) {
   await page.locator('.settings-item', { hasText: 'Voice chat' }).click()
 }
 
-/** Picks `option` in the settings picker now showing `current`. */
-export async function pick(page: Page, current: string, option: string) {
-  await page.locator(`.choice-picker[title="${current}"]`).click()
+/** The settings row titled exactly `label` (its detail note doesn't count). */
+export const valueRow = (page: Page, label: string) => page.locator('.value-row').filter({ has: page.getByText(label, { exact: true }) })
+
+/** Picks `option` in the settings picker now showing `current`, within the row titled `row` when given: two rows can
+ * show the same value (Notifications and Voice input shortcut both start "Off"). */
+export async function pick(page: Page, current: string, option: string, row?: string) {
+  const scope = row ? valueRow(page, row) : page
+  await scope.locator(`.choice-picker[title="${current}"]`).click()
   await page.getByRole('menuitemradio', { name: option, exact: true }).click()
-  await expect(page.locator(`.choice-picker[title="${option}"]`)).toBeVisible()
+  await expect(scope.locator(`.choice-picker[title="${option}"]`)).toBeVisible()
 }
 
 type Host = {

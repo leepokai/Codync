@@ -17,6 +17,7 @@ pub mod antigravity;
 mod catalog;
 mod codex_login;
 mod install_info;
+mod kimi;
 mod search_path;
 mod sign_in;
 mod workbuddy;
@@ -132,8 +133,10 @@ pub struct LaunchTrail {
 }
 
 impl LaunchTrail {
+    /// Antigravity reports every launch, another harness only one that skipped an archived CLI.
     pub fn new(id: &str, cli_skipped: Option<antigravity::Fallback>) -> Self {
-        Self { reports: id == "antigravity", fallback: cli_skipped }
+        let reports = id == "antigravity" || cli_skipped == Some(antigravity::Fallback::Archived);
+        Self { reports, fallback: cli_skipped }
     }
 
     /// The candidate on `server` failed with `error`.
@@ -230,7 +233,12 @@ pub fn agent_id(backend: &str) -> &str {
 
 /// `id`'s CLI is on this computer.
 pub fn installed(id: &str) -> bool {
-    harness(id).is_some_and(|h| installed_cli(h).is_some())
+    cli_path(id).is_some()
+}
+
+/// Where `id`'s CLI is on this computer.
+pub fn cli_path(id: &str) -> Option<std::path::PathBuf> {
+    harness(id).and_then(installed_cli)
 }
 
 // MARK: listing + launching
@@ -391,7 +399,9 @@ pub async fn launch_candidates_async(id: &str) -> anyhow::Result<Launch> {
     if id == "antigravity" {
         return tokio::task::spawn_blocking(antigravity_candidates).await?;
     }
-    launch_candidates(id).map(Launch::from)
+    let candidates = launch_candidates(id)?;
+    let archived = id == "kimi" && which("kimi").is_some_and(|p| kimi::archived(&p));
+    Ok(Launch { candidates, cli_skipped: archived.then_some(antigravity::Fallback::Archived) })
 }
 
 /// Native `agy acp` first, then the registry build only on a platform that has
@@ -458,12 +468,17 @@ async fn resolved_login(id: &str, login: Option<&str>) -> anyhow::Result<String>
     Ok(login.replace("{bin}", &bin))
 }
 
-/// Where this harness's CLI is installed: on `PATH`, inside the `WorkBuddy` app, or `agy` in `~/.local/bin`.
+/// Where this harness's CLI is installed: on `PATH`, inside the `WorkBuddy` app, or `agy` in `~/.local/bin`. The
+/// archived Kimi CLI's `kimi` isn't Kimi Code's: Kimi Code isn't installed.
 fn installed_cli(h: &Harness) -> Option<std::path::PathBuf> {
     if h.id == "antigravity" {
         return antigravity::installed();
     }
-    h.bins.iter().find_map(|b| which(b)).or_else(|| (h.id == "workbuddy").then(workbuddy::find).flatten())
+    h.bins
+        .iter()
+        .find_map(|b| which(b))
+        .filter(|p| !(h.id == "kimi" && kimi::archived(p)))
+        .or_else(|| (h.id == "workbuddy").then(workbuddy::find).flatten())
 }
 
 /// The installed CLI's own ACP mode, if it has one and it's installed.

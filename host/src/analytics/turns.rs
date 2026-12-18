@@ -480,7 +480,8 @@ pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent:
     if let Some(fallback) = report.fallback {
         p["fallback"] = fallback.as_str().into();
     }
-    if report.server == Some(codync_agent::backends::Server::Registry)
+    if agent == "antigravity"
+        && report.server == Some(codync_agent::backends::Server::Registry)
         && let Some(build) = codync_agent::backends::antigravity::registry_build()
     {
         p["registry_build"] = build.as_str().into();

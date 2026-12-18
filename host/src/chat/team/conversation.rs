@@ -321,9 +321,16 @@ pub(super) fn record(hub: &Hub, entry: &str) -> Option<Record> {
     serde_json::from_value(hub.store.entry(entry)?.data.get("request")?.clone()).ok()
 }
 
-/// The thread that asked message `entry`'s request, if one did.
+/// The thread that asked message `entry`'s request, if one did. A request a host before 2.64.3 left open names the
+/// routine run that asked as `request.run` instead.
 pub(super) fn asker(hub: &Hub, entry: &str) -> Option<Asker> {
-    serde_json::from_value(hub.store.entry(entry)?.data.get(FROM)?.clone()).ok()
+    let data = hub.store.entry(entry)?.data;
+    if let Some(from) = data.get(FROM) {
+        return serde_json::from_value(from.clone()).ok();
+    }
+    let request = data.get("request")?;
+    let (bot, run) = (request.get("from")?.as_str()?, request.get("run")?.as_str()?);
+    Some(work::thread_reply::of_run(hub, bot, run))
 }
 
 /// `level` as a [`Record`] keeps it.
@@ -646,6 +653,37 @@ mod tests {
         assert!(!take_news(&hub.store, "a").expect("a line").contains("rm -rf"));
         remember(&hub.store, "a", &away.id, "look", &done(None));
         assert!(take_news(&hub.store, "a").expect("a line").contains("look"));
+    }
+
+    #[tokio::test]
+    async fn a_routine_runs_request_saved_by_an_older_host_still_names_its_run() {
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let ab = between(&hub, &a, Side::Bot(&b)).expect("made");
+        let new = New {
+            id: "r1",
+            from: Side::Bot(&a),
+            to: Side::Bot(&b),
+            text: "look",
+            hops: 1,
+            origin: None,
+            level: Access::Allow,
+            row: Access::Allow,
+            asker: None,
+        };
+        let entry = open(&hub, &ab.id, &new).expect("asked");
+        assert!(asker(&hub, &entry).is_none());
+        // The shape a host before 2.64.3 saved: the run's task id in `request.run`, no `fromThread`.
+        hub.edit_entry(&entry, |e| {
+            e.data["request"]["run"] = json!("run-1");
+            Ok(true)
+        })
+        .expect("edited");
+        let old = asker(&hub, &entry).expect("the run");
+        assert_eq!((old.bot_id.as_str(), old.task_id.as_str(), old.to_chat), ("a", "run-1", true));
     }
 
     /// A request that was answered, asked at `level`.

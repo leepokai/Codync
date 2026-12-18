@@ -23,6 +23,7 @@ pub async fn verify(store: &Store, id: &str, port: u16) -> Result<Value> {
 /// The same check for a definition that doesn't have to be saved yet.
 pub(super) async fn check_connector(store: &Store, c: &super::Connector, port: u16) -> Result<Value> {
     let tools = tools(store, c, port).await?;
+    super::unavailable::ran(&c.id);
     Ok(json!({"status":"ready","toolCount":tools.len()}))
 }
 

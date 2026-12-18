@@ -83,6 +83,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "connectorFailed" => {
             let stage = serde_json::from_value(b["stage"].clone())
                 .map_err(|_| anyhow!("`stage` is `credentials`, `start` or `exited`"))?;
+            if stage == market::unavailable::Stage::Paused {
+                bail!("`stage` is `credentials`, `start` or `exited`");
+            }
             market::unavailable::failed(hub, str_arg(&b, "botId")?, str_arg(&b, "id")?, stage, str_arg(&b, "error")?)?;
             json!({})
         }

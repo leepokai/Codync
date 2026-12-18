@@ -57,6 +57,14 @@ Clients keep:
 
 When a client needs data or behavior the host doesn't offer, add a host method or event (additive; see [compatibility](../reference/compatibility.md)) and use it from every client. Never rebuild it inside one client.
 
+## Guide agents, don't fence them
+
+Codync follows [The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html): methods that lean on growing model capability win over hand-built human knowledge, and every model release makes rigid rules more of an obstacle than a help. So what Codync wants from an agent (when to reply, how to hand work over, how to end a bot-to-bot exchange, what to remember) reaches it as guidance in the prompt (`host/src/prompt`), and the agent decides.
+
+- Don't add hard limits on agent behavior: round or turn caps, forced workflows, steps the host runs in the agent's place, or blocks on what it may say or try. Describe the goal and the reason, and let the model apply it.
+- Hard checks stay only for safety boundaries: permission levels and approvals, data isolation between chats, computers and accounts, and security (secrets, untrusted input, sandboxes). A user's own setting (a limit they chose) is theirs to set, not a default Codync imposes.
+- When an agent keeps getting something wrong, improve the guidance first; a hard rule needs a safety reason.
+
 ## Host execution
 
 `api/` and `remote/channel.rs` share dispatch and caller checks. `hub.rs` coordinates actors and event publication; `store/` persists mutations and the global revision. Clients catch up from `rev`, then follow events. Duplicate sends are identified by `clientNonce`.

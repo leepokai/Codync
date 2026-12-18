@@ -321,9 +321,10 @@ impl Actor {
         }
     }
 
-    /// Closes an unprepared reopen, or retires its agent after any other work finishes.
+    /// Cleans up an unprepared reopen and says whether the caller can proceed.
     pub(super) async fn retire_unprepared_reopen(&mut self) -> bool {
         let Some(reopen) = self.conn.as_ref().and_then(|c| c.unprepared_reopen.as_ref()) else { return true };
+        let may_own_reply = self.turn.is_none() || self.agent_turn.is_some();
         let mut requests = Vec::new();
         let (reason, restore_if_held) = match reopen {
             UnpreparedReopen::Close(sid) => {
@@ -360,9 +361,10 @@ impl Actor {
         };
         let Some(reason) = reason else {
             self.answer_failed_reopen_requests(requests).await;
-            return true;
+            return !(may_own_reply && self.has_ready_turn());
         };
-        if self.failed_reopen_has_work(&mut requests).await {
+        // A reply can start and end in the drain; its turn still needs to finish before the agent stops.
+        if self.failed_reopen_has_work(&mut requests).await || (may_own_reply && self.has_ready_turn()) {
             if restore_if_held {
                 self.restore_deferred_reopen_locks(LockRestoreReason::FailedReopen).await;
             }
@@ -376,6 +378,15 @@ impl Actor {
     fn reopen_session_has_work(&self, conn: &Conn, sid: &str) -> bool {
         conn.independent_turns.iter().any(|(session, _)| session.as_deref() == Some(sid))
             || self.hub.runtime(&self.cfg.id).background.iter().any(|job| job.session() == Some(sid))
+    }
+
+    fn has_ready_turn(&self) -> bool {
+        self.turn.is_some()
+            && self
+                .conn
+                .as_ref()
+                .zip(self.turn_session.as_ref())
+                .is_some_and(|(conn, sid)| conn.loaded.contains_key(sid))
     }
 
     async fn answer_failed_reopen_requests(&self, requests: Vec<Request>) {
@@ -414,10 +425,10 @@ impl Actor {
         let queued = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
         for _ in 0..queued {
             let Some(inc) = self.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) else { break };
-            // No prompt is running: apply session updates, but answer requests only if the agent stays.
+            // Buffered requests keep outside-turn handling, even if an update starts a reply.
             match inc {
-                Incoming::Update(update) => {
-                    self.on_live_session_wide(&update).await;
+                Incoming::Update(ref update) if self.agent_turn.is_none() || !self.has_ready_turn() => {
+                    self.on_live_session_wide(update).await;
                 }
                 Incoming::Request(request) => requests.push(request),
                 inc => self.on_incoming(Some(inc)).await,
@@ -830,6 +841,81 @@ mod tests {
         assert_eq!(close["params"]["sessionId"], SID);
         actor.kill_agent().await;
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_reopen_cleanup_preserves_the_ready_threads_buffered_reply() {
+        const FAILED: &str = "unprepared-workflow-session";
+        for guarded in [false, true] {
+            let (mut fixture, locked) = locked_settings().await;
+            let actor = &mut fixture.actor;
+            let conn = actor.conn.as_mut().unwrap();
+            if !guarded {
+                conn.locks = None;
+            }
+            conn.loaded.insert(SID.into(), Instant::now());
+            conn.loaded.insert("loaded".into(), Instant::now());
+            conn.unprepared_reopen = Some(UnpreparedReopen::Close(FAILED.into()));
+            actor.turn_session = None;
+            if guarded {
+                actor.on_incoming(Some(work_started())).await;
+                assert!(!actor.retire_unprepared_reopen().await, "the sibling job holds the guarded agent");
+                actor.on_incoming(Some(work_completed())).await;
+                assert!(matches!(
+                    actor.conn.as_ref().unwrap().unprepared_reopen,
+                    Some(UnpreparedReopen::Retire { reason: Retired::SandboxReopenClosed, .. })
+                ));
+                fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+            }
+
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            actor.conn.as_mut().unwrap().rx = rx;
+            let (done_tx, mut done_rx) = tokio::sync::mpsc::unbounded_channel();
+            actor.done_tx = Some(done_tx.clone());
+            let started = json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "reply", "taskType": "turn"});
+            let ended =
+                json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "reply", "state": "completed"});
+            let chunk =
+                |text: &str| json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}});
+            for update in [
+                work_update_in(SID, &started),
+                reply_started(),
+                work_update_in(SID, &chunk("Ready reply")),
+                work_update_in("loaded", &chunk("sibling reply")),
+                work_update_in(FAILED, &chunk("unprepared reply")),
+                reply_completed(),
+                work_update_in(SID, &chunk(" survived.")),
+                work_update_in(SID, &ended),
+            ] {
+                tx.send(update).unwrap();
+            }
+
+            let cleanup_finished = actor.retire_unprepared_reopen().await;
+            let still_connected = actor.conn.is_some();
+            let done = done_rx.try_recv().expect("the ready session's end completes its own reply");
+            assert!(done_rx.try_recv().is_err(), "the sibling end must not also complete the turn");
+            let closes = fs::read_to_string(&fixture.log).unwrap();
+            assert_eq!(closes.matches("session/close").count(), 1);
+            assert!(closes.contains(FAILED));
+            actor.turn_ended(done, &done_tx).await;
+
+            let entries = actor.hub.store.history(&actor.cfg.id, i64::MAX, 10).unwrap();
+            let replies: Vec<_> = entries.iter().filter(|e| e.kind == "agent").collect();
+            let [reply] = replies.as_slice() else { panic!("only the ready thread's reply belongs here") };
+            assert_eq!(reply.data["text"], "Ready reply survived.");
+            assert_eq!(reply.data["final"], true);
+            assert!(still_connected && !cleanup_finished, "let the ready turn finish before releasing its agent");
+            assert!(actor.turn.is_none());
+            if guarded {
+                assert!(actor.conn.is_none());
+                assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
+            } else {
+                assert!(actor.conn.is_some(), "the sibling session remains reusable");
+                actor.kill_agent().await;
+            }
+            fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+        }
     }
 
     #[cfg(unix)]

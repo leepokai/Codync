@@ -54,14 +54,14 @@ const IGNORED: &str = "# Codync keeps versions of this folder. What is listed he
 const MARK: &str = "codync-versions";
 /// The files sent to the bot (`chat::uploads`): Codync removes some of them on purpose, which a version would keep.
 const UPLOADS: &str = ":(exclude,literal)uploads";
-/// Git is at work in the folder (the bot runs it, or stopped halfway through a merge): no version this time.
-const BUSY: [&str; 5] = ["index.lock", "MERGE_HEAD", "CHERRY_PICK_HEAD", "rebase-merge", "rebase-apply"];
+/// Git stopped halfway through a merge in the folder: no version this time, whatever else holds.
+const MERGING: [&str; 4] = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "rebase-merge", "rebase-apply"];
 
 /// The step a save failed at (`own_folder_save_failed`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Stage {
     Init,
-    /// Git was at work there ([`BUSY`]).
+    /// Git was at work there (an `index.lock`, or [`MERGING`]).
     Busy,
     Look,
     Add,
@@ -121,8 +121,9 @@ impl Saves {
     /// changes are a version of their own. Waits a while for that; a save that takes longer goes on by itself
     /// (stopping git halfway would leave its lock behind).
     /// The version the folder is at once saved (its commit), which a rewind to this turn brings back (`restore`); none
-    /// when the turn works elsewhere, the folder keeps no versions, or the save failed or took too long (the folder's
-    /// last version would be older than it is, and a rewind to it would undo work done since).
+    /// when the turn works elsewhere, the folder keeps no versions, or the save failed, left out an edit git couldn't
+    /// read or took too long (the folder's last version would be older than it is, and a rewind to it would undo work
+    /// done since).
     pub async fn before(&mut self, hub: &Arc<Hub>, cfg: &BotConfig, text: &str) -> Option<String> {
         self.turn = workspace::own_folder(cfg).map(|dir| (dir, title(text)));
         let (dir, title) = self.turn.clone()?;
@@ -138,7 +139,7 @@ impl Saves {
         }
         // Done: a finished task is never awaited again.
         self.last = None;
-        if told.await.ok()? == Outcome::Failed {
+        if matches!(told.await.ok()?, Outcome::Failed | Outcome::Behind) {
             return None;
         }
         current(&dir).await
@@ -188,7 +189,8 @@ pub async fn restore(dir: &Path, to: &str, title_of: &str) -> Result<()> {
     let lock = lock(dir);
     let _one = lock.lock().await;
     let name = title(title_of);
-    commit(dir, &format!("Before rewind: {name}")).await.map_err(|(_, e)| e)?;
+    let now = commit(dir, &format!("Before rewind: {name}")).await.map_err(|(_, e)| e)?;
+    anyhow::ensure!(!now.behind, "a file git can't read has an edit the rewind would undo");
     git(dir, &["restore", "--source", to, "--staged", "--worktree", "--", ".", UPLOADS]).await?;
     commit(dir, &format!("Rewound to: {name}")).await.map_err(|(_, e)| e)?;
     Ok(())
@@ -225,8 +227,7 @@ async fn save(hub: &Arc<Hub>, dir: &Path, message: &str) -> Outcome {
     let lock = lock(dir);
     let _one = lock.lock().await;
     let (outcome, failed) = match commit(dir, message).await {
-        Ok(Saved { first: true, unreadable }) => (Outcome::First, unreadable.map(|e| (Stage::Unreadable, e))),
-        Ok(Saved { first: false, unreadable }) => (Outcome::Later, unreadable.map(|e| (Stage::Unreadable, e))),
+        Ok(saved) => (saved.outcome(), saved.unreadable.map(|e| (Stage::Unreadable, e))),
         Err(failed) => (Outcome::Failed, Some(failed)),
     };
     if let Some((stage, error)) = failed {
@@ -253,6 +254,9 @@ enum Outcome {
     First,
     /// The folder is saved: a later version, or nothing changed since the last.
     Later,
+    /// Saved, but a tracked file's edit git couldn't read stayed out: the version is older than the folder, and a
+    /// rewind to it would undo that edit.
+    Behind,
     /// It couldn't save the folder (no git, git busy there, a step failed).
     Failed,
 }
@@ -264,6 +268,20 @@ struct Saved {
     first: bool,
     /// Why some files stayed out of the version ([`Stage::Unreadable`]).
     unreadable: Option<anyhow::Error>,
+    /// One of them is a tracked file with an edit ([`Outcome::Behind`]).
+    behind: bool,
+}
+
+impl Saved {
+    const fn outcome(&self) -> Outcome {
+        if self.first {
+            Outcome::First
+        } else if self.behind {
+            Outcome::Behind
+        } else {
+            Outcome::Later
+        }
+    }
 }
 
 /// Commits `dir` as it is now, making it a repository first when it has none; one Codync didn't make is left as it
@@ -279,16 +297,15 @@ async fn commit(dir: &Path, message: &str) -> Result<Saved, (Stage, anyhow::Erro
             tokio::fs::write(&ignore, IGNORED).await.map_err(|e| (Stage::Init, e.into()))?;
         }
     } else if !kept(dir) {
-        return Ok(Saved { first: false, unreadable: None });
-    } else if let Some(busy) = BUSY.iter().find(|name| dir.join(".git").join(name).exists()) {
-        let lock = match *busy {
-            "index.lock" => clear_old_lock(&dir.join(".git").join(busy), git_runs()).await,
-            _ => Lock::Fresh,
-        };
-        match lock {
+        return Ok(Saved { first: false, unreadable: None, behind: false });
+    } else if let Some(merging) = MERGING.iter().find(|name| dir.join(".git").join(name).exists()) {
+        // Checked before a lock is cleared: a merge halfway would be committed with its conflicts.
+        return Err((Stage::Busy, anyhow!("git is at work there ({merging})")));
+    } else if dir.join(".git/index.lock").exists() {
+        match clear_old_lock(&dir.join(".git/index.lock"), git_runs()).await {
             Lock::Cleared => {}
-            Lock::Fresh => return Err((Stage::Busy, anyhow!("git is at work there ({busy})"))),
-            Lock::Stale => return Err((Stage::Busy, anyhow!("git is at work there ({busy}, a stale lock)"))),
+            Lock::Fresh => return Err((Stage::Busy, anyhow!("git is at work there (index.lock)"))),
+            Lock::Stale => return Err((Stage::Busy, anyhow!("git is at work there (index.lock, a stale lock)"))),
         }
     }
     let kept_out = left_out(dir).await.map_err(|e| (Stage::Look, e))?;
@@ -302,19 +319,28 @@ async fn commit(dir: &Path, message: &str) -> Result<Saved, (Stage, anyhow::Erro
     add.extend(excluded.iter().map(String::as_str));
     // With --ignore-errors, git stages every file it can read before it reports the ones it couldn't.
     let unreadable = git(dir, &add).await.err();
+    // A tracked file still unlike what is staged after the add is one git couldn't read (the big ones stay out).
+    let behind = match unreadable {
+        Some(_) => {
+            let mut modified = vec!["ls-files", "-z", "--modified", "--", ".", UPLOADS];
+            modified.extend(excluded.iter().map(String::as_str));
+            !git(dir, &modified).await.map_err(|e| (Stage::Look, e))?.is_empty()
+        }
+        None => false,
+    };
     let staged = git(dir, &["diff", "--cached", "--name-only"]).await.map_err(|e| (Stage::Add, e))?;
     if staged.is_empty() {
         // Nothing new but files git couldn't read: the folder is saved as far as it can be. Git that couldn't write
         // at all failed.
         return match unreadable {
             Some(e) if !skipped_files_only(&e) => Err((Stage::Add, e)),
-            unreadable => Ok(Saved { first: false, unreadable }),
+            unreadable => Ok(Saved { first: false, unreadable, behind }),
         };
     }
     // No version yet (a new repository, or one whose first save failed): this one is its first.
     let first = git(dir, &["rev-parse", "-q", "--verify", "HEAD"]).await.is_err();
     git(dir, &["commit", "-q", "--no-verify", "-m", message]).await.map_err(|e| (Stage::Commit, e))?;
-    Ok(Saved { first, unreadable })
+    Ok(Saved { first, unreadable, behind })
 }
 
 /// `git <args>` in `dir`, as Codync, to its end: a stopped `add` or `commit` would leave its lock behind, and no
@@ -332,7 +358,7 @@ async fn git(dir: &Path, args: &[&str]) -> Result<String> {
 
 /// What stays out of `dir`'s versions, as git names it, what the bot staged included: new and changed files bigger
 /// than [`BIGGEST`], and repositories of their own inside it (`name/`: a clone, a `git init` with no commit yet, which
-/// would stop `git add`), whose history is theirs.
+/// would stop `git add`; `name` once the bot staged it, as a link), whose history is theirs.
 async fn left_out(dir: &Path) -> Result<Vec<String>> {
     let changed = git(dir, &["ls-files", "-z", "--others", "--modified", "--exclude-standard"]).await?;
     let staged = git(dir, &["diff", "--cached", "--name-only", "-z", "--diff-filter=AM"]).await?;
@@ -341,9 +367,15 @@ async fn left_out(dir: &Path) -> Result<Vec<String>> {
         changed
             .split('\0')
             .chain(staged.split('\0'))
+            // The empty name after the last NUL would be the folder itself.
+            .filter(|name| !name.is_empty())
             .filter(|name| {
-                // Untracked folders are listed only when they hold a repository of their own.
-                name.ends_with('/') || std::fs::metadata(dir.join(name)).is_ok_and(|m| m.is_file() && m.len() > BIGGEST)
+                // An untracked folder is listed only when it holds a repository of its own; a staged one is a
+                // folder with its own `.git` (a file in a worktree). A file that became a folder is saved.
+                let path = dir.join(name);
+                name.ends_with('/')
+                    || std::fs::symlink_metadata(&path)
+                        .is_ok_and(|m| (m.is_dir() && path.join(".git").exists()) || (m.is_file() && m.len() > BIGGEST))
             })
             .map(str::to_owned)
             .collect()
@@ -566,6 +598,78 @@ mod tests {
         assert!(!saved.first && saved.unreadable.is_some(), "counted as a file left out, not a failed save");
         assert_eq!(log(&dir).await, ["First Codync"], "no empty version");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).expect("readable again");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn an_unfinished_merge_stays_unsaved_after_an_old_lock_goes() {
+        let Some(dir) = folder().await else { return };
+        commit(&dir, "First").await.expect("made");
+        let lock = dir.join(".git/index.lock");
+        std::fs::write(&lock, "").expect("a lock");
+        let old = std::time::SystemTime::now() - Duration::from_mins(11);
+        std::fs::File::options().write(true).open(&lock).expect("the lock").set_modified(old).expect("an old one");
+        std::fs::write(dir.join(".git/MERGE_HEAD"), "").expect("a merge stopped halfway");
+        std::fs::write(dir.join("notes.md"), "<<<<<<< ours").expect("a conflict");
+        let (stage, error) = commit(&dir, "Second").await.expect_err("no version of a merge halfway");
+        assert_eq!((stage, reason(&format!("{error:#}"))), (Stage::Busy, "merging"));
+        assert_eq!(log(&dir).await, ["First Codync"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_edit_git_cannot_read_leaves_the_turn_without_a_version() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let Some(dir) = folder().await else { return };
+        let hub = crate::chat::calls::context::tests::hub();
+        std::fs::write(dir.join("notes.md"), "one").expect("a file");
+        assert_eq!(save(&hub, &dir, "First").await, Outcome::First);
+        let notes = dir.join("notes.md");
+        std::fs::write(&notes, "an edit").expect("an edit");
+        std::fs::set_permissions(&notes, std::fs::Permissions::from_mode(0o000)).expect("unreadable");
+        if std::fs::read(&notes).is_ok() {
+            // Root reads it anyway.
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        }
+        // Its version is older than the folder: a rewind to it would undo the edit.
+        let first = current(&dir).await.expect("its first version");
+        assert_eq!(save(&hub, &dir, "Second").await, Outcome::Behind);
+        assert!(restore(&dir, &first, "Back").await.is_err(), "no rewind over the edit");
+        std::fs::set_permissions(&notes, std::fs::Permissions::from_mode(0o600)).expect("readable again");
+        assert_eq!(std::fs::read_to_string(&notes).expect("the file"), "an edit");
+        std::fs::set_permissions(&notes, std::fs::Permissions::from_mode(0o600)).expect("readable again");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_became_a_folder_is_saved() {
+        let Some(dir) = folder().await else { return };
+        std::fs::write(dir.join("notes"), "one").expect("a file");
+        commit(&dir, "First").await.expect("made");
+        std::fs::remove_file(dir.join("notes")).expect("the file gone");
+        std::fs::create_dir_all(dir.join("notes")).expect("a folder in its place");
+        std::fs::write(dir.join("notes/a.md"), "two").expect("a file in it");
+        commit(&dir, "Second").await.expect("saved");
+        assert_eq!(files(&dir).await, [".gitignore", "notes/a.md"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_repository_the_bot_staged_stays_out() {
+        let Some(dir) = folder().await else { return };
+        std::fs::write(dir.join("notes.md"), "one").expect("a file");
+        commit(&dir, "First").await.expect("made");
+        std::fs::create_dir_all(dir.join("clone")).expect("a folder");
+        git(&dir.join("clone"), &["init", "-q"]).await.expect("a repository");
+        std::fs::write(dir.join("clone/code.rs"), "fn main() {}").expect("a file");
+        git(&dir.join("clone"), &["add", "-A"]).await.expect("staged");
+        git(&dir.join("clone"), &["commit", "-q", "-m", "its own"]).await.expect("its own commit");
+        git(&dir, &["add", "clone"]).await.expect("the bot's own add of it");
+        std::fs::write(dir.join("notes.md"), "two").expect("a change");
+        commit(&dir, "Second").await.expect("saved");
+        assert_eq!(files(&dir).await, [".gitignore", "notes.md"], "no link to the repository");
         let _ = std::fs::remove_dir_all(dir);
     }
 

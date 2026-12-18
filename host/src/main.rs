@@ -10,6 +10,7 @@ mod ask;
 mod background;
 mod chat;
 mod cloud_cli;
+mod command_words;
 mod compat;
 mod dev_servers;
 mod environment;

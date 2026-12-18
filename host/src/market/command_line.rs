@@ -4,7 +4,8 @@ use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 
 /// A `command` line and an optional `args` list: the program, then its arguments.
-/// Without `args` (or with `null`) the line is split like a shell would (quotes work).
+/// Without `args` (or with `null`) the line is split like this computer's shell would (quotes work; on Windows a
+/// backslash is a path separator, not an escape: #1267).
 pub(super) fn split_command(line: &str, args: Option<&Value>) -> Result<(Option<String>, Vec<String>)> {
     let line = line.trim();
     if line.is_empty() {
@@ -13,7 +14,8 @@ pub(super) fn split_command(line: &str, args: Option<&Value>) -> Result<(Option<
     if let Some(args) = args.filter(|a| !a.is_null()) {
         return Ok((Some(line.to_owned()), string_args(args)?));
     }
-    let mut words = shlex::split(line).ok_or_else(|| anyhow!("the command has an unclosed quote"))?.into_iter();
+    let mut words =
+        crate::command_words::split(line).ok_or_else(|| anyhow!("the command has an unclosed quote"))?.into_iter();
     Ok((words.next(), words.collect()))
 }
 
@@ -47,6 +49,22 @@ mod tests {
             assert!(err.contains("`args` are strings"), "{err}");
         }
         assert!(split_command("  ", None).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_path_keeps_its_backslashes() {
+        let split = split_command(r#""C:\Program Files\x.exe" --dir C:\Tools"#, None).expect("split");
+        let words = (Some(r"C:\Program Files\x.exe".to_owned()), vec!["--dir".to_owned(), r"C:\Tools".to_owned()]);
+        assert_eq!(split, words);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_unix_line_keeps_its_shell_quoting() {
+        let split = split_command(r#"/opt/my\ tools/x 'a b' "c\"d""#, None).expect("split");
+        let words = (Some("/opt/my tools/x".to_owned()), vec!["a b".to_owned(), "c\"d".to_owned()]);
+        assert_eq!(split, words);
     }
 
     #[tokio::test]

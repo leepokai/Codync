@@ -7,7 +7,6 @@ const missing = process.platform === 'win32' ? 'C:\\nonexistent\\codync\\server.
 // A bot's local connector whose command isn't on this computer stays out of its session: the turns still run, and
 // the chat says why once (Antigravity failed every turn for such a server).
 test("a connector whose command isn't here leaves the chat working and says so once", async () => {
-  test.fixme(process.platform === 'win32', "Windows: the connector's command loses its backslashes (#1267).")
   const { browser, page } = await attach()
   const stamp = Date.now()
   const connectorName = `Gone e2e ${stamp}`

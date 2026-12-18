@@ -1,3 +1,4 @@
+import type { SetupTerminalFailure } from '@shared/analytics'
 import type { HostError } from '../client/host-client'
 
 /**
@@ -31,8 +32,8 @@ export class ReconnectBudget {
  * Why a terminal didn't start: the computer refused it, its Codync is too old for it (an unknown method or step, or a
  * channel too old to name its version), or it never answered (iOS `SetupTerminalFailure.start(after:)`).
  */
-export function startFailure(error: unknown): 'start' | 'refused' | 'outdated_host' {
-  const e = error as Partial<Pick<HostError, 'status' | 'message' | 'versionRefusal' | 'presence'>> | null
+export function startFailure(error: unknown): Extract<SetupTerminalFailure, 'start' | 'refused' | 'outdated_host'> {
+  const e = error as Partial<Pick<HostError, 'status' | 'message' | 'versionRefusal'>> | null
   if (typeof e?.status !== 'number') return 'start'
   if (e.versionRefusal) return e.versionRefusal.version === null ? 'outdated_host' : 'refused'
   if (e.status === 404 || e.message?.startsWith('`step` is')) return 'outdated_host'

@@ -922,6 +922,22 @@ async fn the_users_message_after_a_held_request_from_elsewhere_runs_free() {
     f.shutdown().await;
 }
 
+/// An answer from another computer that goes back to the conversation its bot asked from holds the turn that reads
+/// it as words from elsewhere: that turn can't message on.
+#[tokio::test]
+async fn a_turn_reading_an_answer_from_elsewhere_in_a_conversation_cant_message_on() {
+    let f = Fixture::new();
+    let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+    let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b"))).unwrap();
+    let reply = BotReply { outcome: Ok("HOLD_REPLY from the laptop".into()), ..BotReply::with_access(Access::Ask) };
+    send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
+    let chat = format!("groupchat-{}.a", conversation.id);
+    f.until(|| f.hub.ceilings.holds(&chat)).await;
+    assert!(f.hub.ceilings.check_tool(&chat, "message_bot").is_err(), "{:?}", f.hub.ceilings.held(&chat));
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
     let f = Fixture::new();

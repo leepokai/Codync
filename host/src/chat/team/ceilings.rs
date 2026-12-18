@@ -128,9 +128,10 @@ impl Hold {
         crate::access::stricter(self.own, self.carried)
     }
 
-    /// What holds the turn another bot's answer held to `self` is read in: its level as a message's, and the row.
+    /// What holds the turn another bot's answer held to `self` is read in: its level as a message's, and the row; an
+    /// answer from elsewhere stays one ([`Self::away`]).
     pub fn of_answer(self) -> Self {
-        Self::message(self.without_row()).with_row(self.row)
+        Self { away: self.away, ..Self::message(self.without_row()).with_row(self.row) }
     }
 
     /// Whether `self` is already at least as strict as `other` in every part: then a message requiring `other` may

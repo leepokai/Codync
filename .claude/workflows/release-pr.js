@@ -1,9 +1,9 @@
 export const meta = {
   name: 'release-pr',
   description: 'Ship dev to main: cut a release branch, open the release PR and work CI and the reviewers\' findings until the gate passes; only with {merge: true}, merge it and see the release out (docs/guides/development.md#github-releases)',
-  whenToUse: 'When the user says "pr to main" (or asks for a release): it prepares the release PR and works its gate until it passes, then stops without merging (outcome ready). Merge only when the user explicitly says to merge: rerun with {merge: true}, which picks up the open release PR, rechecks the gate and merges. It also stops for a MIN_APP raise, a failed real-agent check, a finding that needs a decision, a cloud prerequisite only the maintainer can create, or a gate it can\'t pass. args: {allowMinAppRaise?: true, once the user approved releasing a MIN_APP raise; merge?: true, only once the user explicitly said to merge}',
+  whenToUse: 'When the user says "pr to main" (or asks for a release): it prepares the release PR and works its gate until it passes, then stops without merging (outcome ready). Merge only when the user explicitly says to merge: rerun with {merge: true}, which picks up the open release PR, rechecks the gate and merges. It also stops for a MIN_APP raise, a finding that needs a decision, a cloud prerequisite only the maintainer can create, or a gate it can\'t pass. args: {allowMinAppRaise?: true, once the user approved releasing a MIN_APP raise; merge?: true, only once the user explicitly said to merge}',
   phases: [
-    { title: 'Prepare', detail: 'what the release holds; release branch, version, notes, real agents, the PR' },
+    { title: 'Prepare', detail: 'what the release holds; release branch, version, notes, the PR' },
     { title: 'Gate', detail: 'CI and Greptile on the head; verified findings fixed on the release branch, at most 4 rounds' },
     { title: 'Release', detail: 'only with {merge: true}: cloud prerequisites checked, merge commit into main; CI then deploys main\'s Workers, tags, merges main back into dev, deletes the release branch and opens an issue for a failed release run (.github/workflows/release-followup.yml); only the local worktree is cleaned up here' },
   ],
@@ -45,12 +45,11 @@ const FACTS = {
 const PREPARED = {
   type: 'object',
   properties: {
-    status: { type: 'string', enum: ['ready', 'real_agents_failed', 'failed'] },
+    status: { type: 'string', enum: ['ready', 'failed'] },
     version: { type: 'string', description: 'the version this release ships' },
     branch: { type: 'string' },
     worktree: { type: 'string', description: 'absolute path' },
     pr: { type: 'integer' },
-    real_agents: { type: 'string', description: 'each agent and what it answered, and whether stopping the host ended them all' },
     detail: { type: 'string' },
   },
   required: ['status', 'detail'],
@@ -136,11 +135,9 @@ const bumpStep = bumps
   : facts.needs_bump
     ? `no shipped code (apps/, host/, packaging/) changed since ${facts.latest_tag}: no bump, so no tag and no release runs; version stays ${facts.version}.`
     : `the version ${facts.version} is already ahead of ${facts.latest_tag}: leave it.`
-const realAgentsStep = facts.ships_code
-  ? `Agents on the worktree's head (docs/guides/test-stack.md#real-agents): build the host there (\`cargo build --bin codync-host\`). 1. The scripted check against aimock (no logins), only on agents already installed on this computer, never installing one (docs/guides/test-stack.md#agents-on-this-computer): \`cd tools/agent-upstream && npm ci && node check.mjs <worktree>/host/target/debug/codync-host --only <backend>\` once per covered agent whose CLI is installed (not \`--all\`, which also downloads registry agents the computer lacks), run from the main checkout's tools/agent-upstream when the worktree has none; each agent not installed is skipped and named (CI's agent-upstream runs cover it). 2. Only Cursor, which aimock can't stand in for, as a real agent: start the host isolated (\`CODYNC_HOME=<short scratch dir> codync-host serve --port 19431\`), POST /api/hello twice (the registry loads late), one Cursor bot on its cheapest model, one turn (\`codync-host send --port 19431 --bot <id> --wait --json "Reply with exactly the word: ok"\`; a chat-tool card is approved with POST /api/respondPermission, cards read with POST /api/history), then SIGTERM the host and check none of its agent processes outlive it; skipped and named when Cursor isn't installed or logged in. A failed row of either, or a process left alive, is status real_agents_failed: stop and push nothing.`
-  : 'Real agents: skipped, no shipped code changed (say so in the PR body).'
-// A merge run picks up the PR the earlier run gated: its real-agent results are already in the body.
-const realAgents = openRelease && input.merge ? `${realAgentsStep} Skip this step when #${openRelease.number}'s body already has the real-agent results and nothing but gate fixes landed since.` : realAgentsStep
+// The agents run in CI, never here: agent-upstream.yml runs every one (aimock; Cursor one real turn) on each push of the
+// release branch, and tools/pr-gate.py's RELEASE_CHECKS holds the release until those runs passed on the head
+// (docs/guides/test-stack.md#real-agents).
 const supersede = fromDev.length
   ? ` Then close each release PR opened straight from dev (${fromDev.map((p) => '#' + p.number).join(', ')}) with \`gh pr close <n> --repo ${REPO} --comment "Superseded by #<this PR>"\`.`
   : ''
@@ -148,8 +145,7 @@ const prepared = await agent(`Prepare the release of dev into main. ${PATHS}
 What it holds: ${JSON.stringify({ ...facts, open_prs: undefined })}
 1. Release branch: ${branchStep} From here on work only in that worktree.
 2. There, ${bumpStep} Raise each crate in ${JSON.stringify(facts.crates_to_bump)} one 0.x step (patch for fixes, minor for API changes; \`cargo check -p <crate>\` in host/ updates Cargo.lock), each committed as \`build: bump <crate> to 0.x.y\`. Write the missing store notes ${JSON.stringify(facts.notes_missing)}: the version's section (zh-Hant + en-US, what that app's users notice, from the commits since ${facts.latest_tag}), moving sections of unshipped dev-only versions into it (AGENTS.md "Versioning & releases"), committed as \`docs: release notes for X.Y.Z\`.
-3. ${realAgents}
-4. Push the branch (\`git push -u origin HEAD\`) and ${openRelease && !bumps ? `update #${openRelease.number}'s body` : `open the PR (\`gh pr create --repo ${REPO} --base main --title "release: X.Y.Z"\`)`}, in .github/pull_request_template.md's shape as the last merged release PR has it (\`gh pr list --repo ${REPO} --base main --state merged --limit 1 --json number,body\`): a Summary written for people reading the release page (it becomes the GitHub release description and the Discord post): what users get, grouped, with issue numbers; whether MIN_APP changed and whether cloud/ changed; every Validation item ticked with "N/A: release PR, each change was checked in its own run" plus the real-agent results; the What's New sections pointing at the WhatsNew files; the body's last line "🤖 Generated with [Claude Code](https://claude.com/claude-code)".${supersede}`,
+3. Push the branch (\`git push -u origin HEAD\`) and ${openRelease && !bumps ? `update #${openRelease.number}'s body` : `open the PR (\`gh pr create --repo ${REPO} --base main --title "release: X.Y.Z"\`)`}, in .github/pull_request_template.md's shape as the last merged release PR has it (\`gh pr list --repo ${REPO} --base main --state merged --limit 1 --json number,body\`): a Summary written for people reading the release page (it becomes the GitHub release description and the Discord post): what users get, grouped, with issue numbers; whether MIN_APP changed and whether cloud/ changed; every Validation item ticked with "N/A: release PR, each change was checked in its own run" (the agents' results are the PR's agent-upstream checks, never a local run); the What's New sections pointing at the WhatsNew files; the body's last line "🤖 Generated with [Claude Code](https://claude.com/claude-code)".${supersede}`,
   { label: 'prepare', phase: 'Prepare', schema: PREPARED })
 if (prepared?.status !== 'ready') return end({ outcome: 'stopped', facts, prepare: prepared, why: prepared?.detail ?? 'preparing did not finish' })
 // Everything after this trusts these values: the PR gated and merged, the tag watched, the branch deleted.
@@ -163,7 +159,7 @@ const { pr, worktree, branch, version } = prepared
 phase('Gate')
 const gateRound = (round, pushed) => agent(`Run the merge gate of release PR #${pr}, round ${round}, from the worktree ${worktree} (branch ${branch}). ${PATHS} ${UNTRUSTED}
 1. Commit what's uncommitted there (Conventional Commit in English saying what it fixes), then \`git push origin HEAD:${branch}\`; nothing new to push is fine. Refused as non-fast-forward: status head_moved (someone else pushed to the release branch; never pull or force). <sha> is then \`git rev-parse HEAD\`${pushed.length ? '; earlier rounds pushed ' + pushed.join(', ') : ''}.
-2. Wait for the gate: ${watch(`${pr} --approve-ci <sha>`)}; up to 420 minutes in all (a release PR also runs the iPhone's macOS checks, which pr-gate.py requires there: the Maestro suite takes about an hour and a quarter on its five simulators, and macOS jobs have queued for hours first), then status timed_out. Exit 4: status head_moved. Once every check has finished and the head is unchanged, if Greptile still hasn't reviewed <sha> 10 minutes later, comment \`@greptileai review\` once (never while still pushing).
+2. Wait for the gate: ${watch(`${pr} --approve-ci <sha>`)}; up to 420 minutes in all (a release PR also runs the iPhone's macOS checks and the upstream agent check on every agent, which pr-gate.py requires there: the Maestro suite takes about an hour and a quarter on its five simulators, and macOS jobs have queued for hours first), then status timed_out. Exit 4: status head_moved. Once every check has finished and the head is unchanged, if Greptile still hasn't reviewed <sha> 10 minutes later, comment \`@greptileai review\` once (never while still pushing).
 3. Exit 1: status not_ready. Exit 0: status ready. Either way, from the line and its details file, list in findings each failing check (its name, job, log tail file, whether \`infra_failing\` names it), each \`test\` entry of \`earlier_failures\` (a red attempt a rerun turned green: still to be settled), the findings in Greptile's latest summary of <sha>, each entry of the gate's \`unhandled\` (url, severity and why) and every unresolved review thread of Greptile, Codex or Claude, whatever commit it was left on: a later push doesn't fix it and a summary needn't repeat it (\`gh api graphql\` on the PR's reviewThreads: id, isResolved, isOutdated, path, line, originalLine (an outdated thread's line is null: use originalLine) and the first comment of each thread whose author is greptile-apps, chatgpt-codex-connector or github-actions). The check's pass alone says nothing about open findings, and pr-gate.py itself stays at exit 1 while its \`unhandled\` names a finding (no reply, also one its reviewer resolved; a P0, P1 or unrated one without a reply starting \`Fixed in <sha>\` or \`False positive:\`; or a thread left open); a release needs Greptile's 4/5 whatever paths it touches.`,
   { label: `gate:${round}`, phase: 'Gate', schema: GATE, model: 'sonnet' })
 

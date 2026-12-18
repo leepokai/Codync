@@ -20,10 +20,10 @@ use crate::LockExt;
 use crate::access::{self, Level};
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
+use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::store::{BotConfig, EntryKind, Lane};
 use anyhow::Result;
-use codync_network::Access;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -134,7 +134,7 @@ pub fn unheard(hub: &Arc<Hub>, question: &Question) {
     let close = || drop(hub.work.questions.locked().remove(thread));
     let text = "Your chat's turn on your question was stopped or failed before it answered, so no answer comes. Go on \
                 without it.";
-    let words = Words { text, now: true, passed: Passed::Told, ended: Ended::Refuse, level: Access::Allow };
+    let words = Words { text, now: true, passed: Passed::Told, ended: Ended::Refuse, hold: Hold::FREE };
     if let Err(error) = tell::tell_closing(hub, &bot, &task, &words, close) {
         tracing::warn!(task, error = format!("{error:#}"), "couldn't tell a thread its question wasn't heard");
         return;
@@ -256,7 +256,7 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
     if !may_ask(&owner, &task) {
         return Err(not_handed_out());
     }
-    let access = level(hub, thread, &owner, &task)?;
+    let hold = level(hub, thread, &owner, &task)?;
     let mut asked = Question::new(thread);
     {
         let mut questions = hub.work.questions.locked();
@@ -278,12 +278,12 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
     // A task from a conversation asks there: that is where the bot knows what it was for.
     let conversation = task.chat.group().filter(|g| crate::chat::team::conversation::get(&hub.store, &g.id).is_some());
     if let Some(group) = conversation {
-        crate::chat::group::speak::question(hub, &group.id, &owner.id, prompt, task.hops, access, asked);
+        crate::chat::group::speak::question(hub, &group.id, &owner.id, prompt, task.hops, hold, asked);
     } else {
-        hub.send_cmd(&owner.id, Cmd::TaskAnswer { prompt, hops: task.hops, access, question: Some(asked) })
+        hub.send_cmd(&owner.id, Cmd::TaskAnswer { prompt, hops: task.hops, hold, question: Some(asked) })
             .inspect_err(|_| forget(hub, thread))?;
     }
-    msg_level::record_cross_domain(hub, task.started_by.as_ref(), None, "ask_chat", Level::of(access), "sent");
+    msg_level::record_cross_domain(hub, task.started_by.as_ref(), None, "ask_chat", Level::of(hold.carried), "sent");
     Ok(())
 }
 
@@ -293,25 +293,34 @@ fn not_handed_out() -> anyhow::Error {
     Refused::error("not_handed_out", why.to_owned())
 }
 
-/// The level the question of `thread`, on `task` of `owner`'s, carries: the stricter of what its turn is held to and
-/// what the access rules let its app do with the bot now. Refused where they let it send nothing, or where the bot's
-/// agent can't be held to it.
-fn level(hub: &Hub, thread: &str, owner: &BotConfig, task: &Task) -> Result<Access> {
+/// What holds the chat's turn on the question of `thread`, on `task` of `owner`'s: the stricter of what its turn carries
+/// and what the access rules let its app do with the bot now, or for this computer's own thread its row. Refused where
+/// they let it send nothing, or where the bot's agent can't be held to it.
+fn level(hub: &Hub, thread: &str, owner: &BotConfig, task: &Task) -> Result<Hold> {
     let by = task.started_by.as_ref();
     let domain = msg_level::domain_on_owner(hub, owner, by);
+    let row = msg_level::own_row(hub, &[by]);
     let access = access::stricter(domain.ceiling(), hub.ceilings.passes_on(thread));
+    let hold = Hold::message(access).with_row(row.ceiling());
     let refuse = |category, outcome, why: &str| {
         msg_level::record_cross_domain(hub, by, None, "ask_chat", domain, outcome);
         Err(Refused::error(category, why.to_owned()))
     };
+    if !row.sends() {
+        return refuse(
+            "local_rule",
+            "refused",
+            "the user closed messages between this computer's bots and threads: nothing was asked",
+        );
+    }
     if !domain.sends() {
         return refuse("denied", "refused", "this computer's access rules don't let this thread message its bot");
     }
-    if !hub.ceilings.can_hold(&hub.store, owner, access) {
+    if !hub.ceilings.can_hold(&hub.store, owner, hold.access()) {
         let why = "your bot's agent has no mode careful enough to handle your question: nothing was asked";
         return refuse("cant_hold", "cant_hold", why);
     }
-    Ok(access)
+    Ok(hold)
 }
 
 /// Whether `thread` has a question no one answered yet, to its chat, another thread or, from a routine's run, another
@@ -423,7 +432,13 @@ fn route(hub: &Arc<Hub>, chat: &str, args: &Value) -> Result<Route> {
             .filter(|thread| questions.get(*thread).is_some_and(is_open))
             .and_then(|thread| questions.remove(thread));
     };
-    let words = Words { text: answer, now: true, passed: Passed::Told, ended: Ended::Refuse, level };
+    let words = Words {
+        text: answer,
+        now: true,
+        passed: Passed::Told,
+        ended: Ended::Refuse,
+        hold: Hold::message(hub.ceilings.answers_at(chat)),
+    };
     let status = tell::tell_closing(hub, bot, id, &words, close)?.status();
     let open = closed.is_some();
     if let Some(Waiting { on: On::Chat(Question { row: Some(row), .. }), .. }) = &closed {
@@ -473,6 +488,7 @@ mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::team::control::clients;
+    use codync_network::Access;
 
     fn boxed(hub: &Hub) {
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
@@ -570,11 +586,20 @@ mod tests {
         let owner = hub.store.bot("b1").expect("read").expect("b1").config;
         let tasks = tasks::load(&hub.store, "b1");
         let of = |id: &str| tasks.iter().find(|t| t.id == id).expect("task");
-        assert_eq!(level(&hub, "thread-u", &owner, of("u")).expect("sent"), Access::Allow);
-        assert_eq!(level(&hub, "thread-x", &owner, of("x")).expect("sent"), Access::Ask);
+        assert_eq!(level(&hub, "thread-u", &owner, of("u")).expect("sent").access(), Access::Allow);
+        assert_eq!(level(&hub, "thread-x", &owner, of("x")).expect("sent").access(), Access::Ask);
         // The user's thread, handling an app's message: what it asks carries that message's level.
-        hub.ceilings.hold("thread-u", crate::chat::team::Hold::message(Access::Auto));
-        assert_eq!(level(&hub, "thread-u", &owner, of("u")).expect("sent"), Access::Auto);
+        hub.ceilings.hold("thread-u", Hold::message(Access::Auto));
+        assert_eq!(level(&hub, "thread-u", &owner, of("u")).expect("sent").access(), Access::Auto);
+        // This computer's own row holds the chat's turn on its threads' questions, not on an app's.
+        let row = |id: &str| level(&hub, &format!("thread-{id}"), &owner, of(id));
+        hub.ceilings.hold("thread-u", Hold::FREE);
+        access::set_local(&hub.store, Level::Ask).expect("saved");
+        assert_eq!(row("u").expect("sent"), Hold::FREE.with_row(Access::Ask));
+        access::set_local(&hub.store, Level::Deny).expect("saved");
+        let refused = row("u").expect_err("closed");
+        assert_eq!(refused.downcast_ref::<Refused>().map(|r| r.category), Some("local_rule"));
+        assert_eq!(row("x").expect("sent").access(), Access::Ask);
         // An app disconnected while its thread works asks nothing more.
         clients::let_in(&hub.store, &[], &[]);
         let refused = level(&hub, "thread-x", &owner, of("x")).expect_err("no longer let in");

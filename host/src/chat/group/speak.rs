@@ -38,7 +38,7 @@ pub enum Why {
     /// The reply to a request it sent from a conversation.
     Reply(Box<BotReply>),
     /// A thread it started in a conversation asks it something.
-    Question { prompt: String, hops: u8, access: codync_network::Access, asked: work::ask_chat::Question },
+    Question { prompt: String, hops: u8, hold: team::Hold, asked: work::ask_chat::Question },
 }
 
 impl Why {
@@ -132,10 +132,10 @@ pub fn question(
     bot: &str,
     prompt: String,
     hops: u8,
-    access: codync_network::Access,
+    hold: team::Hold,
     asked: work::ask_chat::Question,
 ) {
-    place(hub, group, Speak { member: bot.to_owned(), why: Why::Question { prompt, hops, access, asked } });
+    place(hub, group, Speak { member: bot.to_owned(), why: Why::Question { prompt, hops, hold, asked } });
 }
 
 /// Queues `speak` in `group`'s room, starting its turn when none runs.
@@ -170,8 +170,8 @@ fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
         // Dropped, it is cancelled.
         Why::Request(id) => drop(hub.team.take(&id)),
         Why::Reply(reply) => home_cmd(hub, &speak.member, Cmd::BotReply(*reply)),
-        Why::Question { prompt, hops, access, asked } => {
-            home_cmd(hub, &speak.member, Cmd::TaskAnswer { prompt, hops, access, question: Some(asked) });
+        Why::Question { prompt, hops, hold, asked } => {
+            home_cmd(hub, &speak.member, Cmd::TaskAnswer { prompt, hops, hold, question: Some(asked) });
         }
     }
 }
@@ -217,16 +217,16 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             let came: Vec<&str> =
                 reports.iter().map(|r| r.outcome.as_ref().unwrap_or_else(|why| why).as_str()).collect();
             let mut asked = Asked::of(TurnKind::Report, Some(work::report_prompt(reports)), hops);
-            asked.access = access;
+            asked.hold = team::Hold::message(access);
             asked.fallback = Some(came.join("\n\n")).filter(|text| !text.is_empty());
             Some(asked)
         }
         Why::FollowUp(id) => hub.routines.begin_follow_up(hub, &speak.member, id)?.map(Asked::follow_up),
         // A host going down starts none: it stays queued, and the next start sends it again.
         Why::Request(id) => {
-            (!hub.routines.stopping()).then(|| hub.team.begin(id)).flatten().map(|(prompt, access, hops)| {
+            (!hub.routines.stopping()).then(|| hub.team.begin(id)).flatten().map(|(prompt, hold, hops)| {
                 let mut asked = Asked::of(TurnKind::Request, Some(prompt), hops);
-                asked.access = access;
+                asked.hold = hold;
                 asked.request = Some(id.clone());
                 asked
             })
@@ -234,13 +234,13 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
         Why::Reply(reply) => {
             let prompt = team::reply_prompt(std::slice::from_ref(&**reply), reply.access());
             let mut asked = Asked::of(TurnKind::Reply, Some(prompt), reply.hops());
-            asked.access = reply.access();
+            asked.hold = reply.hold().of_answer();
             asked.delivers = reply.entry().map(str::to_owned);
             Some(asked)
         }
-        Why::Question { prompt, hops, access, .. } => {
+        Why::Question { prompt, hops, hold, .. } => {
             let mut asked = Asked::of(TurnKind::Question, Some(prompt.clone()), *hops);
-            asked.access = *access;
+            asked.hold = *hold;
             Some(asked)
         }
     })
@@ -269,7 +269,7 @@ pub(super) async fn run(
         }
     };
     let follow_up = what.kind == TurnKind::FollowUp;
-    let access = what.access;
+    let access = what.hold.without_row();
     let since = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
     let answer = ask_member(hub, &group, lane, epoch, &member, what, asked).await;
     if follow_up {
@@ -289,8 +289,8 @@ pub(super) async fn run(
             }
         }
         Why::Reply(reply) if outcome == Outcome::Failed => home_cmd(hub, &member.id, Cmd::BotReply(*reply)),
-        Why::Question { prompt, hops, access, asked } if outcome == Outcome::Failed => {
-            home_cmd(hub, &member.id, Cmd::TaskAnswer { prompt, hops, access, question: Some(asked) });
+        Why::Question { prompt, hops, hold, asked } if outcome == Outcome::Failed => {
+            home_cmd(hub, &member.id, Cmd::TaskAnswer { prompt, hops, hold, question: Some(asked) });
         }
         Why::Reports(reports) => match &answer {
             // Its turn failed or never ran: it may never have seen them, so its own chat gets them.
@@ -364,7 +364,7 @@ async fn answer_once(
             break;
         }
         let mut mentioned = Asked::mentioned();
-        mentioned.access = access;
+        mentioned.hold = team::Hold::message(access);
         if let Answer::Spoke(text) = ask_member(hub, group, lane, epoch, member, mentioned, asked).await? {
             replies += 1;
             last = Some(Reply::of(member, text));

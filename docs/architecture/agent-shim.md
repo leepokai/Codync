@@ -79,6 +79,11 @@ thread's agent another host left (`plan_thread`: an older one may have run it ou
 resumes only with a new sandboxed start. A plan thread idle while its task still works (on a background subagent) has no
 turn to resume: its task ends as cut off by the restart (`work::pick_up`), as any thread's whose agent stopped.
 
+A kept turn held to this computer's own access row isn't taken over if the current row tightens its saved hold
+(`row_lowered`). The host stops the kept agent without replaying it and resumes the turn under the stricter hold,
+even past the normal cutoff for interrupted turns. A row at Read or Deny (including an unreadable row) caps
+affected turns already in progress at Ask and prevents unsent requests between this computer's bots from being sent.
+
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
   is left running when nothing tying it to this process would be lost: no routine run, compaction, joined steer or
   turn of the agent's own, no stop the user (or a rewind) asked for that the agent hasn't answered yet (`cancel`: the

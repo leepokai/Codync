@@ -106,22 +106,35 @@ export interface AccessRow {
   levels?: AccessLevel[]
   /** Whom `from` names, as the apps show it (`chatgpt@cloud`, an app's name). */
   label?: string | null
-  /** The bot `to` names. */
+  /** The bot or the app `to` names. */
   toLabel?: string | null
+  /** `app`: `to` is an outside app (`app:<id>`), whose threads this sender writes to. */
+  toKind?: string
   /** A group's catch-all at its kind's default: no rule of the user's. */
   default?: boolean
+  /** Only on the built-in defaults: the level each comes with, for putting it back. None from a host that doesn't let them change. */
+  defaultLevel?: AccessLevel
+  /** The host filled it in for an app without a row of its own: it follows the Any app default, so it isn't listed. */
+  inherited?: boolean
 }
 
 /** One group of the access rules; a newer host may send a kind this app doesn't know, which it skips. */
 export interface AccessGroup {
-  kind: 'cloud' | 'session' | 'app' | 'computer' | (string & {})
+  kind: 'cloud' | 'session' | 'app' | 'computer' | 'local' | (string & {})
   /** The levels a new row of it can take. */
   levels: AccessLevel[]
   rows: AccessRow[]
+  /** Apps: the ones a rule from one app to another can name (`app:<id>`); none from a host without such rules. */
+  targets?: { id: string; label: string }[]
   /** A network's computers: which network. */
   network?: string
   name?: string
+  /** What a sender no row matches gets there, and the level it comes with; `defaultLevel` is missing from a host that can't change it. */
   defaultAccess?: AccessLevel
+  defaultLevel?: AccessLevel
+  /** `local`: this computer's own row, between its threads and bots, and what it covers (English). */
+  access?: AccessLevel
+  detail?: string
 }
 
 /** One of the account's cloud assistant apps (ChatGPT, Claude, …), the same on every computer. */

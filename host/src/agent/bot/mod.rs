@@ -165,6 +165,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         joined_failure: None,
         task_source: crate::chat::work::Source::Bot,
         turn_carried: None,
+        own_row: false,
         reply_hops: None,
         host_turn: None,
         question: None,
@@ -445,6 +446,8 @@ struct Actor {
     /// The hold from the messages this turn handles (or restored across a restart from `Inflight`), combined with
     /// the thread's own ceiling in `hold_to_ceiling`.
     turn_carried: Option<crate::chat::team::Hold>,
+    /// The running turn handles a message between this computer's own bots and threads (`Inflight::own_row`).
+    own_row: bool,
     /// During a turn that takes bot replies: the hops of their chain (see `chat::team::BotReply`).
     reply_hops: Option<u8>,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
@@ -941,6 +944,7 @@ for line in sys.stdin:
             held_done: None,
             task_source: crate::chat::work::Source::Bot,
             turn_carried: None,
+            own_row: false,
             reply_hops: None,
             host_turn: None,
             question: None,

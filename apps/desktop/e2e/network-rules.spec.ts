@@ -24,7 +24,7 @@ test('a network rule takes one of four levels, and an Ask rule reads as one', as
     const created = (await api<View>(page, 'networkView', {})).networks.find((n) => n.name === name)
     made = created?.id
     expect(made).toBeTruthy()
-    // A computer no rule matches gets Auto, and the footer under the rules says so.
+    // A computer no rule matches gets Auto, and the last row of the rules says so.
     expect(created?.defaultAccess).toBe('auto')
 
     await openPage(page, 'Network')
@@ -32,7 +32,14 @@ test('a network rule takes one of four levels, and an Ask rule reads as one', as
     // Network is out of beta: its header carries no Beta pill.
     await expect(dialog.locator('.settings-section-header h3', { hasText: /^Network$/ })).toBeVisible()
     await expect(dialog.locator('.beta-tag')).toHaveCount(0)
-    await expect(dialog.getByText('A computer no rule matches gets Auto.', { exact: false })).toBeVisible()
+    const fallback = dialog.locator('.settings-row', { hasText: 'Any computer → any bot' })
+    await expect(fallback).toContainText('Default')
+    await fallback.locator('.choice-picker').click()
+    await page.getByRole('menuitemradio', { name: 'Ask for every request' }).click()
+    const defaultAccess = async () => (await api<View>(page, 'networkView', {})).networks.find((n) => n.id === made)?.defaultAccess
+    await expect.poll(defaultAccess).toBe('ask')
+    await fallback.getByRole('button', { name: 'Restore default' }).click()
+    await expect.poll(defaultAccess).toBe('auto')
     // The network's own card: the access rules' cards above it have an Add rule of their own.
     await dialog.locator('section', { hasText: 'Who may message bots here' }).getByRole('button', { name: 'Add rule' }).click()
     const sheet = page.locator('.network-sheet')

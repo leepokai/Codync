@@ -212,6 +212,13 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         let row = msg_level::between(hub, sender_by.as_ref(), target_by.as_ref());
         let domain = msg_level::domain_on_owner(hub, &owner, sender_by.as_ref()).min(row);
         let level = access::stricter(domain.access(), held);
+        // Between this computer's own threads, its own row, the same both ways.
+        let local = msg_level::own_row(hub, &[sender_by.as_ref(), target_by.as_ref()]);
+        if !local.sends() {
+            let why = "the user closed messages between this computer's bots and threads: nothing was sent".to_owned();
+            return Err(refused("local_rule", why));
+        }
+        let local = local.ceiling();
         if !domain.sends() || level == codync_network::Access::Deny {
             msg_level::record_cross_domain(hub, sender_by.as_ref(), target_by.as_ref(), "tell", domain, "refused");
             if !row.sends() {
@@ -228,7 +235,8 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         if let Some(exchange) = overlap::exchange(hub, &sender_id, id) {
             from["overlap"] = json!(exchange);
         }
-        if !hub.ceilings.can_hold(&hub.store, &thread, level) {
+        let held = access::stricter(level, local);
+        if !hub.ceilings.can_hold(&hub.store, &thread, held) {
             msg_level::record_cross_domain(
                 hub,
                 sender_by.as_ref(),
@@ -239,7 +247,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
             );
             let why = format!(
                 "{target_label}'s agent has no mode careful enough to handle a message at {}: nothing was sent",
-                Level::of(level).word()
+                Level::of(held).word()
             );
             return Err(refused("cant_hold", why));
         }
@@ -260,7 +268,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
                     format!("{target_label}'s access rules don't allow it to send an answer back: send without reply");
                 return Err(refused(if back_row.sends() { "denied" } else { "app_rule" }, why));
             }
-            let back_level = access::stricter(back_domain.ceiling(), level);
+            let back_level = access::stricter(access::stricter(back_domain.ceiling(), level), local);
             if back_level.is_ceiling() && !hub.ceilings.can_hold(&hub.store, me, back_level) {
                 msg_level::record_cross_domain(
                     hub,
@@ -281,6 +289,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         if level.is_ceiling() || sender_by.is_some() {
             msg_level::stamp(&mut data, level);
         }
+        msg_level::stamp_row(&mut data, local);
         if carried.is_ceiling() {
             data[msg_level::CARRIED] = true.into();
         }
@@ -732,6 +741,35 @@ mod tests {
         assert_eq!(refusal(say(&hub, "thread-z", "a", false)), "unknown", "from another bot");
     }
 
+    /// This computer's own row holds its threads to each other, and no one else: an app's thread keeps its own rows.
+    #[tokio::test]
+    async fn this_computers_own_row_holds_its_threads_messages() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let got = |thread: &str| {
+            let all = hub.store.history(thread, i64::MAX, 20).expect("its transcript");
+            all.into_iter().filter(|e| from_thread(&e.data)).map(|e| e.data).next_back()
+        };
+        let hold = |data: &Value| msg_level::hold(None, [data]);
+        say(&hub, "thread-1", "b", false).expect("sent");
+        let free = got("thread-2").expect("posted");
+        assert!(free.get(msg_level::ROW).is_none() && free.get(msg_level::FIELD).is_none(), "as before it: {free}");
+        assert_eq!(hold(&free), crate::chat::team::Hold::FREE);
+
+        access::set_local(&hub.store, Level::Ask).expect("saved");
+        say(&hub, "thread-1", "c", true).expect("sent, held");
+        let held = got("thread-3").expect("posted");
+        assert_eq!(hold(&held), crate::chat::team::Hold::FREE.with_row(codync_network::Access::Ask), "{held}");
+        assert_eq!(msg_level::of(&held), codync_network::Access::Allow, "nothing to carry on");
+
+        for level in [Level::Read, Level::Deny] {
+            access::set_local(&hub.store, level).expect("saved");
+            assert_eq!(refusal(say(&hub, "thread-2", "a", false)), "local_rule");
+            assert_eq!(refusal(say(&hub, "thread-3", "a", false)), "local_rule", "an answer too");
+            say(&hub, "thread-e", "b", false).expect("an app's thread goes by the app's rows");
+            say(&hub, "thread-2", "e", false).expect("and so does what it is told");
+        }
+    }
+
     #[tokio::test]
     async fn threads_without_a_bot_never_talk() {
         let hub = boxed(&BotConfig { plain: true, ..bot("b1", "Agents", "/tmp") });
@@ -850,6 +888,10 @@ mod tests {
         say(&hub, "thread-2", "a", false).expect("Allow needs no ceiling");
         // Local asking app thread for reply when local's own agent can't hold Ask: refused with `cant_hold`.
         assert_eq!(refusal(say(&hub, "thread-1", "e", true)), "cant_hold");
+        // Held by this computer's own row: the refusal names that level, not the free one of the sender's.
+        access::set_local(&hub.store, Level::Ask).expect("saved");
+        let refused = say(&hub, "thread-2", "a", false).expect_err("it can't hold Ask");
+        assert!(refused.to_string().contains("a message at ask"), "{refused}");
     }
 
     #[tokio::test]

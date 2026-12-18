@@ -48,12 +48,14 @@ impl Actor {
 
     /// A message that holds a turn to `hold` joins the running one, which covers it: what the turn passes on goes no
     /// higher than that message from here on, also after a host restart (the mark is saved before the agent has it).
-    fn join_hold(&mut self, hold: Hold) {
+    /// `own`: the message is between this computer's own bots and threads.
+    fn join_hold(&mut self, hold: Hold, own: bool) {
         let held = self.hub.ceilings.held(&self.cfg.id);
         let joined = held.joined(hold);
-        if joined == held {
+        if joined == held && (self.own_row || !own) {
             return;
         }
+        self.own_row |= own;
         self.turn_carried = Some(self.turn_carried.unwrap_or(Hold::FREE).joined(hold));
         self.hub.ceilings.hold(&self.cfg.id, joined);
         if Inflight::load(&self.hub.store, &self.cfg.id).is_some() {
@@ -86,7 +88,7 @@ impl Actor {
                 return;
             }
             if own {
-                self.join_hold(msg_hold);
+                self.join_hold(msg_hold, crate::chat::work::level::from_own(thread_by.as_ref(), data));
             }
         }
         if own && self.hand_to_agent(entry_id.clone(), &text) {

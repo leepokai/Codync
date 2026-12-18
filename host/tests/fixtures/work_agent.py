@@ -304,6 +304,7 @@ def heard_sibling(text):
     """A turn on another thread's message: a question is answered."""
     message = first(text, "thread_message")
     words = message.lines()[-1]
+    hold(words)
     if "It waits for your answer" in message.body:
         return f"Answered {words}: " + tell_sibling(message.get("thread"), "only new files")
     return "Heard thread: " + words

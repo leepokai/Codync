@@ -136,6 +136,8 @@ pub(crate) enum Unkept {
     /// A plan thread's agent: it runs only as this host starts it, in the OS sandbox (one an older host kept may not
     /// have been).
     PlanThread,
+    /// The user lowered this computer's own access row since, which holds its turn.
+    RowLowered,
     /// The host stopped while something tied the agent to it, so the agent stopped with it.
     Tied(Tie),
 }
@@ -246,6 +248,7 @@ impl Unkept {
             Self::Unreadable => "unreadable",
             Self::Unshimmed => "unshimmed",
             Self::PlanThread => "plan_thread",
+            Self::RowLowered => "row_lowered",
             Self::Tied(tie) => tie.name(),
         }
     }

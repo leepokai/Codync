@@ -22,12 +22,12 @@ pub mod speak;
 pub mod work;
 
 use crate::agent::bot::{Cmd, NoticeStyle};
+use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, LimitKey, Store};
 use anyhow::{Result, anyhow, bail};
-use codync_network::Access;
 pub use rooms::Rooms;
 use rooms::Turn;
 use std::collections::HashMap;
@@ -77,8 +77,8 @@ pub struct Asked {
     pub lead: Option<String>,
     /// The hops of what the turn answers (reports, a request, a reply): a task or message of it carries the chain on.
     pub hops: u8,
-    /// What this computer's rules allow the sender of the text it works on: the turn's ceiling.
-    pub access: Access,
+    /// What this computer's rules allow the sender of the text it works on: what holds the turn.
+    pub hold: Hold,
     /// A report's turn: the report as it came, for a request that still waits when the turn says nothing.
     pub fallback: Option<String>,
     /// A request's turn: the request it takes up.
@@ -89,7 +89,7 @@ pub struct Asked {
 
 impl Asked {
     const fn of(kind: TurnKind, lead: Option<String>, hops: u8) -> Self {
-        Self { kind, lead, hops, access: Access::Allow, fallback: None, request: None, delivers: None }
+        Self { kind, lead, hops, hold: Hold::FREE, fallback: None, request: None, delivers: None }
     }
 
     const fn room() -> Self {

@@ -724,6 +724,11 @@ pub fn plugin_skills_checked(hub: &Hub, skills: usize, commands: usize, unknown:
     capture(hub, Event::PluginSkillsChecked, obj(json!({"skills": skills, "commands": commands, "unknown": unknown})));
 }
 
+/// `agent_skills_unread`: the list of what the built-in `agent` brings misses `skills` skills in its own folder.
+pub fn agent_skills_unread(hub: &Hub, agent: &str, skills: usize) {
+    capture(hub, Event::AgentSkillsUnread, obj(json!({"agent": agent, "skills": skills})));
+}
+
 /// `agent_registry_missing`: the first download of the ACP registry failed on a host with no saved copy, or a later try
 /// got it.
 pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {

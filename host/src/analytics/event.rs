@@ -95,6 +95,8 @@ pub enum Event {
     /// As the host started, what the plugins' `<plugin>:<name>` commands in saved lists are: skills (chips),
     /// commands, or unknown, a plugin layout Codync doesn't read (`codync_agent::skill_files::plugin_entry`).
     PluginSkillsChecked,
+    /// An agent's own skills folder holds skills Codync doesn't read, so its list misses them (`agent::gear`).
+    AgentSkillsUnread,
     /// A host without a saved ACP registry couldn't download it: `outcome` `failed` at the first try, `recovered` when
     /// a later one got it (`codync_agent::registry::FirstDownload`). Before 2.64.3 the next try was a day later.
     AgentRegistryMissing,
@@ -717,6 +719,7 @@ impl Event {
             Self::AgentCommandSent => "agent_command_sent",
             Self::AgentSkillsRemarked => "agent_skills_remarked",
             Self::PluginSkillsChecked => "plugin_skills_checked",
+            Self::AgentSkillsUnread => "agent_skills_unread",
             Self::AgentRegistryMissing => "agent_registry_missing",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",

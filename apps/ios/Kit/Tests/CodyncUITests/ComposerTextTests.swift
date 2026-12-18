@@ -51,8 +51,9 @@ func replacingComposerTextDiscardsPreviousSelection(_ replacement: String) {
     #expect(input.selection == nil)
 }
 
-/// A caret the field reported on an older, longer draft, as the field hands it back: a UTF-16 index of a bridged string.
-@MainActor private func staleCaret(typed: String, now: String) -> ComposerText {
+/// `now` with the caret the field reported at the end of `typed`, as the field hands it back: a UTF-16 index of a
+/// bridged string.
+@MainActor private func fieldCaret(typed: String, now: String) -> ComposerText {
     let bridged = NSString(string: typed) as String
     var input = ComposerText(text: now)
     input.selection = TextSelection(insertionPoint: bridged.endIndex)
@@ -61,7 +62,7 @@ func replacingComposerTextDiscardsPreviousSelection(_ replacement: String) {
 
 @MainActor @Test(arguments: [("日本語/abc", "日本語/"), ("👨‍👩‍👧‍👦/abc", "👨‍👩‍👧‍👦/a"), ("中/x y", "中/x")])
 func composerIgnoresCaretLeftFromOlderDraft(typed: String, now: String) {
-    var input = staleCaret(typed: typed, now: now)
+    var input = fieldCaret(typed: typed, now: now)
     #expect(input.slashTrigger == nil)
     #expect(input.edited(from: typed, commands: []) == nil)
     input.insertNewline()
@@ -69,9 +70,7 @@ func composerIgnoresCaretLeftFromOlderDraft(typed: String, now: String) {
 }
 
 @MainActor @Test func composerReadsCaretTheFieldReportsInUTF16() {
-    let bridged = NSString(string: "日本語 /ab") as String
-    var input = ComposerText(text: "日本語 /ab")
-    input.selection = TextSelection(insertionPoint: bridged.endIndex)
+    let input = fieldCaret(typed: "日本語 /ab", now: "日本語 /ab")
     #expect(input.slashTrigger?.query == "ab")
     #expect(input.slashTrigger?.place == .midText)
 }

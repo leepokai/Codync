@@ -120,8 +120,8 @@ impl Inflight {
     }
 
     /// The write that marks `turn` as the one `bot` is running; that unmarks it when `None`.
-    pub(super) fn put(bot: &str, turn: Option<Self>) -> Result<Put> {
-        Put::of(bot, turn.as_ref())
+    pub(super) fn put(bot: &str, turn: Option<Self>) -> Put {
+        Put::of(bot, turn.as_ref()).expect("a turn's row is plain JSON")
     }
 
     /// An older host's mark (`<started> [follow_up N] [hold said carried] [row level] [away]`).
@@ -187,7 +187,7 @@ pub(crate) fn forget_running_turn(store: &Store, bot: &str) -> Result<()> {
 /// The row that marks a plain turn of `bot`'s as running since `started`, for tests elsewhere.
 #[cfg(test)]
 pub(crate) fn running_row(bot: &str, started: i64) -> Put {
-    Inflight::put(bot, Some(Inflight { started, follow_up: None, hold: None, own_row: false })).expect("plain JSON")
+    Inflight::put(bot, Some(Inflight { started, follow_up: None, hold: None, own_row: false }))
 }
 
 /// When `bot`'s turn marked running started, for tests elsewhere.

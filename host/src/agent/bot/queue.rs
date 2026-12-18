@@ -820,7 +820,7 @@ impl Actor {
             let hold = held.access().is_ceiling().then_some(held);
             Inflight { started: now_ms(), follow_up, hold, own_row: self.own_row }
         });
-        Inflight::put(&self.cfg.id, turn).expect("a turn's row is plain JSON")
+        Inflight::put(&self.cfg.id, turn)
     }
 }
 

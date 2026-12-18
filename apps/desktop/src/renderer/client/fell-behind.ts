@@ -9,13 +9,14 @@ export type FellBehind = { seconds: number; catchUp: boolean }
 /**
  * Tells when the window fell behind what a computer sends. The wait runs from the main process's stamp, so neither the
  * catch-up a connection starts with (it comes all at once, and waiting is how it's taken in) nor a sleep may count: a
- * late change is held until one comes in on time, whose stamp knows of every wake until just now, and is dropped if
+ * late change is held until one sent after it was taken in comes in on time (only that stamp knows of every wake
+ * until the late one arrived: a change sent just before a short sleep still carries the old wake), and is dropped if
  * the computer woke after it was sent.
  */
 export class FellBehindWatch {
   private inCatchUp = false
   private catchUpEndedAt = 0
-  private held: { sentAt: number; told: FellBehind } | null = null
+  private held: { sentAt: number; takenAt: number; told: FellBehind } | null = null
   private readonly now: () => number
 
   constructor(now: () => number = Date.now) {
@@ -35,12 +36,15 @@ export class FellBehindWatch {
   /** One event the window takes in now; the change that fell behind, once this one shows it wasn't a sleep. */
   take(stamp: StreamStamp): FellBehind | null {
     if (this.held && stamp.awakeSince > this.held.sentAt) this.held = null
-    const late = this.now() - stamp.sentAt
+    const now = this.now()
+    const late = now - stamp.sentAt
     if (late >= FELL_BEHIND) {
       if (this.inCatchUp || this.held) return null
-      this.held = { sentAt: stamp.sentAt, told: { seconds: Math.round(late / 1000), catchUp: stamp.sentAt < this.catchUpEndedAt } }
+      const told = { seconds: Math.round(late / 1000), catchUp: stamp.sentAt < this.catchUpEndedAt }
+      this.held = { sentAt: stamp.sentAt, takenAt: now, told }
       return null
     }
+    if (this.held && stamp.sentAt < this.held.takenAt) return null
     const told = this.held?.told ?? null
     this.held = null
     return told

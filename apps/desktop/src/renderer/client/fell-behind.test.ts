@@ -19,11 +19,13 @@ test('a window stalled while changes kept coming is told once it catches up', ()
   const start = now()
   pass(10_000)
   for (let sent = start; sent < start + 5_000; sent += 100) take(sent)
+  // Ones sent before the late one was taken in can't tell a stall from a short sleep.
+  for (let sent = start + 5_000; sent < now(); sent += 100) take(sent)
   assert.deepEqual(told, [])
-  // The first one sent less than 5 seconds ago shows no wake since.
-  take(start + 5_100)
+  // The first one sent since shows no wake after the late one.
+  take(now())
   assert.deepEqual(told, [{ seconds: 10, catchUp: false }])
-  for (let sent = start + 5_200; sent <= now(); sent += 100) take(sent)
+  take(now())
   assert.equal(told.length, 1)
 })
 
@@ -72,4 +74,19 @@ test('a window that fell behind after a wake is still told', () => {
   take(woke + 500, woke)
   take(now(), woke)
   assert.deepEqual(told, [{ seconds: 7, catchUp: false }])
+})
+
+test('changes sent just before a short sleep tell nothing when it wakes', () => {
+  const { told, take, now, pass } = watching()
+  const first = now()
+  pass(3_000)
+  const beforeSleep = now()
+  pass(3_000)
+  const woke = now()
+  // Both were sent before the sleep, so both still carry the old wake.
+  take(first)
+  take(beforeSleep)
+  assert.deepEqual(told, [])
+  take(now(), woke)
+  assert.deepEqual(told, [])
 })

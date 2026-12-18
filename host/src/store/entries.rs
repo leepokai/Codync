@@ -654,6 +654,16 @@ impl Store {
         self.expire_pending_but(&std::collections::HashSet::new())
     }
 
+    /// Codync's own actions' cards still waiting, each with its action's id (`crate::actions::restore`).
+    pub fn open_action_cards(&self) -> Result<Vec<(String, String)>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT id, json_extract(data, '$.action') FROM entries
+              WHERE ({OPEN_CARD}) AND json_extract(data, '$.action') IS NOT NULL"
+        ))?;
+        Ok(st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Approval and choice cards left `pending` by a crash or restart that no one can answer any more close; returns
     /// how many. These stay open: Codync's own actions' (rows of theirs, `crate::actions::restore`), `request_decision`'s
     /// (its answer is the bot's next message, `Actor::reopen_card`), a plan's start (the host answers it alone) and the

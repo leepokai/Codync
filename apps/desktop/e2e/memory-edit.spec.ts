@@ -110,6 +110,7 @@ test('a note past the recommended size, or without a description, saves with a w
 
     // Its text rewritten without the frontmatter: saved, with the missing description named.
     await details.getByRole('button', { name: /^ops\// }).click()
+    await expect(details.locator('.memory-note-row').filter({ hasText: 'deploy.md' })).toContainText(/tokens, over the recommended 2000/)
     await details.locator('.memory-note-row').filter({ hasText: 'deploy.md' }).getByText('deploy.md', { exact: true }).click()
     const note = page.getByRole('dialog', { name: 'deploy.md' })
     await note.getByText('- The deploy checklist runs every step in order.').first().click()

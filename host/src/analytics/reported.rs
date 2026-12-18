@@ -187,6 +187,9 @@ pub enum Reported {
     SshConnectProblem {
         problem: SshProblem,
     },
+    SetupTerminalFailed {
+        reason: SetupTerminalFailure,
+    },
     ComputerHeadingTapped {
         target: ComputerHeadingTarget,
     },
@@ -504,6 +507,20 @@ pub enum SshProblem {
     Unreachable,
     HostMissing,
     NotInstalled,
+    #[serde(other)]
+    Other,
+}
+
+/// Why an agent's install or sign-in terminal gave up: no answer to its start, the computer refused it, the computer's
+/// Codync is too old for it, 30 s of failed reattaching while reachable, or the computer no longer has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupTerminalFailure {
+    Start,
+    Refused,
+    OutdatedHost,
+    Reconnect,
+    Gone,
     #[serde(other)]
     Other,
 }
@@ -1246,6 +1263,10 @@ mod tests {
             (
                 json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "host_missing"}),
                 Event::SshConnectProblem,
+            ),
+            (
+                json!({"event": "setup_terminal_failed", "app": "desktop", "reason": "outdated_host"}),
+                Event::SetupTerminalFailed,
             ),
             (
                 json!({"event": "computer_heading_tapped", "app": "desktop", "target": "reconnect"}),

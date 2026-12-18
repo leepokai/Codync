@@ -25,7 +25,12 @@ impl Actor {
             let (reply, answered) = oneshot::channel();
             self.ask_again_on(&card, reply);
             self.answer_when_chosen(request, form, answered);
-            return self.answer_held_question(&card.id);
+            self.answer_held_question(&card.id);
+            // Still waiting: the user's answer typed before it came back went in the queue.
+            if self.asked.contains_key(&card.id) {
+                self.answer_queued_typed(&card.id);
+            }
+            return;
         }
         let form =
             match Form::parse(request.params()).and_then(|form| self.shows(&form, request.params()).map(|()| form)) {

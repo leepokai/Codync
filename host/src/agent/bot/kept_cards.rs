@@ -78,7 +78,8 @@ impl Actor {
     /// kept. Whether it was.
     pub(super) fn hold_kept_permission(&mut self, id: &str, option: Option<String>) -> bool {
         let held = self.unbound(id);
-        if held {
+        // The first press answers it, as on a card its request waits on.
+        if held && !self.kept_cards.early.contains_key(id) {
             self.kept_cards.early.insert(id.to_owned(), Early::Permission(option));
         }
         held
@@ -94,6 +95,9 @@ impl Actor {
     ) -> Option<anyhow::Result<Value>> {
         if !self.unbound(id) {
             return None;
+        }
+        if self.kept_cards.early.contains_key(id) {
+            return Some(Err(anyhow::anyhow!("that card is already answered or expired")));
         }
         let picked = self.hub.store.entry(id).and_then(|card| decision::answer_card(&card, wanted, false));
         let Some((choice, _)) = picked else { return Some(Err(anyhow::anyhow!("no such option on that card"))) };
@@ -171,7 +175,7 @@ fn pending(card: &Entry) -> bool {
     card.data["status"] == "pending"
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::request_key;
     use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
@@ -200,12 +204,21 @@ mod tests {
 
         assert!(actor.hold_kept_permission(&permission.id, Some("allow".into())));
         assert!(!actor.hold_kept_permission("another", None), "only a kept card holds a press");
+        assert!(actor.hold_kept_question(&question.id, "Z", None).is_some_and(|r| r.is_err()), "no such option");
         assert_eq!(
             actor.hold_kept_question(&question.id, "B", None).map(Result::ok),
             Some(Some(json!({"choice": "B"})))
         );
-        assert!(actor.hold_kept_question(&question.id, "Z", None).is_some_and(|r| r.is_err()), "no such option");
         assert!(actor.hold_kept_question("another", "A", None).is_none(), "not kept: answered as usual");
+        assert!(
+            actor.hold_kept_question(&question.id, "A", None).is_some_and(|r| r.is_err()),
+            "the first press stands"
+        );
+        assert!(actor.hold_kept_permission(&permission.id, None));
+        assert!(
+            matches!(actor.kept_cards.early.get(&permission.id), Some(super::Early::Permission(Some(o))) if o == "allow"),
+            "the first press stands"
+        );
         assert_eq!(actor.kept_cards.early.len(), 2);
 
         actor.expire_unbound_kept(true);
@@ -213,6 +226,37 @@ mod tests {
         for id in [&permission.id, &question.id] {
             assert_eq!(actor.hub.store.entry(id).expect("card").data["status"], "expired");
         }
+    }
+
+    /// The user's answer typed while a kept question waited for its request went in the queue (no call waited yet):
+    /// once the question waits on its card again, that message answers it instead of waiting behind the turn.
+    #[tokio::test]
+    async fn an_answer_typed_before_its_question_comes_back_answers_it() {
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-kept-typed-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create the fixture folder");
+        let mut fixture =
+            turbo_test_actor(hub(), turbo_cfg("kept-typed", &dir, None, false), &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let lane = actor.lane.clone();
+        let question =
+            json!({"decision": true, "text": "Choose?\n1. A\n2. B", "choices": ["A", "B"], "status": "pending"});
+        let question = actor.hub.add_entry(&lane, EntryKind::Notice, 1, &question).expect("question card");
+        let typed = actor.hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "B"})).expect("typed answer");
+        actor.turn = Some(1);
+        actor.queue.push_back(crate::agent::bot::Queued::User {
+            lane: lane.clone(),
+            entry_id: typed.id.clone(),
+            text: "B".into(),
+        });
+
+        let (reply, answered) = tokio::sync::oneshot::channel();
+        actor.ask_again_on(&question, reply);
+        actor.answer_queued_typed(&question.id);
+
+        assert_eq!(answered.await.expect("answered").expect("a choice"), json!({"choice": "B"}));
+        assert!(actor.queue.is_empty(), "the answer no longer waits as an ordinary message");
+        assert_eq!(actor.hub.store.entry(&typed.id).expect("typed").data["decisionId"], question.id.as_str());
     }
 
     #[test]

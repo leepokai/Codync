@@ -348,6 +348,28 @@ impl Actor {
         false
     }
 
+    /// The user's answer typed where kept question card `id` waited before its request came back went in the queue
+    /// as an ordinary message (no call waited yet): it answers the question now, as `try_decision_message` would have.
+    pub(super) fn answer_queued_typed(&mut self, id: &str) {
+        let Some(card) = self.hub.store.entry(id) else { return };
+        let store = &self.hub.store;
+        let at = self.queue.iter().position(|queued| {
+            matches!(queued, super::Queued::User { lane, entry_id, .. } if lane.chat == self.cfg.id
+                && store.entry(entry_id).is_some_and(|e| written_by_user(&e) && typed_answer(&card, &e).is_some()))
+        });
+        let Some((at, queued)) = at.and_then(|at| Some((at, self.queue.remove(at)?))) else { return };
+        let super::Queued::User { entry_id, .. } = &queued else { return };
+        let Some(entry) = self.hub.store.entry(entry_id) else { return };
+        let text = entry.data["text"].as_str().unwrap_or_default().to_owned();
+        if let Err(error) = self.decided(id, &text, Some(&entry), None) {
+            tracing::warn!(error = format!("{error:#}"), "typed choice for a kept question was not acknowledged");
+            // Never sent again once delivered; otherwise it stays the ordinary message it was.
+            if self.hub.store.entry(entry_id).is_none_or(|e| e.data["from"] != "decision") {
+                self.queue.insert(at, queued);
+            }
+        }
+    }
+
     /// A press on the open card (or its answer for the user, `picked`): answered, and the choice goes to the asker as
     /// the user's next message, quoting it: in the chat, a turn of its own; to a thread, a message in its thread,
     /// recorded in its bot's chat too.

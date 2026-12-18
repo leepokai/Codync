@@ -175,9 +175,9 @@ pub fn outlives_host(card: &Entry) -> bool {
 }
 
 /// `request_decision`'s cards thread `thread` of `bot` left open (in the bot's chat, or a plan thread's in its own),
-/// when the thread's actor doesn't start with this host (its task was cut off): no one would take their press, so they
-/// expire as every card did before these outlived the host.
-pub fn expire_cut_off(hub: &Hub, bot: &str, thread: &str) {
+/// when the thread's actor doesn't start with this host (its task was cut off or had ended): no one would take their
+/// press, so they expire as every card did before these outlived the host.
+pub fn expire_idle(hub: &Hub, bot: &str, thread: &str) {
     let in_chat = hub.store.open_cards(bot, thread).unwrap_or_default();
     let own = hub.store.waiting_cards(thread).unwrap_or_default();
     let asked = |card: &Entry| is_card(card) && card.data["asker"] == "tool" && card.data["status"] == "pending";

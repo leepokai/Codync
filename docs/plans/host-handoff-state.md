@@ -391,10 +391,11 @@ Each phase is its own PR into `dev`, through after-code-change.
    - The shim keeps its agent on any disconnect, not only `Detach`, for 10 minutes ([decision 1](#decisions)); only a
      `Kill` frame stops it. A host's link dropped without letting the agent go sends `Kill` (else a host's own drop
      would leave the agent running 10 minutes).
-   - The actor row is written as it changes: at the 300 ms tick, after a line that changes its shape (tie, tools,
-     segment, plan, cards, sent messages, last text), before a prompt goes out and when a turn is cancelled. Only after
-     the write does the host `ack` the shim, so the row always covers every line acked. While a turn's prompt is
-     answered but its end isn't written, neither happens, so a replayed line makes its entries once.
+   - The actor row (`actor` version 2; version 1 upgrades with `running: false`) is written as it changes: at the 300
+     ms tick, after a line or command that changes its shape (tie, tools, segment, plan, cards, sent messages, last
+     text), before and after a prompt goes out, as a turn ends (before the bot reads as idle), and when a turn is
+     cancelled. Only after the write does the host `ack` the shim, so the row always covers every line acked. While a
+     turn's prompt is answered but its end isn't written, neither happens, so a replayed line makes its entries once.
    - A tied agent has no row (not a tie stored in the row): the next host finds none and stops it the way #1189 does,
      then resumes the turn. A steer deletes the row before it sends; a crash in that moment stops the agent and resumes.
    - The shim's `Hello` carries `acked`, how far the last host acked; a row behind it isn't adopted (the agent is

@@ -115,12 +115,14 @@ Windows the agent's job ends with the host, so there is no record.
 
 ## The actor row, written as it changes
 
-`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`) is written while the host runs, not
+`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 2: `running` marks a row written
+while the host ran, and version 1 upgrades with `running: false`) is written while the host runs, not
 only as it stops, so the next host takes the agent over however this one ended:
 
-- at every flush point (each 300 ms tick, when something changed), and at once when a line makes an entry or a card
-  (a tool call, a new text segment, a plan, a permission request or question, a sent message: `row_shape`), so a line
-  replayed after a crash finds what it made rather than making it again;
+- at every flush point (each 300 ms tick, when something changed), when a prompt is sent or a turn finishes (before the
+  bot reads as idle, via `sync_row`), and at once when an incoming line or command changes its shape (tie, a tool call,
+  a new text segment, a plan, a permission request or question, a sent message: `row_shape`), so a line replayed after
+  a crash finds what it made rather than making it again;
 - the shim is told a line was handled only after the row holding its effect is written. Lines are numbered under the
   lock they reach the inbox under, so the row's `ack` is exact;
 - a prompt's answer that arrived before the turn's end went through moves neither the row nor the shim, so a crash
@@ -128,9 +130,9 @@ only as it stops, so the next host takes the agent over however this one ended:
 - while something ties the agent to this host (`shim::Tie`: a stop the agent hasn't answered, a steer, a compaction, a
   turn of the agent's own, a group or workflow turn, a switch, keeper grants, a plan thread's sandbox, a ceiling over an
   idle agent, a prompt not out yet) there is no row: the next host stops the agent as one no row names, and resumes
-  its turn the old way if it is marked. A prompt going out deletes the row first; the next tick writes it with the
-  prompt's id. A Stop unmarks the turn and deletes the row before the cancel goes out, so a stopped turn never comes
-  back after a crash.
+  its turn the old way if it is marked. A prompt going out clears the row first and writes it back with the prompt's id
+  once sent. A Stop unmarks the turn and deletes the row before the cancel goes out, so a stopped turn never comes back
+  after a crash.
 - When the agent goes (stopped, restarted, exited) the row is deleted.
 
 Writes: one row write per tick only while the agent says something (the shim's `ack` moves) or the actor's state

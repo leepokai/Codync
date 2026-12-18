@@ -33,6 +33,9 @@ pub enum Event {
     /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
     /// `failed` (resumed instead) by the next host (`agent::bot::adopt`).
     TurnKept,
+    /// Agents that had outlived their shim, or their adapter and shim both, were stopped before another took their
+    /// session (`count`; `outcome`: `stopped`, `failed`) (`agent::shim`).
+    OrphanAgentsStopped,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
     /// A client's bot form save put a bot's agent back on the one it left less than ten seconds before (`agent`: the
@@ -686,6 +689,7 @@ impl Event {
             Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
+            Self::OrphanAgentsStopped => "orphan_agents_stopped",
             Self::BotActorMissing => "bot_actor_missing",
             Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",

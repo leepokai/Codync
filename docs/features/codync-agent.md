@@ -284,8 +284,10 @@ during an OAuth refresh loses the new refresh token, and the login with it. Its 
 What is left is ended by `process.rs`, which owns everything the agent started:
 
 - **Unix**: the agent leads a session of its own (`own_tree`), which what it starts stays in even from a process
-  group of its own (Codex starts each MCP server in one). Stopping ends every group in the session. Codync's Codex
-  adapter starts `codex app-server` as a tree of its own too; it exits when the adapter's pipe to it closes.
+  group of its own (Codex starts each MCP server in one). Stopping ends every group in the session. Codync's adapters
+  start `claude` and `codex app-server` as trees of their own too: an adapter stops its CLI when its input closes, and one
+  that is still at it when its time runs out is killed with everything under it, whatever session that runs in. What an
+  adapter that died left is ended by [the shim's record](../architecture/agent-shim.md#no-agent-left-behind).
 - **Windows**: a job object. The agent starts suspended and is resumed only once the job holds it, so nothing it
   starts escapes.
 - The tree ends **from its leaves up**: a process whose children have ended gets 3 s to finish by itself (a

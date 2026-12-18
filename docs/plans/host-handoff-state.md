@@ -153,7 +153,9 @@ pub(crate) trait Durable: Serialize + DeserializeOwned {
 2. **Read every durable kind and upgrade it**, before any actor or service starts. A kind that fails is reported and
    treated as empty, and only for that key.
 3. **Shims.** `Adoptions::restore` reads each actor row's socket and stops every shim none names (as today, from the
-   new rows).
+   new rows), with whatever the [record beside a socket](../architecture/agent-shim.md#no-agent-left-behind) still names.
+   The record needs no field in the row: its path follows from `socket`. An agent that can't be adopted is stopped the
+   same way, before its turn resumes.
 4. **Stored actions.** Re-open the cards of actions still `pending` (new: instead of `expire_pending` expiring them).
    `approved` actions that never reached `done` are resumed per the [execution rules](#approval-cards-as-stored-actions).
 5. **Queues.** Queued user messages stay `queued` and are handed to their actor (new: instead of `failed`).

@@ -622,7 +622,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let hub = hub::Hub::new(store, host_id, identity, token, port);
     agent::shim::enable(&hub).await;
     // Before any actor starts, as each takes its own.
-    hub.adoptions.restore(&hub).await;
+    hub.adoptions.restore(&hub);
     agent::bypass_to_turbo::run(&hub).await;
     agent::auth::seed_used(&hub.store).await;
     hub.start()?;

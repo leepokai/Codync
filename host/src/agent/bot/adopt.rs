@@ -63,7 +63,7 @@ impl Actor {
         crate::actions::turn_ended(&self.hub, &self.cfg.id, true);
         super::kept_cards::expire_kept_cards(&self.hub, &kept.cards);
         self.conn = None;
-        shim::stop(kept).await;
+        shim::stop(&self.hub, kept).await;
     }
 
     async fn adopt_turn(
@@ -314,7 +314,7 @@ impl Actor {
         if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept agent");
             self.conn = None;
-            shim::stop(&kept).await;
+            shim::stop(&self.hub, &kept).await;
             return Err(Unkept::NotSaved);
         }
         self.conn = None;

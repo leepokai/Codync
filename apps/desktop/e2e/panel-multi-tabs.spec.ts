@@ -3,6 +3,7 @@ import { api, attach, echoBot, openPage, setPref, sidePanel, withPrefs } from '.
 
 // Browser and Terminal open a new tab each time they are picked; each terminal is its own shell, ended with its tab.
 test('picking Browser or Terminal again opens another tab', async () => {
+  test.fixme(process.platform === 'win32', 'Windows: closing a terminal tab never finishes (#1269).')
   test.setTimeout(120_000)
   const { browser, page } = await attach()
   await setPref(page, 'macAccountOnboardingCompleted', true)

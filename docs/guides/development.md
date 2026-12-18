@@ -167,7 +167,7 @@ Everything else runs in CI on the pull request into `dev`: clippy, tests and bui
 what you're changing. Each part has its workflow in `.github/workflows/`, picked by the paths the PR touches:
 `host.yml`, `release-desktop.yml` (desktop typecheck, lint, tests and the `tr()` catalog check), `android.yml`,
 `android-e2e.yml` (the Android instrumented suite and every Maestro flow on emulators), `cloud.yml` (cloud, relay, private-relay, discord), `screen-linux.yml`,
-`screen-macos.yml`, `desktop-e2e.yml` (on Linux for a PR into `dev`), `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup), the macOS-only ones on the release PR into `main` alone ([macOS only on release PRs](test-stack.md#macos-only-on-release-pull-requests)); `repo-lint.yml`,
+`screen-macos.yml`, `desktop-e2e.yml` (on Linux for a PR into `dev`, and on Windows when it touches Windows: [Windows in CI](test-stack.md#windows-in-ci)), `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup), the macOS-only ones on the release PR into `main` alone ([macOS only on release PRs](test-stack.md#macos-only-on-release-pull-requests)); `repo-lint.yml`,
 `tool-tests.yml` (every `tools/` self-check, the agent workflows' included, ShellCheck on the git hooks, the user
 manual) and `security.yml` (the [security scanners](security-check.md#tools) on what the PR adds) run on every PR, and `prove.yml` on a `fix:` PR into `dev` ([the Prove check](test-stack.md#the-prove-check)). The iPhone's macOS jobs, `kit.yml` (SwiftLint and the Kit tests) and `ios-e2e.yml` (every
 Maestro flow on 5 simulators, the reconnect test), run only on the release PR into `main`, where `tools/pr-gate.py`

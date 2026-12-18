@@ -37,7 +37,7 @@ const isReportable = (error: Error): error is Error & Reportable => typeof (erro
 export function errorReport(error: unknown, process: ErrorReport['process'], mechanism: string): ErrorReport {
   if (!(error instanceof Error)) return { process, type: 'NonError', mechanism, frames: [] }
   const frames = parseStack(error.stack ?? '')
-  return isReportable(error) ? { process, type: error.name, mechanism, value: error.reportValue, frames } : { process, type: error.name, mechanism, frames }
+  return { process, type: error.name, mechanism, ...(isReportable(error) && { value: error.reportValue }), frames }
 }
 
 /** V8 lists the failing call first; the report wants it last. */

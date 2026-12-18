@@ -149,6 +149,7 @@ function GeneralSettings() {
     window.addEventListener('focus', read)
     return () => window.removeEventListener('focus', read)
   }, [])
+  const showBlocked = notificationsBlocked && level !== 'off'
   const [island, setIsland] = useState(false)
   useEffect(() => void window.codync.island.enabled().then(setIsland), [])
   const [voiceShortcut, setVoiceShortcut] = useState<VoiceShortcut>('off')
@@ -244,9 +245,9 @@ function GeneralSettings() {
         {window.codync.notifications.supported ? (
           <ValueRow
             label="Notifications"
-            detail={notificationsBlocked && level !== 'off' ? 'Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.' : 'A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.'}
+            detail={showBlocked ? 'Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.' : 'A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.'}
           >
-            {notificationsBlocked && level !== 'off' ? <IconButton title="Open Windows Settings" icon="gearshape" onClick={() => void window.codync.notifications.openSettings()} /> : null}
+            {showBlocked ? <IconButton title="Open Windows Settings" icon="gearshape" onClick={() => void window.codync.notifications.openSettings()} /> : null}
             <ChoicePicker
               selection={level}
               options={DEVICE_LEVELS}

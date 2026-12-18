@@ -77,7 +77,7 @@ memory can be turned off ([own memory](#the-agents-own-memory)).
 | Qwen Code (`qwen`) | `qwen` | `--acp` | `qwen-code` | script | | | | off in a folder the app owns |
 | Hermes Agent (`hermes`) | `hermes` | `acp` | none | script | | | yes | one shared, stays on |
 | goose (`goose`) | `goose` | `acp` | `goose` | script (Unix) | | | | stays on |
-| Kimi Code (`kimi`) | `kimi` | `acp` | `kimi` | script | | | yes | stays on |
+| Kimi Code (`kimi`) | `kimi` | `acp` | `kimi-code` | script | | | yes | stays on |
 | Factory Droid (`droid`) | `droid` | `exec --output-format acp-daemon` | `factory-droid` | script | | | | stays on |
 | Amp (`amp`) | `amp` | build | `amp-acp` | script | | | yes | stays on |
 | Kilo (`kilo`) | `kilo` | `acp` | `kilo` | npm | `profile --json` | | yes | stays on |
@@ -187,6 +187,12 @@ candidate goes through `backends::prepare_launch` (its `--gemini-dir`; an error 
 once started, `backends::check_start` (the official server's `initialize`, and a login `agy` can read). `Server`
 (`Custom`/`Cli`/`Registry`) says which kind a candidate is, and `LaunchTrail` reports which one started and why
 not the CLI. Sign-in checks and model lists keep its registry build behind `agy` (`backends::checks_fall_back`).
+
+Kimi Code runs on its own `kimi`, else on the registry's `kimi-code` (`npx @moonshot-ai/kimi-code acp`). The registry's
+`kimi` is Moonshot's archived Kimi CLI, which also installed a `kimi`: one on the search path whose launcher names the
+`kimi_cli` package (`backends/kimi.rs`, the test Kimi Code's installer uses before renaming it `kimi-legacy`) counts
+as no Kimi Code, so the agent shows its install hint, a bot runs the `kimi-code` build, and `LaunchTrail` reports
+the launch with `fallback: archived`. Kimi Code signs in apart from it (`~/.kimi-code`).
 
 `Acp::spawn(command, cwd, env)` then starts it:
 

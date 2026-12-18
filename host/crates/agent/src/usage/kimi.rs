@@ -14,7 +14,7 @@ const WAIT: Duration = Duration::from_secs(20);
 const SETTLE: Duration = Duration::from_millis(600);
 
 pub fn collect() -> Option<Vec<Window>> {
-    let bin = super::command::program("kimi")?;
+    let bin = crate::backends::cli_path("kimi")?;
     let dir = probe_dir()?;
     let screen = capture(&bin, &dir)?;
     let windows = parse(&screen, super::now_ms());

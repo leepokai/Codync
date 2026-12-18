@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -1421,6 +1422,152 @@ class RestoredHistoryTest {
             } finally {
                 fresh.retire(unregister = false)
                 parent.cancel()
+            }
+        }
+
+    @Test fun discardingAnEmptyOrFilledRepairedEditOnAMovedTaskStaysDiscardedAfterRelaunch() {
+        for (empty in listOf(true, false)) withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            repairEditAfterMissingAttachment(task, original, draft)
+            val key = draft.botId
+            val repaired = state.value.drafts.getValue(key)
+            val shared = repaired.files.single { it.upload == null }
+            val replacementThread = "replacement-thread"
+            applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 309, work = listOf(task.copy(thread = replacementThread))))))
+            refresh()
+            assertEquals(replacementThread, state.value.threadDraftTask(BOT, task.id)?.thread)
+
+            if (empty) {
+                editDraft(key, "")
+                repaired.files.forEach { file -> removeDraftFile(key, file); actions["draft-file:${file.key}"]?.join() }
+                removeMissingThreadEditFile(key, "missing.txt")
+            }
+            val expected = state.value.drafts.getValue(key)
+            assertTrue(expected.repairedThreadEdit)
+            assertEquals(2, expected.priorThreadSends.size)
+            assertEquals(empty, expected.text.isEmpty() && expected.files.isEmpty() && expected.missingThreadEditFiles.isEmpty())
+            val privateFile = if (empty) null else withContext(Dispatchers.IO) {
+                val file = File(AttachmentFiles.outgoingFolder(local.directory), "discard-only.txt").apply { writeText("discard") }
+                OutgoingFile(file.path, file.name, file.length())
+            }
+            if (privateFile != null) addDraftFiles(key, listOf(privateFile))
+
+            val ordinary = ComposerDraft(BOT, "Another draft")
+            val parked = Recalled("Saved reply", emptyList(), null, emptyList(), null)
+                .asParkedThreadRecall(draft.threadRecalls.single().copy(entryId = "parked-reply"))
+            val attempt = draft.copy(nonce = UUID.randomUUID().toString()).asThreadAttempt(42)
+            val kept = listOf(ordinary, parked, attempt)
+            kept.forEach { updateDraft(it) }
+            val pending = PendingSend(UUID.randomUUID().toString(), BOT, "Waiting in chat", 41, SendStatus.Failed,
+                files = if (empty) emptyList() else listOf(shared))
+            savePending(pending)
+            mutableState.update {
+                it.restoringThreadAttempts().copy(threadDraftNotice = ThreadDraftNotice(key, THREAD_DRAFT_UNCONFIRMED))
+            }
+            val threadSends = state.value.threadSends
+            assertEquals(1, threadSends.getValue(task.id).size)
+            assertEquals(key, state.value.lastRecall?.draftKey)
+
+            discardRepairedThreadEdit(state.value.drafts.getValue(key))
+            actions[threadDraftSendKey(key)]?.join()
+            assertNull(state.value.drafts[key])
+            assertNull(state.value.lastRecall)
+            assertNull(state.value.threadDraftNotice)
+            assertEquals(threadSends, state.value.threadSends)
+            assertEquals(listOf(pending), state.value.pending)
+            assertEquals(kept.toSet(), withContext(Dispatchers.IO) {
+                if (privateFile != null) {
+                    assertFalse(File(privateFile.path).exists())
+                    assertEquals("notes", File(shared.path).readText())
+                }
+                DraftBook(local.directory, id).read().toSet()
+            })
+
+            val parent = Job()
+            val fresh = AppStore(application, local, state.value.computer, local.contextId, 0, parent, {}, {})
+            try {
+                fresh.open()
+                assertEquals(kept.associateBy { it.botId }, fresh.state.value.drafts)
+                assertEquals(threadSends, fresh.state.value.threadSends)
+                assertEquals(listOf(pending), fresh.state.value.pending)
+                fresh.editDraft(key, "Fresh unrelated message")
+                val newDraft = fresh.state.value.drafts.getValue(key)
+                assertTrue(newDraft.threadRecalls.isEmpty() && newDraft.priorThreadSends.isEmpty())
+                assertFalse(newDraft.repairedThreadEdit)
+                var queued = false
+                var editChecks = 0
+                fresh.sendToThread(BOT, task.id, replacementThread, key, newDraft.text, acceptedLink = { editChecks++; null }) { queued = true }
+                assertTrue(queued)
+                assertEquals(0, editChecks)
+                assertNull(fresh.state.value.drafts[key])
+                assertEquals(newDraft.text, fresh.state.value.threadSends.getValue(task.id).single { it.expectedThreadId == replacementThread }.text)
+            } finally {
+                fresh.retire(unregister = false)
+                parent.cancel()
+            }
+        }
+    }
+
+    @Test fun aStaleDiscardDoesNotEraseALateRecallOrRunWhileLoadingOrSending() =
+        withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            repairEditAfterMissingAttachment(task, original, draft)
+            val key = draft.botId
+            val shown = state.value.drafts.getValue(key)
+            mutableState.update { it.copy(loading = true) }
+            discardRepairedThreadEdit(shown)
+            assertNull(actions[threadDraftSendKey(key)])
+            mutableState.update { it.copy(loading = false) }
+            val sending = CompletableDeferred<Unit>()
+            assertTrue(action(threadDraftSendKey(key)) { sending.await() })
+            val sendAction = requireNotNull(actions[threadDraftSendKey(key)])
+            discardRepairedThreadEdit(shown)
+            assertSame(sendAction, actions[threadDraftSendKey(key)])
+            sending.complete(Unit)
+            sendAction.join()
+            assertEquals(shown, state.value.drafts[key])
+
+            val ordinary = ComposerDraft(BOT, "Ordinary draft")
+            updateDraft(ordinary)
+            discardRepairedThreadEdit(ordinary)
+            assertEquals(ordinary, state.value.drafts[BOT])
+            withHistoryStream(309, 0) {
+                state.first { it.threadRetrySync() != null }
+                val next = original.copy(id = "another-queued-row", seq = 35, rev = 309, data = buildJsonObject {
+                    put("text", "Another queued reply"); put("status", "queued")
+                })
+                receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(next.botId, next)))
+                coroutineScope {
+                    val asked = CompletableDeferred<Unit>()
+                    val reply = CompletableDeferred<Unit>()
+                    val recall = launch {
+                        recallThreadQueued(next, key, BOT, task.id) { _, checkTarget ->
+                            checkTarget(state.value)
+                            asked.complete(Unit)
+                            reply.await()
+                            recalled(next.data)
+                        }
+                    }
+                    asked.await()
+                    val discard = historyChanges.withLock {
+                        reply.complete(Unit)
+                        yield()
+                        discardRepairedThreadEdit(shown)
+                        requireNotNull(actions[threadDraftSendKey(key)])
+                    }
+                    recall.join()
+                    discard.join()
+                }
+                val merged = state.value.drafts.getValue(key)
+                assertEquals(shown.nonce, merged.nonce)
+                assertEquals(shown.priorThreadSends, merged.priorThreadSends)
+                assertEquals(shown.threadRecalls.map { it.entryId } + next.id, merged.threadRecalls.map { it.entryId })
+                assertTrue(merged.text.startsWith("Another queued reply"))
+                assertEquals(key, state.value.lastRecall?.draftKey)
+                draftWriter?.join()
+                val saved = withContext(Dispatchers.IO) { DraftBook(local.directory, id).read().single { it.botId == key } }
+                assertEquals(merged.text, saved.text)
+                assertEquals(merged.threadRecalls.map { it.entryId }, saved.threadRecalls.map { it.entryId })
             }
         }
 

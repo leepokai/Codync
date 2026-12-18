@@ -163,7 +163,9 @@ internal fun AppStore.sendToThread(
     botId: String, taskId: String, threadId: String, draftKey: String, text: String,
     acceptedLink: () -> ThreadDraftLink? = { acceptedThreadDraftLink() }, onQueued: () -> Unit = {},
 ) {
-    val draft = state.value.drafts[draftKey]
+    val now = state.value
+    if (now.loading || threadDraftSendKey(draftKey) in now.busy) return
+    val draft = now.drafts[draftKey]
     val files = draft?.files.orEmpty()
     if (text.isBlank() && files.isEmpty() && draft?.missingThreadEditFiles.isNullOrEmpty()) return
     if (draft != null && draft.threadRecalls.isNotEmpty()) {
@@ -282,7 +284,7 @@ internal fun AppStore.discardThreadSend(taskId: String, nonce: String) {
     updateThreadReceipts { it.withoutThreadSend(taskId, nonce) }
 }
 
-private suspend fun AppStore.discardUnownedThreadFiles(files: List<OutgoingFile>) {
+internal suspend fun AppStore.discardUnownedThreadFiles(files: List<OutgoingFile>) {
     draftWriter?.join()
     val owned = (pendingFiles() + savedDrafts.values.flatMap { it.files } + state.value.threadSends.values.flatten().flatMap { it.files })
         .mapTo(mutableSetOf()) { it.key }

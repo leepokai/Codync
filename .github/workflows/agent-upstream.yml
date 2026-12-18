@@ -4,14 +4,33 @@
 # adapter in tools/agent-upstream/accepted.json whose registry version moved, and on each agent Codync runs from its own
 # CLI, through a real host and a scripted model. A failing scheduled run opens an issue
 # labeled agent-upstream (one at a time; later failures comment on it), which starts the "Codync upstream agent fix"
-# Claude routine. Pull requests that change the check or the host's agent code run every agent.
+# Claude routine. Pull requests that change the check or the host's agent code run every agent, and so does each push to
+# a release branch: that run is the release gate's agent check (tools/pr-gate.py RELEASE_CHECKS), so no release runs it
+# on a computer that lacks some agents' CLIs (docs/guides/development.md#github-releases).
 name: agent-upstream
 
 on:
   schedule:
     - cron: "23 5 * * *"
+  # One agent or scenario on a branch, with the runner's latest CLIs: `gh workflow run agent-upstream.yml --ref <branch>
+  # -f only=<backend> -f scenario=<name>[,<name>...]` (optional: a reproduction may run check.mjs locally,
+  # docs/guides/test-stack.md#real-agents).
   workflow_dispatch:
+    inputs:
+      only:
+        description: "One backend (accepted.json's backend, e.g. codex); empty runs every agent"
+        type: string
+        default: ""
+      scenario:
+        description: "Scenarios, comma-separated (scenarios.mjs); empty runs them all"
+        type: string
+        default: ""
+  # release-pr.js names every release branch release/<version>; a push event, so the check keeps its name on the PR.
+  push:
+    branches: ["release/**"]
   pull_request:
+    # A release PR into main already runs on its branch's push.
+    branches-ignore: [main]
     paths: ["tools/agent-upstream/**", ".github/workflows/agent-upstream.yml", "host/crates/agent/**", "host/src/agent/**", "host/crates/sandbox/**", "host/src/sandbox/**", "host/src/chat/work/plan/**"]
 
 permissions:
@@ -36,8 +55,8 @@ jobs:
         with:
           workspaces: host
           shared-key: agent-upstream
-          # The nightly run on main saves it; PRs only read it (rust-cache.yml says why).
-          save-if: ${{ github.event_name != 'pull_request' }}
+          # The nightly run on main saves it; PRs and release branches only read it (rust-cache.yml says why).
+          save-if: ${{ github.event_name == 'schedule' }}
       - name: Build the host
         working-directory: host
         run: cargo build --bin codync-host
@@ -59,7 +78,12 @@ jobs:
           for dir in "$HOME/.local/bin" "$HOME/.opencode/bin" "$HOME/.hermes/bin"; do echo "$dir" >> "$GITHUB_PATH"; done
       - name: The scenarios on each new adapter
         working-directory: tools/agent-upstream
-        run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host" ${{ github.event_name != 'schedule' && '--all' || '' }}
+        # The inputs reach the shell as variables, never spliced into the script.
+        env:
+          ONLY: ${{ inputs.only }}
+          SCENARIO: ${{ inputs.scenario }}
+          ALL: ${{ github.event_name != 'schedule' && '--all' || '' }}
+        run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host" ${ALL:+"$ALL"} ${ONLY:+--only "$ONLY"} ${SCENARIO:+--scenario "$SCENARIO"}
 
   # Leaves the issue alone while one is open, so a breakage starts the fixing routine once.
   report:

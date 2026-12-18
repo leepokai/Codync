@@ -99,7 +99,10 @@ for (const status of ['timed_out', 'failed']) {
 }
 {
   const { r, calls } = await run({ ...base, prepare: { status: 'real_agents_failed', detail: 'codex failed' } })
-  check(r.outcome === 'stopped' && !calls.some((c) => c.startsWith('gate:')), 'a failed real-agent check stops before the PR gate')
+  check(r.outcome === 'stopped' && !calls.some((c) => c.startsWith('gate:')), 'a failed real Cursor turn stops before the PR gate')
+  const prepare = capture(prepared)
+  await run({ ...base, prepare, 'gate:': [ready] })
+  check(/Cursor/.test(prepare.prompt) && /never run tools\/agent-upstream\/check\.mjs/.test(prepare.prompt) && !/check\.mjs <worktree>|--all/.test(prepare.prompt), 'the other agents run in CI on the release branch, never here: only Cursor gets a local turn')
 }
 {
   const withFinding = { ...ready, findings: ['greptile: P2 naming'] }
@@ -133,7 +136,7 @@ for (const status of ['timed_out', 'failed']) {
   const { r } = await run({ ...base, prepare, inspect: { ...facts, needs_bump: true }, 'gate:': [ready] })
   check(r.outcome === 'released' && /bump-version\.py patch\|minor/.test(prepare.prompt) && /Auto Tag creates v2\.52\.1/.test(r.next) && /Don't poll/.test(r.next), 'shipped code with the version at the tag bumps; CI does the tag and the release runs, nothing polls them: ' + r.next)
   const docsOnly = await run({ ...base, prepare, inspect: { ...facts, needs_bump: true, ships_code: false }, 'gate:': [ready] })
-  check(docsOnly.r.outcome === 'released' && !/bump-version/.test(prepare.prompt) && /no bump/.test(prepare.prompt) && !/cargo build/.test(prepare.prompt) && !/Auto Tag creates/.test(docsOnly.r.next), 'no shipped code: no bump, no real agents, no tag')
+  check(docsOnly.r.outcome === 'released' && !/bump-version/.test(prepare.prompt) && /no bump/.test(prepare.prompt) && !/cargo build/.test(prepare.prompt) && !/Auto Tag creates/.test(docsOnly.r.next), 'no shipped code: no bump, no Cursor turn, no tag')
 }
 {
   const cleanup = capture(cleaned)
@@ -186,10 +189,10 @@ for (const status of ['timed_out', 'failed']) {
   const own = { number: 650, head: 'release/2.52.1', cross_repository: false }
   const prepare = capture({ ...prepared, pr: 650 })
   const again = await run({ ...base, prepare, 'gate:': [ready], inspect: { ...facts, open_prs: [own] } })
-  check(again.r.outcome === 'released' && /Skip this step when #650/.test(prepare.prompt), 'the merge run reuses the gated PR without rerunning the real agents')
+  check(again.r.outcome === 'released' && /Skip this step when #650/.test(prepare.prompt), 'the merge run reuses the gated PR without rerunning Cursor\'s turn')
   const plain = capture({ ...prepared, pr: 650 })
   const first = await run({ ...base, prepare: plain, 'gate:': [ready], inspect: { ...facts, open_prs: [own] } }, { merge: false })
-  check(first.r.outcome === 'ready' && !/Skip this step/.test(plain.prompt), 'a run without merge on an open release PR still runs the real agents')
+  check(first.r.outcome === 'ready' && !/Skip this step/.test(plain.prompt), 'a run without merge on an open release PR still runs Cursor\'s turn')
   const raised = { ...base, inspect: { ...facts, min_app_raised: true, min_app: '2.51.0 -> 2.52.0' }, 'gate:': [ready] }
   const approved = await run(raised, { merge: false, allowMinAppRaise: true })
   check(approved.r.outcome === 'ready' && /merge: true/.test(approved.r.next) && /allowMinAppRaise: true/.test(approved.r.next), 'a ready MIN_APP release names both args for the merge run: ' + approved.r.next)

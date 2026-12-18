@@ -117,7 +117,9 @@ Steps 3 to 5 are for issues, and for [a pull request merged itself](#merging-a-p
 3. **Prove it on `dev`.** In a worktree from `origin/dev`, show that the problem is really there; what the author
    wrote or pictured is no proof. Reproduce it the way a user meets it, with a failing test below the UI or on the real
    apps. Not reproduced: stop and reply. An issue's fix is written right here, keeping the reproduction as a regression
-   test. Failures dev's CI already has, read once for the batch, count as preexisting without more proof.
+   test. Failures dev's CI already has, read once for the batch, count as preexisting without more proof. A problem in
+   how an agent behaves is reproduced with that agent's latest CLI against the mocked model, locally with
+   `tools/agent-upstream` ([real agents](test-stack.md#real-agents)).
 4. **Merge.** [`after-code-change`](after-code-change.md) takes the worktree: the reproduction walked again (even where no app test covers
    the diff, such as a TUI-only fix), the pull request into `dev` (an issue's says `Refs #N`), CI and the reviewers' findings settled until the gate
    passes ([two rounds](after-code-change.md)), the docs, and the merge. A question for the maintainer, or a flow still

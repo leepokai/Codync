@@ -97,22 +97,29 @@ assert gate.ci([gone, prove_run(second, "SKIPPED", "37:37", name="other")], {sec
 for conclusion in sorted(gate.FAILED - {"CANCELLED"}):
     assert gate.ci([prove_run(first, conclusion, "37:09", name="proven"), skip], {second}) == ("fail", ["proven"]), conclusion
 
-# A release pull request needs the iPhone's macOS checks passed; one into dev never waits for them.
+# A release pull request needs the iPhone's macOS checks and the upstream agent check passed; one into dev never waits for them.
 kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
 shards = [{**kit, "workflowName": "iOS e2e", "name": f"iPhone simulator · {i} of 3"} for i in (1, 2, 3)]
 reconnect = {**kit, "workflowName": "iOS e2e", "name": "iphone-reconnect"}
+agents = {**kit, "workflowName": "agent-upstream", "name": "check"}
 assert gate.missing([ok], "dev") == []
-assert gate.missing([ok, kit, *shards], "main") == ["iOS e2e / iphone-reconnect"]
-assert gate.missing([kit, *shards, {**reconnect, "conclusion": "SKIPPED"}], "main") == ["iOS e2e / iphone-reconnect"]
-assert gate.missing([kit, *shards, reconnect], "main") == []
+assert gate.missing([ok, kit, *shards, agents], "main") == ["iOS e2e / iphone-reconnect"]
+assert gate.missing([kit, *shards, {**reconnect, "conclusion": "SKIPPED"}, agents], "main") == ["iOS e2e / iphone-reconnect"]
+assert gate.missing([kit, *shards, reconnect, agents], "main") == []
+# The agent check runs on the release branch's push, not on every release PR's paths: never run, skipped or still
+# running, the release waits for it.
+assert gate.missing([kit, *shards, reconnect], "main") == ["agent-upstream / check"]
+assert gate.missing([kit, *shards, reconnect, {**agents, "conclusion": "SKIPPED"}], "main") == ["agent-upstream / check"]
+assert gate.missing([kit, *shards, reconnect, {**agents, "status": "IN_PROGRESS", "conclusion": None}], "main") == [
+    "agent-upstream / check"]
 # Every shard the names count must pass; none started yet is the job missing.
 running = {**shards[1], "status": "IN_PROGRESS", "conclusion": None}
-assert gate.missing([kit, shards[0], running, shards[2], reconnect], "main") == ["iOS e2e / iPhone simulator · 2 of 3"]
-assert gate.missing([kit, shards[0], reconnect], "main") == ["iOS e2e / iPhone simulator · 2 of 3",
-                                                             "iOS e2e / iPhone simulator · 3 of 3"]
-assert gate.missing([kit, reconnect], "main") == ["iOS e2e / iPhone simulator"]
+assert gate.missing([kit, shards[0], running, shards[2], reconnect, agents], "main") == ["iOS e2e / iPhone simulator · 2 of 3"]
+assert gate.missing([kit, shards[0], reconnect, agents], "main") == ["iOS e2e / iPhone simulator · 2 of 3",
+                                                                     "iOS e2e / iPhone simulator · 3 of 3"]
+assert gate.missing([kit, reconnect, agents], "main") == ["iOS e2e / iPhone simulator"]
 # The same name in another workflow doesn't count.
-assert gate.missing([kit, *[{**s, "workflowName": "Other"} for s in shards], reconnect], "main") == [
+assert gate.missing([kit, *[{**s, "workflowName": "Other"} for s in shards], reconnect, agents], "main") == [
     "iOS e2e / iPhone simulator"]
 
 # A fix into dev needs its Prove check; only its `proven` job, on a PR that leaves the check alone, counts as proof.

@@ -115,13 +115,17 @@ impl Actor {
 
     /// On the actor's tick, for a thread between turns: the agent never began its own turn after its background work
     /// ended, so nothing runs any more and the thread is asked for its report (`work::settle`), once it waits on no one.
+    /// While it still seems to (a server's command read as a command it waits on, when what listens couldn't be read),
+    /// the wait starts again rather than leaving the task working with no one left to settle it.
     pub(super) async fn tend_own_turn(&mut self) {
         if !self.cfg.is_thread() || self.turn.is_some() || self.held() {
             return;
         }
         if self.own_turn_due.is_some_and(|due| Instant::now() >= due) {
-            self.own_turn_due = None;
-            if !self.awaits_background().await {
+            if self.awaits_background().await {
+                self.own_turn_due = Some(Instant::now() + own_turn_wait());
+            } else {
+                self.own_turn_due = None;
                 work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundEnded);
             }
         }

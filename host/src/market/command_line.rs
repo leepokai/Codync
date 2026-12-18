@@ -4,8 +4,8 @@ use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 
 /// A `command` line and an optional `args` list: the program, then its arguments.
-/// Without `args` (or with `null`) the line is split like this computer's shell would (quotes work; on Windows a
-/// backslash is a path separator, not an escape: #1267).
+/// Without `args` (or with `null`) the line is split like this computer's shell would (quotes work; on Windows
+/// backslashes stay literal except when escaping `"`: #1267).
 pub(super) fn split_command(line: &str, args: Option<&Value>) -> Result<(Option<String>, Vec<String>)> {
     let line = line.trim();
     if line.is_empty() {
@@ -16,7 +16,10 @@ pub(super) fn split_command(line: &str, args: Option<&Value>) -> Result<(Option<
     }
     let mut words =
         crate::command_words::split(line).ok_or_else(|| anyhow!("the command has an unclosed quote"))?.into_iter();
-    Ok((words.next(), words.collect()))
+    let Some(program) = words.next().filter(|w| !w.is_empty()) else {
+        bail!("give a command");
+    };
+    Ok((Some(program), words.collect()))
 }
 
 #[cfg(all(test, windows))]

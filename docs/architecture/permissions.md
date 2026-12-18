@@ -114,7 +114,9 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
 - In a group or two bots' conversation, a turn reads the room's words only as far as its hold covers them: a
   request's message carries its level and row, and what a held turn says there carries its hold (`data.level`,
   `Actor::add`). A freer turn reads that such a message is there, never its words (`group::line`,
-  `conversation::held`), which wait for a turn held as strictly.
+  `conversation::held`), which wait for a turn held as strictly. Words from elsewhere at a ceiling (a request from
+  elsewhere, an answer from another computer, or what a turn held by them wrote: `data.fromElsewhere`) are read only
+  by a turn that can't message on either (`Hold::away`), whatever its level (`conversation::from_elsewhere`).
 - Queued messages, reports and answers batch only when their holds match; a stricter message never joins or interrupts a
   freer running turn (`steer`: `Steer::Held`) and instead waits for its own held turn.
 - Before delivering a message that requires a ceiling, the host checks that the recipient's agent has a mode that can

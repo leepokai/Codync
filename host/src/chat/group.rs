@@ -28,7 +28,6 @@ use crate::prompt::{Element, Tag};
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, LimitKey, Store};
 use anyhow::{Result, anyhow, bail};
-use codync_network::Access;
 pub use rooms::Rooms;
 use rooms::Turn;
 use std::collections::HashMap;
@@ -549,7 +548,6 @@ fn member_prompt(
     (fresh, hold): (bool, Hold),
     lead: Option<&str>,
 ) -> Result<String> {
-    let access = hold.access();
     let peers: Vec<&BotConfig> = members.iter().filter(|m| m.id != me.id).collect();
     let away = group.conversation.as_ref().and_then(|c| c.peer.as_ref());
     let peer_names = if let Some(peer) = away {
@@ -615,14 +613,14 @@ fn member_prompt(
     let room = if lines.is_empty() {
         room.ours("No new messages in the room since your last turn.")
     } else {
-        let withheld = lines.iter().filter(|e| !covers(access, e)).count();
+        let withheld = lines.iter().filter(|e| !covers(hold, e)).count();
         if withheld > 0 {
             let properties = serde_json::json!({"count": withheld, "conversation": group.conversation.is_some()});
             let properties = properties.as_object().cloned().unwrap_or_default();
             crate::analytics::capture(hub, crate::analytics::Event::RoomWordsWithheld, properties);
         }
         let room = room.ours("New messages in the room (oldest first):");
-        lines.iter().fold(room, |room, e| room.child(&line(hub, group, e, me, access)))
+        lines.iter().fold(room, |room, e| room.child(&line(hub, group, e, me, hold)))
     };
     out.push(room.to_string());
     out.push(String::new());
@@ -650,36 +648,39 @@ fn member_prompt(
     Ok(out.join("\n"))
 }
 
-/// What a turn held to `access` reads of a room message held further: that it is there, never its words, which wait
-/// for a turn held as strictly.
+/// What a turn reads of a room message held further than it: that it is there, never its words, which wait for a turn
+/// held as strictly.
 const WITHHELD: &str = "(A message held to a lower level by the user's access rules: it gets a turn of its own.)";
 
-/// Whether a turn held to `access` may read the words of room message `e`.
-fn covers(access: Access, e: &Entry) -> bool {
-    crate::access::stricter(crate::chat::team::conversation::held(&e.data), access) == access
+/// Whether a turn held by `hold` may read the words of room message `e`: held as strictly, and kept from messaging on
+/// where they came from elsewhere.
+fn covers(hold: Hold, e: &Entry) -> bool {
+    use crate::chat::team::conversation::{from_elsewhere, held};
+    let access = hold.access();
+    crate::access::stricter(held(&e.data), access) == access && (hold.away || !from_elsewhere(&e.data))
 }
 
-/// What the user's message `e` quotes (`replyTo`), as a turn held to `access` reads it: of a message held further,
+/// What the user's message `e` quotes (`replyTo`), as a turn held by `hold` reads it: of a message held further,
 /// that it is there ([`WITHHELD`]).
-fn quoted(hub: &Hub, e: &Entry, access: Access) -> serde_json::Value {
+fn quoted(hub: &Hub, e: &Entry, hold: Hold) -> serde_json::Value {
     let quote = &e.data["replyTo"];
-    match quote["id"].as_str().and_then(|id| hub.store.entry(id)).filter(|of| !covers(access, of)) {
+    match quote["id"].as_str().and_then(|id| hub.store.entry(id)).filter(|of| !covers(hold, of)) {
         Some(of) => crate::chat::replies::quote_of(&of.id, quote["author"].as_str().unwrap_or_default(), WITHHELD),
         None => quote.clone(),
     }
 }
 
 /// A room line: a `<room_message>` with its message's id, which `send_message` and `send_file` take as `reply_to`,
-/// and who said it (`user`, a participant, or `… (you)`); words `access` doesn't cover show as [`WITHHELD`].
-fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, access: Access) -> Element {
-    let text = if covers(access, e) { e.data["text"].as_str().unwrap_or_default() } else { WITHHELD };
+/// and who said it (`user`, a participant, or `… (you)`); words `hold` doesn't cover show as [`WITHHELD`].
+fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, hold: Hold) -> Element {
+    let text = if covers(hold, e) { e.data["text"].as_str().unwrap_or_default() } else { WITHHELD };
     let reacted = crate::chat::reactions::describe(hub, e);
     let message = Element::new(Tag::RoomMessage).attr("id", &e.id);
     if e.kind == EntryKind::User.as_str() {
         // As in the member's own chat (its skills), with the files the group keeps.
         let root = crate::chat::uploads::root(group);
         let message = message.attr("from", "user");
-        let message = message.children(crate::chat::replies::note(hub, &me.id, &quoted(hub, e, access)).as_ref());
+        let message = message.children(crate::chat::replies::note(hub, &me.id, &quoted(hub, e, hold)).as_ref());
         let mut asked =
             crate::chat::prompt::of_message(&hub.store, crate::market::Askable::codync(&me.skills), &root, &e.data);
         asked.words.push_str(&reacted);

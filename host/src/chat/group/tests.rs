@@ -1,5 +1,6 @@
 use super::*;
 use crate::prompt::{Element, NoteKind, Tag};
+use codync_network::Access;
 use serde_json::json;
 
 /// `text` as the fake agents log a prompt holding it (a JSON string), for looking it up in `prompts.jsonl`.
@@ -301,6 +302,22 @@ async fn a_reply_to_a_held_message_quotes_no_words_of_it_to_a_freer_turn() {
     room.settle().await;
     let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
     assert!(prompts.contains("about that") && !prompts.contains("HELD words"), "{prompts}");
+    room.shutdown().await;
+}
+
+/// Words from elsewhere are read only by a turn that can't message on, even at the same level.
+#[tokio::test]
+async fn words_from_elsewhere_are_read_only_by_a_turn_that_cant_message_on() {
+    let room = Room::new();
+    let main = Lane::main(&room.group);
+    let add = |data: serde_json::Value| room.hub.add_entry(&main, EntryKind::Agent, 1, &data).expect("added");
+    let away =
+        add(json!({"text": "from the laptop", "final": true, "author": "b", "level": "ask", "fromElsewhere": true}));
+    let here = add(json!({"text": "held here", "final": true, "author": "b", "level": "ask"}));
+    let (ask, held_away) = (Hold::message(Access::Ask), Hold::away(Access::Ask));
+    assert!(!covers(ask, &away), "this computer's held turn could message on");
+    assert!(covers(held_away, &away));
+    assert!(covers(ask, &here) && covers(held_away, &here));
     room.shutdown().await;
 }
 

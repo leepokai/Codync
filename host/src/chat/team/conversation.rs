@@ -68,6 +68,12 @@ pub fn held(data: &Value) -> Access {
         .fold(Access::Allow, crate::access::stricter)
 }
 
+/// Whether the message `data` holds words from elsewhere at a ceiling: a request from elsewhere, an answer from another
+/// computer, or what a turn held by such words wrote ([`work::level::ELSEWHERE`]).
+pub fn from_elsewhere(data: &Value) -> bool {
+    (data[work::level::ELSEWHERE] == true || data["request"]["away"] == true) && held(data).is_ceiling()
+}
+
 /// Keeps a line about the request `bot` was asked, now over, for its own chat's next message.
 fn remember(store: &Store, bot: &str, conversation: &str, request: &str, record: &Record) {
     let Some(name) = get(store, conversation).map(|c| c.name) else { return };
@@ -497,6 +503,9 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
             let level = level.into_iter().fold(Access::Allow, crate::access::stricter);
             if level.is_ceiling() {
                 work::level::stamp(&mut data, level);
+                if record.away || record.answer.is_some() {
+                    data[work::level::ELSEWHERE] = true.into();
+                }
             }
             hub.add_entry(&lane, EntryKind::Agent, turn, &data);
         }

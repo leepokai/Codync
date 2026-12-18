@@ -1,0 +1,47 @@
+import type { StreamStamp } from '@shared/ipc'
+
+/** An event that waited this long for the window: it can't draw as fast as its bots write. */
+export const FELL_BEHIND = 5_000
+
+/** How long a change waited for the window, and whether it came in while the window was still taking a catch-up in. */
+export type FellBehind = { seconds: number; catchUp: boolean }
+
+/**
+ * Tells when the window fell behind what a computer sends. The wait runs from the main process's stamp, so neither the
+ * catch-up a connection starts with (it comes all at once, and waiting is how it's taken in) nor a sleep may count: a
+ * late change is held until one comes in on time, whose stamp knows of every wake until just now, and is dropped if
+ * the computer woke after it was sent.
+ */
+export class FellBehindWatch {
+  private inCatchUp = false
+  private catchUpEndedAt = 0
+  private held: { sentAt: number; told: FellBehind } | null = null
+  private readonly now: () => number
+
+  constructor(now: () => number = Date.now) {
+    this.now = now
+  }
+
+  /** A connection opened: what comes until `endCatchUp` is its catch-up. */
+  startCatchUp() {
+    this.inCatchUp = true
+  }
+
+  endCatchUp() {
+    this.inCatchUp = false
+    this.catchUpEndedAt = this.now()
+  }
+
+  /** One event the window takes in now; the change that fell behind, once this one shows it wasn't a sleep. */
+  take(stamp: StreamStamp): FellBehind | null {
+    if (this.held && stamp.awakeSince > this.held.sentAt) this.held = null
+    const late = this.now() - stamp.sentAt
+    if (late >= FELL_BEHIND) {
+      if (!this.inCatchUp && !this.held) this.held = { sentAt: stamp.sentAt, told: { seconds: Math.round(late / 1000), catchUp: stamp.sentAt < this.catchUpEndedAt } }
+      return null
+    }
+    const told = this.held?.told ?? null
+    this.held = null
+    return told
+  }
+}

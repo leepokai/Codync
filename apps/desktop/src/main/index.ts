@@ -12,6 +12,7 @@ import { keepArtifactsInFrame, registerArtifacts, registerContentSchemes } from 
 import { registerPreviews } from './previews'
 import { registerRemoteKeyboard } from './remote-keyboard'
 import { registerHostProxy } from './host-proxy'
+import { watchWakes } from './stream-stamp'
 import { readClipboardFiles, readFiles } from './files'
 import { Tray } from './tray'
 import { applyDockVisibility, setShowInDock, showInDock } from './dock'
@@ -273,6 +274,7 @@ if (yieldsToInstall()) {
     const tray = new Tray({ openChat, openPairing, send, host, updates, island })
     updates.on('change', () => tray.hostChanged())
     updates.on('upToDate', () => send({ kind: 'upToDate' }))
+    watchWakes()
     registerIPC(tray)
     island.register()
     registerNotifications(send, reportError)

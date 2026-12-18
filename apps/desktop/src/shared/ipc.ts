@@ -207,8 +207,11 @@ export type SpeechEvent =
 /** A dropped, pasted or picked file: its name and bytes. */
 export type PickedFile = { name: string; data: Uint8Array }
 
-/** One event's JSON from a stream, and when the main process passed it on (its clock, ms). */
-export type StreamData = (line: string, sentAt?: number) => void
+/** When the main process passed a stream event on, and when the computer last woke from sleep before that (its clock, ms). */
+export type StreamStamp = { sentAt: number; awakeSince: number }
+
+/** One event's JSON from a stream, and its stamp when the main process passed it on. */
+export type StreamData = (line: string, stamp?: StreamStamp) => void
 
 export interface CodyncBridge {
   platform: 'darwin' | 'linux' | 'win32'

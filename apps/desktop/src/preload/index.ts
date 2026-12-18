@@ -5,7 +5,7 @@ import type { CallError, CodyncBridge, HostSnapshot, StreamData, TraySummary, Wi
 let streamId = 0
 const streams = new Map<string, { onData: StreamData; onEnd: (error: CallError | null) => void }>()
 
-ipcRenderer.on('host:stream:data', (_e, id: string, line: string, sentAt: number) => streams.get(id)?.onData(line, sentAt))
+ipcRenderer.on('host:stream:data', (_e, id: string, line: string, sentAt: number, awakeSince: number) => streams.get(id)?.onData(line, { sentAt, awakeSince }))
 ipcRenderer.on('host:stream:end', (_e, id: string, error: CallError | null) => {
   const s = streams.get(id)
   streams.delete(id)

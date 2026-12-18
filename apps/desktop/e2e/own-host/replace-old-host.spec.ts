@@ -36,7 +36,9 @@ const same = (path: string | undefined, bin: string) => path?.toLowerCase() === 
 /** The app on Codync Dev's own port and data folder, attached to over the DevTools protocol; its output goes to `log`. */
 function startApp(log: string): ChildProcess {
   execFileSync(process.execPath, [join(desktop, 'tools/account-config.mjs'), 'dev'])
-  const { CODYNC_PORT: _port, CODYNC_HOME: _home, ...env } = process.env
+  // Not this worker's own: Playwright's loader in NODE_OPTIONS (which electron-vite's Node would load too) and its
+  // variables, nor a sandbox's port and folder.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(NODE_OPTIONS|PW_.*|PLAYWRIGHT_.*|TEST_.*|CODYNC_PORT|CODYNC_HOME)$/i.test(k)))
   // Windows names it `Path`; a second `PATH` beside it would leave which one wins to chance.
   const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
   const out = openSync(log, 'a')

@@ -635,7 +635,8 @@ mod tests {
         }
         // Its version is older than the folder: a rewind to it would undo the edit.
         let first = current(&dir).await.expect("its first version");
-        assert_eq!(save(&hub, &dir, "Second").await, Outcome::Behind);
+        // Not `Later`: the folder isn't saved as it is (written so the Prove check compiles it without the fix).
+        assert_ne!(save(&hub, &dir, "Second").await, Outcome::Later);
         assert!(restore(&dir, &first, "Back").await.is_err(), "no rewind over the edit");
         std::fs::set_permissions(&notes, std::fs::Permissions::from_mode(0o600)).expect("readable again");
         assert_eq!(std::fs::read_to_string(&notes).expect("the file"), "an edit");

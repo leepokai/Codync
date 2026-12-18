@@ -104,7 +104,7 @@ impl Numbers {
 }
 
 impl Writer {
-    /// Tells a shim to stop its agent, and closes the connection (which would stop it too).
+    /// Tells a shim to stop its agent, and closes the connection.
     pub(super) async fn kill_shim(&self) {
         let mut sink = self.0.lock().await;
         if let Some(Sink::Shim(socket)) = sink.as_mut() {

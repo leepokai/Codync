@@ -446,14 +446,13 @@ pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
     task_of(store, cfg)?.setup.cwd
 }
 
-/// The project thread `cfg` made its Codync worktree of (`worktree::is_worktree`): its task's folder, as the host
-/// saved it, never read from the worktree. None for any other folder.
+/// The project thread `cfg` made its Codync worktree of (`worktree::is_worktree`): the folder the host made it of, as
+/// it saved it then (never the bot's default project now, nor read from the worktree). None for any other folder.
 pub fn worktree_project(store: &Store, cfg: &BotConfig) -> Option<String> {
     if !cfg.is_thread() || !is_worktree(&cfg.cwd) {
         return None;
     }
-    let owner = store.bot(cfg.thread_of.as_deref()?).ok().flatten()?;
-    Some(task_of(store, cfg)?.folder(&owner.config))
+    task_of(store, cfg)?.worktree?.source
 }
 
 /// Changes the task thread `cfg` works on, for a change whose loss only costs a detail (`what`, for the log).
@@ -1150,21 +1149,28 @@ mod tests {
         assert_eq!(ids(archive::recent(&hub.store, "b1", 0, 10)), ["old"]);
     }
 
-    /// A thread's Codync worktree counts as the project its task names for folder trust (`agent::folder_trust`); a
-    /// thread in a folder of its own counts as that folder.
+    /// A thread's Codync worktree counts as the project the host made it of for folder trust (`agent::folder_trust`),
+    /// whatever the bot's default project is now; a thread in a folder of its own counts as that folder.
     #[test]
-    fn a_threads_worktree_counts_as_its_tasks_project() {
+    fn a_threads_worktree_counts_as_the_project_it_was_made_of() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = bot("b1", "Mika", "/tmp");
+        let cfg = BotConfig { projects: vec!["/code/other".into()], ..bot("b1", "Mika", "/tmp") };
         hub.store.save_bot(&cfg).expect("saved");
         let worktree = crate::service::data_dir().join("worktrees/b1/a").to_string_lossy().into_owned();
-        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), cwd: worktree, ..cfg.clone() };
+        let thread =
+            BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), cwd: worktree.clone(), ..cfg.clone() };
         hub.store.save_bot(&thread).expect("saved");
-        let box_ = json!([{"id": "a", "title": "a", "brief": "x", "status": "working", "order": 0, "createdAt": 0,
-            "thread": "thread-1", "setup": {"cwd": "/code/app"}}]);
-        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &box_.to_string()).expect("saved");
+        let made = |source: Option<&str>| {
+            json!([{"id": "a", "title": "a", "brief": "x", "status": "working", "order": 0, "createdAt": 0,
+                "thread": "thread-1", "worktree": {"branch": "codync/a", "path": worktree, "cwd": worktree,
+                "base": "abc", "source": source}}])
+        };
+        // Made of the default project of then; the bot's default is another project now.
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &made(Some("/code/app")).to_string()).expect("saved");
         assert_eq!(worktree_project(&hub.store, &thread).as_deref(), Some("/code/app"));
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &made(None).to_string()).expect("saved");
+        assert_eq!(worktree_project(&hub.store, &thread), None, "no source saved: it counts as itself");
         let in_project = BotConfig { cwd: "/code/app".into(), ..thread };
         assert_eq!(worktree_project(&hub.store, &in_project), None, "not a Codync worktree");
         assert_eq!(worktree_project(&hub.store, &cfg), None, "not a thread");

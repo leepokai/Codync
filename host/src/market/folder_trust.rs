@@ -98,20 +98,18 @@ pub fn invite(
 
 /// `answerFolderTrust`: the user's answer to card `id`. Trust records it and completes every card waiting on that
 /// agent and folder, whose messages go out again; Not now declines this card, and its bot (or thread) stops with the
-/// reason. Gives back the card.
+/// reason. Gives back the card. The first answer wins: a second one (another client's, at the same moment) finds the
+/// card answered and gets it back as the first left it.
 pub fn answer(hub: &Hub, id: &str, trust: bool) -> Result<Value> {
-    let card = {
-        let _guard = CARDS.locked();
-        let card = hub.store.entry(id).ok_or_else(|| anyhow!("Unknown folder trust card"))?;
-        let request = &card.data["connectionRequest"];
-        let kind = serde_json::from_value::<RequestKind>(request["kind"].clone()).ok();
-        ensure!(kind == Some(RequestKind::FolderTrust), "This isn't a folder trust card");
-        let status = serde_json::from_value::<RequestStatus>(request["status"].clone()).ok();
-        if status != Some(RequestStatus::Pending) {
-            return Ok(json!({"entry": card}));
-        }
-        card
-    };
+    let _guard = CARDS.locked();
+    let card = hub.store.entry(id).ok_or_else(|| anyhow!("Unknown folder trust card"))?;
+    let request = &card.data["connectionRequest"];
+    let kind = serde_json::from_value::<RequestKind>(request["kind"].clone()).ok();
+    ensure!(kind == Some(RequestKind::FolderTrust), "This isn't a folder trust card");
+    let status = serde_json::from_value::<RequestStatus>(request["status"].clone()).ok();
+    if status != Some(RequestStatus::Pending) {
+        return Ok(json!({"entry": card}));
+    }
     let request = &card.data["connectionRequest"];
     let backend = request["backend"].as_str().unwrap_or_default().to_owned();
     let folder = request["folder"].as_str().unwrap_or_default().to_owned();
@@ -129,9 +127,8 @@ pub fn answer(hub: &Hub, id: &str, trust: bool) -> Result<Value> {
 }
 
 /// Agent `backend` may trust `folder` now: its cards complete, and the messages they hold go out again (to an agent
-/// started with its trust flag: `Actor::ensure_session`).
+/// started with its trust flag: `Actor::ensure_session`). The caller holds `CARDS`.
 fn trusted(hub: &Hub, backend: &str, folder: &str) -> Result<()> {
-    let _guard = CARDS.locked();
     for card in hub.store.pending_folder_trusts(backend)? {
         if card.data["connectionRequest"]["folder"] != folder {
             continue;
@@ -148,9 +145,9 @@ fn trusted(hub: &Hub, backend: &str, folder: &str) -> Result<()> {
     Ok(())
 }
 
-/// Not now: the card says so, and the bot it was asked for (a thread's, when it is one) stops with the reason.
+/// Not now: the card says so, and the bot it was asked for (a thread's, when it is one) stops with the reason. The
+/// caller holds `CARDS`.
 fn decline(hub: &Hub, card: &Entry) -> Result<()> {
-    let _guard = CARDS.locked();
     let mut data = card.data.clone();
     data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Declined)?;
     hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not decline the folder trust card"))?;
@@ -166,4 +163,42 @@ fn capture(hub: &Hub, event: Event, backend: &str, place: Place) {
     let props =
         serde_json::Map::from_iter([("agent".to_owned(), json!(backend)), ("place".to_owned(), json!(place.as_str()))]);
     analytics::capture(hub, event, props);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::requests::tests::fixture;
+    use super::*;
+
+    /// Trust and Not now sent at once from two clients: one of them wins, and the card ends as that one left it
+    /// (Ready when the consent was saved), never Not trusted over a saved Trust.
+    #[tokio::test]
+    async fn answers_at_the_same_moment_leave_the_first_ones_result() {
+        let (hub, dir) = fixture();
+        for round in 0..20 {
+            let folder = dir.join(format!("project-{round}"));
+            std::fs::create_dir_all(&folder).unwrap();
+            invite(&hub, "bot", &Lane::main("bot"), "cursor", &folder, &[], None).unwrap();
+            let card = hub.store.pending_folder_trusts("cursor").unwrap().pop().expect("a card");
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let answers: Vec<_> = [true, false]
+                .into_iter()
+                .map(|trust| {
+                    let (hub, id, barrier) = (hub.clone(), card.id.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        answer(&hub, &id, trust).unwrap()
+                    })
+                })
+                .collect();
+            for answered in answers {
+                answered.join().unwrap();
+            }
+            let status = hub.store.entry(&card.id).unwrap().data["connectionRequest"]["status"].clone();
+            let consent = crate::agent::folder_trust::trusted(&hub.store, "cursor", &folder);
+            let expected = if consent { RequestStatus::Ready } else { RequestStatus::Declined };
+            assert_eq!(status, serde_json::to_value(expected).unwrap(), "round {round}: consent {consent}");
+        }
+        std::fs::remove_dir_all(dir).ok();
+    }
 }

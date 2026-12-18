@@ -237,6 +237,8 @@ impl Actor {
             match start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await {
                 Ok(mut conn) => {
                     conn.command.clone_from(&agent_line);
+                    // Read off the agent's own line: a sandbox's helper quotes it, or (Windows) carries it apart.
+                    conn.trusted = codync_agent::trust::in_command(&agent_line);
                     // Only the flag Codync added is Turbo's: one in the user's own command is theirs to keep.
                     conn.turbo = turbo_flag;
                     if turbo_flag {

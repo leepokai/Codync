@@ -13,9 +13,13 @@ use crate::store::Lane;
 
 impl Actor {
     /// When `e` is the agent's refusal of an untrusted folder: puts the card in the chat, which sends this turn's
-    /// messages again once the user trusts the folder. Whether it did.
+    /// messages again once the user trusts the folder. Whether it did. A command the user set never gets the trust
+    /// flag, so Trust couldn't help it: its turn fails with the agent's own words, which say to add the flag.
     pub(super) fn invite_folder_trust(&mut self, e: &anyhow::Error) -> bool {
-        if !codync_agent::trust::refused(e) || codync_agent::trust::flag(&self.cfg.backend).is_none() {
+        if !codync_agent::trust::refused(e)
+            || codync_agent::trust::flag(&self.cfg.backend).is_none()
+            || super::launch::has_own_command(&self.cfg)
+        {
             return false;
         }
         let folder = crate::agent::folder_trust::subject(&self.hub.store, &self.cfg);

@@ -21,7 +21,8 @@ moves the consent onto a card. It never trusts a folder for the user, and uses o
 - **Trust** (`answerFolderTrust {entryId, trust: true}` → `{entry}`): the host records the consent, completes every
   card waiting on that agent and folder (`status: ready`) and sends their messages again. The actor sees the folder
   trusted and an agent process started without the flag, stops it, and starts it again with `--trust`
-  (`Actor::ensure_session`; `Conn::trusted`). A command the user set for the bot never gets the flag.
+  (`Actor::ensure_session`; `Conn::trusted`). A command the user set for the bot never gets the flag, so it gets no
+  card either (Trust couldn't help it): its turn fails with Cursor's own words, which say to add `--trust` to it.
 - **Not now** (`trust: false`): the card reads declined (`status: declined`), nothing is recorded, and the bot stops
   with the reason ("Cursor didn't start: you didn't trust this folder for it. Your next message asks again.", status
   `failed`); a thread's task ends with it. The next message is refused again and gets a new card.
@@ -32,9 +33,10 @@ The consent is kept per agent and folder (`agent::folder_trust`, kv `folder_trus
 
 - A bot's own folder or a project counts as itself.
 - **A thread's Codync worktree counts as its project**: the worktree is a checkout of the repository the user
-  trusted, made by Codync, so a project trusted once covers its threads' worktrees. Its project is read from the
-  thread's task as the host saved it (`chat::work::worktree_project`), never from the worktree's `.git` file, which is
-  folder content. The card names the project.
+  trusted, made by Codync, so a project trusted once covers its threads' worktrees. Its project is the folder the
+  host made the worktree of, saved with it in the thread's task (`Worktree::source`, read by
+  `chat::work::worktree_project`), never the bot's default project now nor the worktree's `.git` file, which is folder
+  content. A worktree saved before 2.65.0 has no source and counts as itself. The card names the project.
 - **Codync's own folders need no card**: the agents' probe folder (`<data>/probe`: model lists, sign-in and usage
   checks) and the background jobs' folder (`<data>/background`). Codync makes them for itself and keeps no one's files
   there, so there is no folder config to guard; a probe gets the flag as it starts (`folder_trust::codync_owned`).

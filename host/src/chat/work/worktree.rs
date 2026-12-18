@@ -87,6 +87,10 @@ pub struct Worktree {
     base: String,
     #[serde(default)]
     pub left: Left,
+    /// The project folder it was made of, as the host gave it (what folder trust counts it as:
+    /// `chat::work::worktree_project`). None: not known (one found on disk, or saved before it was kept).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 impl Worktree {
@@ -286,7 +290,8 @@ pub async fn create(workspace: &str, bot: &str, task: &str, title: &str) -> Resu
         // repository's top, without the bot's files.
         ensure!(cwd.is_dir(), "the bot's folder isn't in the repository's checkout");
         let cwd = cwd.to_string_lossy().into_owned();
-        let made = Worktree { branch: branch.clone(), path: path.clone(), cwd, base, left: Left::InUse };
+        let source = Some(workspace.to_string_lossy().into_owned());
+        let made = Worktree { branch: branch.clone(), path: path.clone(), cwd, base, left: Left::InUse, source };
         ensure!(ours(&made), "the worktree isn't where Codync keeps them");
         Ok(made)
     }
@@ -552,7 +557,7 @@ async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> us
         let Ok(branch) = crate::git::run(&dir, &["symbolic-ref", "--short", "HEAD"], LIMIT).await else { continue };
         let path = dir.to_string_lossy().into_owned();
         // No base known: only its merged commits let it go.
-        let orphan = Worktree { branch, cwd: path.clone(), path, base: String::new(), left: Left::Kept };
+        let orphan = Worktree { branch, cwd: path.clone(), path, base: String::new(), left: Left::Kept, source: None };
         let gone = settle(Some(hub), &orphan).await == Left::Removed;
         if gone {
             end_servers_in(hub, &orphan);
@@ -774,8 +779,14 @@ mod tests {
     #[test]
     fn a_thread_merges_only_where_asked_and_its_report_says_what_was_merged() {
         let path = folder(BOT, &task()).expect("a folder").to_string_lossy().into_owned();
-        let worktree =
-            Worktree { branch: "codync/fix".into(), cwd: path.clone(), path, base: "abc".into(), left: Left::Kept };
+        let worktree = Worktree {
+            branch: "codync/fix".into(),
+            cwd: path.clone(),
+            path,
+            base: "abc".into(),
+            left: Left::Kept,
+            source: None,
+        };
         let brief = worktree.brief();
         assert!(brief.contains("By default don't merge, and leave this worktree and its branch in place"), "{brief}");
         assert!(brief.contains("unless the project's own rules or the user say otherwise"), "{brief}");
@@ -793,8 +804,14 @@ mod tests {
     fn work_that_follows_goes_on_in_a_worktree_only_while_it_is_there() {
         let dir = folder(BOT, &task()).expect("a folder");
         let path = dir.to_string_lossy().into_owned();
-        let in_use =
-            Worktree { branch: "codync/fix".into(), cwd: path.clone(), path, base: "abc".into(), left: Left::InUse };
+        let in_use = Worktree {
+            branch: "codync/fix".into(),
+            cwd: path.clone(),
+            path,
+            base: "abc".into(),
+            left: Left::InUse,
+            source: None,
+        };
         // Its thread removed it: the work that follows goes on in the folder, and its report says it is gone.
         let mut held = Some(in_use.clone());
         assert!(hand_on(&mut held).is_none());
@@ -827,8 +844,14 @@ mod tests {
     fn only_a_worktree_codync_made_is_ever_touched() {
         let dir = folder(BOT, &task()).expect("a folder");
         let path = dir.to_string_lossy().into_owned();
-        let made =
-            Worktree { branch: "codync/fix".into(), cwd: path.clone(), path, base: "abc".into(), left: Left::InUse };
+        let made = Worktree {
+            branch: "codync/fix".into(),
+            cwd: path.clone(),
+            path,
+            base: "abc".into(),
+            left: Left::InUse,
+            source: None,
+        };
         assert!(ours(&made));
         let elsewhere = Worktree { path: "/tmp/repo".into(), cwd: "/tmp/repo".into(), ..made.clone() };
         assert!(!ours(&elsewhere), "outside Codync's folder");

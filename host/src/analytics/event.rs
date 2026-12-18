@@ -511,6 +511,8 @@ pub enum Event {
     SshStepAfterDisconnect,
     /// An SSH computer stopped connecting, once per change of why: away, its host gone quiet, or never installed (desktop).
     SshConnectProblem,
+    /// An agent's install or sign-in terminal gave up, and why (desktop; the phones send it themselves).
+    SetupTerminalFailed,
     /// A tap on a computer's heading in the bot list; the desktop sends Reconnect on an offline one.
     ComputerHeadingTapped,
     RemoteScreenOpened,
@@ -912,6 +914,7 @@ impl Event {
             Self::WindowRecovery => "window_recovery",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
             Self::SshConnectProblem => "ssh_connect_problem",
+            Self::SetupTerminalFailed => "setup_terminal_failed",
             Self::ComputerHeadingTapped => "computer_heading_tapped",
             Self::RemoteScreenOpened => "remote_screen_opened",
             Self::RemoteScreenFinished => "remote_screen_finished",

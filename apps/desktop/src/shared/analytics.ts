@@ -83,6 +83,9 @@ export type ClaimFailure = 'unreachable' | 'refused' | 'host'
 /** The HRESULTs Windows gives a toast its settings turned off (shared/error-report.ts). */
 export type BlockedHresult = '0x803E0111' | '0x803E0114'
 
+/** Why a setup terminal gave up (the phones send the same reasons, plus `input`). */
+export type SetupTerminalFailure = 'start' | 'refused' | 'outdated_host' | 'reconnect' | 'gone'
+
 export type AnalyticsEvent =
   | { event: 'app_opened'; at_login: boolean }
   | { event: 'window_opened' }
@@ -99,6 +102,9 @@ export type AnalyticsEvent =
   | { event: 'signed_out' }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }
   | { event: 'link_opened'; link: Link }
+  /** An agent's install or sign-in terminal gave up (`start`: no answer; `refused`; `outdated_host`; `reconnect`: 30 s of
+   * failed reattaching while the computer was reachable; `gone`: the computer no longer has it). */
+  | { event: 'setup_terminal_failed'; reason: SetupTerminalFailure }
   | { event: 'dev_server_action'; action: 'open' | 'copy' }
   | { event: 'voice_note_played'; outcome: 'played' }
   | { event: 'voice_note_played'; outcome: 'failed'; error: 'load' | 'playback' }

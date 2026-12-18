@@ -511,6 +511,28 @@ mod tests {
         assert!(actor.iter().all(filled), "every key of the actor row comes from somewhere");
     }
 
+    /// What the turn was answering (its prompt's text, the messages, the call) goes on with the turn a host takes over.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_taken_over_turn_still_answers_what_it_was_answering() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-restore", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, None).await;
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v1.json")).unwrap();
+        let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
+        let actor = &fixture.actor;
+        assert_eq!(actor.turn_text.as_deref(), Some("Fix the tests"));
+        assert_eq!(actor.turn_entries, ["entry-user-1"]);
+        assert_eq!(actor.turn_all_entries, ["entry-user-1", "entry-run-1"]);
+        assert_eq!(actor.turn_call.as_deref(), Some("call-1"));
+        assert_eq!((actor.prompt_id, actor.turn), (Some(7), Some(3)));
+    }
+
     #[test]
     fn an_idle_agent_under_a_network_rules_ceiling_stops_with_the_host() {
         assert_eq!(idle_tie(&IdleWaits::default()), None);

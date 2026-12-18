@@ -103,12 +103,17 @@ impl Store {
         read::<D>(version, &text).map(Some).map_err(|reason| failed(Some(version), reason))
     }
 
-    /// Whether `key` has a row of `D`'s kind, read or not.
+    /// Whether `key` has a row of `D`'s kind this host takes: one of its version or older, read or not; a newer host's
+    /// row stays for that host and counts as none here.
     pub(crate) fn has<D: Durable>(&self, key: &str) -> bool {
         let found = self
             .db
             .locked()
-            .query_row("SELECT 1 FROM durable WHERE kind = ?1 AND key = ?2", params![D::KIND, key], |_| Ok(()))
+            .query_row(
+                "SELECT 1 FROM durable WHERE kind = ?1 AND key = ?2 AND version <= ?3",
+                params![D::KIND, key, D::VERSION],
+                |_| Ok(()),
+            )
             .optional();
         super::logged("durable has", found).flatten().is_some()
     }
@@ -242,7 +247,8 @@ mod tests {
         let reason = |s: &Store| s.get::<Pair>("k").expect_err("doesn't read").reason;
         raw(&s, 3, "{}");
         assert_eq!(reason(&s), Reason::Newer);
-        assert!(s.has::<Pair>("k"), "a newer host's row stays");
+        assert!(!s.has::<Pair>("k"), "a newer host's row isn't this host's to take");
+        assert_eq!(s.keys::<Pair>(), ["k"], "and stays for that host");
         raw(&s, 2, "{\"a\": \"seven\"}");
         assert_eq!(reason(&s), Reason::Decode);
         raw(&s, 2, "not json");

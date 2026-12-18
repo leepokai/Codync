@@ -228,17 +228,17 @@ struct FallbackList: View {
 
     /// The steps in the rows' new order.
     private func reorder(_ order: [UUID], via: AnalyticsEvent.ReorderVia) {
-        let from = order.compactMap { ids.firstIndex(of: $0) }
-        ids = order
-        change { list in list = from.map { list[$0] } }
+        guard let next = FallbackRowOrder(ids: ids, steps: fallbacks).reordered(order) else { return }
+        ids = next.ids
+        change { $0 = next.steps }
         Analytics.shared.capture(.fallbackReordered(via: via))
     }
 
     private func remove(_ id: UUID) {
-        guard let at = ids.firstIndex(of: id) else { return }
+        guard let next = FallbackRowOrder(ids: ids, steps: fallbacks).removing(id) else { return }
         added = nil
-        ids.remove(at: at)
-        change { $0.remove(at: at) }
+        ids = next.ids
+        change { $0 = next.steps }
     }
 
     /// Step `i` in the draft, for its row.

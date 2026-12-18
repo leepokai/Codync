@@ -110,8 +110,8 @@ So every tool that moves words between a bot and its threads becomes a message o
 | --- | --- |
 | `add_task` (brief, a new thread) | opens the (bot, thread) conversation; the brief is its first message; the thread is the receiving side |
 | the thread's report (`Cmd::TaskReport`) | the thread's last message in that conversation; the bot's side session reads it; the conversation settles and the conclusion goes to the chat |
-| `tell_thread` from the chat | the chat writes into that conversation; the one tool for the chat's words to a thread ([below](#tell_thread-takes-over-steer_task)) |
-| `steer_task` | goes, folded into `tell_thread` (decided) |
+| `tell_thread` from the chat | the chat writes into that conversation, `now` for urgent words ([below](#tell_thread-and-steer_task)) |
+| `steer_task` (first, now, replace, stop) | stays: it schedules the task, it says nothing in the conversation ([below](#tell_thread-and-steer_task)) |
 | `tell_thread` between threads | a message of the (thread, thread) conversation; the receiver's side session is forked from it |
 | `ask_chat` (a thread asks its bot) | a message of the (bot, thread) conversation; the bot's side session, forked from the chat, answers |
 | `answer_thread` | goes: the bot's side session answers by replying |
@@ -119,21 +119,18 @@ So every tool that moves words between a bot and its threads becomes a message o
 | `take_news`, the `thread_reply` fallback | conclusions |
 | `recall_task`, `work_status` | unchanged (they read state, they move no words) |
 
-### `tell_thread` takes over `steer_task`
+### `tell_thread` and `steer_task`
 
-**Decided** (「讓 steer task 合併進入 tell thread，但是要有緊急的 now」): `tell_thread` stays, `steer_task` goes. Its
-actions land where the fewest parameters cover them:
+**Decided** (「steer task 應該要保留吧，因為排到最前面還有立即開始這些和 tell thread 是不同維度的問題」): two tools, two
+jobs.
 
-| `steer_task` today | After |
-| --- | --- |
-| `now`: a waiting task starts now; one that follows another (`after`) starts in a thread of its own; with every thread busy the one started last gives way | `tell_thread` with `now` to a waiting task: it starts now with the words as its first message, giving way as today. To a working thread, `now` keeps today's meaning: at its next step |
-| `insteadOf` (which working task gives way) | goes: the one started last gives way; to choose another, stop it first (`stop`) |
-| `first`: a waiting task moves to the front | goes: the box keeps its order and `now` is there when one matters more |
-| `replace`: a new brief; a working task starts again from it | goes: `stop`, then `add_task` with the new brief (a new task, a new conversation) |
-| `stop`: the task stops, what it changed stays | `tell_thread` with `stop` (`text` optional, kept in the conversation as why) |
-
-`tell_thread`'s `reply` flag goes too: in a conversation every message can be answered, so asking is writing a
-question. Its parameters become `thread`, `text`, `now`, `stop`. A plan thread takes `stop` and messages as today.
+- **`tell_thread` is the conversation's content**: the chat's or a thread's words, a message of their conversation. It
+  keeps `now` for urgent words (a working thread reads them at its next step). Its `reply` flag goes: in a
+  conversation every message can be answered, so asking is writing a question. Parameters: `thread`, `text`, `now`.
+- **`steer_task` is the task's schedule**, unchanged in what it does: `first` (a waiting task to the front), `now` (a
+  waiting task starts now, `insteadOf` choosing which working task gives way), `replace` (a new brief: the task starts
+  over in a new (bot, thread) conversation whose first message is the new brief), `stop` (the task stops, the
+  conversation settles and its conclusion goes home). It writes nothing into the conversation itself.
 
 Cost: a side session is an actor and an agent process while it works. Side sessions stop when idle like every chat
 ([idle stop](idle-and-prompt-cache.md)), aren't counted against the bot's seats (as today's group chats at work), and
@@ -349,7 +346,7 @@ No compatibility layer (「非必要不要做 backward capability」):
   first start, and its brief becomes the first message.
 - Deleted in the PR that replaces them: `Hold::away`, `conversation::limited`, `Record.away` / `level` / `answer`,
   `Inflight`'s hold for group turns, `Steer::Held` for side sessions, `MESSAGING_UNDER_CEILING`, `answer_thread`,
-  `steer_task`, `tell_thread`'s `reply`, `Work::questions`, the `threadAsk` notice, `Cmd::TaskReport`, `Cmd::TaskAnswer`,
+  `tell_thread`'s `reply`, `Work::questions`, the `threadAsk` notice, `Cmd::TaskReport`, `Cmd::TaskAnswer`,
   `limits.botRounds` (renamed), `limits.threadMessages`, `guard::MAX_HOPS`, and their events. Stored values of the
   removed limits are dropped, not migrated.
 - The wire changes where that is simpler: the conversation link becomes the capsule's data (`sides`, `level`, `state`,
@@ -374,9 +371,9 @@ whole (AGENTS.md). Stacked PRs, merged in order.
    (wait for the user in a private chat, shown, framed; a thread reads it framed, not held), `settled` across restarts. Host e2e with the
    force-push example.
 3. **Host: threads are sides.** Thread side sessions; `add_task` opens the (bot, thread) conversation; report,
-   `tell_thread` (taking over `steer_task`: `now`, `stop`), `ask_chat` and thread ⇄ thread `tell_thread` become its
-   messages; delete `steer_task`, `answer_thread`, `tell_thread`'s `reply`, `Work::questions`, `TaskReport`,
-   `TaskAnswer`, `threadAsk`. Host e2e in
+   `tell_thread` (with `now`), `ask_chat` and thread ⇄ thread `tell_thread` become its messages; `steer_task`'s
+   `replace` opens a new conversation and `stop` settles one; delete `answer_thread`, `tell_thread`'s `reply`,
+   `Work::questions`, `TaskReport`, `TaskAnswer`, `threadAsk`. Host e2e in
    `work_e2e`. Docs: work, conversation runtime, permissions.
 4. **Host: limits as guidance.** `conversationRounds` (rename and widen `botRounds`), delete `threadMessages` and
    `MAX_HOPS`, the guidance paragraph, the rewritten tool descriptions. Docs: usage limits, bot messaging limits.
@@ -404,8 +401,11 @@ The first draft's questions and the owner's answers:
 6. The capsule draws Allow, Auto and Ask (「都要」).
 7. Handing out a task, reporting, steering and asking are messages of the (bot, thread) conversation.
 8. A thread reads a held conclusion at its own mode, framed only (「不限制」); the private chat still waits for the user.
-9. `tell_thread` stays, with `now`; `steer_task` is folded into it and deleted.
+9. `tell_thread` (the conversation's content, with `now`) and `steer_task` (the task's schedule) both stay, each with
+   its own job.
+10. The 8 handoffs between computers become an adjustable setting: `conversationRounds`, off by default, in Limits
+    (「改成一個可以調整的設定」).
 
 ## Open questions
 
-None. The owner settled the last two on 2026-12-18 (8 and 9 above).
+None. The owner settled the last ones on 2026-12-18 (8 to 10 above).

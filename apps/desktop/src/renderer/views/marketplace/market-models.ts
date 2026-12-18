@@ -1,5 +1,4 @@
 import type { HostClient } from '../../client/host-client'
-import type { Entry } from '@shared/models'
 
 // Marketplace wire types (host/src/market/): connectors are MCP servers,
 // skills are instruction folders; agents come from `Hello.backends`. (kit Market.swift)
@@ -280,7 +279,6 @@ export const market = {
   finishConnectionRequest: (c: HostClient, entryId: string, opts: { connectorId?: string; value?: string; username?: string } = {}) =>
     c.call('connectorRequestFinish', { entryId, connectorId: opts.connectorId ?? null, value: opts.value ?? null, username: opts.username ?? null }, s(120)),
   /** Folder trust requests: the host trusts the folder or declines, and returns the updated card. */
-  answerFolderTrust: (c: HostClient, entryId: string, trust: boolean) => c.call<{ entry: Entry }>('answerFolderTrust', { entryId, trust }, s(120)),
   logins: async (c: HostClient) => (await c.call<{ items: SavedLogin[] }>('credentialLogins', {}, s(60))).items,
   saveLogin: (c: HostClient, site: string, username: string, password: string) => c.call('credentialSaveLogin', { site, username, password }, s(60)),
   removeLogin: (c: HostClient, id: string) => c.call('credentialRemoveLogin', { id }, s(60)),

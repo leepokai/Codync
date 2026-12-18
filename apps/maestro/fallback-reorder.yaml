@@ -50,9 +50,11 @@ onFlowComplete:
     file: fallback-reorder.js
     env:
       ORDER: gemini,grok,droid,codex,qwen
-# A tap on the first row's trash removes that step and keeps the others in order.
+# A tap on the first row's trash removes that step and keeps the others in order. The first row is brought to the
+# middle first: on Android a row scrolled up under the sheet's tabs is left out of the screen's tree (so "Remove" 0 was
+# the second row's) and a tap there lands on the tabs.
 - scrollUntilVisible:
-    element: ".*Touch and hold to reorder\\."
+    element: "Gemini CLI.*"
     direction: UP
     centerElement: true
 - tapOn:

@@ -161,6 +161,13 @@ impl Actor {
         work::level::hold(by.as_ref(), entries.iter().map(|e| &e.data))
     }
 
+    /// Whether a message of this computer's own bots or threads is among `entry_ids`, on this thread.
+    fn takes_own(&self, entry_ids: &[String]) -> bool {
+        let by = work::external::of_thread(&self.hub.store, &self.cfg);
+        let own = |entry: Entry| work::level::from_own(by.as_ref(), &entry.data);
+        entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).any(own)
+    }
+
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
     pub(super) async fn start_turn(
         &mut self,
@@ -172,6 +179,7 @@ impl Actor {
     ) -> Result<()> {
         if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
             self.turn_carried = Some(self.entries_hold(entry_ids));
+            self.own_row = self.takes_own(entry_ids);
         }
         self.begin_task_source();
         // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.

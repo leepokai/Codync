@@ -6,19 +6,34 @@
 
 use super::conversation::{self, End, Record};
 use super::{
-    Back, BotReply, BotRequest, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, answer_hold, relayed,
-    relaying_key, request_prompt, send_reply, visible_bot,
+    Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, answer_hold, relayed,
+    relaying_key, request_prompt, send_reply, under_row, visible_bot,
 };
+use crate::access::Level;
 use crate::analytics::errors::host_error;
 use crate::chat::work::thread_reply::{self, Asker};
 use crate::hub::Hub;
 use crate::store::{Entry, INTERRUPTED};
 use codync_agent::acp::truncate;
+use codync_network::Access;
 use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Why a request the last host process left waiting can't be sent again.
 const RECIPIENT_GONE: &str = "The recipient was deleted or hidden before it could answer.";
+
+/// Why a request isn't sent again once the user closed messages between this computer's bots.
+const CLOSED: &str = "The user closed messages between this computer's bots before it was sent.";
+
+/// Why a request failed, where the reason itself may quote the recipient's agent and this computer's own row limits what
+/// its bots say to each other ([`super::under_row`]).
+pub(super) const WITHHELD: &str =
+    "It did not finish; partial work may have happened. The user sees why in the conversation.";
+
+/// Whether `why` a request ended is the host's own fixed words, with nothing in them of the recipient's agent.
+pub(super) fn is_host_word(why: &str) -> bool {
+    [RECIPIENT_GONE, CLOSED, INTERRUPTED, WITHHELD].contains(&why)
+}
 
 /// At host start, after the bots' actors and boxes: replies first, so a request this ends isn't relayed twice.
 pub fn restore(hub: &Arc<Hub>) {
@@ -73,7 +88,10 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     lifetime.entry = Some(entry.id.clone());
     lifetime.admitted = true;
     let level = crate::access::stricter(record.access(), conversation::ceiling(&hub.store, &entry.bot_id));
-    lifetime.level = record.access();
+    let local = peer.is_none().then(|| crate::access::local_level(&hub.store));
+    let row = row_now(&record, local);
+    let hold = Hold::message(level).with_row(row);
+    (lifetime.level, lifetime.row) = (record.access(), row);
     let started = record.status == RequestStatus::Sent;
     match recipient {
         // Its threads picked up where they were, or their reports are on their way again: it waits for them.
@@ -83,22 +101,18 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
                     || crate::chat::work::reporting_to(&hub.store, &cfg.id, &entry.bot_id)) =>
         {
             lifetime.start();
-            let request = BotRequest {
-                lead: String::new(),
-                access: level,
-                member: cfg.id,
-                conversation: entry.bot_id.clone(),
-                lifetime,
-            };
+            let request =
+                BotRequest { lead: String::new(), hold, member: cfg.id, conversation: entry.bot_id.clone(), lifetime };
             hub.team.push(request, true);
         }
+        Ok(_) if !started && local.is_some_and(|row| !row.sends()) => lifetime.end(&End::Failed(CLOSED), "failed"),
         Ok(_) if started => lifetime.end(&End::Failed(INTERRUPTED), "failed"),
         Ok(cfg) => {
             let name = peer.map_or_else(|| hub.bot_name(&record.from), |peer| peer.name);
             let who = Asker::who(asker.as_ref(), &name);
-            let prompt = request_prompt(&who, &name, &record.from, &record.id, level, text);
+            let prompt = request_prompt(&who, &name, &record.from, &record.id, hold.access(), text);
             // Not taken: the lifetime ends it, and the sender hears so.
-            if let Err(error) = lifetime.deliver(&cfg.id, &entry.bot_id, level, prompt) {
+            if let Err(error) = lifetime.deliver(&cfg.id, &entry.bot_id, hold, prompt) {
                 tracing::warn!(request = record.id, error = format!("{error:#}"), "couldn't send a bot request again");
             }
         }
@@ -106,24 +120,33 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     }
 }
 
+/// What this computer's own row holds `record`'s request and its answer to after a restart: as strictly as when it was
+/// asked, and as the row `local` does now (none: not between this computer's own bots).
+fn row_now(record: &Record, local: Option<Level>) -> Access {
+    crate::access::stricter(record.row(), local.map_or(Access::Allow, Level::ceiling))
+}
+
 /// An outcome the sender's turn never took goes to that turn again, as kept.
 fn relay(hub: &Hub, entry: &Entry) {
     let Some(record) = conversation::record(hub, &entry.id) else { return };
     let asker = conversation::asker(hub, &entry.id);
     let sender = sender(&record, asker.as_ref()).to_owned();
-    let level = record.access();
+    let peer = conversation::get(&hub.store, &entry.bot_id).and_then(|c| c.conversation).and_then(|c| c.peer);
+    let local = peer.is_none().then(|| crate::access::local_level(&hub.store));
+    let (level, row) = (record.access(), row_now(&record, local));
     let outcome = if record.status == RequestStatus::Completed {
         Ok(hub.store.kv_get(&relaying_key(&entry.id)).unwrap_or_default())
     } else {
         Err(record.detail.unwrap_or_else(|| "it ended without a reply".to_owned()))
     };
+    let (outcome, row) = under_row(outcome, row);
     let reply = BotReply {
         request_id: record.id,
         quote: truncate(entry.data["text"].as_str().unwrap_or_default(), REQUEST_QUOTE_BYTES),
         from_name: hub.bot_name(&record.to),
+        hold: answer_hold(conversation::carry(hub, &entry.id, record.origin.as_deref()), level).with_row(row),
         outcome,
         hops: record.hops,
-        hold: answer_hold(conversation::carry(hub, &entry.id, record.origin.as_deref()), level),
         entry: Some(entry.id.clone()),
     };
     // A sender that was deleted has no turn to take it.

@@ -30,8 +30,8 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Watchdog(s) if s.thread() == stuck.thread()));
                 self.enqueue(Queued::Watchdog(stuck), done_tx).await;
             }
-            Cmd::TaskAnswer { prompt, hops, access, question } => {
-                self.enqueue(Queued::TaskAnswer { prompt, hops, access, question }, done_tx).await;
+            Cmd::TaskAnswer { prompt, hops, hold, question } => {
+                self.enqueue(Queued::TaskAnswer { prompt, hops, hold, question }, done_tx).await;
             }
             Cmd::Send { lane, entry_id, text } => self.on_send(lane, entry_id, text, done_tx).await,
             Cmd::SendWhen { lane, entry_id, text, ready } => {
@@ -421,6 +421,7 @@ impl Actor {
             // reports/answers or restricted messages carry a ceiling. Don't retire a process here before the item's
             // own access is known (a restricted Group, BotReply, TaskReport, TaskAnswer or thread sets it below).
             self.turn_carried = None;
+            self.own_row = false;
             self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::FREE);
             match self.queue.front() {
                 Some(Queued::WorkflowStep(_)) => {
@@ -462,6 +463,7 @@ impl Actor {
                     }
                     let hold = replies.first().map_or(crate::chat::team::Hold::FREE, crate::chat::team::BotReply::hold);
                     self.hub.ceilings.hold(&self.cfg.id, hold);
+                    self.own_row = replies.iter().any(crate::chat::team::BotReply::is_from_here);
                     self.enforce_turn_turbo_boundary().await;
                     self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
                     let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
@@ -517,10 +519,10 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::TaskAnswer { .. }) => {
-                    let Some(Queued::TaskAnswer { prompt, hops, access, question }) = self.queue.pop_front() else {
+                    let Some(Queued::TaskAnswer { prompt, hops, hold, question }) = self.queue.pop_front() else {
                         unreachable!("front is a thread's answer")
                     };
-                    self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
+                    self.hub.ceilings.hold(&self.cfg.id, hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.host_turn = Some(HostTurn::TaskAnswer);
                     self.question = question;
@@ -600,12 +602,14 @@ impl Actor {
                     // Another computer's text holds the turn to what its rules allow: what this one was asked with,
                     // and what its conversation's other side may do, whoever the turn answers.
                     let held = crate::chat::team::conversation::ceiling(&self.hub.store, &turn.lane.chat);
-                    let access = crate::access::stricter(turn.asked.access, held);
-                    if held.is_ceiling() {
-                        self.hub.ceilings.set(&self.cfg.id, access);
+                    let asked = turn.asked.hold;
+                    let hold = if held.is_ceiling() {
+                        let access = crate::access::stricter(asked.without_row(), held);
+                        crate::chat::team::Hold::all(access).with_row(asked.row)
                     } else {
-                        self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
-                    }
+                        asked
+                    };
+                    self.hub.ceilings.hold(&self.cfg.id, hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {
@@ -795,7 +799,7 @@ impl Actor {
     /// Grok Bot's upgrade resume: the previous host process stopped mid-turn, so
     /// the agent is told, in the same session, to finish without redoing steps.
     pub(super) async fn resume_interrupted(&mut self, lane: Lane, done_tx: &mpsc::UnboundedSender<Done>) {
-        let inflight = Inflight::load(&self.hub.store, &self.cfg.id);
+        let inflight = Inflight::load(&self.hub.store, &self.cfg.id).map(|turn| turn.under_row_now(&self.hub.store));
         let follow_up = inflight.and_then(|turn| turn.follow_up);
         let hold = inflight.and_then(|turn| turn.hold);
         self.set_inflight(false);
@@ -807,6 +811,7 @@ impl Actor {
             self.turn_carried = Some(hold);
             self.hub.ceilings.hold(&self.cfg.id, hold);
         }
+        self.own_row = inflight.is_some_and(|turn| turn.own_row);
         let prompt = if let Some(chain) = follow_up {
             // Still the follow-up's turn: a `(pass)` stays silent and alerts no one, and a follow-up it sets
             // continues the chain it was in.
@@ -861,7 +866,7 @@ impl Actor {
                 .then(|| self.hub.routines.follow_up_chain(&self.cfg.id).unwrap_or(0));
             let held = self.hub.ceilings.held(&self.cfg.id);
             let hold = held.access().is_ceiling().then_some(held);
-            Inflight { started: now_ms(), follow_up, hold }
+            Inflight { started: now_ms(), follow_up, hold, own_row: self.own_row }
         });
         Inflight::row(&self.cfg.id, turn)
     }
@@ -1022,7 +1027,7 @@ mod turbo_tests {
             lane,
             asked: Asked {
                 kind: TurnKind::Request,
-                access,
+                hold: crate::chat::team::Hold::message(access),
                 fallback: None,
                 request: None,
                 delivers: None,

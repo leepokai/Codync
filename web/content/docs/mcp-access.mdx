@@ -32,9 +32,9 @@ A thread an app starts stays at the level you gave that app, even on a bot set t
 
 Open **Computers**, then **MCP access** under the computer, for the apps you gave a token. Coding agents on this computer that use Codync's MCP server without a token (**Sessions on this computer**, Auto at first; any program you run can act as one, so lower it if that matters to you) and **Cloud assistants** are on the **Network** page's access rules.
 
-To give an app its own access, press **+** and name it. Codync shows its token once: copy it into the app's MCP settings. It starts at Auto on all your bots for 30 days, for threads only. You can change the level, let it run routines and workflows too (with Allow), renew it for another 30 days (at most 90), or revoke it, which stops the token at once.
+To give an app its own access, press **+** and name it. Codync shows its token once: copy it into the app's MCP settings. It starts at the computer's level for any app (Auto, unless you changed that [default](/docs/teamwork#the-defaults)) on all your bots for 30 days, for threads only. You can change the level, let it run routines and workflows too (with Allow), renew it for another 30 days (at most 90), or revoke it, which stops the token at once.
 
-The **terminal UI** has the same list under **MCP access** in its actions: `←` and `→` change a level, `a` adds a rule for a cloud assistant or a session, `s` lets an app run routines and workflows or stops it, `n` adds an app, `r` renews it and `x` twice revokes it.
+The **terminal UI** has the same list under **MCP access** in its actions: `←` and `→` change a level, `d` puts a default back (on an app: makes it follow the default again), `a` adds a rule for a cloud assistant or a session, `s` lets an app run routines and workflows or stops it, `n` adds an app, `r` renews it and `x` twice revokes it.
 
 ## Connect a coding agent
 

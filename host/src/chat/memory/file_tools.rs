@@ -5,6 +5,7 @@ use super::files::{self, Writer};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
+use codync_mem::check::Warning;
 use codync_mem::files::{self as mf, Author, Cause, MAIN};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -135,6 +136,5 @@ fn edit(hub: &Hub, cfg: &BotConfig, actor: &str, args: &Value) -> Result<Value> 
     }
     // Sizes and a note's description are recommendations: the change stands, and the bot hears what to tidy.
     let codes: Vec<&str> = saved.warnings.iter().map(|w| w.code()).collect();
-    let said: Vec<&str> = saved.warnings.iter().map(|w| w.message()).collect();
-    Ok(json!({"status": "saved", "file": name, "warnings": codes, "note": said.join(" ")}))
+    Ok(json!({"status": "saved", "file": name, "warnings": codes, "note": Warning::said(&saved.warnings)}))
 }

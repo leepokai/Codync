@@ -228,8 +228,7 @@ pub fn saved_with_warnings(store: &Store, bot: &str, session: &str, file: &str, 
     if warnings.is_empty() {
         return;
     }
-    let said: Vec<&str> = warnings.iter().map(|w| w.message()).collect();
-    add_note(store, bot, session, format!("Your change to {file}: {}", said.join(" ")));
+    add_note(store, bot, session, format!("Your change to {file}: {}", Warning::said(warnings)));
 }
 
 /// The switches a session was told of since it opened.

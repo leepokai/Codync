@@ -132,6 +132,11 @@ impl Warning {
             }
         }
     }
+
+    /// The messages of `warnings` as one text for the bot.
+    pub fn said(warnings: &[Self]) -> String {
+        warnings.iter().map(|w| w.message()).collect::<Vec<_>>().join(" ")
+    }
 }
 
 /// Checks the text of a memory a bot or dreaming wants to write.

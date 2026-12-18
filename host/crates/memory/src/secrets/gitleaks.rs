@@ -167,10 +167,15 @@ impl Allowlist {
             Target::Match => found,
             Target::Line => line,
         };
-        let regex = !target.is_empty() && self.regexes.iter().any(|r| r.is_match(target));
+        if !target.is_empty() && self.regexes.iter().any(|r| r.is_match(target)) {
+            return true;
+        }
+        // Lowercased only when a stopword could let it go: most allowlists have none.
+        if self.stopwords.is_empty() || secret.is_empty() {
+            return false;
+        }
         let lower = String::from_utf8_lossy(secret).to_lowercase();
-        let stopword = !lower.is_empty() && self.stopwords.iter().any(|w| lower.contains(w.as_str()));
-        regex || stopword
+        self.stopwords.iter().any(|w| lower.contains(w.as_str()))
     }
 }
 

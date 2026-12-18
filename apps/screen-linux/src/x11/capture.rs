@@ -102,6 +102,11 @@ impl Capture {
         self.failed() || live(&self.outputs).is_empty()
     }
 
+    /// Fails every stream it feeds, as its own failure does: the X server went away.
+    pub(super) fn fail(&self) {
+        fail(&self.outputs, &self.failed);
+    }
+
     pub(super) fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
     }

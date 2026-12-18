@@ -151,6 +151,15 @@ impl X11 {
                     Ok(_) => {}
                     Err(error) => {
                         tracing::error!(display = x.name, %error, "lost the X display");
+                        // Each stream it fed fails as its capture's, so the host and viewers hear why.
+                        if let Some(capture) =
+                            &*x.capture.lock().unwrap_or_else(PoisonError::into_inner)
+                        {
+                            capture.fail();
+                        }
+                        // sleep-ok: lets the helper end those sessions and tell the host before it quits.
+                        // ponytail: a fixed wait; quit through the host link's shutdown if a notice is ever lost.
+                        std::thread::sleep(std::time::Duration::from_secs(1));
                         std::process::exit(1);
                     }
                 }

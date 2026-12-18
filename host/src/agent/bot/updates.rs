@@ -253,7 +253,10 @@ impl Actor {
         data["action"] = action.into();
         let card = self.show_card(title, data).ok_or_else(|| anyhow::anyhow!("couldn't post its approval card"))?;
         // Before the call hears of it: an expiry from then on closes the card too.
-        self.hub.store.set_action_card(action, &card)?;
+        if let Err(e) = crate::actions::link_card(&self.hub, action, &card) {
+            self.continue_when_answered();
+            return Err(e);
+        }
         self.action_cards.insert(card.clone());
         Ok(card)
     }

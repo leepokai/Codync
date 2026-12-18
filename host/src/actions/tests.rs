@@ -38,7 +38,7 @@ async fn post_card(hub: &Hub, actor: &mut UnboundedReceiver<Cmd>) -> Entry {
             let data = json!({"title": title, "detail": detail, "action": action, "status": "pending",
                 "options": [{"optionId": "allow", "kind": "allow_once"}, {"optionId": "deny", "kind": "reject_once"}]});
             let card = hub.add_entry(&Lane::main("lead"), EntryKind::Permission, 1, &data).expect("posted");
-            hub.store.set_action_card(&action, &card.id).expect("noted");
+            link_card(hub, &action, &card.id).expect("noted");
             reply.answer(|| Ok(card.id.clone()));
             return card;
         }
@@ -217,5 +217,41 @@ async fn a_call_that_stops_waiting_takes_its_card_with_it() {
     call.abort();
     let _ = call.await;
     assert_eq!(row_of(&hub, &card).state, ActionState::Expired);
+    assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired");
+}
+
+/// Takes `lead`'s next action command and posts its card without linking it, as `Actor::show_action` does first.
+async fn post_unlinked(hub: &Hub, actor: &mut UnboundedReceiver<Cmd>) -> (String, Entry) {
+    loop {
+        let cmd = tokio::time::timeout(Duration::from_secs(10), actor.recv()).await.expect("a command").expect("open");
+        if let Cmd::ShowAction { action, .. } = cmd {
+            let data = json!({"action": action, "status": "pending"});
+            return (action, hub.add_entry(&Lane::main("lead"), EntryKind::Permission, 1, &data).expect("posted"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_call_dropped_while_its_card_goes_up_leaves_no_card_waiting() {
+    let hub = hub(&temp());
+    let mut actor = hub.attach_bot_for_test("lead");
+    let call = rename(&hub, "k12", "Late");
+    let (action, card) = post_unlinked(&hub, &mut actor).await;
+    call.abort();
+    let _ = call.await;
+    assert_eq!(hub.store.action(&action).expect("read").expect("a row").state, ActionState::Expired);
+    assert!(link_card(&hub, &action, &card.id).is_err(), "an ended action takes no card");
+    assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired");
+}
+
+#[tokio::test]
+async fn an_expiry_that_read_its_row_before_the_card_was_linked_still_closes_the_card() {
+    let hub = hub(&temp());
+    let mut actor = hub.attach_bot_for_test("lead");
+    let _call = rename(&hub, "k13", "Raced");
+    let (action, card) = post_unlinked(&hub, &mut actor).await;
+    let read_before = hub.store.action(&action).expect("read").expect("a row");
+    link_card(&hub, &action, &card.id).expect("linked");
+    expire(&hub, &read_before, "cancelled", CANCELLED);
     assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired");
 }

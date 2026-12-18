@@ -467,8 +467,11 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
                     };
                 }
                 Ok(v) => v["error"].as_str().unwrap_or("the Codync host refused the call").to_owned(),
-                // The answer broke off: the call may have been done.
-                Err(e) if ok => unanswered(&e),
+                // The answer broke off: the call may have been done, and the host may have kept what it did.
+                Err(e) if ok => match awaited(port, token, &body).await {
+                    Some(answer) => return answer,
+                    None => unanswered(&e),
+                },
                 Err(e) => format!("bad response from the Codync host: {e}"),
             }
         }
@@ -698,5 +701,35 @@ pub(crate) mod tests {
         assert_eq!(answer["isError"], true, "{answer}");
         assert!(!text.contains("can't reach"), "the host got it: {text}");
         assert!(text.contains("search_history"), "it says how to check before sending again: {text}");
+    }
+
+    /// A call whose answer broke off after its headers still reads what the host kept (`awaitAction`), rather than
+    /// saying it may or may not have been done.
+    #[tokio::test]
+    async fn a_call_whose_answer_breaks_off_mid_body_reads_the_kept_result() {
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0; 8192];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let reply = if request.contains(crate::actions::AWAIT) {
+                    let body = r#"{"bot":{"name":"Kept"}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"bo".to_owned()
+                };
+                let _ = stream.write_all(reply.as_bytes()).await;
+            }
+        });
+        let params = json!({"name": "update_bot", "arguments": {"botId": "dev", "name": "Kept"}});
+        let answer = send(port, "t", Server::Manage, &params, json!({"botId": "lead"})).await;
+        assert_ne!(answer["isError"], true, "{answer}");
+        assert!(answer["content"][0]["text"].as_str().unwrap_or_default().contains("Kept"), "{answer}");
     }
 }

@@ -160,10 +160,13 @@ impl Store {
         Ok(st.query_map([state.as_str()], row)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn set_action_card(&self, id: &str, card: &str) -> Result<()> {
+    pub fn set_action_card(&self, id: &str, card: &str) -> Result<bool> {
         let c = self.db.locked();
-        c.execute("UPDATE actions SET card = ?2, updated = ?3 WHERE id = ?1", params![id, card, now_ms()])?;
-        Ok(())
+        let linked = c.execute(
+            "UPDATE actions SET card = ?2, updated = ?3 WHERE id = ?1 AND state = 'pending'",
+            params![id, card, now_ms()],
+        )?;
+        Ok(linked == 1)
     }
 
     /// Removes the actions that ended before `before` (ms).

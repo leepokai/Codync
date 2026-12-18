@@ -267,6 +267,25 @@ fn finish(hub: &Hub, row: &ActionRow, done: &Result<Value>, restored: bool) {
     }
 }
 
+/// Links the card the bot's actor just posted to its action, while it still waits; a row that ended before the card
+/// was up (its call dropped meanwhile) gets the card closed instead, so no card waits on an ended action.
+pub fn link_card(hub: &Hub, action: &str, card: &str) -> Result<()> {
+    if hub.store.set_action_card(action, card)? {
+        return Ok(());
+    }
+    close_card(hub, card, "expired");
+    bail!("this approval ended before its card was up")
+}
+
+/// Shows `status` on an action's card that no longer waits.
+fn close_card(hub: &Hub, card: &str, status: &str) {
+    if let Some(entry) = hub.store.entry(card) {
+        let mut data = entry.data;
+        data["status"] = status.into();
+        hub.set_entry(card, &data);
+    }
+}
+
 /// A pending `row` expires with its card: `why`, the call's answer.
 fn expire(hub: &Hub, row: &ActionRow, category: &str, why: &str) {
     close(hub, row, ActionState::Expired, "expired", &error(category, why));
@@ -290,6 +309,12 @@ fn close(hub: &Hub, row: &ActionRow, to: ActionState, status: &str, result: &Val
     match hub.move_action(&change) {
         Ok(true) => {
             crate::analytics::stored_action(hub, &row.kind, to.as_str(), false);
+            // A card linked after `row` was read (`link_card` links only a pending row) is closed here.
+            let now = card.is_none().then(|| hub.store.action(&row.id).ok().flatten()).flatten();
+            let row = now.as_ref().filter(|now| now.card.is_some()).unwrap_or(row);
+            if let (None, Some(late)) = (&card, &row.card) {
+                close_card(hub, late, status);
+            }
             settled(hub, row);
         }
         Ok(false) => {}

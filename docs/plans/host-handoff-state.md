@@ -34,7 +34,8 @@ fields to `Kept`. That is the pattern this plan replaces:
   log).
 - **What waits on a person lives in futures.** Codync's own approval cards (`own_action::approve`, the workflows'
   `confirm`) are a `oneshot` inside the HTTP handler of the `codync-host mcp …` call. A restart drops it. `host_call`
-  retries only a connection that never opened, so a call in flight fails ("can't reach the Codync host"), and at the
+  retries only a connection that never opened, so a call in flight fails (the bridge says it may have been done and how
+  to check, `mcp/unanswered.rs`), and at the
   next start `expire_pending` marks the card expired.
 - **The idle rule ties an agent to the old host when a card waits.** `idle_tie` returns `Tie::Card` for any pending
   card or question, so that agent stops with the host, even when the card is the agent's own `session/request_permission`.

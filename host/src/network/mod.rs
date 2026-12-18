@@ -374,7 +374,7 @@ fn take_in(
     node: Node,
     inbox: tokio::sync::mpsc::Receiver<codync_network::Message>,
 ) -> Slot {
-    node.set_default_access(DEFAULT_ACCESS);
+    node.set_default_access(saved.default_access.unwrap_or(DEFAULT_ACCESS));
     if let Err(error) = node.set_rules(crate::access::network_rules(&hub.store, &saved.id)) {
         tracing::warn!(error = format!("{error:#}"), "couldn't apply the network's rules; none apply");
     }

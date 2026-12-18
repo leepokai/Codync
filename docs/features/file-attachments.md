@@ -2,8 +2,10 @@
 
 Files travel in both directions: users attach inputs, and bots explicitly share generated outputs.
 
-- Composer: the **+** button at the bottom left of the message box. iPhone: a menu with Photos (sent as JPEG) and
-  Files (plus Paste when the clipboard has an image); desktop: an open panel. Files and images can
+- Composer: the **+** button at the bottom left of the message box. iPhone and Android: a menu with Camera, Photos
+  (sent as JPEG) and Files (plus Paste when the clipboard has an image); desktop: an open panel.
+- Camera (iPhone and Android, [the camera card](#the-camera-card)): the live camera in a card in the box's place; the
+  shutter attaches the photo. Files and images can
   also be dropped on the box or pasted: ⌘V / Ctrl+V on the desktop takes a copied image or file
   (`apps/desktop/src/renderer/views/chat/use-composer-files.ts`); on the phones through Paste in the
   + menu or the field's own Paste (its edit menu, ⌘V on a keyboard), which attaches the clipboard's images and
@@ -67,6 +69,36 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
   same `upload` chunks.
 - A files-only message previews in the roster as its file names.
 
+## The camera card
+
++ → Camera puts the live camera in a large rounded card where the message box was (the chat stays above it), grown out
+of the + (`Motion.layout`). iPhone: `CameraCard` + `CameraCapture` (AVFoundation) in `CodyncUI/Chat/Camera/`, the
+state and photo handoff in CodyncKit's `ComposerCamera.swift`; Android: `CameraCard.kt` (CameraX `Preview` +
+`ImageCapture`) and `ComposerCamera.kt`. Both are in the bot's box and a thread's box where it takes files.
+
+- Controls along the bottom, over the picture: Back (closes with no photo), the shutter, and "…" (the system menu on
+  iPhone, `DropdownMenu` on Android) with Front camera / Back camera where the device has both, and Flash (Auto, On,
+  Off) where the lens has one.
+- The shutter takes one photo and closes the card with it among the box's files, named `camera-<seconds>.jpg`: upright
+  for how the phone was held (the EXIF turn applied), at most 4096 pixels on its long side, JPEG at 0.85 quality, as a
+  Photos pick or a converted HEIC. The front camera's preview is a mirror; its photo is not, so text in it reads the
+  right way (the system Camera app's default). A shot that fails says so on the card, which stays open. One shot at a
+  time: the shutter waits until the last one is in the box, and Back while it is still being converted drops it.
+- Permission: choosing Camera asks the first time (iPhone `NSCameraUsageDescription`, Android `CAMERA` at runtime).
+  Refused, the card says camera access is off and its **Camera settings** opens the app's settings; allowed there,
+  Android starts the camera on return. A device with no camera says so.
+- Video isn't recorded. Adding it later is mostly capture code (an `AVCaptureMovieFileOutput`, CameraX `VideoCapture`
+  and the microphone permission) behind the same card; the upload path already takes any file up to 100 MB.
+- Desktop and terminal: none. The desktop's + opens the file panel in one click, and a webcam photo there would add a
+  menu step to the common path and a camera entitlement and usage description to the packaged app; a terminal can't
+  show a camera.
+- Tests: the Simulator and the CI emulator have no camera, so debug builds take `-cameraStandIn photo|denied|unavailable`
+  (iPhone launch argument) or the `cameraStandIn` launch extra (Android) in the camera's place
+  (`apps/maestro/composer-camera.yaml`). The live preview, the prompt, lens, flash, rotation and mirroring are checked
+  on a real phone.
+- Analytics: `composer_camera_opened`, and `composer_camera_closed` with `outcome`, `lens` and a failure's `error`
+  ([analytics events](../reference/analytics-events.md)).
+
 ## Files from a bot
 
 In its own chat or its chat in a group, a bot calls the built-in chat MCP tool
@@ -84,8 +116,10 @@ The host streams a snapshot into `~/.codync/bots/<bot>/files/<fileId>` and recor
 its byte size and SHA-256 before publishing a final agent entry with
 `files: [{id, name, size, sha256}]`. Copying runs outside the bot actor; Stop,
 reconfiguration, timeout and turn completion cancel unpublished copies. A success
-response means the file message is already saved. Check the conversation before
-retrying an interrupted publication, to avoid duplicate messages.
+response means the file message is already saved; a timeout means it never will be,
+since the call takes the share back first ([sent, not streamed](chat-messages.md#messages-are-sent-not-streamed)).
+Only a call whose MCP server got no answer at all is unsure, and says to check the
+chat before sending again.
 
 Snapshots remain available after the original is edited, removed, or its workspace
 changes, and after a host restart. Storage follows the host data directory rather

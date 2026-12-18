@@ -27,10 +27,10 @@ async fn a_table_saved_keeps_the_rows_of_a_network_the_apps_dont_show() {
     })
     .unwrap();
     let rows = serde_json::json!([{"from": "session:*", "to": "*", "access": "ask"}]);
-    api::set(&hub, &rows).await.unwrap();
+    api::set(&hub, &rows, &Value::Null).await.unwrap();
     assert_eq!(load(&hub.store), [Row::new("session:*", "*", Level::Ask), hidden.clone()], "its rules stay");
     let theirs = serde_json::json!([{"from": "*@laptop", "to": "*", "access": "allow", "network": "away"}]);
-    assert!(api::set(&hub, &theirs).await.is_err(), "and the apps can't write them");
+    assert!(api::set(&hub, &theirs, &Value::Null).await.is_err(), "and the apps can't write them");
 }
 
 #[test]
@@ -225,6 +225,37 @@ fn a_table_is_checked_before_it_replaces_the_old_one() {
     );
 }
 
+#[test]
+fn a_row_between_two_apps_holds_one_direction_and_never_a_bot() {
+    let app = |id: &str| Sender::App(id.into());
+    let rows = vec![Row::new("app:x", "app:y", Level::Allow), Row::new("app:x", "*", Level::Read)];
+    assert!(check(&rows, false).is_ok());
+    assert_eq!(between_apps(&rows, &app("x"), &app("y")), Some(Level::Allow));
+    assert_eq!(between_apps(&rows, &app("y"), &app("x")), None, "the other way is its own row");
+    assert_eq!(between_apps(&rows, &app("x"), &app("z")), None, "a row to any bot names no app");
+    assert_eq!(level(&rows, &app("x"), &["y"]), Level::Read, "a bot by that id isn't the app");
+    assert_eq!(widest(&rows, &app("x")), Level::Read, "and it lets the app at no bot");
+    for (from, to) in
+        [("app:x", "app:x"), ("app:*", "app:y"), ("app:x", "app:*"), ("app:x", "app:"), ("session:*", "app:y")]
+    {
+        assert!(check(&[Row::new(from, to, Level::Ask)], true).is_err(), "{from} → {to}");
+    }
+    let computer = Row { network: Some("n".into()), ..Row::new("*@laptop", "app:y", Level::Ask) };
+    assert!(check(&[computer], true).is_err());
+    assert_eq!(counts(&rows)["app_to_app_allow"], 1);
+
+    let s = store();
+    let both = vec![Row::new("app:x", "app:y", Level::Deny), Row::new("app:y", "app:x", Level::Deny)];
+    change(&s, |rows| {
+        rows.extend(both);
+        rows.push(Row::new("app:x", "*", Level::Ask));
+        Ok(())
+    })
+    .unwrap();
+    assert!(forget(&s, Kind::App, "y").unwrap());
+    assert_eq!(load(&s), [Row::new("app:x", "*", Level::Ask)], "a disconnected app leaves no row either way");
+}
+
 /// What the settings before the table let `sender` do with a bot, for each tool class: whether a read, a message, a
 /// thread at `min`, the owner's work went through, and at what (the widest path).
 #[derive(Clone, Copy, Debug)]
@@ -349,4 +380,201 @@ fn migration_keeps_each_networks_rules_in_order_and_an_app_at_full_only_where_th
     );
     let under_auto = migrated(&Old { max: Level::Auto, ..old });
     assert!(!under_auto.iter().any(|r| r.from == "app:full"), "Full under the Auto maximum was Auto, the default");
+}
+
+/// The view's rows of group `kind`.
+fn rows_of(view: &Value, kind: &str) -> Vec<Value> {
+    let groups = view.as_array().unwrap();
+    groups.iter().find(|g| g["kind"] == kind).unwrap()["rows"].as_array().unwrap().clone()
+}
+
+/// The whole table as a client sends it back: the terminal UI every row as it came, an older desktop app its three
+/// parts alone.
+fn sent_back(view: &Value, stripped: bool) -> Vec<Value> {
+    let rows = view.as_array().unwrap().iter().flat_map(|g| g["rows"].as_array().unwrap().clone());
+    let strip = |r: Value| serde_json::json!({"from": r["from"], "to": r["to"], "access": r["access"]});
+    rows.map(|r| if stripped { strip(r) } else { r }).collect()
+}
+
+fn set_row(rows: &mut [Value], from: &str, to: &str, access: &str) {
+    let row = rows.iter_mut().find(|r| r["from"] == from && r["to"] == to).expect("the row is shown");
+    row["access"] = access.into();
+}
+
+async fn save(hub: &crate::hub::Hub, rows: Vec<Value>) {
+    api::set(hub, &rows.into(), &Value::Null).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_defaults_are_listed_last_with_the_level_they_go_back_to() {
+    let hub = crate::chat::calls::context::tests::hub();
+    crate::chat::team::control::clients::let_in(&hub.store, &["x"], &[]);
+    let view = api::view(&hub);
+    let app = rows_of(&view, "app");
+    let shown: Vec<_> = app.iter().map(|r| (r["from"].as_str().unwrap(), r["to"].as_str().unwrap())).collect();
+    assert_eq!(shown, [("app:x", "*"), ("app:*", "app:*"), ("app:*", "*")]);
+    assert_eq!((&app[0]["inherited"], &app[0]["default"]), (&true.into(), &false.into()), "filled in, as before");
+    assert!(app[0].get("defaultLevel").is_none());
+    assert_eq!(
+        (&app[1]["access"], &app[1]["defaultLevel"], &app[1]["default"]),
+        (&"allow".into(), &"allow".into(), &true.into())
+    );
+    assert_eq!(
+        (&app[1]["label"], &app[1]["toLabel"], &app[1]["toKind"]),
+        (&"Any app".into(), &"Any app".into(), &"app".into())
+    );
+    assert_eq!(
+        (&app[2]["access"], &app[2]["defaultLevel"], &app[2]["label"]),
+        (&"auto".into(), &"auto".into(), &"Any app".into())
+    );
+    assert_eq!(rows_of(&view, "cloud")[0]["defaultLevel"], "deny");
+    assert_eq!(rows_of(&view, "session")[0]["defaultLevel"], "auto");
+    let local = view.as_array().unwrap().last().unwrap();
+    assert_eq!(
+        (&local["kind"], &local["access"], &local["defaultLevel"]),
+        (&"local".into(), &"allow".into(), &"allow".into())
+    );
+    assert_eq!(local["rows"], serde_json::json!([]), "nothing for an older app to send back");
+
+    // Changed, then put back.
+    for (from, to) in [("app:*", "*"), ("app:*", "app:*"), ("session:*", "*")] {
+        let mut rows = sent_back(&api::view(&hub), true);
+        set_row(&mut rows, from, to, "ask");
+        save(&hub, rows.clone()).await;
+        let now = api::view(&hub);
+        let all = sent_back(&now, false);
+        let row = all.iter().find(|r| r["from"] == from && r["to"] == to).unwrap();
+        assert_eq!((&row["access"], &row["default"]), (&"ask".into(), &false.into()), "{from} → {to}");
+        set_row(&mut rows, from, to, row["defaultLevel"].as_str().unwrap());
+        save(&hub, rows).await;
+        let all = sent_back(&api::view(&hub), false);
+        assert_eq!(all.iter().find(|r| r["from"] == from && r["to"] == to).unwrap()["default"], true);
+    }
+}
+
+#[tokio::test]
+async fn an_app_without_its_own_level_follows_the_default_and_one_with_its_own_stays() {
+    for stripped in [true, false] {
+        let hub = crate::chat::calls::context::tests::hub();
+        crate::chat::team::control::clients::let_in(&hub.store, &["x", "y"], &[]);
+        change(&hub.store, |rows| {
+            rows.push(Row::new("app:y", "*", Level::Auto));
+            Ok(())
+        })
+        .unwrap();
+        let of = |id: &str| level(&load(&hub.store), &Sender::App(id.into()), &[]);
+        // Any other edit leaves the app that follows the default out of the table, and the new rows in it.
+        let mut rows = sent_back(&api::view(&hub), stripped);
+        set_row(&mut rows, "session:*", "*", "ask");
+        set_row(&mut rows, "app:*", "app:*", "ask");
+        save(&hub, rows).await;
+        assert!(!load(&hub.store).iter().any(|r| r.from == "app:x"), "not pinned at today's default");
+        assert!(load(&hub.store).contains(&Row::new("app:*", "app:*", Level::Ask)));
+        let rows = sent_back(&api::view(&hub), stripped);
+        save(&hub, rows).await;
+        assert!(load(&hub.store).contains(&Row::new("app:*", "app:*", Level::Ask)), "sent back as it was");
+
+        // The default lowered in the same save that sends the app at its old level.
+        let mut rows = sent_back(&api::view(&hub), stripped);
+        set_row(&mut rows, "app:*", "*", "deny");
+        save(&hub, rows).await;
+        assert_eq!((of("x"), of("y")), (Level::Deny, Level::Auto), "x follows, y keeps its own");
+
+        // A level of its own, sent with the mark it was shown with, is the user's.
+        let mut rows = sent_back(&api::view(&hub), stripped);
+        set_row(&mut rows, "app:x", "*", "ask");
+        save(&hub, rows).await;
+        let mut rows = sent_back(&api::view(&hub), stripped);
+        set_row(&mut rows, "app:*", "*", "auto");
+        save(&hub, rows).await;
+        assert_eq!(of("x"), Level::Ask);
+        // Deleted, it follows the default again.
+        let rows = sent_back(&api::view(&hub), stripped).into_iter().filter(|r| r["from"] != "app:x").collect();
+        save(&hub, rows).await;
+        assert_eq!(of("x"), Level::Auto);
+    }
+}
+
+/// The terminal UI sets an app's level with `mcpClientUpdate`, then may send the table back with the row as it was
+/// shown: marked as filled in, at the new level.
+#[tokio::test]
+async fn a_row_sent_back_marked_as_filled_in_never_undoes_the_apps_own_level() {
+    let hub = crate::chat::calls::context::tests::hub();
+    crate::chat::team::control::clients::let_in(&hub.store, &["x"], &[]);
+    let mut rows = sent_back(&api::view(&hub), false);
+    let grant = serde_json::from_value(serde_json::json!({"access": "ask"})).unwrap();
+    crate::chat::team::control::clients::update(&hub, "x", grant).unwrap();
+    set_row(&mut rows, "app:x", "*", "ask");
+    assert_eq!(rows.iter().find(|r| r["from"] == "app:x").unwrap()["inherited"], true);
+    save(&hub, rows).await;
+    assert_eq!(level(&load(&hub.store), &Sender::App("x".into()), &[]), Level::Ask);
+}
+
+/// A row an older client wrote out at the default can't be told from the user's own: it stays, so a default raised
+/// later never widens that app.
+#[tokio::test]
+async fn a_row_written_out_by_an_older_client_stays_when_the_default_is_raised() {
+    let hub = crate::chat::calls::context::tests::hub();
+    crate::chat::team::control::clients::let_in(&hub.store, &["x"], &[]);
+    change(&hub.store, |rows| {
+        rows.extend([Row::new("app:x", "*", Level::Auto), Row::new("session:*", "*", Level::Auto)]);
+        Ok(())
+    })
+    .unwrap();
+    let app = rows_of(&api::view(&hub), "app");
+    assert!(app[0]["from"] == "app:x" && app[0].get("inherited").is_none(), "shown as a rule: {app:?}");
+    let mut rows = sent_back(&api::view(&hub), true);
+    set_row(&mut rows, "app:*", "*", "allow");
+    save(&hub, rows).await;
+    assert_eq!(level(&load(&hub.store), &Sender::App("x".into()), &[]), Level::Auto);
+}
+
+#[test]
+fn the_row_for_any_two_apps_is_never_about_one_apps_own_threads() {
+    let app = |id: &str| Sender::App(id.into());
+    let rows = vec![Row::new("app:x", "app:y", Level::Auto), Row::new("app:*", "app:*", Level::Deny)];
+    assert!(check(&rows, false).is_ok());
+    assert_eq!(between_apps(&rows, &app("x"), &app("y")), Some(Level::Auto), "the pair's own row first");
+    assert_eq!(between_apps(&rows, &app("y"), &app("x")), Some(Level::Deny));
+    assert_eq!(between_apps(&rows, &app("x"), &app("X")), None, "its own threads talk freely");
+    assert_eq!(level(&rows, &app("x"), &["b1"]), Level::Auto, "and it says nothing of a bot");
+    assert_eq!(widest(&rows, &app("x")), Level::Auto);
+}
+
+#[tokio::test]
+async fn this_computers_own_row_is_set_beside_the_table() {
+    let hub = crate::chat::calls::context::tests::hub();
+    assert_eq!(local_level(&hub.store), Level::Allow);
+    let view = api::set(&hub, &Value::Null, &"ask".into()).await.unwrap();
+    assert_eq!(view["accessRules"].as_array().unwrap().last().unwrap()["access"], "ask");
+    save(&hub, sent_back(&api::view(&hub), false)).await;
+    assert_eq!(local_level(&hub.store), Level::Ask, "a table sent back leaves it");
+    assert!(api::set(&hub, &Value::Null, &"free".into()).await.is_err());
+    assert!(api::set(&hub, &Value::Null, &Value::Null).await.is_err());
+    assert_eq!(local_level(&hub.store), Level::Ask);
+}
+
+#[tokio::test]
+async fn what_cant_be_read_is_never_wider_than_the_user_set() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let network =
+        serde_json::json!([{"id": "n", "name": "home", "connector": "public", "default_access": "sometimes"}]);
+    hub.store.kv_set("networks", &network.to_string()).unwrap();
+    assert_eq!(crate::network::saved::load(&hub.store)[0].default_access, Some(Access::Deny));
+    for (key, text) in
+        [(KV, "[{\"from\": \"app:*\", \"to\": \"*\", \"access\": \"sometimes\"}]"), (LOCAL_KV, "sometimes")]
+    {
+        hub.store.kv_set(key, text).unwrap();
+    }
+    let rows = load(&hub.store);
+    for sender in [Sender::App("x".into()), Sender::Session("s".into()), cloud()] {
+        assert_eq!(level(&rows, &sender, &["b1"]), Level::Deny, "{sender:?}");
+    }
+    let apps = [Sender::App("x".into()), Sender::App("y".into())];
+    assert_eq!(between_apps(&rows, &apps[0], &apps[1]), Some(Level::Deny));
+    assert_eq!(network_rules(&hub.store, "n"), [Rule::new(Access::Deny, ANY, ANY).unwrap()]);
+    assert_eq!(local_level(&hub.store), Level::Deny);
+    // The user's next change starts from what they see: everyone refused.
+    set_open_to_cloud(&hub.store, "b1", true).unwrap();
+    assert_eq!(level(&load(&hub.store), &Sender::App("x".into()), &[]), Level::Deny);
 }

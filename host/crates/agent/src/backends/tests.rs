@@ -310,7 +310,7 @@ async fn the_refresh_loop_leaves_reading_the_saved_registry_to_its_task_and_list
     registry::set_cache(Some(json!({"agents": [{"id": "saved"}]})));
     let moment = std::time::Duration::from_millis(50);
 
-    let refresh = registry::refresh_loop();
+    let refresh = registry::refresh_loop(|_| {});
     let early = tokio::time::timeout(moment, registry::first_download()).await;
     // Dropped at the first of the two to end, so the loop's download never gets to replace the registry.
     let waited = tokio::select! {
@@ -348,4 +348,17 @@ async fn antigravity_launch_candidates_plus_command_for_env_has_no_duplicate_acp
     assert_eq!(with_slot.acp(), format!("{agy_str} acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp"));
     assert_eq!(with_slot.program.matches(" acp").count(), 1);
     assert_eq!(with_slot.program.matches("--app-data-dir antigravity-acp").count(), 1);
+}
+
+#[tokio::test]
+async fn codex_signs_in_with_a_device_code_unless_asked_for_the_browser() {
+    let dir = TempDir::new();
+    for name in ["claude", "codex"] {
+        write_cli(&dir.0, name);
+    }
+    let _path = TestSearchPath::set(dir.0.clone());
+    assert!(login_command("codex").await.expect("a command").ends_with(" login --device-auth"));
+    assert!(browser_login_command("codex").await.expect("a command").ends_with(" login"));
+    // An agent with one way to sign in keeps it.
+    assert_eq!(browser_login_command("claude").await.expect("a command"), login_command("claude").await.expect("one"));
 }

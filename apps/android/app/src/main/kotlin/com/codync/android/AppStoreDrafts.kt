@@ -118,6 +118,19 @@ internal fun AppStore.importDraftFiles(draftKey: String, uris: List<Uri>, pasted
     }
 }
 
+/**
+ * The camera card's [shot] made an upright JPEG and added to draft [draftKey] (iOS `CameraCard`'s attach); [shot] is
+ * deleted either way. Null once it is in the draft, else why not.
+ */
+internal suspend fun AppStore.attachCameraPhoto(draftKey: String, shot: File, at: Long = System.currentTimeMillis()): CameraFailure? = try {
+    val file = attachments.importPhoto(shot, cameraPhotoName(at))
+    discardOnFailure(listOf(file)) { addDraftFiles(draftKey, listOf(file)) }
+    null
+} catch (error: CancellationException) { throw error }
+catch (_: AttachmentFiles.PhotoTooLarge) { CameraFailure.TooLarge }
+catch (error: Exception) { showError(error); CameraFailure.Encode }
+finally { withContext(NonCancellable + Dispatchers.IO) { shot.delete() } }
+
 /** [uris] copied into this account's outgoing files; none stay when one of them fails. */
 internal suspend fun AppStore.importAll(uris: List<Uri>): List<OutgoingFile> {
     val imported = mutableListOf<OutgoingFile>()

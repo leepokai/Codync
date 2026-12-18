@@ -72,7 +72,8 @@ reported (`turn_kept` `failed`, `error`: the same name). An agent that runs with
 with the host (`unshimmed`). A plan thread's agent always stops with the host (`sandbox`): it runs in the OS sandbox, which
 the next host couldn't tell, nor put back the locked files it changed (Linux); and a host never takes over a plan
 thread's agent another host left (`plan_thread`: an older one may have run it outside the sandbox), so its turn
-resumes in a new sandboxed start. A plan thread idle while its task still works (on a background subagent) has no
+resumes in a new sandboxed start. Nor does it take over a turn this computer's own access row now holds lower than its
+agent runs (`row_lowered`): that turn resumes in a new start too. A plan thread idle while its task still works (on a background subagent) has no
 turn to resume: its task ends as cut off by the restart (`work::pick_up`), as any thread's whose agent stopped.
 
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)

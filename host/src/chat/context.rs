@@ -241,8 +241,15 @@ on with your task.";
 
 /// What a thread the user opened with the bot is told of where it is.
 const USER: &str = "The user opened this thread to work with you directly. It starts without \
-your chat's conversation; the user reads your answers here and may write to you again. When they must choose before \
+your chat's conversation; the user reads your answers here and may write to you again. What your chat with them may \
+know and you don't, ask it with ask_chat: its answer comes later as a message. When they must choose before \
 you can go on, call request_decision; to hand over a file or a page, send_file or publish_artifact.";
+
+/// When a thread asks another bot.
+const OTHER_BOTS: &str = "When you can't go on without what another of the user's bots knows or can find out (its \
+specialty, its projects), ask it with message_bot (list_bots finds it). Its answer comes back to this thread later as a \
+message: go on with what doesn't depend on it, or end your turn and your task waits for it. Never message a bot to \
+report progress or only to let it know something. You reach the bot, not its threads: it decides what to pass on.";
 
 /// What a thread on a routine's run is told of where it is.
 const ROUTINE: &str = "You are running one of your routines. Its message says which and what to \
@@ -418,6 +425,9 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
     ]);
     if plan.is_none() {
         sections.push(section("Long-running programs", crate::dev_servers::BRIEF));
+    }
+    if crate::chat::work::thread_reply::may_ask(cfg) {
+        sections.push(section("Other bots", OTHER_BOTS));
     }
     // The servers a run and a request keep (`Actor::mcp_servers`).
     if !source.own() {

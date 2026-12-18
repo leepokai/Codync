@@ -52,11 +52,22 @@ impl Actor {
             .min()
     }
 
-    /// The turn waits until `at`, told by `notice`: its messages go out again then, and a thread's task waits too.
-    pub(in crate::agent::bot) fn wait_for_reset(&mut self, at: i64, notice: Option<String>) {
+    /// Keeps the turn to go out again at `at` and clears its running mark, before its notice says so: a host that dies
+    /// now sends its messages again and doesn't resume it too. Whether it waits.
+    pub(super) fn hold_until(&self, at: i64) -> bool {
         let entries = self.relay.attempt.as_ref().map(|a| a.entries.clone()).unwrap_or_default();
-        if let Err(error) = fallback::resend::schedule(&self.hub, &self.cfg.id, at, entries, notice) {
+        let held = fallback::resend::hold(&self.hub, &self.cfg.id, at, entries, self.inflight_row(false));
+        if let Err(error) = &held {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't wait for a limit to reset");
+        }
+        held.is_ok()
+    }
+
+    /// The turn, held by [`Self::hold_until`], waits until `at`, told by `notice`: its messages go out again then, and
+    /// a thread's task waits too.
+    pub(in crate::agent::bot) fn wait_for_reset(&mut self, at: i64, notice: Option<String>) {
+        if let Err(error) = fallback::resend::told(&self.hub, &self.cfg.id, at, notice) {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't tell of a wait for a limit");
             return;
         }
         // It stopped on a fallback that needs a sign-in, and waits for an agent above it (or one of the chain's
@@ -96,7 +107,7 @@ impl Actor {
         if entries.is_empty() {
             return false;
         }
-        if let Err(error) = fallback::resend::for_network(&self.hub, &self.cfg.id, entries) {
+        if let Err(error) = fallback::resend::for_network(&self.hub, &self.cfg.id, entries, self.inflight_row(false)) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't wait for the network");
             return false;
         }

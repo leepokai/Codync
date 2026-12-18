@@ -18,6 +18,24 @@ public extension BotStore {
         bots[botId]?.work.first { $0.id == taskId } ?? olderThreads.task(taskId, of: botId)
     }
 
+    /// `task`, else looked for among the computer's older threads: a chat's row may open a thread long past its bot's
+    /// `work`. nil once it is gone, or on a host that keeps none.
+    func findTask(_ taskId: String, of botId: String) async throws -> WorkTask? {
+        if let held = task(taskId, of: botId) { return held }
+        let generation = olderThreadsGeneration
+        var before: Int64?
+        while hello?.threadKeepDays != nil {
+            let asked = before
+            let page = try await withLink(replay: true) { try await $0.olderThreads(before: asked, of: botId) }
+            // The computer deleted old threads meanwhile: this page may hold one that went.
+            guard generation == olderThreadsGeneration else { return try await findTask(taskId, of: botId) }
+            if let found = page.threads.first(where: { $0.task.id == taskId }) { return found.task }
+            before = page.threads.compactMap(\.task.endedAt).min()
+            guard page.more, before != nil, before != asked else { return nil }
+        }
+        return nil
+    }
+
     /// `task`'s links to the work started from it, or to the plan it started from, among its bot's tasks.
     func planLinks(_ task: WorkTask, of botId: String) -> PlanLinks {
         let older = olderThreads.byBot[botId] ?? []

@@ -130,3 +130,30 @@ test("Delete old threads offers never, a week, a month, three months, and the co
   assert.deepEqual(keepChoices(0), [0, 7, 30, 90])
   assert.deepEqual(keepChoices(14), [0, 7, 14, 30, 90])
 })
+
+test('a thread past its bot\'s work is found page by page and listed', async () => {
+  const older = new OlderThreads(() => {})
+  const asked: (number | undefined)[] = []
+  const ask = async (before: number | undefined) => {
+    asked.push(before)
+    const row = before === undefined ? { id: 'new', endedAt: 200 } : { id: 'old', endedAt: 100 }
+    return { threads: [{ ...row, title: row.id, status: 'done', botId: 'b1' }], more: before === undefined }
+  }
+  assert.equal(await older.find('old', ask), true)
+  assert.deepEqual(asked, [undefined, 200])
+  assert.deepEqual(older.shown.map((t) => t.id), ['old'])
+  assert.equal(await older.find('old', ask), true)
+  assert.equal(asked.length, 2, 'held: nothing asked')
+  assert.equal(await older.find('gone', ask), false)
+
+  // The computer deletes it while a page is on its way: that page counts for nothing.
+  const cleaned = new OlderThreads(() => {})
+  let pages = 0
+  const deleted = async () => {
+    if (pages++) return { threads: [], more: false }
+    cleaned.reset()
+    return { threads: [{ id: 'old', title: 'old', status: 'done', botId: 'b1', endedAt: 100 }], more: false }
+  }
+  assert.equal(await cleaned.find('old', deleted), false)
+  assert.deepEqual(cleaned.shown, [])
+})

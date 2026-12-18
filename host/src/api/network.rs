@@ -28,8 +28,8 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
         "networkRemove" => network::remove(hub, which, str_arg(&b, "computer")?, b["cascade"] == true)?,
         "networkPromote" => network::promote(hub, which, str_arg(&b, "computer")?)?,
         "networkRecover" => network::recover(hub, which, str_arg(&b, "code")?)?,
-        "setNetworkRules" => network::set_rules(hub, which, &b["rules"]).await?,
-        "setAccessRules" => crate::access::api::set(hub, &b["rows"]).await?,
+        "setNetworkRules" => network::set_rules(hub, which, &b["rules"], &b["defaultAccess"]).await?,
+        "setAccessRules" => crate::access::api::set(hub, &b["rows"], &b["local"]).await?,
         // A brake, not access: phones set it too.
         "setSessionWakes" => {
             let limit = serde_json::from_value(b.clone()).context("on and at are required")?;

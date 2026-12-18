@@ -283,9 +283,9 @@ export const market = {
   updateConnectorCredentials: (c: HostClient, id: string, fields: Record<string, string>) => c.call('credentialUpdateConnector', { id, fields }, s(120)),
 
   // Agent setup terminals
-  /** The first sign-in through a registry build can download it. */
-  agentSetup: async (c: HostClient, backend: string, step: SetupStep, method: string | null, cols: number, rows: number, loginProfile?: string) =>
-    (await c.call<{ term: string }>('agentSetup', { backend, step, method, loginProfile, cols, rows }, s(300))).term,
+  /** The first sign-in through a registry build can download it. `loginMode` 'browser': it ends in this computer's browser. */
+  agentSetup: async (c: HostClient, backend: string, step: SetupStep, method: string | null, cols: number, rows: number, loginProfile?: string, loginMode?: 'browser') =>
+    (await c.call<{ term: string }>('agentSetup', { backend, step, method, loginProfile, loginMode, cols, rows }, s(300))).term,
   agentAuth: (c: HostClient, backend: string) => c.call<AgentAuth>('agentAuth', { backend }, s(300)),
   agentAuthenticate: (c: HostClient, backend: string, method: string) => c.call<AgentAuth>('agentAuthenticate', { backend, method }, s(660)),
   setAgentEnv: (c: HostClient, backend: string, vars: Record<string, string>) => c.call<AgentAuth>('setAgentEnv', { backend, vars }, s(300)),

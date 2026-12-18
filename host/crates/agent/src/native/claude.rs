@@ -29,11 +29,13 @@ pub struct Reader {
     streamed: HashSet<String>,
     /// Tool calls already started.
     started: HashSet<String>,
-    /// The context the main agent's latest model call sent, in tokens.
+    /// The context the main agent's latest model call sent, in tokens; none from a compaction until the next call.
     context: Option<u64>,
     /// Compactions reported so far, for the id of the one under way.
     compactions: u32,
     compacting: bool,
+    /// The summary the latest compaction's boundary leads to, until it arrives.
+    summary: Option<Summary>,
     /// The API error the turn's latest assistant message reported.
     failure: Option<Failure>,
     /// Each background task's last reported activity, so a repeat reports nothing.
@@ -74,14 +76,19 @@ impl Reader {
                 }
                 self.status(&line)
             }
-            "system/compact_boundary" => self.compacted(),
+            "system/compact_boundary" => {
+                self.summary = Some(summary_id(&line["compact_metadata"]).map_or(Summary::Next, Summary::Anchor));
+                // The latest call sent the context from before the summary.
+                self.context = None;
+                self.compaction_ended()
+            }
             "system/task_started" | "system/task_progress" | "system/task_updated" | "system/task_notification" => {
                 self.task(&kind, &line).map(Event::Task).into_iter().collect()
             }
             "system/background_tasks_changed" => self.listed(&line["tasks"]),
             k if k.starts_with("stream_event:") => self.streamed_event(&line, parent),
             "assistant" => self.assistant(&line, parent.as_deref()),
-            "user" if line["isCompactSummary"] == true => self.summarized(&line),
+            "user" if line["isCompactSummary"] == true || self.is_summary(&line) => self.summarized(&line),
             "user" => user(&line, parent.as_deref()),
             k if k.starts_with("result/") => self.result(&line),
             "rate_limit_event" => Some(&line["rate_limit_info"])
@@ -101,12 +108,12 @@ impl Reader {
             return vec![self.compaction(false)];
         }
         if line["compact_result"] == "failed" && self.compacting {
-            return self.compacted();
+            return self.compaction_ended();
         }
         Vec::new()
     }
 
-    fn compacted(&mut self) -> Vec<Event> {
+    fn compaction_ended(&mut self) -> Vec<Event> {
         if !self.compacting {
             self.compactions += 1;
         }
@@ -114,8 +121,18 @@ impl Reader {
         vec![self.compaction(true)]
     }
 
+    /// Whether `line` is the summary the latest compaction's boundary named.
+    fn is_summary(&self, line: &Value) -> bool {
+        match &self.summary {
+            Some(Summary::Anchor(id)) => line["uuid"] == id.as_str(),
+            Some(Summary::Next) => line["isSynthetic"] == true,
+            None => false,
+        }
+    }
+
     /// The summary a compaction left, which Claude Code writes as a user message after the boundary.
-    fn summarized(&self, line: &Value) -> Vec<Event> {
+    fn summarized(&mut self, line: &Value) -> Vec<Event> {
+        self.summary = None;
         let content = &line["message"]["content"];
         let summary =
             text(content).or_else(|| Some(crate::acp::content_text(content)).filter(|s| !s.trim().is_empty()));
@@ -282,6 +299,7 @@ impl Reader {
     }
 
     fn result(&mut self, line: &Value) -> Vec<Event> {
+        self.summary = None;
         let failure = self.failure.take();
         let window = line["modelUsage"]
             .as_object()
@@ -315,6 +333,19 @@ impl Reader {
 struct Failure {
     category: String,
     text: Option<String>,
+}
+
+/// Where a compaction's summary is: the line its boundary anchors the kept messages to, else (none kept) the synthetic
+/// user line that follows the boundary.
+#[derive(Debug)]
+enum Summary {
+    Anchor(String),
+    Next,
+}
+
+/// The id of the summary a `compact_boundary` names: the anchor of the messages it kept.
+fn summary_id(metadata: &Value) -> Option<String> {
+    text(&metadata["preserved_segment"]["anchor_uuid"]).or_else(|| text(&metadata["preserved_messages"]["anchor_uuid"]))
 }
 
 /// The user's words and the tool results in a `user` message.

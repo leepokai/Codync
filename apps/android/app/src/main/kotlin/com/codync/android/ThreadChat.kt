@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -72,13 +73,13 @@ import com.codync.android.core.planHoldExplanation
 import com.codync.android.core.planLinks
 import com.codync.android.core.savedPlan
 import com.codync.android.core.fill
-import com.codync.android.core.fromThreadTitle
 import com.codync.android.core.hidingQueue
 import com.codync.android.core.isToldToThread
 import com.codync.android.core.queue
 import com.codync.android.core.sharing
 import com.codync.android.core.threadDraftKey
 import com.codync.android.core.threadTranscript
+import com.codync.android.core.toldLine
 import com.codync.android.core.quickAction
 import com.codync.android.core.whereLine
 import com.codync.android.design.*
@@ -156,8 +157,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     // What it put in the bot's chat, and the card it waits on, maybe further back than the rows loaded.
     val needsYou = task.status == WorkStatus.NeedsYou
     // Again once the chat's own paging (or the app's loading) ends: [holdChat] doesn't start while it runs.
-    var held by remember(bot.id, needsYou) { mutableStateOf(false) }
-    LaunchedEffect(bot.id, needsYou, state.loading, historyKey(bot.id) in state.busy) { if (!held) held = store.holdChat(bot.id, task.takeIf { needsYou }) }
+    // Again as its tab shows once more: a chat opened on the Bots tab meanwhile took its place in memory.
+    var held by remember(bot.id, needsYou, onScreen) { mutableStateOf(false) }
+    LaunchedEffect(bot.id, needsYou, onScreen, state.loading, historyKey(bot.id) in state.busy) { if (onScreen && !held) held = store.holdChat(bot.id, task.takeIf { needsYou }) }
     val all = state.threadEntries[threadId].orEmpty()
     val thread = threadTranscript(all)
     // As in a chat: while the thread's turn runs, what the user wrote waits over the composer, not among the rows.
@@ -239,7 +241,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                             }
                             is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
                                 discard = { store.discardThreadSend(taskId, item.send.nonce) })
-                            is ChatItem.Conversation -> ConversationLinkRow(item.entries, state, store)
+                            is ChatItem.Conversation -> ConversationLinkRow(bot.id, item.entries, state, store)
                         }
                     }
                 }
@@ -307,13 +309,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         own && saved != null -> PlanNotice(entry.text, "doc.text") { openPlan(saved.version) }
         // What the host told it later (a new brief) reads as a quote, not as something the user typed.
         own && entry.isToldToThread -> Column(Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // Another thread's message says whose it is above its words.
-            entry.fromThreadTitle?.let { title ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Symbol("arrow.turn.down.right", size = 11.dp, tint = Palette.tertiary)
-                    Text(fill(tr("From thread {name}"), "name" to title), style = Type.footnote, color = Palette.tertiary)
-                }
-            }
+            ToldSource(entry.toldLine(translator()))
             SelectionContainer { Text("“${entry.text}”", style = Type.subheadline, color = Palette.secondary) }
         }
         own && (entry.kind == "user" || entry.kind == "agent") -> Column(Modifier.padding(top = if (item.groupStart) 12.dp else 4.dp)) {
@@ -323,6 +319,18 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         }
         else -> ChatRow(entry, item.groupStart, bot, state, store, openTrace = null, reply = null, selectText = null,
             connect = connect, addFallback = addFallback, openArtifact = openArtifact)
+    }
+}
+
+/** Whose words a quote is ([toldLine]): on one line where it fits, else what follows the source wraps under it, whole. */
+@Composable private fun ToldSource(line: List<String>) {
+    if (line.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Symbol("arrow.turn.down.right", Modifier.padding(top = 3.dp), size = 11.dp, tint = Palette.tertiary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(line.first(), style = Type.footnote, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (line.size > 1) Text(line.drop(1).joinToString(" ") { "· $it" }, style = Type.footnote, color = Palette.tertiary)
+        }
     }
 }
 

@@ -111,6 +111,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case devServerAction(DevServerUse)
     /// A voice note started from its beginning, or which step broke (`nil`: it played); never which note.
     case voiceNotePlayed(VoiceNoteFailure?)
+    /// Dictation's microphone took this long (ms) to deliver its first sound while the pill already ran: what was said
+    /// meanwhile was lost.
+    case dictationSoundLate(Int)
     /// A shared PDF or text file shown in the app, or why it couldn't be (`nil`: it opened); never which file.
     case filePreviewOpened(SharedFile.Preview, PreviewFailure?)
     /// Find in a conversation opened.
@@ -151,6 +154,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none
     /// could be read; never names or content.
     case composerFilesPasted(PasteFrom, files: Int, failure: PasteFailure? = nil)
+    /// The message box's camera card opened (+ → Camera).
+    case composerCameraOpened
+    /// The camera card closed: a photo attached, cancelled, or why it took none (access off, no camera, a failure's
+    /// category), with the lens it was on. Never the photo.
+    case composerCameraClosed(CameraOutcome, lens: CameraLens)
     /// A message box's saved draft came back without `files` of its files: their kept copies were gone or unreadable.
     case draftFilesRestoreFailed(files: Int)
 
@@ -251,7 +259,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
-    public enum OutsideThread: String, Sendable { case thread, reply }
+    public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
     /// `menu`: the + menu's Plan; `command`: `/plan` picked from the list, or sent bare.
     public enum PlanUnavailableAt: String, Sendable { case menu, command }
@@ -440,6 +448,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .whatsNewShown: "whats_new_shown"
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
+        case .dictationSoundLate: "dictation_sound_late"
         case .filePreviewOpened: "file_preview_opened"
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
@@ -458,6 +467,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
+        case .composerCameraOpened: "composer_camera_opened"
+        case .composerCameraClosed: "composer_camera_closed"
         case .draftFilesRestoreFailed: "draft_files_restore_failed"
         }
     }
@@ -475,7 +486,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .signInFailed(provider, reason): return ["provider": .string(provider.rawValue), "reason": .string(reason.rawValue)]
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened, .openChatBotDeleted,
-             .detailsPageOutOfView: return [:]
+             .detailsPageOutOfView, .composerCameraOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found),
              let .conversationOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
@@ -547,6 +558,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["prompts": .int(prompts), "policy": .string("v2")]
         case .reviewLinkOpened: return ["source": .string("settings")]
         case let .devServerAction(use): return ["action": .string(use.rawValue)]
+        case let .dictationSoundLate(delay): return ["delay_ms": .int(delay), "pill_shown": .bool(true)]
         case let .voiceNotePlayed(failure):
             guard let failure else { return ["outcome": .string("played")] }
             return ["outcome": .string("failed"), "error": .string(failure.rawValue)]
@@ -561,6 +573,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
             var p: [String: Analytics.Value] = ["from": .string(from.rawValue), "files": .int(files),
                                                 "outcome": .string(failure == nil ? "attached" : "failed")]
             p["error"] = failure.map { .string($0.rawValue) }
+            return p
+        case let .composerCameraClosed(outcome, lens):
+            var p: [String: Analytics.Value] = ["outcome": .string(outcome.name), "lens": .string(lens.rawValue)]
+            p["error"] = outcome.failure.map { .string($0.rawValue) }
             return p
         case let .shareSent(share):
             var p: [String: Analytics.Value] = ["outcome": .string(share.outcome.rawValue), "files": .int(share.files),

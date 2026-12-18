@@ -44,12 +44,13 @@ pub(crate) struct Grant {
 
 impl Grant {
     /// Whether it may call host method `method`: only those of the servers its session gets
-    /// (`Actor::mcp_servers`), never another bot's or the user's own (`updateBot`, `agentCall`, `teamCall`).
+    /// (`Actor::mcp_servers`), never another bot's or the user's own (`updateBot`, `agentCall`). An app's thread
+    /// calls `teamCall` as its app (`chat::team::app_call`).
     pub(crate) fn allows(&self, method: &str) -> bool {
         let servers = matches!(method, "chatCall" | "memoryCall" | "computerCall" | "computerTools");
         match self.kind {
             Kind::Plan => servers,
-            Kind::App => servers || method == "workflowCall",
+            Kind::App => servers || matches!(method, "workflowCall" | "teamCall"),
         }
     }
 }
@@ -105,8 +106,8 @@ mod tests {
         assert_eq!(check("secret", &token), Some(app.clone()));
         let as_plan = token.replacen(".app.", ".plan.", 1);
         assert_eq!(check("secret", &as_plan), None, "its kind is signed");
-        assert!(app.allows("chatCall") && app.allows("workflowCall"));
-        for method in ["agentCall", "networkHook", "teamCall", "manageCall", "updateBot", "setAccessRules"] {
+        assert!(app.allows("chatCall") && app.allows("workflowCall") && app.allows("teamCall"));
+        for method in ["agentCall", "networkHook", "manageCall", "updateBot", "setAccessRules"] {
             assert!(!app.allows(method), "{method}");
         }
     }

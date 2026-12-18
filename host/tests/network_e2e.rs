@@ -430,7 +430,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     assert_eq!(switched(&desk, "Reviewer"), ["default"]);
     let prompts = std::fs::read_to_string(common::folder(&desk.home, "Reviewer").join("prompts.jsonl")).unwrap();
     let told = prompts.lines().last().unwrap();
-    assert!(told.contains("a computer the user trusts less than this one"), "{told}");
+    assert!(told.contains("hold this turn to a lower level because of where its text comes from"), "{told}");
 
     // The reviewer's chat in the conversation answers it: only reading and answering the user are left to it.
     let session = format!("groupchat-{}.{reviewer}", card["botId"].as_str().expect("the conversation's card"));
@@ -458,7 +458,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     assert_eq!(switched(&laptop, "Lead"), ["default"]);
     let prompts = std::fs::read_to_string(common::folder(&laptop.home, "Lead").join("prompts.jsonl")).unwrap();
     let told = prompts.lines().last().unwrap();
-    assert!(told.contains("These are bot replies") && told.contains("a computer the user trusts less"), "{told}");
+    assert!(told.contains("These are bot replies") && told.contains("hold this turn to a lower level"), "{told}");
     // The ceiling stands past that turn's end: background work would run without it.
     let work = json!({"botId": lead, "name": "add_task", "arguments": {"title": "More", "brief": "More"}});
     let refused = laptop.refused("chatCall", work).await;
@@ -472,7 +472,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
         .wait_for(&lead, |e| is_final(e) && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Chain stopped")))
         .await;
     let text = stopped["data"]["text"].as_str().unwrap();
-    assert!(text.contains("a computer the user trusts less"), "{text}");
+    assert!(text.contains("hold it to a lower level"), "{text}");
 }
 
 /// The `session/fork` and `session/new` requests the agent of `bot` on `host` got, oldest first.
@@ -527,6 +527,40 @@ async fn a_computer_no_rule_matches_works_under_auto() {
     desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     let relayed = |e: &Value| is_final(e) && e["data"]["text"] == "Relayed: reply: PERMISSION review";
     laptop.wait_for(&lead, relayed).await;
+}
+
+/// The user's default for a network's computers: it applies where no rule matches, moves no rule, outlives a restart and
+/// goes back to Auto.
+#[tokio::test]
+async fn a_networks_default_is_set_kept_and_put_back() {
+    let (mut desk, laptop, reviewer, lead) = two_computers().await;
+    list_modes(&desk, "Reviewer", &["bypassPermissions", "default", "auto"]);
+    desk.call("updateBot", json!({"id": reviewer, "mode": "approveAll"})).await;
+    let rules = json!([{"fromComputer": "laptop", "fromAgent": "other", "toAgent": "*", "access": "allow"}]);
+    desk.call("setNetworkRules", json!({"rules": rules})).await;
+    let view = desk.call("setNetworkRules", json!({"defaultAccess": "deny"})).await;
+    let group = |view: &Value| {
+        view["accessRules"].as_array().unwrap().iter().find(|g| g["kind"] == "computer").expect("its group").clone()
+    };
+    assert_eq!(view["networks"][0]["rules"], rules, "no rule is added or moved");
+    assert_eq!((&group(&view)["defaultAccess"], &group(&view)["defaultLevel"]), (&json!("deny"), &json!("auto")));
+    assert!(desk.refused("setNetworkRules", json!({"defaultAccess": "read"})).await.contains("defaultAccess"));
+    desk.refused("setNetworkRules", json!({})).await;
+    laptop.call("send", json!({"botId": lead, "text": "TRY reviewer@desk review this"})).await;
+    let refused = laptop.wait_for(&lead, is_final).await;
+    assert!(refused["data"]["text"].as_str().unwrap().starts_with("Refused: "), "{refused}");
+
+    desk.restart(|_| {}).await;
+    assert_eq!(desk.rules().await, rules);
+    let view = desk.call("networkStatus", json!({})).await;
+    assert_eq!(view["networks"][0]["defaultAccess"], "deny", "kept");
+
+    let view = desk.call("setNetworkRules", json!({"defaultAccess": "auto"})).await;
+    assert_eq!((&view["networks"][0]["defaultAccess"], &view["networks"][0]["rules"]), (&json!("auto"), &rules));
+    // A rule that names the sender still comes first, and an older client's save leaves the default.
+    desk.call("setNetworkRules", json!({"defaultAccess": "ask"})).await;
+    let view = desk.call("setNetworkRules", json!({"rules": rules})).await;
+    assert_eq!(view["networks"][0]["defaultAccess"], "ask");
 }
 
 #[tokio::test]

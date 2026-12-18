@@ -9,9 +9,14 @@ use std::time::{Duration, Instant};
 
 /// git, where running it can't open macOS's "install the command line tools" prompt.
 pub async fn program() -> Option<PathBuf> {
+    tokio::task::spawn_blocking(blocking_program).await.ok().flatten()
+}
+
+/// [`program`], on a thread that may block.
+pub fn blocking_program() -> Option<PathBuf> {
     let git = codync_agent::backends::which("git")?;
     if cfg!(target_os = "macos") && git == Path::new("/usr/bin/git") {
-        let tools = tokio::process::Command::new("/usr/bin/xcode-select").arg("-p").output().await.ok()?;
+        let tools = std::process::Command::new("/usr/bin/xcode-select").arg("-p").output().ok()?;
         if !tools.status.success() {
             return None;
         }
@@ -61,8 +66,16 @@ pub fn command(git: &Path, dir: &Path) -> tokio::process::Command {
 
 /// [`command`] for blocking work (off the async workers, `spawn_blocking`): `git` from `PATH` in `dir`.
 pub fn blocking_command(dir: &Path) -> std::process::Command {
+    let mut cmd = blocking_reader(dir);
+    cmd.args(["-c", NO_HOOKS]);
+    cmd
+}
+
+/// [`blocking_command`] that still sees the hooks folder the repository's config names, for reading that config
+/// (`git config`, `git rev-parse`, which start no hook); never for a command that could run a hook.
+pub fn blocking_reader(dir: &Path) -> std::process::Command {
     let mut cmd = std::process::Command::new("git");
-    cmd.args(SAFE);
+    cmd.args(["-c", "core.fsmonitor=false"]);
     for key in inherited() {
         cmd.env_remove(key);
     }

@@ -73,8 +73,12 @@ was recognized so far. The desktop island's message field has the same mic and p
 A `chevron.up` beside the composer's mic picks dictation's engine, kept on the device apart from the
 call engine (`dictationEngine`): **On device** (the above), or **OpenAI** / **Gemini** on the user's
 own key. With a provider, the mic first checks that the computer holds its key (`voiceStatus`; no key
-opens Voice chat settings before anything is recorded), then records; the pill (and its time) appears only once
-the microphone is open, so nothing said before it is lost; nothing is typed while recording. The
+opens Voice chat settings before anything is recorded), then records; nothing is typed while recording.
+On the desktop the pill (and its time) appears with the first sound the open microphone delivers, so
+nothing said while it shows is lost. **Limit:** on the iPhone and Android it appears as soon as the
+microphone is open, so with one slow to deliver sound the words said before its first sound are lost.
+On every client a first sound 500 ms or more after the microphone opened sends `dictation_sound_late`
+([events](../reference/analytics-events.md)). The
 pill's stop turns the pill into "Transcribing…" and the whole recording goes through
 `voiceTranscribe` with the call settings' speech-to-text model; the text lands after what's in the
 box when it arrives (typing goes on while it records). The recording goes in 20 s pieces (one
@@ -98,8 +102,8 @@ on-device (its window doesn't reach the host).
 - Desktop: the speech helper serves one window at a time. When another window starts it (the
   island while the chat window dictates or calls, or the other way round), `main/speech.ts` tells
   the window that lost it (`stopped`) and ignores that window's stop.
-- iPhone (`Thread/Dictation.swift`, pill in `Thread/RecordingPill.swift`, menu in
-  `Thread/DictationEngineMenu.swift`, dots shared with the call bar in `LevelDots.swift`):
+- iPhone (`Chat/Dictation.swift`, pill in `Chat/RecordingPill.swift`, menu in
+  `Chat/DictationEngineMenu.swift`, dots shared with the call bar in `LevelDots.swift`):
   `SFSpeechRecognizer` on device, set up as the call sets it up (`Call/OnDeviceSpeech.swift`). Why it couldn't
   start or stopped early shows in the *Couldn't dictate* dialog: a denied permission, no microphone route (some
   simulators), no recognizer for the language, a recognizer error ("Couldn't hear you. Check the microphone and
@@ -313,6 +317,13 @@ shows the provider's name next to the dots whenever audio leaves the device.
   `voiceSession {provider, model, voice}` → `{credential}`, `voiceModels {provider}` → `{models,
   transcribe, speech}`, `voiceTranscribe {provider, model, audio}` (base64 16 kHz WAV) → `{text}`,
   `voiceSpeak {provider, model, voice, text}` → `{audio, format}`.
+- **Time limits.** The host gives the provider 15 s to answer, OpenAI transcription included (a server of the user's
+  own too); Gemini transcription gets 55 s, just under the 60 s every app waits for it, and text to speech 60 s (the
+  apps wait 90 s). A provider
+  that answers 503 or 429 is asked up to twice more, after 1 s and 2 s or its `Retry-After`, all within that time;
+  one that asks for more than 5 s, or leaves less than a third of the time, fails at once. So a used-up quota (429)
+  shows its error about 3 s late. A request that fails reports `voice_request_failed`
+  ([analytics events](../reference/analytics-events.md)).
 - The long-lived key is used for minting a short-lived credential at call start (OpenAI
   `POST /v1/realtime/client_secrets`, 10 minutes; Gemini `POST v1alpha/auth_tokens`, one use) and
   listing models. The client's audio session only ever sees that credential.

@@ -11,7 +11,9 @@ const ARTIFACT_HEADER_HEIGHT = 60
  * second by itself on the iPhone, where the system bar's height is an obscured inset; Chromium (the desktop's frame,
  * Android's WebView) has none, so a page's sticky bar would hide behind the header. A bar sticky inside a box that
  * scrolls on its own, or fixed inside one that holds its fixed boxes (a transform, a filter, containment), already moves
- * with the margin and stays where it is. A page sized to the window (`html, body { height: 100% }`) shrinks by the header,
+ * with the margin and stays where it is. A box placed from the window's top with no positioned ancestor
+ * (`position: absolute`) doesn't follow the margin either, so its `top` goes down by the header, unless it sits above the
+ * top on purpose (a hidden skip link). A page sized to the window (`html, body { height: 100% }`) shrinks by the header,
  * or its bottom would fall out of the frame. What the script writes over goes back before each recheck, so a later
  * class, media query or the page's own write takes effect. Checks are batched into one frame, and a change to the page
  * rechecks only the nodes it added or changed.
@@ -39,9 +41,10 @@ export function viewerInsetMarkup(inset: number): string {
     }
     return false
   }
-  const holdsFixed = (el) => {
+  const held = (el, absolute) => {
     for (let box = el.parentElement; box; box = box.parentElement) {
       const style = getComputedStyle(box)
+      if (absolute && style.position !== 'static') return true
       if (['transform', 'translate', 'rotate', 'scale', 'perspective', 'filter', 'backdropFilter'].some((prop) => style[prop] && style[prop] !== 'none')) return true
       if (/transform|perspective|filter/.test(style.willChange) || /paint|layout|strict|content/.test(style.contain)) return true
       if ((style.containerType || 'normal') !== 'normal' || style.contentVisibility === 'auto') return true
@@ -51,8 +54,13 @@ export function viewerInsetMarkup(inset: number): string {
   const lower = (el) => {
     restore(el, 'top')
     const style = getComputedStyle(el)
+    if (style.position === 'absolute') {
+      const top = el.computedStyleMap().get('top')
+      if (top.unit === 'px' && top.value >= 0 && !held(el, true)) put(el, 'top', 'calc(' + top + ' + ' + inset + ')')
+      return
+    }
     if (style.top !== '0px') return
-    if ((style.position === 'fixed' && !holdsFixed(el)) || (style.position === 'sticky' && !ownScroller(el))) put(el, 'top', inset)
+    if ((style.position === 'fixed' && !held(el)) || (style.position === 'sticky' && !ownScroller(el))) put(el, 'top', inset)
   }
   const fit = (el) => {
     if (!el) return

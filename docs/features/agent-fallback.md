@@ -41,7 +41,7 @@ What their issues taught, and the answer here:
 - **Shared cooldowns.** Sessions each retried one dead provider: 2,610 errors in seven weeks (#55075). → Rests are the
   computer's, not the bot's.
 - **Bound everything.** v1 retried forever (#41848); a malformed entry looped (#34043). → Each agent is tried at most
-  once per turn (each model of a login once), at most three fallbacks, entries checked when saved.
+  once per turn (each model of a login once), so a list of any length ends; entries checked when saved.
 - **Say who answered.** A plugin moved users to expensive models silently (#46894). → A chat line on every switch and
   on going back, the agent in use in the bot's Settings, a cost note.
 - **A full context isn't a reason to switch.** All of them compact instead.
@@ -54,7 +54,7 @@ What their issues taught, and the answer here:
 
 ## The chain
 
-- Per bot: its agent and model (step 0), then `fallbacks`, up to 3, each `{backend, loginProfile, model, modelOptions}` (a
+- Per bot: its agent and model (step 0), then `fallbacks`, as many as the user likes (no limit since 2.64.3), each `{backend, loginProfile, model, modelOptions}` (a
   custom `command` is accepted on the wire, not offered in the apps). Empty by default.
 - Each step appears once, the bot's own included: a login (`fallback::login`: the agent, a custom command's own, or
   `<agent>#profile-<id>` on an [login profile](login-profiles.md)) and a model (`fallback::step_key`; none, empty and
@@ -63,6 +63,16 @@ What their issues taught, and the answer here:
   Claude Code on Sonnet → Codex). Making a fallback's step the bot's own drops it from the list (`fallback::tidy`; the
   apps drop a fallback on the new login unless the chain has that login more than once, then only the one on the same
   model, as `chain::behind` does).
+- **Adding one** (the apps' `addChoices` and `freeStep`, the TUI's `next_step`): the editor's + offers the chain's own
+  agent on its other signed-in logins first (Suggested, on the head's model), then every signed-in login of an
+  installed agent, the ones the chain doesn't have first; a login the chain has comes with the first model of its list it
+  doesn't run yet (the default last), and one that runs them all isn't offered. What counts is the chain the editor
+  shows: the bot's own agent and fallbacks, or Thread settings' threads' agent and theirs. A login whose list hasn't
+  come (the rows and the head's picker load their logins' lists) and that runs its default model already is shown but
+  can't be picked ("Model list not loaded"), so no step is added twice for the host to drop. In a row, the models other
+  steps run on its login can't be picked, and its agent list leaves out a login whose models all run elsewhere. A host
+  from before 2.64.3 refuses a fourth fallback ("a bot has at most 3 fallbacks"); the apps show that error by the form
+  and keep the draft ([compatibility](../reference/compatibility.md)).
 - Everything else is the bot's for every step: folder, approvals, connectors, skills, computer use, memory, fast mode
   where the step's agent has it (`fallback::effective`). Its mode too ([agent modes](marketplace.md#agent-modes)):
   the picked mode carries as is to every agent (a change of the bot's agent keeps it too), with one ranking everywhere. `auto` is each step's own Auto mode (on an
@@ -83,7 +93,7 @@ What their issues taught, and the answer here:
   headed by the bot's own agent. A thread is headed by what the user picked in it (`setThreadModel`, kept in its task's
   setup across restarts, a model alone being a pick of the login it runs on), else by the bot's own; **Follow the bot**
   (`setThreadModel` with `follow`) drops the pick. A thread whose head the chain doesn't have carries the whole chain
-  behind it (up to four steps). The bot's changes reach every thread at once, its head kept (`work::bot_changed`).
+  behind it. The bot's changes reach every thread at once, its head kept (`work::bot_changed`).
 
 ## When the bot moves on (`fallback::reason`)
 
@@ -199,7 +209,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
 - **Across a host restart.** The running turn is kept (`kv` `fallback.tried.<bot>`: its messages, their words and the
   agents it failed on) until it ends, so a turn the next host takes over, or resumes after a crash, moves on as before.
   What the agents before the restart had done is not kept: the takeover summary of a resumed turn covers what happened
-  since.
+  since. A turn that waits to go out again (for a limit's reset or the network) is not resumed too: the write that keeps
+  it also clears its running mark (`turn.inflight.<bot>`), before its notice shows, so a host killed there sends it once.
 - **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it fails
   with a reason, the next agent is asked to check what was left and report. Codync's Claude adapter puts the reason on
   that turn's end (`error` on `async_task_state_update`, as a prompt's error answer).
@@ -440,7 +451,7 @@ All additive (no `minApp` change):
   `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}` (a weekly limit only; another reason goes as the text alone).
 - Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
-  cancelled, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
+  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

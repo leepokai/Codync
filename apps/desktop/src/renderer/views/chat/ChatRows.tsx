@@ -1,3 +1,4 @@
+import { AskingThread } from './AskingThread'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
 import { ArtifactCard } from '../library/ArtifactCard'
 import { memo, useRef, useState } from 'react'
@@ -23,6 +24,8 @@ import { MarkdownText } from './Markdown'
 import { useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
 import { SentText } from './CommandText'
+import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
+import { ThreadAskRow } from './ThreadAskRow'
 import { rewindable } from '@shared/rewind'
 import { REWIND_ACTION, rewindItem } from './rewind'
 import { answerLine, offerOf } from '../bots/project-settings'
@@ -68,7 +71,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
     case 'agent':
       return (
         <VStack align="flex-start" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
-          {chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} /> : null}
+          {chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
           <AgentBubble entry={entry} openTrace={openTrace} reply={reply} openArtifact={openArtifact} />
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent' : undefined}>
             <ReactionsRow entry={entry} />
@@ -85,6 +88,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
     default:
       if (entry.kind === 'notice' && entry.data.decision) return <div className="chat-row group-start"><LiveDecision entry={entry} /></div>
       if (entry.data.connectionRequest) return <div className="chat-row group-start"><ConnectionRequestCard entry={entry} /></div>
+      if (entry.kind === 'notice' && entry.data.threadAsk) return <div className="chat-row notice"><ThreadAskRow entry={entry} /></div>
       if (entry.data.newSession) return <div className="chat-row notice"><SessionDivider text={entry.data.text ?? 'New session'} /></div>
       if (entry.data.handoff) return <div className="chat-row notice"><HandoffNotice entry={entry} card={entry.data.handoff} /></div>
       if (entry.data.agentSwitch) {
@@ -118,14 +122,16 @@ function LiveDecision({ entry }: { entry: Entry }) {
   )
 }
 
-/** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer. */
-export function AuthorLabel({ botId, name }: { botId?: string | null; name?: string }) {
+/** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer; then, in a
+ * conversation between bots, the thread of theirs that asked (`from`). */
+export function AuthorLabel({ botId, name, from }: { botId?: string | null; name?: string; from?: Entry['data']['fromThread'] }) {
   const store = useStore()
   const bot = botId ? store.bots.get(botId) : undefined
   return (
-    <HStack gap={8}>
+    <HStack gap={8} className="author-label">
       {bot ? <BotAvatar bot={bot} size={26} animated={false} /> : null}
-      <Text size="subheadline" weight="medium" tone="secondary" style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(botId, name)}</Text>
+      <Text size="subheadline" weight="medium" tone="secondary" truncate style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(botId, name)}</Text>
+      {from ? <AskingThread from={from} /> : null}
     </HStack>
   )
 }
@@ -213,8 +219,10 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
   const store = useStore()
   const [hovering, setHovering] = useState(false)
   const status = entry.data.status
+  // A message that didn't go is deleted from its menu, not from a button under it.
+  const deletes = (): MenuItem[] => (status === 'failed' ? [failedDeleteItem(() => store.discard(entry))] : [])
   // A picture here has the same menu as the bubble: reactions and Reply, its own copy items in place of Copy.
-  const menu: MessageMenu = { items: () => (reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []), reactions: reactionPick(store, entry) }
+  const menu: MessageMenu = { items: () => [...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []), ...deletes()], reactions: reactionPick(store, entry) }
   return (
     <div className="message user" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       <div className="message-body">
@@ -227,6 +235,7 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
               textCopyItem(entry.data.text, selection),
               ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
               ...(rewind ? [rewindItem(rewind)] : []),
+              ...deletes(),
             ]}
           >
             {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} jumps /> : null}
@@ -235,7 +244,7 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
         ) : null}
         {status && status !== 'sent' ? <UserStatus entry={entry} hovering={hovering} /> : null}
         {/* Beside the bubble, inside its hover region: showing them never changes the height. */}
-        <MessageActions className="leading" visible={hovering} reactions={reactionPick(store, entry)} reply={reply} rewind={rewind} copy={messageCopyItems(store, entry)} />
+        <MessageActions className="leading" visible={hovering} reactions={reactionPick(store, entry)} reply={reply} rewind={rewind} copy={messageCopyItems(store, entry)} last={deletes()} />
       </div>
     </div>
   )
@@ -248,13 +257,7 @@ function UserStatus({ entry, hovering }: { entry: Entry; hovering: boolean }) {
     case 'sending':
       return <Text size="caption2" tone="tertiary">{tr(`Sending…`)}</Text>
     case 'failed':
-      return (
-        <HStack as="span" gap={2}>
-          <Text size="caption2" weight="semibold" tone="danger" className="user-status-error">{tr(`Failed to send`)}</Text>
-          <IconButton title="Resend" icon="arrow.clockwise" size={24} onClick={() => store.retry(entry)} />
-          <IconButton title="Delete" icon="trash" size={24} onClick={() => store.discard(entry)} />
-        </HStack>
-      )
+      return <FailedSendLine retry={() => store.retry(entry)} />
     case 'cancelled':
       return <Text size="caption2" tone="tertiary">{tr(`Not sent — stopped`)}</Text>
     default:
@@ -411,7 +414,7 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
 }
 
 /** Compact actions beside the bubble: a reaction strip, reply, rewind (the user's own), and more (copy, what it did). */
-function MessageActions({ visible, className, reactions, reply, rewind, trace, copy }: {
+function MessageActions({ visible, className, reactions, reply, rewind, trace, copy, last = [] }: {
   visible: boolean
   className: string
   reactions: ReactionPick
@@ -420,6 +423,8 @@ function MessageActions({ visible, className, reactions, reply, rewind, trace, c
   trace?: () => void
   /** What its Copy is (`copyItems`). */
   copy: MenuItem[]
+  /** Last in its More menu (a failed message's Delete), so the keyboard reaches what the right-click menu has. */
+  last?: MenuItem[]
 }) {
   const tr = useTr()
   const [menu, setMenu] = useState<'reactions' | 'more' | null>(null)
@@ -441,7 +446,7 @@ function MessageActions({ visible, className, reactions, reply, rewind, trace, c
         open={menu === 'more'}
         onClose={() => setMenu(null)}
         anchor={more}
-        items={() => [...copy, ...(trace ? [{ title: 'Show what it did', icon: 'list.bullet', action: trace }] : [])]}
+        items={() => [...copy, ...(trace ? [{ title: 'Show what it did', icon: 'list.bullet', action: trace }] : []), ...last]}
       />
     </div>
   )

@@ -172,6 +172,62 @@ fn a_request_between_bots_links_to_their_conversation_and_says_how_it_stands() {
 }
 
 #[test]
+fn a_threads_question_leaves_a_line_that_opens_the_thread() {
+    let app = app_with_bots();
+    let render_at = |ask: serde_json::Value, width: usize| {
+        let mut row = link_entry("completed");
+        row.data = serde_json::json!({"text": "Message from Release note", "threadAsk": ask});
+        let mut out = Built::default();
+        entry_lines(&mut out, &app, &app.bots["a"], &row, &HashMap::new(), width);
+        out
+    };
+    let render = |ask| render_at(ask, 80);
+    let mut ask = serde_json::json!({"taskId": "t1", "title": "Release note", "status": "working", "held": "ask",
+        "app": {"label": "Cursor"}});
+    let open = render(ask.clone());
+    assert_eq!(open.lines[0].to_string(), " · Message from ↪ Release note · Cursor · Answer held to Ask · Working ›");
+    assert!(
+        matches!(open.buttons.as_slice(), [(_, 3, _, Click::ThreadAsk { bot, task })] if bot == "a" && task == "t1")
+    );
+    assert_eq!(open.messages.len(), 1, "it can be picked");
+    let narrow = render_at(ask.clone(), 36);
+    let lines: Vec<String> = narrow.lines.iter().map(|l| l.to_string().trim_end().to_owned()).collect();
+    assert_eq!(lines, [" · Message from ↪ Release note", "   Cursor · Answer held to Ask ·", "   Working ›"], "whole");
+    assert!(narrow.lines.iter().all(|l| l.width() <= 36));
+    assert_eq!(narrow.buttons.len(), 3, "each line opens it");
+    ask["status"] = "failed".into();
+    assert!(render(ask).lines[0].to_string().starts_with(" × Message from"));
+    let plain = render(serde_json::json!({"taskId": "t1", "title": "Release note", "status": "done"}));
+    assert_eq!(plain.lines[0].to_string(), " · Message from ↪ Release note ›");
+}
+
+#[test]
+fn a_conversation_names_the_thread_that_asked_and_opens_it() {
+    let app = app_with_bots();
+    let mut talk = app.bots["a"].clone();
+    talk.group = true;
+    let render = |from: serde_json::Value| {
+        let mut asked = link_entry("completed");
+        asked.kind = Kind::Agent;
+        asked.data = serde_json::json!({"text": "Is it safe?", "final": true, "author": "a", "fromThread": from});
+        let mut out = Built::default();
+        entry_lines(&mut out, &app, &talk, &asked, &HashMap::new(), 80);
+        (out.lines[0].to_string(), out.buttons)
+    };
+    let (line, buttons) = render(serde_json::json!({"taskId": "t1", "title": "Fix login", "botId": "a"}));
+    assert!(line.starts_with(" Egan ") && line.ends_with(" ↪ From thread Fix login ›"), "{line}");
+    let [(0, x, wide, Click::ThreadAsk { bot, task })] = buttons.as_slice() else { panic!("no way to the thread") };
+    assert_eq!((bot.as_str(), task.as_str(), usize::from(x + wide)), ("a", "t1", w(&line)));
+    let cursor = serde_json::json!({"label": "Cursor"});
+    let (line, _) = render(serde_json::json!({"taskId": "t1", "title": "Notes", "botId": "a", "app": cursor}));
+    assert!(line.ends_with(" ↪ From Cursor's thread Notes ›"), "{line}");
+    let hidden = serde_json::json!({"taskId": "t1", "title": "Notes", "botId": "a", "titleHidden": true});
+    let (line, buttons) = render(hidden);
+    assert!(line.ends_with(" ↪ From another thread") && buttons.is_empty(), "{line}");
+    assert!(!render(serde_json::Value::Null).0.contains('↪'), "the chat's own question says nothing");
+}
+
+#[test]
 fn memory_lines_and_kept_handoffs_stay_out_of_the_chat() {
     let app = app_with_bots();
     let mut line = link_entry("completed");
@@ -216,7 +272,7 @@ fn a_routines_runs_in_a_row_are_one_counted_line() {
         app.on_msg(crate::tui::app::Msg::Event(json!({"type": "entry", "entry": {
             "id": format!("n{seq}"), "botId": "a", "seq": seq, "kind": kind, "turn": 1, "createdAt": seq, "data": data}})));
     }
-    // A moment over an hour after the one before it (an hourly routine), then well over.
+    // Runs an hour and then hours after the one before them still join its line.
     for (seq, at) in [(98, 3_600_500), (99, 8_000_000)] {
         app.on_msg(crate::tui::app::Msg::Event(json!({"type": "entry", "entry": {"id": format!("n{seq}"),
             "botId": "a", "seq": seq, "kind": "notice", "turn": 1, "createdAt": at, "data": run("a", "Scout").1}})));
@@ -237,8 +293,7 @@ fn a_routines_runs_in_a_row_are_one_counted_line() {
             "· Routine · Scout",
             "· Updated routine: Scout",
             "× Routine could not finish: old",
-            "· Routine · Scout (2)",
-            "· Routine · Scout",
+            "· Routine · Scout (3)",
         ]
     );
 }

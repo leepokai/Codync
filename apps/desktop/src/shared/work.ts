@@ -158,9 +158,9 @@ export interface TaskCard {
  * runs in the background (never taken for stuck), it waits on someone, or the host asked it for its report. */
 export type ThreadPhase = 'turn' | 'background' | 'awaiting' | 'settling'
 /** Whom a thread in the `awaiting` phase waits on. */
-export type ThreadAwaiting = 'user' | 'chat' | 'thread' | 'resend'
+export type ThreadAwaiting = 'user' | 'chat' | 'thread' | 'bot' | 'resend'
 const PHASES: readonly string[] = ['turn', 'background', 'awaiting', 'settling'] satisfies ThreadPhase[]
-const AWAITING: readonly string[] = ['user', 'chat', 'thread', 'resend'] satisfies ThreadAwaiting[]
+const AWAITING: readonly string[] = ['user', 'chat', 'thread', 'bot', 'resend'] satisfies ThreadAwaiting[]
 
 /** How full a thread's conversation is (ACP `usage_update`): tokens in its context and its window's size. */
 export interface WorkContext {
@@ -769,6 +769,7 @@ export function phaseWords(task: Pick<WorkTask, 'phase' | 'awaiting'>): string |
         case 'user': return 'Needs you'
         case 'chat': return "Waiting for the chat's answer"
         case 'thread': return 'Waiting for another thread'
+        case 'bot': return 'Waiting for another bot'
         case 'resend': return 'Waiting to resend'
         default: return null
       }
@@ -885,8 +886,9 @@ export function gitState(bot: { gitRepo: boolean; gitInstalled: boolean }): GitS
  * file, a voice note, an artifact, a card, answered or not) joins the rest where it came. */
 export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = ''): { told: Entry | null; rest: Entry[] } {
   const shown = entries.filter((e) => !e.data.removed)
-  // Another thread's message is never what it was told first, even where the transcript starts with one.
-  const told = shown.find((e) => isTold(e) && !e.data.fromThread) ?? null
+  // Another thread's message, an outside app's, or the chat's or another bot's answer is never what it was told first, even where the
+  // transcript starts with one.
+  const told = shown.find((e) => isTold(e) && !e.data.fromThread && !e.data.mcp && !e.data.relay && !e.data.botReply) ?? null
   const shared = chat.filter((e) => e.data.thread?.id === threadId && !e.data.removed)
   return { told, rest: byTime(cardsLast(shown.filter((e) => e !== told)), shared) }
 }

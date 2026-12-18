@@ -3,13 +3,12 @@
 //! each one its own bubble. What the agent writes as its reply stays in the trace, unless
 //! it sent nothing in the turn: then its last text becomes the reply, as before.
 
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, Handed, Handover, hand_over};
 use crate::hub::Hub;
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::oneshot;
 
 /// The tool that shares a file with the user.
 pub const SEND_FILE: &str = "send_file";
@@ -89,7 +88,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
     if name == crate::chat::reactions::TOOL {
         let (emoji, to) =
             (args["emoji"].as_str().unwrap_or_default().to_owned(), args["to"].as_str().map(str::to_owned));
-        deliver(hub, bot, |reply| Cmd::React { emoji, to, reply }).await?;
+        deliver(hub, bot, Handed::Reaction, |reply| Cmd::React { emoji, to, reply }).await?;
         return Ok(json!({"reacted": true}));
     }
     if name != "send_message" {
@@ -97,7 +96,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
     }
     let text = message_text(args["text"].as_str().unwrap_or_default())?;
     let (quote, sent) = reply_quote(hub, &landing(hub, bot, bot.to_owned()), args);
-    deliver(hub, bot, |reply| Cmd::SendToUser { text, quote, reply }).await?;
+    deliver(hub, bot, Handed::Message, |reply| Cmd::SendToUser { text, quote, reply }).await?;
     Ok(sent)
 }
 
@@ -132,13 +131,8 @@ fn message_text(text: &str) -> Result<String> {
 }
 
 /// Hands the bot's actor a command for its running turn and waits for its answer.
-async fn deliver(hub: &Hub, bot: &str, cmd: impl FnOnce(oneshot::Sender<Result<()>>) -> Cmd) -> Result<()> {
-    let (reply, delivered) = oneshot::channel();
-    hub.send_cmd(bot, cmd(reply))?;
-    tokio::time::timeout(DELIVERY_TIMEOUT, delivered)
-        .await
-        .map_err(|_| anyhow!("the bot didn't take the message in time"))?
-        .map_err(|_| anyhow!("the bot shut down"))?
+async fn deliver(hub: &Hub, bot: &str, handed: Handed, cmd: impl FnOnce(Handover<()>) -> Cmd) -> Result<()> {
+    hand_over(hub, bot, handed, DELIVERY_TIMEOUT, cmd).await
 }
 
 struct CancelCopy(Arc<std::sync::atomic::AtomicBool>);
@@ -162,11 +156,16 @@ async fn send_file(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     // from.
     let (quote, sent) = reply_quote(hub, &landing(hub, bot, crate::chat::work::owner(&hub.store, bot)), args);
     let guard = CancelCopy(Arc::new(std::sync::atomic::AtomicBool::new(false)));
-    let (reply, delivered) = oneshot::channel();
-    hub.send_cmd(bot, Cmd::SendFile { path: path.to_owned(), name, text, quote, cancelled: guard.0.clone(), reply })?;
-    let result = tokio::time::timeout(Duration::from_mins(1), delivered).await;
-    let delivered = result.map_err(|_| anyhow!("file sharing timed out; check the conversation before retrying"))?;
-    delivered.map_err(|_| anyhow!("file sharing interrupted"))??;
+    let cancelled = guard.0.clone();
+    hand_over(hub, bot, Handed::File, Duration::from_mins(1), |reply| Cmd::SendFile {
+        path: path.to_owned(),
+        name,
+        text,
+        quote,
+        cancelled,
+        reply,
+    })
+    .await?;
     Ok(sent)
 }
 

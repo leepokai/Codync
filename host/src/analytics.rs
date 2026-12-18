@@ -49,11 +49,12 @@ pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, si
 pub use turns::{
     Carried, CompactBy, CompactionFailure, ConversationStart, IdleStop, IdleTimer, Missed, NetworkWait, Recall, Resend,
     Retired, Returned, Steer, StepKind, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_command_sent,
-    agent_fell_back, agent_idle_held, agent_retired, agent_returned, agent_server_started, agent_skills_remarked,
-    agent_switched_by_user, chat_model_picked, context_compacted, context_compaction_failed,
-    conversation_session_started, fallback_flapped, fallback_missed, handoff_carried, memory_notice, message_steered,
-    model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend,
-    skill_command_sent, stop_forced, thread_phase_invalid, turbo_launch, turn_finished,
+    agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned, agent_server_started,
+    agent_skills_remarked, agent_skills_unread, agent_switched_by_user, chat_model_picked, context_compacted,
+    context_compaction_failed, context_rolled_over, conversation_session_started, fallback_flapped, fallback_missed,
+    handoff_carried, memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported,
+    plugin_skills_checked, queued_message_recalled, resend, skill_command_sent, stop_forced, thread_phase_invalid,
+    turbo_launch, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

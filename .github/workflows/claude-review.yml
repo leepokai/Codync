@@ -11,8 +11,9 @@ name: Claude review
 # - the PR's diff and files are data in the prompt; the action restores .claude/, CLAUDE.md and AGENTS.md from the base;
 # - its answer must match a schema, and a second job with no secret posts it (tools/claude-review.py);
 # - only branches of this repository: fork and bot PRs get no secrets, and are reviewed by Codex and Greptile alone.
-# Two accounts' `claude setup-token` tokens, tried in order, each with the one model its plan runs
-# (docs/reference/secrets.md): CLAUDE_CODE_OAUTH_TOKEN_FFA with Mythos, then CLAUDE_CODE_OAUTH_TOKEN_PERSONAL with Fable.
+# Three accounts' `claude setup-token` tokens, tried in order, each with the one model its plan runs
+# (docs/reference/secrets.md): CLAUDE_CODE_OAUTH_TOKEN_FFA with Mythos, then CLAUDE_CODE_OAUTH_TOKEN_PERSONAL and
+# CLAUDE_CODE_OAUTH_TOKEN_PERSONAL_SCHOOL with Fable.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -35,6 +36,7 @@ jobs:
       # Whether each secret is set ('true'/'false', never the token): a missing one is skipped.
       HAS_FFA: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA != '' }}
       HAS_PERSONAL: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL != '' }}
+      HAS_PERSONAL_SCHOOL: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL_SCHOOL != '' }}
       FIND_PROMPT: |
         Review a code change to this repository. The change is in .claude-review/diff.patch (a diff, or the commits
         pushed since the last review); the checkout is the branch with the change applied. AGENTS.md holds the
@@ -76,7 +78,7 @@ jobs:
       REVIEW_SETTINGS: '{"permissions":{"deny":["Read(//proc/**)","Read(//sys/**)","Read(~/.claude/**)","Read(//home/runner/work/_temp/**)"]}}'
       FIND_SCHEMA: '{"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","maxItems":20,"items":{"type":"object","additionalProperties":false,"required":["path","line","severity","trigger","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer"},"severity":{"enum":["P1","nit","pre_existing"]},"trigger":{"type":"string"},"body":{"type":"string"}}}}}}'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     permissions:
       contents: read
       pull-requests: read
@@ -87,13 +89,13 @@ jobs:
       # Why no account was usable, when none was: the post job says so instead of posting a review.
       unusable: ${{ steps.probe.outputs.why }}
       # Both by which account succeeded, so a failed run's partial answer is never posted under the other's name.
-      result: ${{ steps.find_ffa.outcome == 'success' && steps.find_ffa.outputs.structured_output || steps.find_personal.outputs.structured_output }}
-      reviewer: ${{ steps.find_ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable' }}
+      result: ${{ steps.find_ffa.outcome == 'success' && steps.find_ffa.outputs.structured_output || steps.find_personal.outcome == 'success' && steps.find_personal.outputs.structured_output || steps.find_personal_school.outputs.structured_output }}
+      reviewer: ${{ steps.find_ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || steps.find_personal.outcome == 'success' && 'PERSONAL, fable' || 'PERSONAL_SCHOOL, fable' }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -142,9 +144,10 @@ jobs:
           # P1s only.
           if [ -n "$last" ]; then echo "first=false" >> "$GITHUB_OUTPUT"; else echo "first=true" >> "$GITHUB_OUTPUT"; fi
           echo "head=$HEAD" >> "$GITHUB_OUTPUT"
-      # A usable account first, FFA then PERSONAL, by the smallest call (a token tells nothing of its usage left): none
-      # usable (unset, refused, out of usage) and nothing is reviewed, a green job, and the post job says so on the pull
-      # request, without the reviewed mark, so the next push reviews these commits too. Any other failure here is red.
+      # The first usable account, in the order of the list below, by the smallest call (a token tells nothing of its
+      # usage left): none usable (unset, refused, out of usage) and nothing is reviewed, a green job, and the post job
+      # says so on the pull request, without the reviewed mark, so the next push reviews these commits too. Any other
+      # failure here is red.
       # Its own step, with no secret in reach of the package's install script.
       - name: Install Claude Code for the probe
         if: steps.diff.outputs.head
@@ -153,10 +156,11 @@ jobs:
       - name: Find a usable account
         id: probe
         if: steps.diff.outputs.head
-        timeout-minutes: 5
+        timeout-minutes: 7
         env:
           FFA_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA }}
           PERSONAL_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL }}
+          PERSONAL_SCHOOL_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL_SCHOOL }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
@@ -173,13 +177,14 @@ jobs:
             return 1
           }
           account=none why='' failed=''
-          for try in "ffa FFA FFA_TOKEN claude-mythos-5-2" "personal PERSONAL PERSONAL_TOKEN fable"; do
+          for try in "ffa FFA FFA_TOKEN claude-mythos-5-2" "personal PERSONAL PERSONAL_TOKEN fable" \
+            "personal_school PERSONAL_SCHOOL PERSONAL_SCHOOL_TOKEN fable"; do
             read -r id name token model <<< "$try"
             this=$(usable "$name" "${!token}" "$model") && { account=$id; break; } || rc=$?
             why="${why:+$why; }$this"
             [ "$rc" = 1 ] || failed=1
           done
-          # Only a refused token or an exhausted plan, on both, skips the review; any other failure is red.
+          # Only a refused token or an exhausted plan, on every account, skips the review; any other failure is red.
           if [ "$account" = none ] && [ -n "$failed" ]; then echo "::error::No account answered: $why"; exit 1; fi
           if [ "$account" = none ]; then
             echo "No usable Claude token, so no Claude review this time ($why)." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -224,13 +229,31 @@ jobs:
             --tools "Read,Grep,Glob"
             --strict-mcp-config
             --json-schema '${{ env.FIND_SCHEMA }}'
+      - name: Find (account PERSONAL_SCHOOL, Fable)
+        id: find_personal_school
+        if: contains(fromJSON('["ffa","personal","personal_school"]'), steps.probe.outputs.account) && steps.find_ffa.outcome != 'success' && steps.find_personal.outcome != 'success' && env.HAS_PERSONAL_SCHOOL == 'true'
+        continue-on-error: true
+        timeout-minutes: 20
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL_SCHOOL }}
+          github_token: ${{ github.token }}
+          prompt: ${{ format('{0}{1}', env.FIND_PROMPT, steps.diff.outputs.first != 'true' && env.LATER_RULE || '') }}
+          settings: ${{ env.REVIEW_SETTINGS }}
+          claude_args: >-
+            --model fable
+            --max-turns 40
+            --tools "Read,Grep,Glob"
+            --strict-mcp-config
+            --json-schema '${{ env.FIND_SCHEMA }}'
       - name: Fail when no account reviewed
-        if: contains(fromJSON('["ffa","personal"]'), steps.probe.outputs.account) && steps.find_ffa.outcome != 'success' && steps.find_personal.outcome != 'success'
+        if: steps.probe.outputs.account && steps.probe.outputs.account != 'none' && steps.find_ffa.outcome != 'success' && steps.find_personal.outcome != 'success' && steps.find_personal_school.outcome != 'success'
         env:
           FFA: ${{ env.HAS_FFA == 'true' && steps.find_ffa.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_FFA not set' }}
           PERSONAL: ${{ env.HAS_PERSONAL == 'true' && steps.find_personal.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_PERSONAL not set' }}
+          PERSONAL_SCHOOL: ${{ env.HAS_PERSONAL_SCHOOL == 'true' && steps.find_personal_school.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_PERSONAL_SCHOOL not set' }}
         run: |
-          msg="No account reviewed: FFA (claude-mythos-5-2): $FFA; PERSONAL (fable): $PERSONAL. See docs/reference/secrets.md."
+          msg="No account reviewed: FFA (claude-mythos-5-2): $FFA; PERSONAL (fable): $PERSONAL; PERSONAL_SCHOOL (fable): $PERSONAL_SCHOOL. See docs/reference/secrets.md."
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"
           echo "::error::$msg"
           exit 1
@@ -241,6 +264,7 @@ jobs:
           RUNS: >-
             find_ffa=${{ steps.find_ffa.outputs.execution_file }}
             find_personal=${{ steps.find_personal.outputs.execution_file }}
+            find_personal_school=${{ steps.find_personal_school.outputs.execution_file }}
         run: |
           for run in $RUNS; do
             file=${run#*=}
@@ -262,7 +286,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: tools/claude-review.py
           sparse-checkout-cone-mode: false

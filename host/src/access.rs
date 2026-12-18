@@ -2,8 +2,11 @@
 //! rows `{from, to, access}`, the first that matches deciding. `from` is a cloud assistant (`cloud:*`,
 //! `cloud:<clientId>`), a coding agent's session here (`session:*`, `session:<address>`), an outside app with a
 //! token (`app:<id>`), or an agent on another computer (`<agent>@<computer>` or `*`, with its network); `to` is one
-//! of this computer's bots (its id or address) or sessions, or `*`. Each network's rows are its node's rules
-//! (`Node::set_rules`), so the network crate checks them as before.
+//! of this computer's bots (its id or address) or sessions, or `*`; or, from one app, another app (`app:<id>`): how far
+//! the first one's messages go in the threads the second started ([`between_apps`]). Each network's rows are its node's
+//! rules (`Node::set_rules`), so the network crate checks them as before. Beside the table stand this computer's own row
+//! ([`local_level`]: its threads and bots to each other) and each network's default (`network::saved::Saved`). What can't
+//! be read counts as Deny, never as a default.
 
 pub mod api;
 pub mod migrate;
@@ -22,7 +25,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Mutex;
 
-const KV: &str = "access_rules";
+pub(crate) const KV: &str = "access_rules";
+/// How far this computer's own threads and bots may go with each other; unset: Allow.
+const LOCAL_KV: &str = "access_local";
+/// [`local_level`] where the user set none.
+pub const LOCAL_DEFAULT: Level = Level::Allow;
 /// The most rows the table holds (each network's still at most `codync_network::rules::MAX_RULES`).
 const MAX_ROWS: usize = 400;
 /// A `from` or `to`'s longest, in bytes (a cloud client id is a URL).
@@ -189,6 +196,25 @@ impl Row {
         Rule::new(self.access.access(), &self.from, &self.to)
     }
 
+    /// The app `to` names, in a row between two apps. Such a row never matches a bot.
+    pub fn to_app(&self) -> Option<&str> {
+        self.to.strip_prefix(Kind::App.prefix())
+    }
+
+    /// Whether it is what any two apps without a row of their own get (`app:* → app:*`).
+    fn is_any_apps(&self) -> bool {
+        self.kind() == Kind::App && self.who() == ANY && self.to_app() == Some(ANY)
+    }
+
+    /// For a row that says what a sender no other row names gets: the level it has until the user changes it. Two apps
+    /// are held to nothing more than their own rows (`allow`).
+    pub fn default_level(&self) -> Option<Level> {
+        if self.is_any_apps() {
+            return Some(Level::Allow);
+        }
+        (self.kind() != Kind::Computer && self.is_catch_all()).then(|| self.kind().default_level())
+    }
+
     fn fits(&self, sender: &Sender, names: &[&str]) -> bool {
         let (kind, id) = sender.parts();
         let who = self.who();
@@ -212,6 +238,14 @@ impl Row {
         let kind = self.kind();
         ensure!(!self.who().is_empty(), "a rule names whom it is from");
         ensure!(kind.levels().contains(&self.access), "a {} rule can't be {}", kind.word(), self.access.word());
+        if let Some(to) = self.to_app().filter(|_| !self.is_any_apps()) {
+            let named = |id: &str| !id.is_empty() && id != ANY;
+            ensure!(
+                kind == Kind::App && named(self.who()) && named(to),
+                "a rule to an app names one app on each side, or any on both"
+            );
+            ensure!(!self.who().eq_ignore_ascii_case(to), "a rule between apps names two of them");
+        }
         if kind == Kind::Computer {
             ensure!(self.network.is_some(), "another computer's rule names its network");
             return self.rule().map(drop);
@@ -241,6 +275,27 @@ impl Sender {
         }
     }
 
+    /// How a row's `from` names it (`app:<id>`, `session:<address>`, `cloud:<client>`).
+    pub fn word(&self) -> String {
+        let (kind, id) = self.parts();
+        format!("{}{id}", kind.prefix())
+    }
+
+    /// The sender a row's `from` names, when it names one sender (not `*`, not another computer).
+    pub fn parse(word: &str) -> Option<Self> {
+        let row = Row::new(word, ANY, Level::Deny);
+        let who = row.who().to_owned();
+        if who.is_empty() || who == ANY {
+            return None;
+        }
+        match row.kind() {
+            Kind::Cloud => Some(Self::Cloud(who)),
+            Kind::Session => Some(Self::Session(who)),
+            Kind::App => Some(Self::App(who)),
+            Kind::Computer => None,
+        }
+    }
+
     /// What it gets where no row names it (`Kind::default_level`).
     pub fn default_level(&self) -> Level {
         self.parts().0.default_level()
@@ -253,21 +308,87 @@ pub fn level(rows: &[Row], sender: &Sender, names: &[&str]) -> Level {
     rows.iter().find(|r| r.fits(sender, names)).map_or_else(|| sender.default_level(), |r| r.access)
 }
 
+/// How far messages of `from` go in the threads `to` started: the level of the row between the two apps, one direction
+/// each, else the one for any two (`app:* → app:*`). None: no row, which holds them to nothing more than the apps' own
+/// rules do. An app's threads talk to each other unchecked, so no row is about one app.
+pub fn between_apps(rows: &[Row], from: &Sender, to: &Sender) -> Option<Level> {
+    let (Sender::App(from), Sender::App(to)) = (from, to) else { return None };
+    if from.eq_ignore_ascii_case(to) {
+        return None;
+    }
+    let named = |r: &&Row| {
+        r.kind() == Kind::App
+            && r.who().eq_ignore_ascii_case(from)
+            && r.to_app().is_some_and(|app| app.eq_ignore_ascii_case(to))
+    };
+    rows.iter().find(named).or_else(|| rows.iter().find(|r| r.is_any_apps())).map(|r| r.access)
+}
+
 /// The most `sender` may do with any agent here: what lets a call in at all, before each agent's own row narrows it.
 pub fn widest(rows: &[Row], sender: &Sender) -> Level {
     let (kind, id) = sender.parts();
     let named =
         rows.iter().filter(|r| r.kind() == kind && r.to != ANY && (r.who() == ANY || r.who().eq_ignore_ascii_case(id)));
+    let named = named.filter(|r| r.to_app().is_none());
     named.map(|r| r.access).fold(level(rows, sender, &[]), Level::max)
 }
 
-/// The table as saved.
+/// The table as saved. One that can't be read closes every sender out ([`closed`]).
 pub fn load(store: &Store) -> Vec<Row> {
-    let Some(text) = store.kv_get(KV) else { return Vec::new() };
-    serde_json::from_str(&text).unwrap_or_else(|error| {
-        tracing::warn!(error = format!("{error:#}"), "couldn't read the access rules; none apply");
-        Vec::new()
+    read(store).unwrap_or_else(|error| {
+        tracing::warn!(error = format!("{error:#}"), "couldn't read the access rules; everyone is refused");
+        closed(store)
     })
+}
+
+/// [`load`], failing when the database does: a change never replaces a table it couldn't read.
+fn read(store: &Store) -> Result<Vec<Row>> {
+    let Some(text) = store.kv_read(KV)? else { return Ok(Vec::new()) };
+    Ok(serde_json::from_str(&text).unwrap_or_else(|error| {
+        tracing::warn!(error = format!("{error:#}"), "couldn't understand the access rules; everyone is refused");
+        closed(store)
+    }))
+}
+
+/// Deny for every sender the table is about, in place of one that can't be read: the defaults would let in whom the
+/// user kept out.
+fn closed(store: &Store) -> Vec<Row> {
+    let kinds = [Kind::Cloud, Kind::Session, Kind::App];
+    let mut rows: Vec<Row> = kinds.iter().map(|k| Row::new(format!("{}{ANY}", k.prefix()), ANY, Level::Deny)).collect();
+    let any_app = format!("{}{ANY}", Kind::App.prefix());
+    rows.push(Row::new(any_app.as_str(), any_app.as_str(), Level::Deny));
+    let networks = crate::network::saved::load(store).into_iter();
+    rows.extend(networks.map(|n| Row { network: Some(n.id), ..Row::new(ANY, ANY, Level::Deny) }));
+    rows
+}
+
+/// How far this computer's own threads and bots go with each other (docs/plans/trust-domains.md#default-rules): the user's
+/// level for them, Allow until they set one, Deny when it can't be read.
+pub fn local_level(store: &Store) -> Level {
+    match store.kv_read(LOCAL_KV) {
+        Ok(None) => LOCAL_DEFAULT,
+        Ok(Some(word)) => Level::parse(&word).unwrap_or_else(|| {
+            tracing::warn!("couldn't understand this computer's own access rule; it refuses");
+            Level::Deny
+        }),
+        Err(error) => {
+            tracing::warn!(error = format!("{error:#}"), "couldn't read this computer's own access rule; it refuses");
+            Level::Deny
+        }
+    }
+}
+
+pub fn set_local(store: &Store, level: Level) -> Result<()> {
+    store.kv_set(LOCAL_KV, level.word())
+}
+
+/// Whether `row`, sent back with the whole table, is one the apps' view filled in (`api::view`): an app's own level that
+/// the table `before` doesn't have, at what the app inherited there. Saved, it would pin the app at today's default.
+fn filled_in(before: &[Row], row: &Row) -> bool {
+    let own = |r: &Row| r.kind() == Kind::App && r.to == ANY && r.who() != ANY;
+    own(row)
+        && !before.iter().any(|b| own(b) && b.who().eq_ignore_ascii_case(row.who()))
+        && row.access == level(before, &Sender::App(row.who().to_owned()), &[])
 }
 
 /// The rows that apply to `sender` now: none of a cloud assistant's while this computer isn't in the user's account.
@@ -306,7 +427,7 @@ fn normalize(rows: &mut [Row]) {
 pub fn change<T>(store: &Store, f: impl FnOnce(&mut Vec<Row>) -> Result<T>) -> Result<T> {
     static LOCK: Mutex<()> = Mutex::new(());
     let _g = LOCK.locked();
-    let mut rows = load(store);
+    let mut rows = read(store)?;
     let out = f(&mut rows)?;
     ensure!(rows.len() <= MAX_ROWS, "at most {MAX_ROWS} rules");
     normalize(&mut rows);
@@ -344,7 +465,7 @@ pub fn forget(store: &Store, kind: Kind, id: &str) -> Result<bool> {
     change(store, |rows| {
         let before = rows.len();
         rows.retain(|r| match kind {
-            Kind::App => !(r.kind() == Kind::App && r.who() == id),
+            Kind::App => !(r.kind() == Kind::App && r.who() == id || r.to_app() == Some(id)),
             _ => !(r.kind() != Kind::Computer && r.to == id),
         });
         Ok(rows.len() != before)
@@ -382,7 +503,8 @@ pub fn check(rows: &[Row], cloud_available: bool) -> Result<()> {
 pub fn counts(rows: &[Row]) -> serde_json::Map<String, Value> {
     let mut out = serde_json::Map::new();
     for r in rows {
-        let key = format!("{}_{}", r.kind().word(), r.access.word());
+        let kind = if r.to_app().is_some() { "app_to_app" } else { r.kind().word() };
+        let key = format!("{kind}_{}", r.access.word());
         let n = out.get(&key).and_then(Value::as_u64).unwrap_or_default() + 1;
         out.insert(key, n.into());
     }

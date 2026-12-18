@@ -155,7 +155,8 @@ reads the models of one only when a bot has run on it ([model selection](marketp
   `<data dir>/node/<version>`. `node::npm` (`codync-host npm …`) runs npm on the computer's Node, else on Codync's,
   whose global installs go to `<data dir>/node/global` so they outlive a Node update. Older Codync Nodes are removed.
 - **A registry build** (`registry.rs`): fetched only when it is tried. The registry JSON is refreshed once a day
-  (`refresh_loop`; a failed refresh keeps the cached copy) and is **untrusted input**: an id, version or command
+  (`refresh_loop`; a failed refresh keeps the cached copy; with none, as on a new host that
+  starts offline, it is tried again after 5 s, then twice as long each time, up to every 10 minutes) and is **untrusted input**: an id, version or command
   becomes a path, so each must be one plain path component or a relative path that stays inside its folder. A build
   is one of three kinds (`launch_kind`), tried in this order:
 
@@ -342,7 +343,7 @@ this: [a login that stops working](marketplace.md#a-login-that-stops-working).
 - **Models** (`acp/models.rs`): `catalog` builds an agent's model list from a `session/new` answer (its
   `configOptions`, or the older `models` field), with each model's reasoning settings. Settings that depend on the
   model are read by switching a session **made for this alone** to each model in turn, never a session that does
-  work. Cursor lists them only through its own `cursor/list_available_models`, and names a variant
+  work, for 30 s at most: models not reached are listed without settings (`settingsUnread`). Cursor lists them only through its own `cursor/list_available_models`, and names a variant
   `model[effort=high,fast=true]` (`cursor_variant`). `check_options` refuses a setting the model doesn't list. In
   the apps: [model selection](marketplace.md#model-selection).
 - **Fast mode** (`config.rs`): Claude's (`fast`) and Codex's (`fast-mode`) session option, a boolean or an on/off
@@ -404,7 +405,8 @@ Two agents lose servers an app asks for, and the crate gets them through.
 - **An agent's skill files** (`skill_files.rs`): `skill_files::find(agent, project, home, name)` gives the
   `SKILL.md` of a skill the agent lists as a `/` command, from the folders that agent reads and in its own order
   (Claude Code: `~/.claude/skills` before the project's, never `.agents/skills`; others: the project's first, with
-  the Agent Skills `.agents/skills`), for a plain name only; a plugin's or bundled skill isn't found. Codync's use:
+  the Agent Skills `.agents/skills` after the agent's own folder, such as DeepSeek Harness's `.dsh/skills`), for a plain
+  name only; a plugin's or bundled skill isn't found. Codync's use:
   [commands](marketplace.md#commands).
 
 ## The agent's own memory

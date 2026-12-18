@@ -29,6 +29,7 @@ import com.codync.android.core.AgentBackend
 import com.codync.android.core.readyLogins
 import com.codync.android.core.AgentModels
 import com.codync.android.core.Bot
+import com.codync.android.core.chainModel
 import com.codync.android.core.Login
 import com.codync.android.core.ModeChoice
 import com.codync.android.core.LoginSeat
@@ -42,7 +43,7 @@ import com.codync.android.design.*
 private enum class PickerStage { Closed, Agents, Models, Settings }
 
 /** A row of the agent or model list (iOS `AgentModelPicker.Choice`); [suggested] labels it Suggested. */
-private class Choice(val name: String, val on: Boolean, val suggested: Boolean = false, val pick: () -> Unit)
+private class Choice(val name: String, val on: Boolean, val suggested: Boolean = false, val note: String? = null, val pick: () -> Unit)
 
 /** Why a fallback editor suggests another login of the bot's own agent (its ⓘ). */
 internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up the same session, so nothing of the conversation is lost."
@@ -62,6 +63,10 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
     mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: CompactionControl? = null, expanded: Boolean = false, loginProfile: String? = null, store: AppStore? = null, suggested: List<Login> = emptyList(),
     /** The saved bot whose permission modes this picker changes; its scoped list never feeds models or Fast mode. */
     botId: String? = null,
+    /** Logins listed but not to be picked now: their model list hasn't come, and their default model runs elsewhere. */
+    unavailable: Set<Login> = emptySet(),
+    /** Models not to be picked ("" the agent's default): the chain's other steps run them on this login. */
+    taken: Set<String> = emptySet(),
     agentDetails: @Composable () -> Unit = {}) {
     val models = rememberModelCatalog(state, load, backend, loginProfile, botId)
     val catalog = models.catalog
@@ -111,20 +116,21 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                     if (models.loading) Spinner(12.dp) else IconButton(if (models.failure == null) "Refresh model list" else "Retry model list", "arrow.clockwise") { models.retry++ }
                 }
                 val rows = if (stage == PickerStage.Agents) agents.sortedByDescending { it.login in suggested }.map { seat ->
-                    Choice(seat.name, seat.login == current, suggested = seat.login in suggested) {
+                    Choice(seat.name, seat.login == current, suggested = seat.login in suggested, note = "Model list not loaded".takeIf { seat.login in unavailable }) {
                         if (seat.login != current) chooseAgent?.invoke(seat.login); open(PickerStage.Models)
                     }
                 } else modelChoices.map { (id, name) ->
-                    Choice(name, id == value) { if (id != value) choose(id.ifEmpty { null }, emptyMap()); open(PickerStage.Settings) }
+                    Choice(name, id == value, note = "Already in this list".takeIf { id != value && id in taken }) { if (id != value) choose(id.ifEmpty { null }, emptyMap()); open(PickerStage.Settings) }
                 }
                 val choices = rows.filter { it.name.contains(query, ignoreCase = true) }
                 val scroll = rememberScrollState()
                 // The rows blur under the edges into the card's fill (an outlined card has none: the page shows).
                 val ground = if (LocalCardStyle.current == CardStyle.Outlined) Palette.background else Palette.surface
                 ScrollEdges(scroll, Modifier.heightIn(max = 180.dp), ground) { Column(Modifier.verticalScroll(scroll)) {
-                    for (choice in choices) Row(Modifier.fillMaxWidth().clickable(onClick = choice.pick)
+                    for (choice in choices) Row(Modifier.fillMaxWidth().clickable(enabled = choice.note == null, onClick = choice.pick)
                         .padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(choice.name, Modifier.weight(1f), style = Type.body, color = Palette.text)
+                        Text(choice.name, Modifier.weight(1f), style = Type.body, color = if (choice.note == null) Palette.text else Palette.secondary)
+                        choice.note?.let { Text(tr(it), Modifier.padding(end = 6.dp), style = Type.caption, color = Palette.secondary) }
                         if (choice.suggested) Text(tr("Suggested"), Modifier.padding(end = 6.dp), style = Type.caption, color = Palette.secondary)
                         if (choice.on) Symbol("checkmark", size = 12.dp, tint = Palette.text)
                     }
@@ -135,8 +141,18 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                         Symbol("plus", size = 12.dp, tint = Palette.secondary)
                     }
                 } }
-                if (stage == PickerStage.Models && (backend == "custom" || (!models.loading && catalog?.models.isNullOrEmpty())))
-                    PlainTextField(value, { choose(it.ifEmpty { null }, emptyMap()) }, prompt = "Default", singleLine = true)
+                if (stage == PickerStage.Models && (backend == "custom" || (!models.loading && catalog?.models.isNullOrEmpty()))) {
+                    var typed by remember(backend, loginProfile, value) { mutableStateOf(value) }
+                    val currentKey = chainModel(value).orEmpty()
+                    val typedKey = chainModel(typed).orEmpty()
+                    val blocked = typedKey != currentKey && typedKey in taken
+                    PlainTextField(typed, { next ->
+                        typed = next
+                        val key = chainModel(next).orEmpty()
+                        if (key == currentKey || key !in taken) choose(next.ifEmpty { null }, emptyMap())
+                    }, prompt = "Default", singleLine = true)
+                    if (blocked) Text(tr("Already in this list"), style = Type.caption, color = Palette.secondary)
+                }
             }
             for (option in modelOptions) {
                 if (option.isReasoning) {

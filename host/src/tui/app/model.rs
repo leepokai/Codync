@@ -318,6 +318,25 @@ impl Entry {
         if self.kind == Kind::Decision { self.choices() } else { self.options().into_iter().map(|o| o.0).collect() }
     }
 
+    /// What a thread was told: the host's words, another thread's or an outside app's (`mcp`), never typed by the user.
+    pub fn told(&self) -> bool {
+        self.kind == Kind::User && (self.data["from"] == "host" || self.data["mcp"].is_object())
+    }
+
+    /// The thread whose question this chat's notice tells of (`threadAsk`), which `↵` opens: its task's id.
+    pub fn thread_ask(&self) -> Option<&str> {
+        (self.kind == Kind::Notice).then(|| self.data["threadAsk"]["taskId"].as_str()).flatten()
+    }
+
+    /// In a conversation between bots, the author's thread that asked, which `↵` opens: its bot's and its task's ids;
+    /// none where the host hides which it is.
+    pub fn asking_thread(&self) -> Option<(&str, &str)> {
+        let from = &self.data["fromThread"];
+        (self.kind == Kind::Agent && from["titleHidden"] != true)
+            .then(|| Some((from["botId"].as_str()?, from["taskId"].as_str()?)))
+            .flatten()
+    }
+
     /// A message of the user's waiting for its turn: it shows above the composer, not in the chat.
     pub fn queued(&self) -> bool {
         self.kind == Kind::User && self.data["status"] == "queued"

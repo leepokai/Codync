@@ -68,6 +68,10 @@ data class OlderThreads(
         return copy(kept = kept.filterNot { it.botId == botId && it.task.id in ids } + left.map { OlderThread(botId, it) })
     }
 
+    /** [thread], read on its own (a chat's row opened it): listed over its paged row, moving no page. */
+    fun found(thread: OlderThread): OlderThreads =
+        copy(kept = kept.filterNot { it.botId == thread.botId && it.task.id == thread.task.id } + thread)
+
     /** [taskId] of [botId] dropped (`dropWork`): out of the list, and not kept once it leaves its bot's `work`. */
     fun drop(botId: String, taskId: String): OlderThreads = copy(
         threads = threads.filterNot { it.botId == botId && it.task.id == taskId },

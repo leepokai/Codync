@@ -184,7 +184,7 @@ import kotlinx.coroutines.delay
         Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
             bottom = with(density) { composerHeight.toDp() } + 8.dp), indicatorTop = top + 50.dp, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
             rewind = rewind, addFallback = { details = DetailsRequest.fallbacks(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
-            openThread = { details = DetailsRequest(thread = it) },
+            openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
             found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
             openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) })
     }
@@ -300,7 +300,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
 @Composable private fun Transcript(bot: Bot, state: AppState, store: AppStore, connect: ConnectionRequestActions, padding: PaddingValues,
     indicatorTop: Dp, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, rewind: ((Entry) -> Unit)?,
     addFallback: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
-    openCall: (String) -> Unit, openThread: (String) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit,
+    openCall: (String) -> Unit, openThread: (String, AnalyticsEvent?) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit,
     openMemberThread: (String, String) -> Unit) {
     // A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
     // member's chat once the task left its work.
@@ -358,7 +358,9 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                     val routine = item.entry.data.text("routineId").takeIf { item.entry.kind == "notice" }
                     // `Planning · …` and `Working from plan · …` open the plan thread, in the bot's details.
                     val plan = item.entry.planLink.takeIf { item.entry.kind == "notice" && bot.kind != "group" }
-                    if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id) }
+                    val ask = item.entry.threadAsk
+                    if (ask != null) ThreadAskRow(ask) { openThread(ask.taskId, AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Question)) }
+                    else if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id, null) }
                     else if (routine != null) RoutineNotice(item.entry, item.runs, retrying = "retry:" + item.entry.id in state.busy,
                         retry = { store.retryRoutineRun(item.entry) }) { openRoutine(routine) }
                     else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = 6.dp)) {
@@ -374,10 +376,17 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                             // `quote_opened` shows `found: false` often.
                             Analytics.capture(AnalyticsEvent.QuoteOpened(items.any { (it as? ChatItem.Message)?.entry?.id == id }))
                             openQuote(id)
-                        }, openGroupTask = { link -> openGroupTask(state, link) })
+                        }, openGroupTask = { link -> openGroupTask(state, link) }, openAsker = { member, task ->
+                            state.bots.firstOrNull { it.id == member }?.let { asker ->
+                                store.openThread(asker, task) {
+                                    Analytics.capture(AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Question))
+                                    openMemberThread(member, task)
+                                }
+                            }
+                        })
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
-                is ChatItem.Conversation -> ConversationLinkRow(item.entries, state, store)
+                is ChatItem.Conversation -> ConversationLinkRow(bot.id, item.entries, state, store)
             }
             } }
         }

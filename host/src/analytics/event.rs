@@ -17,6 +17,13 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// The relay stopped answering, or taking data, on a connection that looked open (`after`, `relay`).
+    RelayConnectionDead,
+    /// `host.log` passed its 10 MB while the host ran and moved to `host.log.1` (`logging::rotate_loop`).
+    HostLogRotated,
+    /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
+    /// (`watchdog::fell_behind`).
+    HostFellBehind,
     /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
     /// on the same port; once per host run.
     LocalTokenRejected,
@@ -88,6 +95,11 @@ pub enum Event {
     /// As the host started, what the plugins' `<plugin>:<name>` commands in saved lists are: skills (chips),
     /// commands, or unknown, a plugin layout Codync doesn't read (`codync_agent::skill_files::plugin_entry`).
     PluginSkillsChecked,
+    /// An agent's own skills folder holds skills Codync doesn't read, so its list misses them (`agent::gear`).
+    AgentSkillsUnread,
+    /// A host without a saved ACP registry couldn't download it: `outcome` `failed` at the first try, `recovered` when
+    /// a later one got it (`codync_agent::registry::FirstDownload`). Before 2.64.3 the next try was a day later.
+    AgentRegistryMissing,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
@@ -213,9 +225,11 @@ pub enum Event {
     OwnFolderSaveFailed,
     /// Codync started summarizing a bot's chat (`agent::bot::compaction`).
     ContextCompacted,
-    /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized
-    /// (`reason`: `analytics::CompactionFailure`).
+    /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized, or Claude
+    /// Code's compaction left no summary (`reason`: `analytics::CompactionFailure`).
     ContextCompactionFailed,
+    /// A full chat is offered a new conversation, as compacting it again wouldn't help (`reason`: `LoopGuard`).
+    ContextRolledOver,
     UsageReadFailed,
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
     ModelListFetched,
@@ -332,6 +346,10 @@ pub enum Event {
     /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
     /// Codex on a config provider that needs no ChatGPT login wrongly said so, fixed in 2.58.1).
     SignInAskedBeforeFirst,
+    /// A bot's sign-in card waited on an agent the bot no longer runs as its own, and was cancelled (`agent`: the
+    /// card's; `stage`: `switched` when the bot moved to another agent or login, `answered` when its own agent answered
+    /// with the card still there, which is bug #1118, fixed in 2.64.3).
+    StaleSignInCard,
     ConnectionRequestExpired,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
@@ -368,7 +386,7 @@ pub enum Event {
     ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
-    /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`,
+    /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
     ThreadSettled,
@@ -382,12 +400,17 @@ pub enum Event {
     ThreadReplied,
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
+    /// A message crossed trust domains (`from`, `to`: `local` | `app` | `session` | `cloud`; `via`: `tell` |
+    /// `ask_chat` | `request` | `answer` | `thread_send`; `level`; `outcome`: `sent` | `refused` | `cant_hold`).
+    CrossDomainMessage,
     /// A thread was told its changes would conflict with another thread's (`files`).
     ThreadOverlapNoticed,
     /// Looking for threads whose changes conflict failed for a thread (`stage`), once a host run.
     ThreadOverlapFailed,
     /// A thread's wait for another thread's answer ended.
     ThreadWaitEnded,
+    /// A thread's message never reached the thread it was for (`after`, `told`: whether the sender heard so).
+    ThreadMessageUndelivered,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
@@ -460,6 +483,8 @@ pub enum Event {
     VoiceCallFinished,
     /// How one engine of a call fared (time to ready, reconnects, a phase stuck, failure).
     VoiceCallQuality,
+    /// A transcription or a text to speech request failed; one that worked reports nothing.
+    VoiceRequestFailed,
     /// A desktop window's crashed page loaded again, or crashed too often and stays down.
     WindowRecovery,
     /// A disconnected SSH computer's connection attempt reached a step it no longer shows (desktop).
@@ -499,15 +524,23 @@ pub enum Event {
     FileShared,
     /// A voice note played from its start, or failed to (`outcome`).
     VoiceNotePlayed,
+    /// Dictation's open microphone delivered its first sound late (`delay_ms`, `pill_shown`).
+    DictationSoundLate,
     /// A shared PDF or text file shown in the app, or why it couldn't be (`kind`, `outcome`).
     FilePreviewOpened,
     /// A bot's `send_message` or `send_file` with `reply_to` (`tool`), quoted or sent without it (`outcome`).
     BotQuoted,
+    /// A bot's message, reaction, file, card or a press on a card that its bot's actor didn't take in time, taken back
+    /// so it never happens later (`tool`, #1117).
+    BotSendWithdrawn,
+    /// A Codync tool call whose MCP server got no answer from the host it had reached (`server`): it may have been done.
+    ToolCallUnanswered,
     CredentialSaved,
     /// Every saved credential deleted, for a computer whose key is gone (`outcome`).
     CredentialsReset,
     AgentSetupStarted,
-    /// An install (or Codync's Node.js) ended, with or without a client watching (`step`, `outcome`, `agent`).
+    /// An install (or Codync's Node.js) or a terminal sign-in (`loginMode`) ended, with or without a client watching
+    /// (`step`, `outcome`, `agent`).
     AgentSetupFinished,
     /// An agent was turned on or off for new picks (`agent`, `enabled`).
     AgentEnabledChanged,
@@ -626,6 +659,9 @@ impl Event {
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::RelayConnectionDead => "relay_connection_dead",
+            Self::HostLogRotated => "host_log_rotated",
+            Self::HostFellBehind => "host_fell_behind",
             Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
@@ -674,6 +710,8 @@ impl Event {
             Self::AgentCommandSent => "agent_command_sent",
             Self::AgentSkillsRemarked => "agent_skills_remarked",
             Self::PluginSkillsChecked => "plugin_skills_checked",
+            Self::AgentSkillsUnread => "agent_skills_unread",
+            Self::AgentRegistryMissing => "agent_registry_missing",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
             Self::CommandBubbleUnresolved => "command_bubble_unresolved",
@@ -726,6 +764,7 @@ impl Event {
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
             Self::ContextCompactionFailed => "context_compaction_failed",
+            Self::ContextRolledOver => "context_rolled_over",
             Self::UsageReadFailed => "usage_read_failed",
             Self::ModelListFetched => "model_list_fetched",
             Self::AgentMcpRead => "agent_mcp_read",
@@ -781,6 +820,7 @@ impl Event {
             Self::ConnectorHealthChanged => "connector_health_changed",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
+            Self::StaleSignInCard => "stale_sign_in_card",
             Self::ConnectionRequestExpired => "connection_request_expired",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
@@ -799,9 +839,11 @@ impl Event {
             Self::WorkTold => "work_told",
             Self::ThreadReplied => "thread_replied",
             Self::ThreadMessaged => "thread_messaged",
+            Self::CrossDomainMessage => "cross_domain_message",
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
             Self::ThreadOverlapFailed => "thread_overlap_failed",
             Self::ThreadWaitEnded => "thread_wait_ended",
+            Self::ThreadMessageUndelivered => "thread_message_undelivered",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
             Self::RunReplied => "run_replied",
@@ -835,6 +877,7 @@ impl Event {
             Self::VoiceCallStarted => "voice_call_started",
             Self::VoiceCallFinished => "voice_call_finished",
             Self::VoiceCallQuality => "voice_call_quality",
+            Self::VoiceRequestFailed => "voice_request_failed",
             Self::WindowRecovery => "window_recovery",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
             Self::SshConnectProblem => "ssh_connect_problem",
@@ -860,8 +903,11 @@ impl Event {
             Self::VoiceNoteSent => "voice_note_sent",
             Self::FileShared => "file_shared",
             Self::VoiceNotePlayed => "voice_note_played",
+            Self::DictationSoundLate => "dictation_sound_late",
             Self::FilePreviewOpened => "file_preview_opened",
             Self::BotQuoted => "bot_quoted",
+            Self::BotSendWithdrawn => "bot_send_withdrawn",
+            Self::ToolCallUnanswered => "tool_call_unanswered",
             Self::CredentialSaved => "credential_saved",
             Self::CredentialsReset => "credentials_reset",
             Self::AgentSetupStarted => "agent_setup_started",

@@ -239,6 +239,10 @@ impl Actor {
         let inferred = record_usage(&mut conn.usage, &sid, used, size);
         if !conn.reports_compaction && inferred {
             self.compacted(&format!("usage-{}", now_ms()), None);
+            // The report that showed the compaction is already from after it.
+            if let Some(conn) = self.conn.as_mut() {
+                conn.usage.insert(sid, (used, size));
+            }
         }
     }
 
@@ -260,6 +264,10 @@ impl Actor {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
                 return;
             }
+        }
+        // Its last reading is from before the summary: the next one gives what the compaction left.
+        if let Some(conn) = self.conn.as_mut() {
+            conn.usage.remove(&sid);
         }
         if let Err(error) = memory::compacted(&self.hub.store, self.cfg.owner(), &sid) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
@@ -299,6 +307,7 @@ impl Actor {
     /// when that's due.
     pub(super) fn after_turn(&mut self, done: &Done) {
         let compacting = self.settle_compaction(done);
+        self.settle_summary(done);
         if let Ok(answer) = done
             && answer["usage"].is_object()
         {
@@ -349,9 +358,13 @@ impl Actor {
             Some(handoff::Reason::Long) if self.hub.store.kv_get(&long_kept_key(&self.cfg.id)) == Some(sid.clone()) => {
             }
             Some(reason) => {
-                if self.draft_handoff(&sid, reason) && reason == handoff::Reason::Long {
-                    let at = self.threshold();
-                    crate::analytics::context_compacted(&self.hub, &self.cfg.backend, false, at, CompactBy::Rollover);
+                if self.draft_handoff(&sid, reason) {
+                    let (agent, at) = (&self.cfg.backend, self.threshold());
+                    if let Decision::Rollover(guard) = decision {
+                        crate::analytics::context_rolled_over(&self.hub, agent, at, guard);
+                    } else {
+                        crate::analytics::context_compacted(&self.hub, agent, false, at, CompactBy::Rollover);
+                    }
                 }
             }
             None if decision == Decision::Compact => self.queue.push_back(Queued::Compact { idle: false }),
@@ -369,11 +382,6 @@ impl Actor {
             && self.conn.as_ref().is_some_and(|c| !c.reports_compaction);
         if unconfirmed {
             self.compacted(&format!("command-{}", now_ms()), None);
-            // The usage it last reported is from before the summary: the next report starts afresh, giving this
-            // compaction's result instead of reading as another compaction.
-            if let (Some(conn), Some(sid)) = (self.conn.as_mut(), self.turn_session.as_deref()) {
-                conn.usage.remove(sid);
-            }
         }
         let failure = match done {
             Err(_) => Some(CompactionFailure::TurnFailed),
@@ -386,11 +394,21 @@ impl Actor {
         self.compacting.take()
     }
 
+    /// Tells when a compaction Claude Code reported in the turn that just ended, whoever started it, left no summary:
+    /// its line in the chat and the next handoff then go without one. The notice is forgotten either way, so each
+    /// compaction is told once.
+    fn settle_summary(&mut self, done: &Done) {
+        let Some(notice) = self.compaction_notice.take().and_then(|id| self.hub.store.entry(&id)) else { return };
+        if done.is_ok() && summary_missing(self.adapter(), &notice.data) {
+            crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, CompactionFailure::NoSummary);
+        }
+    }
+
     /// The new conversation the end-of-turn decision starts from a handoff, and why: a rollover, or a compaction for
     /// an agent that lists no command for it.
     fn rollover_reason(&self, decision: Decision) -> Option<handoff::Reason> {
         match decision {
-            Decision::Rollover => Some(handoff::Reason::Full),
+            Decision::Rollover(_) => Some(handoff::Reason::Full),
             Decision::Compact if self.compact_command().is_none() => Some(handoff::Reason::Long),
             Decision::Compact | Decision::Keep => None,
         }
@@ -541,9 +559,24 @@ fn compacted_by_usage(before: Option<u64>, used: u64) -> bool {
     before.is_some_and(|before| before >= COMPACTED_FROM && used < before / 2)
 }
 
+/// Whether a compaction's notice lacks the summary its agent should have sent: Claude Code writes one after every
+/// compaction, the other agents report none.
+fn summary_missing(adapter: Adapter, notice: &Value) -> bool {
+    adapter == Adapter::Claude && notice["compaction"]["summary"].is_null()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_claudes_compaction_is_missing_a_summary_it_never_sent() {
+        let notice = |summary: Value| json!({"compaction": {"summary": summary, "byHost": false}});
+        assert!(summary_missing(Adapter::Claude, &notice(Value::Null)));
+        assert!(!summary_missing(Adapter::Claude, &notice("Summary: ...".into())));
+        assert!(!summary_missing(Adapter::Codex, &notice(Value::Null)), "Codex reports no summary");
+        assert!(!summary_missing(Adapter::Other, &notice(Value::Null)));
+    }
 
     #[test]
     fn a_halved_context_reads_as_a_compaction() {

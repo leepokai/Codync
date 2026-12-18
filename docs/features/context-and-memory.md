@@ -175,8 +175,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   "密碼是 1234"), a card number that passes Luhn (published test cards excepted) and a Taiwan ID that passes its
   checksum (a number with no checksum, an SSN or an account number, isn't looked for). "Password reset flow uses argon2id" or "API key renewal is due" pass;
   the refusal names what was found (`github-pat`, `password`), never the value. The lines a change brings in are
-  checked one by one and, for secrets, together, as a key block spans lines. Lines already there aren't checked
-  again. Sizes and a note's description only warn (`codync_mem::check::Warning`): `edit_memory` answers `saved`
+  checked one by one and, for secrets, together, as a key block spans lines. Secrets are also compared across the
+  whole file (`check::secrets_added`): a change that leaves the file holding a secret value it didn't hold before is
+  refused, so a key block finished over two edits is caught, while a secret already there doesn't block edits around
+  it. Other lines already there aren't checked again. Sizes and a note's description only warn (`codync_mem::check::Warning`): `edit_memory` answers `saved`
   with `warnings` and a `note` the bot reads, and a change made with the bot's own file tools is told on the
   session's next message, as a put-back is. In a turn the user started in the bot's own chat
   (`Runtime.message`; a message the host wrote in the user's place doesn't count), the bot may change anything.
@@ -509,6 +511,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 A reply stays in its chat's session, and its quote stays out of what memory takes as the user's words; see [groups and replies](groups-and-replies.md). The user's words in a group feed each member's dreaming (add-only); delegated requests don't feed it.
 - Secret detection finds values with a known shape (gitleaks' rules: key prefixes, PEM blocks, JWTs, high-entropy
   assignments) and a person's (a password given after its label, a card number that passes Luhn, a Taiwan ID with
-  a valid checksum). A password of letters alone ("password is sunshine") or a secret
+  a valid checksum). A password's closing sentence punctuation isn't part of it ("Password is required." passes),
+  but a quoted one keeps it (`password: "sunshine!"` is refused). A password of letters alone ("password is sunshine") or a secret
   in a shape no rule knows passes, and an order number that happens to pass Luhn, or a ticket number shaped and
   checksummed like a Taiwan ID, is refused. gitleaks' rules scoped to a file path (`.tf`, `.php`) don't apply.

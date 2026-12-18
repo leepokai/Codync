@@ -15,7 +15,7 @@ const SUBAGENTS = { light: 0, standard: 2, full: 4 }
 export const LIGHT_LINES = 40
 export const LIGHT_FILES = 3
 
-// What a path is, first match wins. `full` names why it needs the full tier; `platforms: 'all'` adds Linux and Windows.
+// What a path is, first match wins. `full` names why it needs the full tier; `platforms: 'all'` adds Linux (Windows is CI's).
 // `specs: 'all'` reaches every view (the whole Playwright suite in the full tier, else the specs that name the path),
 // `'match'` the specs whose names match the path, `'none'` none.
 // `inert` paths never count toward the tier; paths with neither specs nor phones count toward it but walk no app.
@@ -202,7 +202,8 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast, os = p
   const runtime = kinds.filter((k) => !k.inert)
   const { tier, asked, reasons, areas, lines } = pickTier(runtime, changed, { force, atLeast })
   const desktop = pickSpecs(runtime, tier, specs, history)
-  // Linux and Windows too for platform code, packaging and the main process, or when someone asked for the full tier.
+  // Linux too for platform code, packaging and the main process, or when someone asked for the full tier (Windows runs
+  // in CI: desktop-e2e.yml's Windows job, docs/guides/test-stack.md#windows-in-ci).
   const platforms = tier === 'full' && (asked === 'full' || runtime.some((k) => k.platforms === 'all')) ? 'all' : 'this'
   return {
     tier,

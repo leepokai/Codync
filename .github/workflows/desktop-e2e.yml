@@ -39,9 +39,10 @@ jobs:
     secrets:
       CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
 
-  # Whether Windows runs: always, but on a PR into dev only when it touches what behaves differently there: the
-  # desktop main process (which runs the host service), the host's service, its supervisor and its shell, the sandbox
-  # these specs run on, a file named for Windows, or Windows-only code (docs/guides/test-stack.md#windows-in-ci).
+  # Whether Windows runs: always, but on a PR into dev only when it touches what behaves differently there: what
+  # after-code-change's full tier names for Linux and Windows (tools/after-code-change/plan.mjs: the desktop main process
+  # and preload, its packaging, the host's service, screen and shell), the host's binaries and the app's host check,
+  # the sandbox these specs run on, a file named for Windows, or Windows-only code (docs/guides/test-stack.md#windows-in-ci).
   scope:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -56,7 +57,7 @@ jobs:
       - id: scope
         env:
           INTO_DEV: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' }}
-          PATHS: '^(apps/desktop/src/main/|apps/desktop/src/shared/host-|apps/desktop/tools/(dev|native-host)\.mjs$|apps/desktop/e2e/(sandbox\.ts$|own-host/|playwright)|host/src/service/|host/src/bin/|host/crates/agent/src/shell\.rs$|\.github/workflows/desktop-e2e|tools/ci-desktop-host)|^(apps/desktop|host)/.*windows'
+          PATHS: '^(apps/desktop/src/(main|preload)/|apps/desktop/src/shared/host-|apps/desktop/(electron-builder[^/]*|package(-lock)?\.json|native/|resources/)|apps/desktop/tools/(dev|native-host)\.mjs$|apps/desktop/e2e/(sandbox\.ts$|own-host/|playwright)|host/src/(service|screen|bin)/|host/crates/agent/src/shell\.rs$|\.github/workflows/desktop-e2e|tools/ci-desktop-host)|^(apps/desktop|host)/.*windows'
           CODE: '^[+-].*(cfg\(windows\)|target_os = "windows"|win32|isWindows)'
         run: |
           windows=true

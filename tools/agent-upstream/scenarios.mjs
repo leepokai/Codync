@@ -549,26 +549,31 @@ const limit = {
   },
 };
 
-/** A usage reading of an agent with no plan login (the check's mock key): `/usage`, `agy usage` and Grok's or Copilot's
- * quota request find nothing to read, which is a skipped reading, never a failed one (`usage_read_failed`). The passed
- * detail keeps the reader's log lines, which name what the agent answered. */
+/** A usage reading of an agent with no plan login (the check's mock key): `/usage`, `agy usage` and Grok's quota request
+ * find nothing to read, which is a skipped reading, never a failed one (`usage_read_failed`). The failures are looked
+ * for in the host's whole log: a reading made before this one (a bot's first poll) may be what this refresh gives back
+ * from a reader's cache, without a report of its own. Not on Copilot: its reader never reaches the quota request in the
+ * check, so a pass would check nothing; the unit tests cover its refusal (`copilot_quota_server.py`). The passed detail
+ * keeps the reader's log lines, which name what the agent answered. */
 const usage = {
   name: "usage",
-  agents: ["antigravity", "grok", "copilot"],
+  agents: ["antigravity", "grok"],
   model: () => ({ content: "ok" }),
   async run(t) {
     const from = t.log().length;
     await t.bot();
     await t.api("setUsageShown", { id: t.backend, shown: true });
     await t.api("usage", { refresh: true });
-    // The host's lines from here on, without their colors.
-    // eslint-disable-next-line no-control-regex -- the escape that starts a terminal color
-    const lines = () => t.log().slice(from).replace(/\u001b\[[0-9;]*m/gu, "").split("\n").filter((line) => /usage|quota|billing|agy /iu.test(line));
-    const ended = (line) => line.includes("usage reading ended") && line.includes(`agent="${t.backend}"`);
-    await t.until(async () => lines().some(ended), "the usage reading to end", 1000, 120);
-    const failed = lines().filter((line) => line.includes("couldn't read the agent's usage"));
-    if (failed.length) throw new Error(`a reading with no plan login counted as failed:\n${lines().join("\n")}`);
-    return lines().map((line) => line.replace(/^\S+\s+\w+\s+/u, "")).join(" | ").slice(0, 1500);
+    // The host's lines from `start` on, without their colors.
+    const lines = (start = 0) =>
+      t.log().slice(start)
+        // eslint-disable-next-line no-control-regex -- the escape that starts a terminal color
+        .replace(/\u001b\[[0-9;]*m/gu, "").split("\n").filter((line) => /usage|quota|billing|agy /iu.test(line));
+    const agent = `agent="${t.backend}"`;
+    await t.until(async () => lines(from).some((line) => line.includes("usage reading ended") && line.includes(agent)), "the usage reading to end", 1000, 120);
+    const failed = lines().filter((line) => line.includes("couldn't read the agent's usage") && line.includes(agent));
+    if (failed.length) throw new Error(`a reading with no plan login counted as failed:\n${failed.join("\n")}`);
+    return lines(from).map((line) => line.replace(/^\S+\s+\w+\s+/u, "")).join(" | ").slice(0, 1500);
   },
 };
 

@@ -353,6 +353,16 @@ Each phase is its own PR into `dev`, through after-code-change.
      (`Actor::reopen_card`), outside any turn of its own, so the next question replaces it. A card from a host before
      this change has no `asker` and still expires once. Plan start cards stay open; `plan_work_answered` `restart` is
      gone.
+   - A press on a kept card before its request comes back is held and given to it as it binds (the first press
+     stands; a question's choice is checked first); a user message typed where a kept question waits, after its card,
+     answers it as it binds. A held press goes with its card when no request comes back.
+   - A thread no actor starts for at host start (its task cut off, or ended) can't take a press, so its
+     `request_decision` cards expire there (`decision::expire_idle`); a task started again asks on a new card.
+   - Found while building it: a host killed after posting a Codync approval card but before linking it to its action
+     left the card waiting on nothing; `actions::restore` now links such cards (`Store::open_action_cards`) or closes
+     them when their action no longer waits.
+   - Not covered end to end: a plan start card across a restart (unit test only), and the held press (unit test: an
+     end-to-end press always lands after the bind).
 3. **The actor row.** `Durable`, the `durable` table, `#[derive(Handoff)]` on `Actor`/`Conn`, `Kept` and
    `turn.inflight` replaced, the queue persisted. Written as state changes, so a crashed host's agent can be adopted.
    The shim keeps an agent on a crash ([decision 1](#decisions)).

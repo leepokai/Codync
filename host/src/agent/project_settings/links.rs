@@ -2,7 +2,9 @@
 //! (`<data>/bots/<id>/project-links.json`), so they are the only ones it ever removes. A file of the bot's own at a
 //! link's place is never touched: it stays, and the project's goes where the agent reads it under the bot's
 //! (`Item::layer`) or isn't linked. A link the user made is theirs, even one to the same project file: it counts as
-//! linked, but Codync never records or removes it.
+//! linked, but Codync never records or removes it. On Windows without the right to make symlinks (Developer Mode), a
+//! folder is linked by a junction and a file by a hard link or, on another volume, a copy ([`How::Copy`]), brought
+//! up to date on every sync so the next session still reads the project's file as it is.
 
 use anyhow::{Context as _, Result};
 use codync_agent::project_config::{self, Found, Kind};
@@ -35,12 +37,74 @@ pub(super) struct Link {
     /// Relative to the bot's own folder.
     pub path: String,
     pub target: PathBuf,
+    #[serde(default, skip_serializing_if = "How::is_link")]
+    pub how: How,
+    /// For a [`How::Copy`]: the SHA-256 of what Codync last put there, so a file the user edited since is theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sum: Option<String>,
+}
+
+/// How a link was made.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum How {
+    /// A symlink, or a junction for a folder on Windows: live.
+    #[default]
+    Link,
+    /// A hard link or a copy of a file, where Windows refused a symlink: refreshed on every sync.
+    Copy,
+}
+
+impl How {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
+    fn is_link(&self) -> bool {
+        *self == Self::Link
+    }
+}
+
+/// What is at a recorded link's place.
+enum At {
+    /// Still Codync's, and up to date; for a copy, the sum of what it holds now.
+    Current(Option<String>),
+    /// A copy of Codync's whose project file changed since: made again.
+    Stale,
+}
+
+impl Link {
+    fn new(path: String, target: PathBuf) -> Self {
+        Self { path, target, how: How::Link, sum: None }
+    }
+
+    /// The same place and target, however it was made.
+    fn is(&self, other: &Self) -> bool {
+        self.path == other.path && self.target == other.target
+    }
+
+    /// What is at its place in `own`: none once it is gone or the user's.
+    fn found(&self, own: &Path) -> Option<At> {
+        let at = own.join(&self.path);
+        match self.how {
+            How::Link => is_link_to(&at, &self.target).then_some(At::Current(None)),
+            How::Copy => {
+                if !std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_file()) {
+                    return None;
+                }
+                let now = std::fs::read(&at).ok()?;
+                let sum = crate::update::release::sha256(&now);
+                if std::fs::read(&self.target).is_ok_and(|source| source == now) {
+                    Some(At::Current(Some(sum)))
+                } else {
+                    (self.sum.as_deref() == Some(sum.as_str())).then_some(At::Stale)
+                }
+            }
+        }
+    }
 }
 
 impl Record {
     /// Whether the link at `place` is still the one Codync made there.
     fn owns(&self, own: &Path, place: &str) -> bool {
-        self.links.iter().any(|l| l.path == place && is_link_to(&own.join(place), &l.target))
+        self.links.iter().any(|l| l.path == place && l.found(own).is_some())
     }
 
     pub(super) fn has(&self, place: &str) -> bool {
@@ -48,10 +112,18 @@ impl Record {
     }
 }
 
-/// Whether `at` is a symlink to `target`.
+/// Whether `at` is a symlink (on Windows, or a junction) to `target`.
 fn is_link_to(at: &Path, target: &Path) -> bool {
     std::fs::symlink_metadata(at).is_ok_and(|m| m.file_type().is_symlink())
-        && std::fs::read_link(at).is_ok_and(|t| t == target)
+        && std::fs::read_link(at).is_ok_and(|t| {
+            // A junction may read back in another spelling of the same folder (`\\?\C:\…`).
+            t == target
+                || (cfg!(windows)
+                    && std::fs::canonicalize(at)
+                        .ok()
+                        .zip(std::fs::canonicalize(target).ok())
+                        .is_some_and(|(a, b)| a == b))
+        })
 }
 
 fn record_file(id: &str) -> PathBuf {
@@ -197,31 +269,34 @@ pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> 
         .iter()
         .flat_map(|p| {
             let target = p.found.source(project.expect("a plan has a project"));
-            [&p.link, &p.stand_in]
-                .into_iter()
-                .flatten()
-                .map(move |path| Link { path: path.clone(), target: target.clone() })
+            [&p.link, &p.stand_in].into_iter().flatten().map(move |path| Link::new(path.clone(), target.clone()))
         })
         .collect();
-    for old in std::mem::take(&mut record.links) {
+    for mut old in std::mem::take(&mut record.links) {
         let at = own.join(&old.path);
-        if !is_link_to(&at, &old.target) {
+        let Some(found) = old.found(own) else {
             continue; // gone, or the user's now
-        }
-        if wanted.contains(&old) {
-            record.links.push(old);
-        } else {
-            remove_link(&at).with_context(|| format!("removing the link {}", old.path))?;
+        };
+        match found {
+            At::Current(sum) if wanted.iter().any(|w| w.is(&old)) => {
+                old.sum = sum;
+                record.links.push(old);
+            }
+            // Not wanted anymore, or a copy behind its project file: removed, and made again below if wanted.
+            _ => remove_link(&at).with_context(|| format!("removing the link {}", old.path))?,
         }
     }
     record.failed.clear();
     let mut failed = Vec::new();
-    for link in wanted {
-        if record.links.contains(&link) {
+    for mut link in wanted {
+        if record.links.iter().any(|l| l.is(&link)) {
             continue;
         }
-        match make_link(&link.target, &own.join(&link.path)) {
-            Ok(()) => record.links.push(link),
+        match put(&link.target, &own.join(&link.path)) {
+            Ok((how, sum)) => {
+                (link.how, link.sum) = (how, sum);
+                record.links.push(link);
+            }
             Err(error) => {
                 failed.push(error.context(format!("linking {}", link.path)));
                 record.failed.push(link.path);
@@ -233,6 +308,43 @@ pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> 
     exclude(own, &paths)?;
     let linked = planned.into_iter().filter(|p| p.link.as_ref().is_none_or(|l| record.has(l))).collect();
     Ok(Applied { linked, failed })
+}
+
+/// Puts the project's `source` at `at`: a symlink, or where Windows refuses one ([`put_with`]) a junction or a copy.
+fn put(source: &Path, at: &Path) -> Result<(How, Option<String>)> {
+    put_with(source, at, make_link)
+}
+
+/// As [`put`], making the symlink with `link`. Without the right to make one (Windows' error 1314, no Developer
+/// Mode), a folder gets a junction, which needs none and is as live, and a file a hard link, or a copy where that
+/// fails (another volume); both come back with the sum of what was put there.
+fn put_with(source: &Path, at: &Path, link: impl FnOnce(&Path, &Path) -> Result<()>) -> Result<(How, Option<String>)> {
+    let error = match link(source, at) {
+        Ok(()) => return Ok((How::Link, None)),
+        Err(error) => error,
+    };
+    if !crate::analytics::LinkFailure::privilege_not_held(&error) {
+        return Err(error);
+    }
+    if source.is_dir() {
+        junction(source, at)?;
+        return Ok((How::Link, None));
+    }
+    if std::fs::hard_link(source, at).is_err() {
+        std::fs::copy(source, at).context("copying the file")?;
+    }
+    let bytes = std::fs::read(at).context("reading the copy")?;
+    Ok((How::Copy, Some(crate::update::release::sha256(&bytes))))
+}
+
+#[cfg(windows)]
+fn junction(source: &Path, at: &Path) -> Result<()> {
+    junction::create(source, at).context("making a junction")
+}
+
+#[cfg(not(windows))]
+fn junction(_source: &Path, _at: &Path) -> Result<()> {
+    anyhow::bail!("junctions are Windows'")
 }
 
 fn make_link(source: &Path, at: &Path) -> Result<()> {
@@ -401,6 +513,66 @@ mod tests {
         // Made the next time: no longer listed.
         apply(&own, Some(&project), &mut record).unwrap();
         assert_eq!(record.failed, [] as [String; 0]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Links as Windows makes them without Developer Mode: every symlink refused with error 1314.
+    #[cfg(windows)]
+    fn refused(source: &Path, at: &Path) -> Result<(How, Option<String>)> {
+        put_with(source, at, |_, at| {
+            std::fs::create_dir_all(at.parent().expect("a parent"))?;
+            Err(std::io::Error::from_raw_os_error(1314).into())
+        })
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn without_the_right_to_symlink_a_folder_gets_a_junction_and_a_file_a_hard_link() {
+        let dir = temp();
+        let (own, project) = (dir.join("own"), dir.join("project"));
+        let skill = project.join(".claude/skills/review");
+        assert_eq!(refused(&skill, &own.join(".claude/skills/review")).unwrap(), (How::Link, None));
+        assert!(is_link_to(&own.join(".claude/skills/review"), &skill), "a junction counts as Codync's link");
+        std::fs::write(skill.join("SKILL.md"), "edited").unwrap();
+        assert_eq!(std::fs::read_to_string(own.join(".claude/skills/review/SKILL.md")).unwrap(), "edited", "live");
+        let (how, sum) = refused(&project.join("CLAUDE.md"), &own.join("CLAUDE.md")).unwrap();
+        assert_eq!((how, sum.is_some()), (How::Copy, true));
+        assert_eq!(std::fs::read_to_string(own.join("CLAUDE.md")).unwrap(), "CLAUDE.md");
+        // Removing them never touches the project's.
+        remove_link(&own.join(".claude/skills/review")).unwrap();
+        remove_link(&own.join("CLAUDE.md")).unwrap();
+        assert!(skill.join("SKILL.md").exists() && project.join("CLAUDE.md").exists());
+        // Any other error is no reason to copy.
+        let other = put_with(&project.join("AGENTS.md"), &own.join("AGENTS.md"), |_, _| anyhow::bail!("no"));
+        assert!(other.is_err() && std::fs::symlink_metadata(own.join("AGENTS.md")).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_copied_file_follows_its_project_file_until_the_user_edits_it() {
+        let dir = temp();
+        let (own, project) = (dir.join("own"), dir.join("project"));
+        let (how, sum) = refused(&project.join("CLAUDE.md"), &own.join("CLAUDE.md")).unwrap();
+        let mut record = Record::default();
+        record.links.push(Link { how, sum, ..Link::new("CLAUDE.md".into(), project.join("CLAUDE.md")) });
+        apply(&own, Some(&project), &mut record).unwrap();
+        assert!(record.links.iter().any(|l| l.path == "CLAUDE.md" && l.how == How::Copy), "{:?}", record.links);
+        // Saved as a new file (an editor's save, a checkout): the hard link is behind, and made again.
+        std::fs::remove_file(project.join("CLAUDE.md")).unwrap();
+        std::fs::write(project.join("CLAUDE.md"), "saved anew").unwrap();
+        apply(&own, Some(&project), &mut record).unwrap();
+        assert_eq!(std::fs::read_to_string(own.join("CLAUDE.md")).unwrap(), "saved anew");
+        assert!(record.has("CLAUDE.md"));
+        // Edited in the bot's folder alone: the user's now, never overwritten or removed.
+        let link = record.links.iter().find(|l| l.path == "CLAUDE.md").unwrap().clone();
+        std::fs::remove_file(own.join("CLAUDE.md")).unwrap();
+        std::fs::write(own.join("CLAUDE.md"), "mine").unwrap();
+        assert!(link.found(&own).is_none());
+        apply(&own, Some(&project), &mut record).unwrap();
+        assert!(!record.has("CLAUDE.md"));
+        apply(&own, None, &mut record).unwrap();
+        assert_eq!(std::fs::read_to_string(own.join("CLAUDE.md")).unwrap(), "mine");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

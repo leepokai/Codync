@@ -843,7 +843,10 @@ the opposite way to the other's, not merely through the same lines (one splits a
 it `tell_thread` once, with what it does and why; otherwise the one that merges second resolves the conflict
 ([one round at most](#threads-talking-to-each-other)). It never stops a running
 turn. Always on. New files git doesn't track yet are not seen: adding them to the snapshot would hash every untracked
-file on each beat. Analytics: `thread_overlap_noticed` (`crossLevel`), `thread_overlap_failed` (once per thread and stage a host run), and
+file on each beat. A thread in a repository with no commit yet is left out (nothing to merge), and one whose worktree's
+base commit is gone (the history rewritten, the commit collected) counts only its uncommitted changes as its own.
+Analytics: `thread_overlap_noticed` (`crossLevel`), `thread_overlap_failed` (`stage`, `reason`; once per thread and
+stage a host run), and
 `thread_messaged`'s `afterOverlap`.
 
 ### Asking another bot

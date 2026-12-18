@@ -808,14 +808,13 @@ impl Actor {
     /// Marks a turn in the bot's own chat as running across host restarts (see [`Self::resume_interrupted`]); a
     /// follow-up's turn is marked as one, with its place in its chain, and a held turn keeps its hold.
     pub(super) fn set_inflight(&self, on: bool) {
-        let (key, mark) = self.inflight_row(on);
-        if let Err(error) = self.hub.store.kv_set(&key, &mark) {
+        if let Err(error) = self.hub.store.update_entries_kv(&[], &[], &[], &[self.inflight_row(on)]) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the running turn");
         }
     }
 
-    /// The kv row [`Self::set_inflight`] saves, for a write that saves it with others.
-    pub(super) fn inflight_row(&self, on: bool) -> (String, String) {
+    /// The row [`Self::set_inflight`] saves, for a write that saves it with others.
+    pub(super) fn inflight_row(&self, on: bool) -> crate::store::Put {
         let turn = on.then(|| {
             let follow_up = (self.host_turn == Some(HostTurn::FollowUp))
                 .then(|| self.hub.routines.follow_up_chain(&self.cfg.id).unwrap_or(0));
@@ -823,7 +822,7 @@ impl Actor {
             let hold = held.access().is_ceiling().then_some(held);
             Inflight { started: now_ms(), follow_up, hold, own_row: self.own_row }
         });
-        Inflight::row(&self.cfg.id, turn)
+        Inflight::put(&self.cfg.id, turn)
     }
 }
 

@@ -159,13 +159,14 @@ impl Store {
         Ok(c.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry).optional()?)
     }
 
-    /// Updates `entries` (each stamped with the next rev), deletes the `delete` kv rows and saves the `set` ones in one
-    /// transaction, so a crash keeps all of it or none; the entries as updated.
+    /// Updates `entries` (each stamped with the next rev), deletes the `delete` kv rows, saves the `set` ones and writes
+    /// the `put` durable rows in one transaction, so a crash keeps all of it or none; the entries as updated.
     pub fn update_entries_kv(
         &self,
         entries: &[(String, Value)],
         delete: &[String],
         set: &[(String, String)],
+        put: &[super::Put],
     ) -> Result<Vec<Entry>> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
@@ -185,6 +186,9 @@ impl Store {
         }
         for (k, v) in set {
             tx.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
+        }
+        for row in put {
+            row.apply(&tx)?;
         }
         tx.commit()?;
         Ok(updated)

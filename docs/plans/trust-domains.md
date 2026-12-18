@@ -295,8 +295,10 @@ only a computer the rules set to `allow`. How (built in stage 6):
   are held by their own messages from the next start on.
 - **A freer turn in the same room** reads that a held message is there, never its words (stage 6's first part, built:
   [message levels](../architecture/permissions.md#message-levels)).
-- **Background work** a turn held this way left running: open, the owner chooses between stopping it as the turn ends
-  and holding the bot's turns while it runs (not built yet).
+- **Background work** a turn held this way left running: decided 2026-12-18 (「背景任務也應該算做那一輪的一部分」), it
+  is part of that turn, runs to its end and stays held until then; built in the next stage
+  ([only the turn's background work](#stages)).
+- **Its words stay in the conversation's session** (decided, known): see [what stays open](#what-stays-open).
 
 ### Host restart
 
@@ -311,9 +313,11 @@ only a computer the rules set to `allow`. How (built in stage 6):
 
 ## What stays open
 
-- **X's words stay in the session** (decided, known): only the turn that handles X's message is held; what X said
-  stays in the thread's or chat's session, and a later turn in Bypass can act on it. Give a thread that talks to an
-  app at a low level a careful mode of its own, or end it and start another.
+- **X's words stay in the session** (decided, known; for another computer, a session or a cloud assistant too, decided
+  2026-12-18): only the turn that handles X's message is held; what X said stays in the thread's or chat's session
+  (for another computer, the conversation's), and a later turn in Bypass can act on it. Give a thread that talks to an
+  app at a low level a careful mode of its own, or end it and start another; set a computer other people can run code
+  on to Ask or Deny, or give the bots it reaches a mode that asks first.
 - **X may read the user's private chat** (decided): the chat answering X's thread answers from its session, the
   user's private chat with that bot included. An app gets only what the chat says in its answer, at X's level.
 - **The receiving turn relies on its ceiling alone** (decided): a message at Auto runs at Auto in this computer's

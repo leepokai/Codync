@@ -466,7 +466,9 @@ keeps no level, or a word this host doesn't know, is held as `ask`. A turn held 
 the user's chat only while the newest request or answer heard from that computer came in at `allow`
 (`team::conversation::limited`), and the line the recipient's own chat gets about a held request doesn't quote it.
 Work such a turn left running in the background stays held until the next thing in the bot's queue, which a message
-from the user also is (what holds it past that is open).
+from the user also is (holding it until it ends is the next stage). What that computer said stays in the
+conversation's session, so a later free turn there can act on it, as with an outside app's words: set a computer
+other people can run code on to `ask` or `deny`, or give the bots it reaches a mode that asks first.
 
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|

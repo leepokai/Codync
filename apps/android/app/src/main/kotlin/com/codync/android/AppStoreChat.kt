@@ -28,10 +28,13 @@ fun AppStore.openBot(id: String?) {
     // The open chat swaps its preview for its window.
     if (leaving) contextScope.launch { refresh() }
 }
-/** Where back goes from [id] opened over the chat now open: that chat for a conversation between bots, else the list. */
+/**
+ * Where back goes from [id] opened over the chat now open: that chat for a conversation between bots, else the list; the
+ * list too when that chat is [id] itself (a conversation opened back from the one it was opened over).
+ */
 private fun AppState.backFrom(id: String?): String? =
     if (bots.none { it.id == id && it.conversation != null }) null
-    else if (bots.any { it.id == selectedBot && it.conversation != null }) backTo else selectedBot
+    else (if (bots.any { it.id == selectedBot && it.conversation != null }) backTo else selectedBot).takeUnless { it == id }
 
 fun AppStore.showTrace(show: Boolean) { mutableState.update { it.copy(trace = show) } }
 

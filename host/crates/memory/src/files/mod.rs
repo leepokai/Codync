@@ -220,6 +220,7 @@ pub fn check_change(
 ) -> std::result::Result<Vec<Warning>, Refusal> {
     let new = facts::gained(before, Some(after));
     gained_lines(name, &new)?;
+    check::secrets_added(before, after)?;
     // What a bot's own memory already holds there may still be edited away; it gains nothing more.
     if !new.is_empty() {
         if bot.is_some() && about_you(name) {
@@ -235,7 +236,7 @@ pub fn check_change(
 
 /// The content checks on the lines a change brings in: each line as what it is (a note's less strictly than
 /// `MEMORY.md`'s, since a note on work may discuss a trusted source), and secrets on them together, since a key
-/// block spans lines.
+/// block spans lines. A block the change completes around lines the file had is caught by [`check::secrets_added`].
 pub(crate) fn gained_lines(name: &str, new: &[&str]) -> std::result::Result<(), Refusal> {
     // A note's description reaches every session through the index, which checks it fully (`Index::render`).
     let line_check = if name == MAIN { check::content } else { check::note_line };

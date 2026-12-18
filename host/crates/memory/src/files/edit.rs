@@ -37,6 +37,7 @@ pub fn check_users(name: &str, bot: Option<&str>, before: Option<&str>, after: &
     let new: Vec<&str> =
         gained(before, Some(after)).into_iter().filter(|line| !line.starts_with('#')).map(unmarked).collect();
     gained_lines(name, &new)?;
+    check::secrets_added(before, after)?;
     if let Some(description) = description(after).filter(|d| before.and_then(description).as_ref() != Some(d)) {
         check::content(&description)?;
     }

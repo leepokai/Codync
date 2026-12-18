@@ -9,7 +9,25 @@ mod personal;
 /// What `text` holds that looks like a secret, named for the one who wrote it (`github-pat`, `password`), never the
 /// value; `None` when nothing does.
 pub fn find(text: &str) -> Option<&'static str> {
-    gitleaks::find(text).or_else(|| personal::find(text))
+    gitleaks::find(text).or_else(|| personal::findings(text).first().copied())
+}
+
+/// A secret `after` holds more often than `before` did, so a change made it whole, even one whose new lines hold none
+/// alone (a key block written header first, then body and footer); secrets the file already held don't count again.
+pub fn added(before: Option<&str>, after: &str) -> Option<&'static str> {
+    let all = |text: &str| {
+        let mut kinds = gitleaks::findings(text);
+        kinds.extend(personal::findings(text));
+        kinds
+    };
+    let mut held = before.map(all).unwrap_or_default();
+    all(after).into_iter().find(|kind| match held.iter().position(|k| k == kind) {
+        Some(at) => {
+            held.swap_remove(at);
+            false
+        }
+        None => true,
+    })
 }
 
 #[cfg(test)]
@@ -63,5 +81,33 @@ mod tests {
         assert_eq!(find("我的密碼是 1234abcd"), Some("password"));
         assert_eq!(find("Card 4539 1488 0343 6467"), Some("card number"));
         assert_eq!(find("身分證 A123456789"), Some("national ID number"));
+    }
+
+    fn pem() -> [String; 3] {
+        let kind = "RSA PRIVATE";
+        [
+            format!("-----BEGIN {kind} KEY-----"),
+            "MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\nVTLw7onLRnrq0/IzW7yWR7QkrmBL7jTKEn5u+qKhbwKfBstIs+bMY2Zkp18gnTxK".into(),
+            format!("-----END {kind} KEY-----"),
+        ]
+    }
+
+    #[test]
+    fn a_key_block_made_whole_over_two_changes_is_added() {
+        let [header, body, footer] = pem();
+        let first = format!("{header}\n");
+        assert_eq!(added(None, &first), None);
+        assert_eq!(added(Some(&first), &format!("{header}\n{body}\n{footer}\n")), Some("private-key"));
+        let most = format!("{header}\n{body}\n");
+        assert_eq!(added(None, &most), None);
+        assert_eq!(added(Some(&most), &format!("{most}{footer}\n")), Some("private-key"));
+    }
+
+    #[test]
+    fn a_secret_the_file_held_is_not_added_again() {
+        let [header, body, footer] = pem();
+        let held = format!("{header}\n{body}\n{footer}\n");
+        assert_eq!(added(Some(&held), &format!("{held}- Likes tea\n")), None);
+        assert_eq!(added(Some(&held), &format!("{held}{held}")), Some("private-key"));
     }
 }

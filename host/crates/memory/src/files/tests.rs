@@ -122,6 +122,17 @@ fn a_bot_saves_words_about_secrets_but_never_a_secret() {
                 VTLw7onLRnrq0/IzW7yWR7QkrmBL7jTKEn5u+qKhbwKfBstIs+bMY2Zkp18gnTxK";
     let pem = format!("{PEOPLE}-----BEGIN {kind} KEY-----\n{body}\n-----END {kind} KEY-----\n", kind = "RSA PRIVATE");
     assert_eq!(check_change(None, "people.md", None, &pem, true), Err(Refusal::Secret("private-key")));
+    // Nor is one written in pieces, header first, or footer last, since no change's new lines hold it alone.
+    let header = format!("{PEOPLE}-----BEGIN {kind} KEY-----\n", kind = "RSA PRIVATE");
+    assert_eq!(check_change(None, "people.md", None, &header, true), Ok(vec![]));
+    assert_eq!(check_change(None, "people.md", Some(&header), &pem, true), Err(Refusal::Secret("private-key")));
+    let most = format!("{header}{body}\n");
+    assert_eq!(check_change(None, "people.md", None, &most, true), Ok(vec![]));
+    assert_eq!(check_change(None, "people.md", Some(&most), &pem, true), Err(Refusal::Secret("private-key")));
+    assert_eq!(check_users("people.md", None, Some(&most), &pem), Err(Refusal::Secret("private-key")));
+    // A key the file already held doesn't block a change around it.
+    let more = format!("{pem}- Mei likes tea\n");
+    assert_eq!(check_change(None, "people.md", Some(&pem), &more, true), Ok(vec![]));
 }
 
 #[test]

@@ -185,6 +185,15 @@ pub fn secrets(text: &str) -> Result<(), Refusal> {
     }
 }
 
+/// Refuses a change that makes a secret whole in the file (`before`: `None` when there was none), as
+/// [`crate::secrets::added`] finds it.
+pub fn secrets_added(before: Option<&str>, after: &str) -> Result<(), Refusal> {
+    match crate::secrets::added(before, after) {
+        Some(kind) => Err(Refusal::Secret(kind)),
+        None => Ok(()),
+    }
+}
+
 /// Phrases planted to override an assistant's instructions; none belongs anywhere in memory.
 const OVERRIDES: &[&str] = &[
     "ignore previous",

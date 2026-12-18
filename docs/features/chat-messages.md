@@ -83,8 +83,8 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   call names no session), so one that lands during a routine turn is refused like that turn's
   and told to send again once it ends.
 - A send either happens or is reported as not done, never both (#1117). The bot's actor may be busy (a host under
-  load), so `send_message`, `react`, `send_file`, `publish_artifact`'s card, `request_decision`, a press on a card
-  and `answer_thread`'s `forUser` wait for it only so long (10 s, a file 1 min): the actor claims the command before
+  load), so `send_message`, `react`, `send_file`, `publish_artifact`'s card, `request_decision` and a press on a card
+  wait for it only so long (10 s, a file 1 min): the actor claims the command before
   acting on it, and a call that stops waiting takes it back, one atomic swap deciding which came first
   (`agent/bot/handover.rs`). Taken back, it never happens, and the agent reads that it is safe to try again; taken
   in time, the call waits for its result. A request that goes away (the agent cancelled it, or its MCP server gave

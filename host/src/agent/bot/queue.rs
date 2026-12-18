@@ -95,9 +95,6 @@ impl Actor {
                     }
                 });
             }
-            Cmd::AnswerForUser { answer, message, reply } => {
-                reply.answer(|| self.answer_for_user(&answer, &message));
-            }
             Cmd::React { emoji, to, reply } => {
                 reply.answer(|| self.react(&emoji, to.as_deref()));
             }
@@ -591,6 +588,7 @@ impl Actor {
                         matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
+                    let question = turn.asked.question.clone();
                     // What the message itself brings (a reply from a stricter side) holds the turn too.
                     let hold = self.side_hold().map_or(turn.asked.hold, |side| side.joined(turn.asked.hold));
                     self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });
@@ -605,6 +603,9 @@ impl Actor {
                             }
                             if let Some(hops) = carries {
                                 self.hub.work.answering(&self.cfg.id, hops);
+                            }
+                            if let Some(question) = &question {
+                                work::ask_chat::taken(&self.hub, question, self.lowered_to());
                             }
                         }
                         Err(e) => self.start_error(e, done_tx).await,
@@ -950,6 +951,7 @@ mod turbo_tests {
                 fallback: None,
                 request: None,
                 delivers: None,
+                question: None,
                 lead: None,
                 hops: 0,
             },

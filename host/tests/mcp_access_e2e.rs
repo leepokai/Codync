@@ -494,7 +494,7 @@ async fn question_rows(host: &Host, bot: &str) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn an_apps_thread_asks_the_chat_whose_turn_is_held_to_the_app_and_free_after() {
+async fn an_apps_thread_asks_the_chat_whose_side_is_held_to_the_app_and_the_chat_never() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
     host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
@@ -510,25 +510,34 @@ async fn an_apps_thread_asks_the_chat_whose_turn_is_held_to_the_app_and_free_aft
     .await;
     assert_eq!(done["status"], "done", "{done}");
 
-    // The chat heard whose thread it is, in a turn held to Ask, and shows the question as the app's.
+    // The bot's side of its conversation with the thread heard whose thread it is, in a turn held to Ask, and the chat
+    // shows the question as the app's.
     let read = |file: &str| std::fs::read_to_string(host.workspace(&bot).join(file)).unwrap_or_default();
-    let question = read("prompts.jsonl").lines().find(|l| l.contains("thread_question")).expect("asked").to_owned();
-    assert!(question.contains("an outside app the user connected"), "{question}");
-    let chat = serde_json::from_str::<Value>(&question).expect("json")["session"].clone();
-    let modes = || -> Vec<Value> {
+    let session_of = |words: &str| {
+        let prompt = read("prompts.jsonl").lines().find(|l| l.contains(words)).map(str::to_owned);
+        let prompt = prompt.unwrap_or_else(|| panic!("no prompt has {words}"));
+        assert!(words != "thread_question" || prompt.contains("an outside app the user connected"), "{prompt}");
+        serde_json::from_str::<Value>(&prompt).expect("json")["session"].clone()
+    };
+    let modes = |session: &Value| -> Vec<Value> {
         let all = read("modes.jsonl");
         let all = all.lines().map(|l| serde_json::from_str::<Value>(l).expect("json"));
-        all.filter(|m| m["session"] == chat).map(|m| m["mode"].clone()).collect()
+        all.filter(|m| m["session"] == *session).map(|m| m["mode"].clone()).collect()
     };
-    assert_eq!(modes().last(), Some(&json!("default")), "the chat's turn was held: {:?}", modes());
+    let side = session_of("thread_question");
+    assert_eq!(modes(&side).last(), Some(&json!("default")), "the side's turn was held: {:?}", modes(&side));
     let rows = question_rows(&host, &bot).await;
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["app"]["label"], "AppX", "{rows:?}");
     assert_eq!((&rows[0]["status"], &rows[0]["held"]), (&json!("done"), &json!("ask")), "{rows:?}");
 
-    // The user's next message in the chat runs in the bot's own mode again.
+    // The bot's own chat was never held: the user's message there runs in the bot's own mode.
     host.reply(&bot, "hello").await;
-    assert_eq!(modes().last(), Some(&json!("bypassPermissions")), "{:?}", modes());
+    let chat = session_of("hello");
+    assert_ne!(chat, side);
+    let chat_modes = modes(&chat);
+    assert_eq!(chat_modes.last(), Some(&json!("bypassPermissions")), "{chat_modes:?}");
+    assert!(!chat_modes.contains(&json!("default")), "the chat was never held: {chat_modes:?}");
 }
 
 /// The conversation `bot` has with someone who isn't a bot here, by that one's name.

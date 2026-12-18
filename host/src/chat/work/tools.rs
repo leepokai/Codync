@@ -1,7 +1,6 @@
 //! The `chat` server's work tools, and what a thread itself may not call. What works on the event box keeps "task"
 //! (`add_task`, `steer_task`, `work_status`, `recall_task`); what talks to a thread's session is named for the thread
-//! (`tell_thread` here, with `reply` the bot's question, whose answer `reply.rs` brings back; `answer_thread` in
-//! `ask_chat.rs`).
+//! (`tell_thread` here, with `reply` the bot's question, whose answer `reply.rs` brings back).
 
 use super::steer::{self, Steer};
 use super::tasks::{self, FolderKind, Kind, Shown, Status, Task};
@@ -26,7 +25,7 @@ pub const ADD: &str = "add_task";
 pub const TELL: &str = "tell_thread";
 
 /// The `chat` server's tools that are the box's and its threads'.
-pub const TOOLS: [&str; 6] = [ADD, "steer_task", TELL, super::ask_chat::ANSWER, "work_status", "recall_task"];
+pub const TOOLS: [&str; 5] = [ADD, "steer_task", TELL, "work_status", "recall_task"];
 
 /// A thread can't do what only makes sense from the chat. `what`: the tool, as the refusal names it.
 fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
@@ -158,7 +157,6 @@ pub fn tools() -> Vec<Value> {
             }, "required": ["thread", "text"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
         }),
-        super::ask_chat::answer_tool(),
         json!({
             "name": "work_status",
             "description": "Your event box: every task that is working or waiting, and those ended in the last day, with its status, what it does now, how long, and its result. Plan threads opened from this chat are listed too, with kind plan, the latest saved plan's planVersion and the tasks started from it (workStarted).",
@@ -181,10 +179,6 @@ pub fn tools() -> Vec<Value> {
 /// A work tool's call from `chat` (a bot's own chat, or its chat in a group), on a blocking thread. None waits for a
 /// thread: what a thread answers comes back later as a turn of its own. Both chats work on the bot's one box.
 pub async fn call(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Value> {
-    // `forUser` hands its answer to the thread's actor, and waits for it to take it.
-    if name == super::ask_chat::ANSWER {
-        return super::ask_chat::answer(hub, chat, args).await;
-    }
     let (hub, chat, name, args) = (hub.clone(), chat.to_owned(), name.to_owned(), args.clone());
     tokio::task::spawn_blocking(move || call_now(&hub, &chat, &name, &args)).await?
 }
@@ -514,8 +508,8 @@ fn tell(hub: &Arc<Hub>, bot: &str, by_user: bool, args: &Value) -> Result<Value>
     };
     let on_card = tasks::thread_of_task(&hub.store, bot, &id).is_some_and(|thread| awaits_card(hub, bot, &thread));
     let waits = if matches!(to, Told::Working { queued: true }) && on_card {
-        " Its thread waits for the user on a card first: these words don't answer it. If the user gave you their \
-         answer, answer_thread with forUser answers the card for them."
+        " Its thread waits for the user on a card first: these words don't answer it. Tell the user it waits for \
+         their choice on its card."
     } else {
         ""
     };
@@ -523,8 +517,8 @@ fn tell(hub: &Arc<Hub>, bot: &str, by_user: bool, args: &Value) -> Result<Value>
 }
 
 /// Whether `bot`'s thread `thread` waits on the user's choice card in `bot`'s chat: words passed on don't answer it,
-/// `answer_thread`'s `forUser` does. A usage limit, a sign-in or the network the thread waits out takes the words.
-pub(super) fn awaits_card(hub: &Hub, bot: &str, thread: &str) -> bool {
+/// only the user's own answer does. A usage limit, a sign-in or the network the thread waits out takes the words.
+fn awaits_card(hub: &Hub, bot: &str, thread: &str) -> bool {
     hub.store.open_cards(bot, thread).unwrap_or_default().iter().any(crate::chat::decision::is_card)
 }
 

@@ -1,7 +1,7 @@
 """Deterministic ACP agent for the tests of a bot's box: a bot that adds and steers work, and the thread that does it.
 
 In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<here or worktree>]`, `STEER how|title[|brief, or the title that gives way]`,
-`TELL title|words[|now][|reply]` (passes words on to a thread, or with `reply` asks it), `ANSWER title|answer[|for]` (`answer_thread`; `for`: on its card, for the user), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
+`TELL title|words[|now][|reply]` (passes words on to a thread, or with `reply` asks it), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result, thread's steps and, while it works, phase). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
 `release-<name>` is there), `ASK` asks the user to
@@ -21,9 +21,9 @@ follows; `LOST`: the same, the workflow lost (gone without an end); `JOIN`: the 
 turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
-A thread's question (`ask_chat`) the chat answers with `answer_thread` (`Chat: <the question>`) and `(pass)`;
-`QUIET` in it: it doesn't answer; `DECIDE`: it tries `request_decision` first (logged to `chat_decision.jsonl`)
-and answers that only the user can decide.
+A thread's question (`ask_chat`, each `CHATQ:` in a brief) the bot's side session answers with its reply,
+`Chat: <the question>`; `QUIET` in it: it passes, so no answer comes; `DECIDE`: it tries `request_decision` first
+(logged to `chat_decision.jsonl`) and answers that only the user can decide.
 The watchdog's turn in the chat answers `Watchdog: <why the task looks stuck>`, or `(pass)` for a task whose title
 has `PASS`.
 
@@ -286,9 +286,8 @@ def work(text, session):
              "saw the chat" if "[The chat you come from, so far]" in text else "no chat"]
     if note(text, "cut_in") is not None:
         notes.append("again")
-    asked = re.search(r"CHATQ:([^;]+);", brief)
-    if asked:
-        result = chat_tool("ask_chat", {"question": asked.group(1)})
+    for asked in re.findall(r"CHATQ:([^;]+);", brief):
+        result = chat_tool("ask_chat", {"question": asked})
         log("ask_chat.jsonl", result)
         notes.append(said(result, "Chat said: ")[:120])
     notes.extend(ask_sibling(brief))
@@ -512,20 +511,17 @@ def answer_asked(session, question):
 
 
 def chat_answer(text):
-    """The chat's turn on its thread's question (`ask_chat`): answers it with `answer_thread`, then passes."""
-    asked = first(text, "thread_question")
-    task, question = asked.get("task"), asked.lines()[1]
+    """The bot's side session's turn on its thread's question (`ask_chat`): its reply is the answer."""
+    question = first(text, "thread_question").lines()[1]
     if "QUIET" in question:
         return "(pass)"
     hold(question, "PAUSE")
     if cancel.is_set():
         return ""
-    answer = "Chat: " + question
     if "DECIDE" in question:
         log("chat_decision.jsonl", chat_tool("request_decision", {"question": "Deploy?", "options": ["Yes", "No"]}))
-        answer = "Only the user can decide that: ask them"
-    log("answer_thread.jsonl", chat_tool("answer_thread", {"thread": task, "answer": answer}))
-    return "(pass)"
+        return "Only the user can decide that: ask them"
+    return "Chat: " + question
 
 
 def settled(text, session):
@@ -632,7 +628,7 @@ def answer(text, session):
         return elsewhere("Routine", text)
     if has(text, "bot_request"):
         return elsewhere("Request", text)
-    command = re.search(r"^(ADD|STEER|TELL|ANSWER|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
+    command = re.search(r"^(ADD|STEER|TELL|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
         # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.
         hold(text, "PAUSE")
@@ -672,10 +668,6 @@ def answer(text, session):
         title, words, *flags = rest.split("|")
         arguments = {"thread": task_id(title), "text": words, "now": "now" in flags, "reply": "reply" in flags}
         return said(chat_tool("tell_thread", arguments), "Told: ")
-    if name == "ANSWER":
-        title, words, *flags = rest.split("|")
-        arguments = {"thread": task_id(title), "answer": words, "forUser": "for" in flags}
-        return said(chat_tool("answer_thread", arguments), "Answered thread: ")
     if name == "RECALL":
         found = json.loads(chat_tool("recall_task", {"query": rest})["content"][0]["text"])["tasks"]
         if not found:

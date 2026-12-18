@@ -607,7 +607,7 @@ pub(crate) mod tests {
             assert!(thread.iter().any(|n| n == kept), "{kept} missing from {thread:?}");
         }
         let told = crate::chat::outbox::instructions(true);
-        for gone in ["send_message", "react", "save_skill", "add_task", "answer_thread", "set_name", "set_fallbacks"] {
+        for gone in ["send_message", "react", "save_skill", "add_task", "set_name", "set_fallbacks"] {
             assert!(chat.iter().any(|n| n == gone), "the chat has {gone}");
             assert!(!thread.iter().any(|n| n == gone), "{gone} offered to a thread");
             assert!(!told.contains(gone), "a thread is told of {gone}: {told}");

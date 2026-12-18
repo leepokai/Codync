@@ -17,9 +17,8 @@ use std::sync::Mutex;
 /// Anything else (a routine, background work, a follow-up, the bot's instructions, skills, fallbacks or memory, a dev
 /// server, the team) could act later or elsewhere without the ceiling, so it is refused, and so is any tool added
 /// after this list: a new tool is held until it is listed here.
-const UNDER_CEILING: [&str; 21] = [
+const UNDER_CEILING: [&str; 20] = [
     "ask_chat",
-    "answer_thread",
     "message_bot",
     "send_message",
     "send_file",
@@ -388,7 +387,7 @@ mod tests {
         assert_eq!((ceilings.access("t"), ceilings.carried("t")), (Access::Ask, Access::Allow));
         assert!(!ceilings.held("t").is_from_message());
         // Messaging tools are allowed under every hold: what they send carries its level on.
-        for tool in ["ask_chat", "answer_thread", "message_bot"] {
+        for tool in ["ask_chat", "message_bot"] {
             assert!(ceilings.check_tool("t", tool).is_ok(), "{tool}");
         }
         assert!(ceilings.check_tool("t", "save_routine").is_err());

@@ -433,16 +433,12 @@ pub enum Event {
     ThreadMessageUndelivered,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
-    /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
-    /// first.
+    /// A thread's open `ask_chat` question closed (`outcome`): its bot's side session's answer reached it, or no answer
+    /// came (its task ended, or the side session's turn failed or said nothing).
     ChatAnswered,
     /// Another bot answered a routine run's `message_bot` request (`outcome`): it went to the run, reopened it, or, as
     /// the run couldn't take it, to the bot's chat.
     RunReplied,
-    /// A bot's `answer_thread` came out (`outcome`): it answered its thread's question (`question`), answered the
-    /// thread's choice card for the user on their word (`card`), passed words on (`told`), or was refused (`error`:
-    /// why; `awaits_user` is a thread waiting on the user that a plain answer doesn't reach, the old silent no-op).
-    ThreadAnswered,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
     /// A worktree whose task was over, untouched or merged, couldn't be removed (`reason`: `locked`, `unlink`, `move`,
@@ -874,7 +870,6 @@ impl Event {
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
             Self::RunReplied => "run_replied",
-            Self::ThreadAnswered => "thread_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",

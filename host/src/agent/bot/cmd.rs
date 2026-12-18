@@ -150,13 +150,6 @@ pub enum Cmd {
         by: Option<crate::chat::work::external::StartedBy>,
         reply: super::Handover<Value>,
     },
-    /// The bot's chat answers this thread's open `request_decision` card for the user, on their word: `message` is the
-    /// user's message its turn answers (`answer_thread`'s `forUser`). Never an approval or the agent's own question.
-    AnswerForUser {
-        answer: String,
-        message: String,
-        reply: super::Handover<Value>,
-    },
     Permission {
         entry_id: String,
         option_id: Option<String>,

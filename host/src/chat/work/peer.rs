@@ -299,7 +299,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         let ask = reply.then(|| {
             let on =
                 On::Thread { thread: thread.id.clone(), task: target.id.clone(), from: named(hub, sender, target) };
-            Waiting { task: sender_id.clone(), on }
+            Waiting { on }
         });
         // The waits change before the message goes out: the turn it starts must find them so.
         let answered = open_wait(&mut hub.work.questions.locked(), &me.id, &thread.id, &target_label, ask)?;

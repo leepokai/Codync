@@ -133,7 +133,7 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
 A turn under a ceiling calls only the host tools in `UNDER_CEILING` (`host/src/chat/team/ceilings.rs`):
 `send_message`, `send_file`, `request_decision`, `react`, `publish_artifact`, and tools that only read (`list_*`,
 `work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`), and the messaging tools
-`ask_chat`, `answer_thread` and `message_bot`: their own rules check them, and they carry the turn's level on (a
+`ask_chat` and `message_bot`: their own rules check them, and they carry the turn's level on (a
 conversation a held side session opens keeps it as its floor). `message_bot` then reaches only this computer's bots,
 since a letter to another computer carries no level yet. Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
 refused, and so is any tool added later until it is listed. The check runs on every bot tool call
@@ -163,15 +163,18 @@ A thread and its bot's chat:
 - **`ask_chat`** (a thread asks its chat) works for a task the chat handed out and a thread the user or an outside app
   started (`ask_chat::may_ask`; a routine's run, a plan thread and a thread without a bot are refused,
   `not_handed_out`). The question carries the stricter of what the app's rule lets it do with that bot now and what
-  its turn is held to (`ask_chat::level`), and the chat's turn runs at `min` of that and its own mode. An app's rule at
-  Read or Deny, or an app no longer let in there, refuses it (`denied`), and so does a bot whose agent can't be held to it (`cant_hold`).
-- **The chat's answer** (`answer_thread`) goes to any thread's open question, at the level of the chat's turn. An
-  app gets what the chat says in its answer, which may come from the user's private chat with that bot. The chat can
-  tell a thread the user or an app started nothing else (`users`).
+  its turn is held to (`ask_chat::level`). It goes to the bot's side session in their conversation, a fork of the
+  chat, whose turn runs at `min` of that and its own mode; the bot's own chat is never held. An app's rule at Read or
+  Deny, or an app no longer let in there, refuses it (`denied`), and so does a bot whose agent can't be held to it
+  (`cant_hold`).
+- **The answer** is the side session's reply, which goes to the thread at the question's level. An app gets what the
+  side session says, which may come from the user's private chat with that bot (it is a fork of it,
+  [conversations](../plans/conversations.md#who-talks-from-where)). There is no `answer_thread`: the chat can't
+  answer or tell a thread the user or an app started anything else (`users`).
 - **Reports**: what an outside app's or the user's thread comes to is reported nowhere: it never becomes a turn of
   the chat (`work::deliver`). A routine's run reports to the routine; the chat's own tasks report to the chat.
-- **The chat acting for a thread**: the chat takes a turn only for its own tasks' reports and for threads' questions;
-  one from a held turn holds the chat's turn to the same level.
+- **The chat acting for a thread**: the bot's side session takes a turn for its own tasks' reports and for threads'
+  questions; one from a held turn holds that side session's turn to the same level, never the chat's.
 - **What the clients show**: a message whose turn really runs in a more careful mode for it says so (`data.held`:
   `ask` or `auto`, the level it runs at, `Actor::lowered_to`); none where the recipient was as careful already.
 

@@ -367,7 +367,7 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   app's thread goes by its app's rows). The turn that handles one runs at `min(row, the recipient's own mode)`; `read`
   and `deny` refuse when sent. It holds that turn alone: its reports and answers don't carry it on (`Hold::row`,
   [message levels](../architecture/permissions.md#message-levels)). It doesn't cover what the user writes, work a chat
-  hands to its threads or tells them, a thread's report, `answer_thread`, or group chats.
+  hands to its threads or tells them, a thread's report, the answer to a thread's question, or group chats.
 - **What can't be read is `deny`**: an unreadable table, network default or own row never lets anyone in further than
   the user set. A change on top of a table the database can't read is refused; on one it can't understand, it starts
   from `deny` for everyone, as shown.

@@ -78,7 +78,8 @@ async fn relayed(host: &Host, bot: &str, words: &str) -> String {
     wait(&format!("the report that says {words}"), async || {
         let history = host.call("history", json!({"botId": bot})).await;
         let texts = history["entries"].as_array()?.iter().filter_map(|e| e["data"]["text"].as_str());
-        texts.filter(|t| t.starts_with("Relayed:") && t.contains(words)).map(str::to_owned).next_back()
+        // A conclusion carries all the side said since it last concluded: an answer to a question before the report.
+        texts.filter(|t| t.contains("Relayed:") && t.contains(words)).map(str::to_owned).next_back()
     })
     .await
 }
@@ -139,11 +140,14 @@ async fn at_ask_only_the_turn_that_handles_the_message_is_held() {
     assert!(asked.contains("a bot or thread here whose messages the user limits"), "{asked}");
     assert!(!asked.contains("trusts less"), "{asked}");
 
-    // A question to its chat: that turn is held, the report after it runs free again.
+    // A question to its chat: the bot's side session's turn on it is held; the chat never is.
     host.reply(&mika, "ADD Question|CHATQ:which cache?;").await;
     task(&host, &mika, "Question", "done", says("which cache?")).await;
     relayed(&host, &mika, "which cache?").await;
-    assert_eq!(modes(&host, &mika, "hello"), [BYPASS, "default", BYPASS]);
+    assert!(modes(&host, &mika, "<thread_question").contains(&"default".to_owned()), "the side's turn on it");
+    assert_eq!(modes(&host, &mika, "hello"), [BYPASS]);
+    let thread = thread_modes(&host, &mika, "CHATQ:which cache");
+    assert!(thread.iter().all(|m| m == BYPASS), "its answer isn't held to the row: {thread:?}");
 
     // One thread to another, and back.
     host.reply(&mika, "ADD Refactor|HOLD:refactor").await;

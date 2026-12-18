@@ -108,13 +108,19 @@ impl Actor {
 
     /// Whether the agent still runs something it reported, or a turn it began by itself.
     pub(super) fn runs_in_background(&self) -> bool {
-        self.agent_turn.is_some()
-            || self.conn.as_ref().is_some_and(|c| !c.independent_turns.is_empty())
-            || !self.hub.runtime(&self.cfg.id).background.is_empty()
+        self.independent_reply_active() || self.runs_other_background_work()
+    }
+
+    fn independent_reply_active(&self) -> bool {
+        self.conn.as_ref().is_some_and(|c| !c.independent_turns.is_empty())
+    }
+
+    fn runs_other_background_work(&self) -> bool {
+        self.agent_turn.is_some() || !self.hub.runtime(&self.cfg.id).background.is_empty()
     }
 
     pub(super) fn sync_independent_reply(&self) {
-        let active = self.conn.as_ref().is_some_and(|c| !c.independent_turns.is_empty());
+        let active = self.independent_reply_active();
         if active == self.hub.runtime(&self.cfg.id).independent_reply {
             return;
         }
@@ -190,13 +196,7 @@ impl Actor {
         else {
             return;
         };
-        if self.turn.is_some()
-            || !self.queue.is_empty()
-            || self.runs_in_background()
-            || self.handoff_end.is_some()
-            || work::replay_holds_dispatch(&self.hub, &self.cfg.id)
-            || self.held()
-        {
+        if self.report_blocked(Self::runs_in_background) {
             return;
         }
         if work::settle_pending(&self.hub, &self.cfg, &report) {
@@ -206,6 +206,15 @@ impl Actor {
                 }
             });
         }
+    }
+
+    fn report_blocked(&self, background_running: impl FnOnce(&Self) -> bool) -> bool {
+        self.turn.is_some()
+            || !self.queue.is_empty()
+            || background_running(self)
+            || self.handoff_end.is_some()
+            || work::replay_holds_dispatch(&self.hub, &self.cfg.id)
+            || self.held()
     }
 
     /// The agent began a turn by itself (to answer what its background work said as it ended): while no turn of the
@@ -323,8 +332,26 @@ impl Actor {
     }
 
     pub(super) fn capture(&self, kind: BackgroundKind, outcome: &str) {
-        let properties = json!({"agent": self.cfg.backend, "kind": kind, "outcome": outcome});
-        analytics::capture(&self.hub, Analytics::ThreadBackground, properties.as_object().cloned().unwrap_or_default());
+        self.capture_background(kind, outcome, false);
+    }
+
+    /// Tag a newly queued, due report only when an independent reply is its sole actor-side blocker.
+    pub(super) fn capture_detached_completion(&self, queued_due_report: bool) {
+        let deferred = queued_due_report
+            && self.independent_reply_active()
+            && !self.report_blocked(Self::runs_other_background_work);
+        self.capture_background(BackgroundKind::Other, "completed", deferred);
+    }
+
+    fn capture_background(&self, kind: BackgroundKind, outcome: &str, report_deferred_by_independent_reply: bool) {
+        let mut properties = json!({"agent": self.cfg.backend, "kind": kind, "outcome": outcome})
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        if report_deferred_by_independent_reply {
+            properties.insert("report_deferred_by_independent_reply".into(), true.into());
+        }
+        analytics::capture(&self.hub, Analytics::ThreadBackground, properties);
     }
 }
 
@@ -609,18 +636,39 @@ mod tests {
             std::fs::remove_dir_all(dir).unwrap();
         }
 
-        async fn detach_during_sibling_reply(actor: &mut Actor, expired: bool) {
+        fn track_detached_build(actor: &mut Actor, expired: bool) {
             actor.conn.as_mut().unwrap().sessions.tasks = false;
             actor.note_left_detached("build".into());
             if expired {
                 actor.hub.set_runtime(THREAD, |rt| rt.background[0].task.started_at = 1);
             }
             actor.detached_checked = Instant::now().checked_sub(Duration::from_mins(1)).unwrap();
+        }
+
+        async fn detach_during_sibling_reply(actor: &mut Actor, expired: bool) {
+            track_detached_build(actor, expired);
             started(actor, "sibling", "reply", "turn").await;
             assert!(actor.turn.is_none(), "the automatic reply belongs to a different session");
             actor.tend_detached().await;
             assert_eq!(actor.hub.runtime(THREAD).background, Vec::<TrackedBackgroundTask>::new());
             assert_eq!(report_requests(actor), 0, "the sibling is still replying");
+        }
+
+        #[track_caller]
+        fn assert_detached_completion_event(actor: &Actor, deferred: bool) {
+            const DEFERRED: &str = "report_deferred_by_independent_reply";
+            let events = actor.hub.analytics.take_events();
+            let mut completions = events
+                .iter()
+                .filter(|event| event["event"] == "thread_background" && event["properties"]["outcome"] == "completed");
+            let completed = completions.next().expect("the detached work completed");
+            assert_eq!(completed["properties"]["kind"], "other");
+            assert_eq!(completed["properties"].get(DEFERRED), deferred.then_some(&Value::Bool(true)));
+            assert!(completions.next().is_none(), "later ticks must not count the completion again");
+            assert_eq!(
+                events.iter().filter(|event| event["properties"].get(DEFERRED).is_some()).count(),
+                usize::from(deferred)
+            );
         }
 
         #[tokio::test]
@@ -635,6 +683,8 @@ mod tests {
                 );
                 assert_eq!(row(actor, "i1")["phase"], "background");
 
+                actor.detached_checked = Instant::now().checked_sub(Duration::from_mins(1)).unwrap();
+                actor.tend_detached().await;
                 ended(actor, SID, "reply", "completed").await;
                 actor.tend_own_turn();
                 assert_eq!(report_requests(actor), 0, "an end in the wrong session does not release the report");
@@ -654,9 +704,23 @@ mod tests {
                 assert_eq!(row(actor, "i1")["result"], "done");
                 assert_eq!(row(actor, "i1")["status"], "done");
                 assert_eq!(report_requests(actor), 1);
+                assert_detached_completion_event(actor, true);
                 actor.kill_agent().await;
                 std::fs::remove_dir_all(dir).unwrap();
             }
+        }
+
+        #[tokio::test]
+        async fn detached_completion_without_an_independent_reply_is_not_counted_as_deferred() {
+            let (mut fixture, dir, mut rx) = thread().await;
+            let actor = &mut fixture.actor;
+            track_detached_build(actor, false);
+            actor.tend_detached().await;
+            assert_eq!(report_requests(actor), 1);
+            assert!(matches!(rx.try_recv(), Ok(Cmd::Send { .. })));
+            assert_detached_completion_event(actor, false);
+            actor.kill_agent().await;
+            std::fs::remove_dir_all(dir).unwrap();
         }
 
         #[tokio::test]
@@ -713,6 +777,7 @@ mod tests {
                 ended(actor, "sibling", "reply", "completed").await;
                 actor.tend_own_turn();
                 assert_eq!(report_requests(actor), 1);
+                assert_detached_completion_event(actor, stale);
                 actor.kill_agent().await;
                 std::fs::remove_dir_all(dir).unwrap();
             }

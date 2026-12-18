@@ -25,6 +25,8 @@ event box) are the [Names](file-structure.md#names) table's.
 
 When detached work ends during an independent reply, its report stays pending for the task's current attempt. The
 actor asks for it once the thread is free and any waiting user message has been handled.
+The host's `thread_background` completion sets `report_deferred_by_independent_reply` when an independent reply
+is the only blocker at the report gate for a newly queued, already due report.
 
 ```text
                          bot (BotConfig)

@@ -83,4 +83,6 @@ private func onlineStore(_ remote: FakeRemote, suite: String) async -> BotStore 
     #expect(Failure.start(after: HostError.http(404, "unknown method")) == .outdatedHost)
     #expect(Failure.start(after: HostError.http(400, "`step` is install or login: unknown variant `node`")) == .outdatedHost)
     #expect(Failure.start(after: HostError.http(400, "Claude Code is not installed")) == .refused)
+    #expect(Failure.start(after: HostError.versionRefused(.updateHost(version: nil, minimum: "2.58.1"))) == .outdatedHost)
+    #expect(Failure.start(after: HostError.versionRefused(.updateApp(minimum: "9.0.0"))) == .refused)
 }

@@ -185,7 +185,8 @@ extension AnalyticsEvent.SetupTerminalFailure {
         switch error {
         case HostError.http(404, _), HostError.versionRefused(.updateHost): .outdatedHost
         case let HostError.http(_, message) where message.hasPrefix("`step` is"): .outdatedHost
-        case HostError.http: .refused
+        // Any other refusal, an app too old for this computer included, is the computer answering (Android `Refused`).
+        case HostError.http, HostError.versionRefused, HostError.upgradeRequired: .refused
         default: .start
         }
     }

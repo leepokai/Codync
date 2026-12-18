@@ -60,6 +60,17 @@ pub fn limited(store: &Store, conversation: &BotConfig) -> bool {
     unheard || ceiling(store, &conversation.id).is_ceiling()
 }
 
+/// What a message in a conversation or room (`data`) is held to: the level and row its request was asked at, or what
+/// held the turn that wrote it (`work::level::FIELD`); a word this host doesn't know holds it as strictly as Ask.
+pub fn held(data: &Value) -> Access {
+    let word = |v: &Value| v.as_str().map(|w| Level::parse(w).map_or(Access::Ask, Level::ceiling));
+    let request = &data["request"];
+    [&data[work::level::FIELD], &request["level"], &request["row"]]
+        .into_iter()
+        .filter_map(word)
+        .fold(Access::Allow, crate::access::stricter)
+}
+
 /// The level a local bot's reply to the request `entry` goes back at: its conversation's ceiling, since the reply
 /// may repeat what a less trusted computer said there. A conversation it goes back to (`origin`) is held to it too.
 pub(super) fn carry(hub: &Hub, entry: &str, origin: Option<&str>) -> Access {
@@ -683,5 +694,18 @@ mod tests {
         hold(&hub.store, &ab.id, "rev@laptop", Access::Ask).expect("held");
         assert_eq!(carry(&hub, &entry, Some(&ac.id)), Access::Ask);
         assert_eq!(ceiling(&hub.store, &ac.id), Access::Ask);
+    }
+}
+
+#[cfg(test)]
+mod held_tests {
+    use super::*;
+
+    #[test]
+    fn a_message_is_held_by_its_request_or_by_the_turn_that_wrote_it() {
+        assert_eq!(held(&json!({"text": "hi"})), Access::Allow);
+        assert_eq!(held(&json!({"text": "hi", "level": "auto"})), Access::Auto);
+        assert_eq!(held(&json!({"request": {"level": "auto", "row": "ask"}})), Access::Ask);
+        assert_eq!(held(&json!({"text": "hi", "level": "sometimes"})), Access::Ask, "a word this host doesn't know");
     }
 }

@@ -570,16 +570,7 @@ impl Actor {
                         matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
-                    // Another computer's text holds the turn to what its rules allow: what this one was asked with,
-                    // and what its conversation's other side may do, whoever the turn answers.
-                    let held = crate::chat::team::conversation::ceiling(&self.hub.store, &turn.lane.chat);
-                    let asked = turn.asked.hold;
-                    let hold = if held.is_ceiling() {
-                        let access = crate::access::stricter(asked.without_row(), held);
-                        crate::chat::team::Hold::all(access).with_row(asked.row)
-                    } else {
-                        asked
-                    };
+                    let hold = crate::chat::group::turn_hold(&self.hub, &turn);
                     self.hub.ceilings.hold(&self.cfg.id, hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);

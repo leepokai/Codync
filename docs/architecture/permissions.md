@@ -111,6 +111,10 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   A chat's `message_bot` is refused at send when the sender's own agent has no mode that can hold the answer to the row.
   That no answer comes (a failure, a stop) is the host's own word and isn't held to it, so the sender always hears it;
   a reason that may quote the recipient's agent is left out then, and stays in the conversation (`team::under_row`).
+- In a group or two bots' conversation, a turn reads the room's words only as far as its hold covers them: a
+  request's message carries its level and row, and what a held turn says there carries its hold (`data.level`,
+  `Actor::add`). A freer turn reads that such a message is there, never its words (`group::line`,
+  `conversation::held`), which wait for a turn held as strictly.
 - Queued messages, reports and answers batch only when their holds match; a stricter message never joins or interrupts a
   freer running turn (`steer`: `Steer::Held`) and instead waits for its own held turn.
 - Before delivering a message that requires a ceiling, the host checks that the recipient's agent has a mode that can

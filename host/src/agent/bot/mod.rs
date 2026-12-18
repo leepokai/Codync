@@ -666,6 +666,11 @@ impl Actor {
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
         }
+        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld.
+        let held = self.hub.ceilings.access(&self.cfg.id);
+        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
+            crate::chat::work::level::stamp(&mut data, held);
+        }
         self.hub.add_entry(&self.lane, kind, turn, &data)
     }
 

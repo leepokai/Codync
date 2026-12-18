@@ -1124,3 +1124,30 @@ async fn a_queued_message_moves_below_the_new_session_divider() {
     assert_eq!(next[0].data["status"], "sent", "the moved copy is the one that ran");
     f.shutdown().await;
 }
+
+/// A request held to a lower level waits in its conversation for a turn of its own: a freer turn that starts there
+/// first (the user's message to the room) reads that it is there, never its words.
+#[tokio::test]
+async fn a_freer_turn_never_reads_a_held_request_waiting_in_its_conversation() {
+    let f = Fixture::new();
+    let modes =
+        json!({"modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Default"}]}});
+    for bot in ["a", "b"] {
+        std::fs::write(f.dir.join(bot).join("modes.json"), modes.to_string()).unwrap();
+    }
+    // a works on b's request in their conversation, so what comes there next waits.
+    f.sending("b");
+    let first = call(&f.hub, "b", "b", "message_bot", &json!({"botId": "a", "message": "BLOCK first"})).unwrap();
+    f.until(|| f.prompts_of("a").len() == 1).await;
+    // The user's room turn goes next, then the held request.
+    f.send_to(&f.conversation(&first), "@b hello room").await;
+    access::set_local(&f.hub.store, access::Level::Ask).unwrap();
+    f.message("SECRET held").unwrap();
+    std::fs::write(f.dir.join("a/release"), "").unwrap();
+    let room = || f.prompts().into_iter().find(|p| p.contains("hello room"));
+    f.until(|| room().is_some()).await;
+    let room = room().unwrap_or_default();
+    assert!(!room.contains("SECRET held"), "{room}");
+    assert!(room.contains("held to a lower level"), "it reads that something waits: {room}");
+    f.shutdown().await;
+}

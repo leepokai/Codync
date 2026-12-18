@@ -125,7 +125,9 @@ fn tell(hub: &Hub, bot: &str, connector: &Connector, stage: Stage, error: Option
              again in an hour, or as soon as checking it in Extensions works."
         ),
     };
-    server_notice::tell(hub, bot, Server::Connector, &connector.id, &text);
+    // The pause is quieted on its own: the failure notices that led to it were told minutes before, and would hide it.
+    let quiet_key = if stage == Stage::Paused { format!("{}#paused", connector.id) } else { connector.id.clone() };
+    server_notice::tell(hub, bot, Server::Connector, &quiet_key, &text);
     if first_report(&connector.id, stage) {
         let props = [("stage".to_owned(), json!(stage)), ("runtime".to_owned(), json!(Runtime::of(command)))];
         analytics::capture(hub, Event::ConnectorUnavailable, Map::from_iter(props));
@@ -191,6 +193,8 @@ mod tests {
             failed(&hub, &bot, "here", Stage::Exited, "it ended before it answered").expect("told");
         }
         assert!(left_out(&hub, &bot, &here), "a connector that keeps failing waits out its pause");
+        let told = notices(&hub, &bot);
+        assert!(told.last().is_some_and(|t| t.contains("failed to start 3 times")), "the pause is told: {told:?}");
         ran("here");
         assert!(!left_out(&hub, &bot, &here), "a check that lists its tools brings it back at once");
         let _ = std::fs::remove_dir_all(dir);

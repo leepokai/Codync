@@ -170,8 +170,18 @@ impl Fixture {
         self.prompts_of(bot).len() == n && self.idle(bot)
     }
 
-    /// What `bot`'s agent was prompted with, in order.
+    /// What `bot`'s agent was prompted with, in order, but the turns that read its conversations' conclusions
+    /// ([`Self::conclusions_of`]).
     fn prompts_of(&self, bot: &str) -> Vec<String> {
+        self.all_prompts_of(bot).into_iter().filter(|p| !p.starts_with("<conclusion")).collect()
+    }
+
+    /// The turns of `bot`'s chat that read its conversations' conclusions.
+    fn conclusions_of(&self, bot: &str) -> Vec<String> {
+        self.all_prompts_of(bot).into_iter().filter(|p| p.starts_with("<conclusion")).collect()
+    }
+
+    fn all_prompts_of(&self, bot: &str) -> Vec<String> {
         std::fs::read_to_string(self.dir.join(bot).join("prompts.jsonl"))
             .unwrap_or_default()
             .lines()
@@ -279,10 +289,14 @@ async fn an_answer_sent_with_message_bot_is_the_reply() {
     std::fs::write(f.dir.join("b/release"), "").unwrap();
     f.until(|| f.ended(&receipt, "completed") && f.took("a", 1)).await;
     assert_eq!(f.finals("a"), ["Relayed: two findings"]);
-    // The asked bot's own chat hears of it with its next message, once; the asker's doesn't.
-    let news = conversation::take_news(&f.hub.store, "b").expect("news for b");
-    assert!(news.contains("\"BLOCK review\" (completed)"), "{news}");
-    assert_eq!((conversation::take_news(&f.hub.store, "b"), conversation::take_news(&f.hub.store, "a")), (None, None));
+    // The asked bot's own chat hears its side's conclusion once the conversation settled; the asker's doesn't.
+    f.until(|| {
+        f.conclusions_of("b")
+            .iter()
+            .any(|p| p.contains(&format!("<{} from=\"a\" level=\"allow\">", Tag::Conclusion.name())))
+    })
+    .await;
+    assert!(f.conclusions_of("a").is_empty(), "the asker's chat read the reply instead");
     // What it said after answering stays in the conversation.
     let conversation = f.conversation(&receipt);
     f.until(|| f.finals(&conversation) == ["BLOCK review", "two findings", "reply: BLOCK review"]).await;
@@ -304,7 +318,8 @@ async fn message_returns_before_approval_and_survives_sender_stop() {
     for bot in ["a", "b"] {
         assert!(f.hub.store.history(bot, i64::MAX, 100).unwrap().iter().all(|e| e.kind != "user"));
     }
-    assert_eq!(f.finals("b"), Vec::<String>::new());
+    // b's side answered, so b's chat reads its conclusion: never the request itself.
+    f.until(|| f.finals("b") == ["Noted"]).await;
     assert_eq!(f.finals("a"), ["Relayed: reply: PERMISSION BLOCK independent work"]);
     f.shutdown().await;
 }

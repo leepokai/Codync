@@ -24,6 +24,7 @@ use std::sync::Arc;
 pub mod assistant;
 mod ceilings;
 mod cloud_mail;
+pub mod conclusion;
 pub mod control;
 pub mod conversation;
 mod directory;

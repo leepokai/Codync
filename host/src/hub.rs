@@ -315,6 +315,7 @@ impl Hub {
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
         crate::chat::team::restart::restore(self);
+        crate::chat::team::conclusion::restore(self);
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);
         crate::workflows::start(self);

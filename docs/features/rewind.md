@@ -53,7 +53,8 @@ the bot). `rewindPoint` says whether a message has one, and the dialog offers **
 `versions::restore` saves the folder as it is now ("Before rewind: …"), restores that commit's tree
 (`git restore --source --staged --worktree`, which also deletes files added since; `uploads/` and ignored files stay),
 and saves the result ("Rewound to: …"). Turns from before this change, turns that worked in a project folder,
-threads, and turns whose before-save failed or took longer than the wait have no version, so only the conversation
+threads, and turns whose before-save failed, left out an edit of a tracked file git couldn't read, or took longer than
+the wait have no version, so only the conversation
 goes back. Project folders are never touched.
 
 ### What stays

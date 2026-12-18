@@ -8,7 +8,7 @@ use super::files::{self, Conflict, Writer};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
-use codync_mem::check::Refusal;
+use codync_mem::check::{Refusal, Warning};
 use codync_mem::files::{self as mf, Author, Cause, MAIN};
 use serde_json::{Value, json};
 
@@ -160,7 +160,7 @@ impl Edit<'_> {
         after: Option<&str>,
         before: Option<&str>,
         cause: Cause,
-        warnings: &[Refusal],
+        warnings: &[Warning],
     ) -> Result<Value> {
         let writer = Writer { author: Author::App, bot: None, cause, message: None, session: None };
         files::write(self.hub, self.layer, name, after, before.map(mf::hash).as_deref(), writer)?;

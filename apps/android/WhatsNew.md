@@ -17,6 +17,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
 - Gemini 回答較慢或語音服務忙線時也不再失敗。
 - 在另一台裝置改了備用 agent 後刪除或排序不再閃退；兩個 Bot 的對話互相打開時不再閃退。
+- 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
 ### en-US
 - Cursor asks on a card before trusting a new folder.
 - Network lists the default rules.
@@ -26,6 +27,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Very long model lists load instead of timing out.
 - Slow or busy voice providers work.
 - Removing or reordering fallbacks changed on another device, or opening two bots' conversations from each other, no longer crashes.
+- Memory saves sentences that mention passwords, and past its size it saves with a reminder.
 
 ## 2.64.3
 ### zh-Hant

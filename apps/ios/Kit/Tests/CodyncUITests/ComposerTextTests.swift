@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import Testing
 @testable import CodyncUI
@@ -48,4 +49,35 @@ func replacingComposerTextDiscardsPreviousSelection(_ replacement: String) {
     input.insertNewline()
     #expect(input.text.isEmpty)
     #expect(input.selection == nil)
+}
+
+/// A caret the field reported on an older, longer draft, as the field hands it back: a UTF-16 index of a bridged string.
+@MainActor private func staleCaret(typed: String, now: String) -> ComposerText {
+    let bridged = NSString(string: typed) as String
+    var input = ComposerText(text: now)
+    input.selection = TextSelection(insertionPoint: bridged.endIndex)
+    return input
+}
+
+@MainActor @Test(arguments: [("日本語/abc", "日本語/"), ("👨‍👩‍👧‍👦/abc", "👨‍👩‍👧‍👦/a"), ("中/x y", "中/x")])
+func composerIgnoresCaretLeftFromOlderDraft(typed: String, now: String) {
+    var input = staleCaret(typed: typed, now: now)
+    #expect(input.slashTrigger == nil)
+    #expect(input.edited(from: typed, commands: []) == nil)
+    input.insertNewline()
+    #expect(input.text == now + "\n")
+}
+
+@MainActor @Test func composerReadsCaretTheFieldReportsInUTF16() {
+    let bridged = NSString(string: "日本語 /ab") as String
+    var input = ComposerText(text: "日本語 /ab")
+    input.selection = TextSelection(insertionPoint: bridged.endIndex)
+    #expect(input.slashTrigger?.query == "ab")
+    #expect(input.slashTrigger?.place == .midText)
+}
+
+@MainActor @Test func composerReadsItsOwnCaretAfterCJKText() {
+    var input = ComposerText(text: "日本語 /ab")
+    input.selection = TextSelection(insertionPoint: input.text.endIndex)
+    #expect(input.slashTrigger?.query == "ab")
 }

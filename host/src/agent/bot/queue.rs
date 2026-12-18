@@ -570,7 +570,7 @@ impl Actor {
                         matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
-                    let hold = crate::chat::group::turn_hold(&self.hub, &turn.lane.chat, turn.asked.hold);
+                    let hold = turn.asked.hold;
                     self.hub.ceilings.hold(&self.cfg.id, hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);
@@ -788,14 +788,11 @@ impl Actor {
     }
 
     /// Whether a host restart resumes the turn starting now. A room turn isn't (the room that waited is gone). Nor is a call's
-    /// opening (the call is over). A reply turn is, and so is a follow-up, which is gone from the list by now. A turn
-    /// held by its thread's level or a message's is resumed held (`Inflight::hold`); one under a conversation/network
-    /// rule isn't. Nor is a workflow step: its run doesn't outlive the host.
+    /// opening (the call is over). A reply turn is, and so is a follow-up, which is gone from the list by now. A held
+    /// turn is resumed held (`Inflight::hold`), words from elsewhere included. Nor is a workflow step: its run doesn't
+    /// outlive the host.
     pub(super) fn resumes(&self) -> bool {
-        !self.hub.ceilings.held(&self.cfg.id).conversation
-            && self.active_group.is_none()
-            && self.host_turn.is_none_or(HostTurn::resumed)
-            && self.active_workflow.is_none()
+        self.active_group.is_none() && self.host_turn.is_none_or(HostTurn::resumed) && self.active_workflow.is_none()
     }
 
     /// Marks a turn in the bot's own chat as running across host restarts (see [`Self::resume_interrupted`]); a

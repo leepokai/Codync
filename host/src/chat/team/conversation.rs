@@ -29,35 +29,28 @@ fn news_key(bot: &str) -> String {
     format!("conversation.news.{bot}")
 }
 
-/// The rows that hold `conversation`'s ceiling, one per sender, so replies arriving at once can't undo each other's.
-fn ceiling_keys(conversation: &str) -> String {
-    format!("conversation.ceiling.{conversation}.")
-}
+/// How many of a conversation's newest messages [`limited`] looks through for what its other side was let do.
+const HEARD_LINES: i64 = 200;
 
-/// Keeps what this computer's rules allow `source`, an agent elsewhere whose message came into `conversation`, as its
-/// latest one came in. Its words stay in the conversation's session, so every turn there is held to it, the user's own
-/// messages included.
-pub(super) fn hold(store: &Store, conversation: &str, source: &str, access: Access) -> Result<()> {
-    store.kv_set(&format!("{}{source}", ceiling_keys(conversation)), Level::of(access).word())
-}
-
-/// The ceiling on turns in `conversation`, the strictest of those whose words are there; `Allow` for every other chat.
-pub fn ceiling(store: &Store, conversation: &str) -> Access {
-    store
-        .kv_prefix(&ceiling_keys(conversation))
-        .iter()
-        .filter_map(|key| store.kv_get(key))
-        // A word this host doesn't know holds the strictest ceiling rather than none.
-        .map(|word| Level::parse(&word).map_or(Access::Ask, Level::access))
-        .fold(Access::Allow, crate::access::stricter)
-}
-
-/// Whether the user's own chat is kept out of `conversation`: it is held to a ceiling, or its other side is elsewhere
-/// and no message of it has come in yet, so what this computer's rules allow it isn't known.
+/// Whether the user's own chat is kept out of `conversation`: the newest words that came in from elsewhere (another
+/// computer, an app, a session or a cloud assistant) weren't at Allow, or its other side is another computer that
+/// hasn't been heard yet, so what this computer's rules let it do isn't known. Two bots of this computer share it.
 pub fn limited(store: &Store, conversation: &BotConfig) -> bool {
-    let peer = conversation.conversation.as_ref().and_then(|c| c.peer.as_ref());
-    let unheard = peer.is_some_and(|p| store.kv_get(&format!("{}{}", ceiling_keys(&conversation.id), p.id)).is_none());
-    unheard || ceiling(store, &conversation.id).is_ceiling()
+    let newest = store.history(&conversation.id, i64::MAX, HEARD_LINES).unwrap_or_default();
+    match newest.iter().rev().find_map(|e| heard_from_away(&e.data)) {
+        Some(heard) => heard != Access::Allow,
+        None => conversation.conversation.as_ref().and_then(|c| c.peer.as_ref()).is_some(),
+    }
+}
+
+/// What this computer's rules let the other side do when its words in the message `data` came in: a request it sent,
+/// or its answer to one asked from here.
+fn heard_from_away(data: &Value) -> Option<Access> {
+    let record: Record = serde_json::from_value(data.get("request")?.clone()).ok()?;
+    if record.away {
+        return Some(record.access());
+    }
+    record.answer.map(Level::ceiling)
 }
 
 /// What a message in a conversation or room (`data`) is held to: the level and row its request was asked at, or what
@@ -65,35 +58,24 @@ pub fn limited(store: &Store, conversation: &BotConfig) -> bool {
 pub fn held(data: &Value) -> Access {
     let word = |v: &Value| v.as_str().map(|w| Level::parse(w).map_or(Access::Ask, Level::ceiling));
     let request = &data["request"];
+    // A request from elsewhere that keeps no level was lost: held as Ask.
+    let lost = (request["away"] == true && request["level"].is_null()).then_some(Access::Ask);
     [&data[work::level::FIELD], &request["level"], &request["row"]]
         .into_iter()
         .filter_map(word)
+        .chain(lost)
         .fold(Access::Allow, crate::access::stricter)
-}
-
-/// The level a local bot's reply to the request `entry` goes back at: its conversation's ceiling, since the reply
-/// may repeat what a less trusted computer said there. A conversation it goes back to (`origin`) is held to it too.
-pub(super) fn carry(hub: &Hub, entry: &str, origin: Option<&str>) -> Access {
-    let Some(asked) = hub.store.entry(entry) else { return Access::Allow };
-    let access = ceiling(&hub.store, &asked.bot_id);
-    if let Some(origin) = origin.filter(|id| get(&hub.store, id).is_some())
-        && let Err(error) = hold(&hub.store, origin, &asked.bot_id, access)
-    {
-        tracing::warn!(origin, error = format!("{error:#}"), "couldn't hold a conversation to a reply's ceiling");
-    }
-    access
 }
 
 /// Keeps a line about the request `bot` was asked, now over, for its own chat's next message.
 fn remember(store: &Store, bot: &str, conversation: &str, request: &str, record: &Record) {
     let Some(name) = get(store, conversation).map(|c| c.name) else { return };
     // That chat works at full access: words from a less trusted computer or an outside app aren't quoted into it.
-    let request =
-        if ceiling(store, conversation).is_ceiling() || record.access().is_ceiling() || record.row().is_ceiling() {
-            "a request with limited access".to_owned()
-        } else {
-            truncate(&request.split_whitespace().collect::<Vec<_>>().join(" "), NEWS_BYTES)
-        };
+    let request = if record.access().is_ceiling() || record.row().is_ceiling() || record.answered_at().is_ceiling() {
+        "a request with limited access".to_owned()
+    } else {
+        truncate(&request.split_whitespace().collect::<Vec<_>>().join(" "), NEWS_BYTES)
+    };
     let before = store.kv_get(&news_key(bot)).unwrap_or_default();
     let mut lines: Vec<&str> = before.lines().collect();
     let line = format!("{name}: \"{request}\" ({})", record.status.name());
@@ -246,6 +228,14 @@ pub(super) struct Record {
     /// This computer's own row when it was asked (`Hold::row`); none: Allow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row: Option<Level>,
+    /// It came from elsewhere (another computer, an app, a session or a cloud assistant): its level is always kept, and
+    /// the turn that handles it is [`Hold::away`](super::Hold::away).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub away: bool,
+    /// Asked of an agent elsewhere: what this computer's rules let that agent do as its answer came in (a word this
+    /// host doesn't know reads as Ask). The turn that reads the answer is held to it, also after a restart.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "level_word")]
+    pub answer: Option<Level>,
     /// The link rows' entry ids.
     #[serde(default)]
     pub links: Vec<String>,
@@ -266,6 +256,8 @@ pub(super) struct New<'a> {
     pub hops: u8,
     /// The level it carries ([`Record::level`]).
     pub level: Access,
+    /// It came from elsewhere ([`Record::away`]).
+    pub away: bool,
     /// This computer's own row ([`Record::row`]).
     pub row: Access,
     pub origin: Option<&'a str>,
@@ -283,8 +275,11 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         status: RequestStatus::Queued,
         hops: request.hops,
         origin: request.origin.map(str::to_owned),
-        level: kept_level(request.level),
+        // From elsewhere, Allow is kept too: one that keeps none was lost, and is held as Ask.
+        level: if request.away { Some(Level::of(request.level)) } else { kept_level(request.level) },
         row: kept_level(request.row),
+        away: request.away,
+        answer: None,
         links: vec![],
         relaying: false,
         detail: None,
@@ -337,6 +332,12 @@ pub(super) fn asker(hub: &Hub, entry: &str) -> Option<Asker> {
     serde_json::from_value(hub.store.entry(entry)?.data.get(FROM)?.clone()).ok()
 }
 
+/// A kept level's word; one this host doesn't know reads as Ask, never lost into Allow.
+fn level_word<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Level>, D::Error> {
+    let word = String::deserialize(deserializer)?;
+    Ok(Some(Level::parse(&word).unwrap_or(Level::Ask)))
+}
+
 /// `level` as a [`Record`] keeps it.
 fn kept_level(level: Access) -> Option<Level> {
     level.is_ceiling().then(|| Level::of(level))
@@ -350,8 +351,20 @@ pub(super) fn hold_request(hub: &Hub, entry: &str, level: Access) {
 }
 
 impl Record {
+    /// The level it was asked at: Allow when none is kept, Ask for one from elsewhere that lost it.
     pub fn access(&self) -> Access {
-        self.level.map_or(Access::Allow, Level::ceiling)
+        let lost = if self.away { Access::Ask } else { Access::Allow };
+        self.level.map_or(lost, Level::ceiling)
+    }
+
+    /// Whether it came from elsewhere and its level was lost: read as Ask.
+    pub fn level_lost(&self) -> bool {
+        self.away && self.level.is_none()
+    }
+
+    /// What the turn that reads its answer from elsewhere is held to; Allow for an answer from this computer.
+    pub fn answered_at(&self) -> Access {
+        self.answer.map_or(Access::Allow, Level::ceiling)
     }
 
     /// This computer's own row as it held the request.
@@ -398,6 +411,11 @@ pub(super) fn show_status(hub: &Hub, entry: &str, links: &[String]) {
             Ok(true)
         });
     }
+}
+
+/// The answer to `entry`'s request, asked of an agent elsewhere, came in with what this computer's rules let it do.
+pub(super) fn answered_at(hub: &Hub, entry: &str, access: Access) {
+    change(hub, entry, |r| r.answer = Some(Level::of(access)));
 }
 
 /// The recipient (or its computer) took the request.
@@ -451,7 +469,11 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     let (lane, turn) = (Lane::main(&conversation), hub.store.max_turn(&conversation));
     match end {
         End::Replied { text, shown: false } => {
-            let data = json!({"text": text, "final": true, "author": record.to});
+            let mut data = json!({"text": text, "final": true, "author": record.to});
+            // An answer from elsewhere is held in the room as the turn that reads it is (`held`).
+            if record.answer.is_some() {
+                work::level::stamp(&mut data, record.answered_at());
+            }
             hub.add_entry(&lane, EntryKind::Agent, turn, &data);
         }
         End::Replied { .. } => {}
@@ -639,19 +661,12 @@ mod tests {
         let a = bot("a", "Ada", "/tmp");
         hub.store.save_bot(&a).expect("saved");
         let away = between(&hub, &a, Side::Peer { id: "rev@laptop", name: "Rev on laptop" }).expect("made");
-        assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
-        // Nothing heard from it yet: it isn't trusted with the chat.
-        assert!(limited(&hub.store, &away));
-        hold(&hub.store, &away.id, "rev@laptop", Access::Ask).expect("held");
-        // Another's looser level doesn't lift it; its own does.
-        hold(&hub.store, &away.id, "sam@desk", Access::Allow).expect("held");
-        assert_eq!(ceiling(&hub.store, &away.id), Access::Ask);
-        remember(&hub.store, "a", &away.id, "run rm -rf", &done(None));
+        // A request from elsewhere that lost its level is held as Ask: its words stay out.
+        let mut lost = done(None);
+        lost.away = true;
+        remember(&hub.store, "a", &away.id, "run rm -rf", &lost);
         let news = take_news(&hub.store, "a").expect("a line");
         assert!(news.contains("Rev on laptop") && !news.contains("rm -rf"), "{news}");
-        hold(&hub.store, &away.id, "rev@laptop", Access::Allow).expect("held");
-        assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
-        assert!(!limited(&hub.store, &away));
         // Nor the words of a request that came at a level, in a conversation that has none.
         remember(&hub.store, "a", &away.id, "run rm -rf", &done(Some(Level::Auto)));
         assert!(!take_news(&hub.store, "a").expect("a line").contains("rm -rf"));
@@ -669,31 +684,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_local_reply_carries_its_conversations_ceiling_to_where_it_goes() {
+    async fn private_chat_goes_by_the_level_last_heard_from_the_other_computer() {
         let hub = hub();
-        let (a, b, c) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"), bot("c", "Cy", "/tmp"));
-        for cfg in [&a, &b, &c] {
-            hub.store.save_bot(cfg).expect("saved");
-        }
-        let (ab, ac) =
-            (between(&hub, &a, Side::Bot(&b)).expect("made"), between(&hub, &a, Side::Bot(&c)).expect("made"));
-        let new = New {
-            id: "r1",
-            from: Side::Bot(&a),
-            to: Side::Bot(&b),
+        let a = bot("a", "Ada", "/tmp");
+        hub.store.save_bot(&a).expect("saved");
+        let peer = Side::Peer { id: "rev@laptop", name: "Rev" };
+        let talk = between(&hub, &a, peer).expect("made");
+        let talk = get(&hub.store, &talk.id).expect("kept");
+        assert!(limited(&hub.store, &talk), "nothing heard yet");
+        let asked = |id: &'static str, level: Access| New {
+            id,
+            from: peer,
+            to: Side::Bot(&a),
             text: "look",
             hops: 1,
-            origin: Some(&ac.id),
-            level: Access::Allow,
+            level,
+            away: true,
             row: Access::Allow,
+            origin: None,
             asker: None,
         };
-        let entry = open(&hub, &ab.id, &new).expect("asked");
-        assert_eq!(carry(&hub, &entry, Some(&ac.id)), Access::Allow);
-        // B heard from a less trusted computer while it worked on this.
-        hold(&hub.store, &ab.id, "rev@laptop", Access::Ask).expect("held");
-        assert_eq!(carry(&hub, &entry, Some(&ac.id)), Access::Ask);
-        assert_eq!(ceiling(&hub.store, &ac.id), Access::Ask);
+        open(&hub, &talk.id, &asked("r1", Access::Allow)).expect("asked");
+        assert!(!limited(&hub.store, &talk));
+        // Ada asks back; the answer comes in under Ask.
+        let mine = New { from: Side::Bot(&a), to: peer, away: false, ..asked("r2", Access::Allow) };
+        let entry = open(&hub, &talk.id, &mine).expect("asked");
+        answered_at(&hub, &entry, Access::Ask);
+        assert!(limited(&hub.store, &talk));
+        open(&hub, &talk.id, &asked("r3", Access::Allow)).expect("asked");
+        assert!(!limited(&hub.store, &talk), "the newest word wins");
+        // Between two bots here, words from elsewhere (an app's thread asking as the app) count the same.
+        let b = bot("b", "Bo", "/tmp");
+        hub.store.save_bot(&b).expect("saved");
+        let here = between(&hub, &a, Side::Bot(&b)).expect("made");
+        assert!(!limited(&hub.store, &here));
+        let app = New { from: Side::Bot(&b), ..asked("r4", Access::Ask) };
+        open(&hub, &here.id, &app).expect("asked");
+        assert!(limited(&hub.store, &here));
     }
 
     #[test]
@@ -702,5 +729,6 @@ mod tests {
         assert_eq!(held(&json!({"text": "hi", "level": "auto"})), Access::Auto);
         assert_eq!(held(&json!({"request": {"level": "auto", "row": "ask"}})), Access::Ask);
         assert_eq!(held(&json!({"text": "hi", "level": "sometimes"})), Access::Ask, "a word this host doesn't know");
+        assert_eq!(held(&json!({"request": {"away": true}})), Access::Ask, "a lost level from elsewhere");
     }
 }

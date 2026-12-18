@@ -244,7 +244,7 @@ async fn ask_member(
         }
     };
     let members = members(hub, group);
-    let access = turn_hold(hub, &group.id, what.hold).access();
+    let access = what.hold.access();
     let (prompt, shown) = ask(hub, group, &members, member, lane, (fresh, access), what.lead.as_deref())?;
     asked.insert(member.id.clone(), shown);
     let (reply, answer) = oneshot::channel();
@@ -385,7 +385,7 @@ pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
     let group = group(hub, &turn.lane.chat)?;
     let members = members(hub, &group);
     let me = members.iter().find(|m| m.id == me).ok_or_else(|| anyhow!("no longer in the group"))?;
-    let access = turn_hold(hub, &turn.lane.chat, turn.asked.hold).access();
+    let access = turn.asked.hold.access();
     (turn.prompt, turn.shown) =
         ask(hub, &group, &members, me, &turn.lane, (turn.fresh, access), turn.asked.lead.as_deref())?;
     if turn.asked.kind == TurnKind::Room {
@@ -396,17 +396,6 @@ pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
 
 pub(super) fn group(hub: &Hub, id: &str) -> Result<BotConfig> {
     Ok(hub.store.bot(id)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("group deleted"))?.config)
-}
-
-/// What holds a turn in room `chat`: what it was asked with (`asked`), and what another computer's side of its
-/// conversation may do, whoever the turn answers.
-pub fn turn_hold(hub: &Hub, chat: &str, asked: Hold) -> Hold {
-    let held = crate::chat::team::conversation::ceiling(&hub.store, chat);
-    if held.is_ceiling() {
-        Hold::all(crate::access::stricter(asked.without_row(), held)).with_row(asked.row)
-    } else {
-        asked
-    }
 }
 
 /// `me`'s prompt for a turn in the room, and the newest message it shows (its `seq`). `fresh`: its group chat's

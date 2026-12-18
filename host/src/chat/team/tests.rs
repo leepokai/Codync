@@ -738,7 +738,12 @@ fn a_failures_reason_from_the_other_bots_agent_stays_out_of_an_unheld_turn() {
     }
     assert_eq!(under_row(quoted(), Access::Allow), (quoted(), Access::Allow));
     // A turn on it at Allow goes by the row as it is after a restart; one on the host's own words doesn't.
-    let reply = |outcome| BotReply { outcome, entry: Some("e".into()), ..BotReply::with_access(Access::Allow) };
+    let reply = |outcome| BotReply {
+        outcome,
+        entry: Some("e".into()),
+        elsewhere: false,
+        ..BotReply::with_access(Access::Allow)
+    };
     assert!(reply(quoted()).is_from_here());
     assert!(!reply(Err(restart::WITHHELD.into())).is_from_here());
 }
@@ -798,6 +803,7 @@ async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
         hops: 1,
         hold: Hold::FREE,
         entry: None,
+        elsewhere: false,
     };
     let read = |text: &str| f.prompts_of("a").iter().any(|prompt| prompt.contains(text));
     // The sender's turn there runs on, past the room's patience.
@@ -877,6 +883,7 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
         hops: 1,
         hold: Hold::FREE,
         entry: Some(notice.id.clone()),
+        elsewhere: false,
     };
     send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -887,17 +894,31 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
     f.shutdown().await;
 }
 
-/// The user's own message in a conversation with a less trusted side starts a turn under that side's ceiling.
+/// A request from a less trusted computer holds its own turn alone: the user's next message there runs free.
 #[tokio::test]
-async fn the_users_message_in_a_limited_conversation_runs_under_its_ceiling() {
+async fn the_users_message_after_a_held_request_from_elsewhere_runs_free() {
     let f = Fixture::new();
     let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
     let peer = Side::Peer { id: "rev@laptop", name: "Rev on laptop" };
     let conversation = conversation::between(&f.hub, &bot("a"), peer).unwrap();
-    conversation::hold(&f.hub.store, &conversation.id, "rev@laptop", Access::Ask).unwrap();
-    f.send_to(&conversation.id, "carry on").await;
+    let new = conversation::New {
+        id: "r1",
+        from: peer,
+        to: Side::Bot(&bot("a")),
+        text: "look",
+        hops: 1,
+        level: Access::Ask,
+        away: true,
+        row: Access::Allow,
+        origin: None,
+        asker: None,
+    };
+    conversation::open(&f.hub, &conversation.id, &new).unwrap();
+    f.send_to(&conversation.id, "BLOCK carry on").await;
     let chat = format!("groupchat-{}.a", conversation.id);
-    f.until(|| f.hub.ceilings.holds(&chat)).await;
+    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("carry on"))).await;
+    assert!(!f.hub.ceilings.holds(&chat), "held while it runs");
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
     f.shutdown().await;
 }
 
@@ -918,6 +939,7 @@ async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
         hops: 0,
         hold: Hold::FREE,
         entry: Some(notice.id.clone()),
+        elsewhere: false,
     };
     // Another bot's mark, so a's own running turn doesn't overwrite it.
     relayed(&f.hub, &[reply], &[("turn.inflight.other".into(), "42".into())]);

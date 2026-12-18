@@ -132,7 +132,7 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
 A turn under a ceiling calls only the host tools in `UNDER_CEILING` (`host/src/chat/team/ceilings.rs`):
 `send_message`, `send_file`, `request_decision`, `react`, `publish_artifact`, and tools that only read (`list_*`,
 `work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`). When a ceiling came
-from a thread's or message's level rather than a network-conversation rule (`!Hold::conversation`), `ask_chat`,
+from a thread's or message's level rather than another party's words from elsewhere (`!Hold::away`), `ask_chat`,
 `answer_thread` and `message_bot` (`MESSAGING_UNDER_CEILING`) are let through too: their own rules check them, and they
 carry the turn's level on. `message_bot` then reaches only bots on this computer, since a letter to another one carries
 no level. Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
@@ -187,7 +187,7 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 - From an outside app's thread: it asks as the app, never as the bot it runs on. The app's rule for **the bot asked**
   decides (`work::level::on_other_bot`), narrowed by what the app held its own call to (`accessLimit`, a lower
   `approval`: `StartedBy::limit`), which stays whatever the rules become; a bot the app wasn't given, Read and Deny
-  are refused. The conversation is the app's own with that bot, held to that level, and the answer comes back to the
+  are refused. The conversation is the app's own with that bot, its request's turn held to that level, and the answer comes back to the
   thread instead of the app's inbox. It reaches only bots on this computer, and their chats, never another bot's thread.
 - From an outside app, session or cloud assistant: it needs Ask or more on that bot, and the recipient's turn runs
   under that row's level as its ceiling.

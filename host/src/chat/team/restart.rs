@@ -6,8 +6,8 @@
 
 use super::conversation::{self, End, Record};
 use super::{
-    Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, answer_hold, relayed,
-    relaying_key, request_prompt, send_reply, under_row, visible_bot,
+    Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, relayed, relaying_key,
+    request_prompt, send_reply, under_row, visible_bot,
 };
 use crate::access::Level;
 use crate::analytics::errors::host_error;
@@ -61,6 +61,15 @@ pub fn asking_tasks(hub: &Hub) -> HashSet<String> {
         .collect()
 }
 
+/// Counts a request from elsewhere that kept no level (`step`: where the restart read it).
+fn lost(hub: &Hub, record: &Record, step: &str) {
+    if record.level_lost() {
+        let mut properties = serde_json::Map::new();
+        properties.insert("step".into(), step.into());
+        crate::analytics::capture(hub, crate::analytics::Event::HeldLevelLost, properties);
+    }
+}
+
 /// One request left open, on its message `entry` in a conversation.
 fn settle(hub: &Arc<Hub>, entry: &Entry) {
     let Some(record) = conversation::record(hub, &entry.id) else { return };
@@ -87,10 +96,12 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     let mut lifetime = MessageLifetime::new(hub, &record.id, text, back, &name, record.hops);
     lifetime.entry = Some(entry.id.clone());
     lifetime.admitted = true;
-    let level = crate::access::stricter(record.access(), conversation::ceiling(&hub.store, &entry.bot_id));
+    let level = record.access();
+    lost(hub, &record, "request");
     let local = peer.is_none().then(|| crate::access::local_level(&hub.store));
     let row = row_now(&record, local);
-    let hold = Hold::message(level).with_row(row);
+    // An app's words: the turn on them can't message on, after a restart too.
+    let hold = Hold { away: record.away && level.is_ceiling(), ..Hold::message(level).with_row(row) };
     (lifetime.level, lifetime.row) = (record.access(), row);
     let started = record.status == RequestStatus::Sent;
     match recipient {
@@ -133,21 +144,31 @@ fn relay(hub: &Hub, entry: &Entry) {
     let sender = sender(&record, asker.as_ref()).to_owned();
     let peer = conversation::get(&hub.store, &entry.bot_id).and_then(|c| c.conversation).and_then(|c| c.peer);
     let local = peer.is_none().then(|| crate::access::local_level(&hub.store));
-    let (level, row) = (record.access(), row_now(&record, local));
+    let row = row_now(&record, local);
     let outcome = if record.status == RequestStatus::Completed {
         Ok(hub.store.kv_get(&relaying_key(&entry.id)).unwrap_or_default())
     } else {
-        Err(record.detail.unwrap_or_else(|| "it ended without a reply".to_owned()))
+        Err(record.detail.clone().unwrap_or_else(|| "it ended without a reply".to_owned()))
     };
-    let (outcome, row) = under_row(outcome, row);
+    // An answer from elsewhere holds the turn that reads it as it did when it came in; this computer's own row
+    // doesn't apply to it.
+    let elsewhere = record.answer.is_some();
+    lost(hub, &record, "answer");
+    let (outcome, hold) = if elsewhere {
+        (outcome, Hold::away(record.answered_at()))
+    } else {
+        let (outcome, row) = under_row(outcome, row);
+        (outcome, Hold::message(record.access()).with_row(row))
+    };
     let reply = BotReply {
         request_id: record.id,
         quote: truncate(entry.data["text"].as_str().unwrap_or_default(), REQUEST_QUOTE_BYTES),
         from_name: hub.bot_name(&record.to),
-        hold: answer_hold(conversation::carry(hub, &entry.id, record.origin.as_deref()), level).with_row(row),
+        hold,
         outcome,
         hops: record.hops,
         entry: Some(entry.id.clone()),
+        elsewhere,
     };
     // A sender that was deleted has no turn to take it.
     if hub.store.bot(&sender).ok().flatten().is_none_or(|row| row.deleted) {

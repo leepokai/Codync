@@ -112,6 +112,10 @@ impl X11 {
     /// The whole screen with its pointer, from the display's one capture (started if none runs).
     pub fn source(&self) -> Result<gst::Element> {
         let mut capture = self.capture.lock().unwrap_or_else(PoisonError::into_inner);
+        // One that failed is stopped before the next opens the display.
+        if capture.as_ref().is_some_and(capture::Capture::failed) {
+            *capture = None;
+        }
         let capture = match &mut *capture {
             Some(c) => c,
             none @ None => none.insert(capture::Capture::start(&self.name)?),

@@ -1,7 +1,7 @@
 //! Viewers of the screen (phones, the desktop app): prepared WebRTC sessions, offers, takeover and the on/off switch.
 
 use super::quality::{Profile, Summary, Tuner};
-use super::{EndedViewer, KV_ENABLED, Screen, Viewer, ViewerState};
+use super::{EndedViewer, KV_ENABLED, Screen, ScreenError, Viewer, ViewerState};
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, anyhow, bail};
@@ -108,7 +108,7 @@ impl Screen {
             Err(error) => {
                 // A helper can finish after the RPC times out. Keep retrying close until it acknowledges.
                 if let Some(viewer) = self.sessions.locked().get_mut(session) {
-                    viewer.state = ViewerState::Failed;
+                    viewer.state = ViewerState::Failed(Some(ScreenError::Answer));
                 }
                 if let Err(close_error) = self.close(session).await {
                     tracing::warn!(error = format!("{close_error:#}"), "couldn't close failed screen session");
@@ -140,7 +140,7 @@ impl Screen {
     }
 
     pub async fn close(&self, session: &str) -> Result<()> {
-        self.fail_signaling(session, "screen session closed");
+        self.end_signaling(session, "screen session closed");
         let link = self.link.locked().clone();
         if let Some(link) = link {
             link.request("close", json!({"session": session})).await?;
@@ -156,9 +156,20 @@ impl Screen {
     }
 
     #[cfg(any(unix, test))]
+    /// The helper ended `session` because its stream failed (`error`): it ends as failed, saying why. Whether it was
+    /// removed, as [`Screen::remove_session`] says.
+    #[cfg(any(unix, test))]
+    pub(super) fn session_failed(&self, session: &str, error: ScreenError) -> bool {
+        if let Some(viewer) = self.sessions.locked().get_mut(session) {
+            viewer.state = ViewerState::Failed(Some(error));
+            viewer.end_signaling("screen session failed");
+        }
+        self.remove_session(session)
+    }
+
     pub(super) fn session_connected(&self, session: &str) {
         if let Some(viewer) = self.sessions.locked().get_mut(session)
-            && viewer.state != ViewerState::Failed
+            && !matches!(viewer.state, ViewerState::Failed(_))
         {
             viewer.state = ViewerState::Connected;
         }
@@ -216,7 +227,7 @@ impl Screen {
     }
 
     /// How `session` ended, once (`watch_viewer` reports it).
-    fn take_ended(&self, session: &str) -> Option<EndedViewer> {
+    pub(super) fn take_ended(&self, session: &str) -> Option<EndedViewer> {
         self.ended.locked().remove(session)
     }
 

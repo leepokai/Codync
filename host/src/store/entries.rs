@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::fmt::Write as _;
 
-fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
+pub(super) fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
     let data: String = r.get(6)?;
     let mut data = serde_json::from_str(&data).unwrap_or(Value::Null);
     crate::chat::files::stamp_previews(&mut data);
@@ -28,7 +28,7 @@ fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
 /// When a message was brought back to a message box (`recallQueued`), as the index `entries_recalled` reads it: an
 /// index expression runs on every write, so a row whose data isn't JSON gets NULL here instead of failing the write.
 pub(super) const RECALLED: &str = "(CASE WHEN json_valid(data) THEN json_extract(data, '$.recalled') END)";
-const ENTRY_COLS: &str = "seq, id, bot_id, rev, kind, turn, data, created_at, updated_at";
+pub(super) const ENTRY_COLS: &str = "seq, id, bot_id, rev, kind, turn, data, created_at, updated_at";
 /// A bot still winding down after its deletion can't leave lines behind (`?2` is the chat).
 const LIVE_CHAT: &str = "WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id = ?2 AND deleted = 1)";
 /// Leaves out a message the user took back before it went out (`unqueue`): no bot, model or list reads it.
@@ -650,14 +650,16 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Permission and choice cards left `pending` by a crash or restart can never be honored; returns how many were
-    /// closed out. The user's queued messages stay queued ([`Self::queued_at_start`]); requests between bots are left
-    /// to `chat::team::restart`, which sends them again or tells their senders.
+    /// Permission and choice cards left `pending` by a crash or restart can never be honored (but Codync's own actions',
+    /// `crate::actions::restore`); returns how many were closed out. The user's queued messages stay queued
+    /// ([`Self::queued_at_start`]); requests between bots are left to `chat::team::restart`, which sends them again or
+    /// tells their senders.
     pub fn expire_pending(&self) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();
+            // Codync's own actions' cards are rows of theirs, which outlive the host (`crate::actions::restore`).
             let mut st = c.prepare(&format!(
-                "SELECT id FROM entries WHERE {OPEN_CARD}
+                "SELECT id FROM entries WHERE (({OPEN_CARD}) AND json_extract(data, '$.action') IS NULL)
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;

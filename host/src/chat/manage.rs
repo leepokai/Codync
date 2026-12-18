@@ -1,12 +1,13 @@
 //! Team management, for a bot the user lets manage the team (its settings' "Manage the team"): the `manage` MCP
 //! server's `list_team` shows every bot's setup and routines, `create_bot` adds a bot that manages the team too, and
 //! `update_bot` changes a bot, the manager itself included. Each change waits on an approval card that shows all
-//! of it, unless the bot's mode asks nothing (`own_action::approve`), where it just happens. Either way a notice in
+//! of it, unless the bot's mode asks nothing (`crate::actions::ask`), where it just happens. Either way a notice in
 //! the bot's chat records it. Deleting a bot stays the user's. A bot's threads manage the team as it does; the team
 //! lock (`writes.rs`) writes one change at a time and refuses one whose card has gone stale.
 
+use crate::actions::{Ask, Gate, Kind};
 use crate::chat::naming::MAX_NAME_CHARS;
-use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL, OwnAction, approve};
+use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL, OwnAction};
 use crate::chat::profile::{MAX_INSTRUCTIONS_CHARS, checked_instructions, checked_name};
 use crate::hub::Hub;
 use crate::routines::{Folder, Trigger};
@@ -205,7 +206,9 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     body["connectors"] = json!(source.connectors);
     body["skills"] = json!(source.skills);
     body["createdBy"] = source.id.clone().into();
-    let cfg = crate::agent::new_bot::with_defaults(hub, body).await?;
+    let mut cfg = crate::agent::new_bot::with_defaults(hub, body).await?;
+    // Its id before its card: a host cut off while making it finds the bot by it (`check_create`).
+    cfg.id = uuid::Uuid::new_v4().to_string();
     // A mode is its agent's: on another agent, the new bot would work in that one's default, which may ask less.
     // Codync's own (Auto, Ask me, Approve automatically) carry over to every agent.
     if cfg.backend != source.backend
@@ -224,25 +227,59 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     let name = cfg.name.clone();
     let seen = writes::roster(&hub.store)?;
     let detail = describe(&hub.store, &fields, &lines);
-    approve(hub, &manager.caller, OwnAction::Team, format!("Create bot {name}"), detail, deadline).await?;
-    let who = crate::chat::work::session_name(&hub.store, &manager.caller);
+    let payload = json!({
+        "cfg": cfg, "seen": seen, "routines": routines, "bot": source.id, "caller": manager.caller.id,
+    });
+    let ask = Ask {
+        kind: Kind::CreateBot,
+        payload,
+        title: format!("Create bot {name}"),
+        detail,
+        gate: Gate::Own(OwnAction::Team, &manager.caller),
+        deadline,
+    };
+    crate::actions::ask(hub, &manager.caller.id, ask).await
+}
+
+/// The new bot [`create`] asked for, once allowed, from its payload: refused when the team changed since its card.
+pub(crate) async fn execute_create(hub: &Arc<Hub>, payload: &Value) -> Result<Value> {
+    let cfg: BotConfig = serde_json::from_value(payload["cfg"].clone())?;
+    let seen: writes::Roster = serde_json::from_value(payload["seen"].clone())?;
+    let routines: Vec<Value> = serde_json::from_value(payload["routines"].clone())?;
+    let (bot, caller) = (member_of(payload, "bot", hub)?, member_of(payload, "caller", hub)?);
+    let (name, who) = (cfg.name.clone(), crate::chat::work::session_name(&hub.store, &caller));
     let (created, saved) = {
-        let (hub, bot, manager) = (hub.clone(), source.id.clone(), manager.bot.clone());
+        let hub = hub.clone();
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut writing = hub.team_writes.lock();
             let created = hub.create_bot_if(cfg, || {
-                writing.check_roster(&writes::roster(&hub.store)?, &seen, &bot)?;
-                check_created(&hub.store, &manager)
+                writing.check_roster(&writes::roster(&hub.store)?, &seen, &bot.id)?;
+                check_created(&hub.store, &bot)
             })?;
             let id = created["id"].as_str().context("the new bot has no id")?.to_owned();
             let saved = save_routines(&hub, &id, &routines);
-            writing.wrote(&hub, &agent_bot(&hub, &id)?, &who, &bot, None);
+            writing.wrote(&hub, &agent_bot(&hub, &id)?, &who, &bot.id, None);
             Ok((id, saved))
         })
         .await??
     };
-    notice(hub, &manager.caller.id, &format!("Created bot {name}"));
+    notice(hub, &caller.id, &format!("Created bot {name}"));
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &created)?), "routines": saved}))
+}
+
+/// A host that found [`execute_create`] cut off: the bot it made, if it got that far (its id came before the card).
+pub(crate) fn check_create(hub: &Hub, payload: &Value) -> Option<Result<Value>> {
+    let id = payload["cfg"]["id"].as_str()?;
+    let made = agent_bot(hub, id).ok()?;
+    let note =
+        "created before a host restart cut this call off: its routines may not all be saved, check with list_team";
+    Some(Ok(json!({"bot": setup(hub, &made), "note": note})))
+}
+
+/// The bot (or thread) a payload names at `key`, as it is now.
+fn member_of(payload: &Value, key: &str, hub: &Hub) -> Result<BotConfig> {
+    let id = payload[key].as_str().with_context(|| format!("this change has no {key}"))?;
+    hub.store.bot(id)?.filter(|row| !row.deleted).map(|row| row.config).context("the bot that asked is gone")
 }
 
 async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value> {
@@ -264,13 +301,34 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     check_model_options(hub, &target.backend, target.login_profile.as_deref(), model, &fields, deadline).await?;
     let seen = writes::Seen::of(hub, &target);
     let detail = describe(&hub.store, &fields, &lines);
-    let title = format!("Change bot {}", target.name);
-    approve(hub, &manager.caller, OwnAction::Team, title, detail, deadline).await?;
+    let payload = json!({
+        "id": id, "name": target.name, "fields": fields, "routines": routines, "seen": seen,
+        "bot": manager.bot.id, "caller": manager.caller.id,
+    });
+    let ask = Ask {
+        kind: Kind::UpdateBot,
+        payload,
+        title: format!("Change bot {}", target.name),
+        detail,
+        gate: Gate::Own(OwnAction::Team, &manager.caller),
+        deadline,
+    };
+    crate::actions::ask(hub, &manager.caller.id, ask).await
+}
+
+/// The change [`update`] asked for, once allowed, from its payload: refused when the bot changed since its card.
+pub(crate) async fn execute_update(hub: &Arc<Hub>, payload: &Value) -> Result<Value> {
+    let id = payload["id"].as_str().context("this change has no bot")?.to_owned();
+    let name = payload["name"].as_str().unwrap_or(&id).to_owned();
+    let fields: Map<String, Value> = serde_json::from_value(payload["fields"].clone())?;
+    let routines: Vec<Value> = serde_json::from_value(payload["routines"].clone())?;
+    let seen: writes::Seen = serde_json::from_value(payload["seen"].clone())?;
+    let (bot, caller) = (member_of(payload, "bot", hub)?, member_of(payload, "caller", hub)?);
     let mut changed: Vec<String> =
         FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(_, label)| label.to_lowercase()).collect();
-    let who = crate::chat::work::session_name(&hub.store, &manager.caller);
+    let who = crate::chat::work::session_name(&hub.store, &caller);
     let saved = {
-        let (hub, id, name, bot) = (hub.clone(), id.clone(), target.name.clone(), manager.bot.id.clone());
+        let (hub, id, name, bot) = (hub.clone(), id.clone(), name.clone(), bot.id);
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut writing = hub.team_writes.lock();
             let from = writing.check(&hub, &agent_bot(&hub, &id)?, &name, &seen, &bot)?;
@@ -292,7 +350,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         changed.push("routines".into());
     }
     if !changed.is_empty() {
-        notice(hub, &manager.caller.id, &format!("Updated {}: {}", target.name, changed.join(", ")));
+        notice(hub, &caller.id, &format!("Updated {name}: {}", changed.join(", ")));
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
 }

@@ -18,7 +18,7 @@ class NotificationLevelTest {
     }
 
     @Test fun `a picked all is saved and read back as all`() {
-        val all = decodeComputers("""[{"id":"a","name":"Studio","signKey":"k"}]""").single().copy(notificationLevel = NotificationLevel.All)
+        val all = Computer(id = "a", name = "Studio", signKey = "k", notificationLevel = NotificationLevel.All)
         assertEquals(NotificationLevel.All, decodeComputers(Json.encodeToString(listOf(all))).single().notificationLevel)
     }
 

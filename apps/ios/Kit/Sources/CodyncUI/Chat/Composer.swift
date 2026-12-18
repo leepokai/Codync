@@ -50,7 +50,7 @@ struct Composer: View {
     @State private var starting: Task<Void, Never>?
     /// Why a Plan item just chosen opens no plan thread here (the bot's `planUnavailable`), shown as a notice.
     @State private var planHeldBack: String?
-    @State private var discardingEdit: SavedThreadEditProof?
+    @State private var discardingEdit: RepairedComposerDiscard?
 
     private var bot: Bot? { model.bots[botId] }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
@@ -337,10 +337,10 @@ struct Composer: View {
         .confirmation("Discard the draft and its attachments?", isPresented: Binding(
             get: { discardingEdit != nil }, set: { if !$0 { discardingEdit = nil } }
         )) {
-            guard let thread, let proof = discardingEdit else { return [] }
+            guard let discard = discardingEdit, discard.thread == thread else { return [] }
             return [DialogAction("Delete", destructive: true) {
                 withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
-                    if model.discardRepairedComposerDraft(in: thread, matching: proof) { draft = "" }
+                    if model.discardRepairedComposerDraft(discard) { draft = "" }
                 }
             }]
         }
@@ -394,9 +394,12 @@ struct Composer: View {
 
     @ViewBuilder private var discardEditButton: some View {
         if let thread, draftKey == thread.draftKey, ownsDraft, model.isRepairedComposerDraft(draftKey) {
-            IconButton("Delete", systemImage: "trash") { discardingEdit = model.threadEditProofs[draftKey] }
-                .disabled(!model.canDiscardRepairedComposerDraft(in: thread))
-                .accessibilityIdentifier("discard-repaired-thread-edit")
+            IconButton("Delete", systemImage: "trash") {
+                guard let discard = model.repairedComposerDiscard(in: thread), discard.snapshot.text == draft else { return }
+                discardingEdit = discard
+            }
+            .disabled(!model.canDiscardRepairedComposerDraft(in: thread))
+            .accessibilityIdentifier("discard-repaired-thread-edit")
         }
     }
 

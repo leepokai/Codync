@@ -27,6 +27,12 @@ struct RecalledDraftSnapshot {
     let editProof: SavedThreadEditProof?
 }
 
+struct RepairedComposerDiscard {
+    let thread: WorkThread
+    let snapshot: RecalledDraftSnapshot
+    let recalls: [ThreadDraftRecall]?
+}
+
 extension BotStore {
     var acceptedDraftStamp: ThreadDraftStamp? {
         guard live != nil, let stream = historyStream, stream == eventStream else { return nil }
@@ -83,9 +89,17 @@ extension BotStore {
             && !recalledThreadSends.values.contains(where: { $0.thread.draftKey == key && $0.retry.shadowsComposer })
     }
 
-    func discardRepairedComposerDraft(in thread: WorkThread, matching proof: SavedThreadEditProof) -> Bool {
+    func repairedComposerDiscard(in thread: WorkThread) -> RepairedComposerDiscard? {
+        guard canDiscardRepairedComposerDraft(in: thread) else { return nil }
         let key = thread.draftKey
-        guard canDiscardRepairedComposerDraft(in: thread), threadEditProofs[key] == proof else { return false }
+        let snapshot = draftSnapshot(composerDraft(for: key), files: composerFiles(for: key), key: key)
+        return RepairedComposerDiscard(thread: thread, snapshot: snapshot, recalls: composerDraftRecalls[key])
+    }
+
+    func discardRepairedComposerDraft(_ discard: RepairedComposerDiscard) -> Bool {
+        let key = discard.thread.draftKey
+        guard canDiscardRepairedComposerDraft(in: discard.thread),
+              matchesDraftSnapshot(discard.snapshot, recalls: discard.recalls, key: key) else { return false }
         clearComposerDraft(key)
         if recalledDraftErrorKey == key { lastError = nil }
         return true
@@ -120,8 +134,7 @@ extension BotStore {
         guard let stamp = acceptedDraftStamp, holdsRecalledTarget(thread, recalls: recalls) else {
             return blockRecalledDraft(.unconfirmed, draftKey: key)
         }
-        let snapshot = RecalledDraftSnapshot(text: text, fileIds: files.map(\.id), version: recalledDraftVersions[key],
-                                             editProof: threadEditProofs[key])
+        let snapshot = draftSnapshot(text, files: files, key: key)
         submittingThreadDrafts.insert(thread)
         Task {
             var transferred = false
@@ -165,7 +178,11 @@ extension BotStore {
         }
     }
 
-    func matchesDraftSnapshot(_ snapshot: RecalledDraftSnapshot, recalls: [ThreadDraftRecall], key: String) -> Bool {
+    private func draftSnapshot(_ text: String, files: [OutgoingFile], key: String) -> RecalledDraftSnapshot {
+        RecalledDraftSnapshot(text: text, fileIds: files.map(\.id), version: recalledDraftVersions[key], editProof: threadEditProofs[key])
+    }
+
+    func matchesDraftSnapshot(_ snapshot: RecalledDraftSnapshot, recalls: [ThreadDraftRecall]?, key: String) -> Bool {
         composerDraftRecalls[key] == recalls && recalledDraftVersions[key] == snapshot.version && threadEditProofs[key] == snapshot.editProof
             && composerDraft(for: key) == snapshot.text && composerFiles(for: key).map(\.id) == snapshot.fileIds
     }

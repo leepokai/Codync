@@ -379,7 +379,6 @@ impl Actor {
         } else {
             self.conn.as_ref().map_or(Instructions::FirstMessage, Conn::instructions)
         };
-        self.leave_fork_past_ceiling();
         let current = self.session_for(slot);
         // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
         let moved = std::mem::take(&mut self.model_moved);

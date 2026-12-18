@@ -583,6 +583,8 @@ impl Actor {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
+        // A side session is held from the start, between its turns too (what its agent asks outside a turn).
+        self.hold_side();
         if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
         } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
@@ -674,9 +676,6 @@ impl Actor {
         let held = self.hub.ceilings.held(&self.cfg.id);
         if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.access().is_ceiling() {
             crate::chat::work::level::stamp(&mut data, held.access());
-            if held.away {
-                data[crate::chat::work::level::ELSEWHERE] = true.into();
-            }
         }
         self.hub.add_entry(&self.lane, kind, turn, &data)
     }

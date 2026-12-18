@@ -186,9 +186,9 @@ fn home_cmd(hub: &Hub, bot: &str, cmd: Cmd) {
 fn hand_home(hub: &Hub, bot: &str, group: &str, reports: Vec<Report>) {
     for report in reports {
         ended_line(hub, bot, group, &report);
-        let (outcome, access) = (report.outcome.clone(), report.access());
+        let outcome = report.outcome.clone();
         home_cmd(hub, bot, Cmd::TaskReport(report));
-        team::conversation::work_over(hub, bot, group, &outcome, access);
+        team::conversation::work_over(hub, bot, group, &outcome);
     }
 }
 
@@ -223,14 +223,11 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
         }
         Why::FollowUp(id) => hub.routines.begin_follow_up(hub, &speak.member, id)?.map(Asked::follow_up),
         // A host going down starts none: it stays queued, and the next start sends it again.
-        Why::Request(id) => {
-            (!hub.routines.stopping()).then(|| hub.team.begin(id)).flatten().map(|(prompt, hold, hops)| {
-                let mut asked = Asked::of(TurnKind::Request, Some(prompt), hops);
-                asked.hold = hold;
-                asked.request = Some(id.clone());
-                asked
-            })
-        }
+        Why::Request(id) => (!hub.routines.stopping()).then(|| hub.team.begin(id)).flatten().map(|(prompt, hops)| {
+            let mut asked = Asked::of(TurnKind::Request, Some(prompt), hops);
+            asked.request = Some(id.clone());
+            asked
+        }),
         Why::Reply(reply) => {
             let prompt = team::reply_prompt(std::slice::from_ref(&**reply), reply.access());
             let mut asked = Asked::of(TurnKind::Reply, Some(prompt), reply.hops());

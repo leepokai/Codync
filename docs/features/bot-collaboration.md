@@ -66,7 +66,10 @@ Each bot's session in a two-bot conversation opens as a fork of its own chat's (
 `host/src/agent/bot/fork.rs`), so it answers knowing what the bot has been doing. That is every time such a session
 opens: the first request, the other bot's first turn there, and again after the rollover at 60 turns or a session that
 was lost. The first message says it is a copy and that anything unfinished in it stays the chat's. In a conversation (not a
-group, and not under a ceiling) the bot may answer from its chat with you, sharing what a request needs of it. The chat goes on
+group) the bot may answer from its chat with you, sharing what a request needs of it, whatever the other side's level:
+you decided the shared prefix (and the prompt cache it keeps warm) is worth that a less-trusted side may hear of your
+chat ([conversations](../plans/conversations.md#who-talks-from-where)). To keep a computer or an app from it, lower or
+deny its rule. The chat goes on
 untouched, also when it is in the middle of a turn. Every conversation therefore carries the chat's context, and costs
 more usage than a session that starts empty.
 
@@ -74,7 +77,6 @@ It starts new instead (with the chat's latest lines, as a [group](groups-and-rep
 
 | Why (`conversation_session_started.start`) | |
 | --- | --- |
-| `limited_access` | The other side is held to a [ceiling](codync-network.md#ceilings-auto-and-ask), or is elsewhere and nothing has come in from it yet: it gets neither a copy of the chat nor its latest lines. When the ceiling comes after a fork, the next turn starts a new session and drops every other one the chat had (those parked for a fallback agent, and any recap of them) |
 | `unsupported` | The agent doesn't offer `sessionCapabilities.fork` ([which do](../upstream-agents/acp-protocol.md#fork)), or the conversation chat is running on a fallback agent |
 | `no_source` | The bot's own chat has no session yet (a new bot, or right after `/new`) |
 | `failed` | The agent refused the fork, as when the chat is on a fallback agent and its session is that agent's |

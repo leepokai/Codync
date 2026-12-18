@@ -394,7 +394,9 @@ impl Actor {
             // own access is known (a restricted Group, BotReply, TaskReport, TaskAnswer or thread sets it below).
             self.turn_carried = None;
             self.own_row = false;
-            self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::FREE);
+            // A conversation's side session runs every turn at the level its conversation reads from the rules now.
+            let free = self.side_hold().unwrap_or(crate::chat::team::Hold::FREE);
+            self.hub.ceilings.hold(&self.cfg.id, free);
             match self.queue.front() {
                 Some(Queued::WorkflowStep(_)) => {
                     let Some(Queued::WorkflowStep(id)) = self.queue.pop_front() else {
@@ -571,7 +573,9 @@ impl Actor {
                         matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
-                    self.hub.ceilings.hold(&self.cfg.id, turn.asked.hold);
+                    let hold = self.side_hold().unwrap_or(turn.asked.hold);
+                    self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });
+                    self.hub.ceilings.hold(&self.cfg.id, hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {

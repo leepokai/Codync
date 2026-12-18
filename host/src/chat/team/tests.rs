@@ -45,6 +45,13 @@ impl Fixture {
         f
     }
 
+    /// `bot`'s agent has a mode careful enough to be held.
+    fn careful(&self, bot: &str) {
+        let modes =
+            json!({"modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Default"}]}});
+        std::fs::write(self.dir.join(bot).join("modes.json"), modes.to_string()).unwrap();
+    }
+
     /// `bot` is in a turn of its own, so it may send; its replies start real turns that end this.
     fn sending(&self, bot: &str) {
         self.hub.set_runtime(bot, |r| r.status = BotStatus::Working);
@@ -793,7 +800,7 @@ async fn a_restart_holds_a_waiting_answer_to_the_row_the_user_lowered_meanwhile(
 async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
     let f = Fixture::new();
     let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
-    let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b"))).unwrap();
+    let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b")), Access::Allow).unwrap();
     f.hub.groups.set_member_timeout(Duration::from_millis(50));
     let reply = |id: &str, text: &str| BotReply {
         request_id: id.into(),
@@ -870,7 +877,7 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
     f.until(|| f.ended(&receipt, "completed")).await;
     let notice = f.hub.store.unrelayed_replies().unwrap().remove(0);
     let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
-    let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b"))).unwrap();
+    let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b")), Access::Allow).unwrap();
     f.hub.groups.set_member_timeout(Duration::from_millis(50));
     // A turn of the sender's in the conversation runs long: the reply has to wait behind it.
     f.send_to(&conversation.id, "@a BLOCK in the room").await;
@@ -894,47 +901,68 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
     f.shutdown().await;
 }
 
-/// A request from a less trusted computer holds its own turn alone: the user's next message there runs free.
+/// A conversation with a party held below Allow holds every turn of the bot's side session there, the user's own
+/// words included, and never the bot's private chat (docs/plans/conversations.md#the-one-rule).
 #[tokio::test]
-async fn the_users_message_after_a_held_request_from_elsewhere_runs_free() {
+async fn every_turn_of_a_held_side_session_is_held_and_the_private_chat_never_is() {
     let f = Fixture::new();
+    f.careful("a");
+    access::change(&f.hub.store, |rows| {
+        rows.push(access::Row::new("session:cursor", "*", access::Level::Ask));
+        Ok(())
+    })
+    .unwrap();
     let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
-    let peer = Side::Peer { id: "rev@laptop", name: "Rev on laptop" };
-    let conversation = conversation::between(&f.hub, &bot("a"), peer).unwrap();
-    let new = conversation::New {
-        id: "r1",
-        from: peer,
-        to: Side::Bot(&bot("a")),
-        text: "look",
-        hops: 1,
-        level: Access::Ask,
-        away: true,
-        row: Access::Allow,
-        origin: None,
-        asker: None,
-    };
-    conversation::open(&f.hub, &conversation.id, &new).unwrap();
+    let rule = crate::store::PeerRule::Sender { from: "session:cursor".into() };
+    let peer = Side::Peer { id: "session:k1", name: "Cursor", rule: &rule };
+    let conversation = conversation::between(&f.hub, &bot("a"), peer, Access::Allow).unwrap();
     f.send_to(&conversation.id, "BLOCK carry on").await;
     let chat = format!("groupchat-{}.a", conversation.id);
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("carry on"))).await;
-    assert!(!f.hub.ceilings.holds(&chat), "held while it runs");
+    assert_eq!(f.hub.ceilings.access(&chat), Access::Ask, "the user's words there are held too");
+    // Messaging on stays open under the hold: what it sends carries Ask.
+    assert!(f.hub.ceilings.check_tool(&chat, "message_bot").is_ok());
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+    f.until(|| f.hub.runtime(&chat).status == BotStatus::Idle).await;
+    // Raised: the next turn runs free; the hold is read again, not kept.
+    access::change(&f.hub.store, |rows| {
+        rows.clear();
+        rows.push(access::Row::new("session:cursor", "*", access::Level::Allow));
+        Ok(())
+    })
+    .unwrap();
+    f.send_to(&conversation.id, "BLOCK once more").await;
+    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("once more"))).await;
+    assert!(!f.hub.ceilings.holds(&chat), "{:?}", f.hub.ceilings.held(&chat));
+    assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
     std::fs::write(f.dir.join("a").join("release"), "").unwrap();
     f.shutdown().await;
 }
 
-/// An answer from another computer that goes back to the conversation its bot asked from holds the turn that reads
-/// it as words from elsewhere: that turn can't message on.
+/// A reply held below Allow to what the private chat asked goes to the bot's side session in that conversation: the
+/// private chat never takes a held turn.
 #[tokio::test]
-async fn a_turn_reading_an_answer_from_elsewhere_in_a_conversation_cant_message_on() {
+async fn a_held_reply_to_the_private_chat_goes_to_its_side_session() {
     let f = Fixture::new();
-    let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
-    let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b"))).unwrap();
-    let reply = BotReply { outcome: Ok("HOLD_REPLY from the laptop".into()), ..BotReply::with_access(Access::Ask) };
-    send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
-    let chat = format!("groupchat-{}.a", conversation.id);
-    f.until(|| f.hub.ceilings.holds(&chat)).await;
-    assert!(f.hub.ceilings.check_tool(&chat, "message_bot").is_err(), "{:?}", f.hub.ceilings.held(&chat));
-    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+    f.careful("a");
+    f.careful("b");
+    let receipt = f.message("work").unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
+    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("b replied to your message_bot request"))).await;
+    f.until(|| f.idle("a")).await;
+    let in_chat = f.finals("a").len();
+    // Lowered between the two: the next answer is read held, in a's side session.
+    access::set_local(&f.hub.store, access::Level::Auto).unwrap();
+    f.sending("a");
+    let receipt = f.message("again").unwrap();
+    let side = format!("groupchat-{}.a", f.conversation(&receipt));
+    f.until(|| f.ended(&receipt, "completed")).await;
+    f.until(|| f.hub.store.bot(&side).unwrap().is_some()).await;
+    f.until(|| f.prompts_of("a").iter().filter(|p| p.contains("b replied to your message_bot request")).count() == 2)
+        .await;
+    assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
+    f.until(|| f.hub.runtime(&side).status == BotStatus::Idle).await;
+    assert_eq!(f.finals("a").len(), in_chat, "no turn of the private chat read it");
     f.shutdown().await;
 }
 
@@ -1160,32 +1188,5 @@ async fn a_queued_message_moves_below_the_new_session_divider() {
     assert_eq!(next.len(), 1, "one copy shows: {history:?}");
     assert!(next[0].seq > divider, "below the divider");
     assert_eq!(next[0].data["status"], "sent", "the moved copy is the one that ran");
-    f.shutdown().await;
-}
-
-/// A request held to a lower level waits in its conversation for a turn of its own: a freer turn that starts there
-/// first (the user's message to the room) reads that it is there, never its words.
-#[tokio::test]
-async fn a_freer_turn_never_reads_a_held_request_waiting_in_its_conversation() {
-    let f = Fixture::new();
-    let modes =
-        json!({"modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Default"}]}});
-    for bot in ["a", "b"] {
-        std::fs::write(f.dir.join(bot).join("modes.json"), modes.to_string()).unwrap();
-    }
-    // a works on b's request in their conversation, so what comes there next waits.
-    f.sending("b");
-    let first = call(&f.hub, "b", "b", "message_bot", &json!({"botId": "a", "message": "BLOCK first"})).unwrap();
-    f.until(|| f.prompts_of("a").len() == 1).await;
-    // The user's room turn goes next, then the held request.
-    f.send_to(&f.conversation(&first), "@b hello room").await;
-    access::set_local(&f.hub.store, access::Level::Ask).unwrap();
-    f.message("SECRET held").unwrap();
-    std::fs::write(f.dir.join("a/release"), "").unwrap();
-    let room = || f.prompts().into_iter().find(|p| p.contains("hello room"));
-    f.until(|| room().is_some()).await;
-    let room = room().unwrap_or_default();
-    assert!(!room.contains("SECRET held"), "{room}");
-    assert!(room.contains("held to a lower level"), "it reads that something waits: {room}");
     f.shutdown().await;
 }

@@ -473,8 +473,9 @@ module with its own `collect`:
 - A reader returns `None` when it has no reading this time (not installed, signed out). The ones that start the
   agent's ACP server take the app as `usage::App` (it starts the agent its way and keeps the one session an agent's
   readings share, as each new session leaves a conversation behind) and tell where a failing check stopped
-  (`Stage`: `Start`, `Session`, `NoCommand`, `Prompt`, `Timeout`, `Parse`), so a changed report format shows as
-  `Parse`.
+  (`Stage`: `Start`, `Session`, `NoCommand`, `SignedOut`, `Prompt`, `Timeout`, `Parse`), so a changed report format
+  shows as `Parse`. `Stage::skipped` marks `NoCommand` and `SignedOut` (the agent's sign-in error: signed out, or on
+  an API key with no plan) as expected stops with nothing to read, which the host reports as skipped, not failed.
 - A slash command is sent only once the session advertised it (`usage/acp_read.rs`): sent to an agent that doesn't
   know it, it would reach the model and spend the plan it was meant to read.
 - One reading of an agent at a time (`usage::busy`).

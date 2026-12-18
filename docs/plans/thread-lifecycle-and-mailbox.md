@@ -224,7 +224,7 @@ Clients show the phase in the status line: "Working" / "In the background · <na
 
 Today a [dev server](../features/dev-servers.md) started with `start_dev_server` is the host's child and outlives the
 agent; one the agent started itself keeps the agent alive (`background_work`); a server never holds the task
-working (`DevServers::agent_serves`).
+working (`DevServers::agent_serving_commands`; only commands beyond those that left a server listening do, `background_tasks::awaited`).
 
 Proposed: a server records the task that started it (`DevServer.task`). When the task ends, its servers **keep
 running** and the report item lists them (name, port, URL) with a Stop action in every client; they stop when the

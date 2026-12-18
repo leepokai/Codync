@@ -158,12 +158,18 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
   `GPUGone`, … with Electron's reason, the helper's name and its exit code, in hex on Windows:
   `crashed · network.mojom.NetworkService · exit 0xC0000005`) and system notifications the system failed to show
   (`NotificationFailed`, `main/notifications.ts`: the step Electron names and its HRESULT,
-  `WinAPI: Show failed 0x803E0111`), through `reportError`. A window whose page crashed loads
+  `Toast failed 0x803E0207`, once per run and value), through `reportError`. A toast Windows
+  settings turned off (`0x803E0111`, `0x803E0114`) is a setting, not a fault: it goes out as
+  `notifications_blocked` (once per run and HRESULT) and Settings says Windows notifications are off.
+  A host call that failed reports as `HostError` with its method and status
+  (`sendMessage · status 403`), never its message. A window whose page crashed loads
   it again (`renderer-recovery.ts`), at most twice in a row before it has stayed up a minute, and
   says what came of it (`window_recovery`). Not
   reported: error events that carry no error (the ResizeObserver loop notice), and helpers that
   exited normally or were ended from outside (`clean-exit`, `killed`: logout, shutdown, an update),
-  and a GPU process that couldn't launch (the app goes on with software rendering).
+  a GPU process that couldn't launch (the app goes on with software rendering) or crashed with
+  exit 34 (Chromium starting it again after the graphics driver lost its context), and utility
+  helpers (the network service) that ended after the app began to quit.
   Processes `desktop-main`, `desktop-renderer`. The renderer is built unminified so function
   names stay readable.
 - **iPhone** (`CodyncKit` `CrashReports`): MetricKit's crash diagnostics, delivered on the next

@@ -19,6 +19,10 @@ pub(super) fn split_command(line: &str, args: Option<&Value>) -> Result<(Option<
     Ok((words.next(), words.collect()))
 }
 
+#[cfg(all(test, windows))]
+#[path = "command_line_tests.rs"]
+mod windows_tests;
+
 /// An `args` list, every item of it a string.
 pub(super) fn string_args(args: &Value) -> Result<Vec<String>> {
     args.as_array()
@@ -49,22 +53,6 @@ mod tests {
             assert!(err.contains("`args` are strings"), "{err}");
         }
         assert!(split_command("  ", None).is_err());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn a_windows_path_keeps_its_backslashes() {
-        let split = split_command(r#""C:\Program Files\x.exe" --dir C:\Tools"#, None).expect("split");
-        let words = (Some(r"C:\Program Files\x.exe".to_owned()), vec!["--dir".to_owned(), r"C:\Tools".to_owned()]);
-        assert_eq!(split, words);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_unix_line_keeps_its_shell_quoting() {
-        let split = split_command(r#"/opt/my\ tools/x 'a b' "c\"d""#, None).expect("split");
-        let words = (Some("/opt/my tools/x".to_owned()), vec!["a b".to_owned(), "c\"d".to_owned()]);
-        assert_eq!(split, words);
     }
 
     #[tokio::test]

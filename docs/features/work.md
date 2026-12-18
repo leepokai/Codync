@@ -846,8 +846,7 @@ turn. Always on. New files git doesn't track yet are not seen: adding them to th
 file on each beat. A thread in a repository with no commit yet is left out (nothing to merge), and one whose worktree's
 base commit is gone (the history rewritten, the commit collected) counts only its uncommitted changes as its own.
 Analytics: `thread_overlap_noticed` (`crossLevel`), `thread_overlap_failed` (`stage`, `reason`; once per thread and
-stage a host run), and
-`thread_messaged`'s `afterOverlap`.
+stage a host run), and `thread_messaged`'s `afterOverlap`.
 
 ### Asking another bot
 

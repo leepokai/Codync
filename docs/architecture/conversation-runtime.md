@@ -23,6 +23,9 @@ The one map of how a bot's chat, its threads and the rest of what runs for it fi
 the tests are in [work](../features/work.md); the words (bot, chat, coordinator, task, brief, thread, worker, report,
 event box) are the [Names](file-structure.md#names) table's.
 
+When detached work ends during an independent reply, its report stays pending for the task's current attempt. The
+actor asks for it once the thread is free and any waiting user message has been handled.
+
 ```text
                          bot (BotConfig)
  user ──── send ───────▶ chat: actor + agent + main session ──▶ messages, cards, alerts

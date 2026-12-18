@@ -194,17 +194,20 @@ impl Actor {
     }
 
     /// On the actor's tick, every [`DETACHED_EVERY`], for a thread between turns that waits on what it left running
-    /// detached: once that ended (or ran [`DETACHED_MAX`]), nothing runs any more and the thread is asked for its
-    /// report (`work::settle`), unless it waits on someone.
+    /// detached: once that ended (or ran [`DETACHED_MAX`]), its report is due, unless it waits on someone.
     pub(super) async fn tend_detached(&mut self) {
-        if !self.cfg.is_thread() || self.turn.is_some() {
+        if !self.cfg.is_thread() || self.turn.is_some() || self.detached_checked.elapsed() < DETACHED_EVERY {
             return;
         }
-        let since =
-            self.hub.runtime(&self.cfg.id).background.iter().find(|t| t.is_detached()).map(|t| t.task.started_at);
-        let Some(since) = since.filter(|_| self.detached_checked.elapsed() >= DETACHED_EVERY) else { return };
+        let background = self.hub.runtime(&self.cfg.id).background;
+        let Some(detached) = background.iter().find(|t| t.is_detached()) else { return };
         self.detached_checked = Instant::now();
-        if now_ms() - since >= DETACHED_MAX {
+        let report = if background.len() == 1 {
+            work::pending_report(&self.hub, &self.cfg, SettleWhy::DetachedEnded, self.detached_checked, false)
+        } else {
+            None
+        };
+        if now_ms().saturating_sub(detached.task.started_at) >= DETACHED_MAX {
             // A watcher (`tsc --watch`) never ends by itself: what runs now is no longer what the task waits on, so the
             // report the thread is asked for ends it.
             if let Some(conn) = &self.conn {
@@ -213,11 +216,18 @@ impl Actor {
         } else if self.still_detached().await != Some(false) {
             return;
         }
-        self.hub.set_runtime(&self.cfg.id, |r| r.background.retain(|t| !t.is_detached()));
+        let report = report.filter(|_| !self.held());
+        self.hub.set_runtime(&self.cfg.id, |r| {
+            r.background.retain(|t| !t.is_detached());
+            if r.background.is_empty()
+                && let Some(report) = report
+                && !r.pending_report.as_ref().is_some_and(|pending| pending.same_attempt(&report))
+            {
+                r.pending_report = Some(report);
+            }
+        });
         self.capture(BackgroundKind::Other, "completed");
-        if !self.runs_in_background() && !self.held() {
-            work::settle(&self.hub, &self.cfg, SettleWhy::DetachedEnded);
-        }
+        self.tend_own_turn();
     }
 }
 

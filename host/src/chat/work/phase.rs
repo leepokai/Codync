@@ -122,7 +122,15 @@ impl PendingReport {
     }
 
     pub(super) fn matches(&self, task: &Task) -> bool {
-        self.task == task.id && self.started_at == task.started_at
+        self.is_attempt(&task.id, task.started_at)
+    }
+
+    pub(crate) fn same_attempt(&self, other: &Self) -> bool {
+        self.is_attempt(&other.task, other.started_at)
+    }
+
+    fn is_attempt(&self, id: &str, started_at: Option<i64>) -> bool {
+        self.task == id && self.started_at == started_at
     }
 }
 

@@ -609,6 +609,115 @@ mod tests {
             std::fs::remove_dir_all(dir).unwrap();
         }
 
+        async fn detach_during_sibling_reply(actor: &mut Actor, expired: bool) {
+            actor.conn.as_mut().unwrap().sessions.tasks = false;
+            actor.note_left_detached("build".into());
+            if expired {
+                actor.hub.set_runtime(THREAD, |rt| rt.background[0].task.started_at = 1);
+            }
+            actor.detached_checked = Instant::now().checked_sub(Duration::from_mins(1)).unwrap();
+            started(actor, "sibling", "reply", "turn").await;
+            assert!(actor.turn.is_none(), "the automatic reply belongs to a different session");
+            actor.tend_detached().await;
+            assert!(actor.hub.runtime(THREAD).background.is_empty());
+            assert_eq!(report_requests(actor), 0, "the sibling is still replying");
+        }
+
+        #[tokio::test]
+        async fn detached_completion_or_expiration_reports_once_after_the_independent_reply() {
+            for expired in [false, true] {
+                let (mut fixture, dir, mut rx) = thread().await;
+                let actor = &mut fixture.actor;
+                detach_during_sibling_reply(actor, expired).await;
+                assert_eq!(
+                    actor.hub.runtime(THREAD).pending_report.map(|report| report.why),
+                    Some(SettleWhy::DetachedEnded)
+                );
+                assert_eq!(row(actor, "i1")["phase"], "background");
+
+                ended(actor, SID, "reply", "completed").await;
+                actor.tend_own_turn();
+                assert_eq!(report_requests(actor), 0, "an end in the wrong session does not release the report");
+                ended(actor, "sibling", "reply", "completed").await;
+                actor.tend_own_turn();
+                actor.tend_own_turn();
+                assert_eq!(report_requests(actor), 1);
+                assert_eq!(row(actor, "i1")["phase"], "settling");
+                assert!(actor.hub.runtime(THREAD).pending_report.is_none());
+
+                let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+                let report = rx.try_recv().expect("the scheduler sent the detached work report request");
+                assert!(matches!(report, Cmd::Send { .. }));
+                assert!(actor.on_cmd(report, &done_tx).await);
+                let done = tokio::time::timeout(Duration::from_secs(5), done_rx.recv()).await.unwrap().unwrap();
+                actor.turn_ended(done, &done_tx).await;
+                assert_eq!(row(actor, "i1")["result"], "done");
+                assert_eq!(row(actor, "i1")["status"], "done");
+                assert_eq!(report_requests(actor), 1);
+                actor.kill_agent().await;
+                std::fs::remove_dir_all(dir).unwrap();
+            }
+        }
+
+        #[tokio::test]
+        async fn a_deferred_detached_report_does_not_follow_a_replacement_task_or_attempt() {
+            for (field, value, id) in [("id", json!("replacement"), "replacement"), ("startedAt", json!(2), "i1")] {
+                let (mut fixture, dir, mut rx) = thread().await;
+                let actor = &mut fixture.actor;
+                detach_during_sibling_reply(actor, true).await;
+                assert!(actor.hub.runtime(THREAD).pending_report.is_some());
+
+                actor.hub.set_runtime(THREAD, |rt| rt.status = BotStatus::NeedsYou);
+                ended(actor, "sibling", "reply", "completed").await;
+                actor.tend_own_turn();
+                assert!(actor.hub.runtime(THREAD).pending_report.is_some(), "the user's answer comes first");
+                assert_eq!(report_requests(actor), 0);
+
+                let key = format!("work.{OWNER}");
+                let mut tasks: Value = serde_json::from_str(&actor.hub.store.kv_get(&key).unwrap()).unwrap();
+                tasks[0][field] = value;
+                actor.hub.store.kv_set_json(&key, &tasks).unwrap();
+                actor.hub.set_runtime(THREAD, |rt| rt.status = BotStatus::Idle);
+                actor.tend_own_turn();
+                assert!(actor.hub.runtime(THREAD).pending_report.is_none());
+                assert_eq!(report_requests(actor), 0);
+                assert_eq!(row(actor, id)["status"], "working");
+                assert!(rx.try_recv().is_err());
+                actor.kill_agent().await;
+                std::fs::remove_dir_all(dir).unwrap();
+            }
+        }
+
+        #[tokio::test]
+        async fn detached_completion_keeps_the_same_attempts_report_but_replaces_a_stale_one() {
+            for stale in [false, true] {
+                let (mut fixture, dir, _) = thread().await;
+                let actor = &mut fixture.actor;
+                let pending =
+                    work::pending_report(&actor.hub, &actor.cfg, SettleWhy::BackgroundEnded, Instant::now(), false)
+                        .unwrap();
+                actor.hub.set_runtime(THREAD, |rt| rt.pending_report = Some(pending.clone()));
+                if stale {
+                    let key = format!("work.{OWNER}");
+                    let mut tasks: Value = serde_json::from_str(&actor.hub.store.kv_get(&key).unwrap()).unwrap();
+                    tasks[0]["startedAt"] = 2.into();
+                    actor.hub.store.kv_set_json(&key, &tasks).unwrap();
+                }
+                detach_during_sibling_reply(actor, true).await;
+                let kept = actor.hub.runtime(THREAD).pending_report.unwrap();
+                if stale {
+                    assert_eq!(kept.why, SettleWhy::DetachedEnded);
+                } else {
+                    assert_eq!(kept, pending);
+                }
+                ended(actor, "sibling", "reply", "completed").await;
+                actor.tend_own_turn();
+                assert_eq!(report_requests(actor), 1);
+                actor.kill_agent().await;
+                std::fs::remove_dir_all(dir).unwrap();
+            }
+        }
+
         #[tokio::test]
         async fn a_report_waits_for_a_separate_workflow_reopen_failure_to_clear_the_turn() {
             let (mut fixture, dir, mut rx) = thread().await;

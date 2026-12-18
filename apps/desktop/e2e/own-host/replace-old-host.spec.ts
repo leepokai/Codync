@@ -78,8 +78,9 @@ test('the app replaces an older host build already running and attaches to its o
     const state = () => page.evaluate(async () => (await (window as unknown as { codync: { host: { snapshot(): Promise<HostSnapshot> } } }).codync.host.snapshot()).state)
     const own = realpathSync.native(exe(built)).toLowerCase()
     // Both at once, so a failure shows which host runs and what the app says about it. The new host answers within
-    // seconds, but the app waits out `codync-host install`'s 2-minute limit before it says so (#1275).
-    await expect.poll(async () => ({ host: (await health())?.binaryPath?.toLowerCase(), app: await state() }), { timeout: 180_000, intervals: [1000] })
+    // seconds; a minute is far more than the app needs to say so, and less than the 2 minutes it waited out
+    // `codync-host install` for while the service held the app's pipes (#1275).
+    await expect.poll(async () => ({ host: (await health())?.binaryPath?.toLowerCase(), app: await state() }), { timeout: 60_000, intervals: [1000] })
       .toEqual({ host: own, app: { kind: 'running' } })
   } finally {
     await browser?.close()

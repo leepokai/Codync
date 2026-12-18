@@ -33,27 +33,6 @@ pub const FROM: &str = "fromThread";
 /// The field of such a message's `data` that holds the id of the task it was sent to.
 const TO: &str = "toTask";
 
-/// A thread's two tools, in place of the chat's of the same names.
-pub fn tools() -> Vec<Value> {
-    vec![
-        json!({
-            "name": STATUS,
-            "description": "The other threads of your bot that are working now, one a line: id · title · branch. Only these can be sent a message (tell_thread). What earlier threads did is in the project's docs and your memory, not here.",
-            "inputSchema": {"type": "object", "properties": {}},
-            "annotations": {"readOnlyHint": true},
-        }),
-        json!({
-            "name": TELL,
-            "description": "Send a message to another working thread of your bot (work_status lists them), only when it needs it: you changed something it must follow (a function signature, a data format, a name, a repo-wide convention: say what changed, from what to what, and what it has to do, once), you need to agree on a conflict Codync told you about, or you can't go on without a fact it has. Never progress reports or the files you are working on. It answers from a copy of its session at once, without stopping its own work, and that answer comes back to you as a message: your task waits for it. The call returns at once. Only a working thread takes it: one that waits to start or has ended refuses, and nothing is sent. Not for talking to your chat or the user (ask_chat, request_decision).",
-            "inputSchema": {"type": "object", "properties": {
-                "thread": {"type": "string", "description": "The other thread's id, from work_status or from the message it sent you."},
-                "text": {"type": "string", "description": "What to tell it, standing alone: it sees nothing of your session."},
-            }, "required": ["thread", "text"]},
-            "annotations": {"readOnlyHint": false, "idempotentHint": false},
-        }),
-    ]
-}
-
 /// Whether `name`, called from `bot`, is a thread's own tool here rather than the chat's.
 pub fn takes(hub: &Hub, bot: &str, name: &str) -> Result<bool> {
     let thread = |cfg: &BotConfig| crate::mcp::ChatOf::of_config(cfg) == crate::mcp::ChatOf::Thread;

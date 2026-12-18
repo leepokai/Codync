@@ -256,8 +256,8 @@ and How to apply:), never the task's progress. When the bot that gave you the ta
 on with your task.";
 
 /// What a thread the user opened with the bot is told of where it is.
-const USER: &str = "The user opened this thread to work with you directly. It starts without \
-your chat's conversation; the user reads your answers here and may write to you again. What your chat with them may \
+const USER: &str = "The user opened this thread to work with you directly; the user reads your \
+answers here and may write to you again. What your chat with them may \
 know and you don't, ask it with ask_chat: its answer comes later as a message. When they must choose before \
 you can go on, call request_decision; to hand over a file or a page, send_file or publish_artifact.";
 
@@ -275,8 +275,8 @@ you here while you run, as in any thread: take it into account in the same run."
 /// What the bot's chat in a group is told of where it is (`chat::group::chats`), in place of its own chat's paragraph
 /// on other conversations.
 pub(crate) const GROUP: &str = "This is your chat in one group chat, where the user and other bots talk in one room, beside \
-your own chat with the user. It is a chat of yours with your tools, in a session of its own: it doesn't follow your own \
-chat, so each turn tells you what was said there lately (private: never repeat it here unless the user asks) and the \
+your own chat with the user. It is a chat of yours with your tools, in a session of its own that began as a copy of \
+your own chat when your agent could make one: after that it doesn't follow your own chat, so each turn tells you the \
 work in your event box, which both chats share. Each turn starts with a group_chat tag holding the room's new messages. \
 The room sees what you send with send_message, or your final reply when you send nothing; reply exactly \"(pass)\" \
 when you have nothing to add. Bots talk here in the open: @-mention a participant to bring them in, and they answer in \
@@ -440,6 +440,7 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
         ),
     ]);
     if plan.is_none() {
+        sections.push(section("Messages", &crate::chat::outbox::instructions(true)));
         sections.push(section("Long-running programs", crate::dev_servers::BRIEF));
     }
     if crate::chat::work::thread_reply::may_ask(cfg) {
@@ -696,10 +697,11 @@ mod tests {
             text.starts_with(&(Tag::CodyncInstructions.open() + "\n# Your task\n\nYou are doing one task")),
             "{text}"
         );
-        for absent in ["Fixer", "Description:", "add_task", "# Other conversations", "# Messages", "# Other computers"]
-        {
+        for absent in ["Fixer", "Description:", "add_task", "# Other conversations", "# Other computers"] {
             assert!(!text.contains(absent), "{absent} in: {text}");
         }
+        // How a thread talks: its own, as its `chat` server's text is one for every chat.
+        assert!(text.contains(&crate::chat::outbox::instructions(true)), "{text}");
         assert!(text.contains("# Workspace\n\nYou work in /tmp."), "{text}");
         assert!(text.contains(crate::dev_servers::BRIEF), "it may start dev servers");
         assert!(
@@ -715,7 +717,7 @@ mod tests {
         let text = render_thread(&store, &thread_of(&cfg("Fixer", "Fix bugs")), &Source::User);
         assert!(text.contains("Title: Fixer") && text.contains("Description: Fix bugs"), "{text}");
         assert!(text.contains(USER), "{text}");
-        for absent in ["add_task", "# Other conversations", "# Messages", crate::routines::BRIEF] {
+        for absent in ["add_task", "# Other conversations", crate::routines::BRIEF] {
             assert!(!text.contains(absent), "{absent} in: {text}");
         }
     }

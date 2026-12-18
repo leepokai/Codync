@@ -36,8 +36,10 @@ its own context and compacts it itself.
     (`append`) on `session/new` and `session/load`, and keeps it across compaction.
   - **Every other harness** receives it in the first message of each session (`<bot_profile>…</bot_profile>`; repeated with each message until one carrying it succeeds, the snapshot's `unprompted`, kept across a host restart),
     and once more, marked as replacing the earlier one, on the first message after a compaction.
-- A [thread](work.md) starts in a new session of its own, never a fork of the bot's main one, with a fresh
-  snapshot rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
+- A [thread](work.md#how-a-threads-session-begins) begins as a fork of the bot's chat, keeping that chat's snapshot
+  ([append-only](../architecture/prompt-format.md#append-only)), and hears its own instructions as a note after the
+  copied history; one that starts new (another agent or model, a plan or sandboxed thread) gets a fresh snapshot
+  rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
   alone (no name, description or memory, so no memory-change notice or profile update either); a thread the user
   started, a routine's run is told who the bot is, without the chat's own paragraphs. Its
   snapshots are kept with its bot's (`context.<bot>` under `BotConfig::owner`).

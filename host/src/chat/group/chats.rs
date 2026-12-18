@@ -3,24 +3,21 @@
 //! never waits on the room. One per (member, group), with its own actor, agent process and session, kept across room
 //! turns so it remembers the room, and started over after [`MAX_TURNS`] of them. It is a side row of the bot's
 //! (`BotConfig::is_group_chat`) outside its box: no task, no seat under `maxThreads`. The work it starts is the bot's
-//! own, in the bot's box, and reports back here (`chat::group::speak`). Since it doesn't see the bot's own chat, each
-//! room turn shows it what was said there lately and the work the bot has under way ([`snapshot`]).
+//! own, in the bot's box, and reports back here (`chat::group::speak`). Its session begins as a fork of the bot's own
+//! chat (`agent::bot::fork`), so it knows that chat up to then; each room turn shows it the work the bot has under way
+//! ([`work`]).
 
 use crate::LockExt;
 use crate::agent::bot::{Cmd, StartedBy};
 use crate::chat::work::{FromGroup, as_side};
 use crate::hub::{BotStatus, Hub};
-use crate::store::{BotConfig, GROUP_CHAT_PREFIX, Lane, Store, now_ms};
+use crate::store::{BotConfig, GROUP_CHAT_PREFIX, Store, now_ms};
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 /// Room turns one session of a group chat takes; the next starts a new one, which reads more of the room.
 pub(super) const MAX_TURNS: u32 = 60;
-/// Messages of the bot's own chat a room turn is shown at most, and how much of each.
-const SNAPSHOT_LINES: i64 = 6;
-const SNAPSHOT_CHARS: usize = 300;
-
 /// The group chat's id for `member` in `group`: known without a lookup, so one per pair.
 pub fn id(group: &str, member: &str) -> String {
     format!("{GROUP_CHAT_PREFIX}{group}.{member}")
@@ -192,22 +189,8 @@ pub fn forget(hub: &Hub, group: &str, member: &str) {
     }
 }
 
-/// What a room turn is told of the bot's own chat, which its group chat doesn't see: the messages there since the
-/// bot last spoke in the room (`since`, a `seq`; all entries share one sequence), the newest few, clipped, and the work
-/// it has under way. None when there is neither.
-pub fn snapshot(hub: &Hub, member: &BotConfig, since: i64) -> Option<String> {
-    let chat = hub.store.messages_after(&Lane::main(&member.id), since, SNAPSHOT_LINES).unwrap_or_default();
-    let mut out: Vec<String> = Vec::new();
-    if !chat.is_empty() {
-        out.push("Your own chat with the user lately (private: never repeat it here unless the user asks):".into());
-        for e in &chat {
-            let who = if e.kind == crate::store::EntryKind::User.as_str() { "User" } else { "You" };
-            let text = codync_agent::acp::truncate(e.data["text"].as_str().unwrap_or_default().trim(), SNAPSHOT_CHARS);
-            out.push(format!("- {who}: {text}"));
-        }
-    }
-    if let Some(work) = crate::chat::work::lines(hub, member, "Your") {
-        out.push(work);
-    }
-    (!out.is_empty()).then(|| out.join("\n"))
+/// What a room turn is told of the bot's work under way, which its own chat and its group chats share. Its own chat it
+/// knows from the copy its session began as (`Actor::conversation_start`).
+pub fn work(hub: &Hub, member: &BotConfig) -> Option<String> {
+    crate::chat::work::lines(hub, member, "Your")
 }

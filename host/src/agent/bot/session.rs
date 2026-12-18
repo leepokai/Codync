@@ -117,7 +117,7 @@ impl Actor {
     }
 
     /// ACP connectors, team collaboration, and optional team management and computer control.
-    /// A group chat gets its home session's (`Actor::home`).
+    /// A thread or group chat gets its home session's (`Actor::home`).
     pub(super) fn mcp_servers(&self) -> Result<Value> {
         let (cfg, source) = self.home();
         let cfg = &cfg;
@@ -172,14 +172,14 @@ impl Actor {
 
     /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before the
     /// agent starts, and the project's `.mcp.json` servers beside Codync's in every session.
-    /// A group chat gets its home session's, the folder left to that session to match.
+    /// A thread or group chat gets its home session's (`Actor::home`), the folder left to the bot's chat to match.
     async fn add_project_servers(&self, servers: &mut Value) {
         let (cfg, _) = self.home();
         // Nor a project's own servers.
         if cfg.plan || !crate::agent::project_settings::applies(&cfg) {
             return;
         }
-        let (hub, starting) = (self.hub.clone(), self.conn.is_none() && !self.cfg.is_group_chat());
+        let (hub, starting) = (self.hub.clone(), self.conn.is_none() && !self.cfg.is_thread());
         let codync = servers.as_array().cloned().unwrap_or_default();
         let Ok(exe) = std::env::current_exe() else { return };
         let port = self.hub.port;
@@ -484,7 +484,7 @@ impl Actor {
             crate::chat::work::began(&self.hub, &self.cfg);
         }
         let start = if slot.is_none() { self.conversation_start() } else { None };
-        let source = start.as_ref().and_then(|(_, source)| source.as_deref());
+        let source = start.as_ref().and_then(|(_, _, source)| source.as_deref());
         // A fork keeps its source's instructions to the byte (Claude Code keeps the system prompt a session recorded
         // anyway, and any other text reads none of the copied history from the prompt cache); where it now is reaches
         // it as a message after that history (`fork_note`).
@@ -530,8 +530,8 @@ impl Actor {
         if copied.is_none() {
             context::adopt(&self.hub.store, &self.cfg, &sid, system, revision)?;
         }
-        if let Some((start, _)) = start {
-            self.conversation_started(&sid, start);
+        if let Some((kind, start, _)) = start {
+            self.conversation_started(&sid, kind, start);
         }
         Ok(())
     }

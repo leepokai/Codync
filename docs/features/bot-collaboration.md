@@ -63,7 +63,9 @@ The team tools add no task scheduler or isolated worktrees. Give bots explicit f
 ## How a conversation's session begins
 
 Each bot's session in a two-bot conversation opens as a fork of its own chat's (`session/fork`,
-`host/src/agent/bot/fork.rs`), so it answers knowing what the bot has been doing. That is every time such a session
+`host/src/agent/bot/fork.rs`), so it answers knowing what the bot has been doing. The fork keeps the chat's tools,
+instructions and settings to the byte, so its first turn reads the copied history from the prompt cache; its role
+there comes as the first message after that history ([append-only](../architecture/prompt-format.md#append-only)). That is every time such a session
 opens: the first request, the other bot's first turn there, and again after the rollover at 60 turns or a session that
 was lost. The first message says it is a copy and that anything unfinished in it stays the chat's. In a conversation (not a
 group) the bot may answer from its chat with you, sharing what a request needs of it, whatever the other side's level:
@@ -73,15 +75,15 @@ deny its rule. The chat goes on
 untouched, also when it is in the middle of a turn. Every conversation therefore carries the chat's context, and costs
 more usage than a session that starts empty.
 
-It starts new instead (with the chat's latest lines, as a [group](groups-and-replies.md) does) when:
+It starts new instead when:
 
-| Why (`conversation_session_started.start`) | |
+| Why (`session_started.start`, `kind: conversation`) | |
 | --- | --- |
 | `unsupported` | The agent doesn't offer `sessionCapabilities.fork` ([which do](../upstream-agents/acp-protocol.md#fork)), or the conversation chat is running on a fallback agent |
 | `no_source` | The bot's own chat has no session yet (a new bot, or right after `/new`) |
 | `failed` | The agent refused the fork, as when the chat is on a fallback agent and its session is that agent's |
 
-A group that isn't a two-bot conversation always starts new.
+A group the user made forks the bot's chat the same way (`kind: room`).
 
 ## Stops, failures and restart
 

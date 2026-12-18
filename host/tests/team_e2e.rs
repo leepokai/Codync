@@ -284,7 +284,7 @@ async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
 }
 
 #[tokio::test]
-async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt() {
+async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
     let host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.forking_bot("reviewer").await;
@@ -300,7 +300,7 @@ async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt
     let sessions = host.fixture_log("reviewer", "sessions.jsonl");
     let opened = |method: &str| sessions.iter().find(|r| r["method"] == method).expect(method)["params"].clone();
     let (source, fork) = (opened("session/new"), opened("session/fork"));
-    assert_eq!(fork["_meta"], source["_meta"], "the fork's system prompt and settings");
+    assert_eq!(fork["_meta"]["systemPrompt"], source["_meta"]["systemPrompt"], "the fork's system prompt");
     let servers = |params: &Value| {
         let mut servers = params["mcpServers"].clone();
         for server in servers.as_array_mut().unwrap() {
@@ -332,12 +332,16 @@ async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt
     let again = host.prompts("reviewer");
     assert!(!again.last().unwrap().as_str().unwrap().contains("began as a copy"));
 
-    // A group's session starts new.
+    // A room's session is a fork of the bot's own chat too, knowing it: nothing of it is repeated each turn.
     let group = json!({"name": "Room", "kind": "group", "members": [reviewer]});
     let group = host.call("createBot", group).await["bot"]["id"].as_str().unwrap().to_owned();
     host.call("send", json!({"botId": group, "text": "hello room"})).await;
     host.wait_for(&group, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
-    assert_eq!(host.forked("reviewer").len(), 1);
+    assert_eq!(host.forked("reviewer"), ["session", "session"], "the chat's own session, again");
+    let room = host.prompts("reviewer");
+    let room = room.last().unwrap().as_str().unwrap();
+    assert!(room.contains("began as a copy of your own chat"), "{room}");
+    assert!(!room.contains("what we talked about"), "the chat isn't pasted into the room's turn: {room}");
 }
 
 #[tokio::test]

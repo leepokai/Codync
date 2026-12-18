@@ -123,6 +123,37 @@ frames its own text in one place:
   holding one `<codync_network_message nonce from to id>` per message, guarded like a `letter`.
 - `codync-agent`'s native adapters write `<context ref="…">` for an attached resource (not a host tag).
 
+## Append-only
+
+A session's prefix (the agent's tools, then its system prompt, then its history) is never rewritten while it lasts,
+so every turn reads it from the prompt cache. What changes is said after it, as a message.
+
+- **Frozen instructions**: a session's instructions are rendered once (`context::resolve`) and kept for its life,
+  compactions included; what changed later reaches it as an update block (`agent_profile_update`, `memory_update`, a
+  `codync_note kind="instructions"`). Claude Code keeps the system prompt a session recorded anyway: measured with
+  2.1.349, `--resume` and `--resume --fork-session` ignore a new `--append-system-prompt`.
+- **A fork copies its source to the byte** (`Actor::conversation_start`, `context::fork`): the bot's chat in a group
+  (a room or a [two-bot conversation](../features/bot-collaboration.md#how-a-conversations-session-begins)) forks the
+  bot's own chat, a thread's side session the thread's own, and a [thread](../features/work.md#how-a-threads-session-begins)
+  (a routine's run too) the bot's own chat. It keeps the source's instructions and snapshot (what the source heard:
+  its identity, the paragraphs it was told, its memory notices), and where it now is comes as the first message after
+  the copied history, a `codync_note kind="forked_chat"` (a group chat's role; a thread's own instructions). That note
+  comes again after a compaction.
+- **One tool list** (`Actor::home`, `mcp::chat_tools`): the bot's chat, its threads and its group chats get the same
+  servers with the same tools and server text, built from the bot's own setup, so a fork lists what its source lists.
+  Measured: one tool more or less (or a `permissions.deny` entry) and a fork reads 0 tokens from the cache. What a
+  chat may not do there the host refuses at the call (`work::refuse_chat_only`, `work::acting_as`), saying so.
+- **Exceptions, which start a new session** (`analytics::SessionStart`, the `session_started` event): a plan thread
+  and an outside app's sandboxed thread (their tools are fewer on purpose, a safety boundary no refusal at the call
+  could hold: `sandboxed`); a thread on another agent, model or login than its chat (`other_agent`); an agent that
+  can't fork, or a session on a fallback agent (`unsupported`); a chat with no session yet (`no_source`); a fork the
+  agent refused (`failed`). A workflow's step always starts new, to keep its context clean and its own. The chat's
+  own rollover (a [handoff](../features/agent-fallback.md)) starts a new session too, its handoff in the first
+  message.
+
+The tests: `team_e2e` checks a fork's `systemPrompt` and servers against its source's, `mcp::tests` that every
+chat's `chat` server lists the same tools, and `work_e2e` that threads and runs fork the chat.
+
 ## Not tagged, on purpose
 
 - MCP servers' `instructions`, tool descriptions and tool results: the harness frames them itself.

@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser } from '@playwright/test'
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { appendFileSync, copyFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { appendFileSync, copyFileSync, mkdtempSync, openSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { HostSnapshot } from '../../src/shared/ipc.ts'
@@ -33,15 +33,18 @@ async function health(): Promise<Health | null> {
 /** Whether `path` (a host's binaryPath) is the binary `bin`, as Windows compares paths. */
 const same = (path: string | undefined, bin: string) => path?.toLowerCase() === realpathSync.native(bin).toLowerCase()
 
-/** The app on Codync Dev's own port and data folder, attached to over the DevTools protocol. */
-function startApp(): ChildProcess {
+/** The app on Codync Dev's own port and data folder, attached to over the DevTools protocol; its output goes to `log`. */
+function startApp(log: string): ChildProcess {
   execFileSync(process.execPath, [join(desktop, 'tools/account-config.mjs'), 'dev'])
   const { CODYNC_PORT: _port, CODYNC_HOME: _home, ...env } = process.env
+  // Windows names it `Path`; a second `PATH` beside it would leave which one wins to chance.
+  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+  const out = openSync(log, 'a')
   return spawn('electron-vite', ['dev'], {
     cwd: desktop,
     shell: true,
-    stdio: 'ignore',
-    env: { ...env, PATH: `${join(desktop, 'node_modules/.bin')};${env.PATH}`, CODYNC_HOST_BIN: exe(built), CODYNC_REMOTE_DEBUG: String(CDP), CODYNC_HEADLESS: '1', CODYNC_DEV_ONBOARDING: 'skip' },
+    stdio: ['ignore', out, out],
+    env: { ...env, [pathKey]: `${join(desktop, 'node_modules/.bin')};${env[pathKey]}`, CODYNC_HOST_BIN: exe(built), CODYNC_REMOTE_DEBUG: String(CDP), CODYNC_HEADLESS: '1', CODYNC_DEV_ONBOARDING: 'skip' },
   })
 }
 
@@ -61,7 +64,8 @@ test('the app replaces an older host build already running and attaches to its o
     spawn(join(old, RUNNER), ['serve', '--port', String(PORT)], { detached: true, stdio: 'ignore' }).unref()
     await expect.poll(async () => same((await health())?.binaryPath, exe(old)), { timeout: 60_000, intervals: [1000] }).toBe(true)
 
-    app = startApp()
+    // In test-results, which the job uploads when it fails.
+    app = startApp(test.info().outputPath('app.log'))
     browser = await attach()
     const page = browser.contexts().flatMap((c) => c.pages()).find((p) => !p.url().startsWith('devtools://'))!
     const state = () => page.evaluate(async () => (await (window as unknown as { codync: { host: { snapshot(): Promise<HostSnapshot> } } }).codync.host.snapshot()).state)

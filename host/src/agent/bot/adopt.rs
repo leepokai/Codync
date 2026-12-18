@@ -275,7 +275,13 @@ impl Actor {
 
     pub(super) fn discard_kept_live_on_old_link(&mut self) -> bool {
         let conn = self.conn.as_ref();
-        let Some(kept) = self.kept_live.take_if(|kept| !kept.on_link(conn)) else { return false };
+        let Some(mut kept) = self.kept_live.take_if(|kept| !kept.on_link(conn)) else { return false };
+        if self.conn.is_none()
+            && self.stop_requested
+            && let Some(error) = kept.handoff.turns.failure.take()
+        {
+            self.finish_turn(&Err(error), None, false);
+        }
         kept.handoff.resume(&self.hub);
         true
     }
@@ -1026,6 +1032,7 @@ mod tests {
             reply_frames(4, "replayed", FIRST_REPLY),
             [vec![started]],
             Some(finished),
+            false,
         ));
         let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
         // Its RPC answer is behind the live start on the same socket, so the frame is already in the inbox.
@@ -1158,7 +1165,7 @@ mod tests {
         late.extend((late_at + 3..late_at + cap).map(progress));
         let third = "Last buffered automatic reply";
         late.extend(reply_frames(late_at + cap, "third", third));
-        let shim = tokio::spawn(buffered_live_shim(listener, [], [initial, late], None));
+        let shim = tokio::spawn(buffered_live_shim(listener, [], [initial, late], None, false));
         let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
         live_barrier(&acp).await;
         actor.restore_conn(Conn::new(acp.clone(), inbox, kept.init.clone(), &kept.command), &kept);
@@ -1348,7 +1355,7 @@ mod tests {
         if busy {
             batches.push(ordinary_live_batch(commands_at + commands + 1));
         }
-        let shim = tokio::spawn(buffered_live_shim(listener, [], batches, None));
+        let shim = tokio::spawn(buffered_live_shim(listener, [], batches, None, false));
         let Attached { acp, mut inbox, .. } = attach(&kept, None, "thread").await.unwrap();
         live_barrier(&acp).await;
         let delayed = late.then(|| {
@@ -1528,6 +1535,17 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_buffered_reply_after_replay_supersedes_fallback() {
+        Box::pin(replayed_failure(false)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_forced_stop_finishes_the_failed_reply_held_behind_live_updates() {
+        Box::pin(replayed_failure(true)).await;
+    }
+
+    #[cfg(unix)]
+    async fn replayed_failure(stop: bool) {
         use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::{bot, hub};
         use crate::store::Fallback;
@@ -1548,8 +1566,8 @@ mod tests {
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         actor.session_id = Some(SID.into());
-        let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        actor.done_tx = Some(done_tx);
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        actor.done_tx = Some(done_tx.clone());
 
         let socket = dir.join("a.sock");
         let listener = UnixListener::bind(&socket).unwrap();
@@ -1568,20 +1586,33 @@ mod tests {
                     "error": {"code": -32603, "message": "You've hit your weekly limit", "data": {"errorKind": "rate_limit"}}}),
             ),
         ];
-        let live = Vec::from(reply_frames(6, "successor", SECOND_REPLY));
-        let shim = tokio::spawn(buffered_live_shim(listener, replay, [live], None));
+        let live = if stop { ordinary_live_batch(6) } else { Vec::from(reply_frames(6, "successor", SECOND_REPLY)) };
+        let buffered = replay.len() + live.len();
+        let shim = tokio::spawn(buffered_live_shim(listener, replay, [live], None, stop));
         let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
         live_barrier(&acp).await;
-        assert_eq!(inbox.len(), 5, "the reply is already buffered beyond ReplayEnd");
+        assert_eq!(inbox.len(), buffered, "the live updates are already buffered beyond ReplayEnd");
         actor.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), &kept);
         tokio::time::timeout(Duration::from_secs(5), actor.apply_kept_replay(&kept)).await.unwrap();
 
+        if stop {
+            assert!(actor.kept_live.as_ref().unwrap().handoff.turns.failure.is_some());
+            assert!(actor.on_cmd(super::super::Cmd::Stop, &done_tx).await);
+            assert!(actor.cancel_deadline.take().is_some());
+            actor.kill_agent().await;
+            assert!(actor.discard_kept_live_on_old_link());
+            assert!(!work::replay_holds_dispatch(&hub, "thread"));
+            assert_eq!(thread_tasks(&hub)[0]["status"], "stopped");
+            assert!(actor.turn.is_none(), "the next message can start");
+            assert!(done_rx.try_recv().is_err(), "the stopped turn ended once");
+        } else {
+            assert_final_replies(&hub, &[SECOND_REPLY]);
+            actor.kill_agent().await;
+        }
         let fell_back = hub.analytics.take_events().iter().any(|event| event["event"] == "agent_fell_back");
-        actor.kill_agent().await;
         tokio::time::timeout(Duration::from_secs(5), shim).await.unwrap().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
-        assert!(!fell_back, "the original agent already started the next reply");
-        assert_final_replies(&hub, &[SECOND_REPLY]);
+        assert!(!fell_back, "neither a user stop nor a successor needs a retry");
     }
 
     #[cfg(unix)]
@@ -1633,7 +1664,7 @@ mod tests {
             buffered.push(task_update(11, SID, "job", "async_task_state_update", "state", "stopped"));
         }
         let buffered_len = buffered.len();
-        let shim = tokio::spawn(buffered_live_shim(listener, [], [buffered], None));
+        let shim = tokio::spawn(buffered_live_shim(listener, [], [buffered], None, false));
         let Attached { acp, mut inbox, .. } = attach(&kept, None, "thread").await.unwrap();
         tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
         assert!(!acp.replaying(&inbox), "the live input follows ReplayEnd");
@@ -1709,6 +1740,7 @@ mod tests {
         replay: impl IntoIterator<Item = Value>,
         batches: impl IntoIterator<Item = Vec<Value>>,
         later: Option<tokio::sync::oneshot::Receiver<[Value; 2]>>,
+        expect_cancel: bool,
     ) {
         let process =
             tokio::process::Command::new("cat").stdin(std::process::Stdio::piped()).kill_on_drop(true).spawn().unwrap();
@@ -1747,6 +1779,13 @@ mod tests {
         }
         line.clear();
         reader.read_line(&mut line).await.unwrap();
+        if expect_cancel {
+            let frame: Value = serde_json::from_str(&line).unwrap();
+            let cancel: Value = serde_json::from_str(frame["line"].as_str().unwrap()).unwrap();
+            assert_eq!(cancel["method"], "session/cancel");
+            line.clear();
+            reader.read_line(&mut line).await.unwrap();
+        }
         assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["t"], "kill", "it retires only after the live turn");
         write_frame(reader.get_mut(), &json!({"t": "closed"})).await;
         drop(process);

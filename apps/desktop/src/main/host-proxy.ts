@@ -2,6 +2,7 @@ import { app, ipcMain, type WebContents } from 'electron'
 import type { CallError } from '../shared/ipc'
 import { noteHostAnswer } from './analytics'
 import { baseURL, type HostController } from './host-controller'
+import { streamStamp } from './stream-stamp'
 
 // Loopback HTTP + SSE for the renderer. The host has no CORS (it's a loopback API for local
 // apps), so requests leave from the main process.
@@ -62,7 +63,7 @@ function stream(sender: WebContents, id: string, url: string, token: string) {
   // A closed stream sends nothing more: the page that reloaded may have given its id to a new stream.
   const open = () => streams.get(key) === controller
   const send = (channel: string, payload: unknown) => {
-    if (open() && !sender.isDestroyed()) sender.send(channel, id, payload, Date.now())
+    if (open() && !sender.isDestroyed()) sender.send(channel, id, payload, ...streamStamp())
   }
   void (async () => {
     // Idle timeout, not a total one: the host pings every 15 s, so silence this long means it's gone.

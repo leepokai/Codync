@@ -7267,13 +7267,13 @@ test("a thread's alert passes on unless that thread is on screen", () => {
 })
 
 /** A store on a stream the test feeds, its `hello` answered. */
-async function streaming(t: TestContext) {
+async function streaming(t: TestContext, catchUp = 0) {
   let data: (event: object, sentAt?: number) => void = () => {}
   let end = () => {}
   const transport: HostTransport = {
     call: (method) => (method === 'hello' ? Promise.resolve({ name: 'Mac', version: MIN_HOST, backends: [] }) : new Promise(() => {})),
     stream: (_path, onData, onEnd) => {
-      data = (event, sentAt) => onData(JSON.stringify(event), sentAt)
+      data = (event, sentAt) => onData(JSON.stringify(event), sentAt === undefined ? undefined : { sentAt, awakeSince: 0 })
       end = () => onEnd(null)
       return () => {}
     },
@@ -7282,7 +7282,7 @@ async function streaming(t: TestContext) {
   t.after(() => store.retire())
   store.start()
   await waitingTasks()
-  data({ type: 'hello', hostId: 'h1', rev: 0, catchUp: 0 })
+  data({ type: 'hello', hostId: 'h1', rev: 0, catchUp })
   await waitingTasks()
   const entry = (n: number) => ({ type: 'entry', entry: { id: `e${n}`, botId: 'b1', seq: n, rev: n, kind: 'assistant', text: `${n}`, data: {} } })
   return { store, send: (n: number, sentAt?: number) => data(entry(n), sentAt), end: () => end() }
@@ -7305,14 +7305,30 @@ test('a stream that ends hands over what it still had', async (t) => {
   assert.equal(store.allEntries('b1').length, 1)
 })
 
-test('a change that waited over 5 seconds for the window is reported once', async (t) => {
+test('a change that waited over 5 seconds for the window is reported once, when the next one comes in on time', async (t) => {
   const { send } = await streaming(t)
-  const track = t.mock.method(analytics, 'track', () => {})
+  const track = t.mock.method(analytics, 'track', (_event: AnalyticsEvent) => {})
   send(1, Date.now() - 1_000)
   send(2, Date.now() - 12_000)
   send(3, Date.now() - 13_000)
   await waitingTasks()
-  assert.deepEqual(track.mock.calls.map((call) => call.arguments[0]), [{ event: 'window_fell_behind', seconds: 12 }])
+  assert.equal(track.mock.callCount(), 0)
+  send(4, Date.now())
+  send(5, Date.now() - 20_000)
+  send(6, Date.now())
+  await waitingTasks()
+  // Sent before the connection's catch-up was taken in: it may have waited behind it.
+  assert.deepEqual(track.mock.calls.map((call) => call.arguments[0]), [{ event: 'window_fell_behind', seconds: 12, catch_up: true }])
+})
+
+test('the catch-up a connection starts with is not reported however long it waited', async (t) => {
+  const { send } = await streaming(t, 2)
+  const track = t.mock.method(analytics, 'track', (_event: AnalyticsEvent) => {})
+  send(1, Date.now() - 30_000)
+  send(2, Date.now() - 30_000)
+  send(3, Date.now())
+  await waitingTasks()
+  assert.equal(track.mock.callCount(), 0)
 })
 
 test('a closed stream hands over nothing more, and one that ends on an event that fails still says it ended', async () => {

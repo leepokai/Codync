@@ -47,6 +47,7 @@ function fixture(enabled?: boolean) {
   }, { Date })
   const proxy = loadMainModule<typeof import('../main/host-proxy.ts')>('host-proxy', {
     electron, './analytics': main, './host-controller': controller,
+    './stream-stamp': { streamStamp: () => [0, 0] as const },
   }, { fetch, URL })
   const host = new controller.HostController()
   host.local = { computerId: 'local', baseURL: controller.baseURL, token: 'token' }

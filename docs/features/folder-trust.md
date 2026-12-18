@@ -18,6 +18,9 @@ moves the consent onto a card. It never trusts a folder for the user, and uses o
   It holds the turn's messages, has no time limit (the 24-hour expiry of connector requests skips it) and counts as
   waiting on the user. One card per bot, agent, folder and thread; later refused messages join it. No other agent
   of the bot's chain takes the turn meanwhile (`fallback::reason::of` gives no reason for it).
+- **A thread's task waits** on its card, as on a sign-in card (`Held::FolderTrust`): it reads needing the user with
+  "Needs you to trust this folder for Cursor", a needs-you alert goes to the bot's chat, and the thread's transcript
+  gets "Asked in the chat to trust this folder for Cursor.".
 - **Trust** (`answerFolderTrust {entryId, trust: true}` → `{entry}`): the host records the consent, completes every
   card waiting on that agent and folder (`status: ready`) and sends their messages again. The actor sees the folder
   trusted and an agent process started without the flag, stops it, and starts it again with `--trust`

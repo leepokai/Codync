@@ -7,7 +7,7 @@ use crate::chat::side::cards::{Outcome, Waiting};
 use crate::hub::Hub;
 use crate::sandbox::Profile;
 use crate::store::BotConfig;
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail};
 use codync_agent::acp::{self, Acp, Incoming};
 use codync_agent::events::{Event, Update};
 use codync_agent::modes::{Modes, Switch};
@@ -144,7 +144,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
             Instructions::FirstMessage => (format!("{system}\n\n---\n\n{user}"), false),
         };
         let res = acp.request("session/new", params).await?;
-        let sid = res["sessionId"].as_str().ok_or_else(|| anyhow!("agent returned no sessionId"))?.to_owned();
+        let sid = res["sessionId"].as_str().ok_or_else(crate::agent::bot::StartFailure::no_session)?.to_owned();
         opened = Some(sid.clone());
         // Same model as the bot: the harness default may be another (local) model that
         // would load next to the bot's, or a cloud one the user kept these chats away from;

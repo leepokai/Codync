@@ -231,9 +231,12 @@ fn delete_old_with(hub: &Arc<Hub>, decode: impl Fn(&str) -> serde_json::Result<T
             super::plan::kept_for_work(task, |id| active.get(bot).is_some_and(|ids| ids.contains(id)) || archived(id))
         })
     };
-    let Ok(expired) = expired else {
-        host_error!(hub, "couldn't delete old threads", category = "storage");
-        return false;
+    let expired = match expired {
+        Ok(expired) => expired,
+        Err(error) => {
+            host_error!(hub, "couldn't delete old threads", error: &error, category = "storage");
+            return false;
+        }
     };
     if expired.unreadable_owner {
         analytics::capture(

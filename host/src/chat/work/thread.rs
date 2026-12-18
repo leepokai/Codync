@@ -222,7 +222,29 @@ pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result
         hub.spawn_bot(thread.clone());
     }
     let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsYou);
-    Ok((crate::chat::messages::post(hub, thread, data)?, queued))
+    Ok((post(hub, thread, data)?, queued))
+}
+
+/// Posts `data` in `thread`'s chat and hands it to its actor.
+pub(super) fn post(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<Entry> {
+    let entry = crate::chat::messages::save(hub, thread, data)?;
+    hand_on(hub, thread, &entry)?;
+    Ok(entry)
+}
+
+/// Hands on a saved entry, restarting the thread and retrying once if its actor just ended.
+pub(super) fn hand_on(hub: &Arc<Hub>, thread: &BotConfig, entry: &Entry) -> Result<()> {
+    if let Err(error) = crate::chat::messages::hand_on(hub, thread, entry) {
+        if !error.is::<crate::hub::ActorGone>() {
+            return Err(error);
+        }
+        tracing::info!(thread = %thread.id, "a thread's actor was gone: starting it again");
+        // As saved now, as `dispatch` starts it: a change since `thread` was read reached the row.
+        let saved = hub.store.bot(&thread.id).ok().flatten().map_or_else(|| thread.clone(), |row| row.config);
+        hub.spawn_bot(saved);
+        crate::chat::messages::hand_on(hub, thread, entry)?;
+    }
+    Ok(())
 }
 
 /// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers
@@ -320,6 +342,24 @@ mod tests {
             "createdAt": 0, "thread": "thread-1"});
         task.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
         serde_json::from_value(task).expect("a task")
+    }
+
+    /// A thread whose actor ended between the check and the hand-over gets its message all the same: its actor starts
+    /// again and takes it (`couldn't ask a thread for its report` with `actor_gone` before).
+    #[tokio::test]
+    async fn a_message_to_a_thread_whose_actor_just_ended_starts_it_again() {
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread =
+            BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), command: Some("true".into()), ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        hub.list_ended_actor(&thread.id);
+
+        let posted = post_to(&hub, &thread, json!({"text": "Your report, please", "from": "host"}));
+
+        assert!(posted.is_ok(), "{posted:?}");
+        assert!(hub.send_cmd(&thread.id, crate::agent::bot::Cmd::Shutdown).is_ok(), "a running actor took it");
     }
 
     #[test]

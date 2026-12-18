@@ -2,17 +2,18 @@
 
 use super::fast_mode::Listing;
 use super::launch::{
-    Background, claude_meta, codex_config, has_own_command, launch_commands, resolve_candidate, select_model,
-    start_agent, start_first, system_prompt,
+    Background, claude_meta, codex_config, has_own_command, launch_commands, resolve_candidate, start_agent,
+    start_first, system_prompt,
 };
 use super::lifecycle::ReopenServerProbe;
+use super::model_refused;
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, UnpreparedReopen, background_work};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
 use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
 use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Result, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
@@ -284,15 +285,15 @@ impl Actor {
         setup
     }
 
-    fn apply_reopen_updates(&mut self, sid: &str, updates: Vec<Update>) {
+    async fn apply_reopen_updates(&mut self, sid: &str, updates: Vec<Update>) {
         let mut preserved = false;
         for update in updates {
             if other_session_work(&update, sid)
                 && let Event::Task(task) = update.event
             {
-                preserved |= self.on_task(task, update.session.as_deref());
+                preserved |= self.on_task(task, update.session.as_deref()).await;
             } else {
-                self.on_session_wide(&update);
+                self.on_session_wide(&update).await;
             }
         }
         if preserved {
@@ -419,7 +420,7 @@ impl Actor {
         let current = self.session_for(slot);
         // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
         let moved = reopen_blocker.is_none() && std::mem::take(&mut self.model_moved);
-        let Some(conn) = self.conn.as_ref() else { bail!("agent not running") };
+        let Some(conn) = self.conn.as_ref() else { return Err(super::StartFailure::not_running()) };
         // The agent keeps the open session and its instructions; a reload could stop its background work.
         if let Some(sid) = &current
             && conn.loaded.contains_key(sid)
@@ -469,9 +470,11 @@ impl Actor {
                 None
             };
             let res = self.session_request(reopen.method(), params).await;
+            let may_drop = self.may_drop_model(moved);
+            let mut picked = model_refused::Picked::Own;
             let Some(conn) = self.conn.as_mut() else { return res.map(drop) };
             let live_updates = drop_replay(conn, Some(&sid));
-            self.apply_reopen_updates(&sid, live_updates);
+            self.apply_reopen_updates(&sid, live_updates).await;
             match res {
                 Ok(res) => {
                     if skills_repaired {
@@ -481,7 +484,7 @@ impl Actor {
                             serde_json::Map::new(),
                         );
                     }
-                    let conn = self.conn.as_mut().context("agent not running")?;
+                    let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
                     let last_used = conn.loaded.remove(&sid);
                     conn.unprepared_reopen = Some(UnpreparedReopen::Close(sid.clone()));
                     let as_bot = context::as_bot(&self.cfg, &self.task_source);
@@ -493,8 +496,11 @@ impl Actor {
                         context::system_skills_reopened(&self.hub.store, self.cfg.owner(), s, delivery)?;
                     }
                     let res = if res.get("configOptions").is_some() || res.get("models").is_some() || moved {
-                        match select_model(&conn.acp, &res, &sid, &self.cfg).await {
-                            Ok(selected) => selected,
+                        match model_refused::select_or_default(&conn.acp, &res, &sid, &self.cfg, may_drop).await {
+                            Ok((selected, how)) => {
+                                picked = how;
+                                selected
+                            }
                             Err(error) if moved => {
                                 if self.try_retire_unprepared_reopen(probe).await.is_err() {
                                     self.model_moved = true;
@@ -522,11 +528,12 @@ impl Actor {
                     }
                     self.note_options(&sid, &res, Listing::Session);
                     self.sync_mode(&sid).await?;
-                    let conn = self.conn.as_mut().context("agent not running")?;
+                    let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
                     conn.unprepared_reopen = None;
                     conn.loaded.insert(sid.clone(), last_used.unwrap_or_else(Instant::now));
                     conn.renamed.insert(sid.clone(), renamed);
                     self.turn_session = Some(sid);
+                    self.settle_picked(picked);
                     return Ok(());
                 }
                 Err(e) => {
@@ -571,7 +578,7 @@ impl Actor {
         };
         let sid = self.adopt_opened(&res, slot, renamed).await?;
         for update in &not_history {
-            self.on_session_wide(update);
+            self.on_session_wide(update).await;
         }
         context::adopt(&self.hub.store, &self.cfg, &sid, system, identity, revision)?;
         if let Some((start, _)) = start {
@@ -597,14 +604,16 @@ impl Actor {
     /// Takes the session the agent just opened (`res`: its answer to `session/new` or `session/fork`) as `slot`'s
     /// and this turn's: on the bot's model, with its options noted. Its id.
     async fn adopt_opened(&mut self, res: &Value, slot: Option<&str>, renamed: Renamed) -> Result<String> {
-        let Some(conn) = self.conn.as_mut() else { bail!("agent not running") };
-        let sid = res["sessionId"].as_str().ok_or_else(|| anyhow!("agent returned no sessionId"))?.to_owned();
+        let may_drop = self.may_drop_model(false);
+        let Some(conn) = self.conn.as_mut() else { return Err(super::StartFailure::not_running()) };
+        let sid = res["sessionId"].as_str().ok_or_else(super::StartFailure::no_session)?.to_owned();
         conn.loaded.insert(sid.clone(), Instant::now());
         conn.renamed.insert(sid.clone(), renamed);
         watch_servers(conn).await;
         self.unfiled.opened(conn.adapter(), &sid);
-        let options = select_model(&conn.acp, res, &sid, &self.cfg).await?;
+        let (options, picked) = model_refused::select_or_default(&conn.acp, res, &sid, &self.cfg, may_drop).await?;
         self.note_options(&sid, &options, Listing::Session);
+        self.settle_picked(picked);
         self.set_session(slot, Some(&sid));
         self.session_fresh = true;
         self.turn_session = Some(sid.clone());
@@ -614,7 +623,7 @@ impl Actor {
     /// A session request the agent doesn't answer in time stops the agent: a hung one
     /// would otherwise hold the bot, and its Stop, forever.
     pub(super) async fn session_request(&mut self, method: &str, params: Value) -> Result<Value> {
-        let conn = self.conn.as_mut().ok_or_else(|| anyhow!("agent not running"))?;
+        let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
         let opens = acp::opens_session(method);
         if opens {
             conn.opening = true;
@@ -865,20 +874,20 @@ mod tests {
         assert!(actor.runs_in_background(), "the sibling reply holds the process");
         assert!(actor.agent_turn.is_none(), "the previous turn's session must not join this one");
 
-        actor.on_session_wide(&own_start(None));
+        actor.on_session_wide(&own_start(None)).await;
         assert!(actor.agent_turn.is_none(), "an unscoped start cannot join a turn");
-        actor.on_session_wide(&own_end(Some(SID)));
+        actor.on_session_wide(&own_end(Some(SID))).await;
         assert!(actor.runs_in_background(), "the unscoped reply is still running");
-        actor.on_session_wide(&own_end(Some("")));
+        actor.on_session_wide(&own_end(Some(""))).await;
         assert!(!actor.runs_in_background());
         assert!(actor.joined_failure.is_none());
 
-        actor.on_session_wide(&own_start(Some("workflow")));
-        actor.on_session_wide(&own_end(Some(SID)));
-        actor.on_session_wide(&own_end(None));
+        actor.on_session_wide(&own_start(Some("workflow"))).await;
+        actor.on_session_wide(&own_end(Some(SID))).await;
+        actor.on_session_wide(&own_end(None)).await;
         assert!(actor.agent_turn.is_some(), "neither end belongs to the workflow, even with the same task ID");
         assert!(actor.joined_failure.is_none());
-        actor.on_session_wide(&own_end(Some("workflow")));
+        actor.on_session_wide(&own_end(Some("workflow"))).await;
         assert!(actor.agent_turn.is_none());
         assert!(actor.joined_failure.is_some(), "a same-session reply still fails the turn it joined");
 
@@ -908,12 +917,14 @@ mod tests {
         conn.sessions.tasks = true;
         conn.sessions.close = false;
         conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
-        actor.on_session_wide(&task_update(
-            Some(SID),
-            "async_task_spawned",
-            "render",
-            json!({"taskType": "workflow", "name": "Render"}),
-        ));
+        actor
+            .on_session_wide(&task_update(
+                Some(SID),
+                "async_task_spawned",
+                "render",
+                json!({"taskType": "workflow", "name": "Render"}),
+            ))
+            .await;
         assert!(actor.runs_in_background());
 
         let graph = serde_json::from_value(json!({
@@ -960,7 +971,7 @@ mod tests {
                 json!({"taskType": "shell", "description": "working"}),
             )
         };
-        actor.on_session_wide(&start());
+        actor.on_session_wide(&start()).await;
         let progress = |session, id, description| {
             task_update(session, "async_task_progress", id, json!({"description": description}))
         };

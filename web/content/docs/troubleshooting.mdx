@@ -2,7 +2,7 @@ Most problems show up as a status next to a computer's name or a message in the 
 
 ## The host isn't running
 
-The desktop app says **The host isn't running**, with **Try again**. In a terminal, commands such as `codync-host pair` say "codync-host isn't running here. Start it with `codync-host install` (or `serve`)."
+The desktop app says **The host isn't running**, with **Try again**, and a line saying why. When it says another program answers on the host's port, quit that program. When it says another build of the host is running and couldn't be replaced, quit the copy of Codync it names (an older or moved app, or a host you started yourself). The app first replaces another build on its own. In a terminal, commands such as `codync-host pair` say "codync-host isn't running here. Start it with `codync-host install` (or `serve`)."
 
 1. Choose **Try again** in the desktop app.
 2. In a terminal, run `codync-host status` to see whether the background service is installed and running, and `codync-host install` to set it up again. On a Mac with the app, the host is at `/Applications/Codync.app/Contents/Resources/codync-host`. Your bots and chats stay.

@@ -46,7 +46,7 @@ impl AgentTurn {
 
 impl Actor {
     /// Apply a background report and return whether it changed the work we track.
-    pub(super) fn on_task(&mut self, task: Task, session: Option<&str>) -> bool {
+    pub(super) async fn on_task(&mut self, task: Task, session: Option<&str>) -> bool {
         let session = session.filter(|sid| !sid.is_empty());
         let failure = task.failure();
         let Task { id, change, .. } = task;
@@ -99,7 +99,7 @@ impl Actor {
                     self.sync_independent_reply();
                     true
                 } else {
-                    self.background_ended(session, &id, end)
+                    self.background_ended(session, &id, end).await
                 }
             }
             _ => false,
@@ -134,25 +134,40 @@ impl Actor {
         }
     }
 
-    /// Whether a turn that ends now leaves its task waiting on what the agent reports running: on anything but a
-    /// command, or on commands while nothing it runs listens. A server left listening is meant to stay, as one left
-    /// detached is ([`left_detached`](super::background_work)).
-    // ponytail: a command can't be told from the server it may be, so with any server under the agent no command holds
-    // the task; map each command to its processes if a build beside a dev server must hold it.
+    /// Whether a turn that ends now leaves its task waiting on what the agent reports running.
     pub(super) async fn waits_on_background(&self) -> bool {
-        let background = self.hub.runtime(&self.cfg.id).background;
-        if background.iter().any(|t| t.task.kind != BackgroundKind::Shell) {
-            return true;
-        }
-        !background.is_empty() && !self.hub.dev_servers.agent_serves(&self.cfg.id).await
+        self.waits_on_jobs(&self.hub.runtime(&self.cfg.id).background).await
     }
 
-    fn background_ended(&mut self, session: Option<&str>, id: &str, end: TaskEnd) -> bool {
+    /// Read what listens at each decision: a server can start or stop listening while its command runs.
+    pub(super) async fn waits_on_jobs(&self, background: &[TrackedBackgroundTask]) -> bool {
+        if background.is_empty() || awaited(background, usize::MAX) {
+            return !background.is_empty();
+        }
+        awaited(background, self.hub.dev_servers.agent_serving_commands(&self.cfg.id).await)
+    }
+
+    async fn awaits_background(&self) -> bool {
+        self.agent_turn.is_some() || self.waits_on_background().await
+    }
+
+    async fn background_ended(&mut self, session: Option<&str>, id: &str, end: TaskEnd) -> bool {
         let now = Instant::now();
-        let background = self.hub.runtime(&self.cfg.id).background;
+        let mut background = self.hub.runtime(&self.cfg.id).background;
+        // An end the adapter reports twice (with its output file the second time) is one.
+        let Some(at) = ended_job(&background, session, id) else { return false };
+        let job = background.remove(at);
+        if let Some(session) = job.session() {
+            for legacy in background
+                .iter_mut()
+                .filter(|other| other.task.id == id && other.origin == BackgroundOrigin::Legacy && !other.is_detached())
+            {
+                legacy.completed_sessions.insert(session.to_owned());
+            }
+        }
         let deferred_by_workflow = self.turn.is_some() && self.is_separate_workflow();
         let needs_report = self.turn.is_none() || deferred_by_workflow;
-        let report = if needs_report && background.len() == 1 && ended_job(&background, session, id).is_some() {
+        let report = if needs_report {
             let (why, due) = if matches!(end, TaskEnd::Stopped | TaskEnd::Lost) && !self.held() {
                 (SettleWhy::BackgroundStopped, now)
             } else {
@@ -162,41 +177,40 @@ impl Actor {
         } else {
             None
         };
-        let mut ended = None;
+        let last_work_ended = needs_report && !self.waits_on_jobs(&background).await;
         self.hub.set_runtime(&self.cfg.id, |r| {
-            if let Some(at) = ended_job(&r.background, session, id) {
-                let job = r.background.remove(at);
-                if let Some(session) = job.session() {
-                    for legacy in r.background.iter_mut().filter(|other| {
-                        other.task.id == id && other.origin == BackgroundOrigin::Legacy && !other.is_detached()
-                    }) {
-                        legacy.completed_sessions.insert(session.to_owned());
-                    }
-                }
-                ended = Some(job);
-                if r.background.is_empty() && needs_report {
-                    r.pending_report = report;
-                }
+            r.background = background;
+            if last_work_ended {
+                r.pending_report = report;
             }
         });
-        // An end the adapter reports twice (with its output file the second time) is one.
-        let Some(job) = ended else { return false };
         self.capture(job.task.kind, end.as_str());
         if session.is_some() && job.origin == BackgroundOrigin::Legacy {
             analytics::capture(&self.hub, Analytics::ThreadBackgroundLegacyEndRecovered, serde_json::Map::new());
         }
         self.idle_from_now();
-        self.tend_own_turn();
+        self.tend_own_turn().await;
         true
     }
 
     /// Ask through the normal scheduler, leaving the request pending while other work or a reply still runs.
-    pub(super) fn tend_own_turn(&self) {
+    pub(super) async fn tend_own_turn(&mut self) {
         let Some(report) = self.hub.runtime(&self.cfg.id).pending_report.filter(|report| report.due <= Instant::now())
         else {
             return;
         };
-        if self.report_blocked(Self::runs_in_background) {
+        if self.report_blocked() || self.independent_reply_active() {
+            return;
+        }
+        if self.awaits_background().await {
+            // When listeners can't be read, keep the wait armed for the next check.
+            self.hub.set_runtime(&self.cfg.id, |runtime| {
+                if let Some(pending) = &mut runtime.pending_report
+                    && *pending == report
+                {
+                    pending.due = Instant::now() + own_turn_wait();
+                }
+            });
             return;
         }
         if work::settle_pending(&self.hub, &self.cfg, &report) {
@@ -208,10 +222,9 @@ impl Actor {
         }
     }
 
-    fn report_blocked(&self, background_running: impl FnOnce(&Self) -> bool) -> bool {
+    fn report_blocked(&self) -> bool {
         self.turn.is_some()
             || !self.queue.is_empty()
-            || background_running(self)
             || self.handoff_end.is_some()
             || work::replay_holds_dispatch(&self.hub, &self.cfg.id)
             || self.held()
@@ -265,10 +278,14 @@ impl Actor {
             r.session = session;
         });
         // A turn of the agent's own after its task ended: the task took a progress line as its report (the bug this
-        // property tracks).
-        let after_end =
-            self.cfg.thread_of.as_deref().is_some_and(|bot| !work::thread_works(&self.hub.store, bot, &self.cfg.id));
-        let properties = json!({"agent": self.cfg.backend, "afterEnd": after_end});
+        // property tracks), and how it ended (`endedBy`) says which way it was let go.
+        let ended_by = self
+            .cfg
+            .thread_of
+            .as_deref()
+            .filter(|bot| !work::thread_works(&self.hub.store, bot, &self.cfg.id))
+            .map(|bot| work::thread_ended_by(&self.hub.store, bot, &self.cfg.id).unwrap_or_default());
+        let properties = json!({"agent": self.cfg.backend, "afterEnd": ended_by.is_some(), "endedBy": ended_by});
         analytics::capture(&self.hub, Analytics::ThreadAgentTurn, properties.as_object().cloned().unwrap_or_default());
         true
     }
@@ -338,7 +355,8 @@ impl Actor {
     pub(super) fn capture_detached_completion(&self, queued_due_report: Option<&PendingReport>) {
         let deferred = queued_due_report.is_some_and(|report| {
             self.independent_reply_active()
-                && !self.report_blocked(Self::runs_other_background_work)
+                && self.agent_turn.is_none()
+                && !self.report_blocked()
                 && report.can_request(&self.hub, &self.cfg)
         });
         self.capture_background(BackgroundKind::Other, "completed", deferred);
@@ -385,6 +403,14 @@ fn ended_job(background: &[TrackedBackgroundTask], session: Option<&str>, id: &s
     })
 }
 
+/// Whether reported work holds a thread's task: anything but a command, or more commands than `serving`, those of its
+/// agent's commands that left a server listening. A server left listening is meant to stay, as one left detached is
+/// ([`left_detached`](super::background_work)); any command beyond those is still at work (a build, a test run beside
+/// a dev server).
+fn awaited(background: &[TrackedBackgroundTask], serving: usize) -> bool {
+    background.iter().any(|t| t.task.kind != BackgroundKind::Shell) || background.len() > serving
+}
+
 /// How a prompt that a turn of the agent's own joined ended: failed when either did.
 pub(super) fn joined_end(prompt: Done, joined_failure: Option<anyhow::Error>) -> Done {
     match (prompt, joined_failure) {
@@ -405,6 +431,28 @@ fn kind_of(kind: TaskKind) -> BackgroundKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shell(id: &str) -> TrackedBackgroundTask {
+        let task = BackgroundTask {
+            id: id.into(),
+            kind: BackgroundKind::Shell,
+            name: id.into(),
+            activity: None,
+            started_at: 0,
+        };
+        TrackedBackgroundTask::new(task, BackgroundOrigin::Unscoped)
+    }
+
+    #[test]
+    fn a_command_beside_a_listening_server_still_holds_the_task() {
+        assert!(awaited(&[shell("npm run dev"), shell("npm test")], 1), "the test run is still at work");
+        assert!(!awaited(&[shell("npm run dev")], 1), "the server alone is meant to stay");
+        assert!(awaited(&[shell("npm test")], 0));
+        assert!(!awaited(&[], 0));
+        let mut workflow = shell("review");
+        workflow.task.kind = BackgroundKind::Workflow;
+        assert!(awaited(&[shell("npm run dev"), workflow], 1));
+    }
 
     #[test]
     fn a_joined_turn_that_failed_fails_the_prompt_it_joined() {
@@ -604,14 +652,14 @@ mod tests {
             assert_eq!(actor.hub.runtime(THREAD).background.len(), 1);
             assert!(actor.hub.runtime(THREAD).pending_report.is_none());
             ended(actor, "sibling", "build", "stopped").await;
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert_eq!(report_requests(actor), 0);
             assert_eq!(row(actor, "i1")["status"], "working");
             assert!(actor.turn.is_none(), "the sibling hasn't joined the work");
             ended(actor, "sibling", "reply", "failed").await;
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             ended(actor, SID, "build", "stopped").await;
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert_eq!(report_requests(actor), 1);
             assert_eq!(row(actor, "i1")["phase"], "settling");
             assert_eq!(row(actor, "i1")["status"], "working", "only the real report ends the task");
@@ -687,11 +735,11 @@ mod tests {
                 actor.detached_checked = Instant::now().checked_sub(Duration::from_mins(1)).unwrap();
                 actor.tend_detached().await;
                 ended(actor, SID, "reply", "completed").await;
-                actor.tend_own_turn();
+                actor.tend_own_turn().await;
                 assert_eq!(report_requests(actor), 0, "an end in the wrong session does not release the report");
                 ended(actor, "sibling", "reply", "completed").await;
-                actor.tend_own_turn();
-                actor.tend_own_turn();
+                actor.tend_own_turn().await;
+                actor.tend_own_turn().await;
                 assert_eq!(report_requests(actor), 1);
                 assert_eq!(row(actor, "i1")["phase"], "settling");
                 assert!(actor.hub.runtime(THREAD).pending_report.is_none());
@@ -743,7 +791,7 @@ mod tests {
             assert_detached_completion_event(actor, false);
 
             ended(actor, "sibling", "reply", "completed").await;
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert_eq!(report_requests(actor), 0);
             assert!(rx.try_recv().is_err());
             actor.kill_agent().await;
@@ -760,7 +808,7 @@ mod tests {
 
                 actor.hub.set_runtime(THREAD, |rt| rt.status = BotStatus::NeedsYou);
                 ended(actor, "sibling", "reply", "completed").await;
-                actor.tend_own_turn();
+                actor.tend_own_turn().await;
                 assert!(actor.hub.runtime(THREAD).pending_report.is_some(), "the user's answer comes first");
                 assert_eq!(report_requests(actor), 0);
 
@@ -769,7 +817,7 @@ mod tests {
                 tasks[0][field] = value;
                 actor.hub.store.kv_set_json(&key, &tasks).unwrap();
                 actor.hub.set_runtime(THREAD, |rt| rt.status = BotStatus::Idle);
-                actor.tend_own_turn();
+                actor.tend_own_turn().await;
                 assert!(actor.hub.runtime(THREAD).pending_report.is_none());
                 assert_eq!(report_requests(actor), 0);
                 assert_eq!(row(actor, id)["status"], "working");
@@ -802,7 +850,7 @@ mod tests {
                     assert_eq!(kept, pending);
                 }
                 ended(actor, "sibling", "reply", "completed").await;
-                actor.tend_own_turn();
+                actor.tend_own_turn().await;
                 assert_eq!(report_requests(actor), 1);
                 assert_detached_completion_event(actor, stale);
                 actor.kill_agent().await;
@@ -825,7 +873,7 @@ mod tests {
                 actor.hub.runtime(THREAD).pending_report.map(|report| report.why),
                 Some(SettleWhy::BackgroundStopped)
             );
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert_eq!(report_requests(actor), 0, "the workflow still holds the turn");
             assert!(rx.try_recv().is_err());
 
@@ -835,9 +883,9 @@ mod tests {
             assert_eq!(row(actor, "i1")["status"], "working");
             assert_eq!(report_requests(actor), 0, "the next scheduler tick sends the report request");
 
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             ended(actor, SID, "build", "stopped").await;
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert_eq!(row(actor, "i1")["phase"], "settling");
             assert_eq!(report_requests(actor), 1);
             assert!(matches!(rx.try_recv(), Ok(Cmd::Send { .. })));
@@ -884,7 +932,7 @@ mod tests {
             tasks[0]["startedAt"] = 2.into();
             actor.hub.store.kv_set(&key, &tasks.to_string()).unwrap();
             ended(actor, "sibling", "reply", "completed").await;
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert_eq!(report_requests(actor), 0);
             assert_eq!(row(actor, "i1")["status"], "working");
             actor.kill_agent().await;
@@ -908,7 +956,7 @@ mod tests {
             actor.hub.store.kv_set(&key, &tasks.to_string()).unwrap();
             actor.start_failed(&anyhow::anyhow!("workflow reopen setup failed"));
             actor.active_workflow = None;
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert_eq!(report_requests(actor), 0);
             assert!(rx.try_recv().is_err());
             assert_eq!(row(actor, "i1")["status"], "working");
@@ -935,7 +983,7 @@ mod tests {
             assert!(done.is_err());
             actor.turn_ended(done, &done_tx).await;
             work::dispatch(&actor.hub, OWNER);
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert_eq!(row(actor, "i1")["status"], "failed");
             assert_eq!(report_requests(actor), 0);
             assert!(matches!(rx.try_recv(), Ok(Cmd::TaskOver)));

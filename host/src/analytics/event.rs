@@ -657,6 +657,9 @@ pub enum Event {
     NetworkFailed,
     /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
+    /// A session opened on its agent's default model, the bot's stored one being refused and no longer listed; the
+    /// stored model was cleared.
+    BotModelDropped,
     /// A message the user queued behind a turn as the last host stopped went to its bot from the next host, or
     /// couldn't (`QueuedRestore`).
     QueuedMessageRestored,
@@ -1007,6 +1010,7 @@ impl Event {
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
+            Self::BotModelDropped => "bot_model_dropped",
             Self::QueuedMessageRestored => "queued_message_restored",
             Self::CardAskedAgain => "card_asked_again",
             Self::OwnActionApproval => "own_action_approval",

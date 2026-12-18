@@ -69,7 +69,7 @@ impl Actor {
         let was_working = matches!(update.event, Event::Task(Task { change: TaskChange::Ended(_), .. }))
             && self.tracks_deferred_background_repair()
             && self.runs_in_background();
-        let handled = self.on_session_wide(update);
+        let handled = self.on_session_wide(update).await;
         if was_working && !self.runs_in_background() {
             // Repair at the observed completion, not at a later idle check.
             self.restore_deferred_reopen_locks(LockRestoreReason::FailedReopenWorkEnded).await;
@@ -79,14 +79,14 @@ impl Actor {
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
     /// itself, its commands, or work it runs in the background. Returns whether it was one.
-    pub(super) fn on_session_wide(&mut self, update: &Update) -> bool {
+    pub(super) async fn on_session_wide(&mut self, update: &Update) -> bool {
         let sid = update.session.as_deref();
         match (&update.event, sid) {
             (Event::ConfigOptions(options), Some(sid)) => self.note_options(sid, options, Listing::Update),
             (Event::ModeChanged { mode }, Some(sid)) => self.note_current_mode(sid, mode.as_deref()),
             (Event::Commands(commands), _) => self.note_commands(commands),
             (Event::Task(task), sid) => {
-                self.on_task(task.clone(), sid);
+                self.on_task(task.clone(), sid).await;
             }
             _ => return false,
         }

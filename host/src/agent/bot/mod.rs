@@ -35,6 +35,7 @@ mod held;
 mod inflight;
 mod launch;
 mod lifecycle;
+mod model_refused;
 mod modes;
 mod opencode_logins;
 mod queue;
@@ -42,6 +43,7 @@ mod recall;
 mod rewind;
 mod session;
 mod sign_in;
+mod start_failure;
 mod steer;
 mod tool_entry;
 mod tool_input;
@@ -68,6 +70,7 @@ pub(crate) use modes::{antigravity_cli_usable, mode_request};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
+pub use start_failure::{StartFailure, StartKind};
 pub(crate) use updates::permission_card;
 
 use crate::agent::shim::{Kept, Unkept};
@@ -668,7 +671,7 @@ impl Actor {
                         self.report_stop_forced();
                         self.kill_agent().await;
                     }
-                    self.tend_own_turn();
+                    self.tend_own_turn().await;
                     self.tend_detached().await;
                     if self.kept_live.is_none() {
                         self.release_idle().await;

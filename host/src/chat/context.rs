@@ -419,14 +419,14 @@ depend on it, or end your turn and your task waits for it. To hand over a file o
 publish_artifact. The bot's notes, listed below, hold what it learned working with the user: read one when its topic \
 comes up. When you hit a problem and find its cause and fix, or learn how the user wants work done, add it with \
 edit_memory to your task's topic folder (<topic>/decisions.md, or <topic>/feedback/<point>.md: the rule, then Why: \
-and How to apply:), never the task's progress. When the bot that gave you the task asks you a question, answer it in one short message, then go \
+and How to apply:), never the task's progress; here memory only grows. When the bot that gave you the task asks you a question, answer it in one short message, then go \
 on with your task.";
 
 /// What a thread the user opened with the bot is told of where it is.
 const USER: &str = "The user opened this thread to work with you directly. It starts without \
 your chat's conversation; the user reads your answers here and may write to you again. What your chat with them may \
 know and you don't, ask it with ask_chat: its answer comes later as a message. When they must choose before \
-you can go on, call request_decision; to hand over a file or a page, send_file or publish_artifact.";
+you can go on, call request_decision; to hand over a file or a page, send_file or publish_artifact. Here memory only grows.";
 
 /// When a thread asks another bot.
 const OTHER_BOTS: &str = "When you can't go on without what another of the user's bots knows or can find out (its \
@@ -437,7 +437,7 @@ report progress or only to let it know something. You reach the bot, not its thr
 /// What a thread on a routine's run is told of where it is.
 const ROUTINE: &str = "You are running one of your routines. Its message says which and what to \
 do; your final reply is the run's result, posted in your chat, so write it for the user. The user may also write to \
-you here while you run, as in any thread: take it into account in the same run.";
+you here while you run, as in any thread: take it into account in the same run. Here memory only grows.";
 
 /// What the bot's chat in a group is told of where it is (`chat::group::chats`), in place of its own chat's paragraph
 /// on other conversations.
@@ -453,8 +453,7 @@ isn't available. Work you start here with add_task reports back to this chat, wh
 the room how it went, and a follow_up you set here comes back here. Memory: when the room settles something worth \
 keeping (a decision, who does what, a preference), write it to your memory with edit_memory, in a note \
 groups/<group-name>.md (lowercase letters, digits and dashes; frontmatter description: first) when it is more than a \
-line. Here memory only grows: changing or forgetting lines waits for your own chat. Don't save the conversation itself, only \
-what is worth knowing later.";
+line. Here memory only grows. Don't save the conversation itself, only what is worth knowing later.";
 
 /// What every session is told of the user's own settings: Codync's instructions are defaults, and give way to them.
 const PRECEDENCE: &str = "Codync's instructions here and in a task's brief are defaults: follow them where the user's \

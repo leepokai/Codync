@@ -370,7 +370,7 @@ impl Actor {
         let prompt = if raw_prompt || agent_command { text.to_owned() } else { self.compose(&sid, text).await? };
         self.turn_context_bytes = prompt.len().saturating_sub(text.len());
         self.hub.set_runtime(&self.id(), |r| r.activity = "Thinking…".into());
-        let conn = self.conn.as_ref().ok_or_else(|| anyhow!("agent not running"))?;
+        let conn = self.conn.as_ref().ok_or_else(super::StartFailure::not_running)?;
         let claude = conn.instructions() == Instructions::ClaudeMeta;
         let acp = conn.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);

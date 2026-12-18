@@ -19,8 +19,13 @@ ends its turn; once `release-<name>` is there the workflow ends and the agent be
 after the workflow's end, as Claude's does once it has read the notice; `STOP`: the workflow is stopped instead, and no such turn
 follows; `LOST`: the same, the workflow lost (gone without an end); `SIBLING:<name>`: an independent reply starts
 before the workflow ends and finishes on `release-<name>`; `JOIN`: the workflow ends as its
-turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
-times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
+turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`;
+with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on
+`port` the way Claude's adapter reports a background command; with `LATE` it listens only once `release-serve`
+is there. `SHELL:<name>` reports another background command (`npm test`) that ends once `release-<name>` is there,
+after which the agent begins a turn by itself that reports (with `STOP`: it is stopped, and no such turn follows).
+`LOOP` makes the same tool call six times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`),
+which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
 A thread's question (`ask_chat`) the chat answers with `answer_thread` (`Chat: <the question>`) and `(pass)`;
 `QUIET` in it: it doesn't answer; `DECIDE`: it tries `request_decision` first (logged to `chat_decision.jsonl`)
@@ -377,13 +382,24 @@ def work(text, session):
     if serve and reports_tasks:
         # A dev server Claude runs in the background (`run_in_background`), left listening for the user.
         server = pathlib.Path(__file__).with_name("port_server.py")
-        subprocess.Popen([sys.executable, str(server), serve.group(1)], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        while not listens(int(serve.group(1))):
-            time.sleep(0.05)
+        def start():
+            subprocess.Popen([sys.executable, str(server), serve.group(1)], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if "LATE" in brief:
+            threading.Thread(target=after_release, daemon=True, args=("serve", start)).start()
+        else:
+            start()
+            while not listens(int(serve.group(1))):
+                time.sleep(0.05)
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "async_task_spawned", "asyncTaskId": "server", "name": "npm run dev", "taskType": "shell"}}})
         notes.append("the dev server runs")
+    shell = re.search(r"SHELL:(\w+)", brief)
+    if shell and reports_tasks:
+        send({"method": "session/update", "params": {"sessionId": session, "update": {
+            "sessionUpdate": "async_task_spawned", "asyncTaskId": "shell", "name": "npm test", "taskType": "shell"}}})
+        threading.Thread(target=run_shell, daemon=True, args=(session, shell.group(1), title, "STOP" in brief)).start()
+        notes.append("the tests run")
     context = re.search(r"CONTEXT:(\d+)/(\d+)", brief)
     if context:
         send({"method": "session/update", "params": {"sessionId": session, "update": {
@@ -448,6 +464,31 @@ def run_workflow(session, name, title, state, after, gap, limited, sibling):
             time.sleep(0.05)
         send_updates(sibling_session, [{"sessionUpdate": "async_task_state_update", "asyncTaskId": "reply",
                                         "state": "completed"}])
+
+
+def after_release(name, then):
+    """Runs `then` once `release-<name>` is there."""
+    while not pathlib.Path("release-" + name).exists():
+        time.sleep(0.05)
+    then()
+
+
+def run_shell(session, name, title, stopped):
+    """The command `SHELL:<name>` started, detached as Claude Code runs one: it ends once `release-<name>` is there,
+    and the agent's own turn reports; `stopped`: it is stopped instead, and no such turn follows."""
+    wait = f'while [ ! -e release-{name} ]; do sleep 0.05; done'
+    subprocess.Popen(["/bin/sh", "-c", wait], start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
+    if stopped:
+        send_updates(session, [{"sessionUpdate": "async_task_state_update", "asyncTaskId": "shell", "state": "stopped"}])
+        return
+    send_updates(session, [
+        {"sessionUpdate": "async_task_state_update", "asyncTaskId": "shell", "state": "completed"},
+        {"sessionUpdate": "async_task_spawned", "asyncTaskId": "turn-2", "name": "Claude is working",
+         "taskType": "turn", "description": 'Background command "npm test" completed'},
+        {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"Report {title}: the tests passed"}},
+        {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-2", "state": "completed"},
+    ])
 
 
 LIMIT_ERROR = {"code": -32603, "message": "You've hit your weekly limit", "data": {"errorKind": "rate_limit"}}

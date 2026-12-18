@@ -68,7 +68,7 @@ pub use tasks::{
     Approval, FromGroup, Kind, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads,
     wire, working_threads,
 };
-pub use tasks::{rewrite_approvals, task_title, thread_of_task, thread_works};
+pub use tasks::{rewrite_approvals, task_title, thread_ended_by, thread_of_task, thread_works};
 pub use tell::{Passed, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, users_words, wake, went_on,
@@ -412,6 +412,7 @@ fn align_threads(hub: &Hub) {
         .collect();
     if let Err(error) = hub.store.save_bots(&aligned) {
         tracing::warn!(error = format!("{error:#}"), "couldn't give threads their bots' settings");
+        analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Save);
     }
 }
 
@@ -652,7 +653,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, turn: Option<
             next(hub);
         }
         Err(error) => {
-            host_error!(hub, "couldn't save a task's end", thread = %cfg.id, error = format!("{error:#}"));
+            host_error!(hub, "couldn't save a task's end", error: &error, thread = %cfg.id);
             next(hub);
         }
     }
@@ -701,7 +702,7 @@ fn settle_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy, pending: Optio
         Ok(false) => true,
         Err(error) => {
             settled_event(hub, cfg, why, "request_save_failed");
-            host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
+            host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id);
             false
         }
     }
@@ -731,7 +732,7 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
         }
         Ok(None) => {}
         Err(error) => {
-            host_error!(hub, "couldn't end a task whose report never came", thread, error = format!("{error:#}"));
+            host_error!(hub, "couldn't end a task whose report never came", error: &error, thread);
         }
     }
 }
@@ -778,8 +779,8 @@ fn save_report_request(hub: &Arc<Hub>, cfg: &BotConfig, bot: &str, tasks: &[Task
     if !hub.has_actor(&cfg.id) {
         hub.spawn_bot(cfg.clone());
     }
-    if let Err(error) = crate::chat::messages::hand_on(hub, cfg, &entry) {
-        host_error!(hub, "couldn't hand on a queued report request", thread = %cfg.id, error = format!("{error:#}"));
+    if let Err(error) = thread::hand_on(hub, cfg, &entry) {
+        host_error!(hub, "couldn't hand on a queued report request", error: &error, thread = %cfg.id);
     }
     Ok(())
 }
@@ -787,7 +788,7 @@ fn save_report_request(hub: &Arc<Hub>, cfg: &BotConfig, bot: &str, tasks: &[Task
 /// Posts the host's request for thread `cfg`'s report (`why`) in its thread. Whether it could.
 fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy, carried: codync_network::Access) -> bool {
     if let Err(error) = thread::post_to(hub, cfg, report_message(why, carried)) {
-        host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
+        host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id);
         return false;
     }
     true
@@ -1064,7 +1065,7 @@ fn age(hub: &Hub, bot: &str) {
         Ok(())
     });
     if let Err(error) = aged {
-        host_error!(hub, "couldn't archive a bot's old threads", bot, error = format!("{error:#}"));
+        host_error!(hub, "couldn't archive a bot's old threads", error: &error, bot);
     }
 }
 
@@ -1106,7 +1107,7 @@ pub fn restore(hub: &Arc<Hub>) {
         if !lives(bot) {
             forget(hub, bot);
         } else if let Err(error) = pick_up(hub, bot, &asked) {
-            host_error!(hub, "couldn't pick up a bot's work", bot, error = format!("{error:#}"));
+            host_error!(hub, "couldn't pick up a bot's work", error: &error, bot);
         }
     }
     sources::settle_runs(hub);
@@ -1184,7 +1185,7 @@ fn ask_again(hub: &Arc<Hub>, bot: &str, cfg: &BotConfig) {
         save_report_request(hub, cfg, bot, &tasks, &data)
     })();
     if let Err(error) = asked {
-        host_error!(hub, "couldn't ask a thread for its report again", thread = %cfg.id, error = format!("{error:#}"));
+        host_error!(hub, "couldn't ask a thread for its report again", error: &error, thread = %cfg.id);
     }
 }
 
@@ -1210,6 +1211,31 @@ pub fn entries(hub: &Hub, bot: &str, id: &str, limit: i64) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A box that won't save says what SQLite ran into, never only that it failed (`HostError` `cause`).
+    #[test]
+    fn a_task_end_that_wont_save_is_reported_with_its_cause() {
+        let dir = std::env::temp_dir().join(format!("codync-work-cause-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let db = dir.join("t.db");
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("an identity");
+        let hub = Hub::new(Store::open(&db).expect("a store"), "cause-test".into(), identity, "test".into(), 0);
+        let cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        rusqlite::Connection::open(&db)
+            .expect("open")
+            .execute_batch("ALTER TABLE kv RENAME TO kv_gone")
+            .expect("broken");
+
+        finished(&hub, &thread, Outcome::Done(Some("All green.".into())), None);
+
+        let reports = hub.analytics.take_reports();
+        let report =
+            reports.iter().find(|r| r.value == "couldn't save a task's end").expect("the failure was reported");
+        assert_eq!(report.cause, Some("sqlite:error"));
+    }
 
     #[test]
     fn at_host_start_a_task_ended_over_a_week_ago_leaves_the_box_for_the_archive() {
@@ -1289,6 +1315,32 @@ mod tests {
         hub.store.save_bot(&plan).expect("saved");
         align_threads(&hub);
         assert_eq!(approvals().as_deref(), Some("plan"));
+    }
+
+    /// A thread left with another mode than its bot's is put right once at host start, and the next start finds
+    /// nothing to put right: before 2.65.0 its turn stored a stand-in mode again, so every start counted it
+    /// (`approvals_sync_failed` `stale`; the thread's turn is `fallback_e2e::a_threads_stand_in_mode_is_not_stored_on_it`).
+    #[test]
+    fn a_thread_put_right_at_one_host_start_is_not_put_right_again_at_the_next() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig {
+            id: "thread-1".into(),
+            thread_of: Some("b1".into()),
+            mode: Some("agent-full-access".into()),
+            ..cfg.clone()
+        };
+        hub.store.save_bot(&thread).expect("saved");
+
+        align_threads(&hub);
+        align_threads(&hub);
+
+        let stale = hub.analytics.take_events().into_iter().filter(|e| e["event"] == "approvals_sync_failed").count();
+        assert_eq!(stale, 1, "put right once");
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        assert_eq!(row.mode.as_deref(), Some("bypassPermissions"));
     }
 
     /// A group chat follows its member as `group::chats::sync` gives it, not Thread settings: at host start it kept

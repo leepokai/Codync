@@ -26,7 +26,7 @@ UI: *About usage analytics…*) shows the same promise in the app, in one text p
   (`resources/installer.nsh`): *No* runs `codync-host analytics off`; *Yes* leaves the setting
   as it is (on for a new computer), so the first launch can still report `host_setup_failed`.
   Known gap: a reinstall answered *No* over an app that last saw analytics on can still report
-  one `host_setup_failed` if the host never starts (the app's `host-prefs.json` copy is stale).
+  `host_setup_failed` (once per stage and reason) if the host never starts (the app's `host-prefs.json` copy is stale).
   Open source code signing (SignPath) requires this for a signed installer; the Mac and Linux
   packages have no install step that could ask.
 - **Identity.** Every device gets a person profile. Signed in to a Codync account: the Clerk
@@ -59,7 +59,9 @@ can be traced from the events around it:
   (`track` on the desktop, the terminal UI and `codync-host` commands, added to `analytics::Reported`; the analytics client
   on the iPhone and Android, both alike).
 - **Outcome**: how it ended, as `turn_finished` does: `outcome` (`done`, `failed`, …) and, for a
-  failure, its category in `error`. Never the error's message.
+  failure, its category in `error`. Never the error's message. A call's refusal names its own category
+  (`analytics::Refused`); any other failure of a call reported through `analytics::category` names what it ran into,
+  `actor_gone`, `sqlite:<code>` or `serde` (2.65.0), else `other`.
 - **Errors**: failures that should never happen go to *Error tracking* below (`host_error!` inside
   the host, which logs one and reports it under the same name; `reportError` from the desktop and
   terminal UI); crashes are already caught.
@@ -145,8 +147,10 @@ that the initial recovery could not put back. The description references the
   `cli`, not counted when the host isn't running. The desktop app queues them until the host answers; when it
   can't get a working host at all, its main process reports `host_setup_failed` straight to
   PostHog, only while the host's last answer said sharing is on (or on a first install, before
-  the host stored any setting). It turns sharing on or off with `setAnalytics`; `hello` carries
-  `analytics: true | false`.
+  the host stored any setting), and `host_setup_recovered` at the host's next `hello`, as the same
+  person. It sends them as the host's install id (`hello`'s `hostId`, kept in `host-prefs.json`),
+  so they join the host's own events, or the app's own id before any host answered. It turns
+  sharing on or off with `setAnalytics`; `hello` carries `analytics: true | false`.
 - **iPhone** (`CodyncKit` analytics client, no SDK) and **Android** (`Analytics.kt`, its port)
   send their own app-level events straight to PostHog. Widgets and the notification extension
   never send. The iPhone's share extension has neither the install ID nor the Settings switch, so
@@ -176,8 +180,11 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
 - **Host** (`host/src/analytics/errors.rs`): its own panics (a panic hook queues them for the
   analytics task), failures it got past that should never happen (`host_error!`: type
   `HostError`, mechanism `handled`, what failed as a literal written in the code and the place that
-  noticed it; once per place while the host runs; so far the [work](work.md)
-  box: one that won't save, a thread that is gone, a result that can't be handed on), and `reportError`,
+  noticed it, and with the error (`host_error!(hub, "…", error: &e)`) a fixed `cause` property: `sqlite:<code>`
+  (SQLite's primary result code: `busy`, `full`, `ioerr`, `readonly`, `error`…), `actor_gone` (the bot's actor
+  wasn't running), `serde` or `other`, never the error's text (2.65.0); once per place and cause while the host
+  runs; so far the [work](work.md) box: one that won't save, a thread that is gone, a result that can't be handed
+  on), and `reportError`,
   loopback only, for the computer's apps. Process `host`.
 - **Terminal UI**: its panics, through `reportError` from the panic hook. Process `tui`.
 - **Desktop** (`apps/desktop/src/main/error-reports.ts`, `shared/error-report.ts`): uncaught
@@ -220,7 +227,7 @@ caught, function names, and file names and line numbers inside Codync's code (on
 code addresses and binary UUIDs instead); an absolute path keeps only its file name. Never the
 error's message: only a panic message or a handled failure's name written as a literal in the
 code, the fixed start of a runtime panic whose rest carries data (`OS can't spawn worker thread`,
-`index out of bounds`), an Electron crash reason, helper name and exit code, the failed
+`index out of bounds`) with the number of an OS error at its end (`(os error 1455)`, not its text), an Electron crash reason, helper name and exit code, the failed
 step and HRESULT of a Windows notification, or a signal name. Release host builds are
 stripped, so a host panic is its location only.
 

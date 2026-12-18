@@ -154,13 +154,12 @@ impl Actor {
     /// `background_tasks`), or else something it runs detached since its task's round began ([`left_detached`]).
     /// Claude's adapter holds a turn open until the subagents it started end, so those aren't guessed here. None for
     /// any other turn.
-    pub(super) async fn left_running(&self, done: &Done) -> Option<Left> {
+    pub(super) async fn left_running(&mut self, done: &Done) -> Option<Left> {
         let ended = done.as_ref().is_ok_and(|v| StopReason::of(v) == StopReason::EndTurn);
         if !self.cfg.is_thread() || self.stop_requested || !ended {
             return None;
         }
-        let conn = self.conn.as_ref()?;
-        if conn.sessions.tasks {
+        if self.conn.as_ref()?.sessions.tasks {
             return self.waits_on_background().await.then_some(Left::Reported);
         }
         (self.still_detached().await == Some(true))
@@ -199,14 +198,10 @@ impl Actor {
         if !self.cfg.is_thread() || self.turn.is_some() || self.detached_checked.elapsed() < DETACHED_EVERY {
             return;
         }
-        let background = self.hub.runtime(&self.cfg.id).background;
+        let mut background = self.hub.runtime(&self.cfg.id).background;
         let Some(detached) = background.iter().find(|t| t.is_detached()) else { return };
         self.detached_checked = Instant::now();
-        let report = if background.len() == 1 {
-            work::pending_report(&self.hub, &self.cfg, SettleWhy::DetachedEnded, self.detached_checked, false)
-        } else {
-            None
-        };
+        let report = work::pending_report(&self.hub, &self.cfg, SettleWhy::DetachedEnded, self.detached_checked, false);
         if now_ms().saturating_sub(detached.task.started_at) >= DETACHED_MAX {
             // A watcher (`tsc --watch`) never ends by itself: what runs now is no longer what the task waits on, so the
             // report the thread is asked for ends it.
@@ -216,11 +211,12 @@ impl Actor {
         } else if self.still_detached().await != Some(false) {
             return;
         }
-        let report = report.filter(|_| !self.held());
+        background.retain(|t| !t.is_detached());
+        let last_work_ended = !self.held() && !self.waits_on_jobs(&background).await;
         let mut queued_due_report = None;
         self.hub.set_runtime(&self.cfg.id, |r| {
-            r.background.retain(|t| !t.is_detached());
-            if r.background.is_empty()
+            r.background = background;
+            if last_work_ended
                 && let Some(report) = report
                 && !r.pending_report.as_ref().is_some_and(|pending| pending.same_attempt(&report))
             {
@@ -231,7 +227,7 @@ impl Actor {
             }
         });
         self.capture_detached_completion(queued_due_report.as_ref());
-        self.tend_own_turn();
+        self.tend_own_turn().await;
     }
 }
 

@@ -1717,9 +1717,9 @@ mod tests {
             assert_eq!(hub.runtime("thread").background.len(), 0);
             assert_eq!(hub.runtime("thread").pending_report.unwrap().why, work::SettleWhy::BackgroundStopped);
             assert!(requests.try_recv().is_err(), "no prompt was requested inside the handoff");
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert!(matches!(requests.try_recv(), Ok(super::super::Cmd::Send { .. })));
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert!(requests.try_recv().is_err(), "the report was requested once");
         }
         actor.kill_agent().await;
@@ -1867,7 +1867,7 @@ mod tests {
         actor.take_idle(&kept).await;
         let mut shim = shim.await.unwrap();
         assert!(actor.conn.is_some(), "the kept agent was adopted");
-        actor.tend_own_turn();
+        actor.tend_own_turn().await;
         assert!(requests.try_recv().is_err(), "the scheduler must see the replayed reply");
         assert_idle_adoption(&hub.analytics.take_events(), false, false, false);
         assert_eq!(hub.runtime("thread").pending_report.is_some(), independent);
@@ -1885,9 +1885,9 @@ mod tests {
                 .unwrap()
                 .unwrap();
             actor.on_incoming(Some(ended)).await;
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert!(matches!(requests.try_recv(), Ok(super::super::Cmd::Send { .. })));
-            actor.tend_own_turn();
+            actor.tend_own_turn().await;
             assert!(requests.try_recv().is_err(), "the report was requested once");
         }
 

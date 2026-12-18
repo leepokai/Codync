@@ -23,6 +23,7 @@ test("a save's warnings say what they mean, unknown ones left out", () => {
     'Saved. This line is long for MEMORY.md.',
   ])
   assert.deepEqual(warningTexts(['file_too_long']), ['Saved. This note is over 2,000 tokens.'])
+  assert.deepEqual(warningTexts(['no_description']), ['Saved. This note has no description: add one saying when to read it.'])
 })
 
 const note = (file: string, type: string, imported = false): ImportNote =>

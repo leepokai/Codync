@@ -64,7 +64,12 @@ fn ask_first(hub: &Hub, bot: &str, login: &Login) -> Result<()> {
     if !still_on(hub, bot, login) {
         return Ok(());
     }
-    let props = serde_json::Map::from_iter([("agent".to_owned(), json!(login.backend))]);
+    let mut props = serde_json::Map::from_iter([("agent".to_owned(), json!(login.backend))]);
+    // Codex on a provider of its own needs no OpenAI sign-in: asked anyway, the 2.58.2 fix is undone.
+    if login.backend == "codex" {
+        let provider = crate::agent::project_settings::codex_provider(&hub.store, login.profile.as_deref());
+        props.insert("provider".to_owned(), provider.into());
+    }
     analytics::capture(hub, Event::SignInAskedBeforeFirst, props);
     post(hub, bot, &Lane::main(bot), login, &[], None, BEFORE_FIRST)
 }

@@ -154,11 +154,7 @@ pub fn expire(hub: &Hub) {
     match hub.store.open_thread_asks() {
         Ok(rows) => rows.iter().for_each(|row| show(hub, &row.id, Shown::Failed)),
         Err(error) => {
-            crate::analytics::errors::host_error!(
-                hub,
-                "couldn't read the threads' open questions",
-                error = format!("{error:#}")
-            );
+            crate::analytics::errors::host_error!(hub, "couldn't read the threads' open questions", error: &error);
         }
     }
 }

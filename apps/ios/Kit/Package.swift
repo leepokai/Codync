@@ -13,7 +13,7 @@ let package = Package(
         .package(url: "https://github.com/stasel/WebRTC.git", exact: "159.0.0"),
         // Terminal emulator for agent install and sign-in. 1.19+ adds a build-tool
         // plugin every Xcode build would have to trust.
-        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.18.0"),
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.99.6"),
     ],
     targets: [
         .target(name: "CodyncKit", resources: [

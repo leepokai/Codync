@@ -849,13 +849,21 @@ private func editedRetryDoesNotRotateForMissingStaleOrUnacceptedFailure(_ eviden
     if evidence == .stale {
         let latest = editReceipt(nonce, status: "failed", rev: 12)
         await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(latest)}"#)
-        try #require(await until { store.rev == 12 && !store.checkingRecalledThreadReplies.contains(nonce) })
     }
     let row = editReceipt(nonce, status: evidence == .uncertain ? "pending" : "failed", planFeedback: evidence == .fallback)
     let page = evidence == .missing ? #"{"entries":[]}"# : #"{"entries":[\#(row)]}"#
     await fake.setThreadEntries(page)
     if evidence == .unacceptedStream { await fake.holdNextThreadEntries() }
-    store.retry(try #require(store.localThreadSend(nonce, thread: thread.threadId)), in: thread)
+    var didStartRetry = false
+    try #require(await until {
+        guard evidence != .stale || store.rev == 12,
+              !store.checkingRecalledThreadReplies.contains(nonce),
+              let failed = store.localThreadSend(nonce, thread: thread.threadId) else { return false }
+        store.retry(failed, in: thread)
+        didStartRetry = store.submittingThreadDrafts.contains(thread)
+        return true
+    })
+    try #require(didStartRetry)
     if evidence == .unacceptedStream {
         try #require(await until { await fake.hasHeldThreadEntries })
         await fake.endEvents()

@@ -54,11 +54,14 @@ fn body(content: &str, bot: Option<&str>) -> Vec<String> {
     // Sizes only warn when memory is written, so the opening is what keeps a session's start bounded.
     let budget = cap * 2;
     let mut lines = Vec::new();
-    let mut loaded = 0;
+    let mut loaded = tokens::Running::default();
     let all: Vec<&str> = content.lines().collect();
-    for line in &all {
-        loaded += tokens::estimate(line) + 1;
-        if loaded > budget {
+    for (i, line) in all.iter().enumerate() {
+        if i > 0 {
+            loaded.add("\n");
+        }
+        // Counted as `tokens::estimate` counts the file, so a file within the budget loads whole.
+        if loaded.add(line) > budget {
             break;
         }
         // A line no write checked (one changed on the computer, say) is shown only once it passes the checks.
@@ -123,8 +126,17 @@ mod tests {
         let lines = body(&huge, None);
         let last = lines.last().unwrap();
         assert!(last.contains("more lines not loaded") && last.contains("read_memory"), "{last}");
-        let shown: usize = lines[..lines.len() - 1].iter().map(|l| tokens::estimate(l) + 1).sum();
+        let shown = tokens::estimate(&lines[..lines.len() - 1].join("\n"));
         assert!(shown <= files::cap(None) * 2, "{shown}");
         assert!(lines.len() > 10, "what fits still loads");
+    }
+
+    #[test]
+    fn memory_md_within_twice_its_size_loads_whole() {
+        // 500 short lines are 625 tokens counted as one file, under shared memory's 800; per line they'd be 1,000.
+        let short = "- ab\n".repeat(500);
+        assert!(tokens::estimate(short.trim()) <= files::cap(None) * 2);
+        let lines = body(&short, None);
+        assert_eq!(lines.iter().filter(|l| *l == "- ab").count(), 500, "{:?}", lines.last());
     }
 }

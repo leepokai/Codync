@@ -1,4 +1,4 @@
-import type { CallError, RelayAbsence, RelayPresence, StreamData, VersionRefusal } from '@shared/ipc'
+import type { CallError, RelayAbsence, RelayPresence, StreamData, StreamStamp, VersionRefusal } from '@shared/ipc'
 import { parseAgentSetups, type AgentSetup } from '@shared/agent-setups'
 import {
   normalizeBot,
@@ -62,7 +62,7 @@ export interface HostTransport {
   /** How it reaches the host, shown in the chat header. */
   readonly route?: HostRoute
   call(method: string, body: unknown, timeoutMs: number): Promise<unknown>
-  /** Each element is one event's JSON (what SSE puts after `data:`); `sentAt`, when the main process passed it on. */
+  /** Each element is one event's JSON (what SSE puts after `data:`), and its stamp when the main process passed it on. */
   stream(path: string, onData: StreamData, onEnd: (error: HostError | null) => void): () => void
   /** Each presence the relay tells of the computer, through the relay only. */
   onPresence?(cb: (presence: RelayPresence) => void): () => void
@@ -304,14 +304,14 @@ export class HostClient {
     return this.transport.call(method, body, timeoutMs) as Promise<T>
   }
 
-  /** Catch-up since `since`, then live updates; `late`, how long the event waited for the window (ms). */
-  events(since: number, client: string, onEvent: (e: HostEvent, late: number) => void, onEnd: (error: HostError | null) => void) {
+  /** Catch-up since `since`, then live updates; `stamp`, when the main process passed the event on (now, without one). */
+  events(since: number, client: string, onEvent: (e: HostEvent, stamp: StreamStamp) => void, onEnd: (error: HostError | null) => void) {
     const query = new URLSearchParams({ since: String(since), client })
-    const batch = inBatches(({ line, sentAt }: { line: string; sentAt: number }) => {
+    const batch = inBatches(({ line, stamp }: { line: string; stamp: StreamStamp }) => {
       // One this app has no use for still counts toward the catch-up `hello` announced.
-      onEvent(parseEvent(line) ?? { type: 'skipped' }, Date.now() - sentAt)
+      onEvent(parseEvent(line) ?? { type: 'skipped' }, stamp)
     })
-    const close = this.transport.stream(`/events?${query}`, (line, sentAt = Date.now()) => batch.push({ line, sentAt }), (error) => {
+    const close = this.transport.stream(`/events?${query}`, (line, stamp = { sentAt: Date.now(), awakeSince: 0 }) => batch.push({ line, stamp }), (error) => {
       try {
         batch.flush()
       } finally {

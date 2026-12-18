@@ -33,7 +33,7 @@ import { Island } from './island'
 import { registerNotifications } from './notifications'
 import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
-import { reportHostSetupFailure, track } from './analytics'
+import { reportHostInstallSlow, reportHostSetupFailure, track } from './analytics'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
 import { activate, present, webPreferences } from './headless'
@@ -69,6 +69,7 @@ const quitLifecycle = new QuitLifecycle(app, autoUpdater)
 const reportError = registerErrorReports(host, quitLifecycle)
 registerRendererRecovery(host)
 host.on('setupFailed', reportHostSetupFailure)
+host.on('installSlow', reportHostInstallSlow)
 const account = new AccountService()
 const updates = new Updates(host)
 updates.on('quitCanceled', () => quitLifecycle.cancelQuit())

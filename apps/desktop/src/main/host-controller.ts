@@ -9,7 +9,7 @@ import type { HostState, LocalHost } from '../shared/ipc'
 import { unregisterScreenAgent } from './screen'
 import { identity } from './environment'
 import { hostEnvironmentError } from '../shared/environment'
-import { buildKey, healthProbe, hostProblem, type Health, type HealthProbe, type HostSetupStage, type SetupProblem } from '../shared/host-setup'
+import { buildKey, healthProbe, hostProblem, slowInstallSeconds, type Health, type HealthProbe, type HostSetupStage, type SetupProblem } from '../shared/host-setup'
 
 /** `CODYNC_PORT` / `CODYNC_HOME` point the app at a dev host started with `codync-host serve`. */
 export const devPort = process.env.CODYNC_PORT ? Number(process.env.CODYNC_PORT) : null
@@ -96,10 +96,11 @@ export type SetupFailure = Omit<SetupProblem, 'message'>
 
 /**
  * Manages the local codync-host (binary, background service, health): bundled with the app,
- * else a Homebrew / cargo install. `setupFailed`: it couldn't get a working host;
+ * else a Homebrew / cargo install. `setupFailed`: it couldn't get a working host; `installSlow`: an install that
+ * worked took a minute or more;
  * `updateRequested`: another device asked this computer to update.
  */
-export class HostController extends EventEmitter<{ change: []; setupFailed: [failure: SetupFailure]; updateRequested: [] }> {
+export class HostController extends EventEmitter<{ change: []; setupFailed: [failure: SetupFailure]; installSlow: [seconds: number]; updateRequested: [] }> {
   state: HostState = { kind: 'starting' }
   local: LocalHost | null = null
   private loop: NodeJS.Timeout | null = null
@@ -197,7 +198,10 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
     this.setState({ kind: 'starting' })
     try {
       await this.verifyBinary(bin)
+      const started = Date.now()
       const result = await run(bin, ['install', '--port', String(port)])
+      const slow = slowInstallSeconds(Date.now() - started)
+      if (result.status === 0 && slow !== null) this.emit('installSlow', slow)
       if (result.status !== 0) {
         this.setupFailed({ stage: 'install' }, { kind: 'failed', message: result.output || 'Install failed' })
       } else {

@@ -383,8 +383,9 @@ private struct ComputerNotificationsRow: View {
     var body: some View {
         Group {
             let level = store.computer.notificationLevel ?? .important
-            // A level the switch can't say keeps its menu while the computer is away and hasn't said it has levels.
-            if allowed == true, store.hello?.notificationLevels == true || !level.fitsSwitch {
+            // A level the switch can't say keeps its menu while the computer hasn't said whether it has levels;
+            // one that said it has none gets the switch, since it ignores the level.
+            if allowed == true, store.hello?.notificationLevels == true || (store.hello == nil && !level.fitsSwitch) {
                 VStack(alignment: .leading, spacing: 4) {
                     let picker = ChoicePicker(selection: Binding(get: { level }, set: { app.setNotificationLevel(store.computer.id, $0) }),
                                               options: NotificationLevel.allCases.map { ($0, $0.label) }, detail: \.detail)

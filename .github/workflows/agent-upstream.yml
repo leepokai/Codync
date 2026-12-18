@@ -6,7 +6,8 @@
 # labeled agent-upstream (one at a time; later failures comment on it), which starts the "Codync upstream agent fix"
 # Claude routine. Pull requests that change the check or the host's agent code run every agent, and so does each push to
 # a release branch: that run is the release gate's agent check (tools/pr-gate.py RELEASE_CHECKS), so no release runs it
-# on a computer that lacks some agents' CLIs (docs/guides/development.md#github-releases).
+# on a computer that lacks some agents' CLIs (docs/guides/development.md#github-releases). Cursor, which no mock can
+# stand in for, runs one real turn on its cheapest model in a job of its own (`cursor`), the only one given its key.
 name: agent-upstream
 
 on:
@@ -46,6 +47,7 @@ jobs:
     # The release gate requires `agent-upstream / check` (tools/pr-gate.py RELEASE_CHECKS): a targeted manual run tests
     # only part of the agents, so it reports under another name and never stands in for the full check.
     name: ${{ (inputs.only || inputs.scenario) && 'check (targeted)' || 'check' }}
+    if: inputs.only != 'cursor'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -94,9 +96,65 @@ jobs:
           ALL: ${{ github.event_name != 'schedule' && '--all' || '' }}
         run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host" ${ALL:+"$ALL"} ${ONLY:+--only "$ONLY"} ${SCENARIO:+--scenario "$SCENARIO"}
 
+  # Cursor's one real turn (accepted.json `real`): aimock can't stand in for Cursor's own RPC, so it calls the model on the
+  # account behind CURSOR_API_KEY, pinned to the cheapest model. Only this job has the agent-upstream environment, and
+  # only its last step sees the key, so none of the other agents' CLIs (check, above) ever runs beside it.
+  cursor:
+    if: inputs.only == 'cursor' || (!inputs.only && !inputs.scenario)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: agent-upstream
+    env:
+      # A fork's pull request gets no secrets: its run skips the turn with a notice instead of failing on a missing key.
+      FORK: ${{ github.event.pull_request.head.repo.fork == true }}
+    steps:
+      - name: Skipped on a fork's pull request
+        if: env.FORK == 'true'
+        run: echo "::notice title=Cursor skipped::A pull request from a fork gets no secrets, so Cursor's real turn (CURSOR_API_KEY) runs only on this repository's own branches."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.FORK != 'true'
+        with:
+          persist-credentials: false
+      - name: Install Rust (rust-toolchain.toml)
+        if: env.FORK != 'true'
+        working-directory: host
+        run: rustup toolchain install
+      # zizmor's cache-poisoning: as in check, it restores only what the scheduled run on main saved.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.FORK != 'true'
+        with:
+          workspaces: host # zizmor: ignore[cache-poisoning] -- see the comment above the step
+          shared-key: agent-upstream
+          save-if: false
+      - name: Build the host
+        if: env.FORK != 'true'
+        working-directory: host
+        run: cargo build --bin codync-host
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.FORK != 'true'
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - if: env.FORK != 'true'
+        working-directory: tools/agent-upstream
+        run: npm ci
+      # Cursor's own installer (the host's catalog), into ~/.local/bin.
+      - name: Install the Cursor CLI
+        if: env.FORK != 'true'
+        run: |
+          curl -fsS https://cursor.com/install | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # A missing or refused key fails with what to renew (accepted.json `renew`, docs/guides/test-stack.md#real-agents).
+      - name: Cursor's real turn
+        if: env.FORK != 'true'
+        working-directory: tools/agent-upstream
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+        run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host" --only cursor
+
   # Leaves the issue alone while one is open, so a breakage starts the fixing routine once.
   report:
-    needs: check
+    needs: [check, cursor]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:

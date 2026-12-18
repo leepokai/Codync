@@ -1,5 +1,5 @@
 {
-  "$comment": "Agents the upstream check (check.mjs) runs. A registry adapter keeps the version it last passed: raise it after a green run on its new version. registry: false marks an agent Codync runs from its installed CLI, which runs every day. server: for an agent that runs either on its installed CLI or on its registry build, the one this entry checks (cli or registry; registry replaces the CLI with one too old to run, agents.mjs), and the check fails when the other one ran. mode: the bot mode in which its shell tool asks first. known: scenario -> { reason: why the agent doesn't pass it yet, naming its row on the agent's docs/upstream-agents page; match: a regex of the failure it expects }; that failure doesn't fail the check (any other failure of the scenario does), and a pass says to drop the entry.",
+  "$comment": "Agents the upstream check (check.mjs) runs. A registry adapter keeps the version it last passed: raise it after a green run on its new version. registry: false marks an agent Codync runs from its installed CLI, which runs every day. server: for an agent that runs either on its installed CLI or on its registry build, the one this entry checks (cli or registry; registry replaces the CLI with one too old to run, agents.mjs), and the check fails when the other one ran. mode: the bot mode in which its shell tool asks first. known: scenario -> { reason: why the agent doesn't pass it yet, naming its row on the agent's docs/upstream-agents page; match: a regex of the failure it expects }; that failure doesn't fail the check (any other failure of the scenario does), and a pass says to drop the entry. real: an agent aimock can't stand in for (no mock: its scenarios marked real make real model turns on a paid account, pinned to the cheapest model in model); it runs only when --only names it, in the workflow's own job that alone holds its key (the env var named by key, kept from the job's environment; renew says what to do when it is missing or refused).",
   "agents": {
     "claude": {
       "backend": "claude",
@@ -133,6 +133,14 @@
           "match": "^the plan thread ended \\w+ without a plan: .*\"hold\":\"copy\".*no /save_plan\\$/u tool among"
         }
       }
+    },
+    "cursor": {
+      "backend": "cursor",
+      "registry": false,
+      "real": true,
+      "model": "PLACEHOLDER",
+      "key": "CURSOR_API_KEY",
+      "renew": "renew CURSOR_API_KEY (Grok Build key, dashboard grok.com/dashboard) in the agent-upstream GitHub environment"
     }
   }
 }

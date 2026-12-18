@@ -17,8 +17,8 @@ const throws = (run) => {
   }
 };
 
-const accepted = { "codex-acp": { backend: "codex" }, "claude-acp": { backend: "claude" } };
-const all = [{ name: "turn" }, { name: "deny" }, { name: "plan", agents: ["claude"] }];
+const accepted = { "codex-acp": { backend: "codex" }, "claude-acp": { backend: "claude" }, cursor: { backend: "cursor", real: true } };
+const all = [{ name: "turn" }, { name: "deny" }, { name: "plan", agents: ["claude"] }, { name: "real-turn", real: true, agents: ["cursor"] }];
 
 check(!throws(() => checkSelection(accepted, all, null, null)), "every agent, every scenario runs");
 check(!throws(() => checkSelection(accepted, all, "codex", ["turn", "deny"])), "one backend's scenarios run");
@@ -28,6 +28,10 @@ check(throws(() => checkSelection(accepted, all, "codex", ["plan"])), "scenarios
 check(throws(() => checkSelection(accepted, all, null, ["nope"])), "an unknown scenario is refused");
 check(scenariosOf(all, "codex", null).map((s) => s.name).join() === "turn,deny", "a backend runs only the scenarios open to it");
 check(scenariosOf(all, "claude", ["plan"]).map((s) => s.name).join() === "plan", "picked scenarios narrow the list");
+check(scenariosOf(all, "cursor", null, true).map((s) => s.name).join() === "real-turn", "a real agent runs only its real scenario, no mocked one");
+check(!scenariosOf(all, "codex", null).some((s) => s.real), "a mocked agent never runs a real scenario");
+check(!throws(() => checkSelection(accepted, all, "cursor", null)), "a real agent runs when named");
+check(throws(() => checkSelection(accepted, all, null, ["real-turn"])), "a real scenario never runs without naming its agent");
 
 if (failures) {
   console.error(`selection: ${failures} check(s) failed`);

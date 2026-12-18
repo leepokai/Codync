@@ -273,6 +273,7 @@ impl Actor {
                 self.close_reopenable(sid).await;
             }
             self.restart_before_turn = true;
+            self.forget_row();
             acp.kill().await;
             self.background_lost();
             self.conn = None;

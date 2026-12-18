@@ -113,6 +113,8 @@ impl Actor {
         conn.on_profile = kept.profile.as_deref().map(crate::agent::login_profiles::Running::on);
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &kept.command);
         self.conn = Some(conn);
+        // The last host left its actor row in the database until this one writes over it or forgets it.
+        self.row = Some(String::new());
         self.restart_when_free = true;
         let background = kept.background.clone();
         self.hub.set_runtime(&self.id(), |r| r.background = background);
@@ -359,17 +361,21 @@ impl Actor {
         })
     }
 
-    /// Keeps the actor row as things stand, so the next host takes the agent over however this one ends (decision 1
-    /// of docs/plans/host-handoff-state.md): written when it changed, then the shim is told the lines it records were
-    /// handled, never before. While something ties the agent to this host there is none. At the flush points, before
-    /// a prompt or a steer goes out, and as a line makes an entry or a card ([`Self::row_shape`]).
-    pub(super) async fn keep_row(&mut self) {
-        let Some(conn) = &self.conn else { return self.forget_row() };
-        let Some(handled) = conn.acp.handled(&conn.rx) else { return self.forget_row() };
+    /// Writes (or forgets) the actor row synchronously, returning the last line number it recorded so [`Self::keep_row`]
+    /// can acknowledge it to the shim. `None` when nothing should be acknowledged yet.
+    pub(super) fn sync_row(&mut self) -> Option<u64> {
+        let Some(conn) = &self.conn else {
+            self.forget_row();
+            return None;
+        };
+        let Some(handled) = conn.acp.handled(&conn.rx) else {
+            self.forget_row();
+            return None;
+        };
         // The prompt's answer arrived and the turn's end isn't through: neither the row nor the shim moves past it, so
         // a crash before the end leaves the answer for the next host to read.
         if self.turn.is_some() && self.prompt_id.is_some_and(|id| !conn.acp.owes(id)) {
-            return;
+            return None;
         }
         let socket = conn.acp.socket().expect("a link that counts lines has a shim").to_owned();
         let kept = self.tie(conn).ok().and_then(|()| self.kept(conn, socket, handled));
@@ -379,13 +385,23 @@ impl Actor {
                 if self.row.as_deref() != Some(row.as_str()) {
                     if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
                         tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't keep the actor row");
-                        return;
+                        return None;
                     }
                     self.row = Some(row);
                 }
             }
             None => self.forget_row(),
         }
+        Some(handled)
+    }
+
+    /// Keeps the actor row as things stand, so the next host takes the agent over however this one ends (decision 1
+    /// of docs/plans/host-handoff-state.md): written when it changed, then the shim is told the lines it records were
+    /// handled, never before. While something ties the agent to this host there is none. At the flush points, before
+    /// and after a prompt or before a steer goes out, as a turn ends, and as a line or command changes its shape
+    /// ([`Self::row_shape`]).
+    pub(super) async fn keep_row(&mut self) {
+        let Some(handled) = self.sync_row() else { return };
         if let Some(conn) = &self.conn {
             conn.acp.ack(handled).await;
         }
@@ -574,7 +590,7 @@ mod tests {
     /// A field marked `#[handoff(durable)]` that no row stores, or a row key nothing fills, fails here.
     #[test]
     fn every_durable_field_has_its_place_in_a_row() {
-        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v1.json"));
+        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v2.json"));
         let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v1.json"));
         let mut durable: Vec<&str> = Actor::HANDOFF_DURABLE.iter().chain(Conn::HANDOFF_DURABLE).copied().collect();
         let mut mapped: Vec<&str> = STORED.iter().map(|(field, _)| *field).collect();
@@ -604,7 +620,7 @@ mod tests {
         let cfg = turbo_cfg("adopt-restore", &dir, None, false);
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, None).await;
-        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v1.json")).unwrap();
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
         let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
         let lane = fixture.actor.lane.clone();
         fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
@@ -620,5 +636,25 @@ mod tests {
     fn an_idle_agent_under_a_network_rules_ceiling_stops_with_the_host() {
         assert_eq!(idle_tie(&IdleWaits::default()), None);
         assert_eq!(idle_tie(&IdleWaits { ceiling: true, ..IdleWaits::default() }), Some(Tie::Ceiling));
+    }
+
+    /// Taking over a kept agent leaves the previous host's actor row in the database until this host writes over it or
+    /// forgets it: forgetting before this host's first write still clears that row.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn forgetting_an_adopted_row_clears_it_before_the_first_write() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-forget-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-forget", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, Some(false)).await;
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
+        shim::save(&hub.store, &fixture.actor.cfg.id, &kept).expect("saved");
+        assert!(shim::left_running(&hub.store, &fixture.actor.cfg.id));
+        let conn = fixture.actor.conn.take().expect("connected");
+        fixture.actor.restore_conn(conn, &kept);
+        fixture.actor.forget_row();
+        assert!(!shim::left_running(&hub.store, &fixture.actor.cfg.id), "the previous host's row is gone");
     }
 }

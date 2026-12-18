@@ -28,9 +28,7 @@ pub(crate) struct Kept {
     pub socket: PathBuf,
     /// The last line of the agent's the host handled, and recorded here: the shim is never told of a later one first.
     pub ack: u64,
-    /// The row a host kept while it ran, so it crashed or was killed; else written as it stopped cleanly and detached
-    /// (absent from a row an earlier build wrote, which wrote one only then).
-    #[serde(default)]
+    /// The row a host kept while it ran, so it crashed or was killed; else written as it stopped cleanly and detached.
     pub running: bool,
     /// The turn's `session/prompt`.
     pub prompt: Option<i64>,
@@ -84,7 +82,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match from {
@@ -94,6 +92,12 @@ impl Durable for Kept {
                 let mut value = value;
                 value["turn_entries"] = json!([]);
                 value["turn_all_entries"] = json!([]);
+                Ok(value)
+            }
+            // Version 1 wrote the actor row only at a clean stop, so none came from a crash.
+            1 => {
+                let mut value = value;
+                value["running"] = json!(false);
                 Ok(value)
             }
             _ => crate::store::no_upgrade(Self::KIND, from),
@@ -420,11 +424,17 @@ mod tests {
         assert_eq!(read.cards, ["card-1"], "the cards to mark asked again");
     }
 
-    /// A row as the released version 1 wrote it, every field set: it reads, and writes back the same.
+    /// A row as each released version wrote it, every field set: it reads (upgraded where older), and the current
+    /// version writes back the same.
     #[test]
     fn the_stored_sample_of_every_version_reads_back_whole() {
+        let v1: Value = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v1.json")).unwrap();
+        let upgraded: Kept = serde_json::from_value(Kept::upgrade(1, v1).unwrap()).unwrap();
+        assert!(!upgraded.running, "v1 rows came from a clean stop");
+        assert_eq!(upgraded.cards, ["card-1"]);
+
         let sample: Value =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v1.json")).unwrap();
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
         let read: Kept = serde_json::from_value(sample.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), sample);
         let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();

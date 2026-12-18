@@ -701,6 +701,7 @@ impl Actor {
         let left = self.left_running(&done).await;
         if self.finish_turn(&done, left.as_ref()) {
             // Its task waits on what it left running, in this session and this agent: nothing of either goes.
+            self.keep_row().await;
             return self.next_in_queue(done_tx).await;
         }
         match session {
@@ -711,6 +712,7 @@ impl Actor {
             _ => {}
         }
         self.stop_spent().await;
+        self.keep_row().await;
         self.next_in_queue(done_tx).await;
     }
 
@@ -732,7 +734,11 @@ impl Actor {
             tokio::select! {
                 cmd = rx.recv() => {
                     let Some(cmd) = cmd else { break };
+                    let shape = self.row_shape();
                     if !self.on_cmd(cmd, &done_tx).await { break }
+                    if self.row_shape() != shape {
+                        self.keep_row().await;
+                    }
                 }
                 Some(file) = self.files.rx.recv() => self.finish_file(file),
                 inc = recv_incoming(&mut self.conn) => {

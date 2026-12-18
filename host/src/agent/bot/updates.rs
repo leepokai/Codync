@@ -42,6 +42,7 @@ impl Actor {
                     _ => String::new(),
                 };
                 self.conn = None;
+                self.forget_row();
                 // The in-flight prompt request resolves with an error; finish_turn reports it with this output.
                 self.exit_tail = Some(tail);
                 self.background_lost();

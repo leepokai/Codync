@@ -17,6 +17,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
 - Gemini 回答較慢或語音服務忙線時也不再失敗。
 - 安裝或登入 agent 的終端機斷線後會持續重連，不再幾秒就放棄。
+- 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
 ### en-US
 - Cursor asks on a card before trusting a new folder.
 - Network lists the default rules.
@@ -26,6 +27,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Very long model lists load instead of timing out.
 - Slow or busy voice providers work.
 - Agent setup terminals reconnect instead of giving up.
+- Memory saves sentences that mention passwords, and past its size it saves with a reminder.
 
 ## 2.64.3
 ### zh-Hant

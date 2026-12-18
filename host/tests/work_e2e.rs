@@ -1724,7 +1724,7 @@ async fn a_threads_edit_memory_is_its_own_turns_so_it_adds_and_never_takes_out()
     let done = task(&host, &bot, "Notes", "done").await;
     let result = done["result"].as_str().unwrap();
     assert!(result.contains("Remembered: {\"status\":\"saved\""), "{result}");
-    assert!(result.contains("Refused: Only in a turn the user started in your own chat"), "{result}");
+    assert!(result.contains("Refused: Only in your own chat with the user can memory lose"), "{result}");
     let main = host.memory_folder(Some(&bot)).join("MEMORY.md");
     assert_eq!(std::fs::read_to_string(main).unwrap(), "- Likes tea\n- Has two cats\n- Works at night\n");
     // The line it added is the bot's, as one added from the chat is.

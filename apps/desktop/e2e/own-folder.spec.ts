@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
@@ -118,6 +118,35 @@ test('a file git cannot read stays out of the versions and the rest is still sav
       .toMatch(new RegExp(`bots/${botId}/workspace stage="unreadable"`))
   } finally {
     if (locked) chmodSync(locked, 0o600)
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("a repository inside the bot's own folder stays out and every turn still saves a version", async () => {
+  const { browser, page } = await attach()
+  const name = `Own folder nested e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = (await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(workAgent), connectors: [], skills: [], notify: false,
+    })).bot.id
+    const dir = join(sandbox().home, 'bots', botId, 'workspace')
+    await expect.poll(() => versions(dir)).toEqual([MADE])
+    // A `git init` with no commit yet stopped `git add` in the whole folder.
+    mkdirSync(join(dir, 'empty'))
+    execFileSync('git', ['-C', join(dir, 'empty'), 'init', '-q'])
+    writeFileSync(join(dir, 'empty', 'draft.md'), 'draft')
+    writeFileSync(join(dir, 'notes.md'), 'before the turn')
+    await row(page, name).click()
+    await typeMessage(page, 'Look at the drafts')
+    await expect.poll(() => versions(dir)).toEqual(['Look at the drafts', 'Before: Look at the drafts', MADE])
+    const tracked = execFileSync('git', ['-C', dir, 'ls-files'], { encoding: 'utf8' })
+    expect(tracked).toContain('notes.md')
+    expect(tracked).not.toContain('empty')
+    const log = readFileSync(join(sandbox().home, 'host.log'), 'utf8').replace(/\x1b\[[0-9;]*m/g, '')
+    expect(log).not.toMatch(new RegExp(`couldn't save a version of a bot's folder.*bots/${botId}/workspace`))
+  } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }

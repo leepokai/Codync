@@ -83,7 +83,7 @@ Cursor won't work in a folder you haven't trusted in Cursor itself, because a fo
 - **Trust** lets Cursor trust that folder from now on. Codync starts Cursor again with Cursor's own `--trust` option and sends your message again. A project you trust also covers the worktrees its threads work in.
 - **Not now** leaves the folder untrusted and the bot stopped. Your next message asks again.
 
-Codync's own empty folders, such as the one it checks Cursor's models in, need no card.
+Codync's own empty folders, such as the one it checks Cursor's models in, need no card. A Cursor bot you gave a command of your own gets no card either, since Codync never changes that command: its chat shows Cursor's message, and you add `--trust` to the command yourself.
 
 ## Other agents from the ACP registry
 

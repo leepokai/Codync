@@ -7,12 +7,19 @@ import UIKit
 enum BackgroundWrite {
     private static let queue = DispatchQueue(label: "com.pokai.Codync.background-write", qos: .utility)
 
-    /// Runs `work` after every write asked before it.
-    @MainActor static func enqueue(_ name: String, _ work: @escaping @Sendable () -> Void) {
+    /// Runs `work` after every write asked before it, then `done` on the main thread, for what reads the files back.
+    @MainActor static func enqueue(
+        _ name: String,
+        _ work: @escaping @Sendable () -> Void,
+        then done: @escaping @MainActor @Sendable () -> Void = {}
+    ) {
         let time = BackgroundTime(name)
         queue.async {
             work()
-            Task { @MainActor in time.end() }
+            Task { @MainActor in
+                done()
+                time.end()
+            }
         }
     }
 

@@ -25,8 +25,12 @@ extension BotStore {
         guard icons != updated else { return }
         let changed = Set(icons.keys).union(updated.keys).filter { $0.hasPrefix("bot:") && icons[$0] != updated[$0] }
         let (computerId, context) = (computer.id, storage.id)
-        // Off the main thread, the references first, then the PNGs none of them names any more.
-        BackgroundWrite.enqueue("Save icons") {
+        icons = updated
+        let redrawn = bots.compactMap { id, bot in withIcon(bot).customIcon != bot.customIcon ? id : nil }
+        for id in redrawn { bots[id] = bots[id].map(withIcon) }
+        // Off the main thread, the references first, then the PNGs none of them names any more; the Live Activities
+        // read the reference from disk, so they hear of the new icon only once it's written.
+        BackgroundWrite.enqueue("Save icons", {
             let log = Logger(subsystem: "com.pokai.Codync", category: "CustomIcon")
             for target in changed {
                 do {
@@ -35,14 +39,10 @@ extension BotStore {
             }
             do { try ActivityIconCache.prune(context: context) }
             catch { log.error("Cannot prune activity icons: \(error.localizedDescription)") }
-        }
-        icons = updated
-        for (id, bot) in bots {
-            let next = withIcon(bot)
-            guard next.customIcon != bot.customIcon else { continue }
-            bots[id] = next
-            onBotUpdated?(next)
-        }
+        }, then: { [weak self] in
+            guard let self else { return }
+            for id in redrawn { if let bot = bots[id] { onBotUpdated?(bot) } }
+        })
         onRosterChanged?()
     }
 }

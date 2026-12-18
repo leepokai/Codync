@@ -197,6 +197,8 @@ impl Actor {
                     || cfg.connectors != self.cfg.connectors
                     || cfg.computer != self.cfg.computer
                     || cfg.manage_team != self.cfg.manage_team
+                    // Claude Code reads its session settings when it starts (`agent::session_messaging`).
+                    || cfg.agent_messaging != self.cfg.agent_messaging
                     // The project's agent config is read when the agent starts (`agent::project_settings`).
                     || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
                     || memory_changed

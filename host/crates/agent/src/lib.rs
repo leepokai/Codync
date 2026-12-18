@@ -2,7 +2,7 @@
 //! sign in to each ([`backends`], [`registry`], [`node`]), ACP over stdio ([`acp`]) with what they say as typed
 //! [`events`] and the process tree each one starts ([`process`]), the proxy variables each starts with, their
 //! permission modes ([`modes`]), the command each compacts its session with ([`compaction`]), where the skills they list keep their files ([`skill_files`]), which models to
-//! try when one model's own limit is used up ([`models_chain`]), and more than one login per agent ([`accounts`]). With the `usage` feature, `usage`
+//! try when one model's own limit is used up ([`models_chain`]), more than one login per agent ([`accounts`]), and how each one's own messaging between sessions is closed ([`session_messaging`]). With the `usage` feature, `usage`
 //! reads each agent's plan limits.
 //!
 //! The app calls [`init`] once at start, before any agent runs.
@@ -29,6 +29,7 @@ pub mod project_config;
 pub mod project_mcp;
 pub mod proxy;
 pub mod registry;
+pub mod session_messaging;
 mod setup;
 pub mod shell;
 pub mod shim;

@@ -308,16 +308,13 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
-        // Approval and choice cards from a previous run can't be honored anymore; queued messages go on below. Codync's
-        // own actions are rows, which outlive it.
-        let expired = self.store.expire_pending()?;
+        // Cards from a previous run nobody can answer any more close (`Store::expire_pending_but`); queued messages go on
+        // below. A kept agent's cards stay open for its requests to come back to.
+        let expired = self.store.expire_pending_but(&self.adoptions.cards())?;
         let resume = crate::actions::restore(self);
         let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);
-        }
-        for _ in 0..expired.plan_starts {
-            crate::chat::work::plan::start::expired_by_restart(self);
         }
         crate::chat::memory::import_old_memory(self);
         // Before the routines and the bots' actors read what it changes.

@@ -365,6 +365,11 @@ pub fn restore(hub: &Arc<Hub>) -> Resume {
             expire(hub, &row, "expired", RESTARTED);
         }
     }
+    // A card the last host posted but stopped before linking (`link_card`) is linked to its action now, or closed when
+    // the action no longer waits.
+    for (card, action) in hub.store.open_action_cards().unwrap_or_default() {
+        let _ = link_card(hub, &action, &card);
+    }
     Resume { approved, executing }
 }
 

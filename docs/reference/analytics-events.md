@@ -61,6 +61,7 @@ host answers and sends it once the host is up.
 | `sign_in_failed` | host `track` (desktop), iOS, Android | Sign-in ended without an account | `provider`, `reason` (`cancelled`/`timeout`/`verification`/`error`) |
 | `signed_in` | host `track` (desktop), iOS, Android | Signed in to a Codync account | `provider` |
 | `signed_out` | host `track` (desktop), iOS, Android | Signed out | — |
+| `chat_out_of_memory` | Android | Loading the chats into memory ran out of it: the chats on screen stay as they were and the messages paged back are let go. Before the fix (#561) the open chat and the five opened last all loaded in full | `chats` (how many chats loaded in full), `paged` (whether one had been paged back); never a name or text |
 | `pq_tls_unavailable` | Android | At launch, the app's own Conscrypt couldn't load, so its TLS stays on the system's provider and isn't post-quantum ([remote relay §15](remote-relay.md#15-limits-and-risks)); the iPhone has nothing to report (iOS 26's URLSession is post-quantum by itself) | `error` (the exception's type, such as `UnsatisfiedLinkError`) |
 | `signed_out_pairings_moved` | iOS, Android | At sign-in, computers paired while signed out (before sign-in was required) moved into the account | `computers` (count), `keys` (`moved`: this phone's keys went along, nothing to scan; `rescan`: the account already had its own key on this phone, so they need a new scan) |
 | `continued_without_account` | host `track` (desktop), iOS, Android | **Continue without an account** on the welcome screen | — |

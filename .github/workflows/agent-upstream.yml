@@ -148,9 +148,11 @@ jobs:
       - name: Cursor's real turn
         if: env.FORK != 'true'
         working-directory: tools/agent-upstream
+        # The scenario input reaches the shell as a variable, so a manual pick the real agent doesn't run is refused.
         env:
+          SCENARIO: ${{ inputs.scenario }}
           CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
-        run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host" --only cursor
+        run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host" --only cursor ${SCENARIO:+--scenario "$SCENARIO"}
 
   # Leaves the issue alone while one is open, so a breakage starts the fixing routine once.
   report:

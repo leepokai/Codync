@@ -32,6 +32,7 @@ check(scenariosOf(all, "cursor", null, true).map((s) => s.name).join() === "real
 check(!scenariosOf(all, "codex", null).some((s) => s.real), "a mocked agent never runs a real scenario");
 check(!throws(() => checkSelection(accepted, all, "cursor", null)), "a real agent runs when named");
 check(throws(() => checkSelection(accepted, all, null, ["real-turn"])), "a real scenario never runs without naming its agent");
+check(throws(() => checkSelection(accepted, all, "cursor", ["turn"])), "a mocked scenario picked for a real agent is refused, not its real turn instead");
 
 if (failures) {
   console.error(`selection: ${failures} check(s) failed`);

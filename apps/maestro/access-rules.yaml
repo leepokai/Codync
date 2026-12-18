@@ -70,11 +70,24 @@ onFlowComplete:
 - scrollUntilVisible:
     element: ".*Between your threads and bots.*"
     centerElement: true
-# iOS reads a row as one element, Android as one text each: every part on its own.
-- assertVisible: ".*Any app → any bot.*"
-- assertVisible: ".*Default: Auto.*"
-- assertVisible: ".*Between your threads and bots.*"
-- assertVisible: ".*Default: Allow.*"
+# Each row's name, the level it comes with and its level now: iOS reads a row as one element, Android each text apart.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "(?s).*Any app → any bot.*Default: Auto.*Ask for every request.*"
+      - assertVisible: "(?s).*Between your threads and bots.*Default: Allow.*Auto.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: "Any app → any bot"
+      - assertVisible: "Default: Auto"
+      - assertVisible: "Between your threads and bots"
+      - assertVisible: "Default: Allow"
+      # Ask for Any app, Auto for this computer's own row.
+      - assertVisible: "Ask for every request"
+      - assertVisible: "Auto"
 - scrollUntilVisible:
     element: ".*Change these on the computer.*"
 - takeScreenshot: access-rules

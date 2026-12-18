@@ -153,13 +153,14 @@ fn other_side(hub: &Hub, talk: &BotConfig, bot: &str) -> String {
     )
 }
 
-/// The chat shows the conclusion under the conversation's line: who said it, at what level.
+/// The chat shows the conclusion: who it was with, at what level. A notice of its own (`data.conclusion`), not one
+/// of the conversation's link rows, which the clients fold into one line per run.
 fn show(hub: &Hub, bot: &str, talk: &BotConfig, conclusion: &Conclusion) {
+    let text = truncate(&conclusion.text, LINE_BYTES);
     let data = json!({
-        "text": truncate(&conclusion.text, LINE_BYTES), "style": "info",
-        "conversation": {
-            "id": talk.id, "name": conclusion.from, "status": "settled",
-            "conclusion": {"text": truncate(&conclusion.text, LINE_BYTES), "level": conclusion.level.word()},
+        "text": format!("Settled with {}: {text}", conclusion.from), "style": "info",
+        "conclusion": {
+            "conversation": talk.id, "from": conclusion.from, "text": text, "level": conclusion.level.word(),
         },
     });
     hub.add_entry(&Lane::main(bot), EntryKind::Notice, hub.store.max_turn(bot) + 1, &data);

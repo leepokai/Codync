@@ -1560,7 +1560,7 @@ async fn a_task_added_while_answering_another_bot_reports_to_their_conversation_
     // The asked bot's own chat holds one row linking there, and none of the work.
     let mut links = said(&host, &bot, "notice", "Review the diff").await;
     // Its side's conclusion has a row of its own, under the conversation's line.
-    links.retain(|l| l["data"]["conversation"]["status"] != "settled");
+    links.retain(|l| l["data"]["conclusion"].is_null());
     assert_eq!(links.len(), 1, "{links:?}");
     assert_eq!(links[0]["data"]["conversation"]["id"], conversation.as_str());
     assert_eq!(links[0]["data"]["conversation"]["status"], "completed");

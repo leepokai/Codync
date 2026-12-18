@@ -114,10 +114,7 @@ impl Host {
             loop {
                 let sync = common::snapshot(&self.base, &self.token).await;
                 if sync["bots"].as_array().expect("bots is a list").iter().all(|b| b["status"] == "idle")
-                    && links(&sync).iter().all(|e| {
-                        ["completed", "settled"]
-                            .contains(&e["data"]["conversation"]["status"].as_str().unwrap_or_default())
-                    })
+                    && links(&sync).iter().all(|e| e["data"]["conversation"]["status"] == "completed")
                 {
                     return sync;
                 }
@@ -191,8 +188,10 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     assert_eq!(relayed["data"]["text"], "Relayed: reply: PERMISSION review the changes");
     let sync = host.wait_finished().await;
     // One row in each bot's own chat, both leading to the conversation, and the reviewer's side concluded home.
-    let (settled, rows): (Vec<_>, Vec<_>) =
-        links(&sync).into_iter().partition(|e| e["data"]["conversation"]["status"] == "settled");
+    let rows = links(&sync);
+    let entries = sync["entries"].as_array().unwrap();
+    let settled: Vec<_> =
+        entries.iter().filter(|e| e["data"]["conclusion"]["conversation"] == conversation.as_str()).collect();
     assert_eq!(settled.len(), 1);
     assert_eq!(settled[0]["botId"], reviewer.as_str());
     assert_eq!(rows.len(), 2);
@@ -352,10 +351,19 @@ async fn a_bot_request_answers_the_sender_and_never_the_user() {
     for bot in [&lead, &reviewer] {
         let history = host.call("history", json!({"botId": bot})).await;
         let notices: Vec<_> = history["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "notice").collect();
-        let statuses: Vec<_> = notices.iter().map(|n| &n["data"]["conversation"]["status"]).collect();
+        let kinds: Vec<_> = notices
+            .iter()
+            .map(|n| {
+                if n["data"]["conclusion"].is_object() {
+                    "conclusion"
+                } else {
+                    n["data"]["conversation"]["status"].as_str().unwrap()
+                }
+            })
+            .collect();
         // The reviewer's side answered, so its conclusion goes home to its chat.
-        let expected = if bot == &reviewer { vec!["completed", "settled"] } else { vec!["completed"] };
-        assert_eq!(statuses, expected);
+        let expected = if bot == &reviewer { vec!["completed", "conclusion"] } else { vec!["completed"] };
+        assert_eq!(kinds, expected);
         assert!(!history["entries"].as_array().unwrap().iter().any(|e| e["data"]["text"] == "Report for the user"));
         if bot == &reviewer {
             assert_eq!(finals(&history), ["Noted"]);

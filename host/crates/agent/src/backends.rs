@@ -400,7 +400,7 @@ pub async fn launch_candidates_async(id: &str) -> anyhow::Result<Launch> {
         return tokio::task::spawn_blocking(antigravity_candidates).await?;
     }
     let candidates = launch_candidates(id)?;
-    let archived = id == "kimi" && which("kimi").is_some_and(|p| kimi::archived(&p));
+    let archived = id == "kimi" && which("kimi").as_deref().is_some_and(kimi::archived);
     Ok(Launch { candidates, cli_skipped: archived.then_some(antigravity::Fallback::Archived) })
 }
 

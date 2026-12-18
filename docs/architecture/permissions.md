@@ -18,8 +18,8 @@ which holds what the agent's processes can touch on the computer, whatever its m
 plan threads and `/side` questions (`Profile::PlanReadOnly`, `SideReadOnly`: nothing of the user's writable, Codync's
 data folder, credentials and shell rc files hidden) and outside apps' threads below Allow (`Profile::AppThread`,
 [below](#a-threads-level)). Inside it the agent's Codync MCP servers call the host with a token of their own
-(`sandbox::token_for`), bound to that thread and allowed only `chatCall`, `memoryCall`, `computerCall` and
-`computerTools` as that thread (`api::http::scoped`), so the agent can't change a bot or act as another one through
+(`sandbox::token_for`), bound to that thread and allowed only `chatCall`, `memoryCall`, `computerCall`,
+`computerTools` and `awaitAction` as that thread (`api::http::scoped`), so the agent can't change a bot or act as another one through
 them. A per-bot sandbox comes with its setting, off by default ([plan](../plans/codync-sandbox.md)).
 
 **A level is how far the user trusts one source (an app, a session, a cloud assistant, another computer, or this
@@ -111,6 +111,12 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   A chat's `message_bot` is refused at send when the sender's own agent has no mode that can hold the answer to the row.
   That no answer comes (a failure, a stop) is the host's own word and isn't held to it, so the sender always hears it;
   a reason that may quote the recipient's agent is left out then, and stays in the conversation (`team::under_row`).
+- In a group or two bots' conversation, a turn reads the room's words only as far as its hold covers them: a
+  request's message carries its level and row, and what a held turn says there carries its hold (`data.level`,
+  `Actor::add`). A freer turn reads that such a message is there, never its words (`group::line`,
+  `conversation::held`), which wait for a turn held as strictly. Words from elsewhere at a ceiling (a request from
+  elsewhere, an answer from another computer, or what a turn held by them wrote: `data.fromElsewhere`) are read only
+  by a turn that can't message on either (`Hold::away`), whatever its level (`conversation::from_elsewhere`).
 - Queued messages, reports and answers batch only when their holds match; a stricter message never joins or interrupts a
   freer running turn (`steer`: `Steer::Held`) and instead waits for its own held turn.
 - Before delivering a message that requires a ceiling, the host checks that the recipient's agent has a mode that can
@@ -128,7 +134,7 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
 A turn under a ceiling calls only the host tools in `UNDER_CEILING` (`host/src/chat/team/ceilings.rs`):
 `send_message`, `send_file`, `request_decision`, `react`, `publish_artifact`, and tools that only read (`list_*`,
 `work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`). When a ceiling came
-from a thread's or message's level rather than a network-conversation rule (`!Hold::conversation`), `ask_chat`,
+from a thread's or message's level rather than another party's words from elsewhere (`!Hold::away`), `ask_chat`,
 `answer_thread` and `message_bot` (`MESSAGING_UNDER_CEILING`) are let through too: their own rules check them, and they
 carry the turn's level on. `message_bot` then reaches only bots on this computer, since a letter to another one carries
 no level. Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
@@ -183,7 +189,7 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 - From an outside app's thread: it asks as the app, never as the bot it runs on. The app's rule for **the bot asked**
   decides (`work::level::on_other_bot`), narrowed by what the app held its own call to (`accessLimit`, a lower
   `approval`: `StartedBy::limit`), which stays whatever the rules become; a bot the app wasn't given, Read and Deny
-  are refused. The conversation is the app's own with that bot, held to that level, and the answer comes back to the
+  are refused. The conversation is the app's own with that bot, its request's turn held to that level, and the answer comes back to the
   thread instead of the app's inbox. It reaches only bots on this computer, and their chats, never another bot's thread.
 - From an outside app, session or cloud assistant: it needs Ask or more on that bot, and the recipient's turn runs
   under that row's level as its ceiling.

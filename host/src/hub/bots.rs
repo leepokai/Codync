@@ -33,15 +33,21 @@ impl Hub {
         crate::agent::workspace::prepare(cfg)
     }
 
-    pub fn create_bot(self: &Arc<Self>, cfg: BotConfig) -> Result<Value> {
+    pub fn create_bot(self: &Arc<Self>, mut cfg: BotConfig) -> Result<Value> {
+        cfg.id = String::new();
         self.create_bot_if(cfg, || Ok(()))
     }
 
     /// Creates `cfg` like [`Self::create_bot`], but runs `check` inside the same `emit_lock` as the save: a caller
     /// that waited on an approval card can refuse what changed meanwhile without a read-then-write gap
-    /// (`chat::manage::writes`).
+    /// (`chat::manage::writes`). A `cfg.id` it is given stays: a caller that stored it first can tell later whether
+    /// this bot was made (`chat::manage::check_create`).
     pub fn create_bot_if(self: &Arc<Self>, mut cfg: BotConfig, check: impl FnOnce() -> Result<()>) -> Result<Value> {
-        cfg.id = uuid::Uuid::new_v4().to_string();
+        if cfg.id.is_empty() {
+            cfg.id = uuid::Uuid::new_v4().to_string();
+        } else if self.store.bot(&cfg.id)?.is_some() {
+            bail!("bot {} already exists", cfg.id);
+        }
         cfg.created_at = crate::store::now_ms();
         cfg.position = self.new_bot_position()?;
         // Only the host makes two bots' conversation.

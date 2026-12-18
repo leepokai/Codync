@@ -3076,5 +3076,10 @@
   "Restore default": "还原默认",
   "Messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it.": "你的 thread 和 bot 在这里互传的消息，包括回复。你自己写的、聊天交给自己 thread 的工作，以及 thread 的回报都不受限。",
   "The first rule that matches decides. Answers to this computer's own messages always get in.": "由第一条符合的规则决定。回复这台电脑自己发出的消息一律可以进来。",
-  "←/→ level · d default · n add rule · esc back": "←/→ 等级 · d 还原默认 · n 添加规则 · esc 返回"
+  "←/→ level · d default · n add rule · esc back": "←/→ 等级 · d 还原默认 · n 添加规则 · esc 返回",
+  "Trust": "信任",
+  "Trusted": "已信任",
+  "Not trusted": "未信任",
+  "trusts": "信任",
+  "The answer didn't reach the computer. Try again.": "回答没有送到电脑。请再试一次。"
 }

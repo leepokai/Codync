@@ -480,7 +480,8 @@ pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent:
     if let Some(fallback) = report.fallback {
         p["fallback"] = fallback.as_str().into();
     }
-    if report.server == Some(codync_agent::backends::Server::Registry)
+    if agent == "antigravity"
+        && report.server == Some(codync_agent::backends::Server::Registry)
         && let Some(build) = codync_agent::backends::antigravity::registry_build()
     {
         p["registry_build"] = build.as_str().into();
@@ -634,6 +635,8 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
             FailureKind::NoModel => "no_model",
             FailureKind::ModeMissing => "mode_missing",
             FailureKind::StartRace => "start_race",
+            // Cursor refused an untrusted folder (`codync_agent::trust`): its card asks the user (fixed in 2.65.0).
+            FailureKind::FolderUntrusted => "folder_untrusted",
         };
         return (kind, None);
     }

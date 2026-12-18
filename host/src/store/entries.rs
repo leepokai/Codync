@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
+pub(super) fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
     let data: String = r.get(6)?;
     let mut data = serde_json::from_str(&data).unwrap_or(Value::Null);
     crate::chat::files::stamp_previews(&mut data);
@@ -29,7 +29,7 @@ fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
 /// When a message was brought back to a message box (`recallQueued`), as the index `entries_recalled` reads it: an
 /// index expression runs on every write, so a row whose data isn't JSON gets NULL here instead of failing the write.
 pub(super) const RECALLED: &str = "(CASE WHEN json_valid(data) THEN json_extract(data, '$.recalled') END)";
-const ENTRY_COLS: &str = "seq, id, bot_id, rev, kind, turn, data, created_at, updated_at";
+pub(super) const ENTRY_COLS: &str = "seq, id, bot_id, rev, kind, turn, data, created_at, updated_at";
 /// A bot still winding down after its deletion can't leave lines behind (`?2` is the chat).
 const LIVE_CHAT: &str = "WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id = ?2 AND deleted = 1)";
 /// Leaves out a message the user took back before it went out (`unqueue`): no bot, model or list reads it.
@@ -604,6 +604,16 @@ impl Store {
         )
     }
 
+    /// The pending folder trust cards of agent `backend` (`market::folder_trust`), in any chat.
+    pub fn pending_folder_trusts(&self, backend: &str) -> Result<Vec<Entry>> {
+        self.waiting_where(
+            "json_extract(data, '$.connectionRequest.kind') = 'folderTrust'
+               AND json_extract(data, '$.connectionRequest.status') = 'pending'
+               AND json_extract(data, '$.connectionRequest.backend') = ?1",
+            [backend],
+        )
+    }
+
     /// Bot `bot`'s pending agent sign-in cards, whatever agent each waits on, in any chat (a room's included), but
     /// not its background threads' (marked as the thread's task) nor one a rewind took. Read as each turn ends.
     pub fn pending_sign_ins_of(&self, bot: &str) -> Result<Vec<Entry>> {
@@ -640,7 +650,7 @@ impl Store {
     pub fn requests_waiting_since_before(&self, cutoff: i64) -> Result<Vec<Entry>> {
         self.waiting_where(
             "created_at < ?1 AND json_extract(data, '$.connectionRequest.status') = 'pending'
-               AND json_extract(data, '$.connectionRequest.kind') IS NOT 'agent'",
+               AND json_extract(data, '$.connectionRequest.kind') NOT IN ('agent', 'folderTrust')",
             [cutoff],
         )
     }
@@ -851,8 +861,9 @@ impl Store {
     pub fn expire_pending_except(&self, deferred_cards: &HashSet<String>) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();
+            // Codync's own actions' cards are rows of theirs, which outlive the host (`crate::actions::restore`).
             let mut st = c.prepare(&format!(
-                "SELECT id FROM entries WHERE {OPEN_CARD}
+                "SELECT id FROM entries WHERE (({OPEN_CARD}) AND json_extract(data, '$.action') IS NULL)
                   OR (kind = 'user' AND {PLAN_FEEDBACK} AND {FEEDBACK_ATTEMPT}
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL

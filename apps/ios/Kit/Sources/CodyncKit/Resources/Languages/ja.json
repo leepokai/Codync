@@ -3076,5 +3076,10 @@
   "Restore default": "デフォルトに戻す",
   "Messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it.": "ここで自分の thread とボットが互いに送るメッセージ（返信を含む）。自分が書いたもの、チャットが thread に任せた作業、その報告には適用されません。",
   "The first rule that matches decides. Answers to this computer's own messages always get in.": "最初に一致したルールで決まります。このコンピュータが送ったメッセージへの返信は常に届きます。",
-  "←/→ level · d default · n add rule · esc back": "←/→ レベル · d デフォルト · n ルールを追加 · esc 戻る"
+  "←/→ level · d default · n add rule · esc back": "←/→ レベル · d デフォルト · n ルールを追加 · esc 戻る",
+  "Trust": "信頼する",
+  "Trusted": "信頼済み",
+  "Not trusted": "信頼していません",
+  "trusts": "信頼する",
+  "The answer didn't reach the computer. Try again.": "回答がコンピュータに届きませんでした。もう一度お試しください。"
 }

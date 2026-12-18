@@ -106,13 +106,43 @@ struct Control {
     agent: Option<lock::Holder>,
 }
 
+/// Why a viewer's session failed: `remote_screen_finished`'s `error`. Never the helper's own words, which can name
+/// paths and devices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(windows, expect(dead_code, reason = "only the Linux helper reports a failed stream"))]
+pub enum ScreenError {
+    /// The helper couldn't answer the viewer's offer.
+    Answer,
+    /// The screen's capture stopped (Linux: `PipeWire`, or the X display).
+    Capture,
+    /// The H.264 encoder failed.
+    Encode,
+    /// Another part of the helper's stream failed.
+    Pipeline,
+}
+
+impl ScreenError {
+    /// The kind the Linux helper's `session` notice names (`apps/screen-linux/src/bus.rs`); one it doesn't know is
+    /// the stream's.
+    #[cfg(unix)]
+    fn from_helper(kind: Option<&str>) -> Self {
+        match kind {
+            Some("capture") => Self::Capture,
+            Some("encode") => Self::Encode,
+            _ => Self::Pipeline,
+        }
+    }
+}
+
 #[derive(PartialEq, Eq)]
 enum ViewerState {
     Prepared,
     Started,
     #[cfg(any(unix, test))]
     Connected,
-    Failed,
+    /// Its signaling failed, or the helper said why (`error`).
+    Failed(Option<ScreenError>),
 }
 
 struct Viewer {
@@ -124,6 +154,9 @@ struct Viewer {
     pending_until: i64,
     link_id: u64,
     signaling: Option<signaling::Signaling>,
+    /// Someone asked to close it: it counts as expired, so its watcher retries the close until the helper acknowledges,
+    /// without the outcome turning `failed`.
+    closing: bool,
     /// The encoding the helper was last told to use, and what picks the next.
     tuner: quality::Tuner,
     /// What the helper's `stats` reports added up to.
@@ -133,8 +166,10 @@ struct Viewer {
 /// A finished session, kept until its watcher reports it (`remote_screen_finished`).
 pub struct EndedViewer {
     /// How far it got: `abandoned` (reserved, never offered), `not_connected` (answered, the picture never
-    /// connected), `connected`, or `failed` (the helper couldn't answer the offer).
+    /// connected), `connected`, or `failed` (the helper couldn't answer the offer, or its stream failed).
     pub outcome: &'static str,
+    /// Why it failed, when the helper said.
+    pub error: Option<ScreenError>,
     /// Through TURN servers the cloud handed out.
     pub relay: bool,
     pub seconds: i64,
@@ -148,6 +183,9 @@ impl EndedViewer {
     pub fn fields(&self) -> serde_json::Map<String, Value> {
         let mut p = self.summary.fields();
         p.insert("outcome".into(), self.outcome.into());
+        if let Some(error) = self.error {
+            p.insert("error".into(), json!(error));
+        }
         p.insert("relay".into(), self.relay.into());
         p.insert("seconds".into(), self.seconds.into());
         p
@@ -156,15 +194,16 @@ impl EndedViewer {
 
 impl Viewer {
     fn ended(&mut self, now: i64) -> EndedViewer {
-        let outcome = match self.state {
-            ViewerState::Prepared => "abandoned",
-            ViewerState::Started => "not_connected",
+        let (outcome, error) = match self.state {
+            ViewerState::Prepared => ("abandoned", None),
+            ViewerState::Started => ("not_connected", None),
             #[cfg(any(unix, test))]
-            ViewerState::Connected => "connected",
-            ViewerState::Failed => "failed",
+            ViewerState::Connected => ("connected", None),
+            ViewerState::Failed(error) => ("failed", error),
         };
         EndedViewer {
             outcome,
+            error,
             relay: !self.ice.ice_servers.is_empty(),
             seconds: (now - self.opened_at).max(0) / 1000,
             summary: std::mem::take(&mut self.summary),
@@ -172,7 +211,7 @@ impl Viewer {
     }
 
     fn started(&self) -> bool {
-        !matches!(self.state, ViewerState::Prepared | ViewerState::Failed)
+        !matches!(self.state, ViewerState::Prepared | ViewerState::Failed(_))
     }
 
     #[cfg(any(unix, test))]
@@ -180,10 +219,12 @@ impl Viewer {
         self.state == ViewerState::Connected
     }
 
+    fn failed(&self) -> bool {
+        matches!(self.state, ViewerState::Failed(_))
+    }
+
     fn expired(&self, now: i64) -> bool {
-        self.state == ViewerState::Failed
-            || self.ice.expires_at <= now
-            || (!self.started() && self.pending_until <= now)
+        self.closing || self.failed() || self.ice.expires_at <= now || (!self.started() && self.pending_until <= now)
     }
 }
 

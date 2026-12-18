@@ -604,7 +604,8 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
         asked.find(|e| e["data"]["text"].as_str().is_some_and(|t| t.contains(words))).expect("the request").clone()
     };
     assert_eq!(asked("which queue?")["data"]["request"]["level"], "auto");
-    assert!(asked("which cache?")["data"]["request"]["level"].is_null(), "no limit of the app's own: Allow");
+    // Kept even at Allow: a request from elsewhere that keeps no level reads as Ask.
+    assert_eq!(asked("which cache?")["data"]["request"]["level"], "allow", "no limit of the app's own: Allow");
 
     // Closed to X, Bo hears nothing; and its own bot is asked with ask_chat.
     rule(&host, "read").await;

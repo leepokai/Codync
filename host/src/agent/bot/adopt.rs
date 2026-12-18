@@ -3,7 +3,6 @@
 //! turn it can't take over is resumed as before (`resume_interrupted`), with the kept agent stopped first, so no
 //! session ever has two.
 
-use super::updates::Answer as CardAnswer;
 use super::{Actor, Conn, Done, HostTurn, Inflight, Seg};
 use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Tie, Unkept};
 use crate::hub::BotStatus;
@@ -60,6 +59,8 @@ impl Actor {
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
     pub(super) async fn drop_kept(&mut self, kept: &Kept, why: Unkept) {
         self.report_kept(Keeping::Failed(why));
+        // Their calls end with the agent.
+        crate::actions::turn_ended(&self.hub, &self.cfg.id, true);
         self.conn = None;
         shim::stop(kept).await;
     }
@@ -86,6 +87,9 @@ impl Actor {
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
         self.asked_again(&kept.cards);
+        // Its calls waiting on Codync's own actions still wait: their cards are this turn's.
+        let pending = crate::actions::pending_of(&self.hub, &self.cfg.id);
+        self.action_cards = pending.into_iter().filter_map(|row| row.card).collect();
         await_answer(answer, done_tx);
         Ok(())
     }
@@ -242,8 +246,6 @@ impl Actor {
     /// What ties an agent no turn runs on to this process ([`Self::leave_idle`]), if anything.
     fn idle_tie(&self, conn: &Conn) -> Option<Tie> {
         idle_tie(&IdleWaits {
-            // The agent's own requests and questions don't: the shim asks the next host again.
-            cards: self.perms.values().any(|answer| matches!(answer, CardAnswer::Codync(_))),
             request: self.active_group.is_some() || self.active_workflow.is_some(),
             ceiling: self.hub.ceilings.holds(&self.cfg.id),
             compaction: self.compacting.is_some(),
@@ -322,8 +324,7 @@ impl Actor {
 
     /// The cards waiting on the agent's own requests: its permission requests and its questions.
     fn agents_cards(&self) -> Vec<String> {
-        let perms = self.perms.iter().filter(|(_, answer)| matches!(answer, CardAnswer::Agent(_))).map(|(id, _)| id);
-        perms.chain(self.asked.keys()).cloned().collect()
+        self.perms.keys().chain(self.asked.keys()).cloned().collect()
     }
 
     /// The cards the last host left waiting on the agent's requests, which the shim sends again to this host (new
@@ -355,8 +356,6 @@ impl Actor {
 /// What waits on this process for an agent no turn runs on ([`idle_tie`]).
 #[derive(Default)]
 struct IdleWaits {
-    /// A card or question waiting on the user.
-    cards: bool,
     /// A group turn or a workflow step it answers.
     request: bool,
     /// A network rule's ceiling over the work it goes on with: memory only, so the next host would answer its requests
@@ -373,7 +372,6 @@ struct IdleWaits {
 /// What of `w` ties the agent to this process, if anything; the first that does.
 fn idle_tie(w: &IdleWaits) -> Option<Tie> {
     [
-        (w.cards, Tie::Card),
         (w.request, Tie::Request),
         (w.ceiling, Tie::Ceiling),
         (w.compaction, Tie::Compaction),

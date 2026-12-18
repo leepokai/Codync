@@ -28,6 +28,7 @@ mod elicitations;
 mod fallback;
 mod fast_mode;
 mod files;
+mod folder_trust;
 mod fork;
 mod handover;
 mod held;
@@ -76,7 +77,7 @@ use crate::chat::memory;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow};
-use codync_agent::acp::{self, Acp, Capabilities, Incoming};
+use codync_agent::acp::{self, Acp, Capabilities, Incoming, Request};
 use codync_agent::config::FastModeSupport;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -183,6 +184,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         unheard: Vec::new(),
         files: files::FileShares::default(),
         perms: HashMap::new(),
+        action_cards: HashSet::new(),
         asked: HashMap::new(),
         open_card: None,
         stop_requested: false,
@@ -245,6 +247,9 @@ pub(crate) struct Conn {
     command: String,
     /// True when this process was started with Antigravity's `--dangerously-skip-permissions` flag.
     pub(crate) turbo: bool,
+    /// Started with its agent's trust flag (`agent::folder_trust`): a process started before the user trusted the
+    /// folder stops before the next turn, so the next one gets it.
+    pub(crate) trusted: bool,
     /// What the agent said it can do with sessions besides creating them. A reopened session's replay is thrown away
     /// (`drop_replay`), as the host keeps the chat itself.
     sessions: Capabilities,
@@ -466,8 +471,10 @@ struct Actor {
     // one joined, refused, still drops it; ACP doesn't say which step read the message.
     unheard: Vec<Queued>,
     files: files::FileShares,
-    /// permission entry id -> who waits for the answer
-    perms: HashMap<String, updates::Answer>,
+    /// Permission card id -> the agent's request waiting for the user's answer.
+    perms: HashMap<String, Request>,
+    /// The cards of Codync's own actions this turn asked (`crate::actions`), answered on their rows.
+    action_cards: HashSet<String>,
     /// Decision card id -> the agent's own question (`elicitations`) waiting for this turn's choice.
     asked: HashMap<String, decisions::Asked>,
     /// `request_decision`'s card, open until the user answers: their press or next message becomes the asker's next
@@ -603,7 +610,7 @@ impl Actor {
                     if let Some(conn) = &self.conn {
                         conn.acp.ack(&conn.rx).await;
                     }
-                    self.expire_abandoned().await;
+                    self.expire_abandoned_decisions();
                     if self.active_workflow.is_some() && self.turn.is_some() && self.routine_deadline.is_some_and(|deadline| Instant::now() >= deadline) && !self.routine_timed_out {
                         self.routine_timed_out = true;
                         self.stop_requested = true;
@@ -626,12 +633,16 @@ impl Actor {
             }
         }
         // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
-        self.leave_running().await;
+        let kept = self.leave_running().await;
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
         self.complete_group(Err(anyhow!("bot shut down")));
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it.
         self.expire_perms();
+        // A kept agent's calls wait on theirs across the restart.
+        if !kept {
+            self.expire_action_cards(self.hub.is_stopping());
+        }
         if let Some(c) = self.conn.take() {
             c.acp.kill().await;
         }
@@ -667,6 +678,14 @@ impl Actor {
         data["author"] = self.author().into();
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
+        }
+        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld.
+        let held = self.hub.ceilings.held(&self.cfg.id);
+        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.access().is_ceiling() {
+            crate::chat::work::level::stamp(&mut data, held.access());
+            if held.away {
+                data[crate::chat::work::level::ELSEWHERE] = true.into();
+            }
         }
         self.hub.add_entry(&self.lane, kind, turn, &data)
     }
@@ -920,6 +939,7 @@ for line in sys.stdin:
             unheard: Vec::new(),
             files: super::files::FileShares::default(),
             perms: std::collections::HashMap::new(),
+            action_cards: std::collections::HashSet::new(),
             asked: std::collections::HashMap::new(),
             open_card: None,
             stop_requested: false,

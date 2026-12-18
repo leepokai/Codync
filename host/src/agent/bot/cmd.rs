@@ -17,6 +17,11 @@ pub enum StartedBy {
 }
 
 pub enum Cmd {
+    /// The user said Not now on the card asking whether the bot's agent (as the chat names it: `name`) may trust its
+    /// folder (`market::folder_trust`): it stops, saying why.
+    FolderNotTrusted {
+        name: String,
+    },
     /// A connector the bot has on was edited or set up: its agent starts again for its next turn (`restart_stale`).
     RefreshTools,
     /// A cloud computer's keeper started again, forgetting the grants the agent was started with.
@@ -161,11 +166,17 @@ pub enum Cmd {
         entry_id: String,
         option_id: Option<String>,
     },
-    /// A Codync tool asks the user before it acts (`chat::manage`), on the agent's kind of approval card.
-    Approve {
+    /// One of Codync's own actions asks the user before it runs (`crate::actions`): its approval card, on the agent's
+    /// kind of card, names the action's row. The reply is the card's id.
+    ShowAction {
         title: String,
         detail: String,
-        reply: tokio::sync::oneshot::Sender<bool>,
+        action: String,
+        reply: super::Handover<String>,
+    },
+    /// An action's card this actor posted no longer waits (pressed or expired), for its status line.
+    CardSettled {
+        entry_id: String,
     },
     /// The bot's main session starts over: who asked decides whether the chat shows it.
     NewSession(StartedBy),

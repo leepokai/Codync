@@ -380,6 +380,14 @@ pub enum Event {
     /// card's; `stage`: `switched` when the bot moved to another agent or login, `answered` when its own agent answered
     /// with the card still there, which is bug #1118, fixed in 2.64.3).
     StaleSignInCard,
+    /// A bot's agent refused a folder it doesn't trust (Cursor's "Workspace Trust Required"), so a card asks the user
+    /// whether it may (`agent`, `place`: `chat` or `thread`). Bug: every untrusted folder failed to start, fixed in
+    /// 2.65.0; the turn's failure category is `folder_untrusted`.
+    FolderTrustAsked,
+    /// The user trusted the folder on that card (`agent`, `place`).
+    FolderTrustGranted,
+    /// The user said Not now on that card (`agent`, `place`).
+    FolderTrustDeclined,
     ConnectionRequestExpired,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
@@ -496,6 +504,12 @@ pub enum Event {
     /// (`spoke`, `silent`, `failed`, `dropped`, `left`), `fellBack` (a report that went to the bot's own chat
     /// instead), `asked` (the members its words @-mentioned, each asked once).
     GroupSpoke,
+    /// A turn in a room was shown that messages held further than it are there, not their words (`count`,
+    /// `conversation`: two bots' conversation) (`group::member_prompt`).
+    RoomWordsWithheld,
+    /// A request from elsewhere kept no level, so a host restart held its turn as Ask (`step`: `request`, `answer`)
+    /// (`team::restart`).
+    HeldLevelLost,
     /// A bot called `message_bot` in a group chat, which refused it (it @-mentions there instead).
     GroupMessageBotRefused,
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
@@ -672,6 +686,9 @@ pub enum Event {
     /// One of Codync's own actions a bot asked for (a dev server, a team change) went ahead by its mode or waited on a
     /// card (`OwnAction`, `Approved`).
     OwnActionApproval,
+    /// One of Codync's own actions on its card moved on (`crate::actions`): `kind`, `outcome` (approved, denied,
+    /// expired, done, failed) and whether a host that started since finished it (`restored`).
+    StoredAction,
     /// A coding agent's session used its Network mailbox (`SessionAction`, with the agent's kind).
     NetworkSession,
     /// One of the account's cloud assistant apps was first seen here, renamed or forgotten (`AssistantAction`).
@@ -877,6 +894,9 @@ impl Event {
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
             Self::StaleSignInCard => "stale_sign_in_card",
+            Self::FolderTrustAsked => "folder_trust_asked",
+            Self::FolderTrustGranted => "folder_trust_granted",
+            Self::FolderTrustDeclined => "folder_trust_declined",
             Self::ConnectionRequestExpired => "connection_request_expired",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
@@ -924,6 +944,8 @@ impl Event {
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::GroupTurnLimited => "group_turn_limited",
             Self::GroupSpoke => "group_spoke",
+            Self::RoomWordsWithheld => "room_words_withheld",
+            Self::HeldLevelLost => "held_level_lost",
             Self::GroupMessageBotRefused => "group_message_bot_refused",
             Self::BackgroundWaited => "background_waited",
             Self::DevServerStarted => "dev_server_started",
@@ -1023,6 +1045,7 @@ impl Event {
             Self::QueuedMessageRestored => "queued_message_restored",
             Self::CardAskedAgain => "card_asked_again",
             Self::OwnActionApproval => "own_action_approval",
+            Self::StoredAction => "stored_action",
             Self::NetworkSession => "network_session",
             Self::AssistantClient => "assistant_client",
             Self::AssistantTool => "assistant_tool",

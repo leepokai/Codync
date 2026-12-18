@@ -407,6 +407,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.delete_bot(str_arg(&b, "botId")?)?;
             json!({})
         }
+        // The user's answer on a folder trust card (`market::folder_trust`): `trust` true lets the bot's agent trust
+        // the folder from now on, false is Not now.
+        "answerFolderTrust" => {
+            let id = str_arg(&b, "entryId")?.to_owned();
+            let trust = b["trust"].as_bool().context("`trust` is required")?;
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || crate::market::folder_trust::answer(&hub, &id, trust)).await??
+        }
         // The user's answer about using the bot's default project's own agent config in its chat (`on`), from the
         // chat's offer (`via` `offer`) or its settings.
         "setProjectSettings" => {
@@ -751,6 +759,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "respondDecision" => {
             crate::chat::decision::respond(hub, str_arg(&b, "entryId")?, str_arg(&b, "option")?, None).await?
         }
+        // The bridge asks what a call whose answer broke off did (`crate::actions`).
+        crate::actions::AWAIT => crate::actions::await_call(hub, str_arg(&b, "botId")?, str_arg(&b, "callId")?).await?,
         "respondPermission" => {
             let entry_id = str_arg(&b, "entryId")?;
             let e = hub.store.entry(entry_id).ok_or_else(|| anyhow!("unknown card"))?;

@@ -3076,5 +3076,10 @@
   "Restore default": "還原預設",
   "Messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it.": "你的 thread 和 bot 在這裡互傳的訊息，包括回覆。你自己寫的、聊天交給自己 thread 的工作，以及 thread 的回報都不受限。",
   "The first rule that matches decides. Answers to this computer's own messages always get in.": "由第一條符合的規則決定。回覆這臺電腦自己送出的訊息一律可以進來。",
-  "←/→ level · d default · n add rule · esc back": "←/→ 等級 · d 還原預設 · n 新增規則 · esc 返回"
+  "←/→ level · d default · n add rule · esc back": "←/→ 等級 · d 還原預設 · n 新增規則 · esc 返回",
+  "Trust": "信任",
+  "Trusted": "已信任",
+  "Not trusted": "未信任",
+  "trusts": "信任",
+  "The answer didn't reach the computer. Try again.": "回答沒有送到電腦。請再試一次。"
 }

@@ -327,6 +327,8 @@ public struct ConnectionRequest: Codable, Hashable, Sendable {
     public var entryIds: [String]?
     /// App requests: the app's logo, when Composio lists it.
     public var logo: String?
+    /// Folder trust requests: the folder the agent asks to trust.
+    public var folder: String?
 }
 
 /// A saved website or app login; the password stays on the computer.
@@ -355,6 +357,14 @@ public extension HostClient {
         struct Body: Encodable { var entryId: String; var connectorId: String?; var value: String?; var username: String? }
         struct Response: Decodable { var entry: Entry }
         let _: Response = try await call("connectorRequestFinish", Body(entryId: entryId, connectorId: connectorId, value: value, username: username), timeout: 120)
+    }
+
+    /// Answers a folder trust card; the host trusts the folder (or not) and returns the updated card.
+    func answerFolderTrust(_ entryId: String, trust: Bool) async throws -> Entry {
+        struct Body: Encodable { var entryId: String; var trust: Bool }
+        struct Response: Decodable { var entry: Entry }
+        let res: Response = try await call("answerFolderTrust", Body(entryId: entryId, trust: trust), timeout: 120)
+        return res.entry
     }
 
     func logins() async throws -> [SavedLogin] {

@@ -173,7 +173,7 @@ export from a matching offline copy. [Review in #606](https://github.com/leepoka
   turns to give back its processes, or because it dropped Codync's MCP servers, and why; an idle stop also says what set
   its wait and how many minutes it was), `agent_idle_held` (an idle agent kept running, sessions and all, for something it runs detached; once per process), `agent_registry_missing` (a host with no saved copy of the ACP registry couldn't download it, and when a later try did), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
   2.x build standing in for it, or why it couldn't be) and `agent_server_started` (whether Antigravity started on
-  `agy acp` or on its registry build, and why not `agy`), the phone channel
+  `agy acp` or on its registry build, and why not `agy`; Kimi Code's start that skipped the archived Kimi CLI's `kimi`), the phone channel
   reports pairing and daily phone connections, and the host reports its own start. Each event
   carries its own `timestamp` and `uuid` (a resent batch counts once) and the computer's key
   (`computer`, a hash of its id); batches go to `/batch/` every 30 s and once more when the

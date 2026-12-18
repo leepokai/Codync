@@ -248,7 +248,7 @@ async fn ask_member(
         }
     };
     let members = members(hub, group);
-    let (prompt, shown) = ask(hub, group, &members, member, lane, fresh, what.lead.as_deref())?;
+    let (prompt, shown) = ask(hub, group, &members, member, lane, (fresh, what.hold), what.lead.as_deref())?;
     asked.insert(member.id.clone(), shown);
     let (reply, answer) = oneshot::channel();
     let kind = what.kind;
@@ -393,7 +393,8 @@ pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
     let group = group(hub, &turn.lane.chat)?;
     let members = members(hub, &group);
     let me = members.iter().find(|m| m.id == me).ok_or_else(|| anyhow!("no longer in the group"))?;
-    (turn.prompt, turn.shown) = ask(hub, &group, &members, me, &turn.lane, turn.fresh, turn.asked.lead.as_deref())?;
+    (turn.prompt, turn.shown) =
+        ask(hub, &group, &members, me, &turn.lane, (turn.fresh, turn.asked.hold), turn.asked.lead.as_deref())?;
     if turn.asked.kind == TurnKind::Room {
         turn.answers = answers(&since_last_user_message(hub, &turn.lane)?);
     }
@@ -405,18 +406,19 @@ pub(super) fn group(hub: &Hub, id: &str) -> Result<BotConfig> {
 }
 
 /// `me`'s prompt for a turn in the room, and the newest message it shows (its `seq`). `fresh`: its group chat's
-/// session is new. `lead`: what it speaks up about ([`speak`]).
+/// session is new; `hold`: what holds the turn, whose room lines show only words it may read. `lead`: what it speaks
+/// up about ([`speak`]).
 fn ask(
     hub: &Hub,
     group: &BotConfig,
     members: &[BotConfig],
     me: &BotConfig,
     lane: &Lane,
-    fresh: bool,
+    (fresh, hold): (bool, Hold),
     lead: Option<&str>,
 ) -> Result<(String, i64)> {
     let shown = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
-    Ok((member_prompt(hub, group, members, me, lane, fresh, lead)?, shown))
+    Ok((member_prompt(hub, group, members, me, lane, (fresh, hold), lead)?, shown))
 }
 
 /// The skills any of the group's members has on: what a `/<id>` in the room can ask for.
@@ -553,7 +555,7 @@ fn member_prompt(
     members: &[BotConfig],
     me: &BotConfig,
     lane: &Lane,
-    fresh: bool,
+    (fresh, hold): (bool, Hold),
     lead: Option<&str>,
 ) -> Result<String> {
     let peers: Vec<&BotConfig> = members.iter().filter(|m| m.id != me.id).collect();
@@ -587,8 +589,9 @@ fn member_prompt(
          you need their answer or action, and only then."
             .to_owned()
     };
-    // A conversation with a less trusted computer doesn't hear the user's own chat.
-    let limited = crate::chat::team::conversation::limited(&hub.store, group);
+    // A conversation with a less trusted computer doesn't hear the user's own chat, nor does a turn on words from
+    // elsewhere that came in where it is (an answer to a request this bot sent on from here).
+    let limited = hold.away || crate::chat::team::conversation::limited(&hub.store, group);
     // Two bots of the user's help each other from what they know; a room, or a stranger's computer, gets none of it.
     let private = if group.conversation.is_some() && !limited {
         "You may answer from what you know of your own chat with the user: share what a request needs of it and no \
@@ -620,8 +623,14 @@ fn member_prompt(
     let room = if lines.is_empty() {
         room.ours("No new messages in the room since your last turn.")
     } else {
+        let withheld = lines.iter().filter(|e| !covers(hold, e)).count();
+        if withheld > 0 {
+            let properties = serde_json::json!({"count": withheld, "conversation": group.conversation.is_some()});
+            let properties = properties.as_object().cloned().unwrap_or_default();
+            crate::analytics::capture(hub, crate::analytics::Event::RoomWordsWithheld, properties);
+        }
         let room = room.ours("New messages in the room (oldest first):");
-        lines.iter().fold(room, |room, e| room.child(&line(hub, group, e, me)))
+        lines.iter().fold(room, |room, e| room.child(&line(hub, group, e, me, hold)))
     };
     out.push(room.to_string());
     out.push(String::new());
@@ -649,17 +658,39 @@ fn member_prompt(
     Ok(out.join("\n"))
 }
 
+/// What a turn reads of a room message held further than it: that it is there, never its words, which wait for a turn
+/// held as strictly.
+const WITHHELD: &str = "(A message held to a lower level by the user's access rules: it gets a turn of its own.)";
+
+/// Whether a turn held by `hold` may read the words of room message `e`: held as strictly, and kept from messaging on
+/// where they came from elsewhere.
+fn covers(hold: Hold, e: &Entry) -> bool {
+    use crate::chat::team::conversation::{from_elsewhere, held};
+    let access = hold.access();
+    crate::access::stricter(held(&e.data), access) == access && (hold.away || !from_elsewhere(&e.data))
+}
+
+/// What the user's message `e` quotes (`replyTo`), as a turn held by `hold` reads it: of a message held further,
+/// that it is there ([`WITHHELD`]).
+fn quoted(hub: &Hub, e: &Entry, hold: Hold) -> serde_json::Value {
+    let quote = &e.data["replyTo"];
+    match quote["id"].as_str().and_then(|id| hub.store.entry(id)).filter(|of| !covers(hold, of)) {
+        Some(of) => crate::chat::replies::quote_of(&of.id, quote["author"].as_str().unwrap_or_default(), WITHHELD),
+        None => quote.clone(),
+    }
+}
+
 /// A room line: a `<room_message>` with its message's id, which `send_message` and `send_file` take as `reply_to`,
-/// and who said it (`user`, a participant, or `… (you)`).
-fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> Element {
-    let text = e.data["text"].as_str().unwrap_or_default();
+/// and who said it (`user`, a participant, or `… (you)`); words `hold` doesn't cover show as [`WITHHELD`].
+fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, hold: Hold) -> Element {
+    let text = if covers(hold, e) { e.data["text"].as_str().unwrap_or_default() } else { WITHHELD };
     let reacted = crate::chat::reactions::describe(hub, e);
     let message = Element::new(Tag::RoomMessage).attr("id", &e.id);
     if e.kind == EntryKind::User.as_str() {
         // As in the member's own chat (its skills), with the files the group keeps.
         let root = crate::chat::uploads::root(group);
         let message = message.attr("from", "user");
-        let message = message.children(crate::chat::replies::note(hub, &me.id, &e.data["replyTo"]).as_ref());
+        let message = message.children(crate::chat::replies::note(hub, &me.id, &quoted(hub, e, hold)).as_ref());
         let mut asked =
             crate::chat::prompt::of_message(&hub.store, crate::market::Askable::codync(&me.skills), &root, &e.data);
         asked.words.push_str(&reacted);

@@ -6,6 +6,7 @@ struct ConnectionRequestCard: View {
     let entry: Entry
     let request: ConnectionRequest
     @Environment(BotStore.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let signInFlow = ConnectorSignInFlow()
     @State private var app: ComposioApp?
     @State private var item: MarketConnector?
@@ -16,6 +17,7 @@ struct ConnectionRequestCard: View {
     @State private var error: String?
 
     private var pending: Bool { request.status == "pending" }
+    private var folderTrust: Bool { request.kind == "folderTrust" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -24,7 +26,8 @@ struct ConnectionRequestCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(request.title).font(.body.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
                     if let text = entry.data.text {
-                        Text(text).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(2)
+                        // A folder trust card's text explains the risk, so it is shown whole.
+                        Text(text).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(folderTrust ? nil : 2)
                     }
                 }
                 Spacer(minLength: 8)
@@ -32,7 +35,9 @@ struct ConnectionRequestCard: View {
             }
             WorkThreadLine(data: entry.data)
             // The card has no fill, so each field gets one.
-            if pending, request.kind == "login" {
+            if pending, folderTrust {
+                FolderTrustActions(entry: entry)
+            } else if pending, request.kind == "login" {
                 TextField(L10n.tr("Username or email"), text: $username)
                     .plainTextInput()
                     .pill(fill: Palette.bubbleAgent)
@@ -58,6 +63,7 @@ struct ConnectionRequestCard: View {
         // A card, not a banner: full width on a phone, capped on wider screens.
         .frame(maxWidth: 400, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: request.status)
         .textFieldStyle(.plain)
         .codyncSheet(item: $item) { item in
             ConnectorDetailSheet(item: item, from: .chat, requestId: entry.id) { self.item = nil }
@@ -73,7 +79,7 @@ struct ConnectionRequestCard: View {
     /// The agent, website or service the request is for.
     @ViewBuilder private var logo: some View {
         switch request.kind {
-        case "agent":
+        case "agent", "folderTrust":
             let backend = model.hello?.backends.first { $0.id == request.backend }
             AgentIcon(registry: backend?.registry ?? request.backend, size: 26)
                 .frame(width: 46, height: 46)
@@ -89,7 +95,10 @@ struct ConnectionRequestCard: View {
     }
 
     @ViewBuilder private var trailing: some View {
-        if pending {
+        if pending, folderTrust {
+            // Its Trust / Not now sit under the text (FolderTrustActions).
+            EmptyView()
+        } else if pending {
             HStack(spacing: 6) {
                 if busy { Spinner() }
                 Button(L10n.tr(connectTitle)) { connect() }
@@ -99,7 +108,7 @@ struct ConnectionRequestCard: View {
         } else {
             HStack(spacing: 6) {
                 if request.status == "ready" { Image(systemName: "checkmark").fontWeight(.semibold) }
-                Text(L10n.tr(request.status == "ready" ? doneTitle : request.status == "expired" ? "Expired" : "Cancelled"))
+                Text(L10n.tr(doneStatus))
             }
             .font(.subheadline)
             .foregroundStyle(Palette.secondary)
@@ -118,7 +127,18 @@ struct ConnectionRequestCard: View {
         switch request.kind {
         case "agent": "Signed in"
         case "login": "Saved"
+        case "folderTrust": "Trusted"
         default: "Connected"
+        }
+    }
+
+    /// What a card no longer pending says it ended as.
+    private var doneStatus: String {
+        switch request.status {
+        case "ready": doneTitle
+        case "expired": "Expired"
+        case "declined" where folderTrust: "Not trusted"
+        default: "Cancelled"
         }
     }
 

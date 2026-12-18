@@ -36,8 +36,8 @@ to gate-<pr>.json in a temp folder of this user's (codync-gate-<uid>), each fail
 (its failed jobs' log tails beside run-<id>.json), 2 the budget ran out. --approve-ci SHA pins the gate to SHA, a commit whose whole
 diff has had its security check (docs/guides/security-check.md), and approves fork CI runs awaiting approval while
 the PR's head is SHA.
-A pull request into main (a release) also needs the iPhone's macOS checks, which pull requests into dev never run
-(RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled. A `fix:` pull request into dev
+A pull request into main (a release) also needs the iPhone's macOS checks, which pull requests into dev never run,
+and the upstream agent check on every agent (RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled. A `fix:` pull request into dev
 likewise needs its Prove check (.github/workflows/prove.yml). `proven` says that check saw the PR's tests fail without
 its fix (never for a PR that edits the check itself, PROVE_PATHS); --require-proven isn't ready without it.
 `infra_failing` names the failing checks (and their job ids) whose job stopped downloading or installing, before its tests ran (kind()):
@@ -111,10 +111,12 @@ SENSITIVE = (
 # review that answered but whose findings weren't posted still fails.
 ADVISORY = {("Claude review", "review")}
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
-# (workflow, job) of the iPhone's macOS checks: kit.yml and ios-e2e.yml run only on pull requests into main
-# (docs/guides/test-stack.md#phones-in-ci). A sharded job's checks are named "<job> · <i> of <n>" (SHARD): it has
-# passed once each of its n shards has.
-RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "iPhone simulator"), ("iOS e2e", "iphone-reconnect"))
+# (workflow, job) of the checks a release needs beyond dev's: the iPhone's macOS checks (kit.yml and ios-e2e.yml run only
+# on pull requests into main, docs/guides/test-stack.md#phones-in-ci) and the upstream agent check with every agent,
+# Cursor's real turn its own job (agent-upstream.yml, on each push to a release/* branch: docs/guides/test-stack.md#upstream-agents). A sharded job's
+# checks are named "<job> · <i> of <n>" (SHARD): it has passed once each of its n shards has.
+RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "iPhone simulator"), ("iOS e2e", "iphone-reconnect"),
+                  ("agent-upstream", "check"), ("agent-upstream", "cursor"))
 SHARD = re.compile(r"^(.+) · \d+ of (\d+)$")
 # A `fix:` title, whose Prove check must pass (prove.yml's own condition).
 FIX = re.compile(r"(?i)^fix(\(|:|!:)")

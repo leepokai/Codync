@@ -112,6 +112,10 @@ impl X11 {
     /// The whole screen with its pointer, from the display's one capture (started if none runs).
     pub fn source(&self) -> Result<gst::Element> {
         let mut capture = self.capture.lock().unwrap_or_else(PoisonError::into_inner);
+        // One that failed is stopped before the next opens the display.
+        if capture.as_ref().is_some_and(capture::Capture::failed) {
+            *capture = None;
+        }
         let capture = match &mut *capture {
             Some(c) => c,
             none @ None => none.insert(capture::Capture::start(&self.name)?),
@@ -147,6 +151,15 @@ impl X11 {
                     Ok(_) => {}
                     Err(error) => {
                         tracing::error!(display = x.name, %error, "lost the X display");
+                        // Each stream it fed fails as its capture's, so the host and viewers hear why.
+                        if let Some(capture) =
+                            &*x.capture.lock().unwrap_or_else(PoisonError::into_inner)
+                        {
+                            capture.fail();
+                        }
+                        // sleep-ok: lets the helper end those sessions and tell the host before it quits.
+                        // ponytail: a fixed wait; quit through the host link's shutdown if a notice is ever lost.
+                        std::thread::sleep(std::time::Duration::from_secs(1));
                         std::process::exit(1);
                     }
                 }

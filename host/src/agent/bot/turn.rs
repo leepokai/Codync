@@ -597,7 +597,7 @@ impl Actor {
         match (&done, stop_reason.as_str()) {
             (Err(e), _) if !self.stop_requested => {
                 let tail = self.exit_tail.take().filter(|t| !t.is_empty());
-                if !self.invite_sign_in(e) {
+                if !self.invite_folder_trust(e) && !self.invite_sign_in(e) {
                     let detail = tail.map(|t| format!("\n\n{}", acp::truncate(&t, 1200))).unwrap_or_default();
                     self.failure_notice(e, &format!("The agent failed: {e}{detail}"), "error");
                 }
@@ -822,6 +822,7 @@ impl Actor {
         self.end_seg(false);
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
+        self.expire_action_cards(false);
         for entry_id in self.tools.values() {
             if let Some(mut e) = self.hub.store.entry(entry_id)
                 && tool_open(&e.data)
@@ -830,6 +831,12 @@ impl Actor {
                 self.hub.set_entry(entry_id, &e.data);
             }
         }
+    }
+
+    /// The turn's cards of Codync's own actions expire with it (`restarted`: its agent goes with the host).
+    pub(super) fn expire_action_cards(&mut self, restarted: bool) {
+        self.action_cards.clear();
+        crate::actions::turn_ended(&self.hub, &self.cfg.id, restarted);
     }
 
     /// Expires the permission cards still unanswered: no one can answer them once their turn, or the actor, is

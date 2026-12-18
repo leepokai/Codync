@@ -20,6 +20,7 @@ impl Actor {
     pub(super) async fn on_cmd(&mut self, cmd: Cmd, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
         match cmd {
             Cmd::RefreshTools => self.restart_stale(),
+            Cmd::FolderNotTrusted { name } => self.folder_not_trusted(&name),
             Cmd::KeeperRestarted => self.keeper_restarted().await,
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
             Cmd::TaskReport(report) => self.enqueue(Queued::TaskReport(report), done_tx).await,
@@ -118,7 +119,10 @@ impl Actor {
             }
             Cmd::TaskOver => {}
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
-            Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
+            Cmd::ShowAction { title, detail, action, reply } => {
+                reply.answer(|| self.show_action(&title, &detail, &action));
+            }
+            Cmd::CardSettled { entry_id } => self.card_settled(&entry_id),
             Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
                 // workflow steps still run, each in its own.
@@ -386,6 +390,8 @@ impl Actor {
         for id in ids {
             self.answer_permission(&id, None).await;
         }
+        crate::actions::turn_stopped(&self.hub, &self.cfg.id);
+        self.action_cards.clear();
         if let (Some(c), Some(sid)) = (&self.conn, &self.turn_session) {
             let _ = c.acp.session(sid).cancel().await;
             let unspoken = self.agent_text.is_empty() && self.tools.is_empty() && matches!(self.seg, Seg::None);
@@ -599,17 +605,7 @@ impl Actor {
                         matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
-                    // Another computer's text holds the turn to what its rules allow: what this one was asked with,
-                    // and what its conversation's other side may do, whoever the turn answers.
-                    let held = crate::chat::team::conversation::ceiling(&self.hub.store, &turn.lane.chat);
-                    let asked = turn.asked.hold;
-                    let hold = if held.is_ceiling() {
-                        let access = crate::access::stricter(asked.without_row(), held);
-                        crate::chat::team::Hold::all(access).with_row(asked.row)
-                    } else {
-                        asked
-                    };
-                    self.hub.ceilings.hold(&self.cfg.id, hold);
+                    self.hub.ceilings.hold(&self.cfg.id, turn.asked.hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {
@@ -682,7 +678,7 @@ impl Actor {
             self.report_turn(false, Some(e), "start_failed");
         }
         self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
-        if !self.invite_sign_in(e) {
+        if !self.invite_folder_trust(e) && !self.invite_sign_in(e) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
@@ -725,6 +721,7 @@ impl Actor {
             r.session = None;
         });
         self.wait_for_sign_in(goes_on.as_ref());
+        self.wait_for_folder_trust(goes_on.as_ref());
         self.hub.end_turn(&self.cfg.id);
     }
 
@@ -840,14 +837,11 @@ impl Actor {
     }
 
     /// Whether a host restart resumes the turn starting now. A room turn isn't (the room that waited is gone). Nor is a call's
-    /// opening (the call is over). A reply turn is, and so is a follow-up, which is gone from the list by now. A turn
-    /// held by its thread's level or a message's is resumed held (`Inflight::hold`); one under a conversation/network
-    /// rule isn't. Nor is a workflow step: its run doesn't outlive the host.
+    /// opening (the call is over). A reply turn is, and so is a follow-up, which is gone from the list by now. A held
+    /// turn is resumed held (`Inflight::hold`), words from elsewhere included. Nor is a workflow step: its run doesn't
+    /// outlive the host.
     pub(super) fn resumes(&self) -> bool {
-        !self.hub.ceilings.held(&self.cfg.id).conversation
-            && self.active_group.is_none()
-            && self.host_turn.is_none_or(HostTurn::resumed)
-            && self.active_workflow.is_none()
+        self.active_group.is_none() && self.host_turn.is_none_or(HostTurn::resumed) && self.active_workflow.is_none()
     }
 
     /// Marks a turn in the bot's own chat as running across host restarts (see [`Self::resume_interrupted`]); a

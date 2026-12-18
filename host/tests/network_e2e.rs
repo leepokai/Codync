@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 struct Host {
     child: Child,
@@ -473,6 +473,58 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
         .await;
     let text = stopped["data"]["text"].as_str().unwrap();
     assert!(text.contains("hold it to a lower level"), "{text}");
+}
+
+/// A request from a computer under `ask` holds its own turn alone: a restart ends it, never runs it free, and the
+/// user's own message in that conversation then runs as the bot is set.
+#[tokio::test]
+async fn a_held_request_from_another_computer_holds_its_turn_alone() {
+    let (mut desk, laptop, reviewer, lead) = two_computers().await;
+    list_modes(&desk, "Reviewer", &["bypassPermissions", "default"]);
+    desk.call("updateBot", json!({"id": reviewer, "mode": "approveAll"})).await;
+    let rules = json!([{"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "ask"}]);
+    desk.call("setNetworkRules", json!({"rules": rules})).await;
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk PERMISSION held"})).await;
+    let conversation = desk.card().await["botId"].as_str().expect("the conversation's card").to_owned();
+
+    desk.restart(|_| {}).await;
+    let ended = |e: &Value| e["data"]["request"]["status"] == "failed";
+    let request = desk.wait_for(&conversation, ended).await;
+    assert_eq!(request["data"]["request"]["level"], "ask", "kept with the request");
+
+    // The user's own turn there approves by itself, as the bot is set: no card.
+    desk.call("send", json!({"botId": conversation, "text": "PERMISSION mine"})).await;
+    desk.wait_for(&conversation, |e| is_final(e) && e["data"]["text"] == "reply: group").await;
+}
+
+/// The turn that reads an answer from a computer under `ask` goes on held after a host restart.
+#[tokio::test]
+async fn a_turn_held_by_an_answer_from_another_computer_goes_on_held_after_a_restart() {
+    let (desk, mut laptop, _reviewer, lead) = two_computers().await;
+    list_modes(&laptop, "Lead", &["bypassPermissions", "default"]);
+    laptop.call("updateBot", json!({"id": lead, "mode": "approveAll"})).await;
+    let rules = json!([{"fromComputer": "desk", "fromAgent": "*", "toAgent": "*", "access": "ask"}]);
+    laptop.call("setNetworkRules", json!({"rules": rules})).await;
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk HOLD_REPLY"})).await;
+    let prompts =
+        || std::fs::read_to_string(common::folder(&laptop.home, "Lead").join("prompts.jsonl")).unwrap_or_default();
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while !prompts().contains("reply: HOLD_REPLY") {
+        assert!(Instant::now() < deadline, "the answer never came");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(switched(&laptop, "Lead"), ["default"]);
+    let before = switched(&laptop, "Lead").len();
+    laptop.restart(|_| {}).await;
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while switched(&laptop, "Lead").len() == before {
+        assert!(Instant::now() < deadline, "the turn didn't go on");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    std::fs::write(common::folder(&laptop.home, "Lead").join("release"), "").unwrap();
+    let after = switched(&laptop, "Lead")[before..].to_vec();
+    assert!(!after.iter().any(|m| m == "bypassPermissions"), "never freer than it was: {after:?}");
+    drop(desk);
 }
 
 /// The `session/fork` and `session/new` requests the agent of `bot` on `host` got, oldest first.

@@ -13,6 +13,7 @@ mod editor;
 mod events;
 mod fallbacks;
 mod find;
+mod folder_trust;
 mod forms;
 mod group_form;
 mod input;

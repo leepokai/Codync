@@ -158,6 +158,7 @@ impl Session {
         if trickle {
             crate::candidates::observe(&webrtc, &id, helper);
         }
+        watch_failures(&pipeline, &webrtc, &id, helper);
         crate::connection::observe(&webrtc, id, helper);
         pipeline
             .set_state(gst::State::Ready)
@@ -180,6 +181,16 @@ impl Session {
     pub fn close(self) {
         drop(self);
     }
+}
+
+/// Ends the session when its pipeline fails and tells the host why ([`crate::bus`]). Weak: the pipeline holds this.
+fn watch_failures(pipeline: &gst::Pipeline, webrtc: &gst::Element, id: &str, helper: &Arc<Helper>) {
+    let (helper, peer, id) = (Arc::downgrade(helper), webrtc.downgrade(), id.to_owned());
+    crate::bus::watch(pipeline, move |failure| {
+        if let (Some(helper), Some(peer)) = (helper.upgrade(), peer.upgrade()) {
+            helper.failed(&id, peer, failure);
+        }
+    });
 }
 
 /// Applies the viewer's messages in order. Its data channels' handlers hold its sender and it

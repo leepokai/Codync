@@ -171,6 +171,9 @@ def prompt(request):
         replies = find(text, "bot_reply")
         relayed = [r.body.split("\n", 1)[1] if r.get("outcome") == "replied" else "failed" for r in replies]
         reply = chain() if any("CHAIN" in r for r in relayed) else "Relayed: " + " | ".join(relayed)
+        # HOLD_REPLY: the reply turn runs until the test writes `release`.
+        while "HOLD_REPLY" in text and not pathlib.Path("release").exists() and not cancel.wait(0.01):
+            pass
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         # A text update can reach sync before the host handles turn completion.
         # Keep that interval deterministic when the bounded chain stops.

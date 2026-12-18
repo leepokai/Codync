@@ -12,6 +12,9 @@ pub(super) enum Held {
     Again,
     /// A sign-in card holds them until the user signs in to agent `backend` (as the chat names it: `name`).
     SignIn { name: String, backend: String },
+    /// A folder trust card holds them until the user lets agent `backend` (as the chat names it: `name`) trust the
+    /// folder (`market::folder_trust`).
+    FolderTrust { name: String, backend: String },
     /// The turn ended while work it started in the background still ran: a message from the host asks the thread to
     /// wait for it and report then, or one the user wrote takes the turn first (`work::finished`, #634).
     Background,
@@ -33,6 +36,7 @@ impl Held {
     pub(super) fn needs(&self) -> Option<String> {
         match self {
             Self::SignIn { name, .. } => Some(format!("Needs {name} sign-in")),
+            Self::FolderTrust { name, .. } => Some(format!("Needs you to trust this folder for {name}")),
             Self::Resend { .. } => Some("Waiting for a usage limit to reset".into()),
             Self::Network => Some("Waiting for the network to come back".into()),
             // Its card's question says what it needs (`Actor::needs_after`); `Question` waits on its chat, not the user:

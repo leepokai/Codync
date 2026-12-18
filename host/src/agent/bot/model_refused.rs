@@ -59,28 +59,29 @@ impl Actor {
     }
 
     /// The session opened on the agent's default for lack of `picked`'s refused model: the bot's stored model and its
-    /// options are cleared, unless the user picked another meanwhile, and the chat says so.
+    /// options are cleared, unless the user picked another meanwhile, and the chat says so. A thread's or group chat's
+    /// model comes from its bot (or the user's pick for it), which gives it back, so only its session gives way.
     pub(super) fn settle_picked(&mut self, picked: Picked) {
         let Picked::AgentsDefault { refused } = picked else { return };
         let stored = self.hub.store.bot(&self.cfg.id).ok().flatten().and_then(|row| row.config.model);
-        crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend);
-        if stored.as_deref() != Some(refused.as_str()) {
-            return;
-        }
-        // Already so here, so the save's `Reconfigure` sees no new model: the session it just opened stays.
-        for cfg in [&mut self.cfg, &mut self.base] {
-            cfg.model = None;
-            cfg.model_options.clear();
-        }
-        let patch = json!({"id": self.cfg.id, "model": null, "modelOptions": {}});
-        if let Err(error) = self.hub.update_bot(&patch) {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't clear a refused model");
+        let clear = !self.cfg.is_thread() && stored.as_deref() == Some(refused.as_str());
+        crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear);
+        if clear {
+            // Already so here, so the save's `Reconfigure` sees no new model: the session it just opened stays.
+            for cfg in [&mut self.cfg, &mut self.base] {
+                cfg.model = None;
+                cfg.model_options.clear();
+            }
+            let patch = json!({"id": self.cfg.id, "model": null, "modelOptions": {}});
+            if let Err(error) = self.hub.update_bot(&patch) {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't clear a refused model");
+            }
         }
         let agent = crate::agent::fallback::name(&self.cfg.backend);
         self.notice(
             &format!(
-                "{agent} no longer offers {refused}, the model this bot was set to, so it works on {agent}'s default \
-                 model now. Pick another under Model."
+                "{agent} no longer offers {refused}, the model set here, so this works on {agent}'s default model \
+                 now. Pick another under Model."
             ),
             super::NoticeStyle::Info,
         );

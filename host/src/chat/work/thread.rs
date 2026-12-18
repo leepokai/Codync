@@ -222,18 +222,25 @@ pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result
         hub.spawn_bot(thread.clone());
     }
     let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsYou);
+    Ok((post(hub, thread, data)?, queued))
+}
+
+/// Posts `data` in `thread`'s chat (`messages::post`) to its running actor. That actor may end between whatever
+/// started or checked it and the hand-over (a crash, a stop racing this): started again, the message is handed on
+/// once more rather than lost (`HostError` `actor_gone` before 2.65.0).
+pub(super) fn post(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<Entry> {
     let entry = crate::chat::messages::save(hub, thread, data)?;
-    // Its actor may end between the check above and the hand-over (a crash, a stop racing this): started again, the
-    // message is handed on once more rather than lost.
     if let Err(error) = crate::chat::messages::hand_on(hub, thread, &entry) {
         if !error.is::<crate::hub::ActorGone>() {
             return Err(error);
         }
         tracing::info!(thread = %thread.id, "a thread's actor was gone: starting it again");
-        hub.spawn_bot(thread.clone());
+        // As saved now, as `dispatch` starts it: a change since `thread` was read reached the row.
+        let saved = hub.store.bot(&thread.id).ok().flatten().map_or_else(|| thread.clone(), |row| row.config);
+        hub.spawn_bot(saved);
         crate::chat::messages::hand_on(hub, thread, &entry)?;
     }
-    Ok((entry, queued))
+    Ok(entry)
 }
 
 /// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers

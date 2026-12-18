@@ -535,7 +535,7 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
                 Ok(message)
             }
         };
-        message.and_then(|message| crate::chat::messages::post(hub, thread, message))
+        message.and_then(|message| super::thread::post(hub, thread, message))
     };
     if let Err(error) = posted {
         host_error!(hub, "couldn't hand work to a thread", error: &error, thread = %thread.id);

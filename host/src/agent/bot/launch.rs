@@ -101,14 +101,14 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
     let mut current = res.clone();
     if selected.is_some() {
         if let Some(config_id) = acp::models::model_config(res).and_then(|c| c["id"].as_str()) {
-            let answer = set(config_id, model).await.map_err(|e| model_error(model, &e))?;
+            let answer = set(config_id, model).await.map_err(|e| model_error(model, e))?;
             if answer["configOptions"].is_array() {
                 current = answer;
             }
         } else {
             acp.request("session/set_model", json!({"sessionId": sid, "modelId": model}))
                 .await
-                .map_err(|e| model_error(model, &e))?;
+                .map_err(|e| model_error(model, e))?;
         }
     }
     for (id, value) in options {
@@ -140,9 +140,15 @@ fn model_choice<'a>(
     (model, options)
 }
 
-fn model_error(model: &str, e: &anyhow::Error) -> anyhow::Error {
+/// The agent didn't take `model`: refused (an error answer), `NoModel`; any other failure (it timed out or quit) stays
+/// what it was, so a session that never answered isn't read as a model the agent dropped (`model_refused`).
+fn model_error(model: &str, e: anyhow::Error) -> anyhow::Error {
     tracing::warn!(model, error = format!("{e:#}"), "couldn't set model");
-    acp::Failure::error(acp::FailureKind::NoModel, format!("Couldn't select model {model}: {e:#}"))
+    let message = format!("Couldn't select model {model}");
+    if e.chain().any(|cause| cause.downcast_ref::<acp::RpcError>().is_some()) {
+        return acp::Failure::error(acp::FailureKind::NoModel, format!("{message}: {e:#}"));
+    }
+    e.context(message)
 }
 
 /// The agent refused option `id`=`value` of `model` (an effort level that model doesn't have).
@@ -351,6 +357,18 @@ impl Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the agent's own refusal is a model it won't take: a request that timed out or whose agent quit keeps its
+    /// kind, so the model isn't read as one the agent dropped.
+    #[test]
+    fn only_a_refusal_is_a_refused_model() {
+        let refused = anyhow::Error::new(acp::RpcError { code: -32602, message: "invalid model".into(), kind: None });
+        let kind = |e: &anyhow::Error| e.downcast_ref::<acp::Failure>().map(|f| f.kind);
+        assert_eq!(kind(&model_error("gpt-old", refused)), Some(acp::FailureKind::NoModel));
+        let hung = model_error("gpt-old", acp::Failure::error(acp::FailureKind::Timeout, "no answer"));
+        assert_eq!(kind(&hung), Some(acp::FailureKind::Timeout));
+        assert_eq!(format!("{hung:#}"), "Couldn't select model gpt-old: no answer");
+    }
 
     #[tokio::test]
     async fn an_outdated_agent_that_quits_at_start_is_told_to_update() {

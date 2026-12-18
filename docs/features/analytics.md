@@ -59,7 +59,9 @@ can be traced from the events around it:
   (`track` on the desktop, the terminal UI and `codync-host` commands, added to `analytics::Reported`; the analytics client
   on the iPhone and Android, both alike).
 - **Outcome**: how it ended, as `turn_finished` does: `outcome` (`done`, `failed`, …) and, for a
-  failure, its category in `error`. Never the error's message.
+  failure, its category in `error`. Never the error's message. A call's refusal names its own category
+  (`analytics::Refused`); any other failure of a call reported through `analytics::category` names what it ran into,
+  `actor_gone`, `sqlite:<code>` or `serde` (2.65.0), else `other`.
 - **Errors**: failures that should never happen go to *Error tracking* below (`host_error!` inside
   the host, which logs one and reports it under the same name; `reportError` from the desktop and
   terminal UI); crashes are already caught.

@@ -1234,6 +1234,32 @@ mod tests {
         assert_eq!(approvals().as_deref(), Some("plan"));
     }
 
+    /// A thread left with another mode than its bot's is put right once at host start, and the next start finds
+    /// nothing to put right: before 2.65.0 its turn stored a stand-in mode again, so every start counted it
+    /// (`approvals_sync_failed` `stale`; the thread's turn is `fallback_e2e::a_threads_stand_in_mode_is_not_stored_on_it`).
+    #[test]
+    fn a_thread_put_right_at_one_host_start_is_not_put_right_again_at_the_next() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig {
+            id: "thread-1".into(),
+            thread_of: Some("b1".into()),
+            mode: Some("agent-full-access".into()),
+            ..cfg.clone()
+        };
+        hub.store.save_bot(&thread).expect("saved");
+
+        align_threads(&hub);
+        align_threads(&hub);
+
+        let stale = hub.analytics.take_events().into_iter().filter(|e| e["event"] == "approvals_sync_failed").count();
+        assert_eq!(stale, 1, "put right once");
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        assert_eq!(row.mode.as_deref(), Some("bypassPermissions"));
+    }
+
     /// A group chat follows its member as `group::chats::sync` gives it, not Thread settings: at host start it kept
     /// being set to the threads' mode, which its next room turn set back (`approvals_sync_failed` `stale` each start).
     #[test]

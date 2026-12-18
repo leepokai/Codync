@@ -58,6 +58,21 @@ fn turn_info(entries: &[&Entry]) -> HashMap<i64, TurnInfo> {
     m
 }
 
+/// A folder trust card's line (`market::folder_trust`): what it asks, then the keys that answer it, or its answer.
+fn folder_trust_line(e: &Entry) -> Option<String> {
+    let request = &e.data["connectionRequest"];
+    if request["kind"] != "folderTrust" {
+        return None;
+    }
+    let state = match request["status"].as_str() {
+        Some("pending") => format!("y {} · n {}", tr("trusts"), tr("not now")),
+        Some("ready") => tr("Trusted").into_owned(),
+        Some("declined") => tr("Not trusted").into_owned(),
+        other => other.unwrap_or_default().to_owned(),
+    };
+    Some(format!("{} · {state}", e.notice_text()))
+}
+
 pub(super) fn gap(out: &mut Built) {
     if !out.lines.is_empty() {
         out.lines.push(Line::default());
@@ -328,7 +343,9 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 thread_ask_line(out, b, e, width);
                 return;
             }
-            let text = if let Some(status) = e.data["connectionRequest"]["status"].as_str() {
+            let text = if let Some(line) = folder_trust_line(e) {
+                line
+            } else if let Some(status) = e.data["connectionRequest"]["status"].as_str() {
                 let hint = if e.data["connectionRequest"]["kind"] == "agent" { "C signs in" } else { "C connects" };
                 format!(
                     "{} · {} · {}",

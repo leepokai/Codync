@@ -1,4 +1,5 @@
 import type { HostClient } from '../../client/host-client'
+import type { Entry } from '@shared/models'
 
 // Marketplace wire types (host/src/market/): connectors are MCP servers,
 // skills are instruction folders; agents come from `Hello.backends`. (kit Market.swift)
@@ -167,6 +168,7 @@ export const installedSkillId = (skill: Pick<MarketSkill, 'source' | 'installedI
 export interface ConnectionRequest {
   toolkit?: string | null
   kind: string
+  /** pending | ready | expired | cancelled; folderTrust: pending | ready | declined */
   status: string
   title: string
   botId: string
@@ -182,6 +184,8 @@ export interface ConnectionRequest {
   loginProfile?: string | null
   /** App requests: the app's logo, when Composio lists it. */
   logo?: string | null
+  /** Folder trust requests: the folder the agent refused to start in until it is trusted. */
+  folder?: string | null
 }
 
 /** A saved website or app login; the password stays on the computer. */
@@ -275,6 +279,8 @@ export const market = {
   verifyConnector: (c: HostClient, id: string) => c.call<{ status: string }>('connectorVerify', { id }, s(120)),
   finishConnectionRequest: (c: HostClient, entryId: string, opts: { connectorId?: string; value?: string; username?: string } = {}) =>
     c.call('connectorRequestFinish', { entryId, connectorId: opts.connectorId ?? null, value: opts.value ?? null, username: opts.username ?? null }, s(120)),
+  /** Folder trust requests: the host trusts the folder or declines, and returns the updated card. */
+  answerFolderTrust: (c: HostClient, entryId: string, trust: boolean) => c.call<{ entry: Entry }>('answerFolderTrust', { entryId, trust }, s(120)),
   logins: async (c: HostClient) => (await c.call<{ items: SavedLogin[] }>('credentialLogins', {}, s(60))).items,
   saveLogin: (c: HostClient, site: string, username: string, password: string) => c.call('credentialSaveLogin', { site, username, password }, s(60)),
   removeLogin: (c: HostClient, id: string) => c.call('credentialRemoveLogin', { id }, s(60)),

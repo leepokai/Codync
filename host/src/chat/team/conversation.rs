@@ -714,6 +714,7 @@ mod tests {
             hops: 1,
             origin: None,
             level: Access::Allow,
+            away: false,
             row: Access::Allow,
             asker: None,
         };

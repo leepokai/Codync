@@ -434,8 +434,7 @@ async fn run_pooled(
                     &hub_clone,
                     &group_clone,
                     &lane_clone,
-                    epoch,
-                    member_gen,
+                    TurnGen { epoch, member_gen },
                     &member,
                     Asked::room(),
                     &mut local_asked,
@@ -498,7 +497,7 @@ async fn run_pooled(
                     }
                 }
             }
-            _ = notify.notified() => {}
+            () = notify.notified() => {}
         }
     }
 }
@@ -519,6 +518,12 @@ enum Answer {
     Overdue,
 }
 
+#[derive(Clone, Copy)]
+struct TurnGen {
+    epoch: u64,
+    member_gen: u64,
+}
+
 /// Asks `member` in `lane` for its turn (`asked`) and waits for it, at most the member timeout. A failed or cancelled
 /// member turn is unheard; its error shows in the room.
 async fn ask_member(
@@ -530,15 +535,14 @@ async fn ask_member(
     what: Asked,
     asked: &mut HashMap<String, i64>,
 ) -> Result<Answer> {
-    ask_member_with_gen(hub, group, lane, epoch, 0, member, what, asked).await
+    ask_member_with_gen(hub, group, lane, TurnGen { epoch, member_gen: 0 }, member, what, asked).await
 }
 
 async fn ask_member_with_gen(
     hub: &Arc<Hub>,
     group: &BotConfig,
     lane: &Lane,
-    epoch: u64,
-    member_gen: u64,
+    turn: TurnGen,
     member: &BotConfig,
     what: Asked,
     asked: &mut HashMap<String, i64>,
@@ -566,8 +570,17 @@ async fn ask_member_with_gen(
     let (reply, answer) = oneshot::channel();
     let kind = what.kind;
     let answers = if kind == TurnKind::Room { answers(&since_last_user_message(hub, lane)?) } else { Vec::new() };
-    let group_turn =
-        GroupTurn { lane: lane.clone(), asked: what, prompt, shown, epoch, member_gen, fresh, reply, answers };
+    let group_turn = GroupTurn {
+        lane: lane.clone(),
+        asked: what,
+        prompt,
+        shown,
+        epoch: turn.epoch,
+        member_gen: turn.member_gen,
+        fresh,
+        reply,
+        answers,
+    };
     if hub.send_cmd(&chat, Cmd::Group(group_turn)).is_err() {
         return Ok(Answer::Unheard);
     }

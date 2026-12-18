@@ -171,7 +171,7 @@ impl Room {
 
 /// Room turns per group (keyed by its lane's chat).
 pub struct Rooms {
-    rooms: Mutex<HashMap<String, Room>>,
+    by_chat: Mutex<HashMap<String, Room>>,
     /// How long the room waits on a member: [`MEMBER_TIMEOUT`].
     member_timeout: Mutex<Duration>,
     /// Maximum concurrent member turns per room: [`DEFAULT_ROOM_CONCURRENCY`].
@@ -181,7 +181,7 @@ pub struct Rooms {
 impl Default for Rooms {
     fn default() -> Self {
         Self {
-            rooms: Mutex::default(),
+            by_chat: Mutex::default(),
             member_timeout: Mutex::new(MEMBER_TIMEOUT),
             room_concurrency: Mutex::new(DEFAULT_ROOM_CONCURRENCY),
         }
@@ -191,12 +191,12 @@ impl Default for Rooms {
 impl Rooms {
     /// Returns the wakeup handle for `lane`'s running coordinator.
     pub(super) fn notify_handle(&self, lane: &Lane) -> Arc<Notify> {
-        self.rooms.locked().entry(lane.chat.clone()).or_default().notify.clone()
+        self.by_chat.locked().entry(lane.chat.clone()).or_default().notify.clone()
     }
 
     /// Whether a room turn is currently active for `group_id`.
     pub(super) fn is_running(&self, group_id: &str) -> bool {
-        self.rooms.locked().get(group_id).is_some_and(|r| r.running.is_some())
+        self.by_chat.locked().get(group_id).is_some_and(|r| r.running.is_some())
     }
 
     /// Current concurrent member-turn ceiling for a group room.
@@ -214,7 +214,7 @@ impl Rooms {
     /// When the room is idle or has a free slot with at least one idle target, returns `false` so
     /// the message dispatches directly into the chat without queueing.
     pub(super) fn should_queue(&self, group_id: &str, targets: &[String], limit: usize) -> bool {
-        let rooms = self.rooms.locked();
+        let rooms = self.by_chat.locked();
         let Some(room) = rooms.get(group_id) else {
             return false;
         };
@@ -232,7 +232,7 @@ impl Rooms {
 
     /// Appends a queued user message to `group_id`'s FIFO waiting list.
     pub(super) fn enqueue_user(&self, group_id: &str, entry_id: &str, targets: Vec<String>) {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let room = rooms.entry(group_id.to_owned()).or_default();
         if room.queued_user.iter().any(|q| q.entry_id == entry_id) {
             return;
@@ -243,7 +243,7 @@ impl Rooms {
 
     /// Removes a queued user message (for `unqueue` / `recallQueued`).
     pub(super) fn unqueue_entry(&self, group_id: &str, entry_id: &str) -> bool {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let Some(room) = rooms.get_mut(group_id) else {
             return false;
         };
@@ -255,7 +255,7 @@ impl Rooms {
     /// Dispatches `targets` directly into the slot pool without cancelling other members already in flight.
     /// Two-bot conversations (`keep == true`) preserve sequential turn ordering so `Hold` isolation stays intact.
     pub(super) fn dispatch_asks(&self, lane: &Lane, targets: &[String], keep: bool) -> (Option<Turn>, Vec<Speak>) {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let room = rooms.entry(lane.chat.clone()).or_default();
         room.pending = None;
         room.late_turns = 0;
@@ -279,7 +279,7 @@ impl Rooms {
 
     /// Adds follow-up round `round` asks (e.g. `@mentions` from a member reply) into the running room's pool.
     pub(super) fn enqueue_round_asks(&self, lane: &Lane, epoch: u64, round: usize, targets: &[String]) {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let Some(room) = rooms.get_mut(&lane.chat) else {
             return;
         };
@@ -300,7 +300,7 @@ impl Rooms {
         targets: &[String],
         keep: bool,
     ) -> Option<(Option<Turn>, Vec<Speak>)> {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let room = rooms.entry(lane.chat.clone()).or_default();
         let before = room.queued_user.len();
         room.queued_user.retain(|q| q.entry_id != entry_id);
@@ -325,7 +325,7 @@ impl Rooms {
     /// When no queued ask is runnable and a slot is still free, immediately promotes the first FIFO
     /// `queued_user` entry that has at least one idle target member (slot-pool backfill).
     pub(super) fn take_next_ask(&self, lane: &Lane, epoch: u64, limit: usize) -> Option<TakenAsk> {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let room = rooms.get_mut(&lane.chat)?;
         if room.running != Some(epoch) || room.epoch != epoch {
             return None;
@@ -358,7 +358,7 @@ impl Rooms {
 
     /// Marks `member`'s flight finished if it is still the active flight for `member`.
     pub(super) fn finish_member_flight(&self, lane: &Lane, member: &str, flight_gen: u64) {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let Some(room) = rooms.get_mut(&lane.chat) else {
             return;
         };
@@ -370,7 +370,7 @@ impl Rooms {
     /// Atomically finishes the running pooled coordinator if nothing is in flight and no runnable work remains;
     /// returns `Some(Ok(next_turn))` if a follow-up (late or speak) should run next.
     pub(super) fn try_finish_pool(&self, lane: &Lane, epoch: u64) -> Option<Result<Option<Turn>, ()>> {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let room = rooms.get_mut(&lane.chat)?;
         if room.running != Some(epoch) {
             return Some(Ok(None));
@@ -384,7 +384,7 @@ impl Rooms {
 
     #[cfg(test)]
     pub(super) fn start(&self, lane: &Lane, keep: bool) -> (Option<Turn>, Vec<Speak>) {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let room = rooms.entry(lane.chat.clone()).or_default();
         room.pending = None;
         room.late_turns = 0;
@@ -398,7 +398,7 @@ impl Rooms {
 
     /// Whether reports of `member`'s tasks wait for their turn in `group`.
     pub fn reports_waiting(&self, group: &str, member: &str) -> bool {
-        self.rooms.locked().get(group).is_some_and(|room| {
+        self.by_chat.locked().get(group).is_some_and(|room| {
             room.speaking.iter().any(|s| s.member == member && matches!(s.why, super::speak::Why::Reports(_)))
         })
     }
@@ -406,7 +406,7 @@ impl Rooms {
     /// A member speaks up in `lane` by itself: its room turn to run now, or `None` when one runs (it follows as that
     /// one ends). Reports waiting for the same member there join one turn.
     pub(super) fn speak(&self, lane: &Lane, speak: Speak) -> Option<Turn> {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let room = rooms.entry(lane.chat.clone()).or_default();
         if room.running.is_none() {
             return Some(room.begin(None, Some(speak)));
@@ -422,7 +422,7 @@ impl Rooms {
     /// A member's answer that @-mentions someone landed at `seq` after its room turn stopped waiting: the late
     /// room turn to run now, or `None` when one runs (it follows the answer up as it ends) or none is allowed.
     pub(super) fn late(&self, lane: &Lane, seq: i64) -> Option<Turn> {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let room = rooms.entry(lane.chat.clone()).or_default();
         room.pending = Some(room.pending.map_or(seq, |p| p.min(seq)));
         if room.running.is_some() {
@@ -433,7 +433,7 @@ impl Rooms {
 
     /// `epoch`'s room turn ended: the late room turn that follows up what landed meanwhile, if any.
     pub(super) fn ended(&self, lane: &Lane, epoch: u64) -> Option<Turn> {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let room = rooms.get_mut(&lane.chat)?;
         if room.running != Some(epoch) {
             return None;
@@ -448,19 +448,19 @@ impl Rooms {
     }
 
     pub fn current(&self, lane: &Lane, epoch: u64) -> bool {
-        self.rooms.locked().get(&lane.chat).is_some_and(|room| room.epoch == epoch)
+        self.by_chat.locked().get(&lane.chat).is_some_and(|room| room.epoch == epoch)
     }
 
     /// Checks both the group epoch and the member's own flight generation (targeted admin steer only
     /// invalidates the steered admin's generation, never peer members).
     pub fn is_member_current(&self, lane: &Lane, epoch: u64, member: &str, member_gen: u64) -> bool {
-        self.rooms.locked().get(&lane.chat).is_some_and(|room| room.is_member_current(epoch, member, member_gen))
+        self.by_chat.locked().get(&lane.chat).is_some_and(|room| room.is_member_current(epoch, member, member_gen))
     }
 
     /// Stop in `group`: ends its room turn, drains queued user messages, clears in-flight/pending asks,
     /// and prevents late answers until the user writes again; drops members' unstarted words.
     pub(super) fn stop_and_drain(&self, group: &str) -> Option<(Vec<String>, Vec<Speak>)> {
-        let mut rooms = self.rooms.locked();
+        let mut rooms = self.by_chat.locked();
         let room = rooms.get_mut(group)?;
         room.epoch += 1;
         room.running = None;

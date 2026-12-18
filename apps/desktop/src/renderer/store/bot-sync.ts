@@ -584,7 +584,7 @@ export class BotSync extends BotMirror {
 
   private clearEventStream() {
     this.streamGeneration++
-    this.artifacts.disconnect()
+    this.artifacts.disconnect([...this.entries.values(), ...this.threadTranscripts.transcripts()])
     if (this.eventStream) {
       this.eventStream = null
       this.changed()

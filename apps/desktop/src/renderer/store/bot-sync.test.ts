@@ -915,10 +915,16 @@ test('a restored host discards the abandoned stream and rebuilds the bot and cha
   assert.deepEqual(requests, [0, 128, 0, 25], 'a normal reconnect keeps its cursor')
 })
 
-function artifactVersion(title: string, updatedAt: number, rev?: number): ArtifactChunk {
+function artifactVersion(title: string, updatedAt: number, rev?: number, botId = 'a'): ArtifactChunk {
   const bytes = Buffer.from(`<p>${title}</p>`)
-  const artifact = { botId: 'a', id: 'report', title, ...(rev == null ? {} : { rev }), updatedAt, createdAt: 10, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+  const artifact = { botId, id: 'report', title, ...(rev == null ? {} : { rev }), updatedAt, createdAt: 10, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
   return { artifact, size: bytes.length, data: bytes.toString('base64') }
+}
+
+function artifactEntry(id: string, rev: number, { artifact }: ArtifactChunk, seq = rev): Entry {
+  const { updatedAt, title } = artifact
+  return { id, rev, seq, botId: artifact.botId, kind: 'agent', turn: 1, createdAt: updatedAt, updatedAt,
+    data: { final: true, artifact: { id: artifact.id, title, updatedAt } } }
 }
 
 function recordArtifactOpens(t: TestContext) {
@@ -1023,8 +1029,10 @@ test('a rendered card blocks offline artifact exports while its newer HTML is st
     return new Promise<ArtifactChunk>((resolve) => { finishRead = resolve })
   })
   await connect(20, 0)
-  const loadCard = ({ artifact }: ArtifactChunk) =>
-    store.artifacts.load(store.client, artifact.botId, artifact.id, artifact.updatedAt)
+  const loadCard = (version: ArtifactChunk) => {
+    const rev = version.artifact.updatedAt
+    store.artifacts.loadCard(store.client, artifactEntry(`card-${rev}`, rev, version))
+  }
   loadCard(original)
   await store.artifacts.openInBrowser(store.client, original.artifact)
   loadCard(latest)
@@ -1060,14 +1068,19 @@ test('a rendered card blocks offline artifact exports while its newer HTML is st
   assert.deepEqual(opened, ['<p>Cached report</p>', '<p>New report card</p>', '<p>New report card</p>'])
 })
 
-for (const refresh of ['Library', 'readArtifact', 'newer card'] as const) {
+for (const refresh of ['Library', 'readArtifact', 'newer card', 'distinct same-time card', 'revised same-time card'] as const) {
   test(`a restored report rechecks a card-only hint from the previous connection (${refresh})`, { timeout: 5000 }, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
     t.mock.method(analytics, 'track', () => {})
     const cached = artifactVersion('Cached report', 15, 15)
     const restored = artifactVersion('Restored report', 20, 20)
-    const abandoned = artifactVersion('Abandoned card', 32, 32)
+    const abandoned = artifactVersion('Abandoned card', 32, 27)
     const newer = artifactVersion('Current card', 25, 36)
+    const abandonedCard = artifactEntry('abandoned', 28, abandoned)
+    const newCard = refresh === 'newer card' ? artifactEntry('new', 36, newer)
+      : refresh === 'distinct same-time card' ? artifactEntry('new', 36, abandoned)
+      : refresh === 'revised same-time card' ? artifactEntry(abandonedCard.id, 36, abandoned, abandonedCard.seq)
+      : null
     const opened = recordArtifactOpens(t)
     const begin = t.mock.fn(async (_file: SharedFile) => 'save')
     const saved: string[] = []
@@ -1086,14 +1099,21 @@ for (const refresh of ['Library', 'readArtifact', 'newer card'] as const) {
       if (++reads === 1) return cached
       return new Promise<ArtifactChunk>((resolve) => { finishRead = resolve })
     })
-    const loadCard = ({ artifact }: ArtifactChunk) => store.artifacts.load(store.client, artifact.botId, artifact.id, artifact.updatedAt)
+    const loadedCard = (id: string) => {
+      const card = store.allEntries('a').find((entry) => entry.id === id)
+      assert.ok(card)
+      return card
+    }
+    const loadCard = (entry: Entry) => store.artifacts.loadCard(store.client, entry)
     const open = () => store.artifacts.openInBrowser(store.client, cached.artifact)
     const save = () => store.artifacts.save(store.client, cached.artifact)
     await connect(28, 1)
     update('a', 28, 'idle')
     const epoch = store.syncEpoch
     await open()
-    loadCard(abandoned)
+    send({ type: 'entry', entry: abandonedCard })
+    const retained = loadedCard(abandonedCard.id)
+    loadCard(retained)
     assert.equal(reads, 2)
     const finishAbandoned = finishRead
     assert.equal(store.artifacts.byId.get('report')?.rev, 15, 'only the card, not its details, was seen')
@@ -1112,19 +1132,23 @@ for (const refresh of ['Library', 'readArtifact', 'newer card'] as const) {
     finishAbandoned(abandoned)
     await nextTurn()
     assert.equal(store.artifacts.byId.get('report')?.rev, 15, 'the old read cannot confirm its card')
-    loadCard(abandoned)
-    if (refresh === 'newer card') loadCard(newer)
+    loadCard(retained)
+    if (newCard) {
+      send({ type: 'entry', entry: newCard })
+      loadCard(loadedCard(newCard.id))
+      loadCard(retained)
+    }
     if (refresh !== 'readArtifact') {
       const items = await store.artifacts.library(store.client, 'a')
       assert.deepEqual(items, [{ kind: 'artifact', at: 20, artifact: restored.artifact }])
       assert.equal(store.artifacts.html.has('report'), false, 'the old hash cannot satisfy the restored row')
     }
-    const exporting = refresh === 'newer card'
+    const exporting = newCard
       ? Promise.all([assert.rejects(open(), /Try again/), assert.rejects(save(), /Try again/)])
       : open()
     finishRead(restored)
     await exporting
-    if (refresh === 'newer card') {
+    if (newCard) {
       assert.equal(store.artifacts.html.get('report')?.sha256, restored.artifact.sha256, 'even verified HTML is behind this connection’s card')
       drop()
       await nextTurn()
@@ -1133,7 +1157,10 @@ for (const refresh of ['Library', 'readArtifact', 'newer card'] as const) {
       assert.equal(begin.mock.callCount(), 0)
       assert.deepEqual(opened, ['<p>Cached report</p>'])
     } else {
-      loadCard(abandoned)
+      send({ type: 'entry', entry: abandonedCard })
+      const reloaded = loadedCard(abandonedCard.id)
+      assert.notEqual(reloaded.data.artifact, retained.data.artifact, 'history may reconstruct the same card revision')
+      loadCard(reloaded)
       await save()
       assert.equal(reads, 3, 'the restored bytes can be reused after the stale card renders again')
       assert.deepEqual(begin.mock.calls.map(({ arguments: [file] }) => file), [{
@@ -1144,6 +1171,70 @@ for (const refresh of ['Library', 'readArtifact', 'newer card'] as const) {
     }
   })
 }
+
+for (const scope of ['chat', 'thread'] as const) {
+  test(`a retained artifact card first shown after reconnect permits confirmed restored HTML (${scope})`, { timeout: 5000 }, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    t.mock.method(analytics, 'track', () => {})
+    const lane = scope === 'thread' ? 'report-thread' : 'a'
+    const abandoned = artifactVersion('Abandoned report', 32, 29, lane)
+    const restored = artifactVersion('Restored report', 20, 20, lane)
+    const opened = recordArtifactOpens(t)
+    let reply = abandoned
+    const { store, connect, send, update, drop, nextStream } = storeWithStream(t, async (method) => {
+      if (method === 'readArtifact') return reply
+      if (method === 'library') return { items: [{ kind: 'artifact', at: 20, artifact: restored.artifact }] }
+      return hostHello
+    })
+    const entries = () => scope === 'thread' ? store.threadEntriesOf(lane) : store.allEntries(lane)
+    await connect(30, 1)
+    update('a', 30, 'idle')
+    const card = artifactEntry('abandoned', 30, abandoned)
+    if (scope === 'thread') {
+      t.after(store.watchThread(lane))
+      send({ type: 'threadEntry', thread: lane, entry: card })
+    } else {
+      send({ type: 'entry', entry: card })
+      await store.artifacts.openInBrowser(store.client, abandoned.artifact)
+    }
+    const [retained] = entries()
+    assert.ok(retained)
+    drop()
+    await nextTurn()
+
+    reply = restored
+    const reconnecting = nextStream()
+    t.mock.timers.tick(1000)
+    await reconnecting
+    send({ type: 'hello', hostId: 'host', rev: 40, catchUp: 1 })
+    update('a', 40, 'idle')
+    assert.equal(entries()[0], retained)
+    await store.artifacts.library(store.client, lane)
+    store.artifacts.loadCard(store.client, retained)
+    await store.artifacts.openInBrowser(store.client, abandoned.artifact)
+    assert.deepEqual(opened, scope === 'thread' ? ['<p>Restored report</p>'] : ['<p>Abandoned report</p>', '<p>Restored report</p>'])
+  })
+}
+
+test('a removed report card does not block offline export on disconnect', { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.method(analytics, 'track', () => {})
+  const cached = artifactVersion('Cached report', 15, 15)
+  const removed = artifactEntry('removed', 25, artifactVersion('Removed card', 25, 24))
+  const opened = recordArtifactOpens(t)
+  const { store, connect, send, update, drop } = storeWithStream(t, async (method) => method === 'readArtifact' ? cached : hostHello)
+  await connect(28, 1)
+  update('a', 28, 'idle')
+  await store.artifacts.openInBrowser(store.client, cached.artifact)
+  send({ type: 'entry', entry: removed })
+  send({ type: 'entry', entry: { ...removed, rev: 26, data: { ...removed.data, removed: true } } })
+  assert.equal(store.entries.get('a')?.find(({ id }) => id === removed.id)?.data.removed, true)
+  assert.equal(store.allEntries('a').length, 0)
+  drop()
+  await nextTurn()
+  await store.artifacts.openInBrowser(store.client, cached.artifact)
+  assert.deepEqual(opened, ['<p>Cached report</p>', '<p>Cached report</p>'])
+})
 
 test('a rewind shows an older artifact title and reads its HTML again', { timeout: 5000 }, async (t) => {
   const backup = artifactVersion('Before the edit', 21)

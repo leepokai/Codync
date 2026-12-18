@@ -28,6 +28,10 @@ export class ThreadTranscripts {
     return this.held.get(threadId) ?? []
   }
 
+  transcripts(): Iterable<Entry[]> {
+    return this.held.values()
+  }
+
   /** More of a thread's transcript (fetched, or a live `threadEntry`); dropped when nothing holds the thread. */
   merge(threadId: string, entries: Entry[]) {
     const held = this.held.get(threadId)

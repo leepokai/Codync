@@ -1,4 +1,5 @@
-import { readArtifactHTML, type Artifact, type LibraryItem } from '@shared/artifacts'
+import { readArtifactHTML, type Artifact, type ArtifactCard, type LibraryItem } from '@shared/artifacts'
+import type { Entry } from '@shared/models'
 import { FILE_CHUNK_SIZE } from '../../shared/files.ts'
 import type { HostClient } from '../client/host-client'
 import { trNow } from '../lib/tr-now.ts'
@@ -6,6 +7,8 @@ import { analytics } from './analytics'
 
 /** An artifact's HTML as last read; `updatedAt` and `sha256` name the version it is. */
 export interface ArtifactHTML { updatedAt: number; sha256: string; bytes: Uint8Array }
+
+const cardObservation = (entry: Entry) => `${entry.id}:${entry.rev}`
 
 function reportRegression() {
   analytics.track({ event: 'library_title_revision_regressed' })
@@ -20,7 +23,8 @@ export class Artifacts {
   readonly html = new Map<string, ArtifactHTML>()
   readonly failed = new Map<string, string>()
   private reading = new Map<string, Promise<ArtifactHTML>>()
-  private readonly cardEpochs = new Map<string, Map<number, number>>()
+  private readonly seenCards = new Set<string>()
+  private readonly pendingCardTimes = new Map<string, Map<number, number>>()
   private readonly metadataEpochs = new Map<string, number>()
   private reportedCatchUp = false
   private client: HostClient | null = null
@@ -34,7 +38,16 @@ export class Artifacts {
     this.client = client
   }
 
-  disconnect() {
+  disconnect(retained: Iterable<Entry[]> = []) {
+    if (this.client) {
+      // A retained card may not have scrolled into view before this connection ended.
+      for (const entries of retained) {
+        for (const entry of entries) {
+          const card = entry.data.artifact
+          if (card) this.noteCard(entry, card)
+        }
+      }
+    }
     this.client = null
     this.epoch++
     this.reportedCatchUp = false
@@ -46,7 +59,8 @@ export class Artifacts {
     this.disconnect()
     this.byId.clear()
     this.html.clear()
-    this.cardEpochs.clear()
+    this.seenCards.clear()
+    this.pendingCardTimes.clear()
     this.metadataEpochs.clear()
   }
 
@@ -58,7 +72,7 @@ export class Artifacts {
     if (html.updatedAt < artifact.updatedAt || html.sha256 !== artifact.sha256) return false
     // Only a fresh metadata row can supersede card hints carried over from an earlier connection.
     const confirmed = this.metadataEpochs.get(artifact.id) ?? -1
-    for (const [updatedAt, seen] of this.cardEpochs.get(artifact.id) ?? []) {
+    for (const [updatedAt, seen] of this.pendingCardTimes.get(artifact.id) ?? []) {
       if (seen >= confirmed && updatedAt > html.updatedAt) return false
     }
     return true
@@ -84,8 +98,7 @@ export class Artifacts {
 
   private remember(artifact: Artifact): { row: Artifact; regressed: boolean } {
     const known = this.byId.get(artifact.id)
-    const previousEpoch = this.metadataEpochs.get(artifact.id)
-    const earlierConnection = previousEpoch !== this.epoch
+    const earlierConnection = this.metadataEpochs.get(artifact.id) !== this.epoch
     const rev = artifact.rev ?? 0
     const knownRev = known?.rev ?? 0
     if (known && !earlierConnection && (knownRev > 0 && rev > 0 ? knownRev > rev : known.updatedAt > artifact.updatedAt)) {
@@ -95,16 +108,13 @@ export class Artifacts {
     this.metadataEpochs.set(artifact.id, this.epoch)
     this.byId.set(artifact.id, artifact)
     if (earlierConnection) {
-      if (known && previousEpoch !== undefined && known.updatedAt > artifact.updatedAt) {
-        this.noteCardTime(known.id, known.updatedAt, previousEpoch)
-      }
       const html = this.html.get(artifact.id)
       if (html && (html.updatedAt > artifact.updatedAt || html.sha256 !== artifact.sha256)) this.html.delete(artifact.id)
     }
-    const cards = this.cardEpochs.get(artifact.id)
+    const cards = this.pendingCardTimes.get(artifact.id)
     if (cards) {
-      for (const time of cards.keys()) if (time <= artifact.updatedAt) cards.delete(time)
-      if (!cards.size) this.cardEpochs.delete(artifact.id)
+      for (const [time, seen] of cards) if (time <= artifact.updatedAt || seen < this.epoch) cards.delete(time)
+      if (!cards.size) this.pendingCardTimes.delete(artifact.id)
     }
     this.changed()
     return { row: artifact, regressed }
@@ -127,22 +137,29 @@ export class Artifacts {
     return rows.sort((a, b) => b.at - a.at)
   }
 
-  private noteCardTime(id: string, time: number, epoch: number) {
-    let cards = this.cardEpochs.get(id)
-    if (!cards) this.cardEpochs.set(id, cards = new Map())
-    // Re-rendering a retained card does not make it evidence from the new connection.
-    if (!cards.has(time)) cards.set(time, epoch)
+  private noteCard(entry: Entry, { id, updatedAt }: ArtifactCard) {
+    if (entry.data.removed) return
+    const observation = cardObservation(entry)
+    if (this.seenCards.has(observation)) return
+    // A matching metadata row clears the hint, not the identity of the card that supplied it.
+    this.seenCards.add(observation)
+    const known = this.byId.get(id)
+    if (this.metadataEpochs.get(id) === this.epoch && known && updatedAt <= known.updatedAt) return
+    let cards = this.pendingCardTimes.get(id)
+    if (!cards) this.pendingCardTimes.set(id, cards = new Map())
+    cards.set(updatedAt, this.client ? this.epoch : this.epoch - 1)
+  }
+
+  loadCard(client: HostClient | null, entry: Entry) {
+    const card = entry.data.artifact
+    if (!card || (this.client && client !== this.client)) return
+    this.noteCard(entry, card)
+    this.load(client, entry.botId, card.id)
   }
 
   /** Reads the artifact's HTML in the background unless the newest version known is already here; a failure shows. */
-  load(client: HostClient | null, botId: string, id: string, updatedAt = 0) {
-    if (this.client && client !== this.client) return
-    const knownTime = this.byId.get(id)?.updatedAt ?? 0
-    const confirmed = this.metadataEpochs.get(id) === this.epoch
-    if (updatedAt > (confirmed ? knownTime : 0) && updatedAt !== knownTime) {
-      this.noteCardTime(id, updatedAt, this.client ? this.epoch : this.epoch - 1)
-    }
-    if (!client || !this.client || this.current(id) || this.reading.has(id)) return
+  load(client: HostClient | null, botId: string, id: string) {
+    if (!client || client !== this.client || this.current(id) || this.reading.has(id)) return
     const epoch = this.epoch
     this.failed.delete(id)
     this.fetch(client, botId, id).catch((error: unknown) => {

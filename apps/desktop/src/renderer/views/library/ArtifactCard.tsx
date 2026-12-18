@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import type { ArtifactCard as Card } from '@shared/artifacts'
+import type { Entry } from '@shared/models'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -16,7 +17,12 @@ export function ArtifactCard({ botId, card, open }: { botId: string; card: Card;
   const title = artifact?.title ?? card.title
   const newest = artifact?.sha256
   const connection = store.artifacts.connection
-  useEffect(() => store.artifacts.load(store.client, botId, card.id, card.updatedAt), [store, store.client, botId, card.id, card.updatedAt, newest, connection])
+  const isCardEntry = ({ data }: Entry) => data.artifact === card && !data.removed
+  const entry = store.entries.get(botId)?.find(isCardEntry) ?? store.threadEntriesOf(botId).find(isCardEntry)
+  useEffect(() => {
+    if (entry) store.artifacts.loadCard(store.client, entry)
+    else store.artifacts.load(store.client, botId, card.id)
+  }, [store, store.client, botId, entry, card.id, newest, connection])
   return (
     <button className="artifact-card" onClick={open} aria-label={`${title}, ${tr('Artifact')}`}>
       <div className="artifact-card-preview">{html ? <ArtifactFrame id={card.id} html={html} title={title} preview /> : null}</div>

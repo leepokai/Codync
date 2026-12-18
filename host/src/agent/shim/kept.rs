@@ -1,5 +1,7 @@
-//! The agents a host left running in their shims as it stopped, mid-turn or idle: a row per bot (`Durable` kind
-//! `actor`) says which shim holds it, until the next host's actor for that bot takes it over.
+//! The agents a host left running in their shims, mid-turn or idle: a row per bot (`Durable` kind `actor`) says which
+//! shim holds it and where its work stands. The actor writes it as its state changes, so the next host takes the agent
+//! over however this one ended, a crash included; a clean stop writes it once more as it detaches. While something
+//! ties the agent to this host (`Tie`), there is no row, and the next host stops the agent as one no row names.
 
 use super::{Unavailable, dir, enabled};
 use crate::LockExt;
@@ -20,11 +22,11 @@ use tokio::sync::watch;
 /// A record left for a bot whose actor never starts to take it (deleted meanwhile) is let go after this.
 const UNCLAIMED: Duration = Duration::from_mins(2);
 
-/// A bot's agent the host left running in its shim as it stopped: mid-turn, or idle (`prompt` and `turn` `None`).
+/// A bot's agent its shim holds: mid-turn, or idle (`prompt` and `turn` `None`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub(crate) struct Kept {
     pub socket: PathBuf,
-    /// The last line of the agent's the host handled.
+    /// The last line of the agent's the host handled, and recorded here: the shim is never told of a later one first.
     pub ack: u64,
     /// The turn's `session/prompt`.
     pub prompt: Option<i64>,
@@ -304,20 +306,20 @@ impl Adoptions {
         self.0.locked().values().flat_map(|kept| kept.cards.iter().cloned()).collect()
     }
 
-    /// `bot`'s kept turn, once.
-    pub(crate) fn take(&self, store: &Store, bot: &str) -> Option<Kept> {
-        let kept = self.0.locked().remove(bot)?;
-        forget(store, bot);
-        Some(kept)
+    /// `bot`'s kept turn, once. Its row stays until the actor writes its own over it, or lets the agent go: a host that
+    /// crashes meanwhile leaves it to the next.
+    pub(crate) fn take(&self, bot: &str) -> Option<Kept> {
+        self.0.locked().remove(bot)
     }
 }
 
-/// Whether the last host left `bot`'s turn running, for this one to take over; until its actor does.
+/// Whether an agent in a shim still holds `bot`'s work: the one the last host left, until this one takes it over, or
+/// this host's own.
 pub(crate) fn left_running(store: &Store, bot: &str) -> bool {
     store.has::<Kept>(bot)
 }
 
-fn forget(store: &Store, bot: &str) {
+pub(crate) fn forget(store: &Store, bot: &str) {
     if let Err(error) = store.put::<Kept>(bot, None) {
         tracing::warn!(error = format!("{error:#}"), "couldn't clear a kept turn's record");
     }

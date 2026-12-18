@@ -358,6 +358,10 @@ impl Actor {
             return;
         }
         self.stop_requested = true;
+        // A host that dies from here neither resumes the turn nor takes its agent over: what the user stopped stays
+        // stopped. Both are written before the stop goes out.
+        self.set_inflight(false);
+        self.keep_row().await;
         self.expire_decisions(crate::chat::decision::Expiry::Stopped);
         self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
         self.files.cancel();

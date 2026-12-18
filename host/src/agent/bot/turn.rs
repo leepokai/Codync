@@ -350,6 +350,9 @@ impl Actor {
         // thread started: what the user wants forgotten, the bot does in the chat.
         let asked = self.hub.runtime(&self.cfg.id).message.filter(|_| !self.cfg.is_thread());
         memory::turns::begin_turn(&self.cfg, &sid, asked);
+        // Until this prompt's id is in the actor row, a crash stops the agent and resumes the turn the old way.
+        self.prompt_id = None;
+        self.keep_row().await;
         // Written before this returns, so a Stop right after is sent after the prompt.
         let sent = SystemTime::now();
         let answer = acp.session(&sid).prompt(prompt).await?;

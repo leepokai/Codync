@@ -9,6 +9,7 @@ use crate::hub::BotStatus;
 use crate::store::{Lane, now_ms};
 use codync_agent::acp::{Acp, Answer, Attached};
 use serde_json::json;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
@@ -64,6 +65,7 @@ impl Actor {
         super::kept_cards::expire_kept_cards(&self.hub, &kept.cards);
         self.conn = None;
         shim::stop(&self.hub, kept).await;
+        shim::forget(&self.hub.store, &self.cfg.id);
     }
 
     async fn adopt_turn(
@@ -189,18 +191,10 @@ impl Actor {
             return false;
         }
         let idle = self.turn.is_none();
-        let left = if conn.acp.socket().is_none() {
-            // It should run under a shim but doesn't (`shim::started`): it ends with this host.
-            Err(Unkept::Unshimmed)
-        } else if conn.acp.holds() {
-            // A cloud computer's keeper grants end with this process.
-            Err(Unkept::Tied(Tie::Grants))
-        } else if self.cfg.plan {
-            Err(Unkept::Tied(Tie::Sandbox))
-        } else if idle {
-            self.leave_idle().await
-        } else {
-            self.leave_turn().await
+        let left = match self.tie(conn) {
+            Err(why) => Err(why),
+            Ok(()) if idle => self.leave_idle().await,
+            Ok(()) => self.leave_turn().await,
         };
         let Err(why) = left else { return true };
         // A thread whose task still works loses it with the agent (`work::pick_up` fails it as cut off).
@@ -210,9 +204,28 @@ impl Actor {
         false
     }
 
-    /// Leaves the running turn, when the next host would resume it anyway.
-    async fn leave_turn(&mut self) -> Result<(), Unkept> {
-        let tie = if !self.resumes() {
+    /// What ties the agent to this process, mid-turn or idle: what of its state the next host would lose. While one
+    /// does, it has no actor row, and a clean stop stops it.
+    fn tie(&self, conn: &Conn) -> Result<(), Unkept> {
+        let tie = if conn.acp.socket().is_none() {
+            // It should run under a shim but doesn't (`shim::started`): it ends with this host.
+            return Err(Unkept::Unshimmed);
+        } else if conn.acp.holds() {
+            // A cloud computer's keeper grants end with this process.
+            Some(Tie::Grants)
+        } else if self.cfg.plan {
+            Some(Tie::Sandbox)
+        } else if self.turn.is_some() {
+            self.turn_tie()
+        } else {
+            self.idle_tie(conn).or_else(|| self.idle_session(conn).is_none().then_some(Tie::NoSession))
+        };
+        tie.map_or(Ok(()), |tie| Err(Unkept::Tied(tie)))
+    }
+
+    /// What ties the running turn to this process, if anything.
+    fn turn_tie(&self) -> Option<Tie> {
+        if !self.resumes() {
             Some(Tie::NotResumable)
         } else if self.stop_requested || self.cancel_deadline.is_some() {
             // The user stopped it (or a rewind did): the next host would let it go on.
@@ -226,26 +239,20 @@ impl Actor {
         } else if self.restart_after_turn {
             // A switch waiting for the turn to end leaves this process no longer the bot's.
             Some(Tie::Restart)
+        } else if self.prompt_id.is_none() || self.turn_session.is_none() {
+            // Its prompt hasn't gone out yet.
+            Some(Tie::Opening)
         } else {
             None
-        };
-        if let Some(tie) = tie {
-            return Err(Unkept::Tied(tie));
         }
+    }
+
+    /// Leaves the running turn, when the next host would resume it anyway.
+    async fn leave_turn(&mut self) -> Result<(), Unkept> {
         Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
-        let (Some(prompt), Some(session), Some(turn)) = (self.prompt_id, self.turn_session.clone(), self.turn) else {
-            // Its prompt hasn't gone out yet.
-            return Err(Unkept::Tied(Tie::Opening));
-        };
         // What it said that this host already took in is in the chat before the next host adds to it.
         self.flush(true);
-        let seg = match &self.seg {
-            Seg::Open { kind, entry_id, buf, .. } => {
-                Some(OpenSeg { kind: *kind, entry: entry_id.clone(), text: buf.clone() })
-            }
-            Seg::None => None,
-        };
-        self.leave(Some((prompt, turn)), session, seg).await
+        self.leave().await
     }
 
     /// What ties an agent no turn runs on to this process ([`Self::leave_idle`]), if anything.
@@ -262,37 +269,67 @@ impl Actor {
         })
     }
 
+    /// The bot's own session, when the agent has it open: the one an idle agent is left in.
+    fn idle_session(&self, conn: &Conn) -> Option<String> {
+        self.session_id.clone().filter(|sid| conn.loaded.contains_key(sid))
+    }
+
     /// Leaves an agent no turn runs on, in the bot's own session, unless something waits on this process: a card, a
     /// request, a switch it starts again for. A thread's only while its task still works, whether on what it runs in
     /// the background (a server among it too, unlike at a turn's end: the restart is the host's, not the end of the
     /// work) or on the report it hasn't begun yet: the next host takes up the thread through it (`work::pick_up`).
+    /// After a crash such a thread's row is let go at the next start instead, unclaimed (`Adoptions`).
     async fn leave_idle(&mut self) -> Result<(), Unkept> {
-        let conn = self.conn.as_ref().expect("leave_running checked the agent is connected");
-        if let Some(tie) = self.idle_tie(conn) {
-            return Err(Unkept::Tied(tie));
-        }
-        let Some(session) = self.session_id.clone().filter(|sid| conn.loaded.contains_key(sid)) else {
-            return Err(Unkept::Tied(Tie::NoSession));
-        };
         if self.cfg.is_thread() && !self.task_works() {
             return Err(Unkept::Tied(Tie::NoTask));
         }
-        self.leave(None, session, None).await
+        self.leave().await
     }
 
-    /// Detaches from the agent (`turn`: the running turn's prompt and number) and records it for the next host.
-    async fn leave(&mut self, turn: Option<(i64, i64)>, session: String, seg: Option<OpenSeg>) -> Result<(), Unkept> {
+    /// Detaches from the agent and records it for the next host, with the last line it handled.
+    async fn leave(&mut self) -> Result<(), Unkept> {
         let conn = self.conn.as_mut().expect("leave_running checked the agent is connected");
-        let prompt = turn.map(|(prompt, _)| prompt);
+        let prompt = self.turn.and(self.prompt_id);
         // A prompt answered already ends the turn here: the answer isn't kept for the next host.
         let Some((socket, ack)) = conn.acp.detach(&mut conn.rx, prompt).await else {
             return Err(Unkept::Tied(Tie::Detach));
         };
-        let kept = Kept {
+        let conn = self.conn.as_ref().expect("still connected");
+        let kept = self.kept(conn, socket, ack).expect("leave_running checked its turn or session");
+        let idle = kept.turn.is_none();
+        if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept agent");
+            self.conn = None;
+            shim::stop(&self.hub, &kept).await;
+            return Err(Unkept::NotSaved);
+        }
+        self.conn = None;
+        tracing::info!(bot = %self.cfg.id, idle, "left the agent running for the next host");
+        self.report_kept(Keeping::Left { idle });
+        Ok(())
+    }
+
+    /// The actor row as things stand: the agent on `socket`, every line up to `ack` handled. None while its turn's
+    /// prompt hasn't gone out, or an idle agent doesn't hold the bot's session.
+    fn kept(&self, conn: &Conn, socket: PathBuf, ack: u64) -> Option<Kept> {
+        let (prompt, turn, session, seg) = match self.turn {
+            Some(turn) => {
+                let seg = match &self.seg {
+                    Seg::Open { kind, entry_id, buf, .. } => {
+                        Some(OpenSeg { kind: *kind, entry: entry_id.clone(), text: buf.clone() })
+                    }
+                    Seg::None => None,
+                };
+                (Some(self.prompt_id?), Some(turn), self.turn_session.clone()?, seg)
+            }
+            None => (None, None, self.idle_session(conn)?, None),
+        };
+        let runtime = self.hub.runtime(&self.cfg.id);
+        Some(Kept {
             socket,
             ack,
             prompt,
-            turn: turn.map(|(_, turn)| turn),
+            turn,
             backend: self.cfg.backend.clone(),
             profile: conn.on_profile.as_ref().map(|running| running.id().to_owned()),
             command: conn.command.clone(),
@@ -304,31 +341,71 @@ impl Actor {
             turn_notes: self.turn_notes.clone(),
             agent_text: self.agent_text.clone(),
             seg,
-            message: self.hub.runtime(&self.cfg.id).message,
+            message: runtime.message,
             turn_text: self.turn_text.clone(),
             turn_entries: self.turn_entries.clone(),
             turn_all_entries: self.turn_all_entries.clone(),
             turn_call: self.turn_call.clone(),
             renamed: conn.renamed.get(&session).cloned(),
-            background: self.hub.runtime(&self.cfg.id).background,
+            background: runtime.background,
             modes: conn.modes.get(&session).cloned(),
             mode_set: conn.mode_set.contains(&session),
             bot_mode: self.cfg.mode.clone(),
             fast_option: conn.fast_options.get(&session).cloned(),
             cards: self.agents_cards(),
             session,
-        };
-        let idle = turn.is_none();
-        if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept agent");
-            self.conn = None;
-            shim::stop(&self.hub, &kept).await;
-            return Err(Unkept::NotSaved);
+        })
+    }
+
+    /// Keeps the actor row as things stand, so the next host takes the agent over however this one ends (decision 1
+    /// of docs/plans/host-handoff-state.md): written when it changed, then the shim is told the lines it records were
+    /// handled, never before. While something ties the agent to this host there is none. At the flush points, before
+    /// a prompt or a steer goes out, and as a line makes an entry or a card ([`Self::row_shape`]).
+    pub(super) async fn keep_row(&mut self) {
+        let Some(conn) = &self.conn else { return self.forget_row() };
+        let Some(handled) = conn.acp.handled(&conn.rx) else { return self.forget_row() };
+        // The prompt's answer arrived and the turn's end isn't through: neither the row nor the shim moves past it, so
+        // a crash before the end leaves the answer for the next host to read.
+        if self.turn.is_some() && self.prompt_id.is_some_and(|id| !conn.acp.owes(id)) {
+            return;
         }
-        self.conn = None;
-        tracing::info!(bot = %self.cfg.id, idle, "left the agent running for the next host");
-        self.report_kept(Keeping::Left { idle });
-        Ok(())
+        let socket = conn.acp.socket().expect("a link that counts lines has a shim").to_owned();
+        let kept = self.tie(conn).ok().and_then(|()| self.kept(conn, socket, handled));
+        match kept {
+            Some(kept) => {
+                let row = serde_json::to_string(&kept).expect("the actor row is plain JSON");
+                if self.row.as_deref() != Some(row.as_str()) {
+                    if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
+                        tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't keep the actor row");
+                        return;
+                    }
+                    self.row = Some(row);
+                }
+            }
+            None => self.forget_row(),
+        }
+        if let Some(conn) = &self.conn {
+            conn.acp.ack(handled).await;
+        }
+    }
+
+    /// Deletes the actor row this host wrote: the agent is gone, or tied to this host.
+    pub(super) fn forget_row(&mut self) {
+        if self.row.take().is_some() {
+            shim::forget(&self.hub.store, &self.cfg.id);
+        }
+    }
+
+    /// What a line can change that makes an entry or a card, or ties the agent to this host: the row is written as
+    /// it changes ([`Self::keep_row`]), so a line the shim replays after a crash finds what it made.
+    pub(super) fn row_shape(&self) -> RowShape {
+        let seg = match &self.seg {
+            Seg::Open { entry_id, .. } => Some(entry_id.clone()),
+            Seg::None => None,
+        };
+        let tied = self.conn.as_ref().is_some_and(|conn| self.tie(conn).is_err());
+        let cards = self.perms.len() + self.asked.len();
+        (tied, self.tools.len(), seg, self.plan_entry.clone(), cards, self.sent.len(), self.last_text.clone())
     }
 
     /// The cards waiting on the agent's own requests: its permission requests and its questions.
@@ -345,6 +422,10 @@ impl Actor {
         shim::report(&self.hub, keeping, Some(&self.cfg.backend));
     }
 }
+
+/// What [`Actor::row_shape`] compares: whether the agent is tied, its tool entries, open segment, plan, cards, sent
+/// messages and last text.
+pub(super) type RowShape = (bool, usize, Option<String>, Option<String>, usize, usize, Option<String>);
 
 /// What waits on this process for an agent no turn runs on ([`idle_tie`]).
 #[derive(Default)]

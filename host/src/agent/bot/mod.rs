@@ -120,7 +120,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     {
         crate::analytics::resend(&hub, crate::analytics::Resend::ResumedToo);
     }
-    let kept = hub.adoptions.take(&hub.store, &cfg.id);
+    let kept = hub.adoptions.take(&cfg.id);
     // A thread's chat is its bot's own work, not the user's words: only the bot dreams, over its own chat.
     let dreamer =
         if cfg.is_thread() { mpsc::unbounded_channel().0 } else { memory::spawn_dreamer(hub.clone(), cfg.id.clone()) };
@@ -210,6 +210,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         idle_checked: Instant::now(),
         own_turn_due: None,
         detached_checked: Instant::now(),
+        row: None,
         relay: fallback::Relay::default(),
         prompt_id: None,
         prompt_sent: None,
@@ -637,6 +638,9 @@ struct Actor {
     /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
     #[handoff(derived = "this process's clock")]
     detached_checked: Instant,
+    /// The actor row as this host last wrote it (`adopt::keep_row`), so only a change is written.
+    #[handoff(derived = "this process's last write")]
+    row: Option<String>,
     /// The running turn's place in the fallback chain (see `fallback`).
     #[handoff(derived = "not handed over: a taken-over turn starts at the top of its chain")]
     relay: fallback::Relay,
@@ -731,14 +735,18 @@ impl Actor {
                     if !self.on_cmd(cmd, &done_tx).await { break }
                 }
                 Some(file) = self.files.rx.recv() => self.finish_file(file),
-                inc = recv_incoming(&mut self.conn) => self.on_incoming(inc).await,
+                inc = recv_incoming(&mut self.conn) => {
+                    let shape = self.row_shape();
+                    self.on_incoming(inc).await;
+                    if self.row_shape() != shape {
+                        self.keep_row().await;
+                    }
+                }
                 Some(done) = done_rx.recv() => self.turn_ended(done, &done_tx).await,
                 _ = flush_tick.tick() => {
                     self.flush(false);
-                    // The agent's shim holds only what this host hasn't handled yet.
-                    if let Some(conn) = &self.conn {
-                        conn.acp.ack(&conn.rx).await;
-                    }
+                    // The actor row as things stand; then the agent's shim holds only what this host hasn't handled.
+                    self.keep_row().await;
                     self.expire_abandoned_decisions();
                     self.expire_unbound_kept(false);
                     if self.active_workflow.is_some() && self.turn.is_some() && self.routine_deadline.is_some_and(|deadline| Instant::now() >= deadline) && !self.routine_timed_out {
@@ -778,6 +786,9 @@ impl Actor {
         }
         if let Some(c) = self.conn.take() {
             c.acp.kill().await;
+        }
+        if !kept {
+            self.forget_row();
         }
         // Unless the thread runs again already: the user wrote to its thread as this actor was on its way out.
         if self.cfg.is_thread() && !self.hub.has_actor(&self.cfg.id) {
@@ -1090,6 +1101,7 @@ for line in sys.stdin:
             idle_checked: std::time::Instant::now(),
             own_turn_due: None,
             detached_checked: std::time::Instant::now(),
+            row: None,
             relay: super::fallback::Relay::default(),
             prompt_id: None,
             prompt_sent: None,

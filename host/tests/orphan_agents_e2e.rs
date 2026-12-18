@@ -92,9 +92,11 @@ async fn an_adapter_too_slow_to_stop_its_agent_leaves_none_behind() {
     }
     for harness in ["claude", "codex"] {
         let mut working = Working::start(harness).await;
-        // It never gets to stopping its agent, as on a computer too busy to run it in time.
+        // It never gets to stopping its agent, as on a computer too busy to run it in time. The host crashed, and its
+        // agent's shim is told to stop it (as the next host does with one it doesn't take over).
         signal("-STOP", &working.adapter());
         working.host.crash();
+        common::host::stop_shims(&working.host.home);
         working.agent_stops().await;
         working.resumes_alone().await;
     }
@@ -107,6 +109,7 @@ async fn a_crashed_hosts_turn_resumes_once_its_agent_is_gone() {
     }
     let mut working = Working::start("claude").await;
     working.host.crash();
+    common::host::stop_shims(&working.host.home);
     working.resumes_alone().await;
 }
 

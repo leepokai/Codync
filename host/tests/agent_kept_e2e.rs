@@ -1,6 +1,6 @@
-//! A real host restarting mid-turn: a turn on an agent its shim keeps (`agent::shim`) goes on in the same agent
-//! process, with nothing repeated, and the next host takes it over; an idle agent is kept too, with what it runs in the
-//! background; a host that crashes leaves no agent behind, and its turn is resumed as before.
+//! A real host restarting mid-turn, cleanly or crashed: a turn on an agent its shim keeps (`agent::shim`) goes on in
+//! the same agent process, with nothing repeated, and the next host takes it over; an idle agent is kept too, with what
+//! it runs in the background. A turn whose agent can't be taken over is resumed as before, once the agent is gone.
 
 #![cfg(unix)]
 use common::host::Host;
@@ -57,16 +57,27 @@ async fn idle(host: &Host, bot: &str) {
 }
 
 #[tokio::test]
-async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart() {
+async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart_or_crash() {
     if common::python_missing() {
         return;
     }
+    for crash in [false, true] {
+        turn_goes_on(crash).await;
+    }
+}
+
+/// A turn mid-reply as the host stops (`crash`: killed, as a crash, a watchdog or `kill -9` ends it): its agent works on,
+/// and the next host takes the same turn over.
+async fn turn_goes_on(crash: bool) {
     let mut host = kept_host().await;
     let (bot, folder) = kept_bot(&host).await;
     host.call("send", json!({"botId": bot, "text": "go"})).await;
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
     let pid = starts(&folder)[0].clone();
 
+    if crash {
+        host.crash();
+    }
     // Two hours in: a turn its agent still works on is taken over however long it has run.
     host.restart(|home| {
         let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
@@ -83,7 +94,7 @@ async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart() {
     assert_eq!(starts(&folder), [pid.as_str()], "no second agent started");
     let history = entries(&host, &bot).await;
     let count = |text| history.iter().filter(|e| says(text)(e)).count();
-    assert_eq!((count("Started."), count("Finished."), count("Resumed.")), (1, 1, 0), "{history:#?}");
+    assert_eq!((count("Started."), count("Finished."), count("Resumed.")), (1, 1, 0), "crash {crash}: {history:#?}");
     // The reply it was streaming as the host stopped goes on in the same message, which ends the turn.
     let reply = history.iter().find(|e| says("Finished.")(e)).unwrap();
     assert!(says("Started.")(reply), "{history:#?}");
@@ -169,19 +180,22 @@ async fn a_turn_taken_over_after_a_restart_still_moves_to_the_fallback_at_a_usag
 }
 
 #[tokio::test]
-async fn a_turn_resumed_after_a_crash_still_moves_to_the_fallback_at_a_usage_limit() {
+async fn a_turn_taken_over_after_a_crash_still_moves_to_the_fallback_at_a_usage_limit() {
     if common::python_missing() {
         return;
     }
     let mut host = kept_host().await;
-    let (bot, _folder) = limited_bot(&host).await;
+    let (bot, folder) = limited_bot(&host).await;
     host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
     host.crash();
     host.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").unwrap();
     carried_on(&host, &bot, "usageLimit").await;
 }
 
+/// A crashed host's agent that no longer runs when the next host starts (its shim gone): the turn is resumed the old
+/// way, and an agent that can't start moves it to the fallback.
 #[tokio::test]
 async fn a_turn_resumed_after_a_crash_whose_agent_cant_start_moves_to_the_fallback() {
     if common::python_missing() {
@@ -192,6 +206,7 @@ async fn a_turn_resumed_after_a_crash_whose_agent_cant_start_moves_to_the_fallba
     host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
     host.crash();
+    common::host::stop_shims(&host.home);
     std::fs::write(folder.join("broken"), "").unwrap();
     host.restart(|_| {}).await;
     carried_on(&host, &bot, "notStarting").await;
@@ -219,7 +234,7 @@ async fn a_quota_notice_before_a_restart_still_ends_the_turn_as_a_usage_limit() 
     .await;
 }
 
-/// The card the agent's permission request waits on stays the same through host restarts: the request its shim sends
+/// The card the agent's permission request waits on stays the same through host restarts, crashes too: the request its shim sends
 /// again to each next host comes back to it, no second card shows, and the answer reaches the agent once.
 #[tokio::test]
 async fn a_permission_the_agent_waits_on_keeps_its_card_across_restarts() {
@@ -232,8 +247,11 @@ async fn a_permission_the_agent_waits_on_keeps_its_card_across_restarts() {
     let pending = |e: &Value| e["kind"] == "permission" && e["data"]["status"] == "pending";
     let first = wait_for(&host, &bot, "the card", pending).await;
 
-    // Unanswered through two restarts, past the time its request has to come back.
-    for _ in 0..2 {
+    // Unanswered through two restarts, a clean one and a crash, past the time its request has to come back.
+    for crash in [false, true] {
+        if crash {
+            host.crash();
+        }
         host.restart(|_| {}).await;
         tokio::time::sleep(Duration::from_secs(12)).await;
     }
@@ -341,9 +359,10 @@ async fn a_question_the_agent_waits_on_keeps_its_card_across_a_restart() {
     assert_eq!(replies[0]["result"], json!({"action": "accept", "content": {"answer": "sqlite"}}));
 }
 
-/// A host that crashes keeps no agent, so no request comes back to its card: it expires, and the turn resumes.
+/// A crashed host's agent that is gone by the next start (its shim stopped): no request comes back to its card, which
+/// expires, and the turn resumes.
 #[tokio::test]
-async fn a_card_left_by_a_crashed_host_expires() {
+async fn a_card_whose_agent_is_gone_after_a_crash_expires() {
     if common::python_missing() {
         return;
     }
@@ -355,34 +374,14 @@ async fn a_card_left_by_a_crashed_host_expires() {
     let pid = starts(&folder)[0].clone();
 
     host.crash();
-    common::eventually("the agent stops with its host", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    common::host::stop_shims(&host.home);
+    common::eventually("its shim stops it", Duration::from_secs(40), async || !common::alive(&pid)).await;
     host.restart(|_| {}).await;
     wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
     idle(&host, &bot).await;
     let history = entries(&host, &bot).await;
     let old = history.iter().find(|e| e["id"] == card["id"]).expect("the card is in the chat");
     assert_eq!(old["data"]["status"], "expired", "{old}");
-}
-
-#[tokio::test]
-async fn a_host_that_crashes_leaves_no_agent_and_its_turn_resumes() {
-    if common::python_missing() {
-        return;
-    }
-    let mut host = kept_host().await;
-    let (bot, folder) = kept_bot(&host).await;
-    host.call("send", json!({"botId": bot, "text": "go"})).await;
-    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
-    let pid = starts(&folder)[0].clone();
-
-    host.crash();
-    common::eventually("the agent stops with its host", Duration::from_secs(40), async || !common::alive(&pid)).await;
-    host.restart(|_| {}).await;
-    wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
-    idle(&host, &bot).await;
-    let started = starts(&folder);
-    assert_eq!(started.len(), 2, "{started:?}");
-    assert!(!common::alive(&pid));
 }
 
 #[tokio::test]
@@ -489,10 +488,16 @@ async fn a_switch_waiting_for_the_turn_stops_its_agent_and_the_turn_resumes() {
 }
 
 #[tokio::test]
-async fn an_idle_agent_and_its_background_work_outlive_a_host_restart() {
+async fn an_idle_agent_and_its_background_work_outlive_a_host_restart_or_crash() {
     if common::python_missing() {
         return;
     }
+    for crash in [false, true] {
+        idle_agent_outlives(crash).await;
+    }
+}
+
+async fn idle_agent_outlives(crash: bool) {
     let mut host = kept_host().await;
     let (bot, folder) = kept_bot(&host).await;
     host.call("send", json!({"botId": bot, "text": "bg"})).await;
@@ -501,6 +506,9 @@ async fn an_idle_agent_and_its_background_work_outlive_a_host_restart() {
     let (pid, bg) = (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).unwrap());
 
     // What the agent asks while no host runs reaches the next one.
+    if crash {
+        host.crash();
+    }
     host.restart(|_| std::fs::write(folder.join("ping"), "").unwrap()).await;
     assert!(common::alive(&pid), "the idle agent outlived its host");
     assert!(common::alive(&bg), "so did what it runs in the background");
@@ -611,4 +619,128 @@ async fn a_kept_session_takes_the_mode_its_bot_has_after_the_restart() {
     drop(host);
     common::eventually("the killed host's agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
     common::kill(&bg);
+}
+
+/// A host the watchdog aborts (it stopped answering) runs no code on its way out, as a crash: its agent works on, and
+/// the next host takes the same turn over.
+#[tokio::test]
+async fn a_turn_goes_on_after_the_watchdog_aborts_its_host() {
+    if common::python_missing() {
+        return;
+    }
+    let hang = std::env::temp_dir().join(format!("codync-hang-{}", uuid::Uuid::new_v4()));
+    let env = [
+        ("CODYNC_AGENT_SHIMS", OsStr::new("on")),
+        ("CODYNC_WATCHDOG_STALL_SECS", OsStr::new("2")),
+        ("CODYNC_WATCHDOG_TEST_HANG", hang.as_os_str()),
+    ];
+    let mut host = Host::start_with(&env).await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
+
+    std::fs::write(&hang, "").unwrap();
+    common::eventually("the watchdog aborts the host", Duration::from_secs(30), async || host.exited().is_some()).await;
+    assert!(common::alive(&pid), "the agent works on");
+    host.restart(|_| std::fs::remove_file(&hang).unwrap()).await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    wait_for(&host, &bot, "the kept turn finishes", says("Finished.")).await;
+    idle(&host, &bot).await;
+    let history = entries(&host, &bot).await;
+    let count = |text| history.iter().filter(|e| says(text)(e)).count();
+    assert_eq!((count("Started."), count("Finished."), count("Resumed.")), (1, 1, 0), "{history:#?}");
+    assert_eq!(starts(&folder), [pid.as_str()], "no second agent started");
+}
+
+/// No host for longer than its shim waits (10 minutes; seconds here): the shim stops the agent, and the next host
+/// resumes the turn the old way, on a new one.
+#[tokio::test]
+async fn an_agent_no_host_comes_back_to_in_time_stops_and_its_turn_resumes() {
+    if common::python_missing() {
+        return;
+    }
+    let env = [("CODYNC_AGENT_SHIMS", OsStr::new("on")), ("CODYNC_SHIM_UNATTENDED_SECS", OsStr::new("3"))];
+    let mut host = Host::start_with(&env).await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
+
+    host.crash();
+    common::eventually("its shim stops it", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    host.restart(|_| {}).await;
+    wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
+    idle(&host, &bot).await;
+    assert_eq!(starts(&folder).len(), 2, "a new agent took the turn");
+}
+
+/// Several bots mid-turn as the host crashes: each one's agent is taken over by the next host, none started again.
+#[tokio::test]
+async fn every_bots_turn_is_taken_over_after_a_crash() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let mut bots = Vec::new();
+    for n in 0..6 {
+        let name = format!("Kept {n}");
+        let command = common::fixture_command("kept_agent.py", "");
+        let bot = json!({"name": name, "backend": "custom", "notify": false, "command": command});
+        let id = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+        bots.push((id, common::folder(&host.home, &name)));
+    }
+    for (bot, _) in &bots {
+        host.call("send", json!({"botId": bot, "text": "go"})).await;
+    }
+    for (bot, _) in &bots {
+        wait_for(&host, bot, "the turn starts", says("Started.")).await;
+    }
+    let pids: Vec<String> = bots.iter().map(|(_, folder)| starts(folder)[0].clone()).collect();
+
+    host.crash();
+    host.restart(|_| {}).await;
+    for (_, folder) in &bots {
+        std::fs::write(folder.join("release"), "").unwrap();
+    }
+    for ((bot, folder), pid) in bots.iter().zip(&pids) {
+        wait_for(&host, bot, "the kept turn finishes", says("Finished.")).await;
+        idle(&host, bot).await;
+        assert_eq!(starts(folder), [pid.as_str()], "{bot}: no second agent started");
+        let history = entries(&host, bot).await;
+        assert!(!history.iter().any(|e| says("Resumed.")(e)), "{bot}: {history:#?}");
+    }
+}
+
+/// A crash in the middle of a streamed reply: the next host goes on from the last line the actor row records, and every
+/// chunk and tool call shows once, none lost or repeated.
+#[tokio::test]
+async fn a_reply_streaming_as_the_host_crashes_shows_every_chunk_once() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "count"})).await;
+    wait_for(&host, &bot, "a few tool calls in", |e| e["kind"] == "tool" && e["data"]["title"] == "Count 60").await;
+
+    host.crash();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    host.restart(|_| {}).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    wait_for(&host, &bot, "the reply ends", says("Done.")).await;
+    idle(&host, &bot).await;
+
+    let counted: usize = std::fs::read_to_string(folder.join("counted")).unwrap().parse().unwrap();
+    let history = entries(&host, &bot).await;
+    let text: String =
+        history.iter().filter(|e| e["kind"] == "agent").filter_map(|e| e["data"]["text"].as_str()).collect();
+    let numbers: Vec<usize> = text.split_whitespace().filter_map(|word| word.parse().ok()).collect();
+    assert_eq!(numbers, (1..=counted).collect::<Vec<_>>(), "every chunk once, in order");
+    let tools: Vec<&str> =
+        history.iter().filter(|e| e["kind"] == "tool").filter_map(|e| e["data"]["title"].as_str()).collect();
+    let want: Vec<String> = (1..=counted / 20).map(|n| format!("Count {}", n * 20)).collect();
+    assert_eq!(tools, want, "every tool call once");
+    assert_eq!(starts(&folder).len(), 1, "no second agent started");
 }

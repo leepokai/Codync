@@ -18,7 +18,8 @@ use tokio::task::JoinHandle;
 /// Inbox messages whose line number is kept, for [`Acp::detach`] to find the first one not handled yet.
 const NUMBERED: usize = 65_536;
 
-/// The connection to an agent's shim.
+/// The connection to an agent's shim. Dropped without being let go (stopped or detached), it stops the agent: a shim
+/// keeps an agent through any lost connection, so only a crash, which drops nothing, leaves it for the next app.
 pub(super) struct Link {
     socket: PathBuf,
     numbers: Arc<std::sync::Mutex<Numbers>>,
@@ -44,6 +45,23 @@ impl Link {
             }
         })
     }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        if !*self.let_go.get_mut() {
+            kill_now(&self.socket);
+        }
+    }
+}
+
+/// Tells the shim on `socket` to stop its agent, from code that can't wait (a connection of its own replaces the
+/// app's).
+fn kill_now(socket: &Path) {
+    use std::io::Write;
+    let Ok(mut stream) = std::os::unix::net::UnixStream::connect(socket) else { return };
+    let _ = stream.set_write_timeout(Some(ANSWER));
+    let _ = stream.write_all(&frame(&ToShim::Kill));
 }
 
 /// The numbers of the lines that put a message in the inbox, as far as the app may not have handled them.
@@ -75,9 +93,8 @@ impl Numbers {
         self.queued.iter().skip(skip).flatten().next().map_or(self.last, |seq| seq - 1)
     }
 
-    /// The last line handled, as [`handled`](Self::handled), when it moved past what the shim was last told.
-    fn advanced(&mut self, unread: usize) -> Option<u64> {
-        let handled = self.handled(unread);
+    /// `handled`, when it moved past what the shim was last told.
+    fn advance(&mut self, handled: u64) -> Option<u64> {
         (handled > self.acked).then(|| {
             self.acked = handled;
             handled
@@ -175,6 +192,11 @@ impl Acp {
         };
         anyhow::ensure!(hello.version == VERSION, "the agent's shim speaks version {}", hello.version);
         anyhow::ensure!(hello.complete, "the agent's shim dropped output no one read");
+        // The last app was further than its record says (it acknowledges only what it recorded): the agent said
+        // things nobody can replay now.
+        if let Some(acked) = hello.acked.filter(|acked| *acked > ack) {
+            anyhow::bail!("the last app handled more than its record says (line {acked}, not {ack})");
+        }
         let pending = Pending::default();
         let answer = adopt.filter(|id| hello.pending.contains(id)).map(|id| {
             let (tx, rx) = oneshot::channel();
@@ -251,15 +273,21 @@ impl Acp {
         Some((link.socket.clone(), ack))
     }
 
-    /// Tells the shim what was handled so far, `inbox`'s unread messages aside, so it lets go of what it holds for a
-    /// later app; while it's attached, it holds every line until then.
-    pub async fn ack(&self, inbox: &mpsc::UnboundedReceiver<Incoming>) {
+    /// The last line handled so far, `inbox`'s unread messages aside: what [`ack`](Self::ack) may tell the shim once
+    /// the app recorded what those lines did. `None` without a shim.
+    pub fn handled(&self, inbox: &mpsc::UnboundedReceiver<Incoming>) -> Option<u64> {
+        let Owner::Shim(link) = &self.owner else { return None };
+        // The inbox is counted under the lock the reader queues under.
+        let numbers = link.numbers.locked();
+        Some(numbers.handled(inbox.len()))
+    }
+
+    /// Tells the shim every line up to `handled` was handled (from [`handled`](Self::handled)), so it lets go of what
+    /// it holds for a later app; while it's attached, it holds every line until then. Never further than the app
+    /// recorded: after a crash, the next app starts from its record.
+    pub async fn ack(&self, handled: u64) {
         let Owner::Shim(link) = &self.owner else { return };
-        // The inbox is counted under the lock: a line the reader queues meanwhile only holds the number back.
-        let advanced = {
-            let mut numbers = link.numbers.locked();
-            numbers.advanced(inbox.len())
-        };
+        let advanced = link.numbers.locked().advance(handled);
         if let Some(ack) = advanced {
             self.writer.ack(ack).await;
         }
@@ -281,8 +309,11 @@ fn read_shim(
         while let Ok(Some(msg)) = lines.next_line().await {
             match serde_json::from_str::<FromShim>(&msg) {
                 Ok(FromShim::Line { seq, line }) => {
+                    // Numbered under the lock it reaches the inbox in: what `handled` counts is exact, so a record
+                    // never holds a line's effect with an earlier number, which a later app would replay.
+                    let mut numbers = numbers.locked();
                     let queued = dispatch(&line, &mut calls, &inbox, &pending, &writer);
-                    numbers.locked().read(seq, queued);
+                    numbers.read(seq, queued);
                 }
                 Ok(FromShim::Stderr { line }) => {
                     tracing::debug!(target: "agent", stderr = %line);
@@ -328,9 +359,9 @@ mod tests {
         numbers.read(0, true);
         assert_eq!(numbers.handled(1), 57);
         assert_eq!(numbers.handled(0), 57);
-        assert_eq!(numbers.advanced(0), None, "the shim knows that much already");
+        assert_eq!(numbers.advance(numbers.handled(0)), None, "the shim knows that much already");
         numbers.read(58, true);
-        assert_eq!(numbers.advanced(0), Some(58));
+        assert_eq!(numbers.advance(numbers.handled(0)), Some(58));
     }
 
     #[test]

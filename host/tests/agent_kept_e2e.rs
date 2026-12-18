@@ -98,6 +98,39 @@ async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart() {
     idle(&host, &bot).await;
 }
 
+/// An update from a released host, which kept its records as kv rows without the turn's own state: the new host takes
+/// them over as it starts, and the turn goes on in the same agent.
+#[tokio::test]
+async fn a_turn_a_released_host_kept_goes_on_in_the_same_agent() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
+
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let as_released = "INSERT INTO kv SELECT 'agent.kept.' || key,
+                json_remove(value, '$.turn_text', '$.turn_entries', '$.turn_all_entries', '$.turn_call')
+                FROM durable WHERE kind = 'actor';
+            INSERT INTO kv SELECT 'turn.inflight.' || key, json_extract(value, '$.started')
+                FROM durable WHERE kind = 'turn';";
+        db.execute_batch(as_released).unwrap();
+        assert_eq!(db.execute("DELETE FROM durable", []).unwrap(), 2);
+    })
+    .await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    wait_for(&host, &bot, "the kept turn finishes", says("Finished.")).await;
+    idle(&host, &bot).await;
+
+    assert_eq!(starts(&folder), [pid.as_str()], "no second agent started");
+    let history = entries(&host, &bot).await;
+    assert!(!history.iter().any(|e| says("Resumed.")(e)), "{history:#?}");
+}
+
 /// A kept bot whose agent is out of usage once its turn goes on, with a fallback that answers.
 async fn limited_bot(host: &Host) -> (String, PathBuf) {
     let standin = common::fixture_command("relay_agent.py", "standin");

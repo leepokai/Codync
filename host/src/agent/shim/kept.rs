@@ -425,9 +425,13 @@ mod tests {
     fn an_older_hosts_record_reads_unless_it_lacks_what_cant_be_stood_in_for() {
         let store = Store::open(Path::new(":memory:")).expect("a store");
         let mut old = serde_json::to_value(kept(Some("work"))).unwrap();
+        // The released hosts' records came without the turn's own state.
+        for added in ["turn_text", "turn_entries", "turn_all_entries", "turn_call"] {
+            old.as_object_mut().unwrap().remove(added);
+        }
         let import = |value: &Value| {
             store.kv_set("agent.kept.b", &value.to_string()).unwrap();
-            store.with_immediate(|tx| crate::store::import_kv_for_test(tx)).unwrap();
+            store.import_kv().unwrap();
             store.get::<Kept>("b")
         };
         assert_eq!(import(&old).unwrap().unwrap().cards, ["card-1"]);

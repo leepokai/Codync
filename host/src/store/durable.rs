@@ -145,9 +145,18 @@ fn read<D: Durable>(version: u32, text: &str) -> Result<D, Reason> {
     serde_json::from_value(value).map_err(|_| Reason::Decode)
 }
 
+impl Store {
+    /// Takes over an older host's kv records ([`import_kv`]). The serving host runs it as it starts, never
+    /// [`Store::open`]: `codync-host install` of a new version opens the database while the older host still serves,
+    /// and that host goes on reading its own records until it stops.
+    pub(crate) fn import_kv(&self) -> Result<()> {
+        self.with_immediate(|tx| import_kv(tx))
+    }
+}
+
 /// Rows of an older host's kv records become version 0 rows of their kind, which the kind's upgrade arm reads; the kv
-/// rows go. Cheap when there are none (a range over the kv key), so it runs at every open.
-pub(crate) fn import_kv(c: &rusqlite::Connection) -> Result<()> {
+/// rows go. Cheap when there are none (a range over the kv key), so it runs at every start.
+fn import_kv(c: &rusqlite::Connection) -> Result<()> {
     // `json_quote` keeps a record that is a bare string (the turn mark) as one JSON value.
     for (prefix, kind) in [("agent.kept.", "actor"), ("turn.inflight.", "turn")] {
         let end = format!("{}/", prefix.trim_end_matches('.'));
@@ -240,6 +249,24 @@ mod tests {
         assert_eq!(reason(&s), Reason::Decode);
     }
 
+    /// `codync-host install` of a new version opens the database while the older host still serves: that host's
+    /// running turn keeps its mark until the new host itself starts.
+    #[test]
+    fn opening_the_database_leaves_a_serving_older_hosts_records_alone() {
+        let dir = std::env::temp_dir().join(format!("codync-durable-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let db = dir.join("t.db");
+        Store::open(&db).expect("a store").kv_set("turn.inflight.b", "42").expect("a kv row");
+        let s = Store::open(&db).expect("opened again");
+        assert_eq!(s.kv_get("turn.inflight.b").as_deref(), Some("42"));
+        s.import_kv().expect("imported as the new host starts");
+        assert_eq!(s.kv_get("turn.inflight.b"), None);
+        assert_eq!(
+            s.db.locked().query_row("SELECT value FROM durable", [], |r| r.get::<_, String>(0)).ok(),
+            Some("\"42\"".to_owned())
+        );
+    }
+
     #[test]
     fn an_older_hosts_kv_records_become_rows_once() {
         let s = store();
@@ -251,7 +278,7 @@ mod tests {
         ] {
             s.kv_set(k, v).expect("a kv row");
         }
-        import_kv(&s.db.locked()).expect("imported");
+        s.import_kv().expect("imported");
         let rows: Vec<(String, String, u32, String)> =
             s.db.locked()
                 .prepare("SELECT kind, key, version, value FROM durable ORDER BY kind")

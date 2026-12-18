@@ -384,7 +384,8 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   row also moves with Alt+↑/↓; VoiceOver and TalkBack offer Move up / Move down, and the caption ends with "Touch and
   hold to reorder." ("Drag to reorder." on the desktop). Each row keeps an id of its own in the form while it moves (a
   step has none); when the number of fallbacks changes elsewhere (another device's save) while a row is held, the rows
-  start afresh and that drag ends without reordering (Android cancels it the same way). `fallback_reordered` (`via`) reports each new order; "No fallbacks yet."; a caption; and the "Let the bot change its fallbacks" switch. Then, from
+  start afresh and that drag ends without reordering (Android cancels it the same way); a trash, drag or Move up / Move
+  down that lands before the rows have caught up with the changed steps does nothing (`FallbackRowOrder`). `fallback_reordered` (`via`) reports each new order; "No fallbacks yet."; a caption; and the "Let the bot change its fallbacks" switch. Then, from
   a host that has it, the **Thread settings** switch; while it's on, **Threads' agent** (the threads' agent, model and
   login, picked in place like the bot's own, with its rest line, and the chat agent card's footer: the threads' own
   Permissions, Standard / Fast and Summarize long chats, [Thread settings](work.md#thread-settings)) and **Threads' fallbacks** (rows as above, with no

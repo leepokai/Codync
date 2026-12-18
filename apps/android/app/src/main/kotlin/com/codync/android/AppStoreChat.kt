@@ -15,14 +15,14 @@ fun AppStore.openBot(id: String?) {
     if (id == null && state.value.selectedBot == null) return
     // Leaving a chat drops the call "Talk to Codync" asked for there, waiting or not (iOS `cancelVoiceCallRequest`).
     val leaving = id != state.value.selectedBot
-    if (leaving) callWait?.cancel()
-    if (id != null) residents.touch(id)
-    // The chat left gives its extra rows back, so it pages its earlier ones again if opened later.
-    if (leaving) state.value.selectedBot?.let { left ->
-        windows.remove(left)
-        mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
+    val left = if (leaving) setOfNotNull(state.value.selectedBot, heldChat) else emptySet()
+    if (leaving) {
+        callWait?.cancel()
+        // Both chats give back their extra rows, so they page them in again if reopened.
+        windows.keys.removeAll(left)
+        heldChat = null
     }
-    mutableState.update { it.copy(selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
+    mutableState.update { it.copy(selectedBot = id, historyEnd = it.historyEnd - left, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
         detailsRequest = it.detailsRequest.takeUnless { leaving }, cardRequest = it.cardRequest.takeUnless { leaving }) }
     if (id != null) { opened(this); acknowledgeVisible() }
     // The open chat swaps its preview for its window.
@@ -131,19 +131,24 @@ private fun AppState.threadCardLookup(botId: String, taskId: String): ThreadCard
     return if (!loading && hasCurrentHistory) ThreadCardLookup(target, stream, threadHistoryEpoch) else null
 }
 
-/** Loads the parent chat's rows for a mounted thread, and looks up its approval once per target and caught-up stream. */
+/** Loads a shown thread's parent chat and looks up its approval once per target and caught-up stream. */
 internal suspend fun AppStore.holdChat(botId: String, taskId: String) {
     runHistoryAction(botId, { true }) {
-        residents.touch(botId)
+        val left = heldChat?.takeUnless { it == botId || it == state.value.selectedBot }
+        heldChat = botId
+        if (left != null) {
+            windows.remove(left)
+            mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
+        }
         refresh()
     }
-    state.map { it.threadCardLookup(botId, taskId) }.distinctUntilChanged().collectLatest { lookup ->
+    state.map { it.threadCardLookup(botId, taskId).takeIf { heldChat == botId } }.distinctUntilChanged().collectLatest { lookup ->
         if (lookup != null) findThreadCard(botId, taskId, lookup)
     }
 }
 
 private suspend fun AppStore.findThreadCard(botId: String, taskId: String, lookup: ThreadCardLookup) {
-    fun current() = state.value.threadCardLookup(botId, taskId) == lookup
+    fun current() = heldChat == botId && state.value.threadCardLookup(botId, taskId) == lookup
     fun found() = state.value.entries.any { it.botId == botId && it.id == lookup.target.cardId && !it.isRemoved }
     fun more() = current() && botId !in state.value.historyEnd
     runHistoryAction(botId, ::current) {
@@ -299,6 +304,8 @@ private suspend fun checkHistoryTarget(whileCurrent: () -> Boolean) {
     if (!whileCurrent()) throw CancellationException("Approval lookup is no longer current")
 }
 
+private fun AppStore.isResidentChat(id: String) = state.value.selectedBot == id || heldChat == id
+
 private suspend fun AppStore.pageHistory(id: String, epoch: Int = state.value.threadHistoryEpoch, whileCurrent: () -> Boolean = { true }) {
     awaitHistory { it.hasCurrentHistory || it.threadHistoryEpoch != epoch }
     checkHistoryEpoch(epoch)
@@ -319,17 +326,17 @@ private suspend fun AppStore.pageHistory(id: String, epoch: Int = state.value.th
     if (!held && !fetchHistoryPage(id, before, epoch, whileCurrent)) return
     // The older rows are on the phone now. The window grows over them whatever they hold, so a page of only tool or
     // thought rows moves the chat too.
-    // ponytail: a thread's chat held outside it ([holdChat]) keeps its widened window until the store resets; drop it as the thread closes if memory shows.
     historyChanges.withLock {
         checkHistoryEpoch(epoch)
         checkHistoryTarget(whileCurrent)
+        if (!isResidentChat(id)) return
         windows[id] = residency().widened(id)
     }
     refresh()
     checkHistoryEpoch(epoch)
     checkHistoryTarget(whileCurrent)
     // The window grew and the same rows came back: this chat's memory budget is spent.
-    if (floors[id] == before) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.MemoryFull)) }
+    if (isResidentChat(id) && floors[id] == before) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.MemoryFull)) }
 }
 
 /** Stores the computer's page of [id]'s rows older than [before]. Whether it held any. */
@@ -351,7 +358,7 @@ private suspend fun AppStore.fetchHistoryPage(id: String, before: Long, epoch: I
             mirror.receiveHistory(id, entries, complete)
         }
         // A reply for the chat just left is cached but doesn't mark it complete on screen.
-        if (heldComplete || complete && state.value.selectedBot == id) {
+        if ((heldComplete && isResidentChat(id)) || (complete && state.value.selectedBot == id)) {
             mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.Complete)) }
         }
         entries.isNotEmpty()

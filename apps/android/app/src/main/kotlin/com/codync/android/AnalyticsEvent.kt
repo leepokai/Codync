@@ -55,6 +55,10 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("error" to JsonPrimitive(error))
     }
     data object ContinuedWithoutAccount : AnalyticsEvent("continued_without_account")
+    /** Loading the chats ran out of memory: [chats] loaded deeply, [paged] whether one was paged back. */
+    data class ChatOutOfMemory(val chats: Int, val paged: Boolean) : AnalyticsEvent("chat_out_of_memory") {
+        override val properties get() = mapOf("chats" to JsonPrimitive(chats), "paged" to JsonPrimitive(paged))
+    }
     data object ComputerFoundOnNetwork : AnalyticsEvent("computer_found_on_network")
     data object ChatHistoryPageDiscardedAfterReset : AnalyticsEvent("chat_history_page_discarded_after_reset")
     data object ChatPageRestoreReset : AnalyticsEvent("chat_page_restore_reset")

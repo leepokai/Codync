@@ -117,8 +117,10 @@ The host streams a snapshot into `~/.codync/bots/<bot>/files/<fileId>` and recor
 its byte size and SHA-256 before publishing a final agent entry with
 `files: [{id, name, size, sha256}]`. Copying runs outside the bot actor; Stop,
 reconfiguration, timeout and turn completion cancel unpublished copies. A success
-response means the file message is already saved. Check the conversation before
-retrying an interrupted publication, to avoid duplicate messages.
+response means the file message is already saved; a timeout means it never will be,
+since the call takes the share back first ([sent, not streamed](chat-messages.md#messages-are-sent-not-streamed)).
+Only a call whose MCP server got no answer at all is unsure, and says to check the
+chat before sending again.
 
 Snapshots remain available after the original is edited, removed, or its workspace
 changes, and after a host restart. Storage follows the host data directory rather

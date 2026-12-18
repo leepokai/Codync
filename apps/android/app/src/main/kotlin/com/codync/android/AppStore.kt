@@ -81,8 +81,8 @@ class AppStore internal constructor(
     internal var pluginsRefreshAgain = false
     /** The host version an undecodable event already made the mirror fetch everything again for. */
     internal var rewoundFor: String? = null
-    /** The open chat and the few opened last load deeply; the rest keep a short preview. Not saved. */
-    internal val residents = ResidentBots()
+    /** The chat a thread is open over ([holdChat]): it loads deeply like the open one; the rest keep a short preview. */
+    @Volatile internal var heldChat: String? = null
     /** The thread chats composed, and which of them are on screen: a thread is read only while on screen. */
     internal val threadViews = ThreadViews()
     // Remove requests whose retained queue rows may still need confirmation on a later stream.
@@ -100,7 +100,7 @@ class AppStore internal constructor(
     private val refreshes = Mutex()
 
     /** How much of each chat the next snapshot loads. Never every row: the phone's heap is fixed. */
-    internal fun residency(): Residency = Residency(residents.full(state.value.selectedBot), windows = windows.toMap())
+    internal fun residency(): Residency = Residency(setOfNotNull(state.value.selectedBot, heldChat), windows = windows.toMap())
 
     /** Opens the mirror and the drafts this phone keeps for the computer; nothing connects yet. */
     internal suspend fun open() {
@@ -171,7 +171,7 @@ class AppStore internal constructor(
         pluginsRefreshAgain = false
         rewoundFor = null
         draftWriter = null; draftBook = null; savedDrafts = emptyMap()
-        published = null; windows.clear(); floors.clear()
+        heldChat = null; published = null; windows.clear(); floors.clear()
         withContext(Dispatchers.IO) { feed.clear(); database?.close(); database = null }
     }
 
@@ -214,11 +214,19 @@ class AppStore internal constructor(
         val mirror = database ?: return
         val epoch = state.value.threadHistoryEpoch
         val wanted = residency()
-        val snapshot = withContext(Dispatchers.IO) { mirror.snapshot(wanted) }
+        val snapshot = try {
+            withContext(Dispatchers.IO) { mirror.snapshot(wanted) }
+        } catch (_: OutOfMemoryError) {
+            // The chats on screen stay as they were; the rows paged back go, so the next load fits.
+            Analytics.capture(AnalyticsEvent.ChatOutOfMemory(wanted.full.size, windows.isNotEmpty()))
+            windows.clear()
+            return
+        }
         val oldest = snapshot.entries.groupBy { it.botId }.mapValues { (_, rows) -> rows.minOf { it.seq } }
         // Rows the window no longer reaches are paged back from the phone again, even after the host had nothing older.
         val open = state.value.selectedBot
         val stranded = open != null && state.value.historyEnd[open] == HistoryEnd.Complete && oldest[open]?.let { withContext(Dispatchers.IO) { mirror.hasOlder(open, it) } } == true
+        if (state.value.threadHistoryEpoch != epoch) return
         val retainedDraftFiles = state.value.drafts.values.flatMap { it.files }.map { it.path }.toSet()
         val retired = state.value.pending.filter { old -> snapshot.pending.none { it.nonce == old.nonce } }.flatMap { it.files }.filter { it.path !in retainedDraftFiles }
         withContext(Dispatchers.IO) { retired.forEach(attachments::discard) }

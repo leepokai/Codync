@@ -11,9 +11,9 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
-type Reply = oneshot::Sender<Result<()>>;
+type Reply = super::Handover<()>;
 pub(super) struct Completed {
     epoch: u64,
     text: Option<String>,
@@ -63,14 +63,14 @@ impl Actor {
         let voice = text.is_some();
         if let Err(error) = self.can_send_file() {
             self.report_file(voice, Some(&error));
-            let _ = reply.send(Err(error));
+            reply.answer(|| Err(error));
             return;
         }
         self.files.pending.retain(|flag| !flag.load(Ordering::Acquire));
         if self.files.pending.len() >= 4 {
             let error = Refused::error("busy", "too many pending file shares");
             self.report_file(voice, Some(&error));
-            let _ = reply.send(Err(error));
+            reply.answer(|| Err(error));
             return;
         }
         self.files.pending.push(cancelled.clone());
@@ -141,11 +141,13 @@ impl Actor {
     pub(super) fn finish_file(&mut self, completed: Completed) {
         self.files.pending.retain(|flag| !Arc::ptr_eq(flag, &completed.cancelled));
         let voice = completed.text.is_some();
+        // A call that gave up waiting was told the file wasn't shared: it never is.
+        let Some(reply) = completed.reply.claim() else {
+            self.report_file(voice, Some(&Refused::error("cancelled", "file sharing cancelled")));
+            return;
+        };
         let result = (|| {
-            if completed.epoch != self.files.epoch
-                || completed.cancelled.load(Ordering::Acquire)
-                || completed.reply.is_closed()
-            {
+            if completed.epoch != self.files.epoch || completed.cancelled.load(Ordering::Acquire) {
                 return Err(Refused::error("cancelled", "file sharing cancelled"));
             }
             self.can_send_file()?;
@@ -168,7 +170,7 @@ impl Actor {
             Ok(())
         })();
         self.report_file(voice, result.as_ref().err());
-        let _ = completed.reply.send(result);
+        let _ = reply.send(result);
     }
 
     /// `file_shared`: where the file went (`source`), and how it ended, a refusal's category in `error`. Never the

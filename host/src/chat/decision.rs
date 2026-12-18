@@ -3,7 +3,7 @@
 //! at once, and the user's choice reaches the asker later as a message of its own. The actor keeps the card open,
 //! validates every answer and records it.
 
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, Handed, hand_over};
 use crate::hub::Hub;
 use crate::store::{Entry, Store};
 use anyhow::{Result, anyhow, ensure};
@@ -252,12 +252,9 @@ pub async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let rt = hub.runtime(&cfg.id);
     ensure!(rt.lane.is_some_and(|lane| lane.chat == cfg.id), "request_decision works only in your own chat");
     let started_at = rt.started_at.ok_or_else(|| anyhow!("no running turn to ask from"))?;
-    let (reply, posted) = tokio::sync::oneshot::channel();
-    hub.send_cmd(&cfg.id, Cmd::Ask { data: card_data(args)?, started_at, reply })?;
-    let card = tokio::time::timeout(POSTED, posted)
-        .await
-        .map_err(|_| anyhow!("the bot did not put the card up"))?
-        .map_err(|_| anyhow!("the bot stopped before putting the card up"))??;
+    let data = card_data(args)?;
+    let asked = |reply| Cmd::Ask { data, started_at, reply };
+    let card = hand_over(hub, &cfg.id, Handed::Decision, POSTED, asked).await?;
     let note = if cfg.cards_in_chat() { ASKED_THREAD } else { ASKED };
     Ok(json!({"asked": true, "decisionId": card, "note": note}))
 }
@@ -276,12 +273,9 @@ pub async fn respond(
         return crate::chat::work::plan::start::answer(hub, &card, option);
     }
     let owner = crate::chat::work::card_actor(&card);
-    let (reply, received) = tokio::sync::oneshot::channel();
-    hub.send_cmd(&owner, Cmd::Decision { entry_id: entry_id.to_owned(), choice: option.to_owned(), by, reply })?;
-    tokio::time::timeout(Duration::from_secs(10), received)
-        .await
-        .map_err(|_| anyhow!("the bot did not acknowledge the choice"))?
-        .map_err(|_| anyhow!("the bot stopped before acknowledging the choice"))?
+    let pressed = |reply| Cmd::Decision { entry_id: entry_id.to_owned(), choice: option.to_owned(), by, reply };
+    let within = Duration::from_secs(10);
+    hand_over(hub, &owner, Handed::Choice, within, pressed).await
 }
 
 /// Why a choice card stopped waiting; the `reason` of `decision_expired` (never the question or its options).

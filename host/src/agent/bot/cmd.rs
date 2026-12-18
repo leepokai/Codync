@@ -96,14 +96,14 @@ pub enum Cmd {
         text: String,
         /// The message it quotes (`reply_to`), as `chat::replies::quote` stores it.
         quote: Option<Value>,
-        reply: tokio::sync::oneshot::Sender<Result<()>>,
+        reply: super::Handover<()>,
     },
     /// `react` from the bot's `chat` MCP server: an emoji on the message the turn answers.
     React {
         emoji: String,
         /// In a room: whose message (see `chat::reactions::in_room`).
         to: Option<String>,
-        reply: tokio::sync::oneshot::Sender<Result<()>>,
+        reply: super::Handover<()>,
     },
     SendFile {
         path: String,
@@ -113,13 +113,13 @@ pub enum Cmd {
         /// The message it quotes (`reply_to`).
         quote: Option<Value>,
         cancelled: Arc<std::sync::atomic::AtomicBool>,
-        reply: tokio::sync::oneshot::Sender<Result<()>>,
+        reply: super::Handover<()>,
     },
     /// An artifact the bot just published (`chat::artifacts`): its card (the entry's `data`) in the turn's chat. Answers
     /// the card's entry id.
     PostArtifact {
         data: Value,
-        reply: tokio::sync::oneshot::Sender<Result<String>>,
+        reply: super::Handover<String>,
     },
     /// Its turn in a group's room turn.
     Group(GroupTurn),
@@ -141,21 +141,21 @@ pub enum Cmd {
     Ask {
         data: Value,
         started_at: i64,
-        reply: tokio::sync::oneshot::Sender<Result<String>>,
+        reply: super::Handover<String>,
     },
     /// The user pressed one of a card's options (`respondDecision`), or an outside app picked one (`by`).
     Decision {
         entry_id: String,
         choice: String,
         by: Option<crate::chat::work::external::StartedBy>,
-        reply: tokio::sync::oneshot::Sender<Result<Value>>,
+        reply: super::Handover<Value>,
     },
     /// The bot's chat answers this thread's open `request_decision` card for the user, on their word: `message` is the
     /// user's message its turn answers (`answer_thread`'s `forUser`). Never an approval or the agent's own question.
     AnswerForUser {
         answer: String,
         message: String,
-        reply: tokio::sync::oneshot::Sender<Result<Value>>,
+        reply: super::Handover<Value>,
     },
     Permission {
         entry_id: String,

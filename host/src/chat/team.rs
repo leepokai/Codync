@@ -244,16 +244,17 @@ fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, asker: Option<&Aske
         relayed(hub, &[reply], &[]);
         return;
     }
+    let held = reply.hold.access().is_ceiling();
     let held_in = || {
         let asked = reply.entry.as_deref().and_then(|entry| hub.store.entry(entry))?.bot_id;
-        reply.hold.access().is_ceiling().then_some(asked)
+        held.then_some(asked)
     };
     let origin = origin.map(str::to_owned).or_else(held_in);
     match origin.filter(|c| crate::chat::group::chats::member_of(hub, c, sender)) {
         Some(conversation) => crate::chat::group::speak::reply(hub, &conversation, sender, reply),
         // Held, with no side session of the sender's to read it: the conversation already shows it, and a restart
         // doesn't send it again.
-        None if reply.hold.access().is_ceiling() => relayed(hub, &[reply], &[]),
+        None if held => relayed(hub, &[reply], &[]),
         // A deleted sender has no chat to take the reply; the conversation already shows it.
         None => drop(hub.send_cmd(sender, Cmd::BotReply(reply))),
     }
@@ -760,7 +761,7 @@ fn request_floor(
     target: &BotConfig,
     by: Option<(&StartedBy, &crate::store::PeerRule)>,
 ) -> Result<(Access, Access)> {
-    let (by, app) = (by.map(|(by, _)| by), by.map(|(_, rule)| rule));
+    let (by, app) = by.unzip();
     let row = msg_level::own_row(hub, &[by]);
     if !row.sends() {
         bail!(

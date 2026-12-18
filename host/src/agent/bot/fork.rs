@@ -39,7 +39,7 @@ impl Actor {
     /// by itself (`self`); `round`: its turns in this session so far, bucketed.
     pub(super) fn side_turn_began(&self, by: &str) {
         let Some(conversation) = self.two_bot_conversation() else { return };
-        let level = conversation::level(&self.hub, &conversation, self.cfg.owner());
+        let level = crate::access::Level::of(conversation::level(&self.hub, &conversation, self.cfg.owner())).word();
         let turns: u32 =
             self.hub.store.kv_get(&chats::turns_key(&self.cfg.id)).and_then(|t| t.parse().ok()).unwrap_or(1);
         let round = match turns {
@@ -49,7 +49,6 @@ impl Actor {
             4..=9 => "4-9",
             _ => "10+",
         };
-        let level = crate::access::Level::of(level).word();
         let properties = serde_json::json!({"kind": "bot_bot", "level": level, "round": round, "by": by});
         analytics::capture(
             &self.hub,

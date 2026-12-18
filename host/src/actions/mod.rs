@@ -319,13 +319,17 @@ pub fn pending_of(hub: &Hub, bot: &str) -> Vec<ActionRow> {
 }
 
 /// At host start, after the old host's cards closed (`Store::expire_pending`, which leaves actions' cards): a pending
-/// action stays open while its agent is kept for this host to take over (the bridge waits for it), else expires; an
-/// approved one runs; one that was executing is checked by its key, else fails.
-pub fn restore(hub: &Arc<Hub>) {
+/// action stays open while its agent is kept for this host to take over (the bridge waits for it), else expires. The
+/// approved and executing ones the last host left are read now, before a press can move any, and run by
+/// [`Resume::run`] once the bots' actors are up.
+#[must_use]
+pub fn restore(hub: &Arc<Hub>) -> Resume {
     if let Err(e) = hub.store.forget_actions(now_ms() - KEPT_MS) {
         tracing::warn!(error = format!("{e:#}"), "couldn't clear old actions");
     }
-    for row in hub.store.actions_in(ActionState::Pending).unwrap_or_default() {
+    let [pending, approved, executing] = [ActionState::Pending, ActionState::Approved, ActionState::Executing]
+        .map(|state| hub.store.actions_in(state).unwrap_or_default());
+    for row in pending {
         if crate::agent::shim::left_running(&hub.store, &row.bot) {
             let hub = hub.clone();
             tokio::spawn(async move { wait(&hub, &row).await });
@@ -333,27 +337,41 @@ pub fn restore(hub: &Arc<Hub>) {
             expire(hub, &row, "expired", RESTARTED);
         }
     }
-    for row in hub.store.actions_in(ActionState::Approved).unwrap_or_default() {
-        let hub = hub.clone();
-        tokio::spawn(async move {
-            if let Some(kind) = Kind::parse(&row.kind) {
-                exec::loaded(&hub, kind).await;
-            }
-            execute(hub, row.id, true).await;
-        });
-    }
-    for row in hub.store.actions_in(ActionState::Executing).unwrap_or_default() {
-        let hub = hub.clone();
-        tokio::spawn(async move {
-            let found = match kind_of(&row) {
-                Some(kind) => {
+    Resume { approved, executing }
+}
+
+/// The last host's approved and executing actions, as [`restore`] found them.
+pub struct Resume {
+    approved: Vec<ActionRow>,
+    executing: Vec<ActionRow>,
+}
+
+impl Resume {
+    /// An approved action runs; one that was executing is checked by its key, else fails.
+    pub fn run(self, hub: &Arc<Hub>) {
+        for row in self.approved {
+            let hub = hub.clone();
+            tokio::spawn(async move {
+                if let Some(kind) = Kind::parse(&row.kind) {
                     exec::loaded(&hub, kind).await;
-                    exec::check(&hub, kind, &row.payload).await
                 }
-                None => None,
-            };
-            finish(&hub, &row, &found.unwrap_or_else(|| Err(Refused::error("interrupted", INTERRUPTED))), true);
-        });
+                execute(hub, row.id, true).await;
+            });
+        }
+        for row in self.executing {
+            let hub = hub.clone();
+            tokio::spawn(async move {
+                let found = match kind_of(&row) {
+                    Some(kind) => {
+                        exec::loaded(&hub, kind).await;
+                        exec::check(&hub, kind, &row.payload).await
+                    }
+                    None => None,
+                };
+                let done = found.unwrap_or_else(|| Err(Refused::error("interrupted", INTERRUPTED)));
+                finish(&hub, &row, &done, true);
+            });
+        }
     }
 }
 

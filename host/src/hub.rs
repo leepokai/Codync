@@ -291,7 +291,7 @@ impl Hub {
         // Approval and choice cards from a previous run can't be honored anymore; queued messages go on below. Codync's
         // own actions are rows, which outlive it.
         let expired = self.store.expire_pending()?;
-        crate::actions::restore(self);
+        let resume = crate::actions::restore(self);
         let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);
@@ -323,6 +323,8 @@ impl Hub {
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);
         crate::workflows::start(self);
+        // Once the bots' actors and the workflows are up: an approved action that runs now needs them.
+        resume.run(self);
         crate::analytics::start(self);
         crate::agent::term::setups::start(self);
         Ok(())

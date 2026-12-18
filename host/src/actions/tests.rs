@@ -99,7 +99,7 @@ async fn a_card_whose_agent_went_with_the_last_host_expires_at_start_and_says_wh
     let call = rename(&hub, "k3", "Later");
     let card = post_card(&hub, &mut actor).await;
     // No kept agent is recorded for `lead`: its call ended with the host.
-    restore(&hub);
+    restore(&hub).run(&hub);
     let refused = call.await.expect("joined").expect_err("expired").to_string();
     assert!(refused.contains("restarted"), "{refused}");
     assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired");
@@ -134,10 +134,10 @@ async fn an_action_approved_before_a_crash_runs_once_on_the_next_host() {
     let _call = rename(&hub, "k5", "After");
     let card = post_card(&hub, &mut actor).await;
     left_at(&hub, &card, ActionState::Approved);
-    restore(&hub);
+    restore(&hub).run(&hub);
     let done = await_call(&hub, "lead", "k5").await.expect("ran");
     assert_eq!(done["bot"]["name"], "After");
-    restore(&hub);
+    restore(&hub).run(&hub);
     assert_eq!(row_of(&hub, &card).state, ActionState::Done, "ran once");
 }
 
@@ -148,7 +148,7 @@ async fn an_action_cut_off_while_it_ran_fails_and_says_to_check_rather_than_runn
     let _call = rename(&hub, "k6", "Twice");
     let card = post_card(&hub, &mut actor).await;
     left_at(&hub, &card, ActionState::Executing);
-    restore(&hub);
+    restore(&hub).run(&hub);
     let refused = await_call(&hub, "lead", "k6").await.expect_err("failed").to_string();
     assert!(refused.contains("check before retrying"), "{refused}");
     assert_eq!(name_of(&hub, "dev"), "dev", "not run again");
@@ -183,7 +183,7 @@ async fn an_action_whose_level_cant_be_read_never_runs() {
     row.access = "elevated".into();
     row.state = ActionState::Approved;
     hub.store.insert_action(&row).expect("inserted");
-    restore(&hub);
+    restore(&hub).run(&hub);
     let refused = await_call(&hub, "lead", "k9").await.expect_err("refused").to_string();
     assert!(refused.contains("couldn't be read"), "{refused}");
     assert_eq!(name_of(&hub, "dev"), "dev");

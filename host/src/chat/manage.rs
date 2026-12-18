@@ -206,7 +206,9 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     body["connectors"] = json!(source.connectors);
     body["skills"] = json!(source.skills);
     body["createdBy"] = source.id.clone().into();
-    let cfg = crate::agent::new_bot::with_defaults(hub, body).await?;
+    let mut cfg = crate::agent::new_bot::with_defaults(hub, body).await?;
+    // Its id before its card: a host cut off while making it finds the bot by it (`check_create`).
+    cfg.id = uuid::Uuid::new_v4().to_string();
     // A mode is its agent's: on another agent, the new bot would work in that one's default, which may ask less.
     // Codync's own (Auto, Ask me, Approve automatically) carry over to every agent.
     if cfg.backend != source.backend

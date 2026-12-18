@@ -3,7 +3,7 @@
 //! in the thread, and the turn the agent begins by itself once such work ends is a turn of the thread's, whose last
 //! message is the task's report when nothing else still runs.
 
-use super::{Actor, Done};
+use super::{Actor, Done, UnpreparedReopen};
 use crate::LockExt;
 use crate::analytics::{self, Event as Analytics};
 use crate::chat::work::{self, SettleWhy};
@@ -217,7 +217,11 @@ impl Actor {
         if conn.independent_turns.contains(&key) {
             return false;
         }
-        let current = session.filter(|sid| self.cfg.is_thread() && Some(*sid) == expected.as_deref());
+        let current = session.filter(|sid| {
+            self.cfg.is_thread()
+                && Some(*sid) == expected.as_deref()
+                && !matches!(&conn.unprepared_reopen, Some(UnpreparedReopen::Close(unprepared)) if unprepared.as_str() == *sid)
+        });
         let Some(current) = current else {
             let added = conn.independent_turns.insert(key);
             self.sync_independent_reply();

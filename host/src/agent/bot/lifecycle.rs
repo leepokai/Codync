@@ -142,11 +142,22 @@ impl Actor {
         idle_stop(!self.cfg.is_thread(), self.adapter().resume_reads_cache(), self.known_cache_life())
     }
 
-    /// Runs on the actor's tick: at most every [`CHECK_EVERY`], and only while the bot has nothing
-    /// running, queued or waiting on the user. A compaction due while idle goes first, and an agent with one still to
-    /// come waits for it past its idle stop, so the compaction doesn't start it again.
+    /// Runs on the actor's tick: at most every [`CHECK_EVERY`], with no turn, queue or active request.
+    /// A failed reopen can close while another session works. Otherwise background work and then idle compaction go first.
     pub(super) async fn release_idle(&mut self) {
         if self.idle_checked.elapsed() < check_every() || !self.at_rest() {
+            return;
+        }
+        if let Some(conn) = &self.conn
+            && let Some(UnpreparedReopen::Close(sid)) = &conn.unprepared_reopen
+        {
+            if !self.reopen_session_has_work(conn, sid) {
+                self.idle_checked = Instant::now();
+                self.retire_unprepared_reopen().await;
+            }
+            return;
+        }
+        if self.runs_in_background() {
             return;
         }
         self.idle_checked = Instant::now();
@@ -258,7 +269,6 @@ impl Actor {
             && self.active_group.is_none()
             && self.active_workflow.is_none()
             && self.cancel_deadline.is_none()
-            && !self.runs_in_background()
     }
 
     /// A thread's session is spent once its turn is. When it was the only session open and nothing waits, the agent
@@ -314,9 +324,16 @@ impl Actor {
     /// Closes an unprepared reopen, or retires its agent after any other work finishes.
     pub(super) async fn retire_unprepared_reopen(&mut self) -> bool {
         let Some(reopen) = self.conn.as_ref().and_then(|c| c.unprepared_reopen.as_ref()) else { return true };
+        let mut requests = Vec::new();
         let (reason, restore_if_held) = match reopen {
             UnpreparedReopen::Close(sid) => {
                 let sid = sid.clone();
+                self.drain_failed_reopen_inbox(&mut requests).await;
+                let Some(conn) = &self.conn else { return true };
+                if self.reopen_session_has_work(conn, &sid) {
+                    self.answer_failed_reopen_requests(requests).await;
+                    return false;
+                }
                 let reason = match tokio::time::timeout(FAILED_REOPEN_CLOSE_TIMEOUT, self.close_session(&sid)).await {
                     Ok(true) => {
                         self.conn.as_ref().is_some_and(Conn::has_lock_snapshot).then_some(Retired::SandboxReopenClosed)
@@ -341,19 +358,30 @@ impl Actor {
                 (Some(*reason), *reason == Retired::SandboxReopenClosed && deferred_lock_retry.is_none())
             }
         };
-        let Some(reason) = reason else { return true };
-        let mut requests = Vec::new();
+        let Some(reason) = reason else {
+            self.answer_failed_reopen_requests(requests).await;
+            return true;
+        };
         if self.failed_reopen_has_work(&mut requests).await {
             if restore_if_held {
                 self.restore_deferred_reopen_locks(LockRestoreReason::FailedReopen).await;
             }
-            for request in requests {
-                self.answer_outside_turn(request).await;
-            }
+            self.answer_failed_reopen_requests(requests).await;
             return false;
         }
         self.retire(reason).await;
         true
+    }
+
+    fn reopen_session_has_work(&self, conn: &Conn, sid: &str) -> bool {
+        conn.independent_turns.iter().any(|(session, _)| session.as_deref() == Some(sid))
+            || self.hub.runtime(&self.cfg.id).background.iter().any(|job| job.session() == Some(sid))
+    }
+
+    async fn answer_failed_reopen_requests(&self, requests: Vec<Request>) {
+        for request in requests {
+            self.answer_outside_turn(request).await;
+        }
     }
 
     async fn failed_reopen_has_work(&mut self, requests: &mut Vec<Request>) -> bool {
@@ -727,7 +755,12 @@ mod tests {
 
     #[cfg(unix)]
     fn work_update(update: &serde_json::Value) -> Incoming {
-        Incoming::Update(codync_agent::events::Update::parse(&json!({"sessionId": "loaded", "update": update})))
+        work_update_in("loaded", update)
+    }
+
+    #[cfg(unix)]
+    fn work_update_in(session: &str, update: &serde_json::Value) -> Incoming {
+        Incoming::Update(codync_agent::events::Update::parse(&json!({"sessionId": session, "update": update})))
     }
 
     #[cfg(unix)]
@@ -748,6 +781,55 @@ mod tests {
     #[cfg(unix)]
     fn reply_completed() -> Incoming {
         work_update(&json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "reply", "state": "completed"}))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_reopen_closes_after_its_own_work_and_reply_end_even_with_a_live_sibling() {
+        let (mut fixture, locked) = locked_settings().await;
+        let actor = &mut fixture.actor;
+        let conn = actor.conn.as_mut().unwrap();
+        conn.locks = None;
+        conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        conn.loaded.insert("loaded".into(), Instant::now());
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        conn.rx = rx;
+        let started = json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "build", "taskType": "shell"});
+        let ended = json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "build", "state": "completed"});
+        tx.send(work_update_in(SID, &started)).unwrap();
+        tx.send(work_started()).unwrap();
+        assert!(!actor.retire_unprepared_reopen().await, "the buffered job holds its session open");
+        assert!(!fs::read_to_string(&fixture.log).unwrap().contains("session/close"));
+
+        let reply = json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "reply", "taskType": "turn"});
+        actor.on_incoming(Some(work_update_in(SID, &reply))).await;
+        assert!(actor.turn.is_none(), "the unprepared session's reply must not take the thread's turn");
+        actor.on_incoming(Some(work_update_in(SID, &ended))).await;
+        assert!(!actor.retire_unprepared_reopen().await, "the reply still holds the same session open");
+        assert!(!fs::read_to_string(&fixture.log).unwrap().contains("session/close"));
+
+        let reply_ended =
+            json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "reply", "state": "completed"});
+        actor.on_incoming(Some(work_update_in(SID, &reply_ended))).await;
+        actor.idle_checked = Instant::now().checked_sub(check_every()).unwrap();
+        actor.release_idle().await;
+        let conn = actor.conn.as_ref().expect("keep the sibling job's agent");
+        assert!(conn.unprepared_reopen.is_none());
+        assert!(conn.loaded.contains_key("loaded"));
+        let runtime = actor.hub.runtime(&actor.cfg.id);
+        let [remaining] = runtime.background.as_slice() else { panic!("only the sibling job remains") };
+        assert_eq!(remaining.session(), Some("loaded"));
+        assert_eq!(remaining.task.id, "build");
+        let calls = fs::read_to_string(&fixture.log).unwrap();
+        let closes: Vec<serde_json::Value> = calls
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|call: &serde_json::Value| call["method"] == "session/close")
+            .collect();
+        let [close] = closes.as_slice() else { panic!("only one close is needed") };
+        assert_eq!(close["params"]["sessionId"], SID);
+        actor.kill_agent().await;
+        fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
     #[cfg(unix)]

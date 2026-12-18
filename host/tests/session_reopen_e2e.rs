@@ -185,8 +185,9 @@ async fn a_failed_reopen_keeps_a_shell_job_reported_during_mode_setup() {
         history_contains("Fixture rejected the reopen mode").await
     })
     .await;
-    let [close]: [Value; 1] = host.requests(&bot, "session/close").try_into().unwrap();
-    assert_eq!(close["params"]["sessionId"], original);
+    let [resume]: [Value; 1] = host.requests(&bot, "session/resume").try_into().unwrap();
+    assert_eq!(resume["params"]["sessionId"], original);
+    assert!(host.requests(&bot, "session/close").is_empty(), "the live job owns the reopened session");
     assert!(workspace.join("background.ready").exists());
 
     std::fs::remove_file(refused).unwrap();
@@ -198,13 +199,17 @@ async fn a_failed_reopen_keeps_a_shell_job_reported_during_mode_setup() {
     .await;
     assert_eq!(host.requests(&bot, "session/resume").len(), 1, "the live job holds its agent");
     assert_eq!(host.requests(&bot, "session/prompt").len(), 1, "the failed session can't take a prompt");
+    assert!(host.requests(&bot, "session/close").is_empty(), "retry must not close the job's session either");
 
     std::fs::write(workspace.join("background.release"), "").unwrap();
     common::eventually("the job to complete and the old agent to retire", Duration::from_secs(10), async || {
         workspace.join("background.finished").exists()
-            && host.requests(&bot, "exit").iter().any(|exit| exit["pid"] == close["pid"])
+            && host.requests(&bot, "exit").iter().any(|exit| exit["pid"] == resume["pid"])
     })
     .await;
+    let [close]: [Value; 1] = host.requests(&bot, "session/close").try_into().unwrap();
+    assert_eq!(close["params"]["sessionId"], original);
+    assert_eq!(close["pid"], resume["pid"]);
     host.reply(&bot, "retry after the job finishes").await;
     let [_, retry]: [Value; 2] = host.requests(&bot, "session/prompt").try_into().unwrap();
     assert_eq!(retry["params"]["sessionId"], original);

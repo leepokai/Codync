@@ -1059,17 +1059,18 @@ fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
         });
         let threads = |of: Vec<&Task>| of.into_iter().filter_map(|i| i.thread.clone()).collect::<Vec<_>>();
         let (resumed, cut_off) = (threads(resumed), threads(cut_off));
+        // Every thread no actor starts for here: cut off, or its task ended (a plan thread left open); read
+        // before a cut-off task that starts again is set aside, which takes its thread off it.
+        let mut idle: Vec<String> =
+            tasks.iter().filter_map(|i| i.thread.clone()).filter(|thread| !resumed.contains(thread)).collect();
+        idle.sort();
+        idle.dedup();
         // The reports that never arrived, before this start's own are added.
         let undelivered: Vec<Task> = tasks.iter().filter(|i| i.report.is_some()).cloned().collect();
         let failed: Vec<Over> = cut_off
             .iter()
             .filter_map(|thread| end_claimed(tasks, thread, Outcome::Failed(Failure::Restart, CUT_OFF.into())))
             .collect();
-        // Every thread no actor starts for here: cut off, or its task ended (a plan thread left open).
-        let mut idle: Vec<String> =
-            tasks.iter().filter_map(|i| i.thread.clone()).filter(|thread| !resumed.contains(thread)).collect();
-        idle.sort();
-        idle.dedup();
         Ok((resumed, idle, failed, undelivered, recheck))
     })?;
     // No actor of theirs starts here to take a press on the card they left open (`Actor::reopen_card`).

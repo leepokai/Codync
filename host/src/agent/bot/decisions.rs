@@ -350,12 +350,14 @@ impl Actor {
 
     /// The user's answer typed where kept question card `id` waited before its request came back went in the queue
     /// as an ordinary message (no call waited yet): it answers the question now, as `try_decision_message` would have.
+    /// A message written before the card stays for the next turn it was queued for.
     pub(super) fn answer_queued_typed(&mut self, id: &str) {
         let Some(card) = self.hub.store.entry(id) else { return };
         let store = &self.hub.store;
         let at = self.queue.iter().position(|queued| {
             matches!(queued, super::Queued::User { lane, entry_id, .. } if lane.chat == self.cfg.id
-                && store.entry(entry_id).is_some_and(|e| written_by_user(&e) && typed_answer(&card, &e).is_some()))
+                && store.entry(entry_id).is_some_and(|e| e.seq > card.seq && written_by_user(&e)
+                    && typed_answer(&card, &e).is_some()))
         });
         let Some((at, queued)) = at.and_then(|at| Some((at, self.queue.remove(at)?))) else { return };
         let super::Queued::User { entry_id, .. } = &queued else { return };

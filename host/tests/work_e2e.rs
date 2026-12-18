@@ -114,6 +114,11 @@ fn task_prompts_in(dir: &Path, title: &str) -> Vec<Value> {
     logged(dir, "prompts.jsonl").into_iter().filter(of_title).collect()
 }
 
+/// Log `file` once a fixture agent finished writing a line to it: it opens the file (made empty) before it writes.
+fn whole_lines(file: &Path) -> Option<String> {
+    std::fs::read_to_string(file).ok().filter(|log| log.ends_with('\n'))
+}
+
 /// The JSON lines a fixture agent working in `dir` logged to `file` there.
 fn logged(dir: &Path, file: &str) -> Vec<Value> {
     let log = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
@@ -1862,10 +1867,8 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     assert_eq!(third["worktree"]["branch"], "codync/third");
     // Its agent runs there, from the folder's commit, and was told so.
     assert!(folder(&second).join("README.md").exists());
-    let told = wait("the thread's prompt in its worktree", async || {
-        std::fs::read_to_string(folder(&second).join("prompts.jsonl")).ok()
-    })
-    .await;
+    let told =
+        wait("the thread's prompt in its worktree", async || whole_lines(&folder(&second).join("prompts.jsonl"))).await;
     assert!(told.contains("You work in a git worktree of your own") && told.contains("codync/second-thread"), "{told}");
     assert_eq!(task_prompts_in(&dir, "Second thread"), [] as [Value; 0], "not in the bot's folder");
     assert!(logged(&dir, "forks.jsonl").is_empty(), "no thread forks the chat");
@@ -2991,7 +2994,7 @@ async fn a_task_names_its_place_and_a_new_worktree_gets_the_ignored_files_and_sh
         assert!(folder.join("node_modules").symlink_metadata().unwrap().file_type().is_symlink());
     }
     assert!(!folder.join("uncommitted.txt").exists(), "never the user's uncommitted changes");
-    let told = wait("its prompt", async || std::fs::read_to_string(folder.join("prompts.jsonl")).ok()).await;
+    let told = wait("its prompt", async || whole_lines(&folder.join("prompts.jsonl"))).await;
     assert!(told.contains("from the project's last commit"), "{told}");
 
     // Always mode, but the task asks to stay: it works in the folder itself.

@@ -229,7 +229,8 @@ mod tests {
     }
 
     /// The user's answer typed while a kept question waited for its request went in the queue (no call waited yet):
-    /// once the question waits on its card again, that message answers it instead of waiting behind the turn.
+    /// once the question waits on its card again, that message answers it instead of waiting behind the turn. One
+    /// written before the question stays for the next turn.
     #[tokio::test]
     async fn an_answer_typed_before_its_question_comes_back_answers_it() {
         crate::agent::init_runtime();
@@ -239,23 +240,31 @@ mod tests {
             turbo_test_actor(hub(), turbo_cfg("kept-typed", &dir, None, false), &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         let lane = actor.lane.clone();
+        // Queued for the next turn before the question was asked: it isn't the question's answer.
+        let earlier = actor.hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "A"})).expect("earlier message");
         let question =
             json!({"decision": true, "text": "Choose?\n1. A\n2. B", "choices": ["A", "B"], "status": "pending"});
         let question = actor.hub.add_entry(&lane, EntryKind::Notice, 1, &question).expect("question card");
         let typed = actor.hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "B"})).expect("typed answer");
         actor.turn = Some(1);
-        actor.queue.push_back(crate::agent::bot::Queued::User {
-            lane: lane.clone(),
-            entry_id: typed.id.clone(),
-            text: "B".into(),
-        });
+        for (entry, text) in [(&earlier, "A"), (&typed, "B")] {
+            actor.queue.push_back(crate::agent::bot::Queued::User {
+                lane: lane.clone(),
+                entry_id: entry.id.clone(),
+                text: text.into(),
+            });
+        }
 
         let (reply, answered) = tokio::sync::oneshot::channel();
         actor.ask_again_on(&question, reply);
         actor.answer_queued_typed(&question.id);
 
         assert_eq!(answered.await.expect("answered").expect("a choice"), json!({"choice": "B"}));
-        assert!(actor.queue.is_empty(), "the answer no longer waits as an ordinary message");
+        assert!(
+            matches!(actor.queue.iter().collect::<Vec<_>>()[..],
+                [crate::agent::bot::Queued::User { entry_id, .. }] if *entry_id == earlier.id),
+            "the answer no longer waits as an ordinary message; the earlier one still does"
+        );
         assert_eq!(actor.hub.store.entry(&typed.id).expect("typed").data["decisionId"], question.id.as_str());
     }
 

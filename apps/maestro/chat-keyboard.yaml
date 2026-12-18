@@ -81,9 +81,11 @@ onFlowComplete:
 # Back at the end, the chat follows the keyboard, and a new message and its reply go in above it. (Sent from the
 # computer, the message counts as the reader's own, which brings a scrolled-up chat back down:
 # docs/features/chat-messages.md.)
-- scrollUntilVisible:
-    element: "Reply 60"
-    direction: DOWN
+# Jump to latest, not a scroll: scrollUntilVisible stops as soon as Reply 60 peeks in, short of the end, and a chat
+# short of the end rightly keeps its place, so the keyboard then covers Reply 60.
+- tapOn: "Jump to latest"
+- waitForAnimationToEnd
+- assertNotVisible: "Jump to latest"
 - tapOn: "Ask .*"
 - waitForAnimationToEnd
 - assertVisible: "Reply 60"

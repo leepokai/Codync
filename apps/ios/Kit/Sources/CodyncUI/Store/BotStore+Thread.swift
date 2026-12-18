@@ -252,7 +252,7 @@ extension BotStore {
 
     private func matchesRemovalScope(_ removal: ThreadQueueRemoval) -> Bool {
         !retired && computer.id == removal.computer && hostId == removal.host && threadHistoryEpoch == removal.sentOn.epoch
-            && isCurrentDraftTarget(removal.thread)
+            && currentDraftTask(removal.thread)?.thread == removal.thread.threadId
     }
 
     private func queuedRow(for removal: ThreadQueueRemoval) -> Entry? {

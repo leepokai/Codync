@@ -1278,7 +1278,7 @@ export class BotStore extends BotSync {
     if (!link || !matchesRecallHost(origin, link)) return
     const task = this.currentDraftTask(origin, link)
     const before = this.queuedUnqueueRow(origin)
-    if (!before || (task && (!task.talk || task.thread !== origin.threadId))) {
+    if (!before || (task && task.thread !== origin.threadId)) {
       this.threadUnqueues.delete(origin.entryId)
       return
     }
@@ -1286,8 +1286,8 @@ export class BotStore extends BotSync {
     const read = { stream: link.stream, pending: true }
     removal.read = read
     this.changed()
-    const current = () => this.threadDraftLinkCurrent(origin, origin.threadId, link) &&
-      this.threadUnqueues.get(origin.entryId) === removal
+    const current = () => sameDraftLink(this.acceptedThreadLink(), link) && this.threadUnqueues.get(origin.entryId) === removal &&
+      this.currentDraftTask(origin, link)?.thread === origin.threadId
     try {
       // This one-row window reaches the original seq; a newest page may not.
       const rows = await link.stream.client.history(origin.threadId, origin.seq + 1, 1)
@@ -1307,7 +1307,7 @@ export class BotStore extends BotSync {
           this.mergeThread(origin.threadId, [row])
         }
       } else {
-        if (held !== before) return
+        if (held.rev !== before.rev) return
         this.discardUnqueuedThreadRow(held)
       }
       this.threadUnqueues.delete(origin.entryId)

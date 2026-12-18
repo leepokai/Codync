@@ -19,8 +19,8 @@ import Testing
 
 private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
 
-private func threadBotEvent(rev: Int) -> String {
-    #"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":\#(rev),"work":[{"id":"i1","title":"Fix login","status":"working","thread":"thread-1","talk":true}]}}"#
+private func threadBotEvent(rev: Int, talk: Bool = true) -> String {
+    #"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":\#(rev),"work":[{"id":"i1","title":"Fix login","status":"working","thread":"thread-1","talk":\#(talk)}]}}"#
 }
 
 private func threadWrites(_ fake: FakeRemote) async -> [String] {
@@ -843,7 +843,7 @@ private func reconnectChecksOnlyTheMessageAskedToBeRemoved(_ outcome: QueuedRemo
     await fake.emit(#"{"type":"hello","hostId":"h1","rev":5,"catchUp":1}"#)
     try #require(await until { store.eventStream != nil && store.eventStream != startedOn.stream })
     #expect(await fake.historyRequests.isEmpty)
-    await fake.emit(threadBotEvent(rev: 5))
+    await fake.emit(threadBotEvent(rev: 5, talk: outcome != .lostReply))
     try #require(await until { store.rosterIsCurrent })
     #expect(store.threadHistoryEpoch == startedOn.epoch)
 

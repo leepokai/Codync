@@ -310,7 +310,7 @@ internal fun AppStore.unqueueThread(botId: String, taskId: String, entry: Entry,
     val request = body("botId" to botId, "taskId" to taskId, "entryId" to entry.id)
     val now = state.value
     val link = acceptedLink()
-    val target = now.threadDraftTarget(botId, taskId, entry.botId)
+    val target = now.threadUnqueueTarget(botId, taskId, entry.botId)
     if (link == null || target == null) {
         command("unqueue", request, queuedKey(entry))
         return
@@ -327,9 +327,15 @@ internal fun AppStore.unqueueThread(botId: String, taskId: String, entry: Entry,
     }
 }
 
+private fun AppState.threadUnqueueTarget(botId: String, taskId: String, threadId: String): ThreadDraftTarget? {
+    val host = historyHostId?.takeIf { it.isNotBlank() } ?: return null
+    if (threadDraftTask(botId, taskId)?.thread != threadId) return null
+    return ThreadDraftTarget(computer.id, host, botId, taskId, threadId)
+}
+
 private fun AppStore.isCurrentThreadUnqueue(check: ThreadUnqueue, link: ThreadDraftLink, now: AppState): Boolean =
     link.isCurrent() && now.threadRetrySync() == link.sync && check.isHeld(now) && check.target.computerId == id &&
-        now.matchesThreadSendTarget(check.target)
+        now.threadUnqueueTarget(check.target.botId, check.target.taskId, check.target.threadId) == check.target
 
 private suspend fun AppStore.recoverThreadUnqueues(botId: String, threadId: String, link: ThreadDraftLink) {
     val checks = threadUnqueues.values.filter {

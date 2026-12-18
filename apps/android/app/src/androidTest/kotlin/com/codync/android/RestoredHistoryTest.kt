@@ -1809,7 +1809,7 @@ class RestoredHistoryTest {
 
     @Test fun aFailedQueueLookupDoesNotFailTheLoadedTranscriptAndCanBeRetriedOnRefresh() =
         withStore(query = { page() }, chatOpen = false) {
-            val (task, queued) = openQueuedThread()
+            val (task, queued) = openQueuedThread(talk = false)
             withHistoryStream(305, 0) {
                 state.first { it.threadRetrySync() != null }
                 val link = threadRpc { method, _ ->
@@ -1857,8 +1857,8 @@ class RestoredHistoryTest {
             }
         }
 
-    private suspend fun AppStore.openQueuedThread(): Pair<WorkTask, Entry> {
-        val task = WorkTask("task-1", "Fix login", WorkStatus.Working, thread = "thread-1", talk = true)
+    private suspend fun AppStore.openQueuedThread(talk: Boolean = true): Pair<WorkTask, Entry> {
+        val task = WorkTask("task-1", "Fix login", WorkStatus.Working, thread = "thread-1", talk = talk)
         val queued = row(31, 303).copy(botId = requireNotNull(task.thread), data = buildJsonObject { put("status", "queued") })
         applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 304, work = listOf(task)))))
         refresh()

@@ -664,9 +664,8 @@ impl App {
             return false;
         };
         let (id, seq, rev, epoch, connection) = (id.clone(), check.seq, check.rev, check.epoch, check.connection);
-        let same_task = self
-            .task_of(&check.bot, &check.task)
-            .is_some_and(|task| task.talk && task.thread.as_deref() == Some(thread));
+        let same_task =
+            self.task_of(&check.bot, &check.task).is_some_and(|task| task.thread.as_deref() == Some(thread));
         if let Some(check) = self.thread_entries.removals.get_mut(&id) {
             check.check = None;
         }
@@ -1936,7 +1935,25 @@ mod tests {
             app.reconcile_thread_removal("thread-1", "removed", (2, 2), connection, &reply);
             assert_eq!(app.thread_entries.queued("thread-1").len(), 2);
         }
-        app.reconcile_thread_removal("thread-1", "removed", (2, 2), connection, &Ok(json!({"entries": [previous]})));
+        let Msg::Event(mut task) = writable_task() else { unreachable!() };
+        task["bot"]["work"][0]["talk"] = false.into();
+        app.on_msg(Msg::Event(task));
+        assert!(!app.task_of("a", "1").unwrap().talk);
+        let request = Uuid::new_v4();
+        app.thread_entries.removals.insert(
+            "removed".into(),
+            PendingThreadRemoval {
+                bot: "a".into(),
+                task: "1".into(),
+                thread: "thread-1".into(),
+                seq: 2,
+                rev: 2,
+                epoch: app.mirror_epoch(),
+                connection,
+                check: Some(request),
+            },
+        );
+        assert!(app.thread_removal_checked("thread-1", request, &Ok(json!({"entries": [previous]}))));
 
         let ids = app.thread_entries.queued("thread-1").into_iter().map(|row| row.id.as_str()).collect::<Vec<_>>();
         assert_eq!(ids, ["untouched"]);

@@ -1623,6 +1623,35 @@ async fn a_thread_asks_the_user_to_choose_and_shares_in_the_chat() {
     assert!(library.to_string().contains("Page"), "the artifact is in the bot's Library: {library}");
 }
 
+/// A thread's choice card waits in its bot's chat with no turn running. After a host crash nothing of the thread runs
+/// (its task was cut off), so its card isn't left open with no one to take a press.
+#[tokio::test]
+async fn a_threads_choice_card_never_waits_on_a_thread_a_host_crash_ended() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "hello").await;
+    host.reply(&bot, "ADD Pick one|ASK").await;
+    let pending = async |host: &Host| {
+        let mut cards = history(host, &bot).await.into_iter().filter(|e| e["data"]["decision"] == true);
+        cards.rfind(|e| e["data"]["status"] == "pending")
+    };
+    let card = wait("the thread's choice card in the chat", async || pending(&host).await).await;
+    let waits = task(&host, &bot, "Pick one", "needsYou").await;
+    let thread = waits["thread"].as_str().unwrap().to_owned();
+    // Its turn ended with the card open.
+    wait("the asking turn's end", async || {
+        history(&host, &thread).await.into_iter().find(|e| e["kind"] == "agent" && e["data"]["final"] == true)
+    })
+    .await;
+    host.crash();
+    host.restart(|_| {}).await;
+    let left = history(&host, &bot).await.into_iter().find(|e| e["id"] == card["id"]).expect("the card");
+    assert_eq!(left["data"]["status"], "expired", "no thread runs to take its press: {left}");
+    // Its task starts again once, and asks again on a card that works.
+    let again = wait("the card asked again", async || pending(&host).await).await;
+    host.call("respondDecision", json!({"entryId": again["id"], "option": "B"})).await;
+}
+
 /// The user tells the chat their answer to a thread's card: the chat answers the card for them (`answer_thread`'s
 /// `forUser`), and the thread goes on in its own session as with their press. Without the user's word, or without
 /// `forUser`, nothing is answered and the call says why, instead of passing the words on while the card waits.

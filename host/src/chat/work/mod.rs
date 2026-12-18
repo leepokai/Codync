@@ -1045,7 +1045,7 @@ pub fn restore(hub: &Arc<Hub>) {
 /// and the reports that never arrived are sent again. `asked`: the tasks whose thread waits for another bot's answer.
 fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
     age(hub, bot);
-    let (resumed, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
+    let (resumed, cut_off, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
         let recheck = worktree::recheck(tasks);
         // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
         // the background, which the task waits on), or waits on for another bot's answer (`team::restart`); when it
@@ -1065,8 +1065,12 @@ fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
             .iter()
             .filter_map(|thread| end_claimed(tasks, thread, Outcome::Failed(Failure::Restart, CUT_OFF.into())))
             .collect();
-        Ok((resumed, failed, undelivered, recheck))
+        Ok((resumed, cut_off, failed, undelivered, recheck))
     })?;
+    // No actor of theirs starts here to take a press on the card they left open (`Actor::reopen_card`).
+    for thread in &cut_off {
+        crate::chat::decision::expire_cut_off(hub, bot, thread);
+    }
     for (task, kept) in recheck {
         let owner = bot.to_owned();
         worktree::settle_then(hub, bot, &task, kept, None, move |hub| dispatch(hub, &owner));

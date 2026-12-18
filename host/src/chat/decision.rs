@@ -174,6 +174,20 @@ pub fn outlives_host(card: &Entry) -> bool {
         && (card.data["asker"] == "tool" || !card.data["planStart"].is_null() || card.data["planOpen"].is_object())
 }
 
+/// `request_decision`'s cards thread `thread` of `bot` left open (in the bot's chat, or a plan thread's in its own),
+/// when the thread's actor doesn't start with this host (its task was cut off): no one would take their press, so they
+/// expire as every card did before these outlived the host.
+pub fn expire_cut_off(hub: &Hub, bot: &str, thread: &str) {
+    let in_chat = hub.store.open_cards(bot, thread).unwrap_or_default();
+    let own = hub.store.waiting_cards(thread).unwrap_or_default();
+    let asked = |card: &Entry| is_card(card) && card.data["asker"] == "tool" && card.data["status"] == "pending";
+    for mut card in in_chat.into_iter().chain(own).filter(asked) {
+        mark_expired(&mut card.data, Expiry::Restart.text());
+        hub.set_entry(&card.id, &card.data);
+        Expiry::Restart.capture(hub);
+    }
+}
+
 /// The choice card `id` while a press or reply can still answer it.
 pub fn pending_card(store: &Store, id: &str) -> Result<Entry> {
     let card = store.entry(id).filter(is_card).ok_or_else(|| anyhow!("unknown decision card"))?;

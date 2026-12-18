@@ -105,8 +105,12 @@ also have a channel of their own between separate sessions of the computer, whic
 sees nothing in Codync, and it reaches only sessions of the same agent. Codync closes it in every session it runs for
 a bot (its chat, its threads, its group chats, its conversations), unless the user allows it with **Allow the agent's
 own session messaging** in the bot's Limits card (`agentMessaging`, off by default, `null` for an agent with no
-channel to close; [the Limits section](usage-limits.md#the-limits-section)). A thread follows its bot's switch, and a change restarts the bot's
-agent before its next turn (the setting is read when the agent starts). `host/src/agent/session_messaging.rs`; how each
+channel to close; [the Limits section](usage-limits.md#the-limits-section)). The switch holds for all of a bot's sessions at once, never one open and
+another closed: its threads and group chats take it from the bot (`work::follow`, `group::chats::follow`), and a
+change restarts each one's agent before its next turn (the setting is read when the agent starts). That is also for
+the prompt cache: Claude Code reads a session's cache only with the very same tool list as the session it was cached
+from (a fork too), and the `ListAgents` deny rule changes that list, so a chat and a thread that differed here would
+share no cache. `host/src/agent/session_messaging.rs`; how each
 agent's is closed is the agent crate's `session_messaging`.
 
 - **Claude Code** (cross-session messaging, on by default, also in `-p` sessions,

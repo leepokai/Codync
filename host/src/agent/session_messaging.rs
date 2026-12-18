@@ -1,7 +1,9 @@
 //! The agent's own messaging between separate sessions of this computer, closed for every bot, thread and group chat
 //! unless the user allows it in the bot's Limits: they talk through Codync (`message_bot`, `tell_thread`,
 //! conversations), which the user sees and which follows access levels, never behind its back
-//! ([bot collaboration](../../../docs/features/bot-collaboration.md#the-agents-own-session-messaging)). Which agents
+//! ([bot collaboration](../../../docs/features/bot-collaboration.md#the-agents-own-session-messaging)). One switch
+//! for all of a bot's sessions (threads and group chats follow the bot): Claude Code's prompt cache needs the same
+//! tool list in each, and the `ListAgents` deny rule is part of it. Which agents
 //! have one and how each is closed is the agent crate's (`codync_agent::session_messaging`); Claude Code's goes
 //! through its session settings (`agent::bot::launch`).
 

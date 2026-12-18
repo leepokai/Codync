@@ -1334,6 +1334,22 @@ mod tests {
     }
 
     #[test]
+    fn a_threads_agent_messaging_follows_its_bots() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let allowed = BotConfig { agent_messaging: true, ..cfg };
+        hub.store.save_bot(&allowed).expect("saved");
+        bot_changed(&hub, &allowed);
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        // One switch for every session of the bot's, so they keep one tool list and share Claude's prompt cache.
+        assert!(row.agent_messaging);
+    }
+
+    #[test]
     fn a_threads_compaction_follows_its_bots() {
         use crate::chat::calls::context::tests::{bot, hub};
         use codync_mem::compaction::Threshold;

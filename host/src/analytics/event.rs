@@ -36,6 +36,9 @@ pub enum Event {
     /// Agents that had outlived their shim, or their adapter and shim both, were stopped before another took their
     /// session (`count`; `outcome`: `stopped`, `failed`) (`agent::shim`).
     OrphanAgentsStopped,
+    /// A piece of handoff state the last host saved didn't read (`kind`, `version`, `reason`), so this host went on
+    /// without it (`store::durable`).
+    HandoffRestoreFailed,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
     /// A client's bot form save put a bot's agent back on the one it left less than ten seconds before (`agent`: the
@@ -690,6 +693,7 @@ impl Event {
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
             Self::OrphanAgentsStopped => "orphan_agents_stopped",
+            Self::HandoffRestoreFailed => "handoff_restore_failed",
             Self::BotActorMissing => "bot_actor_missing",
             Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",

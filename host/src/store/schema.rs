@@ -431,7 +431,9 @@ impl Store {
         c.execute_batch(super::archive::TABLES)?;
         c.execute_batch(super::plans::TABLES)?;
         c.execute_batch(super::actions::TABLES)?;
+        c.execute_batch(super::durable::TABLES)?;
         migrate(&c)?;
+        super::durable::import_kv(&c)?;
         drop_room_threads(&c)?;
         ensure_ticket_level(&c)?;
         codync_mem::schema::migrate(&c)?;

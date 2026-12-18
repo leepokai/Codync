@@ -207,10 +207,15 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
         return (*literal).to_owned();
     }
     let formatted = payload.downcast_ref::<String>().map_or("", String::as_str);
-    RUNTIME_PANICS
-        .iter()
-        .find(|known| formatted.starts_with(**known))
-        .map_or_else(String::new, |known| (*known).to_owned())
+    let Some(known) = RUNTIME_PANICS.iter().find(|known| formatted.starts_with(**known)) else { return String::new() };
+    os_error(formatted).map_or_else(|| (*known).to_owned(), |code| format!("{known} (os error {code})"))
+}
+
+/// The number at the end of an `io::Error`'s message (`… (os error 1455)`), which says why a thread couldn't start;
+/// the localized text before it is left out.
+fn os_error(message: &str) -> Option<&str> {
+    let code = message.strip_suffix(')')?.rsplit_once("(os error ")?.1;
+    (!code.is_empty() && code.bytes().all(|b| b.is_ascii_digit())).then_some(code)
 }
 
 /// A frame's file without anything outside the code base: an absolute path (a home folder,
@@ -325,15 +330,24 @@ mod tests {
         let _ = std::panic::catch_unwind(|| panic!("formatted {secret}"));
         let (len, index) = (1, 2);
         let _ = std::panic::catch_unwind(|| panic!("index out of bounds: the len is {len} but the index is {index}"));
+        let code = 1455;
+        let _ =
+            std::panic::catch_unwind(|| panic!("OS can't spawn worker thread: {secret} too small (os error {code})"));
+        let _ = std::panic::catch_unwind(|| panic!("OS can't spawn worker thread: no (os error {secret})"));
         std::panic::set_hook(previous);
         let mut reports = std::mem::take(&mut *caught.locked());
         // Other tests panic in parallel; only this file's panics are ours.
         reports.retain(|r| r.frames.first().and_then(|f| f.file.as_deref()) == Some(file!()));
-        assert_eq!(reports.len(), 3);
+        assert_eq!(reports.len(), 5);
         assert_eq!(reports[0].value, "literal");
         assert_eq!(reports[1].value, "", "a formatted message can carry runtime data");
         assert_eq!(reports[2].value, "index out of bounds");
-        let p = reports.into_iter().nth(1).expect("three reports").properties();
+        assert_eq!(
+            reports[3].value, "OS can't spawn worker thread (os error 1455)",
+            "the OS error's number, not its text"
+        );
+        assert_eq!(reports[4].value, "OS can't spawn worker thread", "only a number is kept");
+        let p = reports.into_iter().nth(1).expect("five reports").properties();
         let frame = &p["$exception_list"][0]["stacktrace"]["frames"][0];
         assert_eq!(frame["filename"], file!());
         assert_eq!((frame["lang"].as_str(), frame["in_app"].as_bool()), (Some("rust"), Some(true)));

@@ -1589,7 +1589,9 @@ that waits there, and a newer one for the same thread takes the place of one sti
 over an hour).
 
 **The host itself** (`host/src/watchdog.rs`). Under the service (`service::started_by_service`), a beat goes through
-the runtime and the hub's emit lock every 10 seconds, and an OS thread outside the runtime looks every 30. No beat for
+the runtime and the hub's emit lock every 10 seconds, and an OS thread outside the runtime looks every 30. The beat
+tries the lock on the runtime itself and needs no thread of its own: one that asked the blocking pool for a thread
+panicked when the OS couldn't start one (Windows), and the beat it took with it had the host restarted. No beat for
 5 minutes (every worker blocked, a lock never freed) logs, writes `watchdog.restart` in the data folder and aborts
 the process; the service starts it again (launchd `KeepAlive`, systemd `Restart=always`, `codync-hostw` on Windows),
 whose start reports `host_restarted_stuck` and keeps the time as `watchdog.last`. A stall within 30 minutes of that

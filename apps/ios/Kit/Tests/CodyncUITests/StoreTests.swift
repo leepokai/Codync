@@ -234,6 +234,9 @@ import Testing
     #expect(storage.computers.first?.notificationLevel == .off)
     #expect(account.store(for: saved.id)?.computer.notificationLevel == .off)
     account.setNotificationLevel(saved.id, .all)
+    #expect(storage.computers.first?.notificationLevel == .all)
+    #expect(account.store(for: saved.id)?.computer.notificationLevel == .all)
+    account.setNotificationLevel(saved.id, .important)
     #expect(storage.computers.first?.notificationLevel == nil)
     #expect(account.store(for: saved.id)?.computer.notificationLevel == nil)
 }

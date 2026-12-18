@@ -149,7 +149,7 @@ records `dots.since`; what came before it counts as seen.
 - **Levels** decide whether a push sounds or arrives silently, never whether it shows a dot: [levels](push-and-live-activity.md#levels).
 - **One card, one push**: a turn that ends while the choice card it raised still waits doesn't also push that it is
   done (`alert_skipped`).
-- **White** pushes for a bot's chat (its replies, as before) and for replies in threads the user started.
+- **White** pushes for a bot's chat (its replies, as before) and for replies in threads the user started (silent at Important: `source` `thread`).
 - **Threads a bot started never push** (`push::notify` drops a box thread's alert unless the user started it), whatever *Show bot threads' status* says.
 - A thread's alert names its bot (`botId`) and the thread (`threadId`), and its sealed face is its bot's: tapping it
   opens the thread. It follows its bot's notifications setting (a thread has none of its own). A thread without a bot

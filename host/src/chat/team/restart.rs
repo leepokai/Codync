@@ -151,8 +151,8 @@ fn relay(hub: &Hub, entry: &Entry) {
         Err(record.detail.clone().unwrap_or_else(|| "it ended without a reply".to_owned()))
     };
     // An answer from elsewhere holds the turn that reads it as it did when it came in; this computer's own row
-    // doesn't apply to it.
-    let elsewhere = record.answer.is_some();
+    // doesn't apply to it, nor to this host's word that none came.
+    let elsewhere = peer.is_some();
     lost(hub, &record, "answer");
     let (outcome, hold) = if elsewhere {
         (outcome, Hold::away(record.answered_at()))

@@ -272,13 +272,17 @@ test('Quit with a staged update waits for the host then retries Quit once', asyn
 
 test('failed preparation cancels Quit and reports a retryable error', async () => {
   const f = updaterFixture()
+  const lifecycle = new QuitLifecycle(f.app, new EventEmitter())
+  f.updates.on('quitCanceled', () => lifecycle.cancelQuit())
   await f.emit('update-downloaded', release)
   f.behavior.prepare = async () => { throw new Error('busy') }
   f.app.emit('before-quit', { preventDefault() {} })
+  assert.equal(lifecycle.isQuitting, true)
   await settle()
   assert.equal(f.calls.quit, 0)
   assert.equal(f.calls.resume, 1)
   assert.match(f.updates.state.error!, /busy/)
+  assert.equal(lifecycle.isQuitting, false, 'the app keeps running, so its helpers crashing are reported again')
 })
 
 test('automatic checks respect opt-out and run daily after the startup check', async () => {

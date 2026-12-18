@@ -70,6 +70,7 @@ registerRendererRecovery(host)
 host.on('setupFailed', reportHostSetupFailure)
 const account = new AccountService()
 const updates = new Updates(host)
+updates.on('quitCanceled', () => quitLifecycle.cancelQuit())
 let chat: BrowserWindow | null = null
 let pairing: BrowserWindow | null = null
 const isMac = process.platform === 'darwin'

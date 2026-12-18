@@ -5670,7 +5670,7 @@ mod tests {
             |entry: &Value| json!({"type": "threadEntry", "thread": "thread-1", "rev": entry["rev"], "entry": entry});
         let hello = |rev, count| json!({"type": "hello", "hostId": "host", "computerId": "computer", "rev": rev, "catchUp": count});
         let target = row("remove", 2, 10, "queued");
-        let point = json!({"botId": "thread-1", "entryId": "remove", "beforeSeq": 3, "limit": 1});
+        let point = json!({"botId": "thread-1", "beforeSeq": 3, "limit": 1});
         for sent in [false, true] {
             let (asked, mut removals) = unbounded_channel();
             let (opened, mut pages) = unbounded_channel();

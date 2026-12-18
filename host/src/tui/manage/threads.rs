@@ -40,16 +40,15 @@ pub struct ThreadEntries {
 struct ThreadRow {
     entry: Entry,
     // Point history can hide a stale queue copy without fabricating a Host removal event.
-    absent: bool,
+    absent_through: Option<i64>,
 }
 
 impl ThreadRow {
     fn stale_queue_copy(&self, row: &Entry) -> bool {
-        self.absent
+        self.absent_through.is_some_and(|rev| row.rev.unwrap_or_default() <= rev)
             && self.entry.id == row.id
             && row.queued()
             && row.data["removed"] != true
-            && row.rev.unwrap_or_default() <= self.entry.rev.unwrap_or_default()
     }
 }
 
@@ -61,7 +60,7 @@ struct PendingThreadRemoval {
     rev: i64,
     epoch: u64,
     connection: u64,
-    check: Option<Uuid>,
+    check: Option<(Uuid, i64)>,
 }
 
 impl ThreadEntries {
@@ -81,7 +80,7 @@ impl ThreadEntries {
             {
                 self.removals.remove(&e.id);
             }
-            held.insert(e.seq, ThreadRow { entry: e, absent: false });
+            held.insert(e.seq, ThreadRow { entry: e, absent_through: None });
         }
     }
 
@@ -107,7 +106,7 @@ impl ThreadEntries {
             .get(thread)
             .into_iter()
             .flat_map(BTreeMap::values)
-            .filter_map(|row| (!row.absent && row.entry.data["removed"] != true).then_some(&row.entry))
+            .filter_map(|row| (row.absent_through.is_none() && row.entry.data["removed"] != true).then_some(&row.entry))
     }
 
     /// The user's messages that wait for their turn in `thread`'s thread, oldest (the next to go) first. What the
@@ -644,14 +643,15 @@ impl App {
             else {
                 continue;
             };
-            if held.absent || held.entry.id != *id {
+            if held.absent_through.is_some() || held.entry.id != *id {
                 continue;
             }
             // Only a reorder during the read can override an empty history window.
             removal.rev = held.entry.rev.unwrap_or_default();
             let request = Uuid::new_v4();
             removal.connection = connection;
-            removal.check = Some(request);
+            // A delayed page can include a reorder that predates this read.
+            removal.check = Some((request, self.client.rev.load(std::sync::atomic::Ordering::Relaxed)));
             self.client.spawn_call(
                 "history",
                 json!({"botId": removal.thread, "beforeSeq": removal.seq + 1, "limit": 1}),
@@ -667,9 +667,10 @@ impl App {
         request: Uuid,
         answer: &Result<Value, String>,
     ) -> bool {
-        let Some((id, check)) =
-            self.thread_entries.removals.iter().find(|(_, r)| r.thread == thread && r.check == Some(request))
-        else {
+        let Some((id, check, stream_rev)) = self.thread_entries.removals.iter().find_map(|(id, r)| {
+            let (token, rev) = r.check?;
+            (r.thread == thread && token == request).then_some((id, r, rev))
+        }) else {
             return false;
         };
         let (id, seq, rev, epoch, connection) = (id.clone(), check.seq, check.rev, check.epoch, check.connection);
@@ -683,7 +684,7 @@ impl App {
             && self.thread_drafts_confirmed()
             && self.rpc_mirror_connection() == Some(connection)
         {
-            self.reconcile_thread_removal(thread, &id, (seq, rev), connection, answer);
+            self.reconcile_thread_removal(thread, &id, (seq, rev), connection, stream_rev, answer);
         }
         true
     }
@@ -694,6 +695,7 @@ impl App {
         id: &str,
         (seq, revision): (i64, i64),
         connection: u64,
+        stream_rev: i64,
         answer: &Result<Value, String>,
     ) {
         let entries = match answer {
@@ -746,7 +748,7 @@ impl App {
             && self.send_receipts.accept_rpc_revision(connection, 0)
             && let Some(row) = self.thread_entries.rows.get_mut(thread).and_then(|rows| rows.get_mut(&seq))
         {
-            row.absent = true;
+            row.absent_through = Some(revision.max(stream_rev));
             self.thread_entries.removals.remove(id);
         }
     }
@@ -1084,7 +1086,7 @@ impl App {
                         .rows
                         .get(sent.confirmation_thread())
                         .and_then(|rows| rows.get(&row.seq))
-                        .is_some_and(|held| !held.absent && sent.matches(&held.entry))
+                        .is_some_and(|held| held.absent_through.is_none() && sent.matches(&held.entry))
                 {
                     s.finish_send();
                 }
@@ -1940,7 +1942,7 @@ mod tests {
             Ok(json!({"entries": [queued("untouched", 3)]})),
             Err("timed out".to_owned()),
         ] {
-            app.reconcile_thread_removal("thread-1", "removed", (2, 2), connection, &reply);
+            app.reconcile_thread_removal("thread-1", "removed", (2, 2), connection, 2, &reply);
             assert_eq!(app.thread_entries.queued("thread-1").len(), 2);
         }
         let Msg::Event(mut task) = writable_task() else { unreachable!() };
@@ -1958,7 +1960,7 @@ mod tests {
                 rev: 2,
                 epoch: app.mirror_epoch(),
                 connection,
-                check: Some(request),
+                check: Some((request, 2)),
             },
         );
         assert!(app.thread_removal_checked("thread-1", request, &Ok(json!({"entries": [previous]}))));
@@ -2004,17 +2006,23 @@ mod tests {
         );
         for rev in [2, 3] {
             connect(&mut app, rev);
-            let request = app.thread_entries.removals["asked"].check.unwrap();
+            let request = app.thread_entries.removals["asked"].check.unwrap().0;
             assert!(app.thread_removal_checked("thread-1", request, &Ok(json!({"entries": [queued(rev)]}))));
             assert_eq!(app.thread_entries.queued("thread-1")[0].rev, Some(rev));
             assert!(app.thread_entries.removals.contains_key("asked"), "the bot can still remove it");
         }
         stream_thread_entry(&mut app, &queued(4));
+        app.client.rev.store(5, Ordering::Relaxed);
         connect(&mut app, 5);
-        let request = app.thread_entries.removals["asked"].check.unwrap();
+        app.client.rev.store(6, Ordering::Relaxed);
+        let request = app.thread_entries.removals["asked"].check.unwrap().0;
         assert!(app.thread_removal_checked("thread-1", request, &Ok(json!({"entries": []}))));
         assert!(app.thread_entries.queued("thread-1").is_empty());
         assert!(app.thread_entries.removals.is_empty());
+        stream_thread_entry(&mut app, &queued(5));
+        assert!(app.thread_entries.queued("thread-1").is_empty());
+        stream_thread_entry(&mut app, &queued(6));
+        assert_eq!(app.thread_entries.queued("thread-1")[0].rev, Some(6));
     }
 
     #[tokio::test]
@@ -2031,11 +2039,11 @@ mod tests {
         };
         stream_thread_entry(&mut app, &row(3, "queued"));
         for answer in [json!({"entries": []}), json!({"entries": [row(2, "cancelled")]})] {
-            app.reconcile_thread_removal("thread-1", "asked", (2, 2), connection, &Ok(answer));
+            app.reconcile_thread_removal("thread-1", "asked", (2, 2), connection, 2, &Ok(answer));
             assert_eq!(app.thread_entries.queued("thread-1")[0].rev, Some(3));
         }
         let cancelled = Ok(json!({"entries": [row(4, "cancelled")]}));
-        app.reconcile_thread_removal("thread-1", "asked", (2, 2), connection, &cancelled);
+        app.reconcile_thread_removal("thread-1", "asked", (2, 2), connection, 2, &cancelled);
         assert!(app.thread_entries.queued("thread-1").is_empty());
         assert_eq!(app.thread_entries.of("thread-1").next().unwrap().rev, Some(4));
     }

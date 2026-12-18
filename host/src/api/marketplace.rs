@@ -99,7 +99,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "connectorInfo" => market::connector_info(&hub.store, str_arg(&b, "registryName")?).await?,
         "connectorRequestFinish" => market::requests::finish(hub, &b).await?,
-        "connectorDetails" => market::details::details(&hub.store, str_arg(&b, "id")?, hub.port).await?,
+        "connectorDetails" => {
+            let id = str_arg(&b, "id")?;
+            ending_pause(hub, id, market::details::details(&hub.store, id, hub.port)).await?
+        }
         // `codync-host mcp remote` telling what the server answered, when that differs from what's recorded.
         "connectorHealth" => {
             let state = serde_json::from_value(b["state"].clone())
@@ -122,7 +125,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 .unwrap_or_else(|| "custom".into());
             json!({"changed": change.is_some(), "from": change.and_then(|c| c.from), "state": state, "status": status, "connector": connector})
         }
-        "connectorVerify" => market::verify::verify(&hub.store, str_arg(&b, "id")?, hub.port).await?,
+        "connectorVerify" => {
+            let id = str_arg(&b, "id")?;
+            ending_pause(hub, id, market::verify::verify(&hub.store, id, hub.port)).await?
+        }
         "composioCall" => {
             json!({"result": market::composio::call(&hub.store, str_arg(&b, "botId")?, str_arg(&b, "name")?, &b["arguments"]).await?})
         }
@@ -279,6 +285,18 @@ fn refresh_tools_for_bots_using(hub: &Hub, id: &str) {
             tracing::warn!(bot = %row.config.id, error = format!("{error:#}"), "couldn't refresh a bot's tools");
         }
     }
+}
+
+/// Runs `check` of connector `id`. One that ends its pause (it listed its tools, `unavailable::ran`) brings it back to
+/// the chats already open too: a session started while it was paused went without it, and keeps going without it
+/// until its bot asks for its tools again.
+async fn ending_pause<T>(hub: &Hub, id: &str, check: impl Future<Output = Result<T>>) -> Result<T> {
+    let paused = market::unavailable::paused_now(id);
+    let checked = check.await;
+    if paused && !market::unavailable::paused_now(id) {
+        refresh_tools_for_bots_using(hub, id);
+    }
+    checked
 }
 
 fn auth_revision(hub: &Hub, id: &str) -> Option<String> {

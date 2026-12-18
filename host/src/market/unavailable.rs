@@ -68,6 +68,11 @@ pub(super) fn paused(id: &str, now: Instant) -> bool {
         .is_some_and(|&(count, last)| count >= MAX_FAILURES && now.saturating_duration_since(last) < PAUSE)
 }
 
+/// Whether connector `id` is left out of new sessions now (its pause hasn't ended).
+pub fn paused_now(id: &str) -> bool {
+    paused(id, Instant::now())
+}
+
 /// Counts a failure of connector `id` at `now`.
 pub(super) fn count_failure(id: &str, now: Instant) {
     let mut all = FAILURES.locked();

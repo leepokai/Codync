@@ -70,9 +70,15 @@ import com.codync.android.design.*
         if (work.isNotEmpty() || messaging) row { LimitsHeading("Work without you") }
         for (spec in work) limitRow(spec, limits.getValue(spec.key)) { set(spec.key, it) }
         // Only for an agent with its own session messaging Codync can close (its bot says); a switch with no number.
-        brakeRow("agent-messaging", "Allow the agent's own session messaging",
-            "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.",
-            draft.agentMessaging, null, { change(draft.copy(agentMessaging = it)) }) {}
+        draft.agentMessaging?.let { allowed ->
+            row {
+                Column(Modifier.semantics { testTagsAsResourceId = true }.testTag("agent-messaging")) {
+                    SwitchRow("Allow the agent's own session messaging",
+                        "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.",
+                        allowed, { change(draft.copy(agentMessaging = it)) })
+                }
+            }
+        }
     }
 }
 

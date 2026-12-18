@@ -628,6 +628,12 @@ fn member_prompt(
     let room = if lines.is_empty() {
         room.ours("No new messages in the room since your last turn.")
     } else {
+        let withheld = lines.iter().filter(|e| !covers(access, e)).count();
+        if withheld > 0 {
+            let properties = serde_json::json!({"count": withheld, "conversation": group.conversation.is_some()});
+            let properties = properties.as_object().cloned().unwrap_or_default();
+            crate::analytics::capture(hub, crate::analytics::Event::RoomWordsWithheld, properties);
+        }
         let room = room.ours("New messages in the room (oldest first):");
         lines.iter().fold(room, |room, e| room.child(&line(hub, group, e, me, access)))
     };
@@ -663,13 +669,13 @@ fn member_prompt(
 /// for a turn held as strictly.
 const WITHHELD: &str = "(A message held to a lower level by the user's access rules: it gets a turn of its own.)";
 
+/// Whether a turn held to `access` may read the words of room message `e`.
+fn covers(access: Access, e: &Entry) -> bool {
+    crate::access::stricter(crate::chat::team::conversation::held(&e.data), access) == access
+}
+
 fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, access: Access) -> Element {
-    let held = crate::chat::team::conversation::held(&e.data);
-    let text = if crate::access::stricter(held, access) == access {
-        e.data["text"].as_str().unwrap_or_default()
-    } else {
-        WITHHELD
-    };
+    let text = if covers(access, e) { e.data["text"].as_str().unwrap_or_default() } else { WITHHELD };
     let reacted = crate::chat::reactions::describe(hub, e);
     let message = Element::new(Tag::RoomMessage).attr("id", &e.id);
     if e.kind == EntryKind::User.as_str() {

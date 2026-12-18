@@ -654,6 +654,40 @@ async fn a_turn_goes_on_after_the_watchdog_aborts_its_host() {
     assert_eq!(starts(&folder), [pid.as_str()], "no second agent started");
 }
 
+/// A host that hangs but still runs keeps the data folder's lock: a second host on the same data refuses to start,
+/// so the two never act on the same agent; the hung one, let go on, finishes its turn in its one agent.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_second_host_refuses_to_start_while_a_hung_one_still_runs() {
+    if common::python_missing() {
+        return;
+    }
+    let host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = host.pid().to_string();
+    common::signal("-STOP", &pid);
+
+    let second = std::process::Command::new(common::host_binary())
+        .args(["serve", "--bind", "127.0.0.1", "--port", "0"])
+        .env("CODYNC_HOME", &host.home)
+        .env("CODYNC_CLOUD", "off")
+        .env("CODYNC_AGENT_CHECKS", "off")
+        .env("CODYNC_VAULT", "folder")
+        .env("CODYNC_AGENT_SHIMS", "on")
+        .output()
+        .expect("the test sets it up");
+    common::signal("-CONT", &pid);
+    let said = String::from_utf8_lossy(&second.stdout) + String::from_utf8_lossy(&second.stderr);
+    assert!(!second.status.success() && said.contains("already running"), "{said}");
+
+    std::fs::write(folder.join("release"), "").expect("the test sets it up");
+    wait_for(&host, &bot, "the turn finishes", says("Finished.")).await;
+    idle(&host, &bot).await;
+    assert_eq!(starts(&folder).len(), 1, "no second agent started");
+}
+
 /// No host for longer than its shim waits (10 minutes; seconds here): the shim stops the agent, and the next host
 /// resumes the turn the old way, on a new one.
 #[tokio::test]

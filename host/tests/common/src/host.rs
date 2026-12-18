@@ -87,6 +87,11 @@ impl Host {
         self.env.iter().any(|(k, v)| k == "CODYNC_AGENT_SHIMS" && v == "on")
     }
 
+    /// The host's process id.
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
     /// How the host process ended, if it has.
     pub fn exited(&mut self) -> Option<std::process::ExitStatus> {
         self.child.try_wait().ok().flatten()

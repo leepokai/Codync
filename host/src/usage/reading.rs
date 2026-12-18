@@ -152,4 +152,16 @@ mod tests {
         ProfileApp::new(&hub, profile).report(agent, Ok(()));
         assert!(!FAILING.locked().contains(&key), "the profile's reading clears its own key");
     }
+
+    #[test]
+    fn a_session_without_the_usage_command_is_no_failure() {
+        let hub = crate::usage::services::tests::hub();
+        let (agent, profile) = ("usage-test-no-command", "one");
+        let key = codync_agent::usage::profile_key(agent, profile);
+        assert!(!hub.report_failure(&key, agent, Err(Stage::NoCommand)), "no failure is sent");
+        assert!(!FAILING.locked().contains(&key), "nor kept as failing");
+        assert!(hub.report_failure(&key, agent, Err(Stage::Timeout)), "a real failure still is");
+        assert!(!hub.report_failure(&key, agent, Err(Stage::NoCommand)), "and a skip after it isn't one");
+        assert!(!FAILING.locked().contains(&key), "it clears the failure");
+    }
 }

@@ -101,4 +101,17 @@ mod tests {
         assert_eq!(parse_report("### Quota Limits\n- Not applicable for current authentication method."), Some(vec![]));
         assert_eq!(parse_report("### Quota Limits\n- No quota limits reported."), Some(vec![]));
     }
+
+    /// agy 1.5.32's `/usage`: the session's tokens, then `### Quota`, which on an API key names no plan.
+    const REPORT_1_5_32_API_KEY: &str = "### Session\n- Context: 0 / 1048576 tokens (0%)\n- Total tokens: 0\n\n### Quota\n\
+        - Account quota is not available with a Gemini API key; see https://aistudio.google.com/usage for the key's usage.\n";
+
+    #[test]
+    fn the_quota_heading_of_agy_1_5_32_is_read() {
+        assert_eq!(parse_report(REPORT_1_5_32_API_KEY), Some(vec![]), "an API key has no plan quota: an empty reading");
+        let signed_in = REPORT.replace("### Quota Limits", "### Quota");
+        assert_eq!(parse_report(&signed_in), parse_report(REPORT), "the same limits under the new heading");
+        let followed = format!("{signed_in}\n### Tips\n- **Weekly Limit Remaining:** 1% remaining\n");
+        assert_eq!(parse_report(&followed), parse_report(REPORT), "a later section's lines aren't limits");
+    }
 }

@@ -87,4 +87,61 @@ mod tests {
         assert_eq!(parse(&json!({})), []);
         assert_eq!(parse(&json!({"config": {"prepaidBalance": {"val": 0}}})), []);
     }
+
+    /// Starts the fake ACP agent, `signed_out` or not.
+    struct FixtureApp {
+        signed_out: bool,
+        log: std::path::PathBuf,
+    }
+
+    impl App for FixtureApp {
+        fn start<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a [(&'a str, &'a str)],
+        ) -> futures::future::BoxFuture<'a, anyhow::Result<Started>> {
+            Box::pin(async move {
+                let fixture =
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/usage_command_agent.py");
+                let env = [
+                    ("USAGE_AGENT_LOG".to_owned(), self.log.to_string_lossy().into_owned()),
+                    ("USAGE_AGENT_COMMAND".to_owned(), "usage".to_owned()),
+                    ("USAGE_AGENT_SIGNED_OUT".to_owned(), if self.signed_out { "1" } else { "0" }.to_owned()),
+                ];
+                let (acp, inbox) =
+                    crate::acp::Acp::spawn(&crate::shell::python(&fixture), env!("CARGO_MANIFEST_DIR"), &env)?;
+                let init = acp.request("initialize", json!({"protocolVersion": 1})).await?;
+                Ok(Started { acp, inbox, init, dir: std::env::temp_dir() })
+            })
+        }
+
+        fn kept_session(&self, _: &str) -> Option<String> {
+            None
+        }
+
+        fn keep_session(&self, _: &str, _: &str) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn report(&self, _: &str, _: Result<(), Stage>) {}
+    }
+
+    async fn read_as(signed_out: bool) -> Result<Vec<Window>, Stage> {
+        let log = std::env::temp_dir().join(format!("codync-grok-usage-{}.log", uuid::Uuid::new_v4()));
+        let outcome = read(&FixtureApp { signed_out, log: log.clone() }).await;
+        let _ = std::fs::remove_file(&log);
+        outcome
+    }
+
+    #[tokio::test]
+    async fn a_signed_in_plan_is_read() {
+        let windows = read_as(false).await.expect("the plan");
+        assert_eq!(windows[0].label, "Weekly");
+    }
+
+    #[tokio::test]
+    async fn a_billing_request_refused_for_sign_in_is_a_skipped_reading() {
+        let stage = read_as(true).await.expect_err("nothing to read signed out or on an API key");
+        assert_eq!(serde_json::to_value(stage).unwrap(), json!("signed_out"), "the reason the app reports");
+    }
 }

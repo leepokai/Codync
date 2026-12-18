@@ -277,12 +277,18 @@ mod tests {
 
         /// One reading from the fake agent, which advertises `advertises`, and the methods it was asked.
         async fn read(&self, advertises: &str) -> (Result<String, Stage>, Vec<String>) {
+            self.read_as(advertises, false).await
+        }
+
+        /// The same, from an agent that is `signed_out`.
+        async fn read_as(&self, advertises: &str, signed_out: bool) -> (Result<String, Stage>, Vec<String>) {
             let log = self.dir.join("calls.log");
             let _ = std::fs::remove_file(&log);
             let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/usage_command_agent.py");
             let env = [
                 ("USAGE_AGENT_LOG".to_owned(), log.to_string_lossy().into_owned()),
                 ("USAGE_AGENT_COMMAND".to_owned(), advertises.to_owned()),
+                ("USAGE_AGENT_SIGNED_OUT".to_owned(), if signed_out { "1" } else { "0" }.to_owned()),
             ];
             let (acp, mut inbox) =
                 Acp::spawn(&crate::shell::python(&fixture), env!("CARGO_MANIFEST_DIR"), &env).unwrap();
@@ -318,5 +324,14 @@ mod tests {
         let (second, calls) = fake.read("usage").await;
         assert_eq!(second.as_deref(), Ok("the report"), "only the command's own reply counts");
         assert_eq!(calls, ["initialize", "session/resume", "session/prompt"]);
+    }
+
+    #[tokio::test]
+    async fn a_signed_out_agent_is_a_skipped_reading_not_a_failed_session() {
+        let fake = Fake::new();
+        let (outcome, calls) = fake.read_as("usage", true).await;
+        let stage = outcome.expect_err("a signed-out agent has nothing to read");
+        assert_eq!(serde_json::to_value(stage).unwrap(), json!("signed_out"), "the reason the app reports");
+        assert!(!calls.iter().any(|call| call == "session/prompt"), "{calls:?}");
     }
 }

@@ -561,7 +561,13 @@ const realTurn = {
     if (!models.some((m) => m.id === t.model)) throw new Error(`the pinned model ${t.model} is not among ${models.map((m) => m.id).join(", ")}: pin the cheapest in accepted.json`);
     const bot = await t.bot();
     await t.api("updateBot", { id: bot.id, model: t.model });
-    const answer = await t.send(bot.id, "Reply with exactly the word: ok").done;
+    const sent = t.send(bot.id, "Reply with exactly the word: ok");
+    // Cursor refuses the bot's new folder until it is trusted: its card asks, and Trust starts it with `--trust`
+    // (docs/features/folder-trust.md). The model list above ran in Codync's own probe folder, which needs no card.
+    let card;
+    await t.until(async () => (card = (await t.history(bot.id)).find((e) => e.data?.connectionRequest?.kind === "folderTrust")), "the folder trust card");
+    await t.api("answerFolderTrust", { entryId: card.id, trust: true });
+    const answer = await sent.done;
     completed(answer, await t.history(bot.id));
     if (!/\bok\b/iu.test(answer.reply ?? "")) throw new Error(`the reply wasn't ok: ${JSON.stringify(answer.reply)}`);
     return `${t.model} answered ${JSON.stringify(answer.reply)}`;

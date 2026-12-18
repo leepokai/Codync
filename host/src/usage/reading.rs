@@ -64,9 +64,7 @@ impl Hub {
         }
         first
     }
-}
 
-impl Hub {
     fn report_skip(&self, key: &str, agent: &str, reason: Stage) {
         tracing::debug!(agent, key, ?reason, "usage reading skipped");
         if SKIPPED.locked().insert((key.to_owned(), reason)) {

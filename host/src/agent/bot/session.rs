@@ -5,6 +5,7 @@ use super::launch::{
     Background, claude_meta, codex_config, launch_commands, resolve_candidate, select_model, start_agent, start_first,
     system_prompt,
 };
+use super::lifecycle::ReopenServerProbe;
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, UnpreparedReopen, background_work};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
@@ -253,19 +254,23 @@ impl Actor {
     /// `ensure_session` for the turn: a workflow step's or a routine run's setup must end by its time limit, and setup cut short
     /// mustn't leave the agent opening a session the host never learns of.
     pub(super) async fn ensure_turn_session(&mut self, slot: Option<&str>) -> Result<()> {
+        self.ensure_turn_session_with_probe(slot, ReopenServerProbe::Live).await
+    }
+
+    async fn ensure_turn_session_with_probe(&mut self, slot: Option<&str>, probe: ReopenServerProbe) -> Result<()> {
         // Updates can arrive during setup, before the turn has selected a session.
         self.turn_session = None;
         let setup = if let Some(deadline) = self.routine_deadline {
-            tokio::time::timeout_at(deadline.into(), self.ensure_session(slot))
+            tokio::time::timeout_at(deadline.into(), self.ensure_session(slot, probe))
                 .await
                 .map_err(|_| anyhow::Error::new(SetupTimedOut))
                 .flatten()
         } else {
-            self.ensure_session(slot).await
+            self.ensure_session(slot, probe).await
         };
         if setup.is_err() {
             self.drop_unanswered().await;
-            self.retire_unprepared_reopen().await;
+            let _ = self.try_retire_unprepared_reopen(probe).await;
         }
         setup
     }
@@ -292,16 +297,16 @@ impl Actor {
 
     /// Makes sure the agent runs and `slot`'s session (main, or a workflow step's) is live;
     /// sets `turn_session`.
-    async fn ensure_session(&mut self, slot: Option<&str>) -> Result<()> {
+    async fn ensure_session(&mut self, slot: Option<&str>, probe: ReopenServerProbe) -> Result<()> {
         let profile = self.cfg.login_profile.as_deref();
         if !self.cfg.connectors.is_empty()
             || crate::agent::auth::launch_reads_vault(&self.hub.store, &self.cfg.backend, profile)?
         {
             crate::market::vault::unlock(self.hub.clone()).await?;
         }
-        let reopen_still_held = !self.retire_unprepared_reopen().await;
+        let reopen_blocker = self.try_retire_unprepared_reopen(probe).await.err();
         let restart = self.restart_before_turn && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some());
-        if !reopen_still_held {
+        if reopen_blocker.is_none() {
             let stale = std::mem::take(&mut self.restart_before_turn);
             let adopted = std::mem::take(&mut self.restart_when_free);
             if let Some(conn) = self.conn.as_ref().filter(|c| (stale || adopted) && c.sessions.reopen().is_some()) {
@@ -398,7 +403,7 @@ impl Actor {
         self.leave_fork_past_ceiling();
         let current = self.session_for(slot);
         // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
-        let moved = !reopen_still_held && std::mem::take(&mut self.model_moved);
+        let moved = reopen_blocker.is_none() && std::mem::take(&mut self.model_moved);
         let Some(conn) = self.conn.as_ref() else { bail!("agent not running") };
         // The agent keeps the open session and its instructions; a reload could stop its background work.
         if let Some(sid) = &current
@@ -409,19 +414,19 @@ impl Actor {
                 self.turn_session = current;
                 return Ok(());
             }
-            if !reopen_still_held {
+            if reopen_blocker.is_none() {
                 self.retire(Retired::ServersLost).await;
-                return Box::pin(self.ensure_session(slot)).await;
+                return Box::pin(self.ensure_session(slot, probe)).await;
             }
         }
-        if reopen_still_held {
-            bail!(super::lifecycle::REOPEN_BUSY);
+        if let Some(blocker) = reopen_blocker {
+            bail!(blocker.message());
         }
         if let Some(sid) = current {
             let Some(reopen) = conn.sessions.reopen() else {
                 tracing::info!(bot = %self.cfg.id, "the agent can't resume sessions; starting a fresh one");
                 self.set_session(slot, None);
-                return Box::pin(self.ensure_session(slot)).await;
+                return Box::pin(self.ensure_session(slot, probe)).await;
             };
             // Work still listed as running means this load ends it: the bug `reloaded` tracks.
             for task in self.hub.runtime(&self.cfg.id).background {
@@ -476,13 +481,13 @@ impl Actor {
                         match select_model(&conn.acp, &res, &sid, &self.cfg).await {
                             Ok(selected) => selected,
                             Err(error) if moved => {
-                                if !self.retire_unprepared_reopen().await {
+                                if self.try_retire_unprepared_reopen(probe).await.is_err() {
                                     self.model_moved = true;
                                     return Err(error);
                                 }
                                 tracing::info!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't move the session to the chain's next model; starting fresh");
                                 self.set_session(slot, None);
-                                return Box::pin(self.ensure_session(slot)).await;
+                                return Box::pin(self.ensure_session(slot, probe)).await;
                             }
                             Err(error) => return Err(error),
                         }
@@ -540,7 +545,7 @@ impl Actor {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't fork the chat's session; starting fresh");
                 self.fork_failed = true;
                 // One that timed out stopped the agent: this starts it again.
-                return Box::pin(self.ensure_session(slot)).await;
+                return Box::pin(self.ensure_session(slot, probe)).await;
             }
             res => res?,
         };
@@ -758,6 +763,70 @@ mod tests {
         conn.loaded.insert(SID.into(), Instant::now());
         conn.rx = rx;
         (fixture, dir, tx)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_shell_server_check_explains_why_an_idle_agent_cannot_reopen() {
+        use super::super::{lifecycle::REOPEN_BUSY, test_support::SID};
+        use std::sync::Arc;
+
+        let (mut fixture, dir, updates) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        actor.set_session(Some("open"), Some("already-open"));
+        let conn = actor.conn.as_mut().unwrap();
+        conn.sessions.tasks = true;
+        conn.sessions.close = false;
+        conn.loaded.remove(SID);
+        conn.loaded.insert("already-open".into(), Instant::now());
+        conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        let original = conn.acp.clone();
+        let failed_probe = ReopenServerProbe::Fixed(Err("private process details"));
+
+        let error = actor.ensure_turn_session_with_probe(None, failed_probe).await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "The agent couldn't prepare its session because the shell server check failed. Try again. If it keeps failing, restart the Codync host when it is safe to stop any running work."
+        );
+        assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &original));
+        assert!(actor.conn.as_ref().unwrap().unprepared_reopen.is_some());
+        assert!(!actor.runs_in_background());
+
+        actor.ensure_turn_session_with_probe(Some("open"), failed_probe).await.unwrap();
+        assert_eq!(actor.turn_session.as_deref(), Some("already-open"));
+        assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &original));
+
+        updates
+            .send(Incoming::Update(task_update(
+                Some("already-open"),
+                "async_task_spawned",
+                "build",
+                json!({"taskType": "shell"}),
+            )))
+            .unwrap();
+        let error = actor.ensure_turn_session_with_probe(None, failed_probe).await.unwrap_err();
+        assert_eq!(error.to_string(), REOPEN_BUSY);
+        assert!(actor.runs_in_background());
+
+        updates
+            .send(Incoming::Update(task_update(
+                Some("already-open"),
+                "async_task_state_update",
+                "build",
+                json!({"state": "completed"}),
+            )))
+            .unwrap();
+        actor.ensure_turn_session_with_probe(None, ReopenServerProbe::Fixed(Ok(false))).await.unwrap();
+        assert_eq!(actor.turn_session.as_deref(), Some(SID));
+        assert!(!actor.runs_in_background());
+        let conn = actor.conn.as_ref().unwrap();
+        assert!(!Arc::ptr_eq(&conn.acp, &original), "the idle guarded agent was retired before reopening");
+        assert!(conn.unprepared_reopen.is_none());
+        let calls = std::fs::read_to_string(&fixture.log).unwrap();
+        assert_eq!(calls.matches(conn.sessions.reopen().unwrap().method()).count(), 1);
+
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]

@@ -34,6 +34,30 @@ const FAILED_REOPEN_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) const REOPEN_BUSY: &str =
     "The agent couldn't prepare its session. Try again after its background work finishes.";
 
+#[derive(Clone, Copy)]
+pub(super) enum ReopenServerProbe {
+    Live,
+    #[cfg(all(test, unix))]
+    Fixed(anyhow::Result<bool, &'static str>),
+}
+
+pub(super) enum ReopenBlocker {
+    Busy,
+    ServerCheckFailed,
+}
+
+impl ReopenBlocker {
+    pub(super) fn message(self) -> &'static str {
+        match self {
+            Self::Busy => REOPEN_BUSY,
+            Self::ServerCheckFailed => {
+                "The agent couldn't prepare its session because the shell server check failed. Try again. \
+                 If it keeps failing, restart the Codync host when it is safe to stop any running work."
+            }
+        }
+    }
+}
+
 type LockRepair = (Arc<codync_sandbox::Snapshot>, LockRestoreReason);
 
 fn deferred_repair(retry: Arc<codync_sandbox::Snapshot>) -> Option<LockRepair> {
@@ -323,17 +347,21 @@ impl Actor {
 
     /// Cleans up an unprepared reopen and says whether the caller can proceed.
     pub(super) async fn retire_unprepared_reopen(&mut self) -> bool {
-        let Some(reopen) = self.conn.as_ref().and_then(|c| c.unprepared_reopen.as_ref()) else { return true };
+        self.try_retire_unprepared_reopen(ReopenServerProbe::Live).await.is_ok()
+    }
+
+    pub(super) async fn try_retire_unprepared_reopen(&mut self, probe: ReopenServerProbe) -> Result<(), ReopenBlocker> {
+        let Some(reopen) = self.conn.as_ref().and_then(|c| c.unprepared_reopen.as_ref()) else { return Ok(()) };
         let may_own_reply = self.turn.is_none() || self.agent_turn.is_some();
         let mut requests = Vec::new();
         let (reason, restore_if_held) = match reopen {
             UnpreparedReopen::Close(sid) => {
                 let sid = sid.clone();
                 self.drain_failed_reopen_inbox(&mut requests).await;
-                let Some(conn) = &self.conn else { return true };
+                let Some(conn) = &self.conn else { return Ok(()) };
                 if self.reopen_session_has_work(conn, &sid) {
                     self.answer_failed_reopen_requests(requests).await;
-                    return false;
+                    return Err(ReopenBlocker::Busy);
                 }
                 let reason = match tokio::time::timeout(FAILED_REOPEN_CLOSE_TIMEOUT, self.close_session(&sid)).await {
                     Ok(true) => {
@@ -361,18 +389,22 @@ impl Actor {
         };
         let Some(reason) = reason else {
             self.answer_failed_reopen_requests(requests).await;
-            return !(may_own_reply && self.has_ready_turn());
+            return if may_own_reply && self.has_ready_turn() { Err(ReopenBlocker::Busy) } else { Ok(()) };
         };
         // A reply can start and end in the drain; its turn still needs to finish before the agent stops.
-        if self.failed_reopen_has_work(&mut requests).await || (may_own_reply && self.has_ready_turn()) {
+        let blocker = self
+            .failed_reopen_blocker(&mut requests, probe)
+            .await
+            .or_else(|| (may_own_reply && self.has_ready_turn()).then_some(ReopenBlocker::Busy));
+        if let Some(blocker) = blocker {
             if restore_if_held {
                 self.restore_deferred_reopen_locks(LockRestoreReason::FailedReopen).await;
             }
             self.answer_failed_reopen_requests(requests).await;
-            return false;
+            return Err(blocker);
         }
         self.retire(reason).await;
-        true
+        Ok(())
     }
 
     fn reopen_session_has_work(&self, conn: &Conn, sid: &str) -> bool {
@@ -395,29 +427,43 @@ impl Actor {
         }
     }
 
-    async fn failed_reopen_has_work(&mut self, requests: &mut Vec<Request>) -> bool {
+    async fn failed_reopen_blocker(
+        &mut self,
+        requests: &mut Vec<Request>,
+        probe: ReopenServerProbe,
+    ) -> Option<ReopenBlocker> {
         self.drain_failed_reopen_inbox(requests).await;
-        let Some(conn) = &self.conn else { return false };
+        let conn = self.conn.as_ref()?;
         if self.runs_in_background() || holds_restart(&conn.acp).await {
-            return true;
+            return Some(ReopenBlocker::Busy);
         }
-        #[cfg(windows)]
-        match crate::dev_servers::agent_blocks_reopen(&conn.acp, &self.cfg.backend, &conn.command).await {
+        let checked: anyhow::Result<bool> = match probe {
+            #[cfg(windows)]
+            ReopenServerProbe::Live => {
+                crate::dev_servers::agent_blocks_reopen(&conn.acp, &self.cfg.backend, &conn.command).await
+            }
+            #[cfg(not(windows))]
+            ReopenServerProbe::Live => Ok(false),
+            #[cfg(all(test, unix))]
+            ReopenServerProbe::Fixed(result) => result.map_err(anyhow::Error::msg),
+        };
+        match checked {
             Ok(true) => {
+                #[cfg(any(windows, test))]
                 if let Some(reopen) = self.conn.as_mut().and_then(|conn| conn.unprepared_reopen.as_mut()) {
                     report_server_deferral(&self.hub, reopen);
                 }
-                return true;
+                return Some(ReopenBlocker::Busy);
             }
             Ok(false) => {}
             Err(error) => {
                 tracing::warn!(error = format!("{error:#}"), "keeping the agent because its shell server check failed");
-                return true;
+                return Some(ReopenBlocker::ServerCheckFailed);
             }
         }
         // The process checks can yield while more live updates reach the inbox.
         self.drain_failed_reopen_inbox(requests).await;
-        self.runs_in_background()
+        self.runs_in_background().then_some(ReopenBlocker::Busy)
     }
 
     async fn drain_failed_reopen_inbox(&mut self, requests: &mut Vec<Request>) {

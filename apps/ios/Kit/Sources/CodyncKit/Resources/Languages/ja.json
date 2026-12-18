@@ -3082,5 +3082,7 @@
   "Trusted": "信頼済み",
   "Not trusted": "信頼していません",
   "trusts": "信頼する",
-  "The answer didn't reach the computer. Try again.": "回答がコンピュータに届きませんでした。もう一度お試しください。"
+  "The answer didn't reach the computer. Try again.": "回答がコンピュータに届きませんでした。もう一度お試しください。",
+  "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Codync の Windows 通知がオフのため、通知は表示されません。Windows の設定でオンにしてください。",
+  "Open Windows Settings": "Windows の設定を開く"
 }

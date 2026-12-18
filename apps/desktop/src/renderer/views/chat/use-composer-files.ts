@@ -17,7 +17,7 @@ export function useComposerFiles(enabled: boolean, draft: ComposerFileDraft) {
   const tr = useTr()
   const { owner, key } = draft
   const files = useSyncExternalStore(owner.subscribe, () => owner.get(key))
-  const setFiles = (next: (list: OutgoingFile[]) => OutgoingFile[]) => owner.set(key, next(owner.get(key)))
+  const setFiles = (next: (list: OutgoingFile[]) => OutgoingFile[]) => { void owner.set(key, next(owner.get(key))) }
   const append = (incoming: PickedFile[]) => {
     if (!enabled) return
     const accepted: OutgoingFile[] = []

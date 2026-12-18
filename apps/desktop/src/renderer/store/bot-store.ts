@@ -644,13 +644,13 @@ export class BotStore extends BotSync {
 
   /** `doubleEsc`: the user pressed Esc twice in the chat (`useDoubleEsc`), which analytics tells from a press on Stop. */
   stop(botId: string, via?: 'doubleEsc') {
-    this.perform((c) => c.call('stop', via ? { botId, via } : { botId }), true)
+    void this.perform((c) => c.call('stop', via ? { botId, via } : { botId }), true)
   }
 
   /** Back to the head of the chain from a fallback: the bot's own agent, or with `taskId` that thread's; now if it's
    *  idle, else from its next turn. The host posts the chat line. */
   switchBack(botId: string, taskId?: string) {
-    this.perform((c) => c.call('switchBack', taskId ? { botId, taskId } : { botId }), true)
+    void this.perform((c) => c.call('switchBack', taskId ? { botId, taskId } : { botId }), true)
   }
 
   /** What a bot's chat runs on, picked in its message box (`setChatModel`): it becomes the bot's own, the agent it ran
@@ -661,7 +661,7 @@ export class BotStore extends BotSync {
 
   /** A turn waiting for a limit to reset stays as it is: its messages don't go out again. */
   cancelResend(botId: string, taskId?: string) {
-    this.perform((c) => c.call('cancelResend', taskId ? { botId, taskId } : { botId }))
+    void this.perform((c) => c.call('cancelResend', taskId ? { botId, taskId } : { botId }))
   }
 
   /** What rewinding to `entry` offers (`rewindPoint`): whether the bot's folder can go back too. One in a `thread` is
@@ -687,7 +687,7 @@ export class BotStore extends BotSync {
 
   /** The bot's agent starts over (`via`: the bot's menu, or `/new` typed in its chat); the chat gets its divider. */
   newSession(botId: string, via: 'menu' | 'command' = 'menu') {
-    this.perform((c) => c.call('newSession', { botId, via }))
+    void this.perform((c) => c.call('newSession', { botId, via }))
   }
 
   /** A finished call's line, with the rest of its transcript; the chat then shows the call's messages behind it. */
@@ -711,11 +711,11 @@ export class BotStore extends BotSync {
   callStarted(botId: string, call: string) {
     if (!this.bots.get(botId)?.lead) return
     // Its opening is the call's, like everything said on it.
-    this.perform((c) => c.call('callStarted', { botId, callId: call }))
+    void this.perform((c) => c.call('callStarted', { botId, callId: call }))
   }
 
   screenTakeover(on: boolean) {
-    this.perform(async (c) => {
+    void this.perform(async (c) => {
       this.screen = await c.call<ScreenState>('screenTakeover', { on })
       this.changed()
     }, true)
@@ -995,7 +995,7 @@ export class BotStore extends BotSync {
     this.entries.set(entry.botId, next)
     this.changed()
     const epoch = this.mirrorEpoch
-    this.perform(async (c) => {
+    void this.perform(async (c) => {
       if (epoch !== this.mirrorEpoch) return
       try {
         const res = await c.call<{ entry: Entry }>('react', { entryId: entry.id, emoji })
@@ -1183,7 +1183,7 @@ export class BotStore extends BotSync {
     const text = origin ? [res.text, draft].filter(Boolean).join('\n\n') : refilled(res.text ?? '', draft)
     this.composerDrafts.set(draftKey, text, origin)
     const back = recalledFiles(res, attachmentCache)
-    if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
+    if (back.length) void this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
     if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
     if (res.replyTo && !origin) restoreReply?.(res.replyTo)
     this.lastRecall = { draftKey, at: Date.now(), text, via }
@@ -1235,7 +1235,7 @@ export class BotStore extends BotSync {
       this.changed()
     }
     show({ ...entry, data: { ...entry.data, status: 'cancelled', removed: true } })
-    this.performWithMirrorUndo(
+    void this.performWithMirrorUndo(
       (c) => c.call('unqueue', { botId: entry.botId, entryId: entry.id }),
       () => show(entry),
     )
@@ -2027,14 +2027,14 @@ export class BotStore extends BotSync {
     if (!bot || unseen(bot) <= 0) return
     this.bots.set(botId, { ...bot, unread: bot.waiting, dot: bot.waiting > 0 ? 'needsYou' : null })
     this.changed()
-    this.perform((c) => c.call('markRead', { botId }), true)
+    void this.perform((c) => c.call('markRead', { botId }), true)
   }
 
   private patchBot(bot: Bot, change: Partial<BotDraft>) {
     const current = this.bots.get(bot.id)
     if (current) this.bots.set(bot.id, { ...current, ...change } as Bot)
     this.changed()
-    this.perform((c) => c.call('updateBot', { ...updatePayload(bot), ...change }), true)
+    void this.perform((c) => c.call('updateBot', { ...updatePayload(bot), ...change }), true)
   }
 
   setPinned(bot: Bot, pinned: boolean) {
@@ -2069,7 +2069,7 @@ export class BotStore extends BotSync {
       this.changed()
     }
     show(bot.id)
-    this.performWithMirrorUndo((c) => c.call('setLead', { botId: bot.id }), () => show(before))
+    void this.performWithMirrorUndo((c) => c.call('setLead', { botId: bot.id }), () => show(before))
   }
 
   /** Whether the chat uses the default project's agent settings: from its switch in settings, shown at once (a
@@ -2091,7 +2091,7 @@ export class BotStore extends BotSync {
     }
     const before = bot.projectSettings
     if (before) show({ ...before, state: on ? 'on' : 'off' })
-    this.perform(op, true, () => show(before))
+    void this.perform(op, true, () => show(before))
   }
 
   setHidden(bot: Bot, hidden: boolean) {
@@ -2117,13 +2117,13 @@ export class BotStore extends BotSync {
       if (bot) this.bots.set(id, { ...bot, position })
     })
     this.changed()
-    this.perform((c) => c.call('reorderBots', { ids }), true)
+    void this.perform((c) => c.call('reorderBots', { ids }), true)
   }
 
   delete(bot: Bot) {
     const epoch = this.mirrorEpoch
     // The host's deletion event clears the bot and its drafts.
-    this.perform((c) => {
+    void this.perform((c) => {
       this.checkMirror(epoch)
       if (this.currentEventStream?.client !== c) throw new Error(trNow('Try again'))
       return c.call('deleteBot', { botId: bot.id })
@@ -2153,7 +2153,7 @@ export class BotStore extends BotSync {
     this.bots.set(group.id, { ...group, name, members })
     this.changed()
     const draft: GroupDraft = { id: group.id, kind: 'group', name, description: group.description, members, pinned: group.pinned }
-    this.perform((c) => c.call('updateBot', draft), true)
+    void this.perform((c) => c.call('updateBot', draft), true)
   }
 
   /** What a voice call carried, from the computer: the loaded chat may not reach back to it. */
@@ -2201,7 +2201,7 @@ export class BotStore extends BotSync {
 
   /** Stops one working task of the bot's box, or all of them without `taskId`. */
   stopWork(botId: string, taskId?: string, via?: 'doubleEsc') {
-    this.perform((c) => c.call('stopWork', { botId, ...(taskId ? { taskId } : {}), ...(via ? { via } : {}) }))
+    void this.perform((c) => c.call('stopWork', { botId, ...(taskId ? { taskId } : {}), ...(via ? { via } : {}) }))
   }
 
   /** Switches one task's model and its settings, and with `login` its agent and login (the bot's own setup stays): a
@@ -2236,25 +2236,25 @@ export class BotStore extends BotSync {
 
   /** Moves a waiting task to the front of the box. */
   workFirst(botId: string, taskId: string) {
-    this.perform((c) => c.call('workFirst', { botId, taskId }))
+    void this.perform((c) => c.call('workFirst', { botId, taskId }))
   }
 
   /** A task the usage guard holds (`waitsForUsage`) starts now beside what runs, or waits first for a seat; nothing
    * gives way to it. */
   workStartAnyway(botId: string, taskId: string) {
-    this.perform((c) => c.call('workStartAnyway', { botId, taskId }))
+    void this.perform((c) => c.call('workStartAnyway', { botId, taskId }))
   }
 
   /** Starts a waiting task now: the working task `insteadOf` gives way and starts again later (none: the host picks
    * the one that started last). */
   workCutIn(botId: string, taskId: string, insteadOf?: string) {
-    this.perform((c) => c.call('workCutIn', insteadOf ? { botId, taskId, insteadOf } : { botId, taskId }))
+    void this.perform((c) => c.call('workCutIn', insteadOf ? { botId, taskId, insteadOf } : { botId, taskId }))
   }
 
   /** Takes a waiting task, or one that ended, out of the box. */
   dropWork(botId: string, taskId: string) {
     // An older thread leaves the list at once; it comes back if the computer refuses.
-    this.perform((c) => c.call('dropWork', { botId, taskId }), false, this.olderThreads.drop(botId, taskId))
+    void this.perform((c) => c.call('dropWork', { botId, taskId }), false, this.olderThreads.drop(botId, taskId))
   }
 
   /** Names a task anew; sync brings a recent row with it, and an older thread's is named here once the computer saved it. */
@@ -2266,7 +2266,7 @@ export class BotStore extends BotSync {
 
   /** Puts a stopped or failed task back in the box, last. */
   retryWork(botId: string, taskId: string) {
-    this.perform((c) => c.call('retryWork', { botId, taskId }))
+    void this.perform((c) => c.call('retryWork', { botId, taskId }))
   }
 
   /** What `backend` already has in the user's home, not the Codync skills and connectors a bot passes on. */

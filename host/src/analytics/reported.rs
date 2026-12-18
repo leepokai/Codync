@@ -381,6 +381,11 @@ pub enum Reported {
     DesktopNotificationOpened {
         kind: AlertKind,
     },
+    /// Windows settings turned the desktop's toasts off, so one wasn't shown (once per run and HRESULT); its Settings
+    /// says so. Each one went to error tracking as a `NotificationFailed` until 2.65.0.
+    NotificationsBlocked {
+        hresult: BlockedHresult,
+    },
     /// Settings → Chat → Show routine runs was switched on this device: off hides routines' run lines in the chats.
     RoutineRunsShown {
         on: bool,
@@ -426,6 +431,17 @@ pub enum AlertKind {
     NeedsInput,
     Failed,
     #[serde(other)]
+    Other,
+}
+
+/// The HRESULT of a toast Windows settings blocked: `WPN_E_NOTIFICATION_DISABLED` or `WPN_E_NOTIFICATION_TYPE_DISABLED`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BlockedHresult {
+    #[serde(rename = "0x803E0111")]
+    NotificationDisabled,
+    #[serde(rename = "0x803E0114")]
+    NotificationTypeDisabled,
+    #[serde(other, rename = "other")]
     Other,
 }
 
@@ -1527,6 +1543,10 @@ mod tests {
             (
                 json!({"event": "desktop_notification_opened", "app": "desktop", "kind": "needs_input"}),
                 Event::DesktopNotificationOpened,
+            ),
+            (
+                json!({"event": "notifications_blocked", "app": "desktop", "hresult": "0x803E0114"}),
+                Event::NotificationsBlocked,
             ),
             (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
             (json!({"event": "fallback_reordered", "app": "desktop", "via": "keyboard"}), Event::FallbackReordered),

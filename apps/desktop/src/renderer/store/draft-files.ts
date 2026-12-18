@@ -200,7 +200,7 @@ export class DraftFiles {
     if (this.retired) return
     // Filter unread rows before publishing a successful load; leave new in-memory drafts alone.
     if (this.shelf && !this.hasLoaded) this.removedBots.add(bot)
-    for (const draft of [...this.values.keys()]) if (isBotDraft(draft, bot)) this.set(draft, none)
+    for (const draft of [...this.values.keys()]) if (isBotDraft(draft, bot)) void this.set(draft, none)
     for (const [slot, edit] of this.savedThreadEdits) {
       if (!isBotEdit(edit, bot)) continue
       this.savedThreadEdits.delete(slot)
@@ -209,7 +209,7 @@ export class DraftFiles {
   }
 
   clear() {
-    const run = () => { for (const draft of [...this.values.keys()]) this.set(draft, none) }
+    const run = () => { for (const draft of [...this.values.keys()]) void this.set(draft, none) }
     run()
     void this.ready.then(run)
   }

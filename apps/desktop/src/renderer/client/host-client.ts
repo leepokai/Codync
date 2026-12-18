@@ -21,11 +21,14 @@ import type { NetworkView } from '@shared/network'
 import { parseThreadEntry } from '@shared/threads'
 import { trNow } from '../lib/tr-now.ts'
 import { inBatches } from './event-batch'
+import type { Reportable } from '@shared/error-report'
 
 /** How a client reaches a host API: loopback (the computer's own host or an SSH tunnel) or the relay (a cloud computer). */
 export type HostRoute = 'loopback' | 'direct' | 'relay'
 
-export class HostError extends Error {
+export class HostError extends Error implements Reportable {
+  override readonly name = 'HostError'
+
   constructor(
     readonly status: number,
     message: string,
@@ -34,8 +37,15 @@ export class HostError extends Error {
     readonly presence: RelayAbsence | null = null,
     /** The computer turned the channel's handshake down for this app's version or its own (`CallError.versionRefusal`). */
     readonly versionRefusal: VersionRefusal | null = null,
+    /** The host method the call was for (null for a stream or a failure before any call). */
+    readonly method: string | null = null,
   ) {
     super(message)
+  }
+
+  /** What error tracking gets: the method and status, never the message (which can name files or bots). */
+  get reportValue() {
+    return [this.method, `status ${this.status}`].filter(Boolean).join(' · ')
   }
 
   static unreachable() {
@@ -71,7 +81,8 @@ export class LoopbackTransport implements HostTransport {
       return await window.codync.host.call(this.baseURL, this.token, method, body, timeoutMs)
     } catch (e) {
       const error = e as CallError
-      throw new HostError(error.status ?? 0, error.status === 401 ? trNow("This device isn't allowed on that computer anymore.") : error.message)
+      const message = error.status === 401 ? trNow("This device isn't allowed on that computer anymore.") : error.message
+      throw new HostError(error.status ?? 0, message, null, null, method)
     }
   }
 
@@ -109,7 +120,7 @@ export class ChannelTransport implements HostTransport {
     try {
       return await window.codync.channel.call(this.computerId, this.signKey, method, body, timeoutMs)
     } catch (e) {
-      throw channelError(e as CallError)
+      throw channelError(e as CallError, method)
     }
   }
 
@@ -122,7 +133,7 @@ export class ChannelTransport implements HostTransport {
   }
 }
 
-const channelError = (e: CallError) => new HostError(e.status ?? 0, e.message, e.presence ?? null, e.versionRefusal ?? null)
+const channelError = (e: CallError, method: string | null = null) => new HostError(e.status ?? 0, e.message, e.presence ?? null, e.versionRefusal ?? null, method)
 
 export type HostEvent =
   | { type: 'icons'; iconsRevision: number; icons: import('@shared/custom-icons').CustomIcons }

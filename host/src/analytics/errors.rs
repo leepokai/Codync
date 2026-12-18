@@ -29,7 +29,8 @@ pub struct Report {
     /// How it was caught: `panic`, `onerror`, `unhandledrejection`, `render-process-gone`, …
     pub mechanism: String,
     /// A panic's literal message, or only what the platform names (a crash reason, a helper's name and
-    /// exit code, a failed system call and its result code); never an error's text.
+    /// exit code, a failed system call and its result code) or a desktop host call's method and status;
+    /// never an error's text.
     #[serde(default)]
     pub value: String,
     /// Oldest call first, the failing one last.

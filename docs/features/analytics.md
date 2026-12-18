@@ -112,7 +112,7 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   can't get a working host at all, its main process reports `host_setup_failed` straight to
   PostHog, only while the host's last answer said sharing is on (or on a first install, before
   the host stored any setting), and `host_setup_recovered` at the host's next `hello`, as the same
-  person. It sends them as the host's install id (`hello`'s `hostId`, kept in `host-prefs.json`),
+  person; `host_install_slow` the same way when an install worked but took a minute or more. It sends them as the host's install id (`hello`'s `hostId`, kept in `host-prefs.json`),
   so they join the host's own events, or the app's own id before any host answered. It turns
   sharing on or off with `setAnalytics`; `hello` carries `analytics: true | false`.
 - **iPhone** (`CodyncKit` analytics client, no SDK) and **Android** (`Analytics.kt`, its port)

@@ -3,7 +3,7 @@
 
 use super::{Conn, ServerWatch};
 use crate::store::BotConfig;
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use codync_agent::acp::{self, Acp, Capabilities, Incoming};
 use codync_agent::backends::{self, Launch, LaunchTrail, Server};
 use codync_agent::registry::{Candidate, Cmd};
@@ -112,7 +112,7 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
         }
     }
     for (id, value) in options {
-        let answer = set(id, value).await.map_err(|e| model_error(&format!("{model} with {id}={value}"), &e))?;
+        let answer = set(id, value).await.map_err(|e| option_error(model, id, value, &e))?;
         if answer["configOptions"].is_array() {
             current = answer;
         }
@@ -143,6 +143,15 @@ fn model_choice<'a>(
 fn model_error(model: &str, e: &anyhow::Error) -> anyhow::Error {
     tracing::warn!(model, error = format!("{e:#}"), "couldn't set model");
     acp::Failure::error(acp::FailureKind::NoModel, format!("Couldn't select model {model}: {e:#}"))
+}
+
+/// The agent refused option `id`=`value` of `model` (an effort level that model doesn't have).
+fn option_error(model: &str, id: &str, value: &str, e: &anyhow::Error) -> anyhow::Error {
+    tracing::warn!(model, option = id, error = format!("{e:#}"), "couldn't set a model option");
+    super::StartFailure::error(
+        super::StartKind::OptionRefused,
+        format!("Couldn't select model {model} with {id}={value}: {e:#}"),
+    )
 }
 
 /// A Cursor model variant ([`cursor_variant`](acp::models::cursor_variant)): when the agent lists plain
@@ -228,7 +237,7 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
         return Ok(conn);
     }
     crate::analytics::agent_server_started(hub, &cfg.backend, trail.gave_up());
-    Err(last_err.unwrap_or_else(|| anyhow!("agent failed to start")))
+    Err(last_err.unwrap_or_else(|| super::StartFailure::error(super::StartKind::NoneStarted, "agent failed to start")))
 }
 
 /// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).

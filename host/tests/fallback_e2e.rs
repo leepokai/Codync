@@ -1255,3 +1255,23 @@ async fn a_threads_long_chain_hands_the_turn_down_every_step_once() {
         assert_eq!(log.matches("\"session/prompt\"").count(), 1, "{name} is tried once");
     }
 }
+
+/// A bot set to a model its agent no longer offers works on the agent's default instead of failing every turn
+/// (`turn_finished` `no_model` at start): the stored model is cleared and the chat says why.
+#[tokio::test]
+async fn a_model_the_agent_no_longer_offers_gives_way_to_its_default() {
+    let host = Host::start().await;
+    let bot = json!({"name": "Dropped", "backend": "custom", "command": common::fixture_command("refusing_model_agent.py", ""),
+        "connectors": [], "notify": false, "model": "gone-model", "modelOptions": {"effort": "max"}});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    host.call("send", json!({"botId": bot, "text": "Fix the login tests"})).await;
+    wait_for(&host, &bot, "the default model's answer", |e| e["data"]["text"] == "on current-a").await;
+    let notice = wait_for(&host, &bot, "a notice", |e| {
+        e["data"]["text"].as_str().is_some_and(|t| t.contains("no longer offers gone-model"))
+    })
+    .await;
+    assert_eq!(notice["data"]["style"], "info", "{notice}");
+    let saved = bot_value(&host, &bot).await;
+    assert!(saved["model"].is_null(), "the refused model is cleared: {saved}");
+    assert_eq!(saved["modelOptions"], json!({}), "with its options: {saved}");
+}

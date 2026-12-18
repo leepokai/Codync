@@ -172,6 +172,12 @@ pub enum ApprovalsStage {
     Unread,
 }
 
+/// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
+/// bot's (`agent::bot::model_refused`). Never which model: a custom one's name can be the user's own.
+pub fn bot_model_dropped(hub: &Hub, agent: &str) {
+    capture(hub, Event::BotModelDropped, Map::from_iter([("agent".to_owned(), agent.into())]));
+}
+
 /// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
 pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
     let mut p = Map::new();

@@ -177,7 +177,7 @@ impl Actor {
                 if on_fallback {
                     return Err(acp::Failure::error(acp::FailureKind::ModeMissing, message));
                 }
-                bail!(message);
+                return Err(super::StartFailure::error(super::StartKind::ModeMissing, message));
             }
         };
         let current = modes.and_then(|m| m.current.as_deref());

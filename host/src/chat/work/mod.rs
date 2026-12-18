@@ -1136,8 +1136,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("a folder");
         let db = dir.join("t.db");
         let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("an identity");
-        let hub =
-            Hub::new(crate::store::Store::open(&db).expect("a store"), "cause-test".into(), identity, "test".into(), 0);
+        let hub = Hub::new(Store::open(&db).expect("a store"), "cause-test".into(), identity, "test".into(), 0);
         let cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };

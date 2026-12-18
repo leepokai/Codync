@@ -65,6 +65,10 @@ pub struct Conversation {
     /// (docs/plans/conversations.md#sending-on-from-a-held-side-session).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor: Option<crate::access::Level>,
+    /// The task a bot handed its thread with `add_task`, which opened this conversation between them; later tasks of
+    /// that thread are messages in it (docs/plans/conversations.md#data-model).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 /// An agent elsewhere, as a conversation names it: its entries' `author` is `id`.

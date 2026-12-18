@@ -41,7 +41,8 @@ impl Actor {
         let Some(conversation) = self.two_bot_conversation() else { return };
         let level = crate::access::Level::of(conversation::level(&self.hub, &conversation, self.cfg.owner())).word();
         let round = chats::round(&self.hub.store, &self.cfg.id);
-        let properties = serde_json::json!({"kind": "bot_bot", "level": level, "round": round, "by": by});
+        let kind = conversation::kind(&self.hub, &conversation);
+        let properties = serde_json::json!({"kind": kind, "level": level, "round": round, "by": by});
         analytics::capture(
             &self.hub,
             analytics::Event::ConversationTurn,

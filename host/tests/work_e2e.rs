@@ -3133,10 +3133,17 @@ async fn threads_ask_another_bot_and_each_gets_its_own_answer() {
         assert_eq!(link["data"]["conversation"]["status"], "completed", "{link}");
     }
     let bots = host.snapshot().await["bots"].as_array().unwrap().clone();
+    // Each thread is a side of its own conversation with Bo (docs/plans/conversations.md: a thread's message_bot).
     let between: Vec<&Value> = bots.iter().filter(|b| b["conversation"].is_object()).collect();
-    assert_eq!(between.len(), 1, "one conversation for both");
-    let said = history(&host, between[0]["id"].as_str().unwrap()).await;
-    let mut from: Vec<&str> = said.iter().filter_map(|e| e["data"]["fromThread"]["title"].as_str()).collect();
+    assert_eq!(between.len(), 2, "one conversation for each thread");
+    let mut from: Vec<String> = Vec::new();
+    for talk in &between {
+        let said = history(&host, talk["id"].as_str().unwrap()).await;
+        let asked: Vec<String> =
+            said.iter().filter_map(|e| e["data"]["fromThread"]["title"].as_str().map(str::to_owned)).collect();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        from.extend(asked);
+    }
     from.sort_unstable();
     assert_eq!(from, briefs.iter().map(String::as_str).collect::<Vec<_>>());
     let heard = logged(&host.workspace(&bo), "prompts.jsonl");

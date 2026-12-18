@@ -817,9 +817,12 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     // From here on the lifetime gives the reservation back, also when the message can't be saved.
     let back = Back::Local { sender: source.id.clone(), origin: origin.clone(), asker: asker.clone() };
     let mut lifetime = MessageLifetime::new(hub, &id, message, back, &target.name, hops);
-    let conversation = match &app {
-        Some(_) => conversation::between(hub, &target, from, floor)?,
-        None => conversation::between(hub, source, Side::Bot(&target), floor)?,
+    // A thread is a side itself: its conversation with that bot is its own, not its bot's.
+    let thread = asker.as_ref().and_then(|_| hub.store.bot(turn).ok().flatten()).map(|row| row.config);
+    let conversation = match (&app, &thread) {
+        (Some(_), _) => conversation::between(hub, &target, from, floor)?,
+        (None, Some(thread)) => conversation::between(hub, thread, Side::Bot(&target), floor)?,
+        (None, None) => conversation::between(hub, source, Side::Bot(&target), floor)?,
     };
     let new = conversation::New {
         id: &id,

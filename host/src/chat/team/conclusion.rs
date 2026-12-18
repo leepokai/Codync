@@ -88,7 +88,7 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, said: Option<&str>, card_op
             analytics::capture(
                 hub,
                 Event::ConclusionLost,
-                json!({"kind": "bot_bot"}).as_object().cloned().unwrap_or_default(),
+                json!({"kind": conversation::kind(hub, &talk)}).as_object().cloned().unwrap_or_default(),
             );
             return;
         }
@@ -107,7 +107,7 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, said: Option<&str>, card_op
     }
     show(hub, bot, &talk, &conclusion);
     let properties = json!({
-        "kind": "bot_bot", "level": conclusion.level.word(), "rounds": chats::round(&hub.store, &side),
+        "kind": conversation::kind(hub, &talk), "level": conclusion.level.word(), "rounds": chats::round(&hub.store, &side),
         "conclusion": if written { "written" } else { "last_message" },
     });
     analytics::capture(hub, Event::ConversationSettled, properties.as_object().cloned().unwrap_or_default());

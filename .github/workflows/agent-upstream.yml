@@ -12,9 +12,9 @@ name: agent-upstream
 on:
   schedule:
     - cron: "23 5 * * *"
-  # One agent or scenario on a branch, with the runner's latest CLIs: `gh workflow run agent-upstream.yml --ref <branch>
-  # -f only=<backend> -f scenario=<name>[,<name>...]` (optional: a reproduction may run check.mjs locally,
-  # docs/guides/test-stack.md#real-agents).
+  # Reproducing or proving an agent bug on a branch, with the runner's latest CLIs and no agent installed on a
+  # computer of ours: `gh workflow run agent-upstream.yml --ref <branch> -f only=<backend> -f scenario=<name>[,<name>...]`
+  # (docs/guides/test-stack.md#real-agents).
   workflow_dispatch:
     inputs:
       only:

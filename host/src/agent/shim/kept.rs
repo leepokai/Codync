@@ -86,9 +86,8 @@ impl Durable for Kept {
             // and cards were kept, which the next host can't stand in for (the agent is stopped, its turn resumed).
             0 if ["modes", "cards", "background"].iter().all(|key| value.get(key).is_some()) => {
                 let mut value = value;
-                for (key, empty) in [("turn_entries", json!([])), ("turn_all_entries", json!([]))] {
-                    value[key] = empty;
-                }
+                value["turn_entries"] = json!([]);
+                value["turn_all_entries"] = json!([]);
                 Ok(value)
             }
             _ => crate::store::no_upgrade(Self::KIND, from),

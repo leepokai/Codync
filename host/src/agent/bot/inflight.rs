@@ -101,7 +101,9 @@ impl Inflight {
     pub(super) fn load(store: &Store, bot: &str) -> Option<Self> {
         store
             .get::<Self>(bot)
-            .map_err(|failed| tracing::warn!(bot, reason = failed.reason.name(), "a running turn's row didn't read"))
+            .inspect_err(|failed| {
+                tracing::warn!(bot, reason = failed.reason.name(), "a running turn's row didn't read")
+            })
             .ok()
             .flatten()
     }

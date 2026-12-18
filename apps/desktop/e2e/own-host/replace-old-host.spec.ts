@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser } from '@playwright/test'
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { appendFileSync, copyFileSync, existsSync, mkdtempSync, openSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { HostSnapshot } from '../../src/shared/ipc.ts'
 import type { Health } from '../../src/shared/host-setup.ts'
@@ -69,14 +69,20 @@ test('the app replaces an older host build already running and attaches to its o
     await expect.poll(async () => same((await health())?.binaryPath, exe(old)), { timeout: 60_000, intervals: [1000] }).toBe(true)
 
     // In test-results, which the job uploads when it fails.
+    const started = Date.now()
     app = startApp(test.info().outputPath('app.log'))
     browser = await attach()
     const page = browser.contexts().flatMap((c) => c.pages()).find((p) => !p.url().startsWith('devtools://'))!
     const state = () => page.evaluate(async () => (await (window as unknown as { codync: { host: { snapshot(): Promise<HostSnapshot> } } }).codync.host.snapshot()).state)
     // Both at once, so a failure shows which host runs and what the app says about it.
     const own = realpathSync.native(exe(built)).toLowerCase()
-    await expect.poll(async () => ({ host: (await health())?.binaryPath?.toLowerCase(), app: await state() }), { timeout: 150_000, intervals: [1000] })
-      .toEqual({ host: own, app: { kind: 'running' } })
+    // Each change of the two, with the seconds since the app started: how long the replacement takes shows in the log.
+    let last = ''
+    await expect.poll(async () => {
+      const now = { host: (await health())?.binaryPath?.toLowerCase(), app: await state() }
+      if (JSON.stringify(now) !== last) console.log(`${Math.round((Date.now() - started) / 1000)} s: ${(last = JSON.stringify(now))}`)
+      return now
+    }, { timeout: 150_000, intervals: [1000] }).toEqual({ host: own, app: { kind: 'running' } })
   } finally {
     await browser?.close()
     if (app?.pid) spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])
@@ -84,5 +90,7 @@ test('the app replaces an older host build already running and attaches to its o
     spawnSync(exe(built), ['uninstall'])
     spawnSync('taskkill', ['/f', '/t', '/im', RUNNER])
     rmSync(old, { recursive: true, force: true })
+    // Codync Dev's host log (both builds write it), whether the test passed or not.
+    console.log(readFileSync(join(homedir(), '.codync-dev', 'host.log'), 'utf8').split('\n').slice(-60).join('\n'))
   }
 })

@@ -456,6 +456,15 @@ async fn an_agents_own_turn_out_of_usage_moves_its_thread_to_the_fallback() {
     assert!(text.contains("<codync_note kind=\"report_due\">"), "{text}");
 }
 
+/// A port nothing listens on, for a server the fixture runs (`SERVE:<port>`).
+#[cfg(unix)]
+fn free_port() -> u16 {
+    let start = 20_000 + u16::try_from(uuid::Uuid::new_v4().as_u128() % 10_000).expect("under 10,000 fits a u16");
+    (start..32_000)
+        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+        .expect("a free port above 20,000")
+}
+
 /// A server its agent runs in the background, left listening for the user, doesn't hold its task: the turn's last
 /// message is the report.
 #[cfg(unix)]
@@ -463,9 +472,7 @@ async fn an_agents_own_turn_out_of_usage_moves_its_thread_to_the_fallback() {
 async fn a_server_its_agent_leaves_listening_doesnt_hold_its_task() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
-    let port = (20_000 + u16::try_from(uuid::Uuid::new_v4().as_u128() % 10_000).unwrap()..32_000)
-        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
-        .unwrap();
+    let port = free_port();
     host.reply(&bot, &format!("ADD Serve|SERVE:{port}")).await;
     let done = task(&host, &bot, "Serve", "done").await;
     assert_eq!(done["result"], "Report Serve: briefed; no chat; the dev server runs", "{done}");
@@ -1210,32 +1217,47 @@ async fn a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_r
 }
 
 /// A thread whose task still waits keeps its agent across a host restart whatever its agent still reports running:
-/// here a command beside the server it left listening, once the workflow the task waited on dropped off the list
-/// without a report (2026-12-03: such a thread's agent stopped with the host, `waits_on_background` being false beside
-/// a server, and its task failed as cut off by the restart).
+/// here a command beside the server it left listening (2026-12-03: such a thread's agent stopped with the host,
+/// `waits_on_background` being false beside a server, and its task failed as cut off by the restart).
 #[cfg(unix)]
 #[tokio::test]
 async fn a_thread_still_waiting_beside_its_server_keeps_its_agent_across_a_host_restart() {
     let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
-    let port = (20_000 + u16::try_from(uuid::Uuid::new_v4().as_u128() % 10_000).unwrap()..32_000)
-        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
-        .unwrap();
-    host.reply(&bot, &format!("ADD Review|WORKFLOW:review STOP SERVE:{port}")).await;
+    host.reply(&bot, &format!("ADD Review|SERVE:{} SHELL:tests", free_port())).await;
     let thread = task(&host, &bot, "Review", "working").await["thread"].clone();
     thread_turn_ended(&host, &bot, &thread).await;
-    release(&host, &bot, "review");
-    let only_server = |i: &Value| i["background"].as_array().is_some_and(|b| b.len() == 1);
-    wait_for_row(&host, &bot, "Review", only_server).await;
     let agent = task_prompts(&host, &bot, "Review")[0]["pid"].to_string();
 
     host.restart(|_| {}).await;
     assert!(common::alive(&agent), "the thread's agent outlived the host");
-    let row = wait_for_row(&host, &bot, "Review", only_server).await;
-    assert_eq!((&row["status"], &row["background"][0]["name"]), (&json!("working"), &json!("npm run dev")), "{row}");
+    let both = |i: &Value| i["background"].as_array().is_some_and(|b| b.len() == 2);
+    let row = wait_for_row(&host, &bot, "Review", both).await;
+    assert_eq!(row["status"], "working", "{row}");
     assert_eq!(thread_agents_started(&host, &bot), 1, "no second agent for the thread");
-    host.call("stopWork", json!({"botId": bot, "taskId": id(&row)})).await;
-    common::eventually("its agent to stop", Duration::from_secs(10), async || !common::alive(&agent)).await;
+    release(&host, &bot, "tests");
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "Report Review: the tests passed", "{done}");
+}
+
+/// The `afterEnd` regression (analytics event `thread_agent_turn`, from 2.58.2 on): a command its agent runs in the
+/// background beside a server it left listening still holds its task. Before, any listening server let every command
+/// go: the turn's progress line became the report, and once the command ended Claude began a turn of its own after the
+/// task's end.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_beside_its_listening_server_holds_the_task_until_it_ends() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, &format!("ADD Build|SERVE:{} SHELL:tests", free_port())).await;
+    let thread = task(&host, &bot, "Build", "working").await["thread"].clone();
+    thread_turn_ended(&host, &bot, &thread).await;
+    // Its progress line isn't the report: the task waits on the tests.
+    let row = wait_for_row(&host, &bot, "Build", |i| i["status"] != "working" || i["phase"] == "background").await;
+    assert_eq!((&row["status"], &row["phase"]), (&json!("working"), &json!("background")), "{row}");
+    release(&host, &bot, "tests");
+    let done = task(&host, &bot, "Build", "done").await;
+    assert_eq!(done["result"], "Report Build: the tests passed", "{done}");
 }
 
 /// A thread whose agent's background work ended, with no turn of its own coming after it, isn't left working with

@@ -200,6 +200,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         fast_support,
         idle_checked: Instant::now(),
         own_turn_due: None,
+        servers: 0,
         detached_checked: Instant::now(),
         relay: fallback::Relay::default(),
         prompt_id: None,
@@ -510,6 +511,9 @@ struct Actor {
     /// Work its agent reported running in the background ended with nothing else left: when the thread is asked for its
     /// report unless the agent begins a turn by itself first (`background_tasks::own_turn_wait`).
     own_turn_due: Option<Instant>,
+    /// How many servers its agent left listening, as last counted (`background_tasks::count_servers`): the commands
+    /// they run from hold no task.
+    servers: usize,
     /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
     detached_checked: Instant,
     /// The running turn's place in the fallback chain (see `fallback`).
@@ -592,6 +596,10 @@ impl Actor {
             self.take_idle(kept).await;
         } else if let Some(kept) = &kept {
             self.drop_kept(kept, Unkept::NotResumed).await;
+        }
+        // What an agent the last host left running still runs came with it; its servers are counted again here.
+        if self.conn.is_some() && self.cfg.is_thread() {
+            self.count_servers().await;
         }
         loop {
             tokio::select! {
@@ -953,6 +961,7 @@ for line in sys.stdin:
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),
             own_turn_due: None,
+            servers: 0,
             detached_checked: std::time::Instant::now(),
             relay: super::fallback::Relay::default(),
             prompt_id: None,

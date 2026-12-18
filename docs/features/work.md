@@ -532,10 +532,12 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **The task waits.** A turn that ends while something in the list runs ends `Outcome::Waiting`
   (`Actor::left_running`, `Left::Reported`): its last message is kept, no report goes out, the task stays working
   (its thread counts as busy, `dispatch::thread_state`, so the hourly look doesn't take it for lost) and the thread
-  isn't ended. `work_status` names what runs (`inBackground`). Commands alone don't hold it while the agent runs a
-  server left listening ([dev servers](dev-servers.md), `DevServers::agent_serves`): that is meant to stay, as a
-  detached one is, so the task ends with the turn's last message; a command can't be told from the server, so a
-  build beside one doesn't hold it either. A thread whose task ended doesn't stay for what still runs.
+  isn't ended. `work_status` names what runs (`inBackground`). A server left listening doesn't hold it
+  ([dev servers](dev-servers.md), `DevServers::agent_servers`): that is meant to stay, as a detached one is. Each
+  server runs from a command of its own, so only commands beyond the servers the agent left listening hold the task
+  (`background_tasks::awaited`): a build or a test run beside a dev server does, and a dev server alone lets the task
+  end with the turn's last message; once only servers are left, the work counts as ended (`Actor::awaits_background`).
+  A thread whose task ended doesn't stay for what still runs.
 - **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
@@ -582,7 +584,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
   (listed work met a `session/load`; should stay at zero); `other` for
   what a turn left running detached) and `thread_agent_turn` (`agent`, `afterEnd`: its task had already ended, a
-  progress line taken as the report).
+  progress line taken as the report; `endedBy`: how that task ended, `done`, `stopped` or `failed_<failure>`).
 
 ### Phases and whose move it is
 

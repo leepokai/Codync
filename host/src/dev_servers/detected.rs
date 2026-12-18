@@ -172,11 +172,11 @@ pub async fn scan(hub: &Hub, agents: &[RunningAgent], listening: &[Listening], m
     }
 }
 
-/// Whether `agent` runs a server it left listening through its own shell, read now. Unsure counts as not.
-pub(super) async fn serves(agent: &RunningAgent) -> bool {
-    let (Some(own_program), Ok(tree)) = (own_program(), agent_tree(agent).await) else { return false };
-    let Ok(Ok(listening)) = tokio::task::spawn_blocking(ports::listening).await else { return false };
-    !servers_in(&tree, &own_program, &agent.programs, &listening).is_empty()
+/// How many servers `agent` left listening through its own shell, read now. Unsure counts as none.
+pub(super) async fn servers(agent: &RunningAgent) -> usize {
+    let (Some(own_program), Ok(tree)) = (own_program(), agent_tree(agent).await) else { return 0 };
+    let Ok(Ok(listening)) = tokio::task::spawn_blocking(ports::listening).await else { return 0 };
+    servers_in(&tree, &own_program, &agent.programs, &listening).len()
 }
 
 fn own_program() -> Option<String> {

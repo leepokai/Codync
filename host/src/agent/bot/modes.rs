@@ -427,7 +427,7 @@ mod tests {
         hub.ceilings.set(&turbo.id, Access::Ask);
         assert!(!turbo_process_allowed(&turbo, &hub), "Ask ceiling is a permission boundary");
         hub.ceilings.set(&turbo.id, Access::Deny);
-        assert!(turbo_process_allowed(&turbo, &hub), "Deny isn't a turn ceiling; it has no process to run");
+        assert!(!turbo_process_allowed(&turbo, &hub), "words from elsewhere at Deny hold the turn as Ask, never free");
         hub.ceilings.set(&turbo.id, Access::Allow);
         let auto = cfg("antigravity", Some("auto"), None);
         assert!(crosses_turbo(&auto, &turbo));

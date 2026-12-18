@@ -21,7 +21,7 @@ export function completed(answer, entries = []) {
 
 /** The tools for `backend`'s host: `request` calls it (path, fetch init), `send` runs `codync-host send` on it (args,
  * callback), `asked` holds every request's mark and model the mock saw. */
-export function driver({ request, send, asked, backend, mode, home }) {
+export function driver({ request, send, asked, backend, mode, home, model }) {
   const api = async (method, body = {}) => {
     const response = await request(`/api/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const text = await response.text();
@@ -32,6 +32,8 @@ export function driver({ request, send, asked, backend, mode, home }) {
     api,
     backend,
     home,
+    /** A real agent's pinned model (accepted.json `model`). */
+    model,
     sleep,
     /** Waits until the agent has begun its answer: an agent entry of the bot is in the chat. */
     streaming: (botId) => t.until(async () => (await t.history(botId)).some((e) => e.kind === "agent"), "the answer to stream", 100),

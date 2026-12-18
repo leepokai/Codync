@@ -186,7 +186,7 @@ fn expire(hub: &Hub) {
             crate::analytics::network_session(hub, crate::analytics::SessionAction::Expired, *kind);
         }
         let hops = waiter.hops;
-        replied(hub, &id, waiter, why, Some(RequestStatus::Failed), hops, codync_network::Access::Allow);
+        replied(hub, &id, waiter, why, Some(RequestStatus::Failed), hops, None);
     }
 }
 
@@ -218,9 +218,7 @@ pub async fn listen(hub: Arc<Hub>, network: String, mut inbox: mpsc::Receiver<Me
 fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
     if let Some((id, waiter)) = m.reply_to.as_deref().and_then(|id| Some((id, hub.waiting.take_for(id, None)?))) {
         let status = m.meta.as_ref().and_then(|meta| serde_json::from_value(meta["codync"].clone()).ok());
-        let from = hub.network.address_text(&Target { network: network.to_owned(), address: m.from.clone() });
-        hold_answer(hub, &waiter, &from, m.access)?;
-        replied(hub, id, waiter, &m.body, status, m.hops, m.access);
+        replied(hub, id, waiter, &m.body, status, m.hops, Some(m.access));
         return Ok(());
     }
     let back = Return { network: network.to_owned(), to: m.from.clone(), request: m.id.clone(), from: m.to.clone() };
@@ -410,6 +408,7 @@ fn open_request(hub: &Hub, asked: Asked<'_>, session: Option<(&Session, String)>
         text: body,
         hops,
         level: codync_network::Access::Allow,
+        away: false,
         row: codync_network::Access::Allow,
         origin: origin.as_deref(),
         asker: asker.as_ref(),
@@ -452,7 +451,7 @@ pub(super) fn cancel_in(hub: &Hub, conversation: &str) {
             hub.waiting.mark_ended(key, &id, None);
         }
         let hops = waiter.hops;
-        replied(hub, &id, waiter, "", Some(RequestStatus::Cancelled), hops, codync_network::Access::Allow);
+        replied(hub, &id, waiter, "", Some(RequestStatus::Cancelled), hops, None);
     }
 }
 
@@ -528,7 +527,7 @@ pub(super) fn session_replied(hub: &Hub, session: &Session, reply_to: &str, to: 
         Answer::Unknown => return Ok(false),
     };
     let hops = waiter.hops;
-    replied(hub, reply_to, waiter, body, None, hops, codync_network::Access::Allow);
+    replied(hub, reply_to, waiter, body, None, hops, None);
     crate::analytics::network_session(hub, crate::analytics::SessionAction::Answered, session.kind);
     Ok(true)
 }
@@ -542,7 +541,7 @@ pub(super) fn dropped_unread(hub: &Hub, to: &Session, ids: &[String]) {
             crate::analytics::network_session(hub, crate::analytics::SessionAction::Dropped, to.kind);
             let hops = waiter.hops;
             let why = "The session's inbox was full, so this letter was dropped unread.";
-            replied(hub, id, waiter, why, Some(RequestStatus::Failed), hops, codync_network::Access::Allow);
+            replied(hub, id, waiter, why, Some(RequestStatus::Failed), hops, None);
         }
     }
 }
@@ -636,18 +635,6 @@ fn cloud_client(m: &Message) -> Option<&str> {
     m.meta.as_ref().and_then(|meta| meta["cloud"]["client"].as_str())
 }
 
-/// `from`'s answer goes into the conversation the request is in, and its reply turn into the one the bot asked from
-/// (another, when it asked a third bot from there): turns in both are held as it came in.
-fn hold_answer(hub: &Hub, waiter: &Waiter, from: &str, access: codync_network::Access) -> Result<()> {
-    let ReplyTo::Bot { entry, origin, .. } = &waiter.to else { return Ok(()) };
-    let asked_in = hub.store.entry(entry).map(|e| e.bot_id);
-    let origin = origin.clone().filter(|id| super::conversation::get(&hub.store, id).is_some());
-    for conversation in asked_in.into_iter().chain(origin) {
-        super::conversation::hold(&hub.store, &conversation, from, access)?;
-    }
-    Ok(())
-}
-
 /// A bot on another computer (or any agent there) asks one of this computer's bots, at `access`.
 fn requested(
     hub: &Arc<Hub>,
@@ -662,14 +649,14 @@ fn requested(
     let mut lifetime = MessageLifetime::new(hub, &m.id, &m.body, Back::Remote(back), &target.name, m.hops);
     let other = Side::Peer { id: &from, name: &peer };
     let conversation = super::conversation::between(hub, target, other)?;
-    super::conversation::hold(&hub.store, &conversation.id, &from, access)?;
     let new = super::conversation::New {
         id: &m.id,
         from: other,
         to: Side::Bot(target),
         text: &m.body,
         hops: m.hops,
-        level: codync_network::Access::Allow,
+        level: access,
+        away: true,
         row: codync_network::Access::Allow,
         origin: None,
         asker: None,
@@ -677,7 +664,7 @@ fn requested(
     lifetime.entry = Some(super::conversation::open(hub, &conversation.id, &new)?);
     let who = format!("{peer}, an agent on another of the user's computers,");
     let prompt = request_prompt(&who, &peer, &from, &m.id, access, &m.body);
-    lifetime.deliver(&target.id, &conversation.id, super::Hold::message(access), prompt)
+    lifetime.deliver(&target.id, &conversation.id, super::Hold::away(access), prompt)
 }
 
 /// A letter that starts no turn: the bot's chat shows it.
@@ -723,7 +710,8 @@ fn send_back(hub: &Arc<Hub>, to: &Return, mut body: String, status: RequestStatu
 }
 
 /// The outcome of a request this computer's bot sent: it ends and the sender gets a reply turn where it asked, also
-/// when the other side's user stopped the work.
+/// when the other side's user stopped the work. `heard`: what this computer's rules let the other computer do as its
+/// answer came in; none for a session's answer and for this host's own word that no answer comes.
 fn replied(
     hub: &Hub,
     id: &str,
@@ -731,7 +719,7 @@ fn replied(
     body: &str,
     status: Option<RequestStatus>,
     hops: u8,
-    access: codync_network::Access,
+    heard: Option<codync_network::Access>,
 ) {
     let peer = &waiter.peer;
     let ReplyTo::Bot { id: sender, entry, origin } = waiter.to else {
@@ -742,20 +730,25 @@ fn replied(
         }
         return;
     };
+    // Kept with the request, so a restart before its turn reads it relays it held as it came in.
+    if let Some(access) = heard {
+        super::conversation::answered_at(hub, &entry, access);
+    }
+    let access = heard.unwrap_or(codync_network::Access::Allow);
     let outcome = match status {
         Some(RequestStatus::Cancelled) => {
             let detail = format!("{peer} was stopped before finishing. Partial work may have happened.");
-            super::conversation::finish(hub, &entry, &End::Cancelled(&detail), false);
+            super::conversation::finish(hub, &entry, &End::Cancelled(&detail), true);
             Err(detail)
         }
         Some(RequestStatus::Failed) => {
-            super::conversation::finish(hub, &entry, &End::Failed(body), false);
+            super::conversation::finish(hub, &entry, &End::Failed(body), true);
             Err(body.to_owned())
         }
         // A reply, also from an agent that isn't a Codync bot (it sends no `meta`).
         _ => {
             let text = truncate(body, MAX_MESSAGE_BYTES);
-            super::conversation::finish(hub, &entry, &End::Replied { text: &text, shown: false }, false);
+            super::conversation::finish(hub, &entry, &End::Replied { text: &text, shown: false }, true);
             Ok(text)
         }
     };
@@ -765,8 +758,9 @@ fn replied(
         from_name: peer.clone(),
         outcome,
         hops,
-        hold: super::Hold::all(access),
-        entry: None,
+        hold: super::Hold::away(access),
+        entry: Some(entry.clone()),
+        elsewhere: true,
     };
     let asker = super::conversation::asker(hub, &entry);
     super::send_reply(hub, &sender, origin.as_deref(), asker.as_ref(), reply);
@@ -778,25 +772,35 @@ mod waiting_tests {
     use crate::chat::calls::context::tests::{bot, hub};
 
     #[tokio::test]
-    async fn an_answer_holds_the_conversation_it_goes_back_to_as_well() {
+    async fn an_answer_keeps_the_level_it_came_in_at_with_its_request() {
         let hub = hub();
-        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
-        for cfg in [&a, &b] {
-            hub.store.save_bot(cfg).expect("saved");
-        }
-        let side = Side::Bot(&b);
-        let from_here = super::super::conversation::between(&hub, &a, side).expect("made").id;
-        let origin = Some(from_here.clone());
+        let a = bot("a", "Ada", "/tmp");
+        hub.store.save_bot(&a).expect("saved");
         let asked =
-            Asked { source: &a, id: "r1", address: "rev@laptop", peer: "Rev", body: "look", origin, asker: None };
+            Asked { source: &a, id: "r1", address: "rev@laptop", peer: "Rev", body: "look", origin: None, asker: None };
         let entry = open_request(&hub, asked, None, 0).expect("asked");
         let waiter = hub.waiting.take("r1").expect("waiting");
-        hold_answer(&hub, &waiter, "rev@laptop", codync_network::Access::Ask).expect("held");
+        replied(&hub, "r1", waiter, "done", None, 1, Some(codync_network::Access::Ask));
+        let data = hub.store.entry(&entry).expect("there").data;
+        assert_eq!(data["request"]["answer"], "ask", "{data}");
+        assert_eq!(super::super::conversation::held(&data), codync_network::Access::Allow, "the request itself");
+    }
+
+    /// That no answer came is this host's own word: nothing was heard from the other side, so the user's own chat
+    /// stays out of the conversation.
+    #[tokio::test]
+    async fn a_request_that_ends_unanswered_is_not_heard_from_the_other_side() {
+        let hub = hub();
+        let a = bot("a", "Ada", "/tmp");
+        hub.store.save_bot(&a).expect("saved");
+        let asked =
+            Asked { source: &a, id: "r1", address: "rev@laptop", peer: "Rev", body: "look", origin: None, asker: None };
+        let entry = open_request(&hub, asked, None, 0).expect("asked");
+        let waiter = hub.waiting.take("r1").expect("waiting");
+        replied(&hub, "r1", waiter, "No answer.", Some(RequestStatus::Failed), 0, None);
         let asked_in = hub.store.entry(&entry).expect("there").bot_id;
-        for conversation in [asked_in, from_here] {
-            let held = super::super::conversation::ceiling(&hub.store, &conversation);
-            assert_eq!(held, codync_network::Access::Ask);
-        }
+        let talk = super::super::conversation::get(&hub.store, &asked_in).expect("kept");
+        assert!(super::super::conversation::limited(&hub.store, &talk));
     }
 
     #[tokio::test]

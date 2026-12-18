@@ -287,3 +287,13 @@ CI's *Security scan* run the [security tools](#tools) (gitleaks, actionlint, ziz
 lockfile source check, and repo-lint's `hidden-unicode` and `secret-files`). A finding from one of them is a risk
 found while working: fix it or block it as above, and when one of them could have caught a risk that got through,
 tighten its config or rule ([tools](#tools)) in the same change.
+
+### Agent CLIs stay off this Mac
+
+Reproducing an agent's bug needs that agent's latest CLI, and installing it means running a third-party npm package
+or `curl | bash` installer the day it ships. That is the supply-chain risk the [Dependabot cooldown](dependency-updates.md)
+waits out: a compromised release runs as you, and its own home folder under `tools/agent-upstream` doesn't stop it
+reading `~/.ssh`, keychain items, tokens or `.env` files. So an agent bug is reproduced and proven in CI, on a
+throwaway runner whose job holds no secrets: dispatch `agent-upstream.yml` on the branch ([real
+agents](test-stack.md#real-agents)). Never install or update an agent CLI on this Mac just to reproduce something;
+a local `check.mjs` run uses only the agent CLIs already installed and in everyday use here, and is never evidence.

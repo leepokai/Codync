@@ -8,6 +8,7 @@
 
 mod a11y;
 mod backend;
+mod bus;
 mod candidates;
 mod connection;
 mod encoding;
@@ -354,6 +355,24 @@ impl Helper {
             })
             .await;
         self.release_held(Some(id)).await;
+    }
+
+    /// Session `id`'s pipeline failed: it ends, and the host hears why. Only while `peer` is still its connection, so
+    /// a late error of a pipeline already replaced ends nothing.
+    pub fn failed(self: &Arc<Self>, id: &str, peer: gst::Element, failure: bus::Failure) {
+        let this = self.clone();
+        let id = id.to_owned();
+        self.rt.spawn(async move {
+            this.sessions
+                .close_peer(&id, &peer, || {
+                    let notice = json!({"session": id, "state": "failed", "error": failure.name()});
+                    if let Err(error) = this.notify("session", notice) {
+                        tracing::debug!(%error, session = %id, "session failure not sent");
+                    }
+                })
+                .await;
+            this.release_held(Some(&id)).await;
+        });
     }
 }
 

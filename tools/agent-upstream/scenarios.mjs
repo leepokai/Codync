@@ -549,7 +549,26 @@ const limit = {
   },
 };
 
+/** One short turn of an agent aimock can't stand in for (Cursor: `real` in accepted.json), on its real provider and
+ * pinned to its cheapest model (accepted.json `model`), since every turn is paid: the reply comes back and the turn
+ * completes. Its only scenario: no mocked one runs on a real agent (selection.mjs). */
+const realTurn = {
+  name: "real-turn",
+  real: true,
+  agents: ["cursor"],
+  async run(t) {
+    const { models = [] } = await t.api("agentModels", { backend: t.backend });
+    if (!models.some((m) => m.id === t.model)) throw new Error(`the pinned model ${t.model} is not among ${models.map((m) => m.id).join(", ")}: pin the cheapest in accepted.json`);
+    const bot = await t.bot();
+    await t.api("updateBot", { id: bot.id, model: t.model });
+    const answer = await t.send(bot.id, "Reply with exactly the word: ok").done;
+    completed(answer, await t.history(bot.id));
+    if (!/\bok\b/iu.test(answer.reply ?? "")) throw new Error(`the reply wasn't ok: ${JSON.stringify(answer.reply)}`);
+    return `${t.model} answered ${JSON.stringify(answer.reply)}`;
+  },
+};
+
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, question, openingMode, compaction, background, commands, resume, limit]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, question, openingMode, compaction, background, commands, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

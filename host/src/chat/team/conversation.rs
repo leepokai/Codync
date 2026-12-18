@@ -330,7 +330,16 @@ pub(super) fn asker(hub: &Hub, entry: &str) -> Option<Asker> {
     }
     let request = data.get("request")?;
     let (bot, run) = (request.get("from")?.as_str()?, request.get("run")?.as_str()?);
-    Some(work::thread_reply::of_run(hub, bot, run))
+    let asker = work::thread_reply::of_run(hub, bot, run);
+    // Kept as `fromThread`: rewriting the record drops `request.run`, and a later restart reads this.
+    let saved = hub.edit_entry(entry, |e| {
+        e.data[FROM] = serde_json::to_value(&asker)?;
+        Ok(true)
+    });
+    if let Err(error) = saved {
+        tracing::warn!(entry, error = format!("{error:#}"), "couldn't save the run that asked a bot request");
+    }
+    Some(asker)
 }
 
 /// `level` as a [`Record`] keeps it.
@@ -684,6 +693,11 @@ mod tests {
         .expect("edited");
         let old = asker(&hub, &entry).expect("the run");
         assert_eq!((old.bot_id.as_str(), old.task_id.as_str(), old.to_chat), ("a", "run-1", true));
+        // Rewriting the record drops `request.run`; the run stays named for the next restart.
+        change(&hub, &entry, |r| r.status = RequestStatus::Sent);
+        assert!(record(&hub, &entry).is_some());
+        let again = asker(&hub, &entry).expect("the run, after a rewrite");
+        assert_eq!(again.task_id, "run-1");
     }
 
     /// A request that was answered, asked at `level`.

@@ -162,6 +162,22 @@ impl Actor {
         entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).any(own)
     }
 
+    /// A bot's own chat is never held (only its side sessions and threads are): a turn of it that starts held anyway is
+    /// a bug, counted (`main_chat_held`) so it stays zero.
+    pub(super) fn check_main_chat_unheld(&self) {
+        if self.cfg.is_thread() || !self.hub.ceilings.holds(&self.cfg.id) {
+            return;
+        }
+        let level = crate::access::Level::of(self.hub.ceilings.access(&self.cfg.id));
+        tracing::warn!(bot = %self.cfg.id, level = level.word(), "a bot's own chat started a turn held");
+        let properties = json!({"level": level.word(), "source": self.source().word()});
+        analytics::capture(
+            &self.hub,
+            analytics::Event::MainChatHeld,
+            properties.as_object().cloned().unwrap_or_default(),
+        );
+    }
+
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
     pub(super) async fn start_turn(
         &mut self,
@@ -179,6 +195,7 @@ impl Actor {
         // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
         // The queue also checks before group turns and bot replies, where the ceiling comes with the queued item.
         self.enforce_turn_turbo_boundary().await;
+        self.check_main_chat_unheld();
         let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
             // A resumed turn (hidden) carries on in the one that was cut off.
             || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),

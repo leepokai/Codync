@@ -1193,6 +1193,31 @@ mod turbo_tests {
         assert!(fixture.actor.conn.as_ref().is_none_or(|c| !c.turbo), "a stale Turbo process is still held");
     }
 
+    /// A bot's own chat is never held: a turn of it that starts held is counted (`main_chat_held`); a free one, or a
+    /// held thread's, isn't.
+    #[tokio::test]
+    async fn only_a_held_turn_of_a_bots_own_chat_counts_as_main_chat_held() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("main-held");
+        let cfg = turbo_cfg("main-held", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        fixture.actor.start_turn(fixture.actor.lane.clone(), &[], "free", false, &done_tx).await.expect("starts");
+        fixture.actor.turn = None;
+        fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
+        fixture.actor.start_turn(fixture.actor.lane.clone(), &[], "held", false, &done_tx).await.expect("starts");
+        fixture.actor.turn = None;
+        let thread = external_thread(&mut fixture, "main-held-thread", Level::Ask);
+        fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
+        fixture.actor.start_turn(thread, &[], "a held thread", false, &done_tx).await.expect("starts");
+        // The free turn and the held thread's count nothing: only the chat's held turn does.
+        let events: Vec<Value> =
+            fixture.actor.hub.analytics.take_events().into_iter().filter(|e| e["event"] == "main_chat_held").collect();
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert_eq!(events[0]["properties"]["level"], "ask");
+        assert_eq!(events[0]["properties"]["source"], "user");
+    }
+
     fn drain_turn_finished(hub: &crate::hub::Hub) -> Vec<Value> {
         hub.analytics.take_events().into_iter().filter(|event| event["event"] == "turn_finished").collect()
     }

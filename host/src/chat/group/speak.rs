@@ -169,7 +169,7 @@ fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
         Why::FollowUp(id) => hub.routines.drop_group_follow_up(hub, &id),
         // Dropped, it is cancelled.
         Why::Request(id) => drop(hub.team.take(&id)),
-        Why::Reply(reply) => home_cmd(hub, &speak.member, Cmd::BotReply(*reply)),
+        Why::Reply(reply) => reply_home(hub, &speak.member, *reply),
         Why::Question { asked, .. } => {
             if let Some(hub) = hub.me() {
                 work::ask_chat::unheard(&hub, &asked);
@@ -183,6 +183,16 @@ fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
 fn home_cmd(hub: &Hub, bot: &str, cmd: Cmd) {
     if let Err(error) = hub.send_cmd(bot, cmd) {
         tracing::warn!(bot, error = format!("{error:#}"), "couldn't hand something back to a bot's chat");
+    }
+}
+
+/// `reply` wasn't heard in its conversation: it goes to `bot`'s own chat, unless a rule holds it below Allow. That chat
+/// is never held (as `team::send_reply` keeps it), and the conversation already shows the reply.
+fn reply_home(hub: &Hub, bot: &str, reply: BotReply) {
+    if reply.hold().access().is_ceiling() {
+        team::relayed(hub, std::slice::from_ref(&reply), &[]);
+    } else {
+        home_cmd(hub, bot, Cmd::BotReply(reply));
     }
 }
 
@@ -292,7 +302,7 @@ pub(super) async fn run(
                 request.fail(&team::no_reply::not_started("it couldn't answer"));
             }
         }
-        Why::Reply(reply) if outcome == Outcome::Failed => home_cmd(hub, &member.id, Cmd::BotReply(*reply)),
+        Why::Reply(reply) if outcome == Outcome::Failed => reply_home(hub, &member.id, *reply),
         // The side session's final message is the answer; without one, no answer comes.
         Why::Question { hold, asked, .. } => match &answer {
             Ok(Answer::Spoke(text)) => work::ask_chat::answered(hub, &asked, text, hold),

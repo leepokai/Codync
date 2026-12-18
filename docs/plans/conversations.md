@@ -419,6 +419,9 @@ whole (AGENTS.md). Stacked PRs, merged in order.
      on conclusions that carry a report of its own work alerts as a report (`AlertSource::Report`, which sounds at
      Important), others as a continuation; a Stop keeps queued conclusions. The unanswered-report notice goes: the
      conclusion stays in the store until a turn read it.
+   - **`main_chat_held` is built** (`Actor::check_main_chat_unheld`, at every turn start of a bot's own chat). A
+     reply a conversation couldn't take goes to the bot's own chat only when nothing holds it (`speak::reply_home`, as
+     `team::send_reply` already did): a held one stays in the conversation, which shows it.
    - **Thread ⇄ thread is built.** `tell_thread` from a thread is a request of the two threads' conversation: the
      receiver answers from a side session `groupchat-<conv>.<thread>` forked from its own session (its mode, held to
      the conversation's level), the teller's task waits for the answer, and the conclusion goes home to the receiver

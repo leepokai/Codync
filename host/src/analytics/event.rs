@@ -286,10 +286,14 @@ pub enum Event {
     /// A conversation settled and a side handed its conclusion home (`kind`, `level`, `conclusion`: `written`,
     /// `last_message`) (`team::conclusion`).
     ConversationSettled,
-    /// A home session's turn read the conclusions handed to it (`home`: `chat`; `level`).
+    /// A home session read the conclusions handed to it (`home`: `chat`, `thread`; `level`).
     ConclusionRead,
-    /// A conversation settled and its side had nothing to hand home (`kind`): must stay rare (Bug fixes dashboard).
+    /// A conversation settled and handed nothing home (`kind`; `why`: `nothing_said`, `home_ended`): must stay rare
+    /// (Bug fixes dashboard).
     ConclusionLost,
+    /// A turn of a bot's own chat (not a side session, a group's chat or a thread) started held below Allow (`level`;
+    /// `source`: what started it): that chat is never held, so this must stay zero (Bug fixes dashboard).
+    MainChatHeld,
     /// A side session's turn began (`kind`, `level`, `round`: 1, 2, 3, `4-9`, `10+`; `by`: `message`, `user`, `self`).
     ConversationTurn,
     /// `message_bot` was refused because too many requests already waited to start (`queue`:
@@ -806,6 +810,7 @@ impl Event {
             Self::ConversationSettled => "conversation_settled",
             Self::ConclusionRead => "conclusion_read",
             Self::ConclusionLost => "conclusion_lost",
+            Self::MainChatHeld => "main_chat_held",
             Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",

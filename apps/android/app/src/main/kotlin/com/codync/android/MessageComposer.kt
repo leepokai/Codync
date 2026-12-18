@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -265,11 +266,13 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         SlashCommands.list(bot, slash.query, state.plugins?.skills.orEmpty(), place = slash.place, inThread = true)
     } else emptyList()
     RefreshSkillsOnSlash(slash, state, store)
-    val files = state.drafts[draftKey]?.files.orEmpty()
+    val draft = state.drafts[draftKey]
+    val files = draft?.files.orEmpty()
+    val missing = draft?.missingThreadEditFiles.orEmpty()
     val importing = "attachments" in state.busy
-    val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready &&
+    val canSend = missing.isEmpty() && (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready &&
         state.actualConnection is LinkState.Ready && threadDraftSendKey(draftKey) !in state.busy
-    val notice = state.threadDraftNotice?.takeIf { it.key == draftKey }?.message
+    val notice = if (missing.isNotEmpty()) THREAD_DRAFT_MISSING_FILES else state.threadDraftNotice?.takeIf { it.key == draftKey }?.message
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), steer, remove, edit)
         AnimatedVisibility(notice != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
@@ -283,8 +286,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         BoxOrCamera(camera, store, draftKey, { camera = false }) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
             .recallOutline(flash, 24.dp).animateContentSize(Motion.layoutSize)) {
-            DraftFiles(files, store, draftKey)
-            val trailing = if (working && text.text.isEmpty() && files.isEmpty()) Trailing.Stop else Trailing.Send
+            DraftFiles(files, store, draftKey, missing)
+            val trailing = if (working && text.text.isEmpty() && files.isEmpty() && missing.isEmpty()) Trailing.Stop else Trailing.Send
             ComposerInput(text, placeholder, trailing, canSend, marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) },
                 field = Modifier.semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
                 leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true, camera = { focusManager.clearFocus(); camera = true }) },
@@ -359,9 +362,20 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
 }
 
 /** The files of draft [draftKey] above its field, each with its remove button. */
-@Composable private fun DraftFiles(files: List<OutgoingFile>, store: AppStore, draftKey: String) {
-    if (files.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 8.dp),
+@Composable private fun DraftFiles(files: List<OutgoingFile>, store: AppStore, draftKey: String, missing: List<String?> = emptyList()) {
+    if (files.isNotEmpty() || missing.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (name in missing) {
+            val label = name ?: tr("Files")
+            val removeLabel = tr("Remove {name}").replace("{name}", label)
+            Row(Modifier.clip(Capsule()).background(Palette.surface).padding(start = 10.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Symbol("exclamationmark.triangle", size = 18.dp, tint = Palette.secondary)
+                Text(label, Modifier.widthIn(max = 160.dp), style = Type.footnote, color = Palette.secondary, maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis)
+                IconButton(removeLabel, "xmark") { store.removeMissingThreadEditFile(draftKey, name) }
+            }
+        }
         for (file in files) ComposerAttachment(file) { store.removeDraftFile(draftKey, file) }
     }
 }

@@ -64,6 +64,39 @@ class DraftBookTest {
         assertEquals(listOf(draft), DraftBook(root, computer).read())
     }
 
+    @Test fun aLegacyRepairedComposerRequiresAcknowledgementButNeverForgetsIt() {
+        val target = ThreadDraftTarget(computer, "host", "bot", "task", "thread")
+        val draft = ComposerDraft(target.draftKey, "An older repair", threadRecalls = listOf(ThreadDraftRecall(target, "original", 3)),
+            priorThreadSends = mapOf(UUID.randomUUID().toString() to "failed"), repairedThreadEdit = true)
+        val record = WireJson.encodeToJsonElement(draft).jsonObject - "missingThreadEditFiles"
+        File(root, "drafts-$computer.json").writeText("[${JsonObject(record)}]")
+        val book = DraftBook(root, computer)
+        assertEquals(draft.copy(missingThreadEditFiles = listOf(null)), book.recover(emptySet()).single())
+        assertEquals(listOf(null), DraftBook(root, computer).read().single().missingThreadEditFiles)
+        book.save(listOf(draft))
+        assertEquals(listOf(draft), DraftBook(root, computer).recover(emptySet()))
+    }
+
+    @Test fun aRepairedComposerKeepsTheNameOfAnotherFileLostAtReopen() {
+        val outgoing = AttachmentFiles.outgoingFolder(root).apply { mkdirs() }
+        val kept = File(outgoing, "empty").apply { writeText("") }
+        val lost = File(outgoing, "newly-missing").apply { writeText("text") }
+        val target = ThreadDraftTarget(computer, "host", "bot", "task", "thread")
+        val empty = OutgoingFile(kept.path, "empty.txt", kept.length())
+        val local = OutgoingFile(lost.path, "notes.txt", lost.length())
+        val draft = ComposerDraft(target.draftKey, "Another file went missing", files = listOf(empty, local),
+            threadRecalls = listOf(ThreadDraftRecall(target, "original", 3)),
+            priorThreadSends = mapOf(UUID.randomUUID().toString() to "failed"), repairedThreadEdit = true,
+            missingThreadEditFiles = listOf("missing.txt"))
+        DraftBook(root, computer).save(listOf(draft))
+        lost.writeText("x")
+        val reopened = DraftBook(root, computer)
+        val repaired = draft.copy(files = listOf(empty), missingThreadEditFiles = listOf("missing.txt", "notes.txt"))
+        assertEquals(listOf(repaired) to 1, reopened.withoutMissingFiles(reopened.recover(emptySet())))
+        assertEquals(listOf(repaired) to 0, reopened.withoutMissingFiles(reopened.read()))
+        assertTrue(kept.isFile)
+    }
+
     @Test fun anAttemptReplacesOnlyTheComposerSnapshotItSent() {
         val book = DraftBook(root, computer)
         val original = ThreadDraftRecall(ThreadDraftTarget(computer, "host", "bot", "task", "thread"), "entry", 3)

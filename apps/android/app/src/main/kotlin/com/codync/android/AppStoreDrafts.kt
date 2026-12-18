@@ -34,9 +34,21 @@ fun AppStore.removeDraftFile(botId: String, file: OutgoingFile) = action("draft-
     if (state.value.pending.none { send -> send.files.any { it.path == file.path } }) withContext(Dispatchers.IO) { attachments.discard(file) }
 }
 
+internal fun AppStore.removeMissingThreadEditFile(key: String, name: String?) {
+    val draft = state.value.drafts[key] ?: return
+    if (state.value.loading || name !in draft.missingThreadEditFiles) return
+    updateDraft(draft.copy(missingThreadEditFiles = draft.missingThreadEditFiles - name))
+    mutableState.update { now ->
+        now.copy(threadDraftNotice = now.threadDraftNotice?.takeUnless {
+            it.key == key && it.message == THREAD_DRAFT_MISSING_FILES
+        })
+    }
+}
+
 internal fun AppStore.updateDraft(draft: ComposerDraft, slot: DraftBook.RecallSlot? = null) {
     val book = draftBook ?: return
-    val drafts = if (draft.text.isEmpty() && draft.files.isEmpty()) state.value.drafts - draft.botId else state.value.drafts + (draft.botId to draft)
+    val empty = draft.text.isEmpty() && draft.files.isEmpty() && draft.missingThreadEditFiles.isEmpty()
+    val drafts = if (empty) state.value.drafts - draft.botId else state.value.drafts + (draft.botId to draft)
     book.validateUpdate(drafts.values, using = slot)
     if (slot != null) book.releaseRecall(slot)
     mutableState.update { it.copy(drafts = drafts) }

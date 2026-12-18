@@ -1157,6 +1157,7 @@ class RestoredHistoryTest {
                 assertTrue(recovered.nonce != held.nonce)
                 assertEquals(held.text, recovered.text)
                 assertEquals(remaining, recovered.files)
+                assertEquals(listOf("missing.txt"), recovered.missingThreadEditFiles)
                 assertEquals(held.pasted, recovered.pasted)
                 assertEquals(held.threadRecalls, recovered.threadRecalls)
                 assertEquals(mapOf(held.nonce to failed.id), recovered.priorThreadSends)
@@ -1258,9 +1259,40 @@ class RestoredHistoryTest {
                     assertEquals(prior, repaired.priorThreadSends)
                     assertEquals(setOf(draft.nonce), repaired.priorThreadRemovals)
                     assertEquals(2, repaired.files.size)
-                    val replacement = OutgoingFile("", "replacement.txt", 4, "replacement-upload")
+                    assertEquals(listOf("missing.txt"), repaired.missingThreadEditFiles)
+
+                    suspend fun assertMissingFilesBlockSend() {
+                        val calls = mutableListOf<String>()
+                        val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
+                            calls += method
+                            payload()
+                            page(failed)
+                        }
+                        val before = fresh.state.value.drafts.getValue(draft.botId)
+                        fresh.sendToThread(BOT, task.id, original.botId, draft.botId, before.text, acceptedLink = { link })
+                        fresh.actions[threadDraftSendKey(draft.botId)]?.join()
+                        assertTrue(calls.isEmpty())
+                        assertEquals(THREAD_DRAFT_MISSING_FILES, fresh.state.value.threadDraftNotice?.message)
+                        assertEquals(before, fresh.state.value.drafts[draft.botId])
+                        assertTrue(fresh.state.value.threadSends.isEmpty())
+                    }
+                    assertMissingFilesBlockSend()
+                    val replacement = withContext(Dispatchers.IO) {
+                        val file = File(AttachmentFiles.outgoingFolder(local.directory), "replacement").apply { writeText("new file") }
+                        OutgoingFile(file.path, "missing.txt", file.length())
+                    }
                     fresh.addDraftFiles(draft.botId, listOf(replacement))
+                    assertMissingFilesBlockSend()
+                    fresh.removeMissingThreadEditFile(draft.botId, "missing.txt")
                     val ready = fresh.state.value.drafts.getValue(draft.botId)
+                    assertTrue(ready.missingThreadEditFiles.isEmpty())
+                    assertNull(fresh.state.value.threadDraftNotice)
+                    fresh.draftWriter?.join()
+                    withContext(Dispatchers.IO) {
+                        assertEquals(ready, DraftBook(local.directory, id).read().single())
+                        assertEquals("notes", File(repaired.files.single { it.upload == null }.path).readText())
+                        assertEquals("new file", File(replacement.path).readText())
+                    }
 
                     suspend fun submit(link: ThreadDraftLink) {
                         fresh.sendToThread(BOT, task.id, original.botId, draft.botId, ready.text, acceptedLink = { link })
@@ -1292,6 +1324,7 @@ class RestoredHistoryTest {
                     var writes = 0
                     var restoredDuringUpload = false
                     var restoreOnUpload = true
+                    val uploads = mutableMapOf<String, String>()
                     val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
                         val request = payload().jsonObject
                         when (method) {
@@ -1299,6 +1332,7 @@ class RestoredHistoryTest {
                             "history" -> page()
                             "uploadToExpectedThread" -> {
                                 restoredDuringUpload = restoreOnUpload
+                                uploads[requireNotNull(request.text("name"))] = requireNotNull(request.text("uploadId"))
                                 JsonObject(emptyMap())
                             }
                             "sendToExpectedThread" -> {
@@ -1309,7 +1343,7 @@ class RestoredHistoryTest {
                                 val attachments = request.getValue("attachments").jsonArray
                                 assertEquals(3, attachments.size)
                                 assertEquals("original-upload", attachments.first().jsonPrimitive.content)
-                                assertEquals(replacement.upload, attachments.last().jsonPrimitive.content)
+                                assertEquals(uploads.getValue(replacement.name), attachments.last().jsonPrimitive.content)
                                 writes++
                                 buildJsonObject { put("entry", WireJson.encodeToJsonElement(editReceipt(original, ready.nonce, "queued")
                                     .copy(id = "repaired-send", seq = 35, rev = 309))) }

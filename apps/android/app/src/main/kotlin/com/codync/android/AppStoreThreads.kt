@@ -165,7 +165,7 @@ internal fun AppStore.sendToThread(
 ) {
     val draft = state.value.drafts[draftKey]
     val files = draft?.files.orEmpty()
-    if (text.isBlank() && files.isEmpty()) return
+    if (text.isBlank() && files.isEmpty() && draft?.missingThreadEditFiles.isNullOrEmpty()) return
     if (draft != null && draft.threadRecalls.isNotEmpty()) {
         sendRecalledThreadDraft(botId, taskId, threadId, draftKey, text, acceptedLink, onQueued)
         return

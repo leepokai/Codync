@@ -182,6 +182,7 @@ class RecalledThreadOutboxTest {
         val restored = recovered.drafts.getValue(target.draftKey)
         assertEquals(draft.text, restored.text)
         assertEquals(readable, restored.files)
+        assertEquals(listOf(saved.files.first().name), restored.missingThreadEditFiles)
         assertEquals(draft.pasted, restored.pasted)
         assertEquals(draft.threadRecalls, restored.threadRecalls)
         assertTrue(restored.nonce != draft.nonce)

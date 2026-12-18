@@ -88,7 +88,7 @@ internal fun AppStore.sendRecalledThreadDraft(
     withThreadDraftCheck(botId, taskId, threadId, key, draft.threadRecalls, acceptedLink,
         stillCurrent = { it.drafts[key] == draft }) { check ->
         val repaired = draft.repairedThreadEdit
-        if (repaired && draft.readableThreadEditFiles(local.directory) != draft.files) {
+        if (repaired && (draft.missingThreadEditFiles.isNotEmpty() || draft.readableThreadEditFiles(local.directory) != draft.files)) {
             throw ThreadDraftBlocked(THREAD_DRAFT_MISSING_FILES)
         }
         if (repaired) check.readClearPriorReceipts(draft)

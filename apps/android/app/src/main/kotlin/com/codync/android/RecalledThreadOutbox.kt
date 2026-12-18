@@ -51,12 +51,13 @@ internal fun AppState.matchesThreadSendTarget(target: ThreadDraftTarget): Boolea
 
 private fun File.isFileOfSize(size: Long) = isFile && length() == size
 
-internal suspend fun ComposerDraft.readableThreadEditFiles(directory: File): List<OutgoingFile> = withContext(Dispatchers.IO) {
-    files.filter { file ->
-        file.upload != null || File(file.path).let { source ->
-            source.isFileOfSize(file.size) && source.canRead() && AttachmentFiles.inOutgoing(directory, source.path)
-        }
+internal fun OutgoingFile.isReadableThreadEditFile(directory: File): Boolean =
+    upload != null || File(path).let { source ->
+        source.isFileOfSize(size) && source.canRead() && AttachmentFiles.inOutgoing(directory, source.path)
     }
+
+internal suspend fun ComposerDraft.readableThreadEditFiles(directory: File): List<OutgoingFile> = withContext(Dispatchers.IO) {
+    files.filter { it.isReadableThreadEditFile(directory) }
 }
 
 internal fun AppState.recoveringIncompleteThreadEdit(taskId: String, send: PendingSend, saved: ComposerDraft,
@@ -75,7 +76,7 @@ internal fun AppState.recoveringIncompleteThreadEdit(taskId: String, send: Pendi
     if (composer != null && (composer.text.isNotEmpty() || composer.files.isNotEmpty() || composer.threadRecalls.isNotEmpty())) return this
     val recovered = ComposerDraft(target.draftKey, attempt.text, readable, pasted = attempt.pasted, threadRecalls = attempt.threadRecalls,
         priorThreadSends = attempt.priorThreadSends + (send.nonce to failed.id), priorThreadRemovals = attempt.priorThreadRemovals,
-        repairedThreadEdit = true)
+        repairedThreadEdit = true, missingThreadEditFiles = attempt.files.filterNot { it in readable }.map { it.name })
     return withoutThreadSend(taskId, send.nonce).let {
         it.copy(drafts = it.drafts + (recovered.botId to recovered), lastRecall = Recall(target.draftKey, null))
     }

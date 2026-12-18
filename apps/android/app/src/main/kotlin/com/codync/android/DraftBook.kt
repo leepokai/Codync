@@ -39,6 +39,7 @@ data class ComposerDraft(val botId: String, val text: String = "",
     val priorThreadRemovals: Set<String> = emptySet(),
     val repairedThreadEdit: Boolean = false,
     val recallFileDigests: Map<String, String> = emptyMap(),
+    val missingThreadEditFiles: List<String?> = emptyList(),
     @Transient internal val threadSendOn: ThreadRetrySync? = null)
 
 /** One bounded draft book per account/computer; a draft's nonce also identifies its durable send. */
@@ -76,7 +77,13 @@ class DraftBook(private val directory: File, private val computerId: String) {
         // A book saved before 2.20.1 may hold thread drafts (a `threadId`): only each chat's own stays.
         return WireJson.parseToJsonElement(file.readFully().toString(Charsets.UTF_8)).jsonArray
             .filter { (it.jsonObject["threadId"] ?: JsonNull) == JsonNull }
-            .map { WireJson.decodeFromJsonElement<ComposerDraft>(it) }
+            .map { record ->
+                val draft = WireJson.decodeFromJsonElement<ComposerDraft>(record)
+                // Older repaired composers lost the missing files' names, not the need to acknowledge their loss.
+                if (draft.repairedThreadEdit && draft.threadSendAt == null && "missingThreadEditFiles" !in record.jsonObject)
+                    draft.copy(missingThreadEditFiles = listOf(null))
+                else draft
+            }
     }
 
     /** A crash between pending-send commit and draft removal cannot offer the same draft twice: [queued] are the nonces already sent or queued. */
@@ -98,14 +105,19 @@ class DraftBook(private val directory: File, private val computerId: String) {
     }
 
     /**
-     * [drafts] without the files whose copies are gone (a draft left with nothing goes too), saved so; and how many
-     * files were left out.
+     * [drafts] with unavailable local copies removed, noting them in repaired composers, and how many were lost.
      */
     @Synchronized fun withoutMissingFiles(drafts: List<ComposerDraft>): Pair<List<ComposerDraft>, Int> {
         // Keep the original upload descriptor even if its local snapshot is gone.
         val kept = drafts.map { draft ->
-            if (draft.threadSendAt != null || draft.repairedThreadEdit) draft
-            else draft.copy(files = draft.files.filter { it.upload != null || File(it.path).isFile })
+            when {
+                draft.threadSendAt != null -> draft
+                draft.repairedThreadEdit -> {
+                    val (available, missing) = draft.files.partition { it.isReadableThreadEditFile(directory) }
+                    draft.copy(files = available, missingThreadEditFiles = draft.missingThreadEditFiles + missing.map { it.name })
+                }
+                else -> draft.copy(files = draft.files.filter { it.upload != null || File(it.path).isFile })
+            }
         }.filter { it.text.isNotEmpty() || it.files.isNotEmpty() || it.threadSendAt != null || it.repairedThreadEdit }
         val lost = drafts.sumOf { it.files.size } - kept.sumOf { it.files.size }
         if (lost > 0) save(kept)
@@ -214,7 +226,10 @@ class DraftBook(private val directory: File, private val computerId: String) {
                 require(draft.botId == threadAttemptKey(draft.nonce) && draft.threadSendTarget != null)
             }
             require(draft.text.toByteArray().size <= TEXT_BYTES) { "Draft messages must be 64 KiB or smaller." }
-            require(draft.files.size <= 20) { "Choose at most 20 files for one message." }
+            require(draft.missingThreadEditFiles.isEmpty() || draft.repairedThreadEdit && draft.threadSendAt == null)
+            val namedMissing = draft.missingThreadEditFiles.filterNotNull()
+            require(draft.files.size + namedMissing.size <= 20) { "Choose at most 20 files for one message." }
+            require(namedMissing.none(String::isBlank) && draft.missingThreadEditFiles.size - namedMissing.size <= 1)
             for (attachment in draft.files) {
                 require(attachment.size in 0..MAX_FILE_BYTES && attachment.name.isNotBlank())
                 if (checkPaths && attachment.upload == null) {

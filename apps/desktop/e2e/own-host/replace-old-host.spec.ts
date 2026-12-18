@@ -76,7 +76,6 @@ test('the app replaces an older host build already running and attaches to its o
     browser = await attach()
     const page = browser.contexts().flatMap((c) => c.pages()).find((p) => !p.url().startsWith('devtools://'))!
     const state = () => page.evaluate(async () => (await (window as unknown as { codync: { host: { snapshot(): Promise<HostSnapshot> } } }).codync.host.snapshot()).state)
-    // Both at once, so a failure shows which host runs and what the app says about it.
     const own = realpathSync.native(exe(built)).toLowerCase()
     // Both at once, so a failure shows which host runs and what the app says about it. The new host answers within
     // seconds, but the app waits out `codync-host install`'s 2-minute limit before it says so (#1275).

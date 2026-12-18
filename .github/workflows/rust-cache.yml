@@ -6,7 +6,8 @@ name: Rust cache
 # - On main: the desktop release's macOS job (release-desktop.yml), which tag runs read; without it
 #   each release builds the host's dependencies from scratch (about 5 minutes).
 # - On dev, which PRs into dev read: the host tests (host.yml, Linux and Windows) and the Linux and Windows
-#   desktop e2e host (desktop-e2e-platform.yml), about 4 to 9 minutes each on a cold cache (Windows' about 20). The host tests' cache is saved on
+#   desktop e2e host (desktop-e2e-platform.yml), about 4 to 9 minutes each on a cold cache
+#   (Windows' about 20). The host tests' cache is saved on
 #   main too, macOS included, for release PRs into main (the nightly desktop e2e run saves its macOS host there).
 # rust-cache keys a cache on Cargo.lock, the Cargo.toml files and the toolchain, and saves nothing when
 # that key already exists, so it saves again only when one of them changes or after GitHub evicted the

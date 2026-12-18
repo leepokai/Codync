@@ -76,6 +76,15 @@ Doubao runs its own `doubao acp serve` mode, added in Doubao CLI 2.38. The CLI s
 
 Hermes Agent runs its own `hermes acp` mode, with the provider and model you pick in `hermes acp --setup`. On Windows, Codync also finds it in its install folders (`%LOCALAPPDATA%\hermes\bin`) without a `PATH` change. Hermes and Gemini CLI keep a memory of their own that every bot on them shares; see [Memory](/docs/memory#agents-with-a-memory-of-their-own).
 
+## Cursor and folders it doesn't trust
+
+Cursor won't work in a folder you haven't trusted in Cursor itself, because a folder's own `.cursor` settings (its MCP servers and rules) load once it's trusted. The first time a Cursor bot or thread is refused a folder, its chat shows a card naming the folder:
+
+- **Trust** lets Cursor trust that folder from now on. Codync starts Cursor again with Cursor's own `--trust` option and sends your message again. A project you trust also covers the worktrees its threads work in.
+- **Not now** leaves the folder untrusted and the bot stopped. Your next message asks again.
+
+Codync's own empty folders, such as the one it checks Cursor's models in, need no card.
+
 ## Other agents from the ACP registry
 
 Codync also lists every other agent in the ACP registry, about 40 more. These need no install: Codync fetches one the first time a bot uses it, through `npx`, `uvx` or a build for your platform, which it keeps in `~/.codync/agents`. Codync refreshes its copy of the registry once a day. If the computer is offline the first time Codync starts, it keeps trying until it has the registry, at least every 10 minutes.

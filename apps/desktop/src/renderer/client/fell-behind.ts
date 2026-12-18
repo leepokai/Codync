@@ -1,7 +1,7 @@
 import type { StreamStamp } from '@shared/ipc'
 
 /** An event that waited this long for the window: it can't draw as fast as its bots write. */
-export const FELL_BEHIND = 5_000
+const FELL_BEHIND = 5_000
 
 /** How long a change waited for the window, and whether it came in while the window was still taking a catch-up in. */
 export type FellBehind = { seconds: number; catchUp: boolean }
@@ -37,7 +37,8 @@ export class FellBehindWatch {
     if (this.held && stamp.awakeSince > this.held.sentAt) this.held = null
     const late = this.now() - stamp.sentAt
     if (late >= FELL_BEHIND) {
-      if (!this.inCatchUp && !this.held) this.held = { sentAt: stamp.sentAt, told: { seconds: Math.round(late / 1000), catchUp: stamp.sentAt < this.catchUpEndedAt } }
+      if (this.inCatchUp || this.held) return null
+      this.held = { sentAt: stamp.sentAt, told: { seconds: Math.round(late / 1000), catchUp: stamp.sentAt < this.catchUpEndedAt } }
       return null
     }
     const told = this.held?.told ?? null

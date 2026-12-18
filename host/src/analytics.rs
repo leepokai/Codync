@@ -170,6 +170,9 @@ pub enum ApprovalsStage {
     /// A session taken over from the last host came without its modes (a host older than the fix that keeps them),
     /// so the bot's mode was asked for as it is rather than refused.
     Unread,
+    /// The agent began a turn by itself on a side session its conversation holds, and its session didn't take the hold
+    /// in time: the turn was stopped.
+    OwnTurn,
 }
 
 /// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
@@ -184,6 +187,7 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
         ApprovalsStage::Unread => "unread",
+        ApprovalsStage::OwnTurn => "own_turn",
     };
     p.insert("stage".into(), stage.into());
     capture(hub, Event::ApprovalsSyncFailed, p);

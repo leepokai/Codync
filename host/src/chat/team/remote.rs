@@ -747,7 +747,7 @@ fn replied(
     // Read at the sender's side of the conversation, as the rules say now; this host's own word that none comes isn't
     // the other side's.
     let access = heard.map_or(codync_network::Access::Allow, |heard| {
-        crate::access::stricter(heard, super::answered_at(hub, &entry, &sender))
+        crate::access::stricter(heard, super::answered_at(hub, &entry, &sender).access())
     });
     let outcome = match status {
         Some(RequestStatus::Cancelled) => {

@@ -72,6 +72,7 @@ impl Actor {
             },
             Some(Incoming::Request(request)) => self.answer_outside_turn(request).await,
         }
+        self.hold_own_turn().await;
     }
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed

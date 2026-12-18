@@ -44,6 +44,18 @@ pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
     crate::access::stricter(rule.ceiling(), floor.ceiling())
 }
 
+/// What holds a turn at [`level`]: between this computer's own bots its row holds the turn alone, never what that turn
+/// answers, reports or sends on, where the row applies again ([`super::Hold::row`]); the floor and another side's rule
+/// go on with it.
+pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
+    let local = conversation.conversation.as_ref().is_some_and(|c| c.peer.is_none());
+    if !local {
+        return super::Hold::message(level(hub, conversation, bot));
+    }
+    let floor = conversation.conversation.as_ref().and_then(|c| c.floor).unwrap_or(Level::Allow);
+    super::Hold::message(floor.ceiling()).with_row(crate::access::local_level(&hub.store).ceiling())
+}
+
 /// What this computer's rules let the peer `rule` names do with `bot` now.
 pub fn peer_rule(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
     let Some(cfg) = hub.store.bot(bot).ok().flatten().map(|row| row.config) else { return Level::Ask };

@@ -445,13 +445,14 @@ impl MessageLifetime {
         match &self.back {
             Back::Local { sender, origin, asker } => {
                 let origin = origin.as_deref();
-                let level = self.entry.as_deref().map_or(Access::Ask, |entry| answered_at(&self.hub, entry, sender));
-                let (outcome, level) = under_row(outcome, level);
+                let hold =
+                    self.entry.as_deref().map_or(Hold::message(Access::Ask), |e| answered_at(&self.hub, e, sender));
+                let (outcome, hold) = under_row(outcome, hold);
                 let reply = BotReply {
                     request_id: self.request_id.clone(),
                     quote: self.quote.clone(),
                     from_name: self.target_name.clone(),
-                    hold: Hold::message(level),
+                    hold,
                     outcome,
                     hops: self.hops,
                     entry: self.entry.clone(),
@@ -467,27 +468,26 @@ impl MessageLifetime {
     }
 }
 
-/// `outcome` as its sender hears it under this computer's own `row`, and what the row holds that turn to: an answer is
-/// held to it; that none comes is the host's own word, held to nothing, since a sender whose agent has no careful mode
-/// must hear it too. Why it failed may quote the recipient's agent, so under a row only the host's own reasons pass.
-fn under_row(
-    outcome: std::result::Result<String, String>,
-    row: Access,
-) -> (std::result::Result<String, String>, Access) {
+/// `outcome` as its sender hears it under `hold` (the conversation's, [`conversation::hold`]), and what holds that turn:
+/// an answer is held to it; that none comes is the host's own word, held to nothing, since a sender whose agent has no careful mode
+/// must hear it too. Why it failed may quote the recipient's agent, so under a hold only the host's own reasons pass.
+fn under_row(outcome: std::result::Result<String, String>, hold: Hold) -> (std::result::Result<String, String>, Hold) {
     match outcome {
-        Err(why) if row.is_ceiling() && !restart::is_host_word(&why) => (Err(restart::WITHHELD.into()), Access::Allow),
-        Err(why) => (Err(why), Access::Allow),
-        answer => (answer, row),
+        Err(why) if hold.access().is_ceiling() && !restart::is_host_word(&why) => {
+            (Err(restart::WITHHELD.into()), Hold::FREE)
+        }
+        Err(why) => (Err(why), Hold::FREE),
+        answer => (answer, hold),
     }
 }
 
 /// What this computer's rules let the other side of request `entry`'s conversation do with `sender` now: the level its
 /// answer is read at. An outside app's thread asked in the app's conversation with the bot, where only the bot is a side.
-fn answered_at(hub: &Hub, entry: &str, sender: &str) -> Access {
+fn answered_at(hub: &Hub, entry: &str, sender: &str) -> Hold {
     let talk = hub.store.entry(entry).and_then(|e| conversation::get(&hub.store, &e.bot_id));
-    let Some(talk) = talk else { return Access::Ask };
+    let Some(talk) = talk else { return Hold::message(Access::Ask) };
     let side = talk.members.iter().find(|m| *m == sender).or_else(|| talk.members.first());
-    side.map_or(Access::Ask, |side| conversation::level(hub, &talk, side))
+    side.map_or(Hold::message(Access::Ask), |side| conversation::hold(hub, &talk, side))
 }
 
 /// What taking a request up tells the others, run outside the open requests' lock (`MessageLifetime::mark_started`).

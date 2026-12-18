@@ -32,7 +32,7 @@ impl Actor {
     /// (`conversation::level`); `None` for any other chat, which takes the hold of what it handles.
     pub(super) fn side_hold(&self) -> Option<Hold> {
         let conversation = self.two_bot_conversation()?;
-        Some(Hold::message(conversation::level(&self.hub, &conversation, self.cfg.owner())))
+        Some(conversation::hold(&self.hub, &conversation, self.cfg.owner()))
     }
 
     /// `conversation_turn`: a turn of this side session began, `by` a message (`message`), the user (`user`) or its agent

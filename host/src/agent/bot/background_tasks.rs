@@ -136,6 +136,7 @@ impl Actor {
         }
         // A side session's own turn is held as all its turns are, to the rules as they are now.
         self.hold_side();
+        self.own_turn_unheld = self.hub.ceilings.holds(&self.cfg.id);
         self.side_turn_began("self");
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
@@ -214,6 +215,26 @@ impl Actor {
         if self.turn.is_none() {
             let why = "its agent stopped while its background work still ran".to_owned();
             self.turn_over(work::Outcome::Failed(work::Failure::Agent, why));
+        }
+    }
+
+    /// The agent's own turn on a held side session: its live session takes the hold now, as a queued turn's does before
+    /// it starts, since the mode it was left in may approve tools by itself. A Turbo process can't be lowered: it is
+    /// retired, which ends the turn; a session that doesn't switch in time is stopped.
+    pub(super) async fn hold_own_turn(&mut self) {
+        if !std::mem::take(&mut self.own_turn_unheld) || !matches!(self.agent_turn, Some(AgentTurn::Own(_))) {
+            return;
+        }
+        self.enforce_turn_turbo_boundary().await;
+        let Some(sid) = self.turn_session.clone().filter(|_| self.conn.is_some()) else { return };
+        let switched = tokio::time::timeout(super::modes::MID_TURN_SWITCH, self.sync_mode(&sid)).await;
+        let switched = switched.unwrap_or_else(|_| Err(anyhow::anyhow!("no answer in time")));
+        if let Err(error) = switched {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "stopping an own turn that couldn't be held");
+            analytics::approvals_sync_failed(&self.hub, analytics::ApprovalsStage::OwnTurn);
+            if let Some(conn) = &self.conn {
+                let _ = conn.acp.session(&sid).cancel().await;
+            }
         }
     }
 

@@ -2768,6 +2768,8 @@
   "Hold background work near usage limit": "Retener el trabajo en segundo plano cerca del límite de uso",
   "Near the agent's usage limit, dreaming, the lead's scheduled check-ins and watchdog wake-ups wait. Off: they run at any usage.": "Cerca del límite de uso del agente, los sueños, las revisiones programadas del líder y los avisos del watchdog esperan. Desactivado: se ejecutan con cualquier uso.",
   "Limit waiting requests to bots": "Limitar solicitudes en espera a bots",
+  "Allow the agent's own session messaging": "Permitir los mensajes entre sesiones propios del agente",
+  "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.": "El agente puede enviar mensajes a sus otras sesiones en este ordenador con sus propias herramientas, fuera de Codync, sin que tú los veas. Desactivado: los bots y los hilos solo se comunican a través de Codync.",
   "Refuse the bot's requests to other bots while this many wait to start.": "Rechazar las solicitudes del bot a otros bots mientras esta cantidad espera a empezar.",
   "From thread {name}": "Del hilo «{name}»",
   "From {app}": "De {app}",

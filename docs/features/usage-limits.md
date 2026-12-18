@@ -84,7 +84,10 @@ desktop `views/bots/Limits.tsx`; the terminal UI's bot form has the fields after
 turning one on or off and ←→ moving its number). It has two groups: **Near usage limit** (the usage brakes) and
 **Work without you** (the runaway brakes). Each brake is a switch with its line, and while it's on a stepper (Starts
 at, At most, Every) unfolds under it. A host without a brake sends no field for it, and the card shows only the
-brakes the host has. The group editor has the same card with the group's two limits; the Network page (phones: the
+brakes the host has. Last in Work without you, **Allow the agent's own session messaging** (`agentMessaging`, a flat
+field, off by default) is a switch with no number, shown only for an agent that has its own messaging between
+sessions Codync can close (`null` otherwise): [bot
+collaboration](bot-collaboration.md#the-agents-own-session-messaging). The group editor has the same card with the group's two limits; the Network page (phones: the
 Network sheet) has one with the session wake-up limit.
 
 Usage brakes (flat fields on the bot's row; percents 50 to 95 in steps of 5, `store::BRAKE_PERCENTS`, `BRAKE_STEP`):

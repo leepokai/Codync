@@ -695,11 +695,6 @@ mod tests {
         assert_eq!(carry(&hub, &entry, Some(&ac.id)), Access::Ask);
         assert_eq!(ceiling(&hub.store, &ac.id), Access::Ask);
     }
-}
-
-#[cfg(test)]
-mod held_tests {
-    use super::*;
 
     #[test]
     fn a_message_is_held_by_its_request_or_by_the_turn_that_wrote_it() {

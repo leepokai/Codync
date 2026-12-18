@@ -244,8 +244,7 @@ async fn ask_member(
         }
     };
     let members = members(hub, group);
-    let access = crate::chat::team::conversation::ceiling(&hub.store, &group.id);
-    let access = crate::access::stricter(access, what.hold.access());
+    let access = turn_hold(hub, &group.id, what.hold).access();
     let (prompt, shown) = ask(hub, group, &members, member, lane, (fresh, access), what.lead.as_deref())?;
     asked.insert(member.id.clone(), shown);
     let (reply, answer) = oneshot::channel();
@@ -386,7 +385,7 @@ pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
     let group = group(hub, &turn.lane.chat)?;
     let members = members(hub, &group);
     let me = members.iter().find(|m| m.id == me).ok_or_else(|| anyhow!("no longer in the group"))?;
-    let access = turn_hold(hub, turn).access();
+    let access = turn_hold(hub, &turn.lane.chat, turn.asked.hold).access();
     (turn.prompt, turn.shown) =
         ask(hub, &group, &members, me, &turn.lane, (turn.fresh, access), turn.asked.lead.as_deref())?;
     if turn.asked.kind == TurnKind::Room {
@@ -399,11 +398,10 @@ pub(super) fn group(hub: &Hub, id: &str) -> Result<BotConfig> {
     Ok(hub.store.bot(id)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("group deleted"))?.config)
 }
 
-/// What holds `turn` in its room: what it was asked with, and what another computer's side of its conversation may
-/// do, whoever the turn answers.
-pub fn turn_hold(hub: &Hub, turn: &GroupTurn) -> Hold {
-    let held = crate::chat::team::conversation::ceiling(&hub.store, &turn.lane.chat);
-    let asked = turn.asked.hold;
+/// What holds a turn in room `chat`: what it was asked with (`asked`), and what another computer's side of its
+/// conversation may do, whoever the turn answers.
+pub fn turn_hold(hub: &Hub, chat: &str, asked: Hold) -> Hold {
+    let held = crate::chat::team::conversation::ceiling(&hub.store, chat);
     if held.is_ceiling() {
         Hold::all(crate::access::stricter(asked.without_row(), held)).with_row(asked.row)
     } else {
@@ -663,8 +661,6 @@ fn member_prompt(
     Ok(out.join("\n"))
 }
 
-/// A room line: a `<room_message>` with its message's id, which `send_message` and `send_file` take as `reply_to`,
-/// and who said it (`user`, a participant, or `… (you)`).
 /// What a turn held to `access` reads of a room message held further: that it is there, never its words, which wait
 /// for a turn held as strictly.
 const WITHHELD: &str = "(A message held to a lower level by the user's access rules: it gets a turn of its own.)";
@@ -674,6 +670,8 @@ fn covers(access: Access, e: &Entry) -> bool {
     crate::access::stricter(crate::chat::team::conversation::held(&e.data), access) == access
 }
 
+/// A room line: a `<room_message>` with its message's id, which `send_message` and `send_file` take as `reply_to`,
+/// and who said it (`user`, a participant, or `… (you)`); words `access` doesn't cover show as [`WITHHELD`].
 fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, access: Access) -> Element {
     let text = if covers(access, e) { e.data["text"].as_str().unwrap_or_default() } else { WITHHELD };
     let reacted = crate::chat::reactions::describe(hub, e);

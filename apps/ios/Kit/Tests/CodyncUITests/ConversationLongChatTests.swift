@@ -23,13 +23,14 @@ private struct LongChatView: View {
 
 /// A long chat as the keyboard goes up and down while replies arrive: each update, carried by an animation, resizes
 /// the list and adds a row. It used to trap in UIKit's layout or hang (PostHog AppHang under `Coordinator.update`).
-@MainActor @Test func aLongChatTakesAnimatedResizesAndNewRowsQuickly() {
+@MainActor @Test func aLongChatTakesAnimatedResizesAndNewRowsQuickly() throws {
     let chat = LongChat()
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     window.rootViewController = UIHostingController(rootView: LongChatView(chat: chat))
     window.makeKeyAndVisible()
     defer { window.isHidden = true }
     window.layoutIfNeeded()
+    let container = try #require(conversationContainer(in: window))
 
     var slowest: Duration = .zero
     for step in 0..<20 {
@@ -41,6 +42,14 @@ private struct LongChatView: View {
         window.rootViewController?.view.setNeedsLayout()
         window.layoutIfNeeded()
         slowest = max(slowest, ContinuousClock.now - start)
+        // Each step must have reached the list, or the loop times nothing.
+        #expect(container.size.height == chat.height, "step \(step)")
+        #expect(container.list.numberOfItems(inSection: 0) == chat.count, "step \(step)")
     }
     #expect(slowest < .milliseconds(500), "slowest update took \(slowest)")
+}
+
+@MainActor private func conversationContainer(in view: UIView) -> ConversationContainer? {
+    if let container = view as? ConversationContainer { return container }
+    return view.subviews.lazy.compactMap { conversationContainer(in: $0) }.first
 }

@@ -269,6 +269,9 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 
 ### Conversations with other computers: only the turn
 
+> To be superseded by [conversations](conversations.md) (decided, not built), which holds each side for the whole conversation instead of
+> the turn. This section stays the current behavior until that plan is built.
+
 **Decided** by the owner (2026-12-17, 「統一成只有那一輪，接著跑限制還在」): in a conversation with a bot on another
 computer, an outside app (X ⇄ bot B), a session or a cloud assistant, only the turn that handles that side's text is
 held, as for messages on this computer, and after a host restart it goes on, still held. Kept as they are (decided):

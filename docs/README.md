@@ -108,6 +108,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Bot messaging limits](plans/bot-messaging-limits.md) (what the `message_bot` slots, hops and usage guard each protect against; slots bound only requests waiting to start, built; the rest proposed)
 - [Roster sections](plans/roster-sections.md) (user-made sections in the bot roster)
 - [Cloud assistants on the Network](plans/cloud-assistant-addresses.md) (addresses and mailboxes; A to C built, D waits) and [requests from other computers: what's left](plans/network-request-trust.md)
+- [Conversations](plans/conversations.md) (every exchange between two sessions, a bot handing a thread its task included, as one kind of conversation talked from side sessions held to one level, conclusions handed home, round limits as guidance, one capsule on every client; decided, not built)
 - [Trust domains](plans/trust-domains.md) (no checks on this computer; a message from an outside app is handled in a turn held to the lower of its level and the recipient's mode; app-to-app rules; planned)
 - [Sandbox for outside sources](plans/external-sandbox.md) (the outside-source part of the sandbox plan: how an outside app's, session's, assistant's or computer's turn runs where the sandbox is on; its decisions are in the plan's list; planned)
 - [Require sign-in](plans/require-sign-in.md) (built; [optional sign-in](plans/optional-sign-in.md) changed it)

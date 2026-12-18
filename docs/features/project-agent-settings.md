@@ -28,10 +28,10 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
 | DeepSeek Harness | `.dsh/skills/*` (it reads `.agents/skills/*`, above, too) | one link per entry |
 
 - **Links** are symlinks. On Windows, where a symlink needs Developer Mode or the right to make one, a refused symlink
-  (error 1314) becomes a junction for a folder (as live, and needing no right) and a hard link for a file, or a copy
-  where the project is on another volume; each sync (before every agent start) remakes a hard link or copy that fell
-  behind its project file (an editor that saves a new file breaks a hard link), so the next session still reads the
-  project's file as it is. Codync records which it made, with the SHA-256 of what it put there: a copy the user edited
+  (error 1314) becomes a junction for a folder (as live, and needing no right) and a copy for a file (written whole, or
+  not at all); each sync (before every agent start) remakes a copy that fell behind its project file, so the next
+  session still reads the project's file as it is. Never a hard link: an in-place edit of the project's file would
+  change it too, and once that file was saved anew the bot's would match neither, reading as the user's. Codync records which it made, with the SHA-256 of what it put there: a copy the user edited
   in the bot's folder is theirs from then on, like a link they pointed elsewhere. A link that can't be made at all is
   left out, counted (`project_settings_link_failed`, once per bot and reason a host run: every agent start tries
   again) and recorded, and settings show it as *Couldn't link it*. Codync records the links it made, each with its target, in

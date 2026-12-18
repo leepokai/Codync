@@ -3,8 +3,8 @@
 //! link's place is never touched: it stays, and the project's goes where the agent reads it under the bot's
 //! (`Item::layer`) or isn't linked. A link the user made is theirs, even one to the same project file: it counts as
 //! linked, but Codync never records or removes it. On Windows without the right to make symlinks (Developer Mode), a
-//! folder is linked by a junction and a file by a hard link or, on another volume, a copy ([`How::Copy`]), brought
-//! up to date on every sync so the next session still reads the project's file as it is.
+//! folder is linked by a junction and a file by a copy ([`How::Copy`]), brought up to date on every sync so the next
+//! session still reads the project's file as it is.
 
 use anyhow::{Context as _, Result};
 use codync_agent::project_config::{self, Found, Kind};
@@ -51,7 +51,8 @@ pub(super) enum How {
     /// A symlink, or a junction for a folder on Windows: live.
     #[default]
     Link,
-    /// A hard link or a copy of a file, where Windows refused a symlink: refreshed on every sync.
+    /// A copy of a file, where Windows refused a symlink: refreshed on every sync. Never a hard link: an in-place edit
+    /// of the project's file would change it too, and once that file is replaced it would read as the user's.
     Copy,
 }
 
@@ -316,8 +317,8 @@ fn put(source: &Path, at: &Path) -> Result<(How, Option<String>)> {
 }
 
 /// As [`put`], making the symlink with `link`. Without the right to make one (Windows' error 1314, no Developer
-/// Mode), a folder gets a junction, which needs none and is as live, and a file a hard link, or a copy where that
-/// fails (another volume); both come back with the sum of what was put there.
+/// Mode), a folder gets a junction, which needs none and is as live, and a file a copy, which comes back with the sum
+/// of what was put there.
 fn put_with(source: &Path, at: &Path, link: impl FnOnce(&Path, &Path) -> Result<()>) -> Result<(How, Option<String>)> {
     let Err(error) = link(source, at) else {
         return Ok((How::Link, None));
@@ -329,11 +330,21 @@ fn put_with(source: &Path, at: &Path, link: impl FnOnce(&Path, &Path) -> Result<
         junction(source, at)?;
         return Ok((How::Link, None));
     }
-    if std::fs::hard_link(source, at).is_err() {
-        std::fs::copy(source, at).context("copying the file")?;
-    }
-    let bytes = std::fs::read(at).context("reading the copy")?;
+    let bytes = std::fs::read(source).context("reading the project's file")?;
+    write_whole(at, &bytes).context("copying the file")?;
     Ok((How::Copy, Some(crate::update::release::sha256(&bytes))))
+}
+
+/// Writes `bytes` to `at` whole or not at all: a half-written file left there (a full disk) would read as the bot's
+/// own, never made again.
+fn write_whole(at: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut partial = at.as_os_str().to_owned();
+    partial.push(".codync-partial");
+    let partial = PathBuf::from(partial);
+    std::fs::write(&partial, bytes).and_then(|()| std::fs::rename(&partial, at)).inspect_err(|_| {
+        // Best effort: the error that matters is the write's or the rename's.
+        let _ = std::fs::remove_file(&partial);
+    })
 }
 
 #[cfg(windows)]
@@ -416,6 +427,7 @@ fn without_block(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write as _;
 
     fn temp() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("codync-project-links-{}", uuid::Uuid::new_v4()));
@@ -516,7 +528,6 @@ mod tests {
     }
 
     /// Links as Windows makes them without Developer Mode: every symlink refused with error 1314.
-    #[cfg(windows)]
     fn refused(source: &Path, at: &Path) -> Result<(How, Option<String>)> {
         put_with(source, at, |_, at| {
             std::fs::create_dir_all(at.parent().expect("a parent"))?;
@@ -526,7 +537,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn without_the_right_to_symlink_a_folder_gets_a_junction_and_a_file_a_hard_link() {
+    fn without_the_right_to_symlink_a_folder_gets_a_junction_and_a_file_a_copy() {
         let dir = temp();
         let (own, project) = (dir.join("own"), dir.join("project"));
         let skill = project.join(".claude/skills/review");
@@ -547,6 +558,28 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn a_copy_stays_codyncs_when_its_project_file_is_edited_in_place_and_then_replaced() {
+        let dir = temp();
+        let (own, project) = (dir.join("own"), dir.join("project"));
+        let (how, sum) = refused(&project.join("CLAUDE.md"), &own.join("CLAUDE.md")).unwrap();
+        let mut record = Record::default();
+        record.links.push(Link { how, sum, ..Link::new("CLAUDE.md".into(), project.join("CLAUDE.md")) });
+        // Edited in place (the bot's copy must not follow, or it reads as the user's), then saved as a new file.
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(project.join("CLAUDE.md"))
+            .unwrap()
+            .write_all(b" edited")
+            .unwrap();
+        std::fs::remove_file(project.join("CLAUDE.md")).unwrap();
+        std::fs::write(project.join("CLAUDE.md"), "saved anew").unwrap();
+        apply(&own, Some(&project), &mut record).unwrap();
+        assert_eq!(std::fs::read_to_string(own.join("CLAUDE.md")).unwrap(), "saved anew");
+        assert!(record.has("CLAUDE.md"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_copied_file_follows_its_project_file_until_the_user_edits_it() {
@@ -557,7 +590,7 @@ mod tests {
         record.links.push(Link { how, sum, ..Link::new("CLAUDE.md".into(), project.join("CLAUDE.md")) });
         apply(&own, Some(&project), &mut record).unwrap();
         assert!(record.links.iter().any(|l| l.path == "CLAUDE.md" && l.how == How::Copy), "{:?}", record.links);
-        // Saved as a new file (an editor's save, a checkout): the hard link is behind, and made again.
+        // Saved as a new file (an editor's save, a checkout): the copy is behind, and made again.
         std::fs::remove_file(project.join("CLAUDE.md")).unwrap();
         std::fs::write(project.join("CLAUDE.md"), "saved anew").unwrap();
         apply(&own, Some(&project), &mut record).unwrap();

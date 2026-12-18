@@ -4,7 +4,7 @@
 //! (`BotConfig::project_settings`), Codync links them into the bot's folder (`links`), trusts it for Codex as the
 //! project is (`trust`), and hands the project's `.mcp.json` servers to the session, run in the project (`mcp`, `run`).
 //! Live, not copied: an edit in the project is what the next session reads (on Windows without Developer Mode, a
-//! file is a hard link or a copy that every sync, before each agent start, brings up to date: `links`).
+//! file is a copy that every sync, before each agent start, brings up to date: `links`).
 
 mod cache;
 mod links;

@@ -129,7 +129,7 @@ fn place<'a>(hub: &Hub, task: &'a Task) -> Option<(String, Option<&'a str>)> {
 /// only its uncommitted changes are its own. None in a repository with no commit yet: nothing to merge.
 fn side<'a>(task: &'a Task, checkout: String, base: Option<&str>) -> Result<Option<Side<'a>>> {
     let top = checkout.as_str();
-    if !has_commit(top, "HEAD") {
+    if !has_commit(top, "HEAD")? {
         return Ok(None);
     }
     let repo = path(top, &["rev-parse", "--git-common-dir"])?;
@@ -145,7 +145,7 @@ fn side<'a>(task: &'a Task, checkout: String, base: Option<&str>) -> Result<Opti
     let now = if stashed.is_empty() { head.clone() } else { stashed };
     let committed = match base {
         // A base that's gone (the history rewritten, the commit collected): none of its commits can be told apart.
-        Some(base) if has_commit(top, base) => {
+        Some(base) if has_commit(top, base)? => {
             let mut log = vec!["log", "--no-merges", "--no-renames", "--name-only", "--pretty=format:", "-z"];
             log.extend([head.as_str(), "--not", base]);
             log.extend(project.iter().map(String::as_str));
@@ -159,9 +159,18 @@ fn side<'a>(task: &'a Task, checkout: String, base: Option<&str>) -> Result<Opti
     Ok(Some(Side { task, top: checkout, repo, now, own }))
 }
 
-/// Whether `rev` names a commit the repository at `top` has.
-fn has_commit(top: &str, rev: &str) -> bool {
-    git(top, &["rev-parse", "--verify", "-q", &format!("{rev}^{{commit}}")]).is_ok()
+/// Whether `rev` names a commit the repository at `top` has. An error when git can't read the repository at all (a
+/// worktree deleted or moved), not just "no".
+fn has_commit(top: &str, rev: &str) -> Result<bool> {
+    let mut verify = crate::git::blocking_command(Path::new(top));
+    verify.args(["rev-parse", "--verify", "-q", &format!("{rev}^{{commit}}")]);
+    let out = verify.output().context("running git rev-parse")?;
+    // 0: it does; 1: no such commit (an unborn HEAD, a collected one); anything else: git couldn't look.
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => bail!("git rev-parse --verify {rev} failed: {}", String::from_utf8_lossy(&out.stderr).trim()),
+    }
 }
 
 /// The path git prints for `args` in `top`, made absolute and real: relative in a repository's own checkout, absolute
@@ -632,6 +641,16 @@ mod tests {
         hub.store.save_bot(&thread).expect("saved");
         look(&hub, &owner, &tasks::load(&hub.store, "b1"));
         assert_eq!(overlap_failures(&hub), Vec::<Value>::new());
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+
+    #[tokio::test]
+    async fn a_thread_whose_worktree_was_deleted_is_counted_as_a_failure() {
+        let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));
+        let (hub, owner) = setup(&root);
+        std::fs::remove_dir_all(root.join("a")).expect("removed");
+        look(&hub, &owner, &tasks::load(&hub.store, "b1"));
+        assert_eq!(overlap_failures(&hub).len(), 1);
         std::fs::remove_dir_all(&root).expect("removed");
     }
 

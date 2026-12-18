@@ -466,6 +466,12 @@ pub enum Event {
     /// (`spoke`, `silent`, `failed`, `dropped`, `left`), `fellBack` (a report that went to the bot's own chat
     /// instead), `asked` (the members its words @-mentioned, each asked once).
     GroupSpoke,
+    /// A turn in a room was shown that messages held further than it are there, not their words (`count`,
+    /// `conversation`: two bots' conversation) (`group::member_prompt`).
+    RoomWordsWithheld,
+    /// A request from elsewhere kept no level, so a host restart held its turn as Ask (`step`: `request`, `answer`)
+    /// (`team::restart`).
+    HeldLevelLost,
     /// A bot called `message_bot` in a group chat, which refused it (it @-mentions there instead).
     GroupMessageBotRefused,
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
@@ -864,6 +870,8 @@ impl Event {
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::GroupTurnLimited => "group_turn_limited",
             Self::GroupSpoke => "group_spoke",
+            Self::RoomWordsWithheld => "room_words_withheld",
+            Self::HeldLevelLost => "held_level_lost",
             Self::GroupMessageBotRefused => "group_message_bot_refused",
             Self::BackgroundWaited => "background_waited",
             Self::DevServerStarted => "dev_server_started",

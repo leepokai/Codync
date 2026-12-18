@@ -159,9 +159,11 @@ pub struct BotReply {
     /// request it answers.
     hold: Hold,
     /// The request's message in the conversation, which says the reply still waits for its turn (`relaying`) until one
-    /// takes it: a host restart in between sends it again (`restart`). None for a reply from another computer, whose
-    /// ceiling doesn't outlive the host.
+    /// takes it: a host restart in between sends it again (`restart`), with the level kept there.
     entry: Option<String>,
+    /// An agent elsewhere answered: its words hold the turn as they came in (`Hold::away`), and this computer's own row
+    /// doesn't apply.
+    elsewhere: bool,
 }
 
 impl BotReply {
@@ -174,8 +176,9 @@ impl BotReply {
             from_name: "Other".into(),
             outcome: Ok("answer".into()),
             hops: 0,
-            hold: Hold::all(access),
+            hold: Hold::away(access),
             entry: None,
+            elsewhere: true,
         }
     }
 
@@ -194,7 +197,7 @@ impl BotReply {
     /// Whether one of this computer's own bots answered, so its own access row holds the turn that reads it. Not the
     /// host's own word that no answer comes ([`under_row`]).
     pub fn is_from_here(&self) -> bool {
-        self.entry.is_some() && !self.outcome.as_ref().is_err_and(|why| restart::is_host_word(why))
+        self.entry.is_some() && !self.elsewhere && !self.outcome.as_ref().is_err_and(|why| restart::is_host_word(why))
     }
 
     /// The reply's words, as a thread that asked shows them and hears them in its `<bot_reply>`
@@ -442,16 +445,16 @@ impl MessageLifetime {
         match &self.back {
             Back::Local { sender, origin, asker } => {
                 let origin = origin.as_deref();
-                let access = self.entry.as_deref().map_or(Access::Allow, |e| conversation::carry(&self.hub, e, origin));
                 let (outcome, row) = under_row(outcome, self.row);
                 let reply = BotReply {
                     request_id: self.request_id.clone(),
                     quote: self.quote.clone(),
                     from_name: self.target_name.clone(),
-                    hold: answer_hold(access, self.level).with_row(row),
+                    hold: Hold::message(self.level).with_row(row),
                     outcome,
                     hops: self.hops,
                     entry: self.entry.clone(),
+                    elsewhere: false,
                 };
                 send_reply(&self.hub, sender, origin, asker.as_ref(), reply);
             }
@@ -461,12 +464,6 @@ impl MessageLifetime {
             Back::Assistant { request } => assistant::answered(&self.hub, request, outcome),
         }
     }
-}
-
-/// What holds the turn that reads an answer: its conversation's ceiling, when it has one, else the level the request and
-/// its answer were handled at, which holds that turn alone.
-fn answer_hold(conversation: Access, level: Access) -> Hold {
-    if conversation.is_ceiling() { Hold::all(access::stricter(conversation, level)) } else { Hold::message(level) }
 }
 
 /// `outcome` as its sender hears it under this computer's own `row`, and what the row holds that turn to: an answer is
@@ -809,13 +806,12 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     let back = Back::Local { sender: source.id.clone(), origin: origin.clone(), asker: asker.clone() };
     let mut lifetime = MessageLifetime::new(hub, &id, message, back, &target.name, hops);
     (lifetime.level, lifetime.row) = (level, hold.row);
-    let conversation = if let Some((id, _)) = &app {
-        let conversation = conversation::between(hub, &target, from)?;
-        conversation::hold(&hub.store, &conversation.id, id, level)?;
-        conversation
-    } else {
-        conversation::between(hub, source, Side::Bot(&target))?
+    let conversation = match &app {
+        Some(_) => conversation::between(hub, &target, from)?,
+        None => conversation::between(hub, source, Side::Bot(&target))?,
     };
+    // An app's words: the turn on them can't message on, as another computer's can't.
+    let hold = Hold { away: app.is_some() && hold.access().is_ceiling(), ..hold };
     let new = conversation::New {
         id: &id,
         from,
@@ -823,6 +819,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         text: message,
         hops,
         level,
+        away: app.is_some(),
         row: hold.row,
         origin: origin.as_deref(),
         asker: asker.as_ref(),

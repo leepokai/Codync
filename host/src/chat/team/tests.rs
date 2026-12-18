@@ -738,7 +738,12 @@ fn a_failures_reason_from_the_other_bots_agent_stays_out_of_an_unheld_turn() {
     }
     assert_eq!(under_row(quoted(), Access::Allow), (quoted(), Access::Allow));
     // A turn on it at Allow goes by the row as it is after a restart; one on the host's own words doesn't.
-    let reply = |outcome| BotReply { outcome, entry: Some("e".into()), ..BotReply::with_access(Access::Allow) };
+    let reply = |outcome| BotReply {
+        outcome,
+        entry: Some("e".into()),
+        elsewhere: false,
+        ..BotReply::with_access(Access::Allow)
+    };
     assert!(reply(quoted()).is_from_here());
     assert!(!reply(Err(restart::WITHHELD.into())).is_from_here());
 }
@@ -798,6 +803,7 @@ async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
         hops: 1,
         hold: Hold::FREE,
         entry: None,
+        elsewhere: false,
     };
     let read = |text: &str| f.prompts_of("a").iter().any(|prompt| prompt.contains(text));
     // The sender's turn there runs on, past the room's patience.
@@ -877,6 +883,7 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
         hops: 1,
         hold: Hold::FREE,
         entry: Some(notice.id.clone()),
+        elsewhere: false,
     };
     send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -887,17 +894,47 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
     f.shutdown().await;
 }
 
-/// The user's own message in a conversation with a less trusted side starts a turn under that side's ceiling.
+/// A request from a less trusted computer holds its own turn alone: the user's next message there runs free.
 #[tokio::test]
-async fn the_users_message_in_a_limited_conversation_runs_under_its_ceiling() {
+async fn the_users_message_after_a_held_request_from_elsewhere_runs_free() {
     let f = Fixture::new();
     let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
     let peer = Side::Peer { id: "rev@laptop", name: "Rev on laptop" };
     let conversation = conversation::between(&f.hub, &bot("a"), peer).unwrap();
-    conversation::hold(&f.hub.store, &conversation.id, "rev@laptop", Access::Ask).unwrap();
-    f.send_to(&conversation.id, "carry on").await;
+    let new = conversation::New {
+        id: "r1",
+        from: peer,
+        to: Side::Bot(&bot("a")),
+        text: "look",
+        hops: 1,
+        level: Access::Ask,
+        away: true,
+        row: Access::Allow,
+        origin: None,
+        asker: None,
+    };
+    conversation::open(&f.hub, &conversation.id, &new).unwrap();
+    f.send_to(&conversation.id, "BLOCK carry on").await;
+    let chat = format!("groupchat-{}.a", conversation.id);
+    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("carry on"))).await;
+    assert!(!f.hub.ceilings.holds(&chat), "held while it runs");
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+    f.shutdown().await;
+}
+
+/// An answer from another computer that goes back to the conversation its bot asked from holds the turn that reads
+/// it as words from elsewhere: that turn can't message on.
+#[tokio::test]
+async fn a_turn_reading_an_answer_from_elsewhere_in_a_conversation_cant_message_on() {
+    let f = Fixture::new();
+    let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+    let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b"))).unwrap();
+    let reply = BotReply { outcome: Ok("HOLD_REPLY from the laptop".into()), ..BotReply::with_access(Access::Ask) };
+    send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
     let chat = format!("groupchat-{}.a", conversation.id);
     f.until(|| f.hub.ceilings.holds(&chat)).await;
+    assert!(f.hub.ceilings.check_tool(&chat, "message_bot").is_err(), "{:?}", f.hub.ceilings.held(&chat));
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
     f.shutdown().await;
 }
 
@@ -918,6 +955,7 @@ async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
         hops: 0,
         hold: Hold::FREE,
         entry: Some(notice.id.clone()),
+        elsewhere: false,
     };
     // Another bot's mark, so a's own running turn doesn't overwrite it.
     relayed(&f.hub, &[reply], &[("turn.inflight.other".into(), "42".into())]);
@@ -1122,5 +1160,32 @@ async fn a_queued_message_moves_below_the_new_session_divider() {
     assert_eq!(next.len(), 1, "one copy shows: {history:?}");
     assert!(next[0].seq > divider, "below the divider");
     assert_eq!(next[0].data["status"], "sent", "the moved copy is the one that ran");
+    f.shutdown().await;
+}
+
+/// A request held to a lower level waits in its conversation for a turn of its own: a freer turn that starts there
+/// first (the user's message to the room) reads that it is there, never its words.
+#[tokio::test]
+async fn a_freer_turn_never_reads_a_held_request_waiting_in_its_conversation() {
+    let f = Fixture::new();
+    let modes =
+        json!({"modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Default"}]}});
+    for bot in ["a", "b"] {
+        std::fs::write(f.dir.join(bot).join("modes.json"), modes.to_string()).unwrap();
+    }
+    // a works on b's request in their conversation, so what comes there next waits.
+    f.sending("b");
+    let first = call(&f.hub, "b", "b", "message_bot", &json!({"botId": "a", "message": "BLOCK first"})).unwrap();
+    f.until(|| f.prompts_of("a").len() == 1).await;
+    // The user's room turn goes next, then the held request.
+    f.send_to(&f.conversation(&first), "@b hello room").await;
+    access::set_local(&f.hub.store, access::Level::Ask).unwrap();
+    f.message("SECRET held").unwrap();
+    std::fs::write(f.dir.join("a/release"), "").unwrap();
+    let room = || f.prompts().into_iter().find(|p| p.contains("hello room"));
+    f.until(|| room().is_some()).await;
+    let room = room().unwrap_or_default();
+    assert!(!room.contains("SECRET held"), "{room}");
+    assert!(room.contains("held to a lower level"), "it reads that something waits: {room}");
     f.shutdown().await;
 }

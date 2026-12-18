@@ -659,6 +659,16 @@ fn covers(access: Access, e: &Entry) -> bool {
     crate::access::stricter(crate::chat::team::conversation::held(&e.data), access) == access
 }
 
+/// What the user's message `e` quotes (`replyTo`), as a turn held to `access` reads it: of a message held further,
+/// that it is there ([`WITHHELD`]).
+fn quoted(hub: &Hub, e: &Entry, access: Access) -> serde_json::Value {
+    let quote = &e.data["replyTo"];
+    match quote["id"].as_str().and_then(|id| hub.store.entry(id)).filter(|of| !covers(access, of)) {
+        Some(of) => crate::chat::replies::quote_of(&of.id, quote["author"].as_str().unwrap_or_default(), WITHHELD),
+        None => quote.clone(),
+    }
+}
+
 /// A room line: a `<room_message>` with its message's id, which `send_message` and `send_file` take as `reply_to`,
 /// and who said it (`user`, a participant, or `… (you)`); words `access` doesn't cover show as [`WITHHELD`].
 fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, access: Access) -> Element {
@@ -669,7 +679,7 @@ fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, access: Access)
         // As in the member's own chat (its skills), with the files the group keeps.
         let root = crate::chat::uploads::root(group);
         let message = message.attr("from", "user");
-        let message = message.children(crate::chat::replies::note(hub, &me.id, &e.data["replyTo"]).as_ref());
+        let message = message.children(crate::chat::replies::note(hub, &me.id, &quoted(hub, e, access)).as_ref());
         let mut asked =
             crate::chat::prompt::of_message(&hub.store, crate::market::Askable::codync(&me.skills), &root, &e.data);
         asked.words.push_str(&reacted);

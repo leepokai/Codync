@@ -290,6 +290,20 @@ async fn a_skill_command_reaches_the_members_that_have_the_skill_on() {
     room.shutdown().await;
 }
 
+/// The user's reply to a message held further than the turn that reads it quotes that it is there, not its words.
+#[tokio::test]
+async fn a_reply_to_a_held_message_quotes_no_words_of_it_to_a_freer_turn() {
+    let room = Room::new();
+    let main = Lane::main(&room.group);
+    let held = json!({"text": "HELD words", "final": true, "author": "b", "level": "ask"});
+    let held = room.hub.add_entry(&main, EntryKind::Agent, 1, &held).expect("added");
+    room.send("@a about that", Some(&held.id)).await;
+    room.settle().await;
+    let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
+    assert!(prompts.contains("about that") && !prompts.contains("HELD words"), "{prompts}");
+    room.shutdown().await;
+}
+
 #[tokio::test]
 async fn replies_quote_the_message_they_answer() {
     let room = Room::new();

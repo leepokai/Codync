@@ -1000,6 +1000,66 @@ test('artifact exports use matching HTML offline and recheck it after reconnect'
   assert.deepEqual(exportsReported(), offlineReports)
 })
 
+test('a rendered card blocks offline artifact exports while its newer HTML is still loading', { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const original = artifactVersion('Cached report', 20, 20)
+  const latest = artifactVersion('New report card', 22, 22)
+  const opened = recordArtifactOpens(t)
+  const saved: string[] = []
+  const begin = t.mock.fn(async () => 'save')
+  Object.assign(window.codync, { files: {
+    begin,
+    write: async (_handle: string, _offset: number, bytes: Uint8Array) => { saved.push(new TextDecoder().decode(bytes)) },
+    finish: async () => {},
+    cancel: async () => {},
+  } })
+  let finishRead!: (value: ArtifactChunk) => void
+  let reads = 0
+  const { store, connect, drop, nextStream, send } = storeWithStream(t, async (method, body) => {
+    if (method !== 'readArtifact') return hostHello
+    assert.deepEqual(body, { botId: 'a', artifactId: 'report', offset: 0 })
+    if (++reads === 1) return original
+    if (reads > 2) return latest
+    return new Promise<ArtifactChunk>((resolve) => { finishRead = resolve })
+  })
+  await connect(20, 0)
+  const loadCard = ({ artifact }: ArtifactChunk) =>
+    store.artifacts.load(store.client, artifact.botId, artifact.id, artifact.updatedAt)
+  loadCard(original)
+  await store.artifacts.openInBrowser(store.client, original.artifact)
+  loadCard(latest)
+  loadCard(original)
+  assert.equal(reads, 2, 'the newer card started a read that has not returned')
+  assert.equal(store.artifacts.byId.get('report')?.sha256, original.artifact.sha256, 'no newer artifact event arrived')
+  drop()
+  await nextTurn()
+  assert.equal(store.artifacts.connection, null)
+  assert.equal(store.artifacts.html.get('report')?.sha256, original.artifact.sha256, 'older verified HTML is still cached')
+  await Promise.all([
+    assert.rejects(store.artifacts.save(store.client, original.artifact), /Connect to this computer/),
+    assert.rejects(store.artifacts.openInBrowser(store.client, original.artifact), /Connect to this computer/),
+  ])
+  assert.equal(begin.mock.callCount(), 0)
+  assert.deepEqual(opened, ['<p>Cached report</p>'])
+  finishRead(latest)
+  await nextTurn()
+  assert.equal(store.artifacts.html.get('report')?.sha256, original.artifact.sha256, 'the disconnected read cannot fill the cache')
+
+  const reconnecting = nextStream()
+  t.mock.timers.tick(1000)
+  await reconnecting
+  send({ type: 'hello', hostId: 'host', rev: 22, catchUp: 0 })
+  await store.artifacts.openInBrowser(store.client, original.artifact)
+  drop()
+  await nextTurn()
+  assert.equal(store.artifacts.connection, null)
+  await store.artifacts.save(store.client, latest.artifact)
+  await store.artifacts.openInBrowser(store.client, latest.artifact)
+  assert.equal(reads, 3, 'the matching revision is exported without a connection')
+  assert.deepEqual(saved, ['<p>New report card</p>'])
+  assert.deepEqual(opened, ['<p>Cached report</p>', '<p>New report card</p>', '<p>New report card</p>'])
+})
+
 test('a rewind shows an older artifact title and reads its HTML again', { timeout: 5000 }, async (t) => {
   const backup = artifactVersion('Before the edit', 21)
   let current = artifactVersion('After the edit', 129)

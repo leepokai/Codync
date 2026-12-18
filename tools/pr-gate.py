@@ -112,11 +112,11 @@ SENSITIVE = (
 ADVISORY = {("Claude review", "review")}
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 # (workflow, job) of the checks a release needs beyond dev's: the iPhone's macOS checks (kit.yml and ios-e2e.yml run only
-# on pull requests into main, docs/guides/test-stack.md#phones-in-ci) and the upstream agent check with every agent
-# (agent-upstream.yml, on each push to a release/* branch: docs/guides/test-stack.md#upstream-agents). A sharded job's
+# on pull requests into main, docs/guides/test-stack.md#phones-in-ci) and the upstream agent check with every agent,
+# Cursor's real turn its own job (agent-upstream.yml, on each push to a release/* branch: docs/guides/test-stack.md#upstream-agents). A sharded job's
 # checks are named "<job> · <i> of <n>" (SHARD): it has passed once each of its n shards has.
 RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "iPhone simulator"), ("iOS e2e", "iphone-reconnect"),
-                  ("agent-upstream", "check"))
+                  ("agent-upstream", "check"), ("agent-upstream", "cursor"))
 SHARD = re.compile(r"^(.+) · \d+ of (\d+)$")
 # A `fix:` title, whose Prove check must pass (prove.yml's own condition).
 FIX = re.compile(r"(?i)^fix(\(|:|!:)")

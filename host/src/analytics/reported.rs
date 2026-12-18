@@ -73,6 +73,9 @@ pub enum Reported {
     SignInFailed {
         provider: Provider,
         reason: SignInFailure,
+        /// What an `error` ran into.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cause: Option<SignInCause>,
     },
     SignedIn {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -186,6 +189,9 @@ pub enum Reported {
     SshStepAfterDisconnect,
     SshConnectProblem {
         problem: SshProblem,
+    },
+    SetupTerminalFailed {
+        reason: SetupTerminalFailure,
     },
     ComputerHeadingTapped {
         target: ComputerHeadingTarget,
@@ -508,6 +514,20 @@ pub enum SshProblem {
     Other,
 }
 
+/// Why an agent's install or sign-in terminal gave up: no answer to its start, the computer refused it, the computer's
+/// Codync is too old for it, 30 s of failed reattaching while reachable, or the computer no longer has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupTerminalFailure {
+    Start,
+    Refused,
+    OutdatedHost,
+    Reconnect,
+    Gone,
+    #[serde(other)]
+    Other,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
@@ -526,6 +546,24 @@ pub enum SignInFailure {
     Timeout,
     Verification,
     Error,
+    #[serde(other)]
+    Other,
+}
+
+/// What a sign-in that ended in `error` ran into, the same on every client (docs/reference/analytics-events.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInCause {
+    /// This build has no sign-in set up.
+    NotConfigured,
+    /// Sign-in hadn't finished loading.
+    NotReady,
+    /// Clerk couldn't be reached, or something else answered.
+    Network,
+    /// Clerk answered with an error.
+    Refused,
+    /// The provider's page or the system's sign-in sheet reported an error.
+    Provider,
     #[serde(other)]
     Other,
 }
@@ -1159,6 +1197,10 @@ mod tests {
                 json!({"event": "sign_in_failed", "app": "desktop", "provider": "hosted", "reason": "verification"}),
                 Event::SignInFailed,
             ),
+            (
+                json!({"event": "sign_in_failed", "app": "desktop", "provider": "google", "reason": "error", "cause": "network"}),
+                Event::SignInFailed,
+            ),
             (json!({"event": "signed_in", "app": "desktop", "provider": "google"}), Event::SignedIn),
             (json!({"event": "signed_in", "app": "desktop", "provider": "github"}), Event::SignedIn),
             (json!({"event": "signed_out", "app": "desktop"}), Event::SignedOut),
@@ -1246,6 +1288,10 @@ mod tests {
             (
                 json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "host_missing"}),
                 Event::SshConnectProblem,
+            ),
+            (
+                json!({"event": "setup_terminal_failed", "app": "desktop", "reason": "outdated_host"}),
+                Event::SetupTerminalFailed,
             ),
             (
                 json!({"event": "computer_heading_tapped", "app": "desktop", "target": "reconnect"}),

@@ -1,4 +1,4 @@
-import type { AnalyticsEvent, SignInFailure, SignInProvider } from './analytics'
+import type { AnalyticsEvent, SignInEnd, SignInProvider } from './analytics'
 import type { SharedFile } from './models'
 import type { SSHBridge } from './ssh'
 import type { ScreenAgentState } from './computer-access'
@@ -247,7 +247,7 @@ export interface CodyncBridge {
     state(): Promise<AccountState>
     onChange(cb: (s: AccountState) => void): () => void
     /** Why it ended without an account; null once signed in (or while another sign-in runs). */
-    signIn(provider: SignInProvider): Promise<SignInFailure | null>
+    signIn(provider: SignInProvider): Promise<SignInEnd | null>
     signOut(): Promise<void>
     /** Deletes the signed-in Codync account in Clerk; false when it couldn't (nothing changed). */
     deleteAccount(): Promise<boolean>

@@ -360,6 +360,8 @@ impl Actor {
         for id in ids {
             self.answer_permission(&id, None).await;
         }
+        crate::actions::turn_stopped(&self.hub, &self.cfg.id);
+        self.action_cards.clear();
         if let (Some(c), Some(sid)) = (&self.conn, &self.turn_session) {
             let _ = c.acp.session(sid).cancel().await;
             let unspoken = self.agent_text.is_empty() && self.tools.is_empty() && matches!(self.seg, Seg::None);

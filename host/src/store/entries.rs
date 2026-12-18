@@ -641,8 +641,9 @@ impl Store {
     }
 
     /// Permission and choice cards left `pending` by a crash or restart can never be honored (but Codync's own actions',
-    /// `crate::actions::restore`); returns how many were closed out. The user's queued messages stay queued ([`Self::queued_at_start`]); requests between bots are left
-    /// to `chat::team::restart`, which sends them again or tells their senders.
+    /// `crate::actions::restore`); returns how many were closed out. The user's queued messages stay queued
+    /// ([`Self::queued_at_start`]); requests between bots are left to `chat::team::restart`, which sends them again or
+    /// tells their senders.
     pub fn expire_pending(&self) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();

@@ -271,23 +271,27 @@ fn finish(hub: &Hub, row: &ActionRow, done: &Result<Value>, restored: bool) {
 
 /// A pending `row` expires with its card: `why`, the call's answer.
 fn expire(hub: &Hub, row: &ActionRow, category: &str, why: &str) {
+    close(hub, row, ActionState::Expired, "expired", &error(category, why));
+}
+
+/// A pending `row` ends `to` unanswered, its card showing `status`; `result`, the call's answer.
+fn close(hub: &Hub, row: &ActionRow, to: ActionState, status: &str, result: &Value) {
     let card = row.card.as_deref().and_then(|id| hub.store.entry(id));
     let data = card.as_ref().map(|card| {
         let mut data = card.data.clone();
-        data["status"] = "expired".into();
+        data["status"] = status.into();
         data
     });
-    let result = error(category, why);
     let change = Move {
         id: &row.id,
         from: ActionState::Pending,
-        to: ActionState::Expired,
-        result: Some(&result),
+        to,
+        result: Some(result),
         card: card.as_ref().zip(data.as_ref()).map(|(card, data)| (card.id.as_str(), data)),
     };
     match hub.move_action(&change) {
         Ok(true) => {
-            crate::analytics::stored_action(hub, &row.kind, "expired", false);
+            crate::analytics::stored_action(hub, &row.kind, to.as_str(), false);
             settled(hub, row);
         }
         Ok(false) => {}
@@ -300,6 +304,13 @@ pub fn turn_ended(hub: &Hub, bot: &str, restarted: bool) {
     let why = if restarted { RESTARTED } else { TURN_ENDED };
     for row in pending_of(hub, bot) {
         expire(hub, &row, "expired", why);
+    }
+}
+
+/// The user stopped `bot`'s turn: its pending actions are refused, their cards cancelled, as a press on Deny would.
+pub fn turn_stopped(hub: &Hub, bot: &str) {
+    for row in pending_of(hub, bot) {
+        close(hub, &row, ActionState::Denied, "cancelled", &error("denied", DENIED));
     }
 }
 

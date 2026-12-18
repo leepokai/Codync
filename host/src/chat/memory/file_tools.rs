@@ -21,7 +21,7 @@ pub fn definitions() -> [Value; 2] {
         }),
         json!({
             "name": "edit_memory",
-            "description": "Change one of your memory files: MEMORY.md (one short line per rule or fact, in every session) or a note (one topic, frontmatter description: first, at most 2,000 tokens; in its topic's folder: <topic>/feedback/ for how the user wants that work done, <topic>/decisions.md for decisions and fixes, <topic>/reference/ for where things are). Give append to add a line, old and new to replace text that appears once, content to write the whole file (a new note), or delete. Changing or taking out lines works only in a turn the user started in your own chat.",
+            "description": "Change one of your memory files: MEMORY.md (one short line per rule or fact, in every session) or a note (one topic, frontmatter description: first, about 2,000 tokens at most; in its topic's folder: <topic>/feedback/ for how the user wants that work done, <topic>/decisions.md for decisions and fixes, <topic>/reference/ for where things are). Give append to add a line, old and new to replace text that appears once, content to write the whole file (a new note), or delete. Outside the user's own chat you can only add.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -129,6 +129,12 @@ fn edit(hub: &Hub, cfg: &BotConfig, actor: &str, args: &Value) -> Result<Value> 
     );
     let writer =
         Writer { author: Author::Bot, bot: Some(cfg), cause, message: message.as_deref(), session: session.as_deref() };
-    files::write(hub, layer.as_deref(), name, after.as_deref(), expected.as_deref(), writer)?;
-    Ok(json!({"status": "saved", "file": name}))
+    let saved = files::write(hub, layer.as_deref(), name, after.as_deref(), expected.as_deref(), writer)?;
+    if saved.warnings.is_empty() {
+        return Ok(json!({"status": "saved", "file": name}));
+    }
+    // Sizes and a note's description are recommendations: the change stands, and the bot hears what to tidy.
+    let codes: Vec<&str> = saved.warnings.iter().map(|w| w.code()).collect();
+    let said: Vec<&str> = saved.warnings.iter().map(|w| w.message()).collect();
+    Ok(json!({"status": "saved", "file": name, "warnings": codes, "note": said.join(" ")}))
 }

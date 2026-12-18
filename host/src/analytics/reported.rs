@@ -73,6 +73,9 @@ pub enum Reported {
     SignInFailed {
         provider: Provider,
         reason: SignInFailure,
+        /// What an `error` ran into.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cause: Option<SignInCause>,
     },
     SignedIn {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -506,6 +509,24 @@ pub enum SignInFailure {
     Timeout,
     Verification,
     Error,
+    #[serde(other)]
+    Other,
+}
+
+/// What a sign-in that ended in `error` ran into, the same on every client (docs/reference/analytics-events.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInCause {
+    /// This build has no sign-in set up.
+    NotConfigured,
+    /// Sign-in hadn't finished loading.
+    NotReady,
+    /// Clerk couldn't be reached, or something else answered.
+    Network,
+    /// Clerk answered with an error.
+    Refused,
+    /// The provider's page or the system's sign-in sheet reported an error.
+    Provider,
     #[serde(other)]
     Other,
 }
@@ -1137,6 +1158,10 @@ mod tests {
             (json!({"event": "sign_in_started", "app": "desktop", "provider": "apple"}), Event::SignInStarted),
             (
                 json!({"event": "sign_in_failed", "app": "desktop", "provider": "hosted", "reason": "verification"}),
+                Event::SignInFailed,
+            ),
+            (
+                json!({"event": "sign_in_failed", "app": "desktop", "provider": "google", "reason": "error", "cause": "network"}),
                 Event::SignInFailed,
             ),
             (json!({"event": "signed_in", "app": "desktop", "provider": "google"}), Event::SignedIn),

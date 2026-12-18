@@ -58,6 +58,13 @@ export type SignInProvider = 'apple' | 'google' | 'github'
 
 /** Why a sign-in ended without an account. */
 export type SignInFailure = 'cancelled' | 'timeout' | 'verification' | 'error'
+/** What a sign-in that ended in `error` ran into, the same on every client (docs/reference/analytics-events.md). */
+export type SignInCause = 'not_configured' | 'not_ready' | 'network' | 'refused' | 'provider' | 'other'
+/** Why a sign-in ended without an account (`sign_in_failed`): `cause` only with `error`. */
+export interface SignInEnd {
+  reason: SignInFailure
+  cause?: SignInCause
+}
 
 /** What carried a voice call: on-device speech, a realtime model, or cloud transcription and speech. */
 export type VoiceCallEngine = 'on_device' | 'openai' | 'gemini' | 'cloud'
@@ -84,7 +91,7 @@ export type AnalyticsEvent =
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */
   | { event: 'computer_access_resumed'; page: AccessPage; advanced: boolean }
   | { event: 'sign_in_started'; provider: SignInProvider }
-  | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure }
+  | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure; cause?: SignInCause }
   | { event: 'signed_in'; provider?: SignInProvider }
   | { event: 'signed_out' }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }

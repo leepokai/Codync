@@ -102,7 +102,7 @@ impl Inflight {
         store
             .get::<Self>(bot)
             .inspect_err(|failed| {
-                tracing::warn!(bot, reason = failed.reason.name(), "a running turn's row didn't read")
+                tracing::warn!(bot, reason = failed.reason.name(), "a running turn's row didn't read");
             })
             .ok()
             .flatten()

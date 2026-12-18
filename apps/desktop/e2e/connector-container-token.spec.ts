@@ -5,10 +5,11 @@ import { api, attach, openPage } from './sandbox.ts'
 type Connector = { id: string; name: string; kind: string; command: string | null; keys: string[]; registryName: string | null }
 const registryName = 'io.github.github/github-mcp-server'
 
-/** GitHub's containers running on this computer: the check after Connect starts one in the background. */
+/** The ids of GitHub's containers running on this computer: the check after Connect starts one in the background. */
 function containers() {
   try {
-    return execFileSync('docker', ['ps', '--format', '{{.Image}}']).toString().split('\n').filter((image) => image.includes('github-mcp-server'))
+    return execFileSync('docker', ['ps', '--format', '{{.ID}} {{.Image}}']).toString().split('\n')
+      .filter((line) => line.includes('github-mcp-server')).map((line) => line.split(' ')[0])
   } catch {
     return [] // Docker's daemon isn't running: no container can be.
   }
@@ -20,7 +21,8 @@ test('the GitHub container connector asks for its token and keeps it as env', as
   // The host's check after Connect may take its whole 90 s to pull and start the container.
   test.setTimeout(180_000)
   const { browser, page } = await attach()
-  let connected = false
+  // Those running before Connect are someone else's (another sandbox, the user's own Codync): not waited for.
+  let before: string[] | undefined
   const ours = async () => (await api<{ items: Connector[] }>(page, 'connectors', {})).items.filter((c) => c.registryName === registryName || c.name === 'GitHub')
   try {
     const info = await api<{ options: { kind: string; missing?: string | null }[] }>(page, 'connectorInfo', { registryName })
@@ -40,8 +42,8 @@ test('the GitHub container connector asks for its token and keeps it as env', as
     const token = sheet.getByPlaceholder('token', { exact: true })
     await expect(token).toBeVisible()
     await token.fill('e2e-issue-711-token')
+    before = containers()
     await sheet.getByRole('button', { name: 'Connect', exact: true }).click()
-    connected = true
     await expect.poll(async () => (await ours()).length, { timeout: 60_000 }).toBe(1)
     // The check that starts the container ends here, not inside the next spec (see the finally).
     await expect(sheet.getByText('Connecting…', { exact: true })).toHaveCount(0, { timeout: 100_000 })
@@ -54,7 +56,7 @@ test('the GitHub container connector asks for its token and keeps it as env', as
     for (const c of await ours().catch(() => [])) await api(page, 'removeConnector', { id: c.id }).catch(() => {})
     // A container starting or stopping changes the network interfaces, which blanks a page loading then
     // (`net::ERR_NETWORK_CHANGED`): it ends here, before this reload and the next spec's.
-    if (connected) await expect.poll(containers, { timeout: 30_000 }).toEqual([])
+    if (before) await expect.poll(() => containers().filter((id) => !before!.includes(id)), { timeout: 30_000 }).toEqual([])
     await page.reload()
     await browser.close()
   }

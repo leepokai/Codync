@@ -319,9 +319,8 @@ fn put(source: &Path, at: &Path) -> Result<(How, Option<String>)> {
 /// Mode), a folder gets a junction, which needs none and is as live, and a file a hard link, or a copy where that
 /// fails (another volume); both come back with the sum of what was put there.
 fn put_with(source: &Path, at: &Path, link: impl FnOnce(&Path, &Path) -> Result<()>) -> Result<(How, Option<String>)> {
-    let error = match link(source, at) {
-        Ok(()) => return Ok((How::Link, None)),
-        Err(error) => error,
+    let Err(error) = link(source, at) else {
+        return Ok((How::Link, None));
     };
     if !crate::analytics::LinkFailure::privilege_not_held(&error) {
         return Err(error);

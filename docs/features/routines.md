@@ -208,7 +208,7 @@ the answer, as a message to it reopens it, and what it comes to then is reported
 (`sources::run_over`). A run waiting on its answer counts as asking: it isn't nudged as finished meanwhile. The wait
 counts toward the run's time limit, from its start: a run past it ends timed out, and an answer that comes after
 reopens it as above. The answer is quoted in the thread as words passed on by Codync, framed as another bot's answer,
-never the user's. Its round counts toward **Limit bot-to-bot rounds** as a chat's reply turn does: a request the run
+never the user's. Its round counts toward **Limit conversation rounds** as a chat's reply turn does: a request the run
 sends after it is one more round. An answer from another computer under `auto` or
 `ask` comes to the run too, whose turn on it is held to that ceiling. A run that was
 stopped, or whose thread is gone, leaves the answer to the chat. A request to a session, an agent on another

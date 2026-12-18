@@ -7,7 +7,7 @@ mod hello;
 mod inbound;
 mod outbox;
 
-use crate::guard::{self, Guard};
+use crate::guard::Guard;
 use crate::reach::{Held, Reach};
 use crate::roster::{self, Change, Role, Roster};
 use crate::rules::{self, Rule};
@@ -341,7 +341,6 @@ impl Node {
         {
             letter.hops = hops.saturating_add(1);
         }
-        guard::check_hops(letter.hops).map_err(anyhow::Error::msg)?;
         let roster = locked(&self.inner.roster).clone();
         let id = match &roster {
             None => self.id(),
@@ -360,7 +359,7 @@ impl Node {
         let answer = if local {
             Ok(self.inner.take(id, envelope.clone()).await)
         } else {
-            self.inner.call(id, &Request::Deliver { envelope: envelope.clone() }).await
+            self.inner.call(id, &Request::deliver(envelope.clone())).await
         };
         match answer {
             Ok(Response::Stored) => Ok(Sent::Delivered),

@@ -147,8 +147,9 @@ A computer in several networks runs one node per network, each with its own key,
 
 - Letters, not calls: the sender goes on at once and the reply arrives as a new turn. Nothing waits on another
   agent, so an idle or busy agent costs nothing.
-- The receiving computer enforces the budget: 8 handoffs per chain, a burst of 5 letters per pair of agents then
-  one every 2 minutes, the same words twice within 10 minutes refused. Notices don't wake anyone. Letter ids make
+- The receiving computer enforces the budget: a burst of 5 letters per pair of agents then one every 2 minutes, the
+  same words twice within 10 minutes refused. A chain's handoffs are counted, not capped (the 8-handoff cap went in
+  0.6): the receiving app holds its own brake on rounds. Notices don't wake anyone. Letter ids make
   retries arrive once.
 - `reply_to` and `meta` carry collaboration modes (hand-off, review, broadcast) without changing the protocol.
 - Who can take a letter (`Reach`): a Codync bot (the host starts its turn), a Claude Code session (its inbox

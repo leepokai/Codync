@@ -159,10 +159,12 @@ that was off learns of a removal.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
   that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). A reply
   reaches its request even when the asking bot was renamed or hidden meanwhile. The chain's hop count travels
-  across computers (replies carry it back, one more handoff each), and the receiving computer enforces its own budgets:
-  8 handoffs per chain (unlike a chain between one computer's bots, which has no hop limit, only the
-  [usage brake](bot-collaboration.md#limits)), a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
-  10 minutes refused. A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
+  across computers (replies carry it back, one more handoff each), never capped by the network: the bot a chain
+  reaches holds its own **Limit conversation rounds** (off by default, `team::limit::rounds` in `remote::requested`,
+  [usage brakes](usage-limits.md#usage-brakes)), and refuses a letter past it with the reason. The receiving computer
+  enforces its own budgets: a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
+  10 minutes refused. (Before 2.65.0 the network also stopped a chain after 8 handoffs, `guard::MAX_HOPS`; an older
+  computer keeps doing so until it updates.) A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
   offers is kept to its first 200 agents, names cut to 80 bytes and descriptions to 1 KiB. A letter that isn't a
   request (a notice, or a reply nobody waits for after a restart) shows as a "Note from …" notice in the bot's chat.
 - Coding agents' sessions on this computer that aren't Codync bots get a Network address and a mailbox from
@@ -459,7 +461,13 @@ answer that gets past it. The bot's private chat is never held: an answer below 
 the bot's side session in that conversation, never into the chat (`team::send_reply`), and the line the chat gets about
 a held request doesn't quote it. A held side session may message this computer's bots and threads: the conversation it
 opens keeps its level as a floor (`Conversation::floor`), so the words never reach a freer session. A letter to another
-computer from a held turn is still refused, since the level doesn't travel with it yet. When the conversation settles,
+computer carries the level too (`Letter::level`, `ceilings.carried`): the receiving computer opens its conversation at
+that floor (`Message::level`, `remote::requested`), so its side session is held to the stricter of its own rule for
+the sender and the level the letter carries, which can only make it stricter. Such a letter goes as its own request
+(`deliverHeld`, codync-network 0.6), which a computer from before 2.65.0 can't read: it waits in the outbox as for a
+computer that is away, and goes once that computer updates, so it is never taken unheld. A held turn's message to a
+coding agent's session or a cloud assistant is refused, here and on another computer: neither can be held to a level.
+When the conversation settles,
 the side session's conclusion wakes the chat at the chat's own mode, marked as the sender's words
 ([conclusions](bot-collaboration.md#how-a-message-runs)).
 

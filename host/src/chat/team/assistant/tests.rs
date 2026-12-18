@@ -243,6 +243,7 @@ async fn an_answer_from_another_computer_waits_in_the_replies() {
         hops: 1,
         meta: Some(json!({"codync": status})),
         access: Access::Allow,
+        level: Access::Allow,
     };
     tx.send(answer("l1", "all green", "completed")).await.unwrap();
     tx.send(answer("l2", "Couldn't finish: tests fail", "failed")).await.unwrap();
@@ -507,6 +508,7 @@ async fn letters_from_another_computer_wait_in_a_sessions_mailbox() {
         hops: 1,
         meta: None,
         access: Access::Allow,
+        level: Access::Allow,
     };
     // Cloud assistants are off here, so the cloud assistant's letter through another computer stays out.
     tx.send(letter(&format!("{HANDLE}@laptop"), "from the cloud")).await.unwrap();

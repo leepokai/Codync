@@ -310,7 +310,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 46] = [
+pub const FIELDS: [Field; 45] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -345,7 +345,6 @@ pub const FIELDS: [Field; 46] = [
     Field::Limit(LimitKey::BackgroundNearLimit),
     Field::Limit(LimitKey::WaitingRequests),
     Field::Limit(LimitKey::WaitingTasks),
-    Field::Limit(LimitKey::ThreadMessages),
     Field::Limit(LimitKey::FollowUpChain),
     Field::Limit(LimitKey::WaitingFollowUps),
     Field::Limit(LimitKey::RoutineQueue),

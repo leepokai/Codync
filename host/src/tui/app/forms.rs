@@ -771,8 +771,8 @@ mod tests {
         let f = press(&mut app, f, [KeyCode::Tab]);
         assert_eq!(
             f.field,
-            at + 13,
-            "past the fields it doesn't have: Worktree per thread, this one, the two usage brakes and the ten limits"
+            at + 12,
+            "past the fields it doesn't have: Worktree per thread, this one, the two usage brakes and the nine limits"
         );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (folder, json!({})));

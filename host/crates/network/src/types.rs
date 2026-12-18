@@ -101,6 +101,9 @@ pub struct Letter {
     /// Handoffs so far in this chain; 0 when a person started it.
     pub hops: u8,
     pub meta: Option<Value>,
+    /// The level the sending agent's turn was held to (`allow`: free). The receiving computer holds its agent's work
+    /// on the letter to the stricter of this and its own rule for the sender, so a level only ever travels stricter.
+    pub level: Access,
 }
 
 impl Letter {
@@ -114,6 +117,7 @@ impl Letter {
             reply_to: None,
             hops: 0,
             meta: None,
+            level: Access::Allow,
         }
     }
 
@@ -136,6 +140,12 @@ impl Letter {
     }
 
     #[must_use]
+    pub fn level(mut self, level: Access) -> Self {
+        self.level = level;
+        self
+    }
+
+    #[must_use]
     pub fn meta(mut self, meta: Value) -> Self {
         self.meta = Some(meta);
         self
@@ -143,8 +153,8 @@ impl Letter {
 
     /// The letter as it goes on the wire: the receiving computer knows the sender by its key.
     pub(crate) fn seal(self, sent_at: u64) -> Envelope {
-        let Self { id, from, to, body, wake, reply_to, hops, meta } = self;
-        Envelope { id, from, to: to.agent, body, wake, reply_to, hops, meta, sent_at }
+        let Self { id, from, to, body, wake, reply_to, hops, meta, level } = self;
+        Envelope { id, from, to: to.agent, body, wake, reply_to, hops, meta, sent_at, level }
     }
 }
 
@@ -162,13 +172,22 @@ pub struct Message {
     /// What this computer's rules say of its sender: the ceiling the agent works on the letter
     /// under, if any (never `Deny`: such a letter isn't taken).
     pub access: Access,
+    /// The level the sender's turn was held to, which it carried ([`Letter::level`]): never `Deny`. The agent works
+    /// on the letter under the stricter of this and `access`.
+    pub level: Access,
 }
 
 impl Envelope {
+    /// The level it carries, as this computer takes it: `deny` is no level a sender holds a turn to, so `ask`.
+    pub(crate) fn carried(&self) -> Access {
+        self.level.min(Access::Ask)
+    }
+
     /// The letter as the agent gets it, from the computer that sent it.
     pub(crate) fn open(self, computer: String, access: Access) -> Message {
-        let Self { id, from, to, body, wake, reply_to, hops, meta, sent_at: _ } = self;
-        Message { id, from: Address { agent: from, computer }, to, body, wake, reply_to, hops, meta, access }
+        let level = self.carried();
+        let Self { id, from, to, body, wake, reply_to, hops, meta, sent_at: _, level: _ } = self;
+        Message { id, from: Address { agent: from, computer }, to, body, wake, reply_to, hops, meta, access, level }
     }
 }
 

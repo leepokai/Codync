@@ -18,10 +18,11 @@ pub const MAX_RULES: usize = 100;
 /// `Auto` and `Ask` are ceilings on how the agent works on the letter, never a way to work more
 /// freely than it is set to. Only an agent the app runs can be held to one, so a letter under a
 /// ceiling to any other agent is refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Access {
     /// Taken as the agent is set to work.
+    #[default]
     Allow,
     /// Taken; the agent does by itself only what it judges safe and asks its user about the rest.
     Auto,
@@ -44,6 +45,11 @@ impl Access {
     /// Whether the agent has to be held to a ceiling for a letter at this level.
     pub fn is_ceiling(self) -> bool {
         matches!(self, Self::Auto | Self::Ask)
+    }
+
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if takes a reference")]
+    pub(crate) fn is_allow(&self) -> bool {
+        *self == Self::Allow
     }
 }
 

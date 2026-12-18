@@ -1,14 +1,15 @@
 //! The usage brake: a chain of bot work with no message of the user's in between (a reply turn handing on, a report
 //! adding the next task) goes on as long as it needs, but pauses once an agent it runs on is past its bot's
 //! `pauseNearLimitPercent` of its plan, where that bot has Pause bot-to-bot work near usage limit on (off by default). The pause leaves one notice in the bot's chat whose Continue button
-//! (`continueChain`) sends the bot "Continue" as the user, which starts a fresh chain.
+//! (`continueChain`) sends the bot "Continue" as the user, which starts a fresh chain. And the user's brake on rounds
+//! ([`rounds`]), also off by default.
 
 use crate::LockExt;
 use crate::agent::fallback;
 use crate::analytics::{self, Event};
 use crate::chat::messages;
 use crate::hub::Hub;
-use crate::store::{BotConfig, EntryKind, Lane, now_ms};
+use crate::store::{BotConfig, EntryKind, Lane, LimitKey, now_ms};
 use crate::usage;
 use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
@@ -64,6 +65,23 @@ pub fn brake<'a>(
         return Err(PAUSED);
     }
     Ok(hops)
+}
+
+/// A message `hops` handoffs into its chain is about to reach `receiver` (a bot, or a thread, whose bot's limits hold):
+/// refused past that bot's `limits.conversationRounds` (Limit conversation rounds, off by default), the one brake on the
+/// rounds of a chain across every conversation, other computers' included. The refusal, for the sender.
+pub fn rounds(hub: &Hub, receiver: &BotConfig, hops: u8) -> Result<(), String> {
+    let owner = (receiver.owner() != receiver.id).then(|| hub.store.bot(receiver.owner()).ok().flatten()).flatten();
+    let limits = owner.as_ref().map_or(&receiver.limits, |row| &row.config.limits);
+    let Some(max) = limits.count(LimitKey::ConversationRounds).filter(|max| usize::from(hops) > *max) else {
+        return Ok(());
+    };
+    analytics::capture(hub, Event::ConversationRoundsLimited, Map::from_iter([("limit".into(), json!(max))]));
+    let name = owner.as_ref().map_or(&receiver.name, |row| &row.config.name);
+    Err(format!(
+        "this chain of messages already went {max} rounds, the most {name} takes (its Limit conversation rounds): tell \
+         your user where things stand and end your turn"
+    ))
 }
 
 /// `turn`'s running turn, acting in `chat`, `hops` handoffs in, was paused: the user's notice, once a turn.

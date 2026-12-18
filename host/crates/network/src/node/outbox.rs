@@ -48,7 +48,7 @@ impl Inner {
         tokio::spawn(async move {
             let mut left = waiting.into_iter();
             while let Some(q) = left.next() {
-                match self.call(id, &Request::Deliver { envelope: q.envelope.clone() }).await {
+                match self.call(id, &Request::deliver(q.envelope.clone())).await {
                     Ok(Response::Refused { reason }) => {
                         // ponytail: dropped with a log line; a delivery-report channel when the host needs it.
                         tracing::warn!(id = %q.envelope.id, reason, "a waiting letter was refused");

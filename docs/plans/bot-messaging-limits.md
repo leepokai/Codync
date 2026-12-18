@@ -2,6 +2,12 @@
 
 > Superseded in part (2.61.0): another bot's `message_bot` request is no longer a task or an exchange notice; it is
 > answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
+>
+> Superseded in part (2.65.0): the opt-in rounds brake is now **Limit conversation rounds** (`conversationRounds`, was
+> `botRounds`): one brake on the bot a chain reaches, across every conversation (other computers', threads' too), which
+> replaces the network's 8 handoffs (`guard::MAX_HOPS`, deleted) and `threadMessages` (deleted); how often agents talk
+> is otherwise prompt guidance ([round limits](conversations.md#round-limits),
+> [usage brakes](../features/usage-limits.md#usage-brakes)).
 
 **Status: proposed** (2026-12-04). Stage 1 is **built**; later stages wait for the owner. Decisions waiting for
 the owner are listed under [open questions](#open-questions).
@@ -133,9 +139,9 @@ question, and leads that work overnight (each report leading to the next task) s
   ping-pong between a lead and a bot it asks on one runs until someone stops it, bounded only by the bot's **Limit waiting requests to bots** when the user turns it on (the host-wide 64 is gone). No loop
   detection: only reply turns hand on (a bot answering a request messages no one, so two coordinators messaging each
   other are two such chains, not a new path), and a lead's round is the work the user asked for.
-- **Another computer** keeps the network's own 8 handoffs (`codync-network`'s `guard::MAX_HOPS`, a published crate);
-  a chain to one checks only the sender's usage, and one already 8 handoffs in is refused before sending
-  (`remote::message`: no request opened, the bot told to ask its user), so it has no Continue.
+- **Another computer** kept the network's own 8 handoffs (`codync-network`'s `guard::MAX_HOPS`) until 2.65.0; that
+  cap is gone, and the receiving bot's **Limit conversation rounds** (off by default) is the one brake on a chain
+  there, checked on its own computer.
 
 ### 4. Not a user setting now
 

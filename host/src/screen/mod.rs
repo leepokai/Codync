@@ -113,7 +113,7 @@ struct Control {
 pub enum ScreenError {
     /// The helper couldn't answer the viewer's offer.
     Answer,
-    /// The screen's capture stopped (Linux: PipeWire, or the X display).
+    /// The screen's capture stopped (Linux: `PipeWire`, or the X display).
     Capture,
     /// The H.264 encoder failed.
     Encode,
@@ -215,10 +215,12 @@ impl Viewer {
         self.state == ViewerState::Connected
     }
 
-    fn expired(&self, now: i64) -> bool {
+    fn failed(&self) -> bool {
         matches!(self.state, ViewerState::Failed(_))
-            || self.ice.expires_at <= now
-            || (!self.started() && self.pending_until <= now)
+    }
+
+    fn expired(&self, now: i64) -> bool {
+        self.failed() || self.ice.expires_at <= now || (!self.started() && self.pending_until <= now)
     }
 }
 

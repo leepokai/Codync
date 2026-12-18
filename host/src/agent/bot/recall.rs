@@ -15,8 +15,8 @@ use std::time::Duration;
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recalled {
-    pub(super) text: String,
-    pub(super) attachments: Value,
+    pub(crate) text: String,
+    pub(crate) attachments: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) reply_to: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -48,7 +48,7 @@ impl Recalled {
     }
 
     /// What the saved message `data` brings back.
-    fn of(data: &Value) -> Self {
+    pub(crate) fn of(data: &Value) -> Self {
         Self {
             text: data["text"].as_str().unwrap_or_default().to_owned(),
             attachments: if data["attachments"].is_array() { data["attachments"].clone() } else { json!([]) },

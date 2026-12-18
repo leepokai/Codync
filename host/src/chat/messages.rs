@@ -32,8 +32,9 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
         data["plan"] = true.into();
     }
     let aside = data["side"] == true || data["plan"] == true;
-    // A group has no agent of its own to queue behind: its message is simply sent.
-    data["status"] = (if cfg.is_group() || aside { "sent" } else { "queued" }).into();
+    // A group queues only when all concurrency slots or target members are busy; an idle @-target dispatches directly.
+    let group_queued = cfg.is_group() && !aside && crate::chat::group::should_queue_message(hub, cfg, &data);
+    data["status"] = (if aside || (cfg.is_group() && !group_queued) { "sent" } else { "queued" }).into();
     // An aside takes the turn the chat is on: a new one would read as the running turn to every client.
     let turn = if aside { hub.store.live_turn(&cfg.id) } else { hub.store.max_turn(&cfg.id) + 1 };
     let e = hub
@@ -63,8 +64,12 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     report_skills(hub, cfg, e);
     let lane = Lane::main(&cfg.id);
     if cfg.is_group() {
-        // Each member reads it in its room prompt (`chat::group`).
-        crate::chat::group::start(hub, cfg, lane);
+        // Queued group messages wait for a free concurrency slot or idle target; sent ones dispatch straight away.
+        if e.data["status"] == "queued" {
+            crate::chat::group::enqueue_user(hub, cfg, e);
+        } else {
+            crate::chat::group::dispatch_sent(hub, cfg, lane, &e.id);
+        }
     } else {
         // `/skill …` reaches the agent as "read this skill first"; the chat keeps what was typed.
         let prompt = crate::chat::prompt::of_entry(hub, cfg, e);

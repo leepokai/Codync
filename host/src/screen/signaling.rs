@@ -262,13 +262,6 @@ impl Screen {
         }
     }
 
-    /// Ends `session`'s candidate stream with `message`, as it closes: closing isn't failing.
-    pub(super) fn end_signaling(&self, session: &str, message: &str) {
-        if let Some(viewer) = self.sessions.locked().get(session) {
-            viewer.end_signaling(message);
-        }
-    }
-
     /// Candidate delivery ends with the channel; established media has its own lifetime.
     fn signaling_disconnected(&self, session: &str) -> bool {
         let mut sessions = self.sessions.locked();

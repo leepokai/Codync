@@ -154,6 +154,9 @@ struct Viewer {
     pending_until: i64,
     link_id: u64,
     signaling: Option<signaling::Signaling>,
+    /// Someone asked to close it: it counts as expired, so its watcher retries the close until the helper acknowledges,
+    /// without the outcome turning `failed`.
+    closing: bool,
     /// The encoding the helper was last told to use, and what picks the next.
     tuner: quality::Tuner,
     /// What the helper's `stats` reports added up to.
@@ -221,7 +224,7 @@ impl Viewer {
     }
 
     fn expired(&self, now: i64) -> bool {
-        self.failed() || self.ice.expires_at <= now || (!self.started() && self.pending_until <= now)
+        self.closing || self.failed() || self.ice.expires_at <= now || (!self.started() && self.pending_until <= now)
     }
 }
 

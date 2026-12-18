@@ -389,7 +389,7 @@ fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
                 Some("closed") => screen.remove_session(session),
                 Some("failed") => {
                     let error = super::ScreenError::from_helper(msg["params"]["error"].as_str());
-                    tracing::warn!(session, ?error, "the screen helper ended a session whose stream failed");
+                    tracing::warn!(session, kind = ?error, "the screen helper ended a session whose stream failed");
                     screen.session_failed(session, error)
                 }
                 Some("connected") => {

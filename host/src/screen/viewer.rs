@@ -62,6 +62,7 @@ impl Screen {
                     pending_until: now + 60_000,
                     link_id: link.id,
                     signaling: trickle.then(super::signaling::Signaling::new),
+                    closing: false,
                 },
             );
             Ok(result)
@@ -140,7 +141,10 @@ impl Screen {
     }
 
     pub async fn close(&self, session: &str) -> Result<()> {
-        self.end_signaling(session, "screen session closed");
+        if let Some(viewer) = self.sessions.locked().get_mut(session) {
+            viewer.closing = true;
+            viewer.end_signaling("screen session closed");
+        }
         let link = self.link.locked().clone();
         if let Some(link) = link {
             link.request("close", json!({"session": session})).await?;

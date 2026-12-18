@@ -83,7 +83,9 @@ mod tests {
             store.set_session(id, session).unwrap();
         }
         store.kv_set("fallback.on.on-fallback", "claude").unwrap();
-        store.kv_set("turn.inflight.mid-turn", &crate::store::now_ms().to_string()).unwrap();
+        store
+            .update_entries_kv(&[], &[], &[], &[crate::agent::bot::running_row("mid-turn", crate::store::now_ms())])
+            .unwrap();
         assert_eq!(holding_sessions(&store), BTreeSet::from(["ran".to_owned()]));
     }
 }

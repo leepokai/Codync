@@ -180,9 +180,6 @@ pub enum ApprovalsStage {
     /// A bot's stored mode was an agent's that its new agent lacks, and it was rewritten to the stand-in it runs in, so
     /// every client shows the mode in effect.
     StandIn,
-    /// A session taken over from the last host came without its modes (a host older than the fix that keeps them),
-    /// so the bot's mode was asked for as it is rather than refused.
-    Unread,
 }
 
 /// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
@@ -191,6 +188,22 @@ pub enum ApprovalsStage {
 pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool) {
     let p = Map::from_iter([("agent".to_owned(), agent.into()), ("cleared".to_owned(), cleared.into())]);
     capture(hub, Event::BotModelDropped, p);
+}
+
+/// Reports handoff state that didn't read at start; never its key or value.
+pub(crate) fn handoff_restore_failed(hub: &Hub, failed: &crate::store::Unreadable) {
+    tracing::warn!(
+        kind = failed.kind,
+        version = failed.version,
+        reason = failed.reason.name(),
+        "handoff state didn't read"
+    );
+    let mut p =
+        Map::from_iter([("kind".to_owned(), failed.kind.into()), ("reason".to_owned(), failed.reason.name().into())]);
+    if let Some(version) = failed.version {
+        p.insert("version".to_owned(), version.into());
+    }
+    capture(hub, Event::HandoffRestoreFailed, p);
 }
 
 /// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
@@ -204,7 +217,6 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Save => "save",
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
-        ApprovalsStage::Unread => "unread",
     };
     p.insert("stage".into(), stage.into());
     capture(hub, Event::ApprovalsSyncFailed, p);

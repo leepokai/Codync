@@ -1,7 +1,7 @@
 # Host handoff state: the database as the source of truth
 
 **Status: approved** (2026-12-12; the owner approved the design and every recommendation, see
-[decisions](#decisions)). Phases 0, 1 and 2 are **Built**; phases 3 and 4 are not built yet. The owner asked for the host's in-memory working state to be recorded through one
+[decisions](#decisions)). Phases 0, 1 and 2 are **Built**; phase 3 is being built (its part (a) is **Built**); phase 4 is not built yet. The owner asked for the host's in-memory working state to be recorded through one
 database mechanism, so that whatever a new host needs from the old one goes through a single consistent design and
 fewer things are forgotten ("盡量把在 RAM 裡面的工作狀態都 DUMP 出來透過統一 DB 架構紀錄，未來 host 有新的需要交接的資料也可以透過一致化的架構減少錯誤").
 
@@ -132,13 +132,13 @@ pub(crate) trait Durable: Serialize + DeserializeOwned {
 }
 ```
 
-- **Storage.** A `durable(kind TEXT, key TEXT, version INTEGER, value TEXT, rev INTEGER, PRIMARY KEY(kind, key))`
-  table for the per-key state that today sits in `kv` (actor rows, ceilings, the network outbox's index). Stored
+- **Storage.** A `durable(kind TEXT, key TEXT, version INTEGER, value TEXT, PRIMARY KEY(kind, key))`
+  table (no `rev`: clients never sync these rows) for the per-key state that today sits in `kv` (actor rows, ceilings, the network outbox's index). Stored
   actions get their own table ([below](#approval-cards-as-stored-actions)), because they are queried by status. Rows
   that already live in their own tables (`entries`, `workflow_*`, the task box) adopt the `Durable` versioning only
   where they hold a JSON blob.
-- **Writes** go through `Store::put<D: Durable>(key, &D)` and `Store::put_with(tx, …)`, so a state change and the entry it
-  causes are saved in one transaction (as `update_entries_kv` already does for entries and kv).
+- **Writes** go through `Store::put<D: Durable>(key, Option<&D>)` (none deletes), and a `Put` handed to
+  `update_entries_kv`, so a state change and the entry it causes are saved in one transaction.
 - **Reads.** `Store::get<D: Durable>(key) -> Result<Option<D>>` runs the upgrade chain from the stored version. **A row
   that won't decode is an error that is logged and reported** (`handoff_restore_failed`, `kind`, `version`), never
   `None`. A row whose version is **newer** than this host knows (a downgrade) is left in place, unread, and reported;
@@ -170,9 +170,13 @@ won't be re-asked) is expired, with the reason.
 
 A derive macro (`#[derive(Handoff)]`, in a small `host/crates/handoff-derive`) on `Actor` and `Conn` requires each field
 to carry one attribute: `#[handoff(durable)]`, `#[handoff(derived = "how")]`, `#[handoff(live = "intent")]`. A field
-without one is a compile error whose message names the three choices and links this page. `durable` fields are
-generated into the actor row's struct, so adding `#[handoff(durable)]` is the whole change: the row, its write, its
-read. The bug class of #948 (a new `Conn` field never reaching the record) can't be written.
+without one is a compile error whose message names the three choices and links this page. Built differently from
+the first draft: `durable` fields are not generated into the row's struct, because they don't map one to one (`seg` is
+an enum stored as the open segment, `modes` a per-session map stored as the kept session's, the cards three maps
+stored as one list). The derive lists them (`HANDOFF_DURABLE`, in test builds), and a test
+(`adopt::tests::every_durable_field_has_its_place_in_a_row`) fails when a durable field has no place in a row, or a
+row key is filled by nothing. The bug class of #948 (a new `Conn` field never reaching the record) can't be written:
+an unclassified field doesn't build, and a durable one without its row fails the test.
 
 The same rule for state outside the actor (hub services, `chat/team`, `network`) is a `tools/repo-lint.mjs` check: a
 `Mutex`/`RwLock`/`DashMap` field on a type registered as host state (`Hub`, and each service struct listed in the lint's
@@ -253,10 +257,10 @@ record is read once through an upgrade arm, then deleted.
 
 | Today | Becomes |
 | --- | --- |
-| `Kept` written at shutdown into `kv agent.kept.<bot>` | The actor row (`Durable` kind `actor`), written as it changes; `socket` written as the agent starts and `ack` with each state write; the shutdown write adds only the final `ack` as the host detaches. Version 1's upgrade arm reads an `agent.kept.*` row from a host before the change, then removes it |
-| `turn.inflight.<bot>` string mark | A field of the actor row (`turn: {started, follow_up, origin}`); `origin` also carries `host_turn`/`task_source`, so a resumed turn knows what it was |
+| `Kept` written at shutdown into `kv agent.kept.<bot>` | The actor row (`Durable` kind `actor`), written as it changes; `socket` written as the agent starts and `ack` with each state write; the shutdown write adds only the final `ack` as the host detaches. An `agent.kept.*` kv row from an older host becomes a version 0 row at open (`store::durable::import_kv`), and the upgrade arm reads it unless it lacks the session's modes or cards, which the next host can't stand in for: then the agent is stopped and its turn resumed the old way |
+| `turn.inflight.<bot>` string mark | Its own row (`Durable` kind `turn`, `{started, follow_up, hold, own_row}`), not a field of the actor row: entry writes save it in their own transaction (a relayed reply, a turn waiting to go out again), and an agent without a shim (Windows) has a turn but no actor row. `task_source` is read again from the thread's task as the turn is taken over; an older host's mark is version 0 |
 | `#[serde(default)]` on new `Kept` fields | `VERSION` + an `upgrade` arm per change |
-| `Conn::modes_unread` (a record from before #948) | An upgrade arm that marks modes unknown. It stays only as long as a released host can have written such a record |
+| `Conn::modes_unread` (a record from before #948) | Gone: the upgrade arm refuses such a record, so its agent is stopped and the turn resumed (`approvals_sync_failed` `unread` went with it) |
 | `expire_pending` expiring every card and failing every queued message | Restore step 4–5; `expire_pending` keeps only cards whose asker is gone |
 | `Answer::Codync(oneshot)`, `Cmd::Approve`, workflows' `confirm` | Stored actions (`actions::ask`) |
 | `idle_tie` → `Tie::Card` for every card | Gone for the agent's own requests (phase 1); for Codync's own once they are stored actions (phase 2) |
@@ -367,7 +371,27 @@ Each phase is its own PR into `dev`, through after-code-change.
      end-to-end press always lands after the bind).
 3. **The actor row.** `Durable`, the `durable` table, `#[derive(Handoff)]` on `Actor`/`Conn`, `Kept` and
    `turn.inflight` replaced, the queue persisted. Written as state changes, so a crashed host's agent can be adopted.
-   The shim keeps an agent on a crash ([decision 1](#decisions)).
+   The shim keeps an agent on a crash ([decision 1](#decisions)). Three pull requests:
+   (a) the mechanism with today's behavior, (b) the crash take-over, (c) bot-to-bot requests carried across it.
+   **(a) Built** (`host/src/store/durable.rs`, `host/crates/handoff-derive`):
+   - The `durable` table and `Durable` trait; `Kept` is the `actor` kind and the turn mark the `turn` kind, each at
+     version 1 with a stored sample (`host/tests/fixtures/durable/<kind>/v1.json`) read back whole by a test.
+   - Older hosts' kv rows become version 0 rows as the database opens (a range over the kv key, so it costs nothing
+     when there are none) and the kv rows go; the upgrade arms read them on the first start after the update.
+   - A row that doesn't read is reported (`handoff_restore_failed`) and let go, its agent stopped; a newer host's row
+     stays.
+   - Every field of `Actor` and `Conn` is classified. Classifying them found four the take-over dropped:
+     the user's words for the turn's memory notes, the messages it answers, all the entries it started with, and the
+     voice call it answers; the actor row carries them now.
+   - The queue: only the user's queued messages needed persisting, and phase 0 did it (queued entries handed to the
+     actor at start). The other queued kinds are queued again by their owners (follow-ups, `work::pick_up`,
+     `workflows::recover`, team `restart`), so `Actor::queue` is derived.
+   Still to build in (b), from the code as it is now: the shim keeps the agent on any disconnect; the actor row is
+   written at the flush points (and before a prompt goes out), the `ack` with it and never past an answered prompt's
+   line until the turn's end is written; entries a replayed line makes are made once; a tie or a stop is written into
+   the row as it happens, so the next host stops a tied agent; the shim's `Hello` says how far the last host acked, and
+   a row behind it isn't adopted; dropping the link without detaching kills the agent (else a host's own drop would
+   leave it running 10 minutes).
 4. **Everything else**, kind by kind: ceilings, remote waits, assistant replies, memory write credit, the network
    outbox and dedupe, sign-ins in progress (short-lived, with expiry), the remaining kv families onto `Durable`. The
    repo lint for hub service state turns on once the table of registered types is complete.
@@ -399,8 +423,9 @@ Made by the owner on 2026-12-12 ("幫我實作都使用你的建議就好": ever
 1. **The shim keeps an agent when its host crashes**, from phase 3. On any disconnect, not only `Detach`, it waits up
    to 10 minutes (as `UNATTENDED` does) for a host to attach, then stops the agent. Writing state as it changes is what
    lets the next host adopt from the database.
-2. **A stale approval fails with why.** When the target changed between the card and its execution (`hash` or
-   `data_rev` differ: the team edited, the routine deleted), the action ends `failed` saying what changed. The card is
+2. **A stale approval fails with why.** When the target changed between the card and its execution (the checks each
+   kind already had, kept in its payload: the team's `Seen` and roster, a workflow's `baseRevision`), the action ends
+   `failed` saying what changed. The card is
    not shown again.
 3. **An external effect that can't be checked ends `failed`** with "interrupted by a host restart; check before
    retrying", and the user is asked to check. It is never run again on its own.

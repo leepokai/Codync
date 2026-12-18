@@ -635,6 +635,8 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
             FailureKind::NoModel => "no_model",
             FailureKind::ModeMissing => "mode_missing",
             FailureKind::StartRace => "start_race",
+            // Cursor refused an untrusted folder (`codync_agent::trust`): its card asks the user (fixed in 2.65.0).
+            FailureKind::FolderUntrusted => "folder_untrusted",
         };
         return (kind, None);
     }

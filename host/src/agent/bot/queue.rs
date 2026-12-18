@@ -20,6 +20,7 @@ impl Actor {
     pub(super) async fn on_cmd(&mut self, cmd: Cmd, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
         match cmd {
             Cmd::RefreshTools => self.restart_stale(),
+            Cmd::FolderNotTrusted { name } => self.folder_not_trusted(&name),
             Cmd::KeeperRestarted => self.keeper_restarted().await,
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
             Cmd::TaskReport(report) => self.enqueue(Queued::TaskReport(report), done_tx).await,
@@ -634,7 +635,7 @@ impl Actor {
             self.report_turn(false, Some(e), "start_failed");
         }
         self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
-        if !self.invite_sign_in(e) {
+        if !self.invite_folder_trust(e) && !self.invite_sign_in(e) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
@@ -677,6 +678,7 @@ impl Actor {
             r.session = None;
         });
         self.wait_for_sign_in(goes_on.as_ref());
+        self.wait_for_folder_trust(goes_on.as_ref());
         self.hub.end_turn(&self.cfg.id);
     }
 

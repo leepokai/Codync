@@ -273,6 +273,10 @@ impl App {
             {
                 self.answer_kind(c);
             }
+            // A folder trust card, while it's open: before pin and new bot.
+            KeyCode::Char(c @ ('y' | 'n')) if !roster_page && self.open_folder_trust().is_some() => {
+                self.answer_folder_trust(c == 'y');
+            }
             // The chat's offer to use the project's agent settings, while it's open: before pin and new bot.
             KeyCode::Char(c @ ('p' | 'n')) if !roster_page && self.open_project_offer().is_some() => {
                 self.answer_project_offer(c == 'p');

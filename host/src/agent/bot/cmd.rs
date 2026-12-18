@@ -17,6 +17,11 @@ pub enum StartedBy {
 }
 
 pub enum Cmd {
+    /// The user said Not now on the card asking whether the bot's agent (as the chat names it: `name`) may trust its
+    /// folder (`market::folder_trust`): it stops, saying why.
+    FolderNotTrusted {
+        name: String,
+    },
     /// A connector the bot has on was edited or set up: its agent starts again for its next turn (`restart_stale`).
     RefreshTools,
     /// A cloud computer's keeper started again, forgetting the grants the agent was started with.

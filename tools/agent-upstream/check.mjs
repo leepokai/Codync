@@ -14,7 +14,7 @@ import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { pointAtMock, trustingCursor, withOldCli } from "./agents.mjs";
+import { pointAtMock, withOldCli } from "./agents.mjs";
 import { driver, sleep } from "./driver.mjs";
 import { turnOf } from "./model.mjs";
 import { stopDaemons, stopHost } from "./processes.mjs";
@@ -147,7 +147,7 @@ async function runAgent(backend, mode, scenarios, server, real) {
     const own = { ...withoutCredentials(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off" };
     const base = server === "registry" ? withOldCli(backend, own, path.join(root, "old-cli")) : own;
     env = real
-      ? { ...(backend === "cursor" ? trustingCursor(base, path.join(root, "trust")) : base), [real.key]: process.env[real.key] }
+      ? { ...base, [real.key]: process.env[real.key] }
       : { ...base, ...pointAtMock(backend, { url: mock.url, home, env: base }) };
     await startHost();
     // A real agent has no download to wait out (its CLI is installed) and every turn is paid: its scenario is its one turn.

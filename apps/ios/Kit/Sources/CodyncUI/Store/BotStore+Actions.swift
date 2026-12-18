@@ -361,6 +361,13 @@ extension BotStore {
         }
     }
 
+    /// Answers the folder trust card `entry`, which shows its spinner meanwhile.
+    public func answerFolderTrust(_ entry: Entry, trust: Bool) {
+        answer(entry, trust ? "trust" : "decline") {
+            self.upsert(try await $0.answerFolderTrust(entry.id, trust: trust))
+        }
+    }
+
     public func setHidden(_ bot: Bot, _ hidden: Bool) {
         var d = BotDraft(bot)
         d.hidden = hidden

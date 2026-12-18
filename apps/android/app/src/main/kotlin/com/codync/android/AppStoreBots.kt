@@ -100,6 +100,11 @@ fun AppStore.saveGroup(draft: GroupDraft, onSaved: () -> Unit) = action("editor"
 fun AppStore.setProjectSettings(bot: Bot, on: Boolean, fromOffer: Boolean = false) = command("setProjectSettings",
     buildJsonObject { put("botId", bot.id); put("on", on); if (fromOffer) put("via", "offer") }, projectSettingsKey(bot))
 
+/** Answers the chat's folder trust card [entryId] (`answerFolderTrust`): the host trusts the folder (or not) and returns the
+ *  card's entry. Throws when the computer didn't take it, so the card shows why. */
+suspend fun AppStore.answerFolderTrust(entryId: String, trust: Boolean) =
+    receiveReply(callHost("answerFolderTrust", buildJsonObject { put("entryId", entryId); put("trust", trust) }))
+
 /** The busy key of [setProjectSettings] for [bot]. */
 internal fun projectSettingsKey(bot: Bot) = "projectSettings:" + bot.id
 

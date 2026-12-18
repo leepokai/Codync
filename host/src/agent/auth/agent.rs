@@ -129,13 +129,18 @@ async fn start_candidates(
             Ok(cmd) => backends::prepare_launch(backend, server, cmd, env).await,
             Err(e) => Err(e),
         };
-        let cmd = match prepared {
+        let mut cmd = match prepared {
             Ok(cmd) => cmd,
             Err(e) => {
                 last = failed(e, &mut trail);
                 continue;
             }
         };
+        // The probe folder is Codync's own and empty: an agent's folder trust guards against a folder's own config,
+        // and there is none here to load, so Cursor gets its trust flag without a card (`folder_trust::codync_owned`).
+        if crate::agent::folder_trust::codync_owned(dir) {
+            codync_agent::trust::add_flag(backend, &mut cmd);
+        }
         let turn = acp::first_session::turn(backend).await;
         let (acp, mut rx) = match Acp::spawn(&cmd.acp(), &dir.to_string_lossy(), env) {
             Ok(v) => v,

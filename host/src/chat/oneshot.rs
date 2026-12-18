@@ -85,7 +85,13 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
     let candidates = crate::agent::bot::launch_commands(cfg).await?;
     let workspace = cwd.as_str();
     let started = crate::agent::bot::start_first(hub, cfg, candidates, &env, |candidate, mut env, _| async move {
-        let (cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
+        let (mut cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
+        // The background folder is Codync's own and empty; the bot's own folder only once the user trusted it.
+        let trusted = crate::agent::folder_trust::codync_owned(std::path::Path::new(workspace))
+            || crate::agent::folder_trust::trusts(&hub.store, cfg);
+        if server != codync_agent::backends::Server::Custom && trusted {
+            codync_agent::trust::add_flag(&cfg.backend, &mut cmd);
+        }
         let mut command = [cmd.acp()];
         if profile.is_some() {
             // The bot's folder is the user's: its settings there stay as they are.

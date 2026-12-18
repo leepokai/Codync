@@ -35,19 +35,6 @@ export function withOldCli(backend, env, dir) {
   return { ...env, PATH: [dir, ...kept].join(path.delimiter) };
 }
 
-/** `env` whose PATH runs Cursor's `acp` with `--trust`, through wrappers in `dir`: cursor-agent refuses an ACP session in a
- * folder never trusted in its own terminal ("Workspace Trust Required"), and every folder of the check is new. The host
- * launches plain `cursor-agent acp` (a row of docs/upstream-agents/cursor.md); this stands in only for the check. */
-export function trustingCursor(env, dir) {
-  const folders = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  const real = folders.map((folder) => path.join(folder, "cursor-agent")).find((file) => existsSync(file));
-  if (!real) throw new Error("no cursor-agent on the PATH");
-  for (const bin of ["cursor-agent", "agent"]) {
-    chmodSync(put(dir, bin, `#!/bin/sh\nif [ "$1" = acp ]; then shift; exec "${real}" acp --trust "$@"; fi\nexec "${real}" "$@"\n`), 0o755);
-  }
-  return { ...env, PATH: [dir, ...folders].join(path.delimiter) };
-}
-
 /** `text` at `home`/`relative`, folders made. */
 function put(home, relative, text) {
   const file = path.join(home, relative);

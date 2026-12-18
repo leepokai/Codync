@@ -383,6 +383,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.delete_bot(str_arg(&b, "botId")?)?;
             json!({})
         }
+        // The user's answer on a folder trust card (`market::folder_trust`): `trust` true lets the bot's agent trust
+        // the folder from now on, false is Not now.
+        "answerFolderTrust" => {
+            let id = str_arg(&b, "entryId")?.to_owned();
+            let trust = b["trust"].as_bool().context("`trust` is required")?;
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || crate::market::folder_trust::answer(&hub, &id, trust)).await??
+        }
         // The user's answer about using the bot's default project's own agent config in its chat (`on`), from the
         // chat's offer (`via` `offer`) or its settings.
         "setProjectSettings" => {

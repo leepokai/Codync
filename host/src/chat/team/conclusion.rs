@@ -124,6 +124,8 @@ pub struct Ended<'a> {
     pub said: Option<&'a str>,
     /// How far into its chain it was (`limit::hops`).
     pub hops: u8,
+    /// It was asked for a task's report, which comes home by itself when it said nothing (`group::speak`).
+    pub report: bool,
     /// A card waits there.
     pub card_open: bool,
     /// Requests whose turn hasn't begun.
@@ -136,6 +138,8 @@ pub struct Said {
     held: Access,
     /// How far into its chain that turn was (`limit::hops`).
     hops: u8,
+    /// [`Ended::report`].
+    report: bool,
 }
 
 /// Side session → what its last turn said, until its conversation settles: the end of another side's turn may be what
@@ -150,7 +154,7 @@ pub fn goes_on(hub: &Hub, bot: &str, group: &str) {
 /// `bot`'s side session in `group` ended a turn (`ended`). Once the conversation is settled, the conclusion goes home:
 /// its own, and that of a side whose turn ended while this one still ran.
 pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
-    let Ended { said, hops, card_open, waiting } = *ended;
+    let Ended { said, hops, report, card_open, waiting } = *ended;
     if hub.routines.stopping() {
         return;
     }
@@ -161,7 +165,7 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
         let side = chats::id(group, bot);
         // Held as strictly as the turn that said it, which may have read words held further than the conversation is.
         let held = hub.ceilings.access(&side);
-        hub.unsettled.locked().insert(side, Said { text: said.map(str::to_owned), held, hops });
+        hub.unsettled.locked().insert(side, Said { text: said.map(str::to_owned), held, hops, report });
     }
     for member in &talk.members {
         let side = chats::id(group, member);
@@ -186,13 +190,15 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
     // None written: what this side said since it last concluded, so nothing in between (a task's earlier report) is
     // lost. Either is held as strictly as the turn that said it, which may have read words held further than the
     // conversation is.
-    let (turn, hops, said) = (said.held, said.hops, said.text.as_deref());
+    let (turn, hops, report, said) = (said.held, said.hops, said.report, said.text.as_deref());
     let wrote = said.map(written).filter(|(_, written)| *written).map(|(text, _)| (text, true, turn));
     let found = wrote
         .or_else(|| said_since(hub, group, bot, since.unwrap_or(0)).map(|(text, held)| (text, false, held)))
         .or_else(|| said.map(|said| (written(said).0, false, turn)));
     let Some((text, written, held)) = found.filter(|(text, ..)| !text.trim().is_empty()) else {
-        lost(hub, talk, Lost::NothingSaid);
+        if !report {
+            lost(hub, talk, Lost::NothingSaid);
+        }
         return;
     };
     let level = crate::access::stricter(conversation::level(hub, talk, bot), held);
@@ -602,7 +608,7 @@ mod tests {
         }
         let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).expect("made");
         let side = chats::id(&talk.id, "b");
-        let said = |said: Option<&'static str>| Ended { said, hops: 0, card_open: false, waiting: &[] };
+        let said = |said: Option<&'static str>| Ended { said, hops: 0, report: false, card_open: false, waiting: &[] };
         let works = |since: i64| {
             hub.set_runtime(&side, |rt| {
                 rt.status = crate::hub::BotStatus::Working;

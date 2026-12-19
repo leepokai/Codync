@@ -97,14 +97,15 @@ fn schema() -> Value {
     })
 }
 
+/// Compared as values: in a whole workspace build another crate turns on `serde_json`'s `preserve_order`.
 #[test]
 fn the_schema_is_the_types() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/schema.json");
-    let current = format!("{}\n", serde_json::to_string_pretty(&schema()).unwrap());
+    let current = schema();
     if std::env::var_os("UPDATE_SCHEMA").is_some() {
-        std::fs::write(path, &current).unwrap();
+        std::fs::write(path, format!("{}\n", serde_json::to_string_pretty(&current).unwrap())).unwrap();
     }
-    let stored = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
+    let stored: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
     assert!(stored == current, "schema.json is old: run UPDATE_SCHEMA=1 cargo test -p codync-screen-protocol");
 }
 

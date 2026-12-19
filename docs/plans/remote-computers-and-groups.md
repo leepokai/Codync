@@ -106,7 +106,7 @@ Pi (0.99+, through its launcher) load them by name; Grok Build, Hermes and OpenC
 or Code Mode; Antigravity through its `call_mcp_tool`; Gemini CLI not in an untrusted folder; Cline never; Cursor,
 Copilot and Amp unknown. An agent that doesn't load them simply gets no remote tools, as it gets no computer use
 today. The mid-session note is the cold-rebase plan's **warm patch** (`Tag::WarmPatch`, `kind="computers"`,
-[cold rebase](cold-rebase.md)).
+the cold-rebase plan).
 
 ## A.2 Transport: a call on codync-network
 
@@ -329,7 +329,7 @@ this is handled by guidance and by names, not by blocking the agent's own tools:
   and your own tools (Read, Edit, Bash…) are on laptop. vps:/srv/app is on another computer: use the `remote_*` tools
   there (search for them if they aren't loaded); your own tools can't see it." When a computer is turned on or off, a
   grant changes or a computer comes or goes, the next turn starts with an appended note saying what
-  changed (`<warm_patch kind="computers">`, the [cold rebase](cold-rebase.md) plan's warm patch), never a rewrite of the
+  changed (`<warm_patch kind="computers">`, the the cold-rebase plan plan's warm patch), never a rewrite of the
   first block. Each thread's brief names its remote folder the same way.
 - **Tool descriptions** start with the side, the same for every bot: "On another computer named by `computer`: …".
 - **Results carry the computer**: `remote_bash` returns `vps:/srv/app $ <command>` before its output, so a later local

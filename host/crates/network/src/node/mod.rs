@@ -375,8 +375,20 @@ impl Node {
         // can't pass it, and Stop can still take it back), then waits its turn to send them, and hears how it went.
         if self.inner.waits_for(id) {
             let letter = envelope.id.clone();
+            let lane = self.inner.lane(id);
+            // A full outbox makes room first: the older letters go, then this one joins what still waits.
+            let early = if self.inner.full() {
+                let turn = lane.clone().lock_owned().await;
+                self.inner.drain(id).await;
+                Some(turn)
+            } else {
+                None
+            };
             self.inner.queue(id, envelope, true)?;
-            let _in_order = self.inner.lane(id).lock_owned().await;
+            let _in_order = match early {
+                Some(turn) => turn,
+                None => lane.lock_owned().await,
+            };
             self.inner.drain(id).await;
             return match self.inner.went(&letter) {
                 Some(outbox::Went::Taken) => Ok(Sent::Delivered),

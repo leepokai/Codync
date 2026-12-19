@@ -34,6 +34,11 @@ pub(super) enum Went {
 }
 
 impl Inner {
+    /// Whether no more letters fit in the outbox.
+    pub(super) fn full(&self) -> bool {
+        locked(&self.outbox).len() >= MAX_WAITING
+    }
+
     pub(super) fn queue(&self, to: EndpointId, envelope: Envelope, awaited: bool) -> Result<()> {
         let mut outbox = locked(&self.outbox);
         if outbox.len() >= MAX_WAITING {
@@ -290,6 +295,21 @@ mod tests {
             bodies.push(taken.expect("a letter in time").expect("the inbox is open").body);
         }
         assert_eq!(bodies, ["first", "later"]);
+        desk.shutdown().await;
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A full outbox doesn't refuse a letter for a computer that answers again: the older ones go first, making room.
+    #[tokio::test]
+    async fn a_full_outbox_makes_room_for_a_computer_that_answers_again() {
+        let (root, desk, laptop, _inbox) = a_desk_with_a_letter_waiting("full").await;
+        while locked(&laptop.inner.outbox).len() < MAX_WAITING {
+            let envelope = Letter::new("lead", reviewer(), "older").seal(wire::now_ms());
+            laptop.inner.queue(desk.id(), envelope, false).expect("room");
+        }
+        let sent = laptop.send(Letter::new("lead", reviewer(), "newest")).await;
+        assert_eq!(sent.expect("room was made"), Sent::Delivered);
         desk.shutdown().await;
         laptop.shutdown().await;
         let _ = std::fs::remove_dir_all(root);

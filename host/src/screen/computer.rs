@@ -140,6 +140,9 @@ pub struct Elsewhere<'a> {
     pub name: &'a str,
     /// It may only look (a plan thread there).
     pub looks_only: bool,
+    /// Whether the call may still act: false once its caller cancelled it or its grant lost `screen`, checked while
+    /// it waits for the computer and again once it has it.
+    pub still: &'a (dyn Fn() -> bool + Sync),
 }
 
 /// The computer tools another computer's bot gets here: never `type_login` (saved logins stay on their own computer).
@@ -174,7 +177,7 @@ pub async fn computer_elsewhere(hub: &Arc<Hub>, who: &Elsewhere<'_>, name: &str,
         crate::analytics::computer_refused(hub, "screen_off", backend.name());
         bail!("Computer access isn't set up on this computer: someone at it turns it on in Codync there.");
     }
-    let _call = super::lock::take_from_elsewhere(hub, who.session, who.name, read_only).await?;
+    let _call = super::lock::take_from_elsewhere(hub, who.session, who.name, read_only, who.still).await?;
     match backend {
         Backend::Driver => cua::call(&hub.screen, who.session, name, args).await,
         #[cfg(target_os = "linux")]

@@ -1,6 +1,6 @@
 //! Another computer's screen (the `screen` grant): `remote_screen_tools` and `remote_screen` at home become
 //! `screen_tools` / `screen` calls there, run by that computer's own computer use (`screen::computer_elsewhere`) under
-//! its computer lock, held as `<bot>@<home computer's key>`. Screenshots travel as the call's data, never inside its
+//! its computer lock, held per chat there (a bot's, or one of its threads') as `<bot>/<chat>@<home computer's key>`. Screenshots travel as the call's data, never inside its
 //! answer (one frame holds at most 1 MiB). When the bot's turn ends at home, a `screen_release` call gives that screen
 //! back at once; otherwise its hold lapses 20 s after the last call.
 
@@ -15,9 +15,21 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// The lock's name for a bot of another computer: one session per bot and computer, whatever its turn.
-pub fn session(owner: &Owner) -> String {
-    format!("{}@{}", owner.bot, owner.computer_id)
+/// The lock's name for a chat of another computer's bot (`chat`, its id there: the bot's own or a thread's), so two of
+/// its threads wait for each other as two local sessions do; without one, one session for the whole bot.
+pub fn session(owner: &Owner, chat: &Value) -> anyhow::Result<String> {
+    let Some(chat) = chat.as_str() else { return Ok(format!("{}@{}", owner.bot, owner.computer_id)) };
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':');
+    if chat.is_empty() || chat.len() > 128 || !chat.chars().all(plain) {
+        anyhow::bail!("`chat` isn't a chat id");
+    }
+    Ok(format!("{}/{chat}@{}", owner.bot, owner.computer_id))
+}
+
+/// The bot a lock session of [`session`] belongs to, when it is one of `computer_id`'s.
+fn bot_of<'a>(session: &'a str, computer_id: &str) -> Option<&'a str> {
+    let held = session.strip_suffix(computer_id)?.strip_suffix('@')?;
+    Some(held.rsplit_once('/').map_or(held, |(bot, _)| bot))
 }
 
 /// `screen_tools {looksOnly?}`: this computer's computer tools for another computer's bot.
@@ -26,14 +38,30 @@ pub async fn tools(hub: &Arc<Hub>, args: &Value) -> Answer {
     Answer::of(tools, String::new())
 }
 
-/// `screen {tool, args, looksOnly?}`: runs one, its images moved into the answer's data
+/// `screen {tool, args, looksOnly?, chat?}`: runs one while `still` holds (its caller hasn't cancelled it), its images moved into the answer's data
 /// (`{"type": "image", "mimeType", "dataLength"}` in their place, in order).
-pub async fn run(hub: &Arc<Hub>, owner: &Owner, computer: &str, args: &Value) -> anyhow::Result<Answer> {
+pub async fn run(
+    hub: &Arc<Hub>,
+    owner: &Owner,
+    computer: &str,
+    args: &Value,
+    still: &(dyn Fn() -> bool + Sync),
+) -> anyhow::Result<Answer> {
     let tool = args["tool"].as_str().filter(|t| !t.is_empty()).ok_or_else(|| anyhow::anyhow!("`tool` is required"))?;
-    let session = session(owner);
+    let session = session(owner, &args["chat"])?;
     let name = format!("{} on {computer}", owner.bot);
-    let who = crate::screen::Elsewhere { session: &session, name: &name, looks_only: args["looksOnly"] == true };
-    let mut result = crate::screen::computer_elsewhere(hub, &who, tool, args["args"].clone()).await?;
+    // Its grant is read again while it waits for the screen, and once it has it.
+    let still = || still() && super::grants::of(hub, &owner.computer_id, &owner.bot).is_some_and(|g| g.screen);
+    let who = crate::screen::Elsewhere {
+        session: &session,
+        name: &name,
+        looks_only: args["looksOnly"] == true,
+        still: &still,
+    };
+    let ran = crate::screen::computer_elsewhere(hub, &who, tool, args["args"].clone()).await;
+    // One whose grant lost `screen` meanwhile gives a screen it still holds back.
+    recheck(hub, &owner.computer_id);
+    let mut result = ran?;
     let data = take_images(&mut result);
     Ok(Answer { result, data: if data.is_empty() { Data::None } else { Data::Bytes(data) }, target: tool.to_owned() })
 }
@@ -62,16 +90,17 @@ pub fn put_images(result: &mut Value, data: &[u8]) {
     }
 }
 
-/// `screen_release`: the caller's turn ended at home; the screen goes back if it held it.
-pub fn release(hub: &Hub, owner: &Owner) {
-    hub.screen.release(&session(owner));
+/// `screen_release {chat?}`: the caller's turn ended at home; the screen goes back if it held it.
+pub fn release(hub: &Hub, owner: &Owner, args: &Value) -> anyhow::Result<()> {
+    hub.screen.release(&session(owner, &args["chat"])?);
+    Ok(())
 }
 
 /// The screens a computer's bots of other computers may no longer use (their grant lost `screen`, or went): one held
 /// is given back.
 pub fn recheck(hub: &Hub, computer_id: &str) {
     let Some(holding) = hub.screen.holding() else { return };
-    let Some(bot) = holding.strip_suffix(&format!("@{computer_id}")) else { return };
+    let Some(bot) = bot_of(&holding, computer_id) else { return };
     let owner = Owner { computer_id: computer_id.to_owned(), bot: bot.to_owned() };
     if !super::grant_of(hub, &owner).is_some_and(|g| g.screen) {
         hub.screen.release(&holding);
@@ -91,9 +120,11 @@ pub fn turn_ended(hub: &Hub, session: &str) {
     let Some(computers) = USED.locked().as_mut().and_then(|used| used.remove(session)) else { return };
     let (Some(hub), Ok(runtime)) = (hub.me(), tokio::runtime::Handle::try_current()) else { return };
     let caller = super::computers::caller(&hub, session, "");
+    let chat = session.to_owned();
     runtime.spawn(async move {
         for computer in computers {
-            let ask = Ask { limit: Duration::from_secs(10), ..Ask::new(caller.clone(), Op::ScreenRelease, json!({})) };
+            let args = json!({"chat": chat});
+            let ask = Ask { limit: Duration::from_secs(10), ..Ask::new(caller.clone(), Op::ScreenRelease, args) };
             if let Err(error) = calls::ask(&hub, &computer, ask).await {
                 tracing::debug!(
                     error = format!("{error:#}"),
@@ -123,5 +154,19 @@ mod tests {
         assert!(result.to_string().len() < 200 && result["content"][1].get("data").is_none());
         put_images(&mut result, &data);
         assert_eq!(result, original);
+    }
+
+    #[test]
+    fn each_chat_of_a_bot_holds_the_screen_as_its_own_session() {
+        let owner = Owner { computer_id: "k1".into(), bot: "lead".into() };
+        let chat = session(&owner, &json!("lead")).expect("a chat");
+        let thread = session(&owner, &json!("thread-1")).expect("a thread");
+        assert_ne!(chat, thread, "two threads wait for each other");
+        assert_eq!(session(&owner, &Value::Null).expect("an older home"), "lead@k1");
+        for held in [&chat, &thread, &"lead@k1".to_owned()] {
+            assert_eq!(bot_of(held, "k1"), Some("lead"), "{held}");
+        }
+        assert_eq!(bot_of(&thread, "k2"), None);
+        assert!(session(&owner, &json!("x@k2")).is_err() && session(&owner, &json!("a/b")).is_err());
     }
 }

@@ -38,6 +38,32 @@ pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
     crate::access::stricter(held, threads_act_as(hub, conversation))
 }
 
+/// `conversation` as its capsule draws it (docs/plans/conversations.md#capsule): beside what is kept, the level its
+/// side session here runs at now, the sides that are threads (whose rows the clients don't list), and the other side's
+/// name apart from where it is.
+pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
+    let Some(kept) = conversation.conversation.as_ref() else { return Value::Null };
+    let mut v = json!(kept);
+    let side = conversation.members.first().map_or("", String::as_str);
+    v["level"] = Level::of(level(hub, conversation, side)).word().into();
+    let threads = conversation.members.iter().filter_map(|id| {
+        let cfg = hub.store.bot(id).ok().flatten()?.config;
+        let task = cfg.in_box().then(|| work::task_of(&hub.store, &cfg)).flatten()?;
+        Some(json!({"id": id, "taskId": task.id, "title": task.title, "botId": cfg.owner()}))
+    });
+    v["threads"] = threads.collect();
+    if let Some(Peer { name, rule: Some(PeerRule::Computer { computer, .. }), .. }) = &kept.peer {
+        v["peer"]["place"] = computer.as_str().into();
+        v["peer"]["label"] = name.strip_suffix(&format!(" on {computer}")).unwrap_or(name).into();
+    }
+    v
+}
+
+/// The access rules changed: the clients draw each conversation's level as it is now.
+pub fn relevel(hub: &Hub) {
+    all(&hub.store).iter().for_each(|conversation| hub.emit_bot(&conversation.id));
+}
+
 /// Whether `conversation` is between a bot and its own thread: one bot's work, which the user's row for messages
 /// between this computer's bots and threads doesn't hold (handed-out work goes on at Read and Deny too).
 pub(super) fn own_work(hub: &Hub, conversation: &BotConfig) -> bool {

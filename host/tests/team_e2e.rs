@@ -174,7 +174,7 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
         (&row["name"], &row["kind"], &row["members"]),
         (&json!("lead ⇄ reviewer"), &json!("group"), &json!([lead, reviewer]))
     );
-    assert_eq!(row["conversation"], json!({}));
+    assert_eq!(row["conversation"], json!({"level": "allow", "threads": []}), "what its capsule draws");
     let permission =
         host.wait_for(&conversation, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
     // Stopping the sender leaves the recipient's approval and the accepted request alone.

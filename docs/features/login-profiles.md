@@ -30,8 +30,12 @@ box, a new thread) and the phones' agent picker list each agent once per login, 
 the agent's `defaultLogin` says so (signed in, or the CLI installed and not known to be signed out;
 `login_profiles::annotate`), then the signed-in login profiles, and always the one in use. An agent without a login (a
 registry agent nobody signed in to) isn't listed until it gets one: Extensions lists every agent, to install and sign in
-to. Codync can't tell that a registry agent it doesn't know by name is signed in, so its default login isn't listed; an
-API key login profile lists it. The terminal UI's bot form steps through the same agents and logins. An older host sends
+to. A registry agent Codync doesn't know by name is never `installed`, so its default login is listed only once a check
+found it signed in (**Set up** or **Check again** on its Extensions sheet opens a session) or a prompt got through. That
+is kept in memory (`backends::sign_in`), and `refresh_sign_in` checks only the agents Codync knows, so after a host
+restart it is off the lists until it is checked again; an API key login profile keeps the agent listed. The terminal
+UI's bot form steps through the same agents and logins, but has no Custom command entry: a bot on one starts there, and
+once stepped away from it can't be stepped back to (closing the form without saving keeps it). An older host sends
 no `defaultLogin`: any default login not known to be signed out counts. A new thread sends its pick as
 `startThread`'s `setup.loginProfile` (`""` the default login) where `hello.threadLogins` says the host takes it. A chat's sign-in
 card for one login profile still opens that agent's sheet on it. The section shows for every agent, installed

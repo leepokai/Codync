@@ -311,7 +311,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   Nothing here resets when the bot changes agent or login; `dreamModels` stays under the other rules (an agent gone
   from the computer drops out of it on the bot's next save). The usage brake, the sign-in pause and the rest shown
   under Dreaming's agent (`resting`) go by the agent dreaming runs on. The terminal UI steps them with `g` (agent: the bot's, then
-  each agent), `d` (the fixed agent's model, else the rule), `e` (under Per agent, the model for the bot's current
+  each agent with a login, on its first one), `d` (the fixed agent's model, else the rule), `e` (under Per agent, the model for the bot's current
   agent), `i` and `b` in the Dreams section; `p` toggles Remember things about you in "About you", and `c` toggles Codync's
   memory in "This bot". While Codync's memory
   is off the section says dreaming is off in place of the pickers.

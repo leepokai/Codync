@@ -524,9 +524,13 @@ The keep-list:
 - **Verbatim:** the last user request, and every "don't / 不要".
 - **Exact identifiers:** paths, URLs and ids (OpenClaw keeps "exact opaque identifiers").
 - **Kept:** decisions with reasons, pending tasks with the next step, and who said what in rooms.
-- **Left out:** identity and memory, because the host re-injects them.
+- **Left out:** what Codync's `codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`,
+  `memory_update`, `agent_profile_update` and `codync_note` tags hold, because the host gives them again after the
+  summary (`chat::context::keep_list`, built from `prompt::Tag`). Guidance, not a guarantee: the profile sent again
+  still says it replaces any earlier one.
 
-The keep-list also lives in the opening, so harness-initiated compactions see it.
+The keep-list also lives in the opening, so harness-initiated compactions see it, and so does an agent whose compact
+command takes no text: one rule for every agent.
 
 **After any compaction.** The signal is `compaction_update` completed, Claude's `compact_boundary`
 `pre_tokens`/`post_tokens`, or a sudden drop in `usage_update.used` for harnesses that don't notify. Then:

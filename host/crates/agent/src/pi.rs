@@ -18,9 +18,10 @@ use std::path::{Path, PathBuf};
 /// retrying a failed model request, it says the error behind [`turn_error_prefix`].
 // ponytail: drop the turn-error hook once pi-acp ends such a turn with an error itself.
 fn extension(app: &str) -> String {
-    let (servers, failed) = (servers_var(app), turn_error_prefix(app));
+    let (servers, failed, warming) = (servers_var(app), turn_error_prefix(app), warming_var(app));
     format!(
         r#"export default function (pi) {{
+  if (process.env.{warming} === "off") pi.on("cache_warming_decision", () => ({{ action: "stop" }}));
   let last;
   pi.on("message_end", (event) => {{
     if (event.message?.role === "assistant") last = event.message;
@@ -48,6 +49,13 @@ fn extension(app: &str) -> String {
 /// The variable the extension reads the servers from.
 fn servers_var(app: &str) -> String {
     format!("{}_PI_MCP_SERVERS", app.to_uppercase())
+}
+
+/// The variable that turns pi's own keep-warm pings off for one process (`off`): the extension then answers every
+/// `cache_warming_decision` with `stop` (pi's docs/extensions.md). pi keeps its `cacheWarming` setting in its global
+/// settings only, so a process of its own has no other way.
+pub fn warming_var(app: &str) -> String {
+    format!("{}_PI_CACHE_WARMING", app.to_uppercase())
 }
 
 /// Leads the notification the extension sends for a turn pi ended in an error.
@@ -166,6 +174,7 @@ mod tests {
         assert!(js.contains("process.env.CODYNC_PI_MCP_SERVERS || \"{}\""));
         assert!(js.contains("ctx.ui.notify(\"[codync: turn failed] \" + "));
         assert!(js.contains("console.error(`codync: ${name}: ${e.message}`);"));
+        assert!(js.contains("process.env.CODYNC_PI_CACHE_WARMING === \"off\""), "its pings turn off by the variable");
     }
 
     #[test]

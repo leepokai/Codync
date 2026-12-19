@@ -3084,5 +3084,10 @@
   "Folders on {computer}": "Ordner auf {computer}",
   "No folders on this computer yet.": "Noch keine Ordner auf diesem Computer.",
   "Ended": "Beendet",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ hinzufügen · ↓ aufgelisteten Ordner wählen · → öffnen · esc zurück"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ hinzufügen · ↓ aufgelisteten Ordner wählen · → öffnen · esc zurück",
+  "Compact while idle": "Im Leerlauf zusammenfassen",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Empfohlen. Fasst einen langen Chat zusammen, bevor sein Cache abläuft, damit die nächste Nachricht weniger kostet.",
+  "Keep the cache warm": "Cache warm halten",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Empfohlen: aus. Der Agent sendet eigene Anfragen, damit der Cache nicht abläuft, und verbraucht dabei dein Abo.",
+  "From your agent's settings": "Aus den Einstellungen deines Agenten"
 }

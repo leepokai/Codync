@@ -3084,5 +3084,10 @@
   "Folders on {computer}": "Pastas em {computer}",
   "No folders on this computer yet.": "Ainda não há pastas neste computador.",
   "Ended": "Encerrado",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ adicionar · ↓ escolher uma pasta da lista · → abri-la · esc voltar"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ adicionar · ↓ escolher uma pasta da lista · → abri-la · esc voltar",
+  "Compact while idle": "Resumir quando ociosa",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Recomendado. Resume uma conversa longa antes que o cache expire, para que a próxima mensagem custe menos.",
+  "Keep the cache warm": "Manter o cache ativo",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Recomendado desativado. O agente envia as próprias solicitações para o cache não expirar, o que usa seu plano.",
+  "From your agent's settings": "Das configurações do seu agente"
 }

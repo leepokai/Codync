@@ -3084,5 +3084,10 @@
   "Folders on {computer}": "Папки на {computer}",
   "No folders on this computer yet.": "На этом компьютере пока нет папок.",
   "Ended": "Завершено",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ добавить · ↓ выбрать папку из списка · → открыть · esc назад"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ добавить · ↓ выбрать папку из списка · → открыть · esc назад",
+  "Compact while idle": "Сжимать в простое",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Рекомендуется. Сжимает длинный чат до истечения его кэша, чтобы следующее сообщение стоило меньше.",
+  "Keep the cache warm": "Держать кэш активным",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Рекомендуется выключить. Агент сам отправляет запросы, чтобы кэш не истёк, и расходует ваш тариф.",
+  "From your agent's settings": "Из настроек вашего агента"
 }

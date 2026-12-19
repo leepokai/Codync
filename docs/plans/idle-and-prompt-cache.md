@@ -173,7 +173,8 @@ a warm one as a write the size of the new message.
   ([phases](../features/work.md#phases-and-whose-move-it-is)). `CODYNC_IDLE_STOP_SECS` shortens the fixed 30
   minutes (and checks every second) for tests.
 - **Compact before stopping** (`codync_mem::compaction::idle_compaction_ahead`, `lifecycle.rs`): an agent whose chat
-  still has an idle compaction ahead (over 100k on a one-hour cache, Early or a set size) waits past its stop until
+  still has an idle compaction ahead (on a one-hour cache with *Compact while idle* on: over 100k under Auto or Early,
+  past the trigger under Near the limit or a set size) waits past its stop until
   that compaction runs five minutes before the cache expires, as before, then stops. It is tried once per stretch of
   idle (`idle_compacted` is set when it starts, so a failed one isn't queued again every minute) and only in the agent
   still running (`tend_idle`): never in a stopped one, nor in an adopted one, which a new process replaces on its next

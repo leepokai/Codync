@@ -10,6 +10,7 @@ import { AnchoredPanel } from '../../components/Menu'
 import { ModalHeader, Sheet, SheetPage, useDismiss } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { cacheSwitches } from '../../lib/compaction-options'
 import { controlReady, screenAvailable } from '../../lib/screen-state'
 import { useStore } from '../../store/context'
 import { useAgentModels } from './agent-models'
@@ -152,10 +153,14 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
     ...loginSeats({ backends, on: draft, tr, pick: (b, loginProfile) => onChange((d) => withBackend(d, { backend: b.id, loginProfile })) }),
     { key: 'custom', backend: 'custom', name: tr('Custom command'), on: draft.backend === 'custom', pick: () => onChange((d) => withBackend(d, { backend: 'custom' })) },
   ]
-  // Only where Codync summarizes the chat (its bot says), in the panel's footer as in the chat's.
-  const compaction = saved && saved.compaction !== null ? {
-    selection: draft.compaction ?? saved.compaction, sizes: saved.compactionTokens, own: saved.agentCompactSize,
-    pick: (threshold: CompactionThreshold) => set('compaction', threshold),
+  // Only where Codync summarizes the chat or the agent sends pings (its bot says), in the panel's footer as in the
+  // chat's; the cache switches as the draft has them (the bot's own; one its agent's config decides as the bot has it).
+  const switches = saved ? cacheSwitches({
+    ...saved, idleCompaction: draft.idleCompaction ?? saved.idleCompaction, cacheWarming: draft.cacheWarming ?? saved.cacheWarming,
+  }, (patch) => onChange((d) => ({ ...d, ...patch }))) : null
+  const compaction = saved && switches && (saved.compaction !== null || switches.warm) ? {
+    selection: saved.compaction === null ? null : (draft.compaction ?? saved.compaction), sizes: saved.compactionTokens, own: saved.agentCompactSize,
+    pick: (threshold: CompactionThreshold) => set('compaction', threshold), ...switches,
   } : null
   const agent = (
     <ModelPicker key="agent" trigger="row" backend={draft.backend} models={models} seats={seats}
@@ -189,7 +194,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
     setMode: (mode: string) => set('threadMode', mode),
     fastMode: threads.fastMode,
     setFast: (on: boolean) => set('threadFastMode', on),
-    compaction: compaction && threads.compaction !== null ? { ...compaction, selection: threads.compaction, pick: (threshold: CompactionThreshold) => set('threadCompaction', threshold) } : null,
+    // The cache switches are the bot's, not its threads'.
+    compaction: compaction?.selection != null && threads.compaction !== null ? { ...compaction, idle: null, warm: null, selection: threads.compaction, pick: (threshold: CompactionThreshold) => set('threadCompaction', threshold) } : null,
   } : undefined
   // Thread settings, from a host that has them: its threads' agent and fallbacks show once it's on, in its row (one
   // setting, no lines inside it).

@@ -28,7 +28,10 @@ pub enum Level {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(not(any(target_os = "linux", test)), expect(dead_code, reason = "a helper's problems are Linux's"))]
+#[cfg_attr(
+    not(any(target_os = "linux", all(unix, test))),
+    expect(dead_code, reason = "a helper's problems are Linux's")
+)]
 pub enum Reason {
     /// Nothing is drawn here: no desktop session.
     NoDisplay,

@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::super::app::{After, App, Overlay};
 use super::Page;
+use crate::tui::view::computer_access;
 
 impl App {
     /// A group has no computer page; the key does nothing on one.
@@ -25,7 +26,9 @@ impl App {
             // Only a computer that reports a screen offers it, as in the apps.
             KeyCode::Char('u') if !self.screen.is_null() => {
                 let on = self.bots.get(&bot).is_some_and(|b| b.computer);
-                self.call("updateBot", json!({"id": bot, "computer": !on}), After::Nothing);
+                if on || !computer_access::impossible(&self.screen) {
+                    self.call("updateBot", json!({"id": bot, "computer": !on}), After::Nothing);
+                }
             }
             _ => {}
         }

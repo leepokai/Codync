@@ -4,6 +4,8 @@
 use super::HELPER_TIMEOUT;
 #[cfg(unix)]
 use super::Screen;
+#[cfg(any(target_os = "linux", all(unix, test)))]
+use super::capability::{Problem, Reason};
 #[cfg(unix)]
 use super::quality::Profile;
 use crate::LockExt;
@@ -172,9 +174,20 @@ pub async fn supervise_linux_helper(screen: Arc<Screen>) {
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("codync-screen")));
     let program = exe.filter(|p| p.is_file()).unwrap_or_else(|| "codync-screen".into());
     let mut child: Option<(tokio::process::Child, Instant)> = None;
+    let mut next_look = Instant::now();
     let mut restarts = Restarts::default();
     let mut next_start = Instant::now();
     loop {
+        if Instant::now() >= next_look && graphical_session() {
+            // A connected one too: it starts without its streaming plugins.
+            let problem = problem(&program).await;
+            let health = Health { problem, accessibility: codync_computer::atspi::available().await };
+            let before = std::mem::replace(&mut *screen.health.locked(), health.clone());
+            if before != health {
+                screen.emit();
+            }
+            next_look = Instant::now() + LOOK_AGAIN;
+        }
         if let Some((c, started)) = child.as_mut()
             && let Ok(Some(status)) = c.try_wait()
         {
@@ -216,6 +229,57 @@ pub async fn supervise_linux_helper(screen: Arc<Screen>) {
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
+}
+
+/// What the host finds out about this Linux desktop, whether or not the helper runs.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Health {
+    /// Why the helper can't run.
+    pub(super) problem: Option<Problem>,
+    /// It has an accessibility service.
+    pub(super) accessibility: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl Default for Health {
+    /// Nothing wrong until looked at.
+    fn default() -> Self {
+        Self { problem: None, accessibility: true }
+    }
+}
+
+/// Packages come and go while the host runs (a cloud computer's setup installs `GStreamer` after it started).
+#[cfg(target_os = "linux")]
+const LOOK_AGAIN: Duration = Duration::from_mins(1);
+
+/// Why `codync-screen` can't run here, asked of itself (`--check`).
+#[cfg(target_os = "linux")]
+async fn problem(program: &std::path::Path) -> Option<Problem> {
+    let check = tokio::process::Command::new(program).arg("--check").kill_on_drop(true).output();
+    match tokio::time::timeout(Duration::from_secs(20), check).await {
+        Ok(Ok(out)) if out.status.success() => None,
+        Ok(Ok(out)) => Some(explain(&String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))),
+        Ok(Err(_)) => Some(Reason::HelperMissing.into()),
+        Err(_) => {
+            tracing::debug!(program = %program.display(), "codync-screen --check didn't answer");
+            None
+        }
+    }
+}
+
+/// A failed `--check`: the package it names, or what the dynamic loader says before it even starts.
+#[cfg(any(target_os = "linux", all(unix, test)))]
+fn explain(stdout: &str, stderr: &str) -> Problem {
+    let word = |text: &str| {
+        let word: String = text.chars().take_while(|c| c.is_ascii_alphanumeric() || ".+-_".contains(*c)).collect();
+        (!word.is_empty() && word.len() <= 64).then_some(word)
+    };
+    if let Some((_, rest)) = stderr.split_once("version `GLIBC_") {
+        return Problem { reason: Reason::SystemTooOld, detail: word(rest).map(|v| format!("glibc {v}")) };
+    }
+    let library = stderr.split_once("error while loading shared libraries: ").map(|(_, rest)| rest);
+    Problem { reason: Reason::GstreamerMissing, detail: word(library.unwrap_or(stdout)) }
 }
 
 /// A helper that exits this soon after starting can't run here yet: missing `GStreamer` libraries,

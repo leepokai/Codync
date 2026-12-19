@@ -51,6 +51,22 @@ pub struct Status {
     /// Both directions support incremental ICE candidates.
     #[serde(default)]
     pub trickle: bool,
+    /// Linux: how the desktop's screen-sharing portals stand, once the helper knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portal: Option<PortalGrant>,
+}
+
+/// What became of asking the desktop for screen and control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub enum PortalGrant {
+    /// This session has no such portals, and no X display either.
+    Missing,
+    /// Granted, and restored without a dialog next time.
+    Remembered,
+    /// Granted until the helper quits: the desktop asks again.
+    Forgotten,
 }
 
 /// What a helper that names no protocol speaks.

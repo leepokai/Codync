@@ -387,3 +387,22 @@ fn a_helper_of_another_protocol_has_no_grants() {
     let other = spoken(status(PROTOCOL + 1));
     assert_eq!((other.platform.as_str(), other.capture, other.input), ("macos", false, false));
 }
+
+#[test]
+fn a_helper_that_cant_run_says_what_is_missing() {
+    let because = |stdout: &str, stderr: &str| {
+        let problem = explain(stdout, stderr);
+        (problem.reason, problem.detail)
+    };
+    let loader =
+        "codync-screen: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34' not found (required by codync-screen)";
+    assert_eq!(because("", loader), (Reason::SystemTooOld, Some("glibc 2.34".into())));
+    let loader =
+        "codync-screen: error while loading shared libraries: libgstwebrtc-1.0.so.0: cannot open shared object file";
+    assert_eq!(because("", loader), (Reason::GstreamerMissing, Some("libgstwebrtc-1.0.so.0".into())));
+    assert_eq!(
+        because("gstreamer1.0-nice\n", "a log line"),
+        (Reason::GstreamerMissing, Some("gstreamer1.0-nice".into()))
+    );
+    assert_eq!(because("", ""), (Reason::GstreamerMissing, None));
+}

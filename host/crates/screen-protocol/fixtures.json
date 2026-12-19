@@ -4,6 +4,9 @@
     "displays": [{"id": 1, "name": "Built-in Retina Display", "width": 1512, "height": 982, "main": true}]}}},
   {"name": "status before setup", "notification": {"method": "status", "params": {
     "protocol": 1, "platform": "linux", "permissionApp": "Codync Screen", "capture": false, "input": false, "trickle": true, "displays": []}}},
+  {"name": "status through a portal", "notification": {"method": "status", "params": {
+    "protocol": 1, "platform": "linux", "permissionApp": "Codync Screen", "capture": true, "input": true, "trickle": true, "portal": "remembered",
+    "displays": [{"id": 0, "name": "Display 1", "width": 1920, "height": 1080, "main": true}]}}},
   {"name": "session connected", "notification": {"method": "session", "params": {"session": "s", "state": "connected"}}},
   {"name": "session closed", "notification": {"method": "session", "params": {"session": "s", "state": "closed"}}},
   {"name": "session failed", "notification": {"method": "session", "params": {"session": "s", "state": "failed", "error": "capture"}}},

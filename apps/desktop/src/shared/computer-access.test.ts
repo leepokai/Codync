@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { computerAccessStep, shouldSyncScreenAgent } from './computer-access.ts'
 import type { ScreenState } from './models.ts'
 
-const screen: ScreenState = { enabled: true, connected: true, capture: false, input: false, platform: 'macos', displays: [], userControl: false, agentBot: null, computerUse: true, viewers: 0 }
+const screen: ScreenState = { enabled: true, connected: true, capture: false, input: false, platform: 'macos', displays: [], userControl: false, agentBot: null, computerUse: true, capabilities: [], viewers: 0 }
 const agent = { available: true, needsApproval: false, registered: true }
 
 test('startup never registers a fresh helper, but an app update restores an existing choice', () => {

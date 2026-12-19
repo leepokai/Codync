@@ -16,9 +16,9 @@ struct BotComputerPage: View {
             .outlinedCard()
             if let screen = model.screen, let bot = model.bots[botId] {
                 SwitchRow("Use the computer",
-                          detail: screen.controlReady ? nil : "On that computer, open Codync → Settings → Computer access to set it up first.",
+                          detail: screen.computerUseNote,
                           isOn: Binding(get: { bot.computer }, set: { model.setComputer(bot, $0) }))
-                    .disabled(model.isOffline)
+                    .disabled(model.isOffline || (screen.computerUseImpossible && !bot.computer))
                     .outlinedCard()
             }
         }

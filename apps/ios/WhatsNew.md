@@ -23,6 +23,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在很長的聊天裡打開或收起鍵盤時，App 不會再閃退或卡住。
 - App 在背景儲存聊天時不會再被系統關掉；在另一台裝置改了備用 agent 後，刪除或拖曳排序不會再閃退。
 - 選 agent 的清單只列出有登入的 agent；沒裝也沒登入的不再出現，到「擴充套件」登入或加上 API key 就會列出。
+- 「管理電腦」現在分開列出「使用電腦」和「遠端螢幕」，各自寫明就緒、部分可用或無法使用，以及原因，例如缺哪個套件、系統太舊，或每次重開後要再核准。
 ### en-US
 - Push notifications now default to Important: a bot's replies to you in its chat or a group, its report of work done for you and anything that needs you make a sound, and thread replies arrive silently. Computers set to All move to Important too; to hear everything, pick All again in Manage computers.
 - When Cursor won't start in a folder it hasn't trusted, the chat asks whether Cursor may trust it. Trust starts Cursor again with its own --trust option and resends your message, and that folder isn't asked about again; Not now leaves the bot stopped and says why, and your next message asks again.
@@ -39,6 +40,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Opening or closing the keyboard in a long chat no longer crashes or freezes the app.
 - The app is no longer closed by the system while it saves your chats in the background, and removing or reordering fallbacks right after another device changed them no longer crashes.
 - Agent lists show only agents with a login. To add another, sign in to it or give it an API key in Extensions.
+- Manage computers now lists Computer use and Remote screen separately, each Ready, Partial or Not available, with the reason: a missing package, a system that's too old, or a desktop that asks for approval again after each restart.
 
 ## 2.64.3
 ### zh-Hant

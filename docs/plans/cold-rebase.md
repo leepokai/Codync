@@ -232,8 +232,7 @@ keeps the cache). *TTL* is how the host learns it ([live TTL](#live-ttl)).
 | Doubao | `session/load` / none | server-side prompt, none over ACP | yes (`openMcp`) | unverified | `compact` (its `compact` starts a new context section seeded with an excerpt) | server-side, invisible; no usage sent: bound | installed `doubao` 2.39.1 runtime |
 
 No agent is left without a route. Cline and Cortex Code take no MCP servers from Codync at all, a gap of their own
-that a rebase can't close. An agent whose scenario fails keeps
-`warm patch` only until its route is fixed, with a `known` entry naming its upstream row.
+that a rebase can't close. An agent whose scenario fails stays on warm patches only until its route is fixed, with a `known` entry naming its upstream row.
 
 Agents that keep their cache warm by themselves while a bot is idle, on the user's tokens: pi (`cacheWarming: idle`
 by default), oh-my-pi (`providers.cacheWarming: idle`), Hermes (up to 3 keep-alives per message), Devin (a background
@@ -314,7 +313,7 @@ Consumers:
   - a change while warm only appends (the prompt and server set sent on the reopen are the stored ones, and the
     message carries the `warm_patch`);
   - a cold bot at rest rebuilds (new prompt, ledgers reset, no patch on the message);
-  - each hold blocks the rebuild: a running thread, detached background work, a queued turn, an unknown TTL;
+  - each hold blocks the rebuild: a running thread, detached background work, a queued turn, a bound not yet passed;
   - the safety rows still restart at once;
   - the live TTL: the hour bucket, the five-minute bucket, overage, the fallbacks in order.
 - Fake agents (`host/tests/fixtures/`): a scripted ACP agent with `systemPrompt`, one with first-message

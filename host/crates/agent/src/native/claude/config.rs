@@ -11,6 +11,13 @@ pub const MODE: &str = "mode";
 
 const FAST_DESCRIPTION: &str = "Faster responses on supported models";
 
+/// A model Claude Code takes: what to ask its `set_model` for, and the listed model that becomes the session's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Known {
+    pub ask: String,
+    pub listed: String,
+}
+
 /// What a session runs with now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -52,12 +59,18 @@ impl Config {
         self.models.iter().find(|m| m["value"] == self.model.as_str())
     }
 
-    /// Whether `model` is one Claude Code listed, by its value or the model it resolves to.
-    pub fn knows(&self, model: &str) -> Option<String> {
-        self.models
-            .iter()
-            .find(|m| m["value"] == model || m["resolvedModel"] == model)
-            .and_then(|m| m["value"].as_str().map(str::to_owned))
+    /// Whether `model` is one Claude Code listed: by its value, by the model it resolves to, or, for a family alias
+    /// (`fable`) Claude Code no longer lists, by the first listed model of that family. A resumed session lists the
+    /// model its alias resolved to in the alias's place (`claude-fable-5-2` for `fable`, 2.1.352), while a new one
+    /// lists only the alias. Matched that way, the alias goes to Claude Code as it is, which resolves it itself (its
+    /// `set_model` takes `fable` there).
+    pub fn knows(&self, model: &str) -> Option<Known> {
+        let value = |m: &Value| m["value"].as_str().map(str::to_owned);
+        if let Some(listed) = self.models.iter().find(|m| m["value"] == model || m["resolvedModel"] == model) {
+            return value(listed).map(|listed| Known { ask: listed.clone(), listed });
+        }
+        let listed = self.models.iter().find(|m| of_family(m, model)).and_then(value)?;
+        Some(Known { listed, ask: model.to_owned() })
     }
 
     /// Whether `level` is an effort the current model takes.
@@ -133,6 +146,18 @@ impl Config {
     }
 }
 
+/// Whether a listed model is of the family `alias` names (`claude-fable-5-2` for `fable`), by its value or the model
+/// it resolves to. Only a bare family name (lowercase letters) is an alias: a full id must be listed as it is.
+fn of_family(listed: &Value, alias: &str) -> bool {
+    if alias.is_empty() || !alias.bytes().all(|b| b.is_ascii_lowercase()) {
+        return false;
+    }
+    let prefix = format!("claude-{alias}-");
+    [&listed["value"], &listed["resolvedModel"]]
+        .into_iter()
+        .any(|id| id.as_str().is_some_and(|id| id.starts_with(&prefix)))
+}
+
 /// Claude Code's own default where the user set none.
 fn default_effort(levels: &[String]) -> String {
     if levels.iter().any(|l| l == "medium") { "medium".to_owned() } else { levels[0].clone() }
@@ -181,7 +206,42 @@ mod tests {
         assert_eq!(ids, ["default", "acceptEdits", "plan", "auto", "bypassPermissions"]);
         let effort = session["configOptions"].as_array().expect("options").iter().find(|o| o["id"] == EFFORT);
         assert_eq!(effort.expect("effort")["currentValue"], "medium");
-        assert_eq!(config.knows("claude-haiku-5-5").as_deref(), Some("haiku"));
+        assert_eq!(config.knows("claude-haiku-5-5").map(|k| k.listed).as_deref(), Some("haiku"));
+    }
+
+    /// Claude Code 2.1.352's lists: a new session lists the alias `fable`, a resumed one the model it resolved to.
+    fn listing(fable: &Value) -> Config {
+        let models = json!([
+            {"value": "default", "resolvedModel": "claude-opus-5-5"},
+            {"value": "opus", "resolvedModel": "claude-opus-5-5"},
+            fable.clone(),
+            {"value": "sonnet", "resolvedModel": "claude-sonnet-5-5"},
+            {"value": "claude-fable-5-1"},
+            {"value": "claude-haiku-4-5-20251001"}]);
+        Config::from_initialize(&json!({"models": models}), false)
+    }
+
+    fn known(ask: &str, listed: &str) -> Known {
+        Known { ask: ask.into(), listed: listed.into() }
+    }
+
+    #[test]
+    fn fable_and_its_model_id_are_the_same_model_in_a_new_and_a_resumed_session() {
+        let new = listing(&json!({"value": "fable", "resolvedModel": "claude-fable-5-2"}));
+        assert_eq!(new.knows("fable"), Some(known("fable", "fable")));
+        assert_eq!(new.knows("claude-fable-5-2"), Some(known("fable", "fable")));
+        let resumed = listing(&json!({"value": "claude-fable-5-2"}));
+        assert_eq!(resumed.knows("fable"), Some(known("fable", "claude-fable-5-2")));
+        assert_eq!(resumed.knows("claude-fable-5-2"), Some(known("claude-fable-5-2", "claude-fable-5-2")));
+        assert_eq!(resumed.knows("claude-fable-5-1"), Some(known("claude-fable-5-1", "claude-fable-5-1")));
+    }
+
+    #[test]
+    fn a_model_claude_code_never_listed_stays_unknown() {
+        let resumed = listing(&json!({"value": "claude-fable-5-2"}));
+        for missing in ["mythos", "claude-fable-6", "claude-mythos-1", "fable[1m]", "gpt-5.5", "", "claude"] {
+            assert_eq!(resumed.knows(missing), None, "{missing}");
+        }
     }
 
     #[test]

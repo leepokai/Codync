@@ -216,10 +216,13 @@ async fn a_routines_run_gets_its_answer_and_writes_its_result_from_it() {
     assert_eq!(result["data"]["text"], "Result: two findings", "the run's result is written from the answer");
     let lead_history = host.call("history", json!({"botId": lead})).await;
     assert_eq!(finals(&lead_history), ["Result: two findings"], "no reply turn in the lead's chat");
-    let runs = host.call("routines", json!({"botId": lead})).await;
-    let run =
-        runs["runs"].as_array().expect("runs").iter().find(|r| r["routineId"] == id.as_str()).expect("the run").clone();
-    assert_eq!((&run["status"], &run["result"]), (&json!("succeeded"), &json!("Result: two findings")), "{run}");
+    // The chat shows the result just before the run keeps it.
+    let kept = async || {
+        let runs = host.call("routines", json!({"botId": lead})).await;
+        let run = runs["runs"].as_array().expect("runs").iter().find(|r| r["routineId"] == id.as_str()).cloned();
+        run.is_some_and(|r| r["status"] == "succeeded" && r["result"] == "Result: two findings")
+    };
+    common::eventually("the run keeps its result", Duration::from_secs(10), kept).await;
 }
 
 /// A routine run's request a restart cut off still answers the run, not the bot's chat: the request keeps which run

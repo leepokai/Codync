@@ -167,9 +167,13 @@ fn restart(data: &Path, now: i64, stalled_ms: i64) -> ! {
     std::process::abort();
 }
 
-/// A debug build told to act hung (`CODYNC_WATCHDOG_TEST_HANG`), for the end-to-end test.
+/// A debug build told to act hung (`CODYNC_WATCHDOG_TEST_HANG`), for the end-to-end tests: `1` from the start, or the
+/// path of a file, once it exists.
 fn hangs_for_test() -> bool {
-    cfg!(debug_assertions) && std::env::var_os("CODYNC_WATCHDOG_TEST_HANG").is_some()
+    if !cfg!(debug_assertions) {
+        return false;
+    }
+    std::env::var_os("CODYNC_WATCHDOG_TEST_HANG").is_some_and(|hang| hang == "1" || Path::new(&hang).exists())
 }
 
 #[cfg(test)]

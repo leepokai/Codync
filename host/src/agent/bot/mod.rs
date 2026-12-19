@@ -120,7 +120,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     {
         crate::analytics::resend(&hub, crate::analytics::Resend::ResumedToo);
     }
-    let kept = hub.adoptions.take(&hub.store, &cfg.id);
+    let kept = hub.adoptions.take(&cfg.id);
     // A thread's chat is its bot's own work, not the user's words: only the bot dreams, over its own chat.
     let dreamer =
         if cfg.is_thread() { mpsc::unbounded_channel().0 } else { memory::spawn_dreamer(hub.clone(), cfg.id.clone()) };
@@ -211,6 +211,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         own_turn_due: None,
         own_turn_unheld: false,
         detached_checked: Instant::now(),
+        row: None,
         relay: fallback::Relay::default(),
         prompt_id: None,
         prompt_sent: None,
@@ -642,6 +643,9 @@ struct Actor {
     /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
     #[handoff(derived = "this process's clock")]
     detached_checked: Instant,
+    /// The actor row as this host last wrote it (`adopt::keep_row`), so only a change is written.
+    #[handoff(derived = "this process's last write")]
+    row: Option<String>,
     /// The running turn's place in the fallback chain (see `fallback`).
     #[handoff(derived = "not handed over: a taken-over turn starts at the top of its chain")]
     relay: fallback::Relay,
@@ -682,9 +686,12 @@ impl Actor {
         }
         // One of those began a turn of the agent's own: this one goes on with it (`turn_ended`).
         if self.agent_turn.is_some() {
+            self.forget_row();
             self.held_done = Some(done);
             return;
         }
+        // Checkpoint updates drained above before async turn-end checks; the prompt answer stays held until finish_turn.
+        self.keep_row().await;
         // A refusal that streamed a limit notice is the fallback chain's limit error, not a decline.
         let text = std::mem::take(&mut self.agent_text);
         let done = done.and_then(|result| acp::refusal::prompt_result(result, &text));
@@ -702,6 +709,7 @@ impl Actor {
         let left = self.left_running(&done).await;
         if self.finish_turn(&done, left.as_ref()) {
             // Its task waits on what it left running, in this session and this agent: nothing of either goes.
+            self.keep_row().await;
             return self.next_in_queue(done_tx).await;
         }
         match session {
@@ -712,6 +720,7 @@ impl Actor {
             _ => {}
         }
         self.stop_spent().await;
+        self.keep_row().await;
         self.next_in_queue(done_tx).await;
     }
 
@@ -735,17 +744,31 @@ impl Actor {
             tokio::select! {
                 cmd = rx.recv() => {
                     let Some(cmd) = cmd else { break };
+                    let shape = self.row_shape();
                     if !self.on_cmd(cmd, &done_tx).await { break }
+                    if self.row_shape() != shape {
+                        self.keep_row().await;
+                    }
                 }
-                Some(file) = self.files.rx.recv() => self.finish_file(file),
-                inc = recv_incoming(&mut self.conn) => self.on_incoming(inc).await,
+                Some(file) = self.files.rx.recv() => {
+                    let shape = self.row_shape();
+                    self.finish_file(file);
+                    if self.row_shape() != shape {
+                        self.keep_row().await;
+                    }
+                }
+                inc = recv_incoming(&mut self.conn) => {
+                    let shape = self.row_shape();
+                    self.on_incoming(inc).await;
+                    if self.row_shape() != shape {
+                        self.keep_row().await;
+                    }
+                }
                 Some(done) = done_rx.recv() => self.turn_ended(done, &done_tx).await,
                 _ = flush_tick.tick() => {
                     self.flush(false);
-                    // The agent's shim holds only what this host hasn't handled yet.
-                    if let Some(conn) = &self.conn {
-                        conn.acp.ack(&conn.rx).await;
-                    }
+                    // The actor row as things stand; then the agent's shim holds only what this host hasn't handled.
+                    self.keep_row().await;
                     self.expire_abandoned_decisions();
                     self.expire_unbound_kept(false);
                     if self.active_workflow.is_some() && self.turn.is_some() && self.routine_deadline.is_some_and(|deadline| Instant::now() >= deadline) && !self.routine_timed_out {
@@ -786,6 +809,9 @@ impl Actor {
         if let Some(c) = self.conn.take() {
             c.acp.kill().await;
         }
+        if !kept {
+            self.forget_row();
+        }
         // Unless the thread runs again already: the user wrote to its thread as this actor was on its way out.
         if self.cfg.is_thread() && !self.hub.has_actor(&self.cfg.id) {
             self.hub.forget_runtime(&self.cfg.id);
@@ -815,6 +841,29 @@ impl Actor {
     /// Adds an entry to the current lane, signed by this bot (a group shows who said it; a group chat signs as
     /// its bot).
     fn add(&self, kind: EntryKind, turn: i64, mut data: Value) -> Option<Entry> {
+        self.sign(kind, &mut data);
+        self.hub.add_entry(&self.lane, kind, turn, &data)
+    }
+
+    /// [`Self::add`] for what the agent's line being handled makes (one entry of each kind at most). A host killed
+    /// before the actor row recorded the line has the next one read it again: it finds the entry instead of adding a
+    /// second.
+    fn add_said(&self, kind: EntryKind, turn: i64, mut data: Value) -> Option<Entry> {
+        let Some(line) = self.conn.as_ref().and_then(|conn| conn.acp.line(&conn.rx)) else {
+            return self.add(kind, turn, data);
+        };
+        self.sign(kind, &mut data);
+        match self.hub.add_entry_once(&format!("{line}-{}", kind.as_str()), &self.lane, kind, turn, &data) {
+            Ok((entry, _)) => Some(entry),
+            Err(error) => {
+                tracing::error!(bot = %self.cfg.id, error = format!("{error:#}"), kind = kind.as_str(), "couldn't save what the agent said");
+                None
+            }
+        }
+    }
+
+    /// Signs an entry of this bot's in the current lane.
+    fn sign(&self, kind: EntryKind, data: &mut Value) {
         data["author"] = self.author().into();
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
@@ -824,9 +873,8 @@ impl Actor {
         let held = self.hub.ceilings.held(&self.cfg.id);
         let held = if self.side_hold().is_some() { held.without_row() } else { held.access() };
         if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
-            crate::chat::work::level::stamp(&mut data, held);
+            crate::chat::work::level::stamp(data, held);
         }
-        self.hub.add_entry(&self.lane, kind, turn, &data)
     }
 
     /// A notice in the running turn's lane (or the bot's own chat between turns).
@@ -1097,6 +1145,7 @@ for line in sys.stdin:
             own_turn_due: None,
             own_turn_unheld: false,
             detached_checked: std::time::Instant::now(),
+            row: None,
             relay: super::fallback::Relay::default(),
             prompt_id: None,
             prompt_sent: None,

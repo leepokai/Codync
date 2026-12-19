@@ -403,7 +403,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   keep-list is its
   `CODEX_CONFIG` `compact_prompt`; another agent gets the command it lists for compacting (`/compact`, `/compress`;
   `codync_agent::compaction::command`), and one that lists none a handoff card instead (reason `long`). The
-  keep-list is also in the opening.
+  keep-list is also in the opening. It is one text for every agent (`chat::context::keep_list`): codync-mem's `KEEP`
+  (what a summary keeps word for word), then a sentence naming the tags whose content Codync gives again after a
+  summary (`codync_instructions`, the profiles, `bot_skills`, `bot_memory` and their updates), for the summary to leave
+  out; `codync_note` isn't among them, since most notes are sent once.
   A compaction queued behind another turn runs only if it is still due when its turn comes.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
   reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no end-of-turn compaction or rollover from the host, only the idle compaction of

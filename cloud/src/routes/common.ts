@@ -114,15 +114,19 @@ interface User {
   createdAt: number;
 }
 
+/** Whether a deleted account's row loses its email. */
+export const forgetsDeletedEmail = (env: Env) => env.FORGET_DELETED_EMAIL === "1";
+
 export async function user(c: Ctx): Promise<User> {
   const clerk = await verifyClerk(c.req, c.env);
   if (!clerk) throw new ApiError("unauthenticated");
+  // A deleted user's session token verifies until it expires: it must not put the email back.
   const row = await c.env.DB.prepare(
     `INSERT INTO accounts(user_id, email, created_at) VALUES (?1, ?2, ?3)
-     ON CONFLICT(user_id) DO UPDATE SET email = COALESCE(excluded.email, accounts.email)
+     ON CONFLICT(user_id) DO UPDATE SET email = IIF(?4 AND accounts.status = 'deleted', NULL, COALESCE(excluded.email, accounts.email))
      RETURNING status, email, created_at`,
   )
-    .bind(clerk.userId, clerk.email, c.now)
+    .bind(clerk.userId, clerk.email, c.now, forgetsDeletedEmail(c.env))
     .first<{ status: string; email: string | null; created_at: number }>();
   if (!row || row.status === "deleted") throw new ApiError("accountDeleted");
   return { userId: clerk.userId, email: row.email, createdAt: row.created_at };

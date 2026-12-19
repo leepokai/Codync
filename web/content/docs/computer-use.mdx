@@ -3,13 +3,29 @@ Codync can do two things with your computer's screen:
 - **Remote screen:** you see the screen on your iPhone, or on another computer's desktop app, and control it with touch, the mouse and the keyboard.
 - **Use the computer:** a bot opens apps, reads windows, clicks and types, the way you would.
 
-Both run through **Codync Screen**, a small helper on the computer that the desktop app sets up. You can watch a bot work from your phone and take over at any time.
+They are two separate things: a computer can have one without the other. On a Mac both run through **Codync Screen**, a small helper the desktop app sets up. On Windows, and on Linux with X11 or Sway, bots don't need it. Where a computer has both, you can watch a bot work from your phone and take over at any time.
+
+## What each computer can do
+
+**Manage computers** on the phones and the **Computers** page in the desktop app show two rows for each computer, **Computer use** and **Remote screen**. The terminal UI shows them on a bot's **Computer** page. Each says **Ready**, **Partial** or **Not available**, with the reason below it. Remote screen says **Off** when you turned it off.
+
+| Reason | What to do |
+| --- | --- |
+| Set it up on that computer | Open **Settings → Computer access** there |
+| Turn on Remote screen on that Mac | On a Mac, bots need it on too |
+| Asks for approval again after each restart | The desktop (GNOME 42 on Ubuntu 22.04, for one) doesn't remember the approval: someone at the computer gives it again |
+| Can't type saved logins | Turn on the desktop's accessibility service (AT-SPI); everything else works |
+| Missing package | Install the named package on that computer; Codync notices within a minute |
+| This system is too old | Remote screen needs glibc 2.34 (Ubuntu 22.04, Debian 12) or newer |
+| This computer has no screen | It's a server without a display |
+| This desktop can't share its screen | The desktop has no screen-sharing dialog; GNOME and KDE do |
+| Not on Windows yet | Bots can use the computer; watching it from your phone isn't there yet |
 
 ## Set up computer access
 
 Permissions are granted on the computer itself. In the desktop app, open **Settings → Computer access**. It's also part of the first setup (you can choose **Set up later** for each permission), and in the menu bar or tray menu under **Remote screen → Set up computer access…**.
 
-During first setup, use the capsule above the content to switch between steps. On macOS, it contains **Codync Screen**, **Screen recording**, **Control apps**, and **GitHub Star**. Linux combines screen sharing and control; Windows shows computer control availability. The final GitHub Star invitation is optional: choose **Get started** to finish without starring. Permissions can be completed later in Settings.
+During first setup, use the capsule above the content to switch between steps. On macOS, it contains **Codync Screen**, **Screen recording**, **Control apps**, and **GitHub Star**. Linux contains **Screen sharing & control**, for bots, and **Remote screen**; Windows shows computer control availability. The final GitHub Star invitation is optional: choose **Get started** to finish without starring. Permissions can be completed later in Settings.
 
 - **macOS:** press **Enable Codync Screen**. If macOS asks, allow Codync to run in the background in Login Items. Then allow **Screen recording** and **Control apps**. In System Settings, look for **Codync Screen**; depending on your macOS version, control is listed under **Accessibility** or **Device Control and Data Access**. Come back to Codync after granting, and let the helper restart if asked.
 - **Linux:** press **Choose screen and allow control**. The system's screen-sharing dialog asks you to pick a screen and allow mouse and keyboard access. If Codync Screen restarts, open Computer access again to share the screen once more. A plain X display without that dialog (a server's Xvfb, a Codync Cloud computer) needs nothing: it's ready as soon as Codync Screen runs.
@@ -28,7 +44,7 @@ To change it, use the menu bar or tray menu on the computer: **Remote screen →
 Open the screen in either of two ways:
 
 - In a chat, tap the **Computer** button at the top right.
-- Tap the filter button at the top right of the Bots tab, choose **Manage computers**, and tap **Screen** on the computer.
+- Tap the filter button at the top right of the Bots tab, choose **Manage computers**, and tap **Remote screen** on the computer.
 
 You have control right away, unless that chat's bot is using the computer at that moment (then you watch first, as described under "Watch a bot work" below). While you have control, bots can still look at the screen, but they can't act until you hand it back.
 
@@ -50,8 +66,8 @@ If the computer allows viewing but not control, the screen says "View only" and 
 ## View and control another computer from the desktop app
 
 The desktop app shows the screen of your other computers too: a cloud computer, or one you reach over SSH. Choose
-**Screen** on that computer's heading in the sidebar, or on its card on the **Computers** page. (Your own
-computer's screen is the one in front of you, so it has no Screen button.)
+**Screen** on that computer's heading in the sidebar, or **Remote screen** on its card on the **Computers** page. (Your own
+computer's screen is the one in front of you, so it has no such button.)
 
 You have control as soon as it opens, and bots can still look. The mouse and keyboard work as they do on that
 computer: clicks, double-clicks, drags, scrolling, shortcuts, and typing in any language, input methods included.
@@ -83,7 +99,7 @@ to start the picture. It streams only while the tab is open, and stops while the
 touches Codync for 5 minutes, the picture and the full screen pause and show "Paused. Click to continue." ("Paused. Tap to continue." on a phone); click or tap
 to pick up where you were. On the desktop app, the
 computer the app runs on has no picture: its screen is the one in front of you. The terminal UI's **Computer** page (press `O`
-on the bot) shows the computer and **Use the computer**, without a picture.
+on the bot) shows the computer, **Use the computer** and what the computer can do, without a picture.
 
 ## Let a bot use the computer
 

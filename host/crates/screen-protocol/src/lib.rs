@@ -13,7 +13,7 @@ mod notification;
 mod request;
 
 pub use candidate::{Candidate, Candidates, MAX_CANDIDATES};
-pub use notification::{Display, Notification, Refusal, Sample, SessionState, Status, StreamFailure};
+pub use notification::{Display, Notification, PortalGrant, Refusal, Sample, SessionState, Status, StreamFailure};
 pub use request::{
     Answer, Answered, Call, Close, CloseAll, Done, DriverCall, DriverTools, Encoding, FocusedField, FocusedFieldReply,
     IceServer, Input, InputEvent, Modifier, MouseButton, OpenApp, Permission, PutCandidate, Request, RequestPermission,

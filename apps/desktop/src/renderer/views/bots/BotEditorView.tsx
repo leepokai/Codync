@@ -11,7 +11,7 @@ import { ModalHeader, Sheet, SheetPage, useDismiss } from '../../components/Over
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { cacheSwitches } from '../../lib/compaction-options'
-import { controlReady, screenAvailable } from '../../lib/screen-state'
+import { computerUseImpossible, computerUseNote } from '../../lib/screen-capability'
 import { useStore } from '../../store/context'
 import { useAgentModels } from './agent-models'
 import { ModelPicker } from './ModelPicker'
@@ -316,14 +316,9 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
           {store.screen && !inspector ? (
             <SwitchRow
               title="Use the computer"
-              detail={
-                !controlReady(store.screen)
-                  ? 'Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first.'
-                  : screenAvailable(store.screen)
-                  ? 'Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone.'
-                  : 'Let this bot see the screen and use the mouse and keyboard.'
-              }
+              detail={computerUseNote(store.screen, tr)}
               on={draft.computer ?? false}
+              disabled={!draft.computer && computerUseImpossible(store.screen)}
               onChange={(on) => set('computer', on)}
             />
           ) : null}

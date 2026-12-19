@@ -10,6 +10,7 @@ mod a11y;
 mod backend;
 mod bus;
 mod candidates;
+mod check;
 mod connection;
 mod encoding;
 mod input;
@@ -27,8 +28,8 @@ mod x11;
 use anyhow::{Context, Result, anyhow, bail};
 use backend::{Backend, Display};
 use codync_screen_protocol::{
-    Answered, Done, Notification, Permission, Refusal, Request, ScreenshotReply, SessionState,
-    Status, StreamFailure,
+    Answered, Done, Notification, Permission, PortalGrant, Refusal, Request, ScreenshotReply,
+    SessionState, Status, StreamFailure,
 };
 use input::{Event, Press};
 use serde_json::{Value, json};
@@ -73,6 +74,10 @@ pub struct Helper {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // The host asks whether this can run here, without starting it.
+    if std::env::args().any(|arg| arg == "--check") {
+        return check::run(std::env::args().any(|arg| arg == "x11")).await;
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -287,11 +292,14 @@ impl Helper {
     }
 
     async fn send_status(&self) {
-        let status = self
-            .current_backend()
-            .await
-            .as_ref()
-            .map_or_else(|| backend::status(&[], false, false), Backend::status);
+        let status = self.current_backend().await.as_ref().map(Backend::status);
+        let status = match status {
+            Some(status) => status,
+            None => Status {
+                portal: (!self.portals().await).then_some(PortalGrant::Missing),
+                ..backend::status(&[], false, false)
+            },
+        };
         let mut last = self.last_status.lock().await;
         if last.as_ref() == Some(&status) {
             return;

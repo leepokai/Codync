@@ -6,4 +6,4 @@ mod bus;
 mod tree;
 
 #[cfg(target_os = "linux")]
-pub use bus::focused_field;
+pub use bus::{available, focused_field};

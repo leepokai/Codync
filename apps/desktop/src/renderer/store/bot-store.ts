@@ -13,6 +13,7 @@ import {
   type LoginProfile,
   type ModelPick,
   type ReplyQuote,
+  normalizeScreen,
   type ScreenState,
   type SharedFile,
   type Usage,
@@ -260,14 +261,14 @@ export class BotStore extends BotSync {
 
   screenTakeover(on: boolean) {
     void this.perform(async (c) => {
-      this.screen = await c.call<ScreenState>('screenTakeover', { on })
+      this.screen = normalizeScreen(await c.call<ScreenState>('screenTakeover', { on }))
       this.changed()
     }, true)
   }
 
   /** Only the computer itself may turn remote screen on. */
   async setScreenEnabled(on: boolean) {
-    this.screen = await (await this.ready()).call<ScreenState>('setScreenEnabled', { enabled: on })
+    this.screen = normalizeScreen(await (await this.ready()).call<ScreenState>('setScreenEnabled', { enabled: on }))
     this.changed()
   }
 

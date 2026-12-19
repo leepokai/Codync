@@ -50,7 +50,6 @@ A crate shaped like `codync-agent`: OS facts and drivers, nothing about bots, th
 host/crates/computer/src/
 ├── lib.rs           the shared types (PointerEvent, KeyEvent, FocusedField, UiNode)
 ├── session.rs       what this session is: macOS, Windows, X11, Sway, GNOME/KDE Wayland, none (moved from cua.rs linux_session/x_display, helper.rs graphical_session)
-├── capability.rs    Support (Full, Partial, Unsupported) with a Reason enum, named as in codync-sandbox's `Support`
 ├── cua/             cua-driver on every system: tools.rs (cua_tools.json, which tools only look), result.rs (what the agent reads), client.rs (the two transports), spawn.rs (Windows, Linux: beside the host, socket or pipe, env, liveness stdin)
 ├── input.rs         key names to keysyms, modifiers, drag paths; frame pixels to what a click takes
 ├── portal/          GNOME/KDE Wayland: session.rs (RemoteDesktop + ScreenCast, restore token), input.rs; no frames
@@ -195,11 +194,13 @@ Each computer reports what it can do, honestly, in the shape of codync-sandbox's
 ```
 
 - `level`: `full`, `partial`, `unsupported`. `reason`: an enum (Rust `Reason`, never free text), so each client words it in its own language; `detail` only names a package or version.
-- Computer use reasons: `needsSetup` (grants or portal not approved yet), `noDisplay`, `noPortal` (Wayland without RemoteDesktop, e.g. a wlroots desktop other than Sway), `driverMissing`, `helperNotRunning` (macOS, GNOME, KDE), `remoteScreenOff` (macOS only), `asksAfterRestart` (partial: the desktop has no restore token, so someone at the computer approves again after every restart: GNOME 42), `noAccessibility` (partial: no AT-SPI or UIA, so type_login refuses), `elevatedWindows` (partial, Windows: admin windows are out of reach).
+- Computer use reasons: `needsSetup` (grants or portal not approved yet), `noDisplay`, `noPortal` (Wayland without RemoteDesktop, e.g. a wlroots desktop other than Sway), `driverMissing`, `helperNotRunning` (macOS, GNOME, KDE), `remoteScreenOff` (macOS only), `asksAfterRestart` (partial: the desktop has no restore token, so someone at the computer approves again after every restart: GNOME 42), `noAccessibility` (partial: no AT-SPI or UIA, so type_login refuses). Windows is `full`: administrators' windows are out of reach on every Windows computer, which Computer access says.
 - Judged by what the desktop did, not by the portal's `version`: KDE 5.27 says RemoteDesktop version 2 and still gave no restore token and no `position`.
+- Reasons of either, where the helper does the work: `helperOutdated` (it speaks another protocol) and the ones below.
 - Remote screen reasons: `helperMissing`, `gstreamerMissing`, `systemTooOld`, `notOnWindows` (until the Windows helper), `noDisplay`. Remote screen being switched off is not a capability: `enabled` stays its own field.
 - Where: in the host's screen state (`screenStatus`, the `screen` event) beside `enabled` and `computerUse`. `computerUse` stays the live "bots can act now"; `capabilities` says why or why not. Additive, so no `minApp` raise.
-- Computed by `codync-computer` (session detection, driver present, AT-SPI bus) and the host (helper connected, its grants and whether the portal gave a restore token, both from its `status`, `protocol` match), recomputed when the helper connects or leaves and when setup finishes.
+- Built in the host (`screen/capability.rs`: one table of rules over plain facts), from `codync-computer` (session detection, driver present, AT-SPI bus) and the helper (connected, `protocol` match, its grants and its `status.portal`: `missing`, `remembered`, `forgotten`), so it is always current in the screen state. The types stay in the host, not the crate: half of them are about the helper and Remote screen.
+- The host runs `codync-screen --check` once a minute (`--check x11` while the connected helper shows the X display, where no portal package counts): it names the first missing GStreamer package, and what the dynamic loader prints tells a too old glibc or a missing library. No helper is started for it.
 
 ## Client changes
 
@@ -229,7 +230,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 | 1 | 1. Protocol types and fixtures (Built) | nothing | Low: no behavior change |
 | 2 | 5a. Build `codync-screen` on 22.04 (Built) | nothing | Low to medium: the release binary changes for every Linux user; hardware encoders weren't covered by the spike |
 | 3 | 2. The crate (Built) | 1 | Medium: code moves on three systems; `type_login` is a security check and must refuse exactly what it refuses now |
-| 4 | 3. Capability model + UI | 2, the mockup agreed | Medium: every client plus the website; wrong words more likely than wrong behavior |
+| 4 | 3. Capability model + UI (Built) | 2, the mockup agreed | Medium: every client plus the website; wrong words more likely than wrong behavior |
 | 5 | 4. Portal backend | 2, 5a | High: GNOME/KDE, few machines to test on |
 | 6 | 5b. `codync-screen` optional, 6. crate release | 4 | Low |
 
@@ -237,13 +238,13 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 
 **1. Protocol types and fixtures (Built).** [The protocol, defined once](#the-screensock-protocol-defined-once).
 
-**2. The crate (Built).** `host/crates/computer` has `session`, `cua`, `atspi` and `uia`; `input`, `portal` and `capability` come with the phases that need them. The host keeps `session(bot)`, the policy and, on macOS, the relay: its `Screen` implements the crate's `Driver` trait over screen.sock. The trait has the two calls a driver answers (`list`, `call`) instead of one method with free parameters, so the crate needs no protocol type and a daemon and a relay look the same to it. No file under `apps/screen-macos/` changed.
+**2. The crate (Built).** `host/crates/computer` has `session`, `cua`, `atspi` and `uia`; `input` and `portal` come with the phases that need them. The host keeps `session(bot)`, the policy and, on macOS, the relay: its `Screen` implements the crate's `Driver` trait over screen.sock. The trait has the two calls a driver answers (`list`, `call`) instead of one method with free parameters, so the crate needs no protocol type and a daemon and a relay look the same to it. No file under `apps/screen-macos/` changed.
 
 - Security checks and their tests after the move: both ends of screen.sock (`screen/peer.rs`, `apps/screen-linux/src/peer.rs`, `apps/screen-macos-tests`); the driver's endpoint, only this user's (`cua/daemon.rs`); **Use the computer** and plan threads (`screen/computer.rs`); takeover and one bot at a time (`screen/lock.rs`); `type_login`'s site and password-field checks (`screen/login.rs`) and what makes a field unreadable (`atspi/tree.rs`).
 
-**3. Capability model.** Host computes and sends `capabilities`; all clients and the TUI show the two rows; user manual updated.
+**3. Capability model (Built).** Host computes and sends `capabilities`; all clients and the TUI show the two rows; user manual updated.
 
-- Files: `host/src/screen/{computer,mod,protocol,permissions}.rs`, `host/crates/computer/src/capability.rs`; iOS `ScreenState.swift`, `ComputersView.swift`, `BotComputerPage.swift`, the bot editor; Android `core/Screen.kt`, `ComputersView.kt`, `BotComputerTab.kt`, `BotSettingsForm.kt`; desktop `shared/{models,computer-access}.ts`, `renderer/lib/screen-state.ts`, `views/settings/ComputersView.tsx`, `views/computer-access/`, `views/chat/ComputerTab.tsx`, `renderer/demo/story.ts`; TUI `sheets/computer_view.rs`, `view/computer_access.rs`, `view/forms.rs`; translations on every client; `web/content/docs/{computer-use,linux-servers}.mdx` and the site's app views; both `WhatsNew.md`.
+- Files: `host/src/screen/{computer,mod,protocol,permissions}.rs`, `host/src/screen/capability.rs`; iOS `ScreenState.swift`, `ComputersView.swift`, `BotComputerPage.swift`, the bot editor; Android `core/Screen.kt`, `ComputersView.kt`, `BotComputerTab.kt`, `BotSettingsForm.kt`; desktop `shared/{models,computer-access}.ts`, `renderer/lib/screen-state.ts`, `views/settings/ComputersView.tsx`, `views/computer-access/`, `views/chat/ComputerTab.tsx`, `renderer/demo/story.ts`; TUI `sheets/computer_view.rs`, `view/computer_access.rs`, `view/forms.rs`; translations on every client; `web/content/docs/{computer-use,linux-servers}.mdx` and the site's app views; both `WhatsNew.md`.
 - Tests: `ScreenAccessTests.swift`, `ScreenTest.kt`, `BotEditorTest.kt`, `screen-state.test.ts`, `computer-access.test.ts`, `access-onboarding.test.ts`, TUI snapshots; Playwright for each capability from a stand-in host state; Maestro `computer-tab.yaml` on both phones.
 
 **4. Portal backend.** `codync-computer::portal`, used by `codync-screen`; GNOME/KDE computer use without Remote screen switched on; frame pixels for every click (which also fixes the [fractional scaling fault](#a-fault-in-the-current-helper)).
@@ -308,8 +309,8 @@ Clicks are in frame pixels in every row: (540, 330) on the 200 % monitor reached
 
 ## Analytics
 
-- New `computer_capability` (host, when it changes): `feature`, `level`, `reason`, `backend`, `platform`. Shows how many computers run partial or unsupported, and why.
-- `computer_refused` (today `bot_off`, `screen_off`) gains the capability `reason` and `backend`.
+- `computer_capability` (Built; host, when it changes): `feature`, `level`, `reason`, `backend`, `platform`. Shows how many computers run partial or unsupported, and why.
+- `computer_refused` (today `bot_off`, `screen_off`) also has the `backend` and the capability's reason as `capability` (Built).
 - `computer_access_finished` gains `step: portal` outcomes from the portal session (`granted`, `denied`, `restoreFailed`), and `remote_screen_finished` the helper's GStreamer version, so sessions on 1.20 (no path known) can be told apart.
 - Feature use only, never content; listed in [analytics events](../reference/analytics-events.md).
 
@@ -341,4 +342,4 @@ Settled on 2026-12-19. The maintainer decided 1 and 2; 3 and 4 follow this plan'
 3. **`codync-screen` is built on Ubuntu 22.04** (GStreamer 1.20), unsupported below that; GStreamer isn't bundled.
 4. **`codync-computer` isn't published at first** (`publish = false`); once the API settles after phase 4 it gets the same mirror and crate workflow as the other crates.
 
-Still open, until the mockup is agreed: how phase 3 looks, and turning **Use the computer** off once [where Remote screen was off](#when-remote-screen-was-off) (the alternative: leave it on and only say so).
+The mockup of phase 3 and turning **Use the computer** off once [where Remote screen was off](#when-remote-screen-was-off) were agreed on 2026-12-19, as was shipping without the path's statistics on GStreamer 1.20.

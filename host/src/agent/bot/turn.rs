@@ -78,6 +78,14 @@ impl Actor {
             }
             self.turn_memory_revision = due.revision;
         }
+        // What it may do on the other computers changed since it was told: said first, never by rewriting its
+        // instructions.
+        let computers = crate::remote_work::notice::due(&self.hub, &self.cfg, sid);
+        let remote_rules = crate::remote_work::folder::instructions_due(&self.hub, &self.cfg, sid).await;
+        for due in [computers, remote_rules].into_iter().flatten() {
+            prompt = format!("{}\n\n{prompt}", due.text);
+            self.turn_told.push((due.key, due.told));
+        }
         // A prompt that failed may never have reached the agent: the instructions stay owed until one succeeds.
         self.session_fresh = false;
         if snapshot.unprompted {
@@ -406,6 +414,9 @@ impl Actor {
         {
             tracing::warn!(error = format!("{error:#}"), "could not acknowledge memory update notice");
         }
+        for (key, told) in std::mem::take(&mut self.turn_told) {
+            crate::remote_work::notice::mark_told(&self.hub.store, &key, &told);
+        }
         let done_tx = done_tx.clone();
         tokio::spawn(async move {
             let _ = done_tx.send(answer.response().await.and_then(acp::codebuddy::prompt_result));
@@ -481,6 +492,10 @@ impl Actor {
         if !self.cfg.is_thread() {
             return text.to_owned();
         }
+        // Its folder is on another computer: any worktree is made there, and it stays in its folder here.
+        if let Some(brief) = crate::remote_work::folder::enter(&self.hub, &self.cfg).await {
+            return format!("{text}\n\n{brief}");
+        }
         let Some(worktree) = work::enter_worktree(&self.hub, &self.cfg).await else { return text.to_owned() };
         self.work_in(&worktree.cwd);
         // Its row too: a host restart resumes it there, and its dev servers and artifacts start from it. Only its
@@ -504,6 +519,7 @@ impl Actor {
         self.prompt_sent = None;
         self.turn_turbo = false;
         self.turn_memory_revision.clear();
+        self.turn_told.clear();
         self.told = None;
         self.turn_reminders = 0;
         self.turn_context_bytes = 0;

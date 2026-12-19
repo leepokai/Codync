@@ -8,7 +8,7 @@ mod keymap;
 
 use crate::backend::{self, Display};
 use anyhow::{Context, Result, bail};
-use serde_json::Value;
+use codync_screen_protocol::Status;
 use std::sync::{Arc, Mutex, PoisonError};
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
@@ -81,7 +81,7 @@ impl X11 {
     }
 
     /// The whole X screen, sized live (a VNC client may resize it).
-    pub fn display(&self, id: Option<u64>) -> Result<Display> {
+    pub fn display(&self, id: Option<u32>) -> Result<Display> {
         if id.is_some_and(|id| id != 0) {
             bail!("no such display");
         }
@@ -95,7 +95,7 @@ impl X11 {
         })
     }
 
-    pub fn status(&self) -> Value {
+    pub fn status(&self) -> Status {
         match self.display(None) {
             Ok(d) => backend::status(&[d], true, true),
             Err(error) => {

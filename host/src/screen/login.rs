@@ -2,9 +2,9 @@
 //! password field, so a misled bot can't paste it into a page or chat that would show it.
 //! Before typing, the focused field is read from accessibility (which app, which web pages,
 //! whether it's secure): by Codync Screen on macOS and by the host over AT-SPI on Linux
-//! (`focus_linux.rs`), then the driver (or on Linux desktops it doesn't support, Codync Screen)
+//! (`codync_computer::atspi`), then the driver (or on Linux desktops it doesn't support, Codync Screen)
 //! types; by the host on Windows, which writes into the very control it checked
-//! (`focus_windows.rs`). Anything unreadable refuses.
+//! (`codync_computer::uia`). Anything unreadable refuses.
 
 #[cfg(not(windows))]
 use super::cua;
@@ -14,6 +14,9 @@ use super::{Screen, computer::Backend};
 use crate::hub::Hub;
 use crate::market::logins;
 use anyhow::{Result, anyhow};
+use codync_computer::FocusedField;
+#[cfg(target_os = "macos")]
+use codync_screen_protocol::FocusedFieldReply;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -62,17 +65,6 @@ impl Outcome {
     pub(super) fn refused(self, error: impl Into<anyhow::Error>) -> Refused {
         Refused { outcome: self, error: error.into() }
     }
-}
-
-/// The focused control, as `focusedField` reports it.
-#[derive(Debug, Default)]
-pub(super) struct Field {
-    pub(super) app: String,
-    pub(super) pid: Option<i64>,
-    /// The web pages the control sits in: none outside a page, more than one for a frame in a
-    /// page (Windows reports each; macOS and Linux only the nearest).
-    pub(super) pages: Vec<String>,
-    pub(super) secure: bool,
 }
 
 pub(super) fn tool() -> Value {
@@ -146,7 +138,14 @@ async fn deliver(
     wanted: Wanted,
     text: String,
 ) -> Result<Value, Refused> {
-    let app = super::focus_windows::fill(pid, text, move |field| check(field, &wanted.site, wanted.password)).await?;
+    use codync_computer::uia::{self, Refused as Uia};
+    let filled = uia::fill(pid, text, move |field| check(field, &wanted.site, wanted.password)).await;
+    let app = filled.map_err(|refused| match refused {
+        Uia::Unreadable(e) => Outcome::Unreadable.refused(e),
+        Uia::NotFront(e) => Outcome::NotFront.refused(e),
+        Uia::Check(refused) => refused,
+        Uia::TypeFailed(e) => Outcome::TypeFailed.refused(e),
+    })?;
     Ok(typed(&app))
 }
 
@@ -155,30 +154,25 @@ fn typed(app: &str) -> Value {
 }
 
 #[cfg(target_os = "macos")]
-async fn focused_field(screen: &Screen, pid: Option<i64>) -> Result<Field, Refused> {
-    let read = async { screen.link()?.request("focusedField", json!({"pid": pid})).await };
-    Ok(from_helper(&read.await.map_err(|e| Outcome::Unreadable.refused(e))?))
+async fn focused_field(screen: &Screen, pid: Option<i64>) -> Result<FocusedField, Refused> {
+    let read = async { screen.link()?.call(&codync_screen_protocol::FocusedField { pid }).await };
+    Ok(from_helper(read.await.map_err(|e| Outcome::Unreadable.refused(e))?))
 }
 
 /// Linux has one focus, in the active window, so `pid` can't pick another app.
 #[cfg(target_os = "linux")]
-async fn focused_field(_screen: &Screen, _pid: Option<i64>) -> Result<Field, Refused> {
-    super::focus_linux::focused_field().await
+async fn focused_field(_screen: &Screen, _pid: Option<i64>) -> Result<FocusedField, Refused> {
+    codync_computer::atspi::focused_field().await.map_err(|e| Outcome::Unreadable.refused(e))
 }
 
 #[cfg(target_os = "macos")]
-fn from_helper(focus: &Value) -> Field {
-    Field {
-        app: focus["app"].as_str().unwrap_or_default().to_owned(),
-        pid: focus["pid"].as_i64(),
-        pages: focus["url"].as_str().map(str::to_owned).into_iter().collect(),
-        secure: focus["secure"] == true,
-    }
+fn from_helper(focus: FocusedFieldReply) -> FocusedField {
+    FocusedField { app: focus.app, pid: focus.pid, pages: focus.url.into_iter().collect(), secure: focus.secure }
 }
 
 /// Whether `field` may get `site`'s username, or its password: every page it sits in is the
 /// site's (without a page, the app is), and a password goes only into a password field.
-fn check(field: &Field, site: &str, password: bool) -> Result<(), Refused> {
+fn check(field: &FocusedField, site: &str, password: bool) -> Result<(), Refused> {
     let wrong = if field.pages.is_empty() {
         (!logins::matches(site, None, &field.app)).then_some(&field.app)
     } else {
@@ -198,7 +192,7 @@ fn check(field: &Field, site: &str, password: bool) -> Result<(), Refused> {
 }
 
 #[cfg(not(windows))]
-async fn type_text(screen: &Screen, bot: &str, backend: Backend, field: &Field, text: String) -> Result<Value> {
+async fn type_text(screen: &Screen, bot: &str, backend: Backend, field: &FocusedField, text: String) -> Result<Value> {
     let app = &field.app;
     match backend {
         Backend::Driver => {
@@ -224,11 +218,11 @@ async fn type_text(screen: &Screen, bot: &str, backend: Backend, field: &Field, 
 mod tests {
     use super::*;
 
-    fn field(app: &str, pages: &[&str], secure: bool) -> Field {
-        Field { app: app.into(), pid: Some(1), pages: pages.iter().map(|p| (*p).to_owned()).collect(), secure }
+    fn field(app: &str, pages: &[&str], secure: bool) -> FocusedField {
+        FocusedField { app: app.into(), pid: Some(1), pages: pages.iter().map(|p| (*p).to_owned()).collect(), secure }
     }
 
-    fn outcome(field: &Field, password: bool) -> Option<Outcome> {
+    fn outcome(field: &FocusedField, password: bool) -> Option<Outcome> {
         check(field, "github.com", password).err().map(|r| r.outcome)
     }
 

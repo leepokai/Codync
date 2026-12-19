@@ -240,8 +240,12 @@ pub enum Event {
     OwnFolderVersioned,
     /// Saving a version of a bot's own folder failed (`stage`).
     OwnFolderSaveFailed,
-    /// Codync started summarizing a bot's chat (`agent::bot::compaction`).
+    /// A bot's agent summarized its chat by itself, mid-turn at its context limit (`agent::bot::compaction`); every
+    /// compaction Codync starts is a `rebase`.
     ContextCompacted,
+    /// Codync rebased a bot's chat (`agent::bot::rebase`): `agent`, `cache`, `cause`, `via`, `reasons`, `outcome`,
+    /// and `held` when skipped.
+    Rebase,
     /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized, or Claude
     /// Code's compaction left no summary (`reason`: `analytics::CompactionFailure`).
     ContextCompactionFailed,
@@ -838,6 +842,7 @@ impl Event {
             Self::OwnFolderVersioned => "own_folder_versioned",
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
+            Self::Rebase => "rebase",
             Self::ContextCompactionFailed => "context_compaction_failed",
             Self::ContextRolledOver => "context_rolled_over",
             Self::UsageReadFailed => "usage_read_failed",

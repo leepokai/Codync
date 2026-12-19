@@ -66,7 +66,7 @@ pub use tasks::{
     Approval, FromGroup, Kind, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads,
     wire, working_threads,
 };
-pub use tasks::{rewrite_approvals, task_title, thread_ended_by, thread_of_task, thread_works};
+pub use tasks::{rewrite_approvals, task_title, thread_ended_by, thread_of_task, thread_works, threads_working};
 pub use tell::{Passed, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, users_words, wake, went_on,

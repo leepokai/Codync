@@ -163,9 +163,9 @@ impl Actor {
         self.renumber_waiting();
     }
 
-    /// Puts `item` first in line; a compaction that is due still goes before it.
+    /// Puts `item` first in line; a rebase that is due still goes before it.
     fn put_first(&mut self, item: Queued) {
-        let first = self.queue.iter().position(|q| !matches!(q, Queued::Compact { .. })).unwrap_or(self.queue.len());
+        let first = self.queue.iter().position(|q| !matches!(q, Queued::Rebase(_))).unwrap_or(self.queue.len());
         self.queue.insert(first, item);
     }
 

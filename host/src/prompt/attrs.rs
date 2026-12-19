@@ -81,9 +81,8 @@ values! {
         Computers => "computers",
         /// The bot's connectors: turned on, paused or back, with tools that arrive later (`market::told`).
         Connectors => "connectors",
-        /// A setting the agent reads when it starts. Nothing sends it yet: its changes still restart the agent until
-        /// the rebase can fold them in (docs/plans/cold-rebase.md#every-scenario, rows 15, 16 and 18).
-        #[expect(dead_code, reason = "named in the plan's kinds; sent once the rebase folds settings in")]
+        /// A setting the agent reads when it starts, which waits for the rebase: a reason of `rebase`, nothing told
+        /// (docs/plans/cold-rebase.md#every-scenario, rows 15, 16 and 18).
         Settings => "settings",
     }
 }

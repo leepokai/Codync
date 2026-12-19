@@ -42,6 +42,7 @@ mod modes;
 mod opencode_logins;
 mod opened_servers;
 mod queue;
+mod rebase;
 mod recall;
 mod rewind;
 mod session;
@@ -153,6 +154,9 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         unfiled: codex_section::Unfiled::default(),
         profile_resend: HashSet::new(),
         compacting: None,
+        rebase_ended: None,
+        settings_waiting: false,
+        ticked_at: 0,
         raw_prompt: false,
         handoff: None,
         compaction_notice: None,
@@ -450,9 +454,20 @@ struct Actor {
     /// a fresh one.
     #[handoff(derived = "not handed over: the profile goes again after the session's next compaction")]
     profile_resend: HashSet<String>,
-    /// The running turn is a compaction the host started (`Some(true)` while the user is away).
+    /// The running turn is a rebase's compaction (`rebase`): the host's, or the user's own `/compact`.
     #[handoff(live = "a compaction ties the agent to the host (`Tie::Compaction`)")]
-    compacting: Option<bool>,
+    compacting: Option<rebase::Rebase>,
+    /// The rebase whose compaction turn just ended, and whether it went through: the agent stops and the session
+    /// starts over once the turn is over (`finish_rebase`).
+    #[handoff(derived = "set and read as one turn ends")]
+    rebase_ended: Option<(rebase::Rebase, bool)>,
+    /// A setting the agent reads only as it starts changed while its process runs (its own memory, session messaging,
+    /// the size it compacts at): a warm patch for the rebase to fold in; the next start takes it either way.
+    #[handoff(derived = "not handed over: a taken-over agent starts again before its next turn (`restart_when_free`)")]
+    settings_waiting: bool,
+    /// When the actor last ticked, by the wall clock: a gap is the computer waking (`rebase::tend_wake`).
+    #[handoff(derived = "this process's clock")]
+    ticked_at: i64,
     /// The next prompt goes as it is: a command such as `/compact`, with nothing put before or after it.
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     raw_prompt: bool,
@@ -759,7 +774,16 @@ impl Actor {
         let session = self.turn_session.clone();
         let failed = done.as_ref().is_err_and(acp::may_end_session);
         let left = self.left_running(&done).await;
-        if self.finish_turn(&done, left.as_ref()) {
+        // A thread's report ends with the thread: its own input to the rebase condition.
+        let cause = match self.host_turn {
+            Some(HostTurn::TaskReport) => crate::analytics::RebaseCause::ThreadEnd,
+            _ => crate::analytics::RebaseCause::TurnEnd,
+        };
+        let kept = self.finish_turn(&done, left.as_ref());
+        if let Some((rebase, ok)) = self.rebase_ended.take() {
+            self.finish_rebase(rebase, ok).await;
+        }
+        if kept {
             // Its task waits on what it left running, in this session and this agent: nothing of either goes.
             self.keep_row().await;
             return self.next_in_queue(done_tx).await;
@@ -773,6 +797,9 @@ impl Actor {
         }
         self.stop_spent().await;
         self.keep_row().await;
+        if self.queue.is_empty() {
+            self.check_rebase(cause).await;
+        }
         self.next_in_queue(done_tx).await;
     }
 
@@ -836,8 +863,9 @@ impl Actor {
                     }
                     self.tend_own_turn().await;
                     self.tend_detached().await;
+                    self.tend_wake(&done_tx).await;
                     self.release_idle().await;
-                    // The idle check may have queued a compaction.
+                    // The idle check may have queued a rebase.
                     if self.turn.is_none() && !self.queue.is_empty() {
                         self.next_in_queue(&done_tx).await;
                     }
@@ -1135,6 +1163,9 @@ for line in sys.stdin:
             unfiled: super::codex_section::Unfiled::default(),
             profile_resend: std::collections::HashSet::new(),
             compacting: None,
+            rebase_ended: None,
+            settings_waiting: false,
+            ticked_at: 0,
             raw_prompt: false,
             handoff: None,
             compaction_notice: None,

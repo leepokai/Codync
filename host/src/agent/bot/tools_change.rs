@@ -1,9 +1,12 @@
-//! How a change to the bot's connectors reaches a session that is already live: at once (the agent restarts into the
-//! same session before its next turn, with the servers as they are now), or as a warm patch while its cache is warm,
-//! the tools arriving when the conversation is next folded in
+//! How a change to the bot reaches a session that is already live ([every scenario](../../../../docs/plans/cold-rebase.md#every-scenario)):
+//! now (the agent restarts into the same session before its next turn, with its launch settings and servers as they
+//! are now: a tool taken away, permissions, credentials, a repair, tools on an agent that defers them, a connection
+//! the conversation waits on), or at the rebase, the session going on as it opened meanwhile (a tool given to an
+//! agent that loads its tools upfront while its cache is warm, a setting the agent reads only as it starts)
 //! ([decision 1](../../../../docs/plans/cold-rebase.md#decisions)).
 
-/// What changed in the bot's connectors.
+/// What changed in the bot's connectors, or in one of Codync's own servers it switches (computer use, team
+/// management, Codync's memory, the project's linked servers).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Change {
     /// Nothing that reaches a session.
@@ -29,29 +32,46 @@ impl Change {
             Self::None
         }
     }
-}
 
-/// How a change reaches the session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Reach {
-    Nothing,
-    /// The agent restarts into its session before its next turn, with the servers as they are now
-    /// (`restart_before_turn`). On an agent that defers its MCP tools the cached prefix stays, and the agent tells
-    /// the model of the new tools itself, so Codync sends no patch.
-    Restart,
-    /// No restart while the cache is warm: a `connectors` warm patch says what changed (`market::told`).
-    Patch,
-}
-
-/// How `change` reaches a session on an agent that defers its MCP tools behind tool search (`defers`), whose cache
-/// is warm or not (`warm`: an unknown TTL counts as warm).
-pub(super) fn reach(change: Change, defers: bool, warm: bool) -> Reach {
-    match change {
-        Change::None => Reach::Nothing,
-        Change::Removed | Change::Asked => Reach::Restart,
-        Change::Added | Change::Back if defers || !warm => Reach::Restart,
-        Change::Added | Change::Back => Reach::Patch,
+    /// A server the bot has `before` and `after` (a switch): taken away, given, or neither.
+    pub(super) fn switched(before: bool, after: bool) -> Self {
+        match (before, after) {
+            (true, false) => Self::Removed,
+            (false, true) => Self::Added,
+            _ => Self::None,
+        }
     }
+}
+
+/// When a change reaches the session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Apply {
+    Nothing,
+    /// The agent restarts into its session before its next turn, with its launch settings and servers as they are
+    /// now (`restart_before_turn`). On an agent that defers its MCP tools the cached prefix stays, and the agent tells
+    /// the model of the new tools itself, so Codync sends no patch.
+    Now,
+    /// The session goes on as it opened until the rebase folds the change in: a new tool's server set differs from
+    /// the one it opened with (and a connector's `connectors` warm patch says so, `market::told`), a setting the
+    /// agent reads as it starts waits as a `settings` one.
+    AtRebase,
+}
+
+/// How a change of tools reaches a session on an agent that defers its MCP tools behind tool search (`defers`), whose
+/// cache is warm or not (`warm`: an unknown TTL counts as warm).
+pub(super) fn reach(change: Change, defers: bool, warm: bool) -> Apply {
+    match change {
+        Change::None => Apply::Nothing,
+        Change::Removed | Change::Asked => Apply::Now,
+        Change::Added | Change::Back if defers || !warm => Apply::Now,
+        Change::Added | Change::Back => Apply::AtRebase,
+    }
+}
+
+/// A setting the agent reads only as it starts, with no part in its prompt or tools (its own memory where it resumes,
+/// Claude Code's session messaging, the size it compacts at): it waits for the rebase.
+pub(super) fn setting(changed: bool) -> Apply {
+    if changed { Apply::AtRebase } else { Apply::Nothing }
 }
 
 #[cfg(test)]
@@ -66,11 +86,11 @@ mod tests {
     fn a_connector_turned_on_while_warm_restarts_only_an_agent_that_defers_its_tools() {
         let added = Change::of(&ids(&["gh"]), &ids(&["gh", "linear"]));
         assert_eq!(added, Change::Added);
-        assert_eq!(reach(added, true, true), Reach::Restart, "Claude Code announces the tools itself");
-        assert_eq!(reach(added, false, true), Reach::Patch, "an upfront agent keeps its tool list while warm");
-        assert_eq!(reach(added, false, false), Reach::Restart, "nothing to keep once the cache is gone");
-        assert_eq!(reach(Change::Back, false, true), Reach::Patch);
-        assert_eq!(reach(Change::Back, true, true), Reach::Restart);
+        assert_eq!(reach(added, true, true), Apply::Now, "Claude Code announces the tools itself");
+        assert_eq!(reach(added, false, true), Apply::AtRebase, "an upfront agent keeps its tool list while warm");
+        assert_eq!(reach(added, false, false), Apply::Now, "nothing to keep once the cache is gone");
+        assert_eq!(reach(Change::Back, false, true), Apply::AtRebase);
+        assert_eq!(reach(Change::Back, true, true), Apply::Now);
     }
 
     #[test]
@@ -78,9 +98,20 @@ mod tests {
         let removed = Change::of(&ids(&["gh", "linear"]), &ids(&["linear", "slack"]));
         assert_eq!(removed, Change::Removed, "a removal goes first, whatever came with it");
         for (defers, warm) in [(true, true), (false, true), (false, false)] {
-            assert_eq!(reach(removed, defers, warm), Reach::Restart);
-            assert_eq!(reach(Change::Asked, defers, warm), Reach::Restart);
+            assert_eq!(reach(removed, defers, warm), Apply::Now);
+            assert_eq!(reach(Change::Asked, defers, warm), Apply::Now);
         }
-        assert_eq!(reach(Change::of(&ids(&["a", "b"]), &ids(&["b", "a"])), false, true), Reach::Nothing);
+        assert_eq!(reach(Change::of(&ids(&["a", "b"]), &ids(&["b", "a"])), false, true), Apply::Nothing);
+    }
+
+    #[test]
+    fn a_switched_server_is_a_tool_given_or_taken_and_a_start_setting_waits() {
+        assert_eq!(Change::switched(true, false), Change::Removed);
+        assert_eq!(Change::switched(false, true), Change::Added);
+        assert_eq!(Change::switched(true, true), Change::None);
+        assert_eq!(reach(Change::switched(true, false), false, true), Apply::Now, "computer use off goes now");
+        assert_eq!(reach(Change::switched(false, true), false, true), Apply::AtRebase, "on, upfront and warm");
+        assert_eq!(reach(Change::switched(false, true), true, true), Apply::Now, "on, deferring");
+        assert_eq!((setting(true), setting(false)), (Apply::AtRebase, Apply::Nothing));
     }
 }

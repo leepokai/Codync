@@ -3,10 +3,11 @@
 use super::cmd::Refresh;
 use super::decisions::Picked;
 use super::opened_servers;
-use super::tools_change::{self, Reach};
+use super::tools_change::{self, Apply, Change as ToolsChange};
 use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, Seg, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
+use crate::analytics::RebaseCause;
 use crate::chat::group::TurnKind;
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome};
@@ -29,12 +30,14 @@ impl Actor {
                     Refresh::Asked => Some(tools_change::Change::Asked),
                     Refresh::Back => Some(tools_change::Change::Back),
                 };
-                if change.is_none_or(|change| self.connectors_reach(change) == Reach::Restart) {
+                if change.is_none_or(|change| self.connectors_reach(change) == Apply::Now) {
                     if change.is_some() {
                         opened_servers::forget(&self.hub.store, &self.cfg.id);
                     }
                     self.restart_stale();
                 }
+                self.rebase_input();
+                self.rebase_if_due(RebaseCause::Patch, done_tx).await;
             }
             Cmd::FolderNotTrusted { name } => self.folder_not_trusted(&name),
             Cmd::KeeperRestarted => self.keeper_restarted().await,
@@ -53,6 +56,8 @@ impl Actor {
             Cmd::Send { lane, entry_id, mut text } => {
                 // What the user writes where a card waits answers it (a thread's too): the agent reads it.
                 if !self.try_decision_message(&lane, &entry_id, &mut text) {
+                    // A message is a new input to the rebase: one tried on the old ones may run before it.
+                    self.rebase_input();
                     self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
                 }
             }
@@ -214,30 +219,19 @@ impl Actor {
                     && !new_model
                     && super::fallback::carries_session(&self.cfg.backend, &cfg);
                 let restart = (new_login && !reopens) || new_folder || new_model || (memory_changed && !resumes);
-                // A connector turned on while the cache is warm waits for the rebase on an agent that loads its tools
-                // upfront, told in a warm patch (`market::told`); one turned off goes at once.
-                let connectors = self.connectors_reach(tools_change::Change::of(&self.cfg.connectors, &cfg.connectors));
-                self.restart_before_turn |= reopens
-                    || connectors == Reach::Restart
-                    || cfg.computer != self.cfg.computer
-                    || cfg.manage_team != self.cfg.manage_team
-                    // Claude Code reads its session settings when it starts (`agent::session_messaging`).
-                    || cfg.agent_messaging != self.cfg.agent_messaging
-                    // So do the agent's own keep-warm pings (`agent::warming`).
-                    || cfg.cache_warming != self.cfg.cache_warming
-                    // The project's agent config is read when the agent starts (`agent::project_settings`).
-                    || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
-                    || memory_changed
-                    // Codync's memory tools come or go with Codync's memory (`chat::memory::on`, of the bot as saved).
-                    || memory::on(&self.base) != memory::on(&old)
-                    // The size the agent compacts at is read when it starts too (`compaction::agent_compact_at`; one
-                    // under Claude Code's minimum, which it ignores, restarts it all the same).
-                    || super::compaction::agent_compact_at(&cfg) != super::compaction::agent_compact_at(&self.cfg);
                 // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;
                 let mode_changed = cfg.mode != self.cfg.mode;
                 let turbo_changed = super::modes::crosses_turbo(&self.cfg, &cfg);
-                self.restart_before_turn |= turbo_changed;
+                let applies = self.reconfigured_applies(&old, &cfg, memory_changed && resumes);
+                // Another login (credentials), Turbo crossed (a permission boundary) and the agent's own keep-warm
+                // pings (`agent::warming`: they spend the user's usage, and a pinging agent's cache never shows cold)
+                // apply now, whatever the cache.
+                let now = reopens || turbo_changed || cfg.cache_warming != self.cfg.cache_warming;
+                self.restart_before_turn |= now || applies.contains(&Apply::Now);
+                if !self.restart_before_turn && self.conn.is_some() && applies.last() == Some(&Apply::AtRebase) {
+                    self.settings_waiting = true;
+                }
                 // Owed even with no process to restart, or across a host restart: the next reopen takes the servers
                 // as they are now.
                 if self.restart_before_turn {
@@ -284,16 +278,55 @@ impl Actor {
                     self.restart_agent().await;
                 }
                 self.settle_chain(&old).await;
+                self.rebase_input();
+                self.rebase_if_due(RebaseCause::Patch, done_tx).await;
             }
             Cmd::Shutdown => return false,
         }
         true
     }
 
-    /// How a change to the bot's connectors reaches its session (`tools_change`): by the agent it runs and whether the
-    /// session's cache may still be warm (no session: nothing to keep).
-    fn connectors_reach(&self, change: tools_change::Change) -> Reach {
-        let warm = self.session_id.as_deref().is_some_and(|sid| !self.session_cold(sid));
+    /// When each change from the bot as it ran (`self.cfg`, `old` as saved) to `cfg` reaches its session
+    /// (`tools_change`): its tools (connectors, computer use, team management, Codync's memory, the project's linked
+    /// servers) by the agent and its cache, then the settings the agent reads only as it starts (its own memory where
+    /// it resumes, `own_memory`; Claude Code's session messaging; the size it compacts at, which one under Claude Code's
+    /// minimum changes all the same), last.
+    fn reconfigured_applies(
+        &self,
+        old: &crate::store::BotConfig,
+        cfg: &crate::store::BotConfig,
+        own_memory: bool,
+    ) -> Vec<Apply> {
+        let linked = |c: &crate::store::BotConfig| crate::agent::project_settings::linked(c).map(str::to_owned);
+        let project = match (linked(&self.cfg), linked(cfg)) {
+            (before, after) if before == after => ToolsChange::None,
+            (None, Some(_)) => ToolsChange::Added,
+            _ => ToolsChange::Removed,
+        };
+        let tools = [
+            ToolsChange::of(&self.cfg.connectors, &cfg.connectors),
+            ToolsChange::switched(self.cfg.computer, cfg.computer),
+            ToolsChange::switched(self.cfg.manage_team, cfg.manage_team),
+            // Codync's memory tools come or go with Codync's memory (`chat::memory::on`, of the bot as saved).
+            ToolsChange::switched(memory::on(old), memory::on(&self.base)),
+            project,
+        ];
+        let settings = own_memory
+            || cfg.agent_messaging != self.cfg.agent_messaging
+            || super::compaction::agent_compact_at(cfg) != super::compaction::agent_compact_at(&self.cfg);
+        let mut applies: Vec<Apply> = tools.into_iter().map(|change| self.connectors_reach(change)).collect();
+        applies.push(match tools_change::setting(settings) {
+            Apply::AtRebase if !self.rebases() => Apply::Now,
+            apply => apply,
+        });
+        applies
+    }
+
+    /// How a change to the bot's tools reaches its session (`tools_change`): by the agent it runs and whether the
+    /// session's cache may still be warm (no session: nothing to keep). A chat no rebase comes to (a thread's, a
+    /// group's) takes it now.
+    fn connectors_reach(&self, change: tools_change::Change) -> Apply {
+        let warm = self.rebases() && self.session_id.as_deref().is_some_and(|sid| !self.session_cold(sid));
         tools_change::reach(change, self.adapter().defers_mcp_tools(), warm)
     }
 
@@ -651,11 +684,11 @@ impl Actor {
                     }
                     continue;
                 }
-                Some(Queued::Compact { .. }) => {
-                    let Some(Queued::Compact { idle }) = self.queue.pop_front() else {
-                        unreachable!("front is a compaction")
+                Some(Queued::Rebase(_)) => {
+                    let Some(Queued::Rebase(rebase)) = self.queue.pop_front() else {
+                        unreachable!("front is a rebase")
                     };
-                    self.start_compaction(idle, done_tx).await;
+                    self.start_rebase(rebase, done_tx).await;
                     continue;
                 }
                 _ => {}
@@ -663,8 +696,13 @@ impl Actor {
             // Messages sent while the agent worked go out together as its next turn
             // without crossing a bot request or reply, another lane, or a different message level: each gets its own
             // turn so a user's waiting message and an outside app's never open one turn together.
-            let Some(Queued::User { lane, entry_id, .. }) = self.queue.front() else { continue };
-            let lane = lane.clone();
+            let Some(Queued::User { lane, text, .. }) = self.queue.front() else { continue };
+            let (lane, compacts) = (lane.clone(), self.is_compact(text));
+            // A message the rebase condition holds for waits for it; the user's own `/compact` is the rebase itself.
+            if lane == main && !compacts && self.check_rebase(RebaseCause::Message).await {
+                continue;
+            }
+            let Some(Queued::User { entry_id, .. }) = self.queue.front() else { continue };
             let first_hold = self.entries_hold(std::slice::from_ref(entry_id));
             let mut batch = Vec::new();
             while let Some(Queued::User { lane: l, entry_id: next_id, .. }) = self.queue.front()
@@ -682,6 +720,8 @@ impl Actor {
             if lane == main {
                 self.handoff = self.take_handoff().or_else(|| self.handoff.take());
             }
+            let manual = if lane == main && batch.len() == 1 { self.manual_rebase(&text).await } else { None };
+            let text = manual.unwrap_or(text);
             if let Err(e) = self.start_turn(lane, &ids, &text, false, done_tx).await {
                 self.start_error(e, done_tx).await;
             }
@@ -1348,36 +1388,256 @@ mod turbo_tests {
         assert!(!prompts[2].contains("kind=\\\"profile\\\""), "said once: {}", prompts[2]);
     }
 
+    /// Has the fixture agent list `/compact`, as an agent that compacts on request does.
+    fn lists_compact(actor: &Actor) {
+        let listed = json!({"agent": actor.cfg.backend, "commands": [{"name": "compact"}]});
+        actor.hub.store.kv_set(&format!("agent.commands.{}", actor.cfg.id), &listed.to_string()).expect("listed");
+    }
+
+    /// Runs one turn of `text` in the bot's chat to its end.
+    async fn run_turn(fixture: &mut TurboFixture, text: &str, done_tx: &DoneTx, done_rx: &mut DoneRx) {
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.start_turn(lane, &[], text, false, done_tx).await.expect("the turn starts");
+        finish(fixture, done_tx, done_rx).await;
+    }
+
+    /// Ends the running turn as the actor would.
+    async fn finish(fixture: &mut TurboFixture, done_tx: &DoneTx, done_rx: &mut DoneRx) {
+        let done = tokio::time::timeout(PROCESS_EXIT, done_rx.recv()).await.expect("in time").expect("the turn ends");
+        fixture.actor.turn_ended(done, done_tx).await;
+        if fixture.actor.conn.is_some() {
+            fixture.actor.turn_session = Some(SID.to_owned());
+        }
+    }
+
+    type DoneTx = mpsc::UnboundedSender<Done>;
+    type DoneRx = mpsc::UnboundedReceiver<Done>;
+
+    /// The text of each prompt in `log`, in order.
+    fn prompts(log: &[Value]) -> Vec<String> {
+        log.iter().filter(|c| c["method"] == "session/prompt").map(|c| c["params"]["prompt"].to_string()).collect()
+    }
+
+    /// The rebase condition holds for the bot's session: *Compact while idle* on, its hour-long cache five minutes
+    /// from expiring, and a setting waiting for the agent's next start.
+    fn rebase_due_now(actor: &mut Actor, away_ms: i64) {
+        actor.cfg.idle_compaction = true;
+        actor.base.idle_compaction = true;
+        actor.session_id = Some(SID.to_owned());
+        let ttl = codync_mem::cache_ttl::CacheTtl::exact(
+            codync_mem::cache_ttl::CacheTtl::ONE_HOUR,
+            codync_mem::cache_ttl::Source::Setting,
+        );
+        let record = json!({"ttl": ttl, "prefix": ""});
+        actor.hub.store.kv_set(&format!("cache.{}.{SID}", actor.cfg.id), &record.to_string()).expect("a TTL");
+        let mut c = actor.conversation(SID);
+        c.last_turn = now_ms() - away_ms;
+        actor.save_conversation(SID, &c);
+        actor.settings_waiting = true;
+    }
+
+    const NEAR_EXPIRY: i64 = 56 * 60_000;
+
     #[tokio::test]
-    async fn after_a_compaction_a_session_whose_servers_changed_restarts_into_the_current_ones() {
+    async fn a_rebase_compacts_in_the_session_as_it_opened_then_stops_and_resumes_with_the_current_servers() {
         crate::agent::init_runtime();
-        let dir = fixture_dir("compacted-servers");
-        let mut cfg = turbo_cfg("compacted-servers", &dir, None, false);
+        let dir = fixture_dir("rebase-sequence");
+        let mut cfg = turbo_cfg("rebase-sequence", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        lists_compact(&fixture.actor);
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        // Its servers change while the agent runs (the `chat` server would list `open_plan`), and the agent compacts
+        // by itself: that keeps its process and its session's servers, as it always did.
+        fixture.actor.cfg.lead = true;
+        fixture.actor.compacted("own", None);
+        run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
+
+        let rebase = super::super::rebase::Rebase::new(RebaseCause::IdleTick, codync_mem::compaction::Cache::Warm);
+        fixture.actor.start_rebase(rebase, &done_tx).await;
+        assert!(fixture.actor.compacting.is_some(), "the compaction runs as a hidden turn");
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        assert!(fixture.actor.conn.is_none(), "the agent stops after its compaction, always");
+        assert!(fixture.actor.compacting.is_none());
+        let after = format!("rebase.after.{}", fixture.actor.cfg.id);
+        assert_eq!(fixture.actor.hub.store.kv_get(&after).as_deref(), Some("warm"), "the next turn is the first after");
+        run_turn(&mut fixture, "third", &done_tx, &mut done_rx).await;
+        assert!(fixture.actor.hub.store.kv_get(&after).is_none(), "taken by that turn's end");
+
+        let log = wait_for_prompts(&fixture.log, 4, "rebase sequence").await;
+        let prompts = prompts(&log);
+        let order = ["first", "second", "/compact", "third"];
+        for (prompt, text) in prompts.iter().zip(order) {
+            assert!(prompt.contains(text), "{text} in {prompt}");
+        }
+        let opens = opens(&log);
+        assert_eq!(opens.len(), 2, "one open, one reopen after the rebase: {opens:?}");
+        assert!(!opens[0].1.iter().any(|(_, args)| args.contains("--lead")), "{opens:?}");
+        assert_eq!(opens[1].0, "\"session/resume\"", "resume first: {opens:?}");
+        assert!(opens[1].1.iter().any(|(_, args)| args.contains("--lead")), "the current set: {opens:?}");
+        let pid_of = |text: &str| {
+            log.iter()
+                .find(|c| c["method"] == "session/prompt" && c["params"]["prompt"].to_string().contains(text))
+                .and_then(|c| c["pid"].as_u64())
+        };
+        assert_eq!(pid_of("/compact"), pid_of("second"), "the compaction runs in the process the session opened in");
+        assert_ne!(pid_of("third"), pid_of("second"), "the next turn starts it again");
+    }
+
+    #[tokio::test]
+    async fn with_no_compact_command_the_rebase_opens_a_new_session_that_hears_codyncs_recap() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebase-fresh");
+        let mut cfg = turbo_cfg("rebase-fresh", &dir, None, false);
         cfg.mode = Some("default".into());
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
-        let lane = fixture.actor.lane.clone();
-        for (n, text) in ["first", "second", "third", "fourth"].into_iter().enumerate() {
-            fixture.actor.start_turn(lane.clone(), &[], text, false, &done_tx).await.expect("the turn starts");
-            let done = done_rx.recv().await.expect("the turn ends");
-            fixture.actor.turn_ended(done, &done_tx).await;
-            fixture.actor.turn_session = Some(SID.to_owned());
-            match n {
-                // Its servers change while the agent runs (the `chat` server would list `open_plan`): no restart.
-                0 => fixture.actor.cfg.lead = true,
-                // The agent compacts: the next turn restarts into the session with the current servers. Compacted
-                // again with nothing changed since: no restart.
-                1 | 2 => fixture.actor.compacted(&format!("c{n}"), None),
-                _ => {}
-            }
-        }
-        let log = wait_for_prompts(&fixture.log, 4, "compacted servers").await;
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        assert!(fixture.actor.compact_command().is_none(), "the fixture lists no compact command");
+
+        let rebase = super::super::rebase::Rebase::new(RebaseCause::IdleTick, codync_mem::compaction::Cache::Cold);
+        fixture.actor.start_rebase(rebase, &done_tx).await;
+        assert!(fixture.actor.turn.is_none(), "no compaction turn");
+        assert!(fixture.actor.conn.is_none(), "the agent stops");
+        assert!(fixture.actor.session_id.is_none(), "the chat goes on in a new session");
+        let owed = format!("fallback.handoff.{}", fixture.actor.cfg.id);
+        assert!(fixture.actor.hub.store.kv_get(&owed).is_some(), "its next message carries Codync's recap");
+        run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
+
+        let log = wait_for_prompts(&fixture.log, 2, "fresh rebase").await;
         let opens = opens(&log);
-        assert_eq!(opens.len(), 2, "one open, one restart after the compaction: {opens:?}");
-        assert!(!opens[0].1.iter().any(|(_, args)| args.contains("--lead")), "{opens:?}");
-        assert!(opens[1].1.iter().any(|(_, args)| args.contains("--lead")), "the current set: {opens:?}");
-        let pids: std::collections::BTreeSet<u64> = log.iter().filter_map(|c| c["pid"].as_u64()).collect();
-        assert_eq!(pids.len(), 2, "restarted once: {pids:?}");
+        assert_eq!(opens.last().map(|o| o.0.as_str()), Some("\"session/new\""), "{opens:?}");
+    }
+
+    #[tokio::test]
+    async fn the_rebase_condition_is_tried_once_per_input_and_held_while_the_bot_works() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebase-condition");
+        let mut cfg = turbo_cfg("rebase-condition", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        rebase_due_now(actor, NEAR_EXPIRY);
+        let lane = actor.lane.clone();
+        let message = Queued::User { lane, entry_id: "m1".into(), text: "hello".into() };
+
+        // Held by what waits in line, but not for the message the check runs ahead of.
+        actor.queue.push_back(message);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "a queued message holds it");
+        assert!(actor.conversation(SID).rebase_held, "said once");
+        assert!(actor.check_rebase(RebaseCause::Message).await, "the message waits for it");
+        let Some(Queued::Rebase(rebase)) = actor.queue.front() else { panic!("the rebase goes first") };
+        assert_eq!(rebase.cache, codync_mem::compaction::Cache::Warm);
+        assert!(rebase.patches.contains(&prompt::PatchKind::Settings), "{:?}", rebase.patches);
+        actor.queue.clear();
+
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "tried on these inputs");
+        actor.rebase_input();
+        assert!(actor.check_rebase(RebaseCause::Patch).await, "a new input checks again");
+        actor.queue.clear();
+
+        rebase_due_now(actor, 2 * 60 * 60_000);
+        actor.rebase_input();
+        assert!(actor.check_rebase(RebaseCause::Wake).await);
+        assert!(
+            matches!(actor.queue.front(), Some(Queued::Rebase(r)) if r.cache == codync_mem::compaction::Cache::Cold)
+        );
+        actor.queue.clear();
+
+        actor.rebase_input();
+        rebase_due_now(actor, 10 * 60_000);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "the cache is far from expiring");
+        rebase_due_now(actor, NEAR_EXPIRY);
+        actor.settings_waiting = false;
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "nothing to fold");
+        rebase_due_now(actor, NEAR_EXPIRY);
+        actor.cfg.idle_compaction = false;
+        actor.base.idle_compaction = false;
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "*Compact while idle* off");
+    }
+
+    #[tokio::test]
+    async fn a_message_waits_for_a_due_rebase_which_runs_before_it() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebase-message");
+        let mut cfg = turbo_cfg("rebase-message", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        lists_compact(&fixture.actor);
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        rebase_due_now(&mut fixture.actor, NEAR_EXPIRY);
+
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: "hello".into() });
+        fixture.actor.next_in_queue(&done_tx).await;
+        assert!(fixture.actor.compacting.as_ref().is_some_and(|r| r.cause == RebaseCause::Message));
+        assert_eq!(fixture.actor.queue.len(), 1, "the message waits");
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        assert!(!fixture.actor.settings_waiting, "the setting arrives with the agent's start");
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+
+        let log = wait_for_prompts(&fixture.log, 3, "message after rebase").await;
+        let prompts = prompts(&log);
+        assert!(prompts[1].contains("/compact") && prompts[2].contains("hello"), "{prompts:?}");
+        assert_eq!(opens(&log).last().map(|o| o.0.clone()).as_deref(), Some("\"session/resume\""));
+    }
+
+    #[tokio::test]
+    async fn the_users_compact_and_the_threshold_both_run_the_rebase() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebase-manual");
+        let mut cfg = turbo_cfg("rebase-manual", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        lists_compact(&fixture.actor);
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+
+        let lane = fixture.actor.lane.clone();
+        // A turn that ends past the threshold queues the rebase, which starts as the turn's end goes on.
+        crate::agent::bot::fallback::set_context_window(&fixture.actor.hub.store, &fixture.actor.cfg, 200_000);
+        fixture.actor.cfg.compaction = codync_mem::compaction::Threshold::Early;
+        fixture.actor.start_turn(lane.clone(), &[], "big", false, &done_tx).await.expect("the turn starts");
+        let mut c = fixture.actor.conversation(SID);
+        (c.size, c.used) = (200_000, 190_000);
+        fixture.actor.save_conversation(SID, &c);
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        assert!(fixture.actor.compacting.as_ref().is_some_and(|r| r.cause == RebaseCause::Threshold));
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        assert!(fixture.actor.conn.is_none());
+
+        fixture.actor.queue.push_back(Queued::User {
+            lane: lane.clone(),
+            entry_id: "m1".into(),
+            text: "/compact".into(),
+        });
+        fixture.actor.next_in_queue(&done_tx).await;
+        assert!(fixture.actor.compacting.as_ref().is_some_and(|r| r.cause == RebaseCause::Manual));
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        assert!(fixture.actor.conn.is_none(), "the user's compaction stops the agent too");
+    }
+
+    #[tokio::test]
+    async fn a_setting_read_at_start_waits_for_the_rebase_and_keep_warm_pings_apply_now() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("restart-split");
+        let mut cfg = turbo_cfg("restart-split", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+
+        let mut messaging = fixture.actor.cfg.clone();
+        messaging.agent_messaging = !messaging.agent_messaging;
+        fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(messaging)), &done_tx).await;
+        assert!(!fixture.actor.restart_before_turn, "a start setting waits for the rebase");
+        assert!(fixture.actor.settings_waiting, "and is a reason for it");
+
+        let mut warming = fixture.actor.cfg.clone();
+        warming.cache_warming = !warming.cache_warming;
+        fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(warming)), &done_tx).await;
+        assert!(fixture.actor.restart_before_turn, "keep-warm pings apply now");
     }
 
     #[tokio::test]

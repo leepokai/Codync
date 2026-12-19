@@ -635,6 +635,36 @@ mod tests {
         assert_eq!((actor.prompt_id, actor.turn), (Some(7), Some(3)));
     }
 
+    /// A held turn a host takes over is held in this host too: its tools and cards are checked against the hold, whatever
+    /// mode its agent still runs in. Once the user lowered the row that holds it, its agent isn't taken over at all.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_taken_over_turn_is_held_as_it_was_and_never_freer_than_the_row_now() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::chat::team::Hold;
+        use codync_network::Access;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-held-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-held", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let mut kept: Kept =
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
+        let lane = actor.lane.clone();
+        let marked = Inflight { started: 1, follow_up: None, hold: Some(Hold::message(Access::Ask)), own_row: false };
+        actor.restore_turn(&lane, &kept, (7, 3), &marked);
+        assert_eq!(hub.ceilings.access(&actor.cfg.id), Access::Ask);
+
+        kept.backend.clone_from(&actor.cfg.backend);
+        let free = Inflight { hold: None, own_row: true, ..marked };
+        hub.store.put(&actor.cfg.id, Some(&free)).expect("saved");
+        crate::access::api::set(&hub, &serde_json::Value::Null, &"ask".into()).await.expect("lowered");
+        let (done_tx, _done) = mpsc::unbounded_channel();
+        let refused = actor.adopt_turn(&lane, &kept, &done_tx).await;
+        assert!(matches!(refused, Err(Unkept::RowLowered)), "{refused:?}");
+    }
+
     #[test]
     fn an_idle_agent_under_a_network_rules_ceiling_stops_with_the_host() {
         assert_eq!(idle_tie(&IdleWaits::default()), None);

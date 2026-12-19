@@ -236,18 +236,22 @@ async fn a_held_turn_goes_on_held_after_a_host_restart_or_crash() {
     }
 }
 
-/// The user lowers the row while a turn on such a message runs at Allow, then the host restarts: the turn goes on under the
+/// The user lowers the row while a turn on such a message runs at Allow, then the host restarts or crashes: the turn goes on under the
 /// row as it is now, also where its agent worked on in its shim.
 #[tokio::test]
-async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart() {
+async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart_or_crash() {
     // Windows has no shim (docs/architecture/agent-shim.md): its agent always ends with the host.
-    let shims: &[&str] = if cfg!(windows) { &["off"] } else { &["off", "on"] };
-    for &shims in shims {
+    let cases: &[(&str, bool)] =
+        if cfg!(windows) { &[("off", false)] } else { &[("off", false), ("on", false), ("on", true)] };
+    for &(shims, crash) in cases {
         let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
         let mika = cut_in_a_held_turn(&host, "allow").await;
         let before = modes(&host, &mika, "HOLD:cut");
         assert_eq!(before.last().unwrap(), BYPASS);
         set(&host, "ask").await;
+        if crash {
+            host.crash();
+        }
         // Two hours in: a turn its agent still worked on goes on however old it is.
         host.restart(|home| {
             if shims == "on" {
@@ -260,6 +264,6 @@ async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart() {
         })
         .await;
         let after = finish_cut_turn(&host, &mika, before.len()).await;
-        assert_eq!(after.first().map(String::as_str), Some("default"), "shims {shims}: {after:?}");
+        assert_eq!(after.first().map(String::as_str), Some("default"), "shims {shims}, crash {crash}: {after:?}");
     }
 }

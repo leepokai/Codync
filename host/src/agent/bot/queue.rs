@@ -1002,12 +1002,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_reply_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_reply_boundary(Access::Ask).await;
+        Box::pin(assert_reply_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_reply_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_reply_boundary(Access::Auto).await;
+        Box::pin(assert_reply_boundary(Access::Auto)).await;
     }
 
     async fn assert_group_boundary(access: Access) {
@@ -1027,12 +1027,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_group_request_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_group_boundary(Access::Ask).await;
+        Box::pin(assert_group_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_group_request_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_group_boundary(Access::Auto).await;
+        Box::pin(assert_group_boundary(Access::Auto)).await;
     }
 
     /// A side session that had to start new reads its conversation's older lines again, one of them held to Ask: the

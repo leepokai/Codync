@@ -170,7 +170,8 @@ const RETRY_EVERY: Duration = Duration::from_mins(30);
 const RETRY_FOR_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const MOST_UNSETTLED: usize = 200;
 
-/// Changes the worktrees left to look over, dropping those past [`RETRY_FOR_MS`], and answers what is kept.
+/// Changes the worktrees left to look over, dropping those past [`RETRY_FOR_MS`], and answers what is kept: the
+/// retry needs that pruned list so its settle calls stop once a worktree's month is over.
 fn change_unsettled(hub: &Hub, change: impl FnOnce(&mut Vec<Unsettled>)) -> Vec<Unsettled> {
     static CHANGING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = crate::LockExt::locked(&CHANGING);

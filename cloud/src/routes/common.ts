@@ -114,8 +114,8 @@ interface User {
   createdAt: number;
 }
 
-/** Whether a deleted account's row loses its email (D1 takes 0 or 1). */
-export const forgetsDeletedEmail = (env: Env) => Number(env.FORGET_DELETED_EMAIL === "1");
+/** Whether a deleted account's row loses its email. */
+export const forgetsDeletedEmail = (env: Env) => env.FORGET_DELETED_EMAIL === "1";
 
 export async function user(c: Ctx): Promise<User> {
   const clerk = await verifyClerk(c.req, c.env);

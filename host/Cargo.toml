@@ -83,7 +83,7 @@ listeners = "0.6.1"
 mdns-sd = "0.21.7"
 boa_engine = { version = "0.20" }
 boa_parser = "0.20"
-boa_ast = "0.20"
+boa_ast = "0.21"
 boa_interner = "0.20"
 
 [dev-dependencies]

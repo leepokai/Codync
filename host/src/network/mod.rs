@@ -92,6 +92,12 @@ impl Network {
         self.slots.locked().clone()
     }
 
+    /// Takes back letter `id` wherever it still waits for a computer that is away, so it never goes
+    /// (`Node::forget`). False when it isn't waiting anywhere.
+    pub fn take_back(&self, id: &str) -> bool {
+        self.slots().iter().any(|s| s.node.forget(id))
+    }
+
     /// A network by its id or its name; the only one when `which` is `None`.
     pub fn slot(&self, which: Option<&str>) -> Result<Slot> {
         let slots = self.slots.locked();

@@ -44,7 +44,7 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   each pair of agents gets a burst of 5 messages and then one every 2 minutes, and the same words twice within 10
   minutes are refused. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes
-  out when that computer answers again.
+  out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes.
 - **Calls, for the app's own code.** Beside letters, one computer can ask another to do something and wait for the
   answer (`Node::call`, answered from `Node::calls`): the request and its answer, of any size, travel on a stream of
   their own as frames within 1 MiB, checked by a SHA-256 at the end. A call to a computer that is away fails after one

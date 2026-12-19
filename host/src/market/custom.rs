@@ -16,7 +16,7 @@ pub async fn add_custom_connector(store: &crate::store::Store, b: &Value) -> Res
 }
 
 /// A connector from `{command, args?, env?}` or `{url, headers?}`. A command without
-/// `args` is split like a shell would (quotes work).
+/// `args` is split like this computer's shell would (quotes work).
 pub(super) async fn custom(name: &str, b: &Value, all: &[Connector]) -> Result<Connector> {
     let map = |v: &Value| -> BTreeMap<String, String> {
         v.as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect()

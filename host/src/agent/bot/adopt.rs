@@ -11,6 +11,7 @@ use crate::store::{Lane, now_ms};
 use codync_agent::acp::{Acp, Answer, Attached, Incoming, StopReason};
 use codync_agent::events::{Event, TaskChange, TaskKind, Update};
 use serde_json::json;
+use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -57,6 +58,7 @@ pub(super) struct KeptLive {
 
 struct KeptHandoff {
     idle: bool,
+    crash: bool,
     backend: String,
     dispatch: Option<work::ReplayDispatch>,
     turns: KeptTurns,
@@ -65,7 +67,7 @@ struct KeptHandoff {
 impl KeptHandoff {
     fn report(&self, hub: &Hub, deferred: bool) {
         let replay = ReplayRecovery { task_dispatch_deferred_by_replay: deferred, ..self.turns.recovery };
-        shim::report(hub, Keeping::Adopted { idle: self.idle, replay }, Some(&self.backend));
+        shim::report(hub, Keeping::Adopted { idle: self.idle, crash: self.crash, replay }, Some(&self.backend));
     }
 
     fn resume(mut self, hub: &Hub) -> Option<TurnRelease> {
@@ -137,6 +139,7 @@ impl Actor {
         super::kept_cards::expire_kept_cards(&self.hub, &kept.cards);
         self.conn = None;
         shim::stop(&self.hub, kept).await;
+        shim::forget(&self.hub.store, &self.cfg.id);
     }
 
     async fn adopt_turn(
@@ -172,6 +175,7 @@ impl Actor {
     async fn apply_kept_replay(&mut self, kept: &Kept) {
         let mut handoff = KeptHandoff {
             idle: kept.prompt.is_none(),
+            crash: kept.running,
             backend: kept.backend.clone(),
             dispatch: work::hold_replay_dispatch(&self.hub, &self.cfg),
             turns: KeptTurns::default(),
@@ -213,7 +217,7 @@ impl Actor {
                 && !turns.recovery.buffered_live_reply_preserved
                 && turns.release.is_some()
                 && self.can_release_kept_turn();
-            self.on_incoming(Some(inc)).await;
+            self.checkpoint_incoming(Some(inc)).await;
             if would_release
                 && self.conn.as_ref().is_some_and(|conn| self.turn.is_some() || !conn.independent_turns.is_empty())
             {
@@ -294,7 +298,7 @@ impl Actor {
     pub(super) async fn receive_live(&mut self, inc: Option<Incoming>, done_tx: &mpsc::UnboundedSender<Done>) {
         let discarded = self.discard_kept_live_on_old_link();
         let Some(mut kept) = self.kept_live.take() else {
-            self.on_incoming(inc).await;
+            self.checkpoint_incoming(inc).await;
             if discarded {
                 self.next_in_queue(done_tx).await;
             }
@@ -304,7 +308,7 @@ impl Actor {
             self.apply_kept_frames(KeptFrames::One(Some(inc)), &mut kept.handoff.turns).await;
             kept.left -= 1;
         } else {
-            self.on_incoming(None).await;
+            self.checkpoint_incoming(None).await;
         }
         // Saving the last frame can yield to the reader. Recheck for queued starts even past the remaining budget.
         if kept.rearm(self.conn.as_ref()) {
@@ -322,6 +326,14 @@ impl Actor {
             kept.handoff.resume(&self.hub);
         }
         self.next_in_queue(done_tx).await;
+    }
+
+    async fn checkpoint_incoming(&mut self, inc: Option<Incoming>) {
+        let shape = self.row_shape();
+        self.on_incoming(inc).await;
+        if self.row_shape() != shape {
+            self.keep_row().await;
+        }
     }
 
     pub(super) fn same_session_reply_starts(&self, inc: &Incoming) -> bool {
@@ -363,6 +375,8 @@ impl Actor {
             && conn.acp.replaying(&conn.rx);
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &kept.command);
         self.conn = Some(conn);
+        // The last host left its actor row in the database until this one writes over it or forgets it.
+        self.row = Some(String::new());
         self.restart_when_free = true;
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.background.clone_from(&kept.background);
@@ -414,7 +428,8 @@ impl Actor {
                 entry_id: open.entry,
                 buf: open.text,
                 flushed: Instant::now(),
-                dirty: false,
+                // Restored text may be ahead of the entry if the previous host crashed before flushing it.
+                dirty: true,
             };
         }
         self.prompt_id = Some(prompt);
@@ -454,18 +469,10 @@ impl Actor {
             return false;
         }
         let idle = self.turn.is_none();
-        let left = if conn.acp.socket().is_none() {
-            // It should run under a shim but doesn't (`shim::started`): it ends with this host.
-            Err(Unkept::Unshimmed)
-        } else if conn.acp.holds() {
-            // A cloud computer's keeper grants end with this process.
-            Err(Unkept::Tied(Tie::Grants))
-        } else if self.cfg.plan {
-            Err(Unkept::Tied(Tie::Sandbox))
-        } else if idle {
-            self.leave_idle().await
-        } else {
-            self.leave_turn().await
+        let left = match self.tie(conn) {
+            Err(why) => Err(why),
+            Ok(()) if idle => self.leave_idle().await,
+            Ok(()) => self.leave_turn().await,
         };
         let Err(why) = left else { return true };
         // A thread whose task still works loses it with the agent (`work::pick_up` fails it as cut off).
@@ -475,9 +482,28 @@ impl Actor {
         false
     }
 
-    /// Leaves the running turn, when the next host would resume it anyway.
-    async fn leave_turn(&mut self) -> Result<(), Unkept> {
-        let tie = if !self.resumes() {
+    /// What ties the agent to this process, mid-turn or idle: what of its state the next host would lose. While one
+    /// does, it has no actor row, and a clean stop stops it.
+    fn tie(&self, conn: &Conn) -> Result<(), Unkept> {
+        let tie = if conn.acp.socket().is_none() {
+            // It should run under a shim but doesn't (`shim::started`): it ends with this host.
+            return Err(Unkept::Unshimmed);
+        } else if conn.acp.holds() {
+            // A cloud computer's keeper grants end with this process.
+            Some(Tie::Grants)
+        } else if self.cfg.plan {
+            Some(Tie::Sandbox)
+        } else if self.turn.is_some() {
+            self.turn_tie()
+        } else {
+            self.idle_tie(conn).or_else(|| self.idle_session(conn).is_none().then_some(Tie::NoSession))
+        };
+        tie.map_or(Ok(()), |tie| Err(Unkept::Tied(tie)))
+    }
+
+    /// What ties the running turn to this process, if anything.
+    fn turn_tie(&self) -> Option<Tie> {
+        if !self.resumes() {
             Some(Tie::NotResumable)
         } else if self.stop_requested || self.cancel_deadline.is_some() {
             // The user stopped it (or a rewind did): the next host would let it go on.
@@ -491,26 +517,20 @@ impl Actor {
         } else if self.restart_after_turn {
             // A switch waiting for the turn to end leaves this process no longer the bot's.
             Some(Tie::Restart)
+        } else if self.prompt_id.is_none() || self.turn_session.is_none() {
+            // Its prompt hasn't gone out yet.
+            Some(Tie::Opening)
         } else {
             None
-        };
-        if let Some(tie) = tie {
-            return Err(Unkept::Tied(tie));
         }
+    }
+
+    /// Leaves the running turn, when the next host would resume it anyway.
+    async fn leave_turn(&mut self) -> Result<(), Unkept> {
         Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
-        let (Some(prompt), Some(session), Some(turn)) = (self.prompt_id, self.turn_session.clone(), self.turn) else {
-            // Its prompt hasn't gone out yet.
-            return Err(Unkept::Tied(Tie::Opening));
-        };
         // What it said that this host already took in is in the chat before the next host adds to it.
         self.flush(true);
-        let seg = match &self.seg {
-            Seg::Open { kind, entry_id, buf, .. } => {
-                Some(OpenSeg { kind: *kind, entry: entry_id.clone(), text: buf.clone() })
-            }
-            Seg::None => None,
-        };
-        self.leave(Some((prompt, turn)), session, seg).await
+        self.leave().await
     }
 
     /// What ties an agent no turn runs on to this process ([`Self::leave_idle`]), if anything.
@@ -527,38 +547,69 @@ impl Actor {
         })
     }
 
+    /// The bot's own session, when the agent has it open: the one an idle agent is left in.
+    fn idle_session(&self, conn: &Conn) -> Option<String> {
+        self.session_id.clone().filter(|sid| conn.loaded.contains_key(sid))
+    }
+
     /// Leaves an agent no turn runs on, in the bot's own session, unless something waits on this process: a card, a
     /// request, a switch it starts again for. A thread's only while its task still works, whether on what it runs in
     /// the background (a server among it too, unlike at a turn's end: the restart is the host's, not the end of the
     /// work) or on the report it hasn't begun yet: the next host takes up the thread through it (`work::pick_up`).
+    /// After a crash such a thread's row is let go at the next start instead, unclaimed (`Adoptions`).
     async fn leave_idle(&mut self) -> Result<(), Unkept> {
-        let conn = self.conn.as_ref().expect("leave_running checked the agent is connected");
-        if let Some(tie) = self.idle_tie(conn) {
-            return Err(Unkept::Tied(tie));
-        }
-        let Some(session) = self.session_id.clone().filter(|sid| conn.loaded.contains_key(sid)) else {
-            return Err(Unkept::Tied(Tie::NoSession));
-        };
         if self.cfg.is_thread() && !self.task_works() {
             return Err(Unkept::Tied(Tie::NoTask));
         }
-        self.leave(None, session, None).await
+        self.leave().await
     }
 
-    /// Detaches from the agent (`turn`: the running turn's prompt and number) and records it for the next host.
-    async fn leave(&mut self, turn: Option<(i64, i64)>, session: String, seg: Option<OpenSeg>) -> Result<(), Unkept> {
+    /// Detaches from the agent and records it for the next host, with the last line it handled.
+    async fn leave(&mut self) -> Result<(), Unkept> {
         let conn = self.conn.as_mut().expect("leave_running checked the agent is connected");
-        let prompt = turn.map(|(prompt, _)| prompt);
+        let prompt = self.turn.and(self.prompt_id);
         // A prompt answered already ends the turn here: the answer isn't kept for the next host.
         let Some((socket, ack)) = conn.acp.detach(&mut conn.rx, prompt).await else {
             return Err(Unkept::Tied(Tie::Detach));
         };
+        let conn = self.conn.as_ref().expect("still connected");
+        let kept =
+            Kept { running: false, ..self.kept(conn, socket, ack).expect("leave_running checked its turn or session") };
+        let idle = kept.turn.is_none();
+        if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept agent");
+            self.conn = None;
+            shim::stop(&self.hub, &kept).await;
+            return Err(Unkept::NotSaved);
+        }
+        self.conn = None;
+        tracing::info!(bot = %self.cfg.id, idle, "left the agent running for the next host");
+        self.report_kept(Keeping::Left { idle });
+        Ok(())
+    }
+
+    /// The actor row as things stand: the agent on `socket`, every line up to `ack` handled. None while its turn's
+    /// prompt hasn't gone out, or an idle agent doesn't hold the bot's session.
+    fn kept(&self, conn: &Conn, socket: PathBuf, ack: u64) -> Option<Kept> {
+        let (prompt, turn, session, seg) = match self.turn {
+            Some(turn) => {
+                let seg = match &self.seg {
+                    Seg::Open { kind, entry_id, buf, .. } => {
+                        Some(OpenSeg { kind: *kind, entry: entry_id.clone(), text: buf.clone() })
+                    }
+                    Seg::None => None,
+                };
+                (Some(self.prompt_id?), Some(turn), self.turn_session.clone()?, seg)
+            }
+            None => (None, None, self.idle_session(conn)?, None),
+        };
         let runtime = self.hub.runtime(&self.cfg.id);
-        let kept = Kept {
+        Some(Kept {
             socket,
             ack,
+            running: true,
             prompt,
-            turn: turn.map(|(_, turn)| turn),
+            turn,
             backend: self.cfg.backend.clone(),
             profile: conn.on_profile.as_ref().map(|running| running.id().to_owned()),
             command: conn.command.clone(),
@@ -585,18 +636,82 @@ impl Actor {
             fast_option: conn.fast_options.get(&session).cloned(),
             cards: self.agents_cards(),
             session,
+        })
+    }
+
+    /// Writes (or forgets) the actor row synchronously, returning the last line number it recorded so [`Self::keep_row`]
+    /// can acknowledge it to the shim. `None` when nothing should be acknowledged yet.
+    pub(super) fn sync_row(&mut self) -> Option<u64> {
+        let hold = self.turn.and(self.prompt_id);
+        let (handled, socket, tied) = {
+            let Some(conn) = &self.conn else {
+                self.forget_row();
+                return None;
+            };
+            let Some(handled) = conn.acp.handled(&conn.rx, hold) else {
+                self.forget_row();
+                return None;
+            };
+            let socket = conn.acp.socket().expect("a link that counts lines has a shim").to_owned();
+            (handled, socket, self.row_tied(conn))
         };
-        let idle = turn.is_none();
-        if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept agent");
-            self.conn = None;
-            shim::stop(&self.hub, &kept).await;
-            return Err(Unkept::NotSaved);
+        if tied {
+            self.forget_row();
+            return Some(handled);
         }
-        self.conn = None;
-        tracing::info!(bot = %self.cfg.id, idle, "left the agent running for the next host");
-        self.report_kept(Keeping::Left { idle });
-        Ok(())
+        // Any buffered text this row records and acknowledges must be in its chat entry too.
+        self.flush(true);
+        let kept = self.conn.as_ref().and_then(|conn| self.kept(conn, socket, handled));
+        match kept {
+            Some(kept) => {
+                let row = serde_json::to_string(&kept).expect("the actor row is plain JSON");
+                if self.row.as_deref() != Some(row.as_str()) {
+                    if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
+                        tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't keep the actor row");
+                        return None;
+                    }
+                    self.row = Some(row);
+                }
+            }
+            None => self.forget_row(),
+        }
+        Some(handled)
+    }
+
+    /// Keeps the actor row as things stand, so the next host takes the agent over however this one ends (decision 1
+    /// of docs/plans/host-handoff-state.md): written when it changed, then the shim is told the lines it records were
+    /// handled, never before. While something ties the agent to this host there is none. At the flush points, before
+    /// and after a prompt or before a steer goes out, as a turn ends, and as a line or command changes its shape
+    /// ([`Self::row_shape`]).
+    pub(super) async fn keep_row(&mut self) {
+        let Some(handled) = self.sync_row() else { return };
+        if let Some(conn) = &self.conn {
+            conn.acp.ack(handled).await;
+        }
+    }
+
+    /// Deletes the actor row this host wrote: the agent is gone, or tied to this host.
+    pub(super) fn forget_row(&mut self) {
+        if self.row.take().is_some() {
+            shim::forget(&self.hub.store, &self.cfg.id);
+        }
+    }
+
+    fn row_tied(&self, conn: &Conn) -> bool {
+        // Crash take-over cannot restore the guard on a session whose reopen hasn't been cleaned up.
+        conn.unprepared_reopen.is_some() || self.tie(conn).is_err()
+    }
+
+    /// What a line can change that makes an entry or a card, or ties the agent to this host: the row is written as
+    /// it changes ([`Self::keep_row`]), so a line the shim replays after a crash finds what it made.
+    pub(super) fn row_shape(&self) -> RowShape {
+        let seg = match &self.seg {
+            Seg::Open { entry_id, .. } => Some(entry_id.clone()),
+            Seg::None => None,
+        };
+        let tied = self.conn.as_ref().is_some_and(|conn| self.row_tied(conn));
+        let cards = self.perms.len() + self.asked.len();
+        (tied, self.tools.len(), seg, self.plan_entry.clone(), cards, self.sent.len(), self.last_text.clone())
     }
 
     /// The cards waiting on the agent's own requests: its permission requests and its questions.
@@ -613,6 +728,10 @@ impl Actor {
         shim::report(&self.hub, keeping, Some(&self.cfg.backend));
     }
 }
+
+/// What [`Actor::row_shape`] compares: whether the agent is tied, its tool entries, open segment, plan, cards, sent
+/// messages and last text.
+pub(super) type RowShape = (bool, usize, Option<String>, Option<String>, usize, usize, Option<String>);
 
 /// What waits on this process for an agent no turn runs on ([`idle_tie`]).
 #[derive(Default)]
@@ -710,7 +829,7 @@ mod tests {
         let Value::Object(mut fields) = fields else { panic!("expected record fields") };
         let mut record = json!({
             "turn_notes": [], "agent_text": "", "turn_entries": [], "turn_all_entries": [],
-            "background": [], "independent_turns": [], "mode_set": false, "cards": [],
+            "background": [], "independent_turns": [], "running": false, "mode_set": false, "cards": [],
         });
         record.as_object_mut().unwrap().append(&mut fields);
         serde_json::from_value(record).unwrap()
@@ -976,7 +1095,7 @@ mod tests {
     #[cfg(unix)]
     fn assert_idle_adoption(events: &[Value], recovered: bool, deferred: bool, buffered: bool) {
         let mut kept = events.iter().filter(|event| event["event"] == "turn_kept");
-        let mut expected = json!({"outcome": "adopted", "idle": true, "backend": "antigravity"});
+        let mut expected = json!({"outcome": "adopted", "idle": true, "crash": false, "backend": "antigravity"});
         if recovered {
             expected["reply_finished_before_queued_send"] = true.into();
         }
@@ -1348,18 +1467,13 @@ mod tests {
         let mut batches = vec![frames];
         if busy {
             batches.push(ordinary_live_batch(commands_at + commands + 1));
+        } else if late {
+            // Keep the delayed updates on the numbered link, after the first barrier's response at 72.
+            batches.push(reply_frames(73, "second", SECOND_REPLY).to_vec());
         }
         let shim = tokio::spawn(buffered_live_shim(listener, [], batches, None, false));
-        let Attached { acp, mut inbox, .. } = attach(&kept, None, "thread").await.unwrap();
+        let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
         live_barrier(&acp).await;
-        let delayed = late.then(|| {
-            let (sender, delayed_inbox) = mpsc::unbounded_channel();
-            while let Ok(update) = inbox.try_recv() {
-                sender.send(update).unwrap();
-            }
-            inbox = delayed_inbox;
-            sender
-        });
         actor.restore_conn(Conn::new(acp.clone(), inbox, kept.init.clone(), &kept.command), &kept);
 
         Box::pin(actor.apply_kept_replay(&kept)).await;
@@ -1379,7 +1493,7 @@ mod tests {
                 let inc = actor.conn.as_mut().unwrap().rx.try_recv().unwrap();
                 actor.receive_live(Some(inc), &done_tx).await;
             }
-            Box::pin(deliver_while_saving(actor, &done_tx, delayed.unwrap())).await;
+            Box::pin(deliver_while_saving(actor, &done_tx, &acp)).await;
             assert_final_replies(&hub, &[FIRST_REPLY]);
             assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "queued");
             assert!(work::replay_holds_dispatch(&hub, "thread"));
@@ -1499,11 +1613,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    async fn deliver_while_saving(
-        actor: &mut Actor,
-        done_tx: &mpsc::UnboundedSender<Done>,
-        delayed: mpsc::UnboundedSender<Incoming>,
-    ) {
+    async fn deliver_while_saving(actor: &mut Actor, done_tx: &mpsc::UnboundedSender<Done>, acp: &Acp) {
         use std::future::{Future, poll_fn};
         use std::task::Poll;
 
@@ -1514,9 +1624,7 @@ mod tests {
             Poll::Ready(())
         })
         .await;
-        for frame in reply_frames(72, "second", SECOND_REPLY) {
-            delayed.send(incoming_update(&frame)).unwrap();
-        }
+        live_barrier(acp).await;
         tokio::time::timeout(Duration::from_secs(5), last).await.unwrap();
     }
 
@@ -1648,7 +1756,7 @@ mod tests {
             buffered.push(task_update(4, SID, "job", "async_task_spawned", "taskType", "workflow"));
         }
         buffered.extend(reply_frames(5, "first", "First live reply"));
-        let second = reply_frames(8, "second", "Second live reply");
+        let second = reply_frames(if late { 9 } else { 8 }, "second", "Second live reply");
         if !late {
             buffered.extend(second.iter().cloned());
         }
@@ -1656,32 +1764,26 @@ mod tests {
             buffered.push(task_update(11, SID, "job", "async_task_state_update", "state", "stopped"));
         }
         let buffered_len = buffered.len();
-        let shim = tokio::spawn(buffered_live_shim(listener, [], [buffered], None, false));
-        let Attached { acp, mut inbox, .. } = attach(&kept, None, "thread").await.unwrap();
-        tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
+        let mut batches = vec![buffered];
+        if late {
+            batches.push(second.to_vec());
+        }
+        let shim = tokio::spawn(buffered_live_shim(listener, [], batches, None, false));
+        let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
+        live_barrier(&acp).await;
         assert!(!acp.replaying(&inbox), "the live input follows ReplayEnd");
         assert_eq!(inbox.len(), buffered_len);
-        let sender = late.then(|| {
-            let (sender, delayed_inbox) = mpsc::unbounded_channel();
-            while let Ok(update) = inbox.try_recv() {
-                sender.send(update).unwrap();
-            }
-            inbox = delayed_inbox;
-            sender
-        });
-        actor.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), &kept);
+        actor.restore_conn(Conn::new(acp.clone(), inbox, kept.init.clone(), &kept.command), &kept);
 
         let mut adoption = Box::pin(actor.apply_kept_replay(&kept));
-        if let Some(sender) = sender {
+        if late {
             poll_fn(|cx| {
                 assert!(adoption.as_mut().poll(cx).is_pending(), "the first reply is checking for detached work");
                 Poll::Ready(())
             })
             .await;
             assert_eq!(hub.runtime("thread").status, BotStatus::Working);
-            for frame in second {
-                sender.send(incoming_update(&frame)).unwrap();
-            }
+            live_barrier(&acp).await;
         }
         tokio::time::timeout(Duration::from_secs(5), adoption).await.unwrap();
         assert_final_replies(&hub, &["First live reply", "Second live reply"]);
@@ -1727,6 +1829,19 @@ mod tests {
     }
 
     #[cfg(unix)]
+    async fn next_app_frame(reader: &mut BufReader<UnixStream>) -> Value {
+        let mut line = String::new();
+        loop {
+            assert_ne!(reader.read_line(&mut line).await.unwrap(), 0, "the host sent another frame");
+            let frame: Value = serde_json::from_str(&line).unwrap();
+            if frame["t"] != "ack" {
+                return frame;
+            }
+            line.clear();
+        }
+    }
+
+    #[cfg(unix)]
     async fn buffered_live_shim(
         listener: UnixListener,
         replay: impl IntoIterator<Item = Value>,
@@ -1738,9 +1853,7 @@ mod tests {
             tokio::process::Command::new("cat").stdin(std::process::Stdio::piped()).kill_on_drop(true).spawn().unwrap();
         let (stream, _) = listener.accept().await.unwrap();
         let mut reader = BufReader::new(stream);
-        let mut line = String::new();
-        reader.read_line(&mut line).await.unwrap();
-        assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["t"], "attach");
+        assert_eq!(next_app_frame(&mut reader).await["t"], "attach");
         write_frame(
             reader.get_mut(),
             &json!({"t": "hello", "version": 1, "pid": process.id().unwrap(), "next_id": 1,
@@ -1752,9 +1865,7 @@ mod tests {
         }
         write_frame(reader.get_mut(), &json!({"t": "replay_end"})).await;
         for batch in batches {
-            line.clear();
-            reader.read_line(&mut line).await.unwrap();
-            let request: Value = serde_json::from_str(&line).unwrap();
+            let request = next_app_frame(&mut reader).await;
             let request: Value = serde_json::from_str(request["line"].as_str().unwrap()).unwrap();
             assert_eq!(request["method"], "test/barrier");
             let last = batch.last().unwrap()["seq"].as_u64().unwrap();
@@ -1769,16 +1880,12 @@ mod tests {
                 write_frame(reader.get_mut(), &frame).await;
             }
         }
-        line.clear();
-        reader.read_line(&mut line).await.unwrap();
         if expect_cancel {
-            let frame: Value = serde_json::from_str(&line).unwrap();
+            let frame = next_app_frame(&mut reader).await;
             let cancel: Value = serde_json::from_str(frame["line"].as_str().unwrap()).unwrap();
             assert_eq!(cancel["method"], "session/cancel");
-            line.clear();
-            reader.read_line(&mut line).await.unwrap();
         }
-        assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["t"], "kill", "it retires only after the live turn");
+        assert_eq!(next_app_frame(&mut reader).await["t"], "kill", "it retires only after the live turn");
         write_frame(reader.get_mut(), &json!({"t": "closed"})).await;
         drop(process);
     }
@@ -2021,7 +2128,8 @@ mod tests {
 
     /// What the actor row holds that isn't an actor's field: the shim's checkpoints, and what it reads from the bot's
     /// row and its runtime as it is written.
-    const NOT_FIELDS: &[&str] = &["socket", "ack", "backend", "bot_mode", "message", "background", "pending_report"];
+    const NOT_FIELDS: &[&str] =
+        &["socket", "ack", "running", "backend", "bot_mode", "message", "background", "pending_report"];
 
     #[derive(Clone, Copy)]
     enum Row {
@@ -2083,5 +2191,52 @@ mod tests {
     fn an_idle_agent_under_a_network_rules_ceiling_stops_with_the_host() {
         assert_eq!(idle_tie(&IdleWaits::default()), None);
         assert_eq!(idle_tie(&IdleWaits { ceiling: true, ..IdleWaits::default() }), Some(Tie::Ceiling));
+    }
+
+    /// Taking over a kept agent leaves the previous host's actor row in the database until this host writes over it or
+    /// forgets it: forgetting before this host's first write still clears that row.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn forgetting_an_adopted_row_clears_it_before_the_first_write() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-forget-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-forget", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, Some(false)).await;
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
+        shim::save(&hub.store, &fixture.actor.cfg.id, &kept).expect("saved");
+        assert!(shim::left_running(&hub.store, &fixture.actor.cfg.id));
+        let conn = fixture.actor.conn.take().expect("connected");
+        fixture.actor.restore_conn(conn, &kept);
+        fixture.actor.forget_row();
+        assert!(!shim::left_running(&hub.store, &fixture.actor.cfg.id), "the previous host's row is gone");
+    }
+
+    /// Text checkpointed into `Kept::seg` before it reached the chat entry is flushed when the restored segment closes,
+    /// even if the agent sends no further chunks before finishing the turn.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_restored_open_segment_flushes_its_text_before_the_turn_ends() {
+        use crate::agent::bot::SegKind;
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::store::EntryKind;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-seg-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-seg", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let lane = fixture.actor.lane.clone();
+        let entry = hub
+            .add_entry(&lane, EntryKind::Agent, 3, &json!({"text": "Half", "final": false, "author": "bot"}))
+            .expect("entry created");
+        let mut kept: Kept =
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
+        kept.seg = Some(OpenSeg { kind: SegKind::Text, entry: entry.id.clone(), text: "Half a sentence".into() });
+        let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
+        fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
+        fixture.actor.close_seg();
+        let stored = hub.store.entry(&entry.id).expect("entry exists");
+        assert_eq!(stored.data["text"], "Half a sentence");
     }
 }

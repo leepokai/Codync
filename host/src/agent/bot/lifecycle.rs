@@ -596,6 +596,7 @@ impl Actor {
 
     async fn stop_agent(&mut self, retirement: Option<Retired>) {
         let Some(conn) = self.conn.take() else { return };
+        self.forget_row();
         conn.acp.kill().await;
         let repair = match (conn.unprepared_reopen, conn.locks) {
             (Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(retry), .. }), _)
@@ -632,6 +633,7 @@ impl Actor {
                 Some(_) => Some((locks, LockRestoreReason::FailedReopen)),
             }
         });
+        self.forget_row();
         self.agent_disconnected(repair).await;
     }
 

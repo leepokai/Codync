@@ -213,18 +213,27 @@ async fn finish_cut_turn(host: &Host, mika: &str, before: usize) -> Vec<String> 
     modes(host, mika, "HOLD:cut")[before..].to_vec()
 }
 
-/// A host restart in the middle of a held turn: it goes on held, and the row itself is still set.
+/// A host restart or crash in the middle of a held turn: it goes on held, resumed or taken over in its shim, and the
+/// row itself is still set.
 #[tokio::test]
-async fn a_held_turn_goes_on_held_after_a_host_restart() {
-    let mut host = Host::start().await;
-    let mika = cut_in_a_held_turn(&host, "ask").await;
-    let before = modes(&host, &mika, "HOLD:cut");
-    assert_eq!(before.last().unwrap(), "default");
-    host.restart(|_| {}).await;
-    let after = finish_cut_turn(&host, &mika, before.len()).await;
-    assert!(!after.iter().any(|m| m == BYPASS), "never freer than it was: {after:?}");
-    let view = host.call("networkStatus", json!({})).await;
-    assert_eq!(view["accessRules"].as_array().unwrap().last().unwrap()["access"], "ask", "kept");
+async fn a_held_turn_goes_on_held_after_a_host_restart_or_crash() {
+    // Windows has no shim (docs/architecture/agent-shim.md): its agent always ends with the host.
+    let cases: &[(&str, bool)] =
+        if cfg!(windows) { &[("off", false)] } else { &[("off", false), ("on", false), ("on", true)] };
+    for &(shims, crash) in cases {
+        let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
+        let mika = cut_in_a_held_turn(&host, "ask").await;
+        let before = modes(&host, &mika, "HOLD:cut");
+        assert_eq!(before.last().unwrap(), "default");
+        if crash {
+            host.crash();
+        }
+        host.restart(|_| {}).await;
+        let after = finish_cut_turn(&host, &mika, before.len()).await;
+        assert!(!after.iter().any(|m| m == BYPASS), "shims {shims}, crash {crash}: never freer than it was: {after:?}");
+        let view = host.call("networkStatus", json!({})).await;
+        assert_eq!(view["accessRules"].as_array().unwrap().last().unwrap()["access"], "ask", "kept");
+    }
 }
 
 /// The user lowers the row while a turn on such a message runs at Allow, then the host restarts: the turn goes on under the

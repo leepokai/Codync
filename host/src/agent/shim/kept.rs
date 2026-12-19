@@ -1,5 +1,7 @@
-//! The agents a host left running in their shims as it stopped, mid-turn or idle: a row per bot (`Durable` kind
-//! `actor`) says which shim holds it, until the next host's actor for that bot takes it over.
+//! The agents a host left running in their shims, mid-turn or idle: a row per bot (`Durable` kind `actor`) says which
+//! shim holds it and where its work stands. The actor writes it as its state changes, so the next host takes the agent
+//! over however this one ended, a crash included; a clean stop writes it once more as it detaches. While something
+//! ties the agent to this host (`Tie`), there is no row, and the next host stops the agent as one no row names.
 
 use super::{Unavailable, dir, enabled};
 use crate::LockExt;
@@ -20,12 +22,14 @@ use tokio::sync::watch;
 /// A record left for a bot whose actor never starts to take it (deleted meanwhile) is let go after this.
 const UNCLAIMED: Duration = Duration::from_mins(2);
 
-/// A bot's agent the host left running in its shim as it stopped: mid-turn, or idle (`prompt` and `turn` `None`).
+/// A bot's agent its shim holds: mid-turn, or idle (`prompt` and `turn` `None`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub(crate) struct Kept {
     pub socket: PathBuf,
-    /// The last line of the agent's the host handled.
+    /// The last line of the agent's the host handled, and recorded here: the shim is never told of a later one first.
     pub ack: u64,
+    /// The row a host kept while it ran, so it crashed or was killed; else written as it stopped cleanly and detached.
+    pub running: bool,
     /// The turn's `session/prompt`.
     pub prompt: Option<i64>,
     /// The turn's number in its chat (messages queued meanwhile hold the ones after it).
@@ -92,7 +96,9 @@ impl Durable for Kept {
                 row.entry("background").or_insert_with(|| json!([]));
                 Ok(Value::Object(row))
             }
+            // Version 1 wrote the actor row only at a clean stop, so none came from a crash.
             (1, Value::Object(mut row)) => {
+                row.insert("running".into(), json!(false));
                 row.entry("independent_turns").or_insert_with(|| json!([]));
                 row.entry("pending_report").or_insert(Value::Null);
                 Ok(Value::Object(row))
@@ -115,8 +121,8 @@ pub(crate) struct OpenSeg {
 pub(crate) enum Keeping {
     /// This host stopped and left the agent running (`idle`: no turn ran).
     Left { idle: bool },
-    /// This host took it over.
-    Adopted { idle: bool, replay: ReplayRecovery },
+    /// This host took it over; `crash`: from a host that didn't stop cleanly.
+    Adopted { idle: bool, crash: bool, replay: ReplayRecovery },
     /// It wasn't taken over: the agent was stopped and the turn resumed the old way, if at all.
     Failed(Unkept),
     /// This host stopped and didn't leave it running (`why`), mid-turn or idle (`idle`), with its thread's task still
@@ -238,7 +244,8 @@ pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
     if let Keeping::Stopped { task: true, .. } = keeping {
         props.insert("task".to_owned(), "working".into());
     }
-    if let Keeping::Adopted { idle, replay } = keeping {
+    if let Keeping::Adopted { idle, crash, replay } = keeping {
+        props.insert("crash".to_owned(), crash.into());
         for (key, recovered) in [
             ("reply_finished_before_queued_send", idle && replay.reply_finished_before_queued_send),
             ("task_dispatch_deferred_by_replay", replay.task_dispatch_deferred_by_replay),
@@ -329,20 +336,20 @@ impl Adoptions {
         self.0.locked().values().flat_map(|kept| kept.cards.iter().cloned()).collect()
     }
 
-    /// `bot`'s kept turn, once.
-    pub(crate) fn take(&self, store: &Store, bot: &str) -> Option<Kept> {
-        let kept = self.0.locked().remove(bot)?;
-        forget(store, bot);
-        Some(kept)
+    /// `bot`'s kept turn, once. Its row stays until the actor writes its own over it, or lets the agent go: a host that
+    /// crashes meanwhile leaves it to the next.
+    pub(crate) fn take(&self, bot: &str) -> Option<Kept> {
+        self.0.locked().remove(bot)
     }
 }
 
-/// Whether the last host left `bot`'s turn running, for this one to take over; until its actor does.
+/// Whether an agent in a shim still holds `bot`'s work: the one the last host left, until this one takes it over, or
+/// this host's own.
 pub(crate) fn left_running(store: &Store, bot: &str) -> bool {
     store.has::<Kept>(bot)
 }
 
-fn forget(store: &Store, bot: &str) {
+pub(crate) fn forget(store: &Store, bot: &str) {
     if let Err(error) = store.put::<Kept>(bot, None) {
         tracing::warn!(error = format!("{error:#}"), "couldn't clear a kept turn's record");
     }
@@ -398,6 +405,7 @@ mod tests {
         Kept {
             socket: PathBuf::from("/tmp/shim.sock"),
             ack: 3,
+            running: false,
             prompt: Some(7),
             turn: Some(2),
             session: "s".into(),
@@ -437,14 +445,17 @@ mod tests {
         assert_eq!(read.cards, ["card-1"], "the cards that stay open");
     }
 
-    /// The v1 row keeps its values; the v2 row also carries session scopes, replies and a report.
+    /// A row as each released version wrote it, every field set: it reads (upgraded where older), and the current
+    /// version writes back the same.
     #[test]
     fn the_stored_sample_of_every_version_reads_back_whole() {
         let mut v1: Value =
             serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v1.json")).unwrap();
         let read: Kept = serde_json::from_value(Kept::upgrade(1, v1.clone()).unwrap()).unwrap();
+        assert!(!read.running, "v1 rows came from a clean stop");
         assert!(read.independent_turns.is_empty());
         assert!(read.pending_report.is_none());
+        v1["running"] = json!(false);
         v1["independent_turns"] = json!([]);
         v1["pending_report"] = Value::Null;
         assert_eq!(serde_json::to_value(&read).unwrap(), v1);

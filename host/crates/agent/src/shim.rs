@@ -3,9 +3,10 @@
 //! numbers each line the agent writes and keeps what the app hasn't read yet, on a Unix socket the app attaches to
 //! ([`Acp::attach`](crate::acp::Acp::attach)).
 //!
-//! The app leaves the agent running only by ending its connection with `Detach`; a connection that ends any other
-//! way (the app crashed, or dropped the agent) stops it, so a shim never outlives its app by accident. A detached
-//! shim waits [`UNATTENDED`] for an app to attach again, then stops the agent too.
+//! However its connection ends (`Detach`, or the app crashed, hung or was killed), the agent keeps running, and the
+//! shim waits [`UNATTENDED`] for an app to attach again, then stops it: an app that crashed comes back to the same
+//! work. Only `Kill` stops it at once; an app that lets its agent go without detaching sends one
+//! ([`Acp`](crate::acp::Acp)'s link does as it is dropped).
 
 // Windows has no shim: only its public face ([`kill`], [`serve`], [`sockets`]) is there, for apps to call alike.
 #![cfg_attr(not(unix), expect(dead_code, unused_imports, reason = "Windows build: only the Unix shim uses them"))]
@@ -28,8 +29,14 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 /// The shim protocol's version: an app attaches only to a shim that speaks its own.
 pub(crate) const VERSION: u32 = 1;
-/// How long a detached shim waits for an app to attach again before it stops its agent.
+/// How long a shim with no app waits for one to attach again before it stops its agent.
 pub const UNATTENDED: Duration = Duration::from_mins(10);
+
+/// [`UNATTENDED`], or in a debug build the seconds `CODYNC_SHIM_UNATTENDED_SECS` says, for the end-to-end tests.
+pub(crate) fn unattended() -> Duration {
+    let secs = std::env::var("CODYNC_SHIM_UNATTENDED_SECS").ok().and_then(|secs| secs.parse().ok());
+    secs.filter(|_| cfg!(debug_assertions)).map_or(UNATTENDED, Duration::from_secs)
+}
 /// How long a shim waits for the app that started it to attach the first time.
 const FIRST_ATTACH: Duration = Duration::from_secs(30);
 /// How long the app waits for a shim to start its agent, or to answer on its socket.
@@ -116,6 +123,9 @@ pub(crate) struct Hello {
     /// The shim delimits the replay with `ReplayEnd`.
     #[serde(default)]
     pub replay_boundary: bool,
+    /// The last line an app before this one said it handled; none from a shim older than this field.
+    #[serde(default)]
+    pub acked: Option<u64>,
 }
 
 /// One message as a line.

@@ -205,6 +205,9 @@ impl Actor {
         hidden: bool,
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
+        // Drop any idle actor row before async session/mode setup begins, so a crash mid-setup stops the agent instead
+        // of adopting a stale idle row.
+        self.forget_row();
         let raw_prompt = std::mem::take(&mut self.raw_prompt);
         if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
             self.turn_carried = Some(self.entries_hold(entry_ids));
@@ -401,11 +404,15 @@ impl Actor {
                 analytics::capture(&self.hub, event, serde_json::Map::new());
             }
         }
+        // Until this prompt's id is in the actor row, a crash stops the agent and resumes the turn the old way.
+        self.prompt_id = None;
+        self.keep_row().await;
         // Written before this returns, so a Stop right after is sent after the prompt.
         let sent = SystemTime::now();
         let answer = acp.session(&sid).prompt(prompt).await?;
         self.prompt_id = Some(answer.id());
         self.prompt_sent = Some(sent);
+        self.keep_row().await;
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
         }
@@ -678,6 +685,8 @@ impl Actor {
         self.reply_hops = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
         self.set_inflight(false);
+        // Move the actor row off the finished turn before the bot reads as idle, so a crash right after keeps it idle.
+        self.sync_row();
         if done.is_ok() {
             self.file_codex_session();
         }

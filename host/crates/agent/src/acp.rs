@@ -392,7 +392,8 @@ impl Acp {
                     let mut lines = BufReader::new(stdout).lines();
                     let mut calls = calls::Calls::default();
                     while let Ok(Some(line)) = lines.next_line().await {
-                        if let Some(incoming) = dispatch(&line, &mut calls, &pending, &requests_writer) {
+                        if let Dispatched::Incoming(incoming) = dispatch(&line, &mut calls, &pending, &requests_writer)
+                        {
                             let _ = tx.send(incoming);
                         }
                     }
@@ -564,16 +565,21 @@ pub struct Attached {
     pub answer: Option<Answer>,
 }
 
+/// What [`dispatch`] did with a line from the agent's stdout.
+enum Dispatched {
+    /// A message for the inbox.
+    Incoming(Incoming),
+    /// Answered pending request `id`.
+    Answered(#[cfg_attr(not(unix), expect(dead_code, reason = "only the Unix shim tracks answer lines"))] i64),
+    /// Ignored or dropped.
+    None,
+}
+
 /// Hands a response to its request's waiter and returns other messages for the inbox.
-fn dispatch(
-    line: &str,
-    calls: &mut calls::Calls,
-    pending: &Pending,
-    requests_writer: &Weak<Writer>,
-) -> Option<Incoming> {
+fn dispatch(line: &str, calls: &mut calls::Calls, pending: &Pending, requests_writer: &Weak<Writer>) -> Dispatched {
     let Ok(mut msg) = serde_json::from_str::<Value>(line) else {
         tracing::debug!(target: "agent", stdout = %line, "ignoring non-JSON output");
-        return None;
+        return Dispatched::None;
     };
     let method = msg["method"].as_str().map(str::to_owned);
     match (method, msg.get("id").cloned()) {
@@ -582,13 +588,13 @@ fn dispatch(
                 calls.permission(&mut msg["params"]);
             }
             let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
-            Some(Incoming::Request(request))
+            Dispatched::Incoming(Incoming::Request(request))
         }
         (Some(method), _) if method == "session/update" => {
             calls.update(&mut msg["params"]);
-            Some(Incoming::Update(Update::parse(&msg["params"])))
+            Dispatched::Incoming(Incoming::Update(Update::parse(&msg["params"])))
         }
-        (Some(method), _) => Some(Incoming::Notification { method, params: msg["params"].clone() }),
+        (Some(method), _) => Dispatched::Incoming(Incoming::Notification { method, params: msg["params"].clone() }),
         (None, Some(id)) => {
             if let Some(id) = id.as_i64()
                 && let Some(waiter) = pending.locked().remove(&id)
@@ -598,10 +604,11 @@ fn dispatch(
                     None => Ok(msg["result"].clone()),
                 };
                 let _ = waiter.send(res);
+                return Dispatched::Answered(id);
             }
-            None
+            Dispatched::None
         }
-        _ => None,
+        _ => Dispatched::None,
     }
 }
 

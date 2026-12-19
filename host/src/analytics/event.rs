@@ -350,7 +350,8 @@ pub enum Event {
     ProjectMcpFailed,
     /// A connector a bot has on went without in its chat (`stage`: `missing`, its command isn't on this computer;
     /// `credentials` | `start`, `codync-host mcp local` couldn't start it; `runtime`: `docker` | `npx` | `uvx` | `dnx`
-    /// | `custom`; `market::unavailable`).
+    /// | `custom`; on `missing`, `program`: `name` | `path` | `drive_relative`, the last a Windows command split with
+    /// POSIX rules, #1267, fixed in 2.65.0; `market::unavailable`).
     ConnectorUnavailable,
     /// A remote connector's sign-in ended on its own, so it shows as signed out until the user signs in again
     /// (`connector`: catalog name or `custom`; `reason`: `no_refresh_token` | `revoked` | `unregistered` | `keeper`;
@@ -526,6 +527,8 @@ pub enum Event {
     VoiceRequestFailed,
     /// A desktop window's crashed page loaded again, or crashed too often and stays down.
     WindowRecovery,
+    /// The desktop chat window sat at its minimum with its page below the floor (the composer cut off): measured again.
+    ChatWindowPageShort,
     /// A disconnected SSH computer's connection attempt reached a step it no longer shows (desktop).
     SshStepAfterDisconnect,
     /// An SSH computer stopped connecting, once per change of why: away, its host gone quiet, or never installed (desktop).
@@ -947,6 +950,7 @@ impl Event {
             Self::VoiceCallQuality => "voice_call_quality",
             Self::VoiceRequestFailed => "voice_request_failed",
             Self::WindowRecovery => "window_recovery",
+            Self::ChatWindowPageShort => "chat_window_page_short",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
             Self::SshConnectProblem => "ssh_connect_problem",
             Self::SetupTerminalFailed => "setup_terminal_failed",

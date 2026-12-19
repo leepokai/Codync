@@ -67,6 +67,7 @@ async fn a_legacy_shim_that_closed_still_hands_on_its_complete_final_replay() {
             pending: Vec::new(),
             complete: true,
             replay_boundary: false,
+            acked: None,
         });
         let line = FromShim::Line {
             seq: 1,
@@ -130,16 +131,55 @@ async fn an_agent_keeps_working_while_no_app_is_attached() {
 }
 
 #[tokio::test]
-async fn an_app_that_goes_without_detaching_stops_the_agent() {
+async fn an_app_that_lets_its_agent_go_without_detaching_stops_it() {
     let dir = shim_dir();
     let socket = start_shim(&dir);
     let attached = Acp::attach(&socket, 0, None).await.expect("attach");
     let pid = attached.acp.pid().expect("pid");
     assert!(alive(pid));
-    // A crash: the connection ends with no `Detach`.
     drop(attached);
-    assert!(until(|| !alive(pid)).await, "the agent stops with its app");
+    assert!(until(|| !alive(pid)).await, "the agent stops with its link");
     assert!(until(|| sockets(&dir).is_empty()).await);
+}
+
+/// A crash runs no drop: the connection just ends. The agent stays for the next app, which starts where the last
+/// one said it had handled, and no further back.
+#[tokio::test]
+async fn an_app_that_crashed_comes_back_to_its_agent() {
+    use super::{FromShim, ToShim, VERSION, frame};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let dir = shim_dir();
+    let socket = start_shim(&dir);
+    let stream = tokio::net::UnixStream::connect(&socket).await.expect("connect");
+    let (read, mut write) = stream.into_split();
+    let mut lines = BufReader::new(read).lines();
+    let ask = json!({"jsonrpc": "2.0", "id": 1, "method": "slow", "params": {}}).to_string();
+    for msg in [ToShim::Attach { version: VERSION, ack: 0 }, ToShim::Line { line: ask }] {
+        write.write_all(&frame(&msg)).await.expect("write");
+    }
+    let mut pid = 0;
+    let mut last = 0;
+    while last < 2 {
+        let line = lines.next_line().await.expect("read").expect("a line");
+        match serde_json::from_str::<FromShim>(&line).expect("a shim message") {
+            FromShim::Hello(hello) => pid = hello.pid,
+            FromShim::Line { seq, .. } => last = seq,
+            _ => {}
+        }
+    }
+    write.write_all(&frame(&ToShim::Ack { ack: 2 })).await.expect("ack");
+    write.flush().await.expect("flush");
+    drop((lines, write));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(alive(pid), "the agent outlives the app that crashed");
+
+    let behind = Acp::attach(&socket, 1, None).await.err().expect("a record behind what the shim was told");
+    assert!(format!("{behind:#}").contains("handled more"), "{behind:#}");
+    let again = Acp::attach(&socket, 2, None).await.expect("attach again");
+    assert_eq!(again.acp.pid(), Some(pid));
+    again.acp.kill().await;
+    crate::acp::stopped().await;
+    assert!(until(|| !alive(pid)).await);
 }
 
 #[tokio::test]

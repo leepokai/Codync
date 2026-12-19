@@ -33,6 +33,7 @@ import { Island } from './island'
 import { registerNotifications } from './notifications'
 import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
+import { holdPageMinimum } from './chat-minimum'
 import { reportHostInstallSlow, reportHostSetupFailure, track } from './analytics'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
@@ -110,15 +111,7 @@ function openChat() {
   })
   // CODYNC_SHOW_INACTIVE: development and UI checks open the window without taking focus.
   chat.on('ready-to-show', () => chat && present(chat, Boolean(process.env.CODYNC_SHOW_INACTIVE)))
-  // The minimum is the page's (chat-window.css): on Windows and Linux the frame and menu bar come on
-  // top of it, or they cut the composer off (#476). Their size is known once the window is shown.
-  // Not `useContentSize`: on Windows its minimum leaves the menu bar out.
-  chat.once('show', () => {
-    if (!chat) return
-    const [width, height] = chat.getSize()
-    const [contentWidth, contentHeight] = chat.getContentSize()
-    chat.setMinimumSize(chatWindowMinWidth + width - contentWidth, chatWindowMinHeight + height - contentHeight)
-  })
+  holdPageMinimum(chat, (event) => track(host, event))
   // Closing hides: the window keeps the stores (and the menu bar's data) alive.
   chat.on('close', (e) => quitLifecycle.closeToBackground(e, () => chat?.hide()))
   chat.on('closed', () => (chat = null))

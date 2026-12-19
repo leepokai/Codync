@@ -68,9 +68,17 @@ pub struct Runtime {
     /// What a thread's agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): its task waits
     /// on it.
     pub background: Vec<BackgroundTask>,
+    /// When the turn that ended last began ([`Hub::mark_turn_ended`]).
+    pub(crate) ended: Option<i64>,
 }
 
 impl Runtime {
+    /// Whether the turn the status still shows has ended: what it came to goes out before the status changes, so who
+    /// reads it may look meanwhile.
+    pub fn turn_ended(&self) -> bool {
+        self.ended.is_some() && self.ended == self.started_at
+    }
+
     /// Whether a turn runs: working, or waiting on the user within it. A chat whose turn ended with its card open
     /// needs the user too, with no turn running (`started_at` cleared).
     pub fn turn_runs(&self) -> bool {
@@ -565,6 +573,14 @@ impl Hub {
 
     pub fn runtime(&self, id: &str) -> Runtime {
         self.runtime.locked().get(id).cloned().unwrap_or_default()
+    }
+
+    /// `id`'s running turn ended, though its status shows it until its end is written down. Marked before anything it
+    /// came to goes out ([`Runtime::turn_ended`]).
+    pub fn mark_turn_ended(&self, id: &str) {
+        if let Some(runtime) = self.runtime.locked().get_mut(id) {
+            runtime.ended = runtime.started_at;
+        }
     }
 
     /// The runtimes of the bots whose id `keep` picks, with their ids.

@@ -221,9 +221,6 @@ pub struct Work {
     chain: Mutex<HashMap<String, u8>>,
     /// Bot → the tasks its running turn added: a turn the user stops takes them with it.
     added: Mutex<HashMap<String, Vec<String>>>,
-    /// Bot or thread → when the last turn of its that ended began: its status still shows that turn for a moment
-    /// (`dispatch::turn_ended`).
-    over: Mutex<HashMap<String, i64>>,
     /// Held across each change to a box (`tasks::change`).
     boxes: Mutex<()>,
     /// Bot → its box's next hourly look (`sweep`), while the box holds work.

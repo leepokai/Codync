@@ -319,9 +319,11 @@ impl Session {
         let Some(known) = self.config.lock().await.knows(model) else {
             return Err(RpcError::kind("model_not_found", format!("Claude Code has no model {model}")));
         };
-        self.process.control(json!({"subtype": "set_model", "model": known.ask})).await?;
+        // An alias goes as it is, so Claude Code resolves it, also where it lists the resolved model in its place.
+        let ask = if config::is_alias(model) { model } else { known.as_str() };
+        self.process.control(json!({"subtype": "set_model", "model": ask})).await?;
         let mut config = self.config.lock().await;
-        config.model = known.listed;
+        config.model = known;
         config.effort = None;
         Ok(())
     }

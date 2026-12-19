@@ -170,8 +170,9 @@ impl Actor {
     /// The command that makes the agent compact, with the keep-list where it takes one; for another agent, the one it
     /// lists for that, if any ([`codync_agent::compaction::command`]).
     fn compact_command(&self) -> Option<String> {
-        let command = command_of(&self.hub.store, &self.cfg, self.adapter())?;
-        Some(if self.adapter() == Adapter::Claude { format!("{command} {}", context::keep_list()) } else { command })
+        let adapter = self.adapter();
+        let command = command_of(&self.hub.store, &self.cfg, adapter)?;
+        Some(if adapter == Adapter::Claude { format!("{command} {}", context::keep_list()) } else { command })
     }
 
     fn threshold(&self) -> Threshold {

@@ -1,0 +1,52 @@
+/* The bot's other computers, under its own computer in the Computer tab (and in its settings): a card per computer. */
+.other-computers-title {
+  padding: 6px 2px 0;
+}
+
+.other-computers-note {
+  padding: 12px 14px;
+}
+
+/* The Network page's link sits on the note's leading edge, as its words do. */
+.other-computers-link {
+  align-self: flex-start;
+}
+
+.other-computer {
+  padding: 4px 0;
+  font-size: var(--text-body);
+  color: var(--text);
+}
+
+/* A computer whose Codync is too old: there, with the reason, but nothing to change. */
+.other-computer.unavailable {
+  opacity: 0.6;
+}
+
+.other-computer-header {
+  padding: 8px 14px;
+}
+
+.other-computer-grant {
+  padding: 8px 14px;
+}
+
+.other-computer-list {
+  padding: 6px 14px 8px;
+}
+
+.other-computer-item {
+  min-height: 24px;
+}
+
+.other-computer-line {
+  padding: 0 14px 8px;
+}
+
+/* Another computer's name beside a tool's name or a folder. */
+.computer-tag {
+  flex: none;
+  gap: 4px;
+  max-width: 140px;
+  padding: 1px 6px;
+}

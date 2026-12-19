@@ -15,6 +15,9 @@ import type { RosterItem } from '../../store/app-model'
 import type { BotStore } from '../../store/bot-store'
 import type { OutgoingFile } from '../../store/outgoing-files'
 import { useRecentFolders } from '../../store/use-folder-picker'
+import { useBotComputers } from '../../store/use-bot-computers'
+import { folderComputers } from '../../lib/bot-computers'
+import { RemoteFolderPicker } from './RemoteFolderPicker'
 import { useAgentModels } from '../bots/agent-models'
 import { lastPathComponent } from '../bots/drafts'
 import { FolderPicker } from '../bots/FolderPicker'
@@ -83,6 +86,11 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   }, [store, bot])
   const [failed, setFailed] = useState('')
   const [browsing, setBrowsing] = useState(false)
+  // The bot's other computers: a thread's folder may be on one that lets it read files there.
+  const computersModel = useBotComputers(store, bot && !folder ? bot.id : null)
+  const remotes = folderComputers(computersModel?.view ?? null)
+  const remote = setup.remote ?? null
+  const remoteRoots = remotes.find((r) => r.computer === remote?.computer)?.allowed?.folders ?? []
   // A host that can't start a thread on a login is sent none: each agent stays on its default login, the bot's on its own.
   const logins = store.startsThreadsOnLogins
   const first = bot ?? plainLogin(store.hello?.backends ?? [], logins)
@@ -139,7 +147,26 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
       { title: 'Browse other folders', icon: 'folder', divider: true, action: () => setBrowsing(true) },
     ]
   }
-  const folders = (): MenuItem[] => listsProjects && bot ? projectFolders(bot) : [
+  // Above the folders, the computer they are on: the bot's own first, then the others it may work on.
+  const computerRows = (): MenuItem[] => remotes.length ? [
+    { title: store.hostName, verbatim: true, icon: 'desktopcomputer', selected: !remote, action: () => change({ remote: undefined }) },
+    ...remotes.map((r): MenuItem => ({
+      title: r.computer, verbatim: true, icon: 'desktopcomputer', selected: remote?.computer === r.computer,
+      action: () => change({ remote: { computer: r.computer, path: r.allowed?.folders[0] ?? '' }, cwd: undefined }),
+    })),
+  ] : []
+  // On another computer: the folders it granted the bot, then the one picked inside them.
+  const remoteFolders = (picked: { computer: string; path: string }): MenuItem[] => [
+    ...remoteRoots.map((path): MenuItem => ({ title: lastPathComponent(path), verbatim: true, detail: path, selected: picked.path === path, action: () => change({ remote: { computer: picked.computer, path } }) })),
+    ...(remoteRoots.includes(picked.path) ? [] : [{ title: lastPathComponent(picked.path), verbatim: true, detail: picked.path, selected: true, action: () => {} }]),
+    { title: 'Browse other folders', icon: 'folder', divider: true, action: () => setBrowsing(true) },
+  ]
+  const folders = (): MenuItem[] => {
+    const rows = computerRows()
+    const list = remote ? remoteFolders(remote) : localFolders()
+    return rows.length ? [...rows, { ...list[0], divider: true }, ...list.slice(1)] : list
+  }
+  const localFolders = (): MenuItem[] => listsProjects && bot ? projectFolders(bot) : [
     { title: ownFolder, verbatim: true, detail: folder || bot?.managedWorkspace || ownFolders ? undefined : (bot?.cwd ?? home), selected: !setup.cwd, action: () => change({ cwd: undefined }) },
     ...(setup.cwd ? [{ title: lastPathComponent(setup.cwd), verbatim: true, detail: setup.cwd, selected: true, action: () => {} }] : []),
     { title: 'Browse other folders', icon: 'folder', divider: true, action: () => setBrowsing(true) },
@@ -152,8 +179,9 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   const model = setup.model ?? (own ? { id: own.model ?? null, options: own.modelOptions } : { id: null, options: {} })
 
   // In a git project of the bot, where there: the bot's worktree mode until the user picks (none shown for side by side).
-  const placeOn = !!bot && !folder && store.startsThreadsInPlace && offersPlace(bot, setup.cwd ?? defaultFolder(bot))
-  const place = setup.place ?? modePlace(bot?.worktreeMode ?? null)
+  // On another computer that computer makes the worktree; it starts there in the folder itself unless picked.
+  const placeOn = !!bot && !folder && store.startsThreadsInPlace && (remote ? true : offersPlace(bot, setup.cwd ?? defaultFolder(bot)))
+  const place = setup.place ?? (remote ? 'here' : modePlace(bot?.worktreeMode ?? null))
   const places = (): MenuItem[] => PLACES.map((p) => ({ title: p.label, selected: p.id === place, action: () => change({ place: p.id }) }))
 
   const send = (text: string, files: OutgoingFile[]) => {
@@ -198,7 +226,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
           <Composer key={refKey(of.ref) + (bot ? '' : '/plain')} botId={bot?.id ?? ''} thread={{ draftKey, placeholder: placeholder ?? tr('What should it work on?'), working: false, files: store.startsThreadsWithFiles, keepFiles: `thread/new/${base?.workflow ?? ''}`, send, controls: <>
             <Option title="Choose a bot" items={others} search={bots.length > 8 ? 'Search bots' : undefined} disabled={bots.length + (plainOn ? 1 : 0) < 2} leading={bot ? <BotAvatar bot={bot} size={16} animated={false} /> : <NoBotAvatar size={16} />} label={bot ? bot.name : tr('No bot')} strong />
             {bot ? null : <Option title="Computer" items={computerItems} disabled={computers.length < 2} leading={<Icon name="desktopcomputer" size={11} />} label={store.hostName} />}
-            <Option title="Workspace" items={folders} leading={<Icon name="folder" size={11} />} label={setup.cwd ? (setup.cwd === bot?.cwd ? tr('Own folder') : lastPathComponent(setup.cwd)) : ownFolder} />
+            <Option title="Workspace" items={folders} leading={<Icon name={remote ? 'desktopcomputer' : 'folder'} size={11} />} label={remote ? `${remote.computer}:${lastPathComponent(remote.path)}` : setup.cwd ? (setup.cwd === bot?.cwd ? tr('Own folder') : lastPathComponent(setup.cwd)) : ownFolder} />
             {placeOn ? <Option title="Worktree mode" items={places} leading={<Icon name="arrow.triangle.branch" size={11} />} label={tr(PLACES.find((p) => p.id === place)?.label ?? 'Side by side')} /> : null}
             {/* The agent and its login are in the panel's rail; another agent starts from its own defaults. */}
             <ModelPicker
@@ -208,7 +236,15 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
           {failed ? <Text as="div" size="caption" tone="danger" className="thread-start-failed" role="alert">{failed}</Text> : null}
         </div>
       </div>
-      <Sheet open={browsing} onClose={() => setBrowsing(false)} width={460} height={520}>
+      <Sheet open={browsing && !!remote && !!computersModel} onClose={() => setBrowsing(false)} width={460} height={520}>
+        {remote && computersModel ? (
+          <RemoteFolderPicker model={computersModel} computer={remote.computer} roots={remoteRoots} onPick={(path) => {
+            change({ remote: { computer: remote.computer, path } })
+            setBrowsing(false)
+          }} />
+        ) : null}
+      </Sheet>
+      <Sheet open={browsing && !remote} onClose={() => setBrowsing(false)} width={460} height={520}>
         <FolderPicker
           start={setup.cwd ?? ((bot ? defaultFolder(bot) : home) || null)}
           onPick={(path) => {

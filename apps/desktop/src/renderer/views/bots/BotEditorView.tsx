@@ -32,6 +32,7 @@ import { withProject } from './projects'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
 import { CustomIconEditor } from './CustomIconEditor'
+import { OtherComputers } from '../chat/OtherComputers'
 
 
 /** Edit a bot in a modal: the settings form plus Close / Save. New bots start in `NewBotView`. */
@@ -349,6 +350,9 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
             />
           ) : null}
         </CardSection>
+        {/* Beside Use the computer, the other computers it may work on; in the inspector the Computer tab has them.
+            They change at once, on each computer, not with Save. */}
+        {saved && !inspector ? <OtherComputers bot={saved} /> : null}
 
         <PluginToggles
           title="Connectors"

@@ -4,6 +4,7 @@ import { isGroup, folderName, windowTitle, type Bot, type UsageProvider, type Us
 import type { NetworkView } from '@shared/network'
 import { outsideStatus, summaryLine, worksOutside } from '@shared/work'
 import { iconBitmap, drawIconBitmap } from '../lib/icon-bitmap'
+import { screenHolder } from '../lib/screen-state'
 import { drawCharacter, moodOf } from '../components/Avatar'
 import { fallbackPath } from '../components/icon-fallbacks'
 import { botsTemplate, presenceTitle, roleTitle } from '../lib/network-copy'
@@ -247,8 +248,8 @@ function screenSubtitle(app: AppModel) {
   if (!screen.connected) return 'Starting Codync Screen…'
   if (!screen.capture || !screen.input) return 'Needs permission'
   if (screen.viewers > 0) return screen.viewers === 1 ? 'Your phone is viewing' : `${screen.viewers} viewers`
-  const bot = screen.agentBot ? local.bots.get(screen.agentBot) : null
-  if (bot) return `${bot.name} is using it`
+  const holder = screenHolder(screen, (id) => local.bots.get(id)?.name)
+  if (holder) return `${holder} is using it`
   const display = screen.displays.find((d) => d.main)?.name ?? screen.displays[0]?.name
   return display ? `Ready · ${display}` : 'Ready'
 }

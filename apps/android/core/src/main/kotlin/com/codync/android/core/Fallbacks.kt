@@ -124,8 +124,12 @@ fun Bot.headRest(now: Long = System.currentTimeMillis()): HeadRest? =
 /** The login the draft is set to run on. */
 val BotDraft.login: Login get() = Login(backend, loginProfile)
 
-/** The logins of this agent a step can run on: the computer's own (first, as null) and its signed-in login profiles. */
-val AgentBackend.stepLoginIds: List<String?> get() = listOf<String?>(null) + loginProfiles.orEmpty().filter { it.signedIn }.map { it.id }
+/** The default login as a list of one (null), or none while it isn't there to run on. */
+private val AgentBackend.ownLogin: List<String?> get() = if (hasDefaultLogin) listOf(null) else emptyList()
+
+/** The logins of this agent a step can run on: the computer's own while it's there (first, as null) and its signed-in
+ *  login profiles. Empty: nothing to run the agent on, so no picker lists it. */
+val AgentBackend.stepLoginIds: List<String?> get() = ownLogin + loginProfiles.orEmpty().filter { it.signedIn }.map { it.id }
 
 /** The logins the chain ([taken]) doesn't have yet. A login it has comes again only on another model. */
 fun AgentBackend.freeLogins(taken: List<Login>): List<String?> = stepLoginIds.filter { Login(id, it) !in taken }
@@ -133,12 +137,7 @@ fun AgentBackend.freeLogins(taken: List<Login>): List<String?> = stepLoginIds.fi
 /** The logins of the bot's own agent ([own]'s) a new step is best on, as the fallback editor suggests them: its other
  *  signed-in ones the chain ([taken]) doesn't have, which pick up the same session, so nothing of the conversation is lost. */
 fun AgentBackend.suggestedLogins(own: Login, taken: List<Login>): List<Login> =
-    if (id != own.backend) emptyList() else freeLogins(taken).filter { it != null || signedIn != false }.map { Login(id, it) }
-
-/** The logins a chat's box can switch to (the desktop's `readySeats`): a default login still waiting on a sign-in is left
- *  out, unless it's the one in use ([on]). Null: the usual ones. */
-fun AgentBackend.readyLogins(on: Login): List<String?>? =
-    if (signedIn != false || on == Login(id)) null else loginProfileChoices(on.loginProfile.takeIf { on.backend == id }).map { it.id }
+    if (id != own.backend) emptyList() else freeLogins(taken).map { Login(id, it) }
 
 /** The logins [step] can pick on this agent: every signed-in one (one the chain has, on another model), and its own, even
  *  one that has signed out since. */
@@ -154,13 +153,15 @@ data class LoginSeat(val login: Login, val name: String)
 
 /**
  * Every login of these agents as picker rows: each agent's default login, then its login profiles. [logins]: the ones of an
- * agent that can be picked (null its default login), when not all can; by default the default login and the signed-in
- * profiles, with [on]'s. The default login is named only on an agent that has login profiles ([default] until the user
- * names it); [unnamed] is a profile without a name.
+ * agent that can be picked (null its default login), when not all can; by default the default login while it's there
+ * ([AgentBackend.hasDefaultLogin]) and the signed-in profiles, with [on]'s. An agent without a login has no row:
+ * Extensions lists it, to sign in to. The default login is named only on an agent that has login profiles ([default]
+ * until the user names it); [unnamed] is a profile without a name.
  */
 fun List<AgentBackend>.loginSeats(on: Login, default: String, unnamed: String, logins: ((AgentBackend) -> List<String?>?)? = null): List<LoginSeat> =
     flatMap { backend ->
-        val ids = logins?.invoke(backend) ?: (listOf<String?>(null) + backend.loginProfileChoices(on.loginProfile.takeIf { on.backend == backend.id }).map { it.id })
+        val own = if (on == Login(backend.id)) listOf(null) else backend.ownLogin
+        val ids = logins?.invoke(backend) ?: (own + backend.loginProfileChoices(on.loginProfile.takeIf { on.backend == backend.id }).map { it.id })
         ids.map { id ->
             val login = if (id != null) backend.loginProfiles?.firstOrNull { it.id == id }?.name ?: unnamed
                 else if (backend.loginProfiles != null) backend.defaultLoginProfile?.name ?: default else null

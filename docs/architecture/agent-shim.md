@@ -41,13 +41,19 @@ a socket path uses `codync-shims-<hash>` in the user's runtime or temporary fold
 One JSON object per line (`shim::ToShim`, `shim::FromShim`).
 
 - The shim numbers every line the agent writes and holds what the host hasn't confirmed: the host confirms what it
-  handled every 300 ms (`Ack { ack }`, sent when it moved on), so an attached shim holds only the last moment's
-  lines. An `ack` lower than one already given changes nothing. The host confirms a line only once the actor row
-  records what it did ([below](#the-actor-row-written-as-it-changes)), so after a crash the next host replays exactly
-  what the row doesn't hold. `Attach { ack }` replays what came after `ack`; before it, `Hello` gives the agent's pid,
+  handled at checkpoints and every 300 ms if it moved on (`Ack { ack }`), so an attached shim holds only the last
+  moment's lines. An `ack` lower than one already given changes nothing. When it keeps an actor row, the host confirms
+  a line only once the row records what it did ([below](#the-actor-row-written-as-it-changes)), so after a crash the
+  next host replays exactly what the row doesn't hold. `Attach { ack }` replays what came after `ack`; before it,
+  `Hello` gives the agent's pid,
   the next JSON-RPC id the host may use, the host's requests whose answer it hasn't read, and `acked`, the last line an
   earlier host confirmed: a row behind it isn't taken over (that host confirmed lines its row doesn't hold). A shim
   from before this field sends none, and is taken over as before.
+  Shims that advertise `replay_boundary` end the replay with `ReplayEnd` before sending live output.
+  The host reads that frame within the same handshake deadline as `Hello`.
+  When taking over from an older shim, the host sends a second `Attach` on the same connection.
+  The second `Hello` delimits the first replay, and the host ignores the repeated lines that follow it.
+  When the agent already exited, the older shim ends its final replay with `Closed`.
 - The agent's requests that no host answered (a permission card, a question) are sent again to every host that
   attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host keeps
   them open at start (`expire_pending_but`), and each request the shim sends again comes back to its card
@@ -60,7 +66,7 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   own approval cards don't either: they are stored actions (`host/src/actions/`, [host handoff
   state](../plans/host-handoff-state.md#approval-cards-as-stored-actions)), rows that outlive the host. One a kept
   agent's call waits on stays open at start (its bridge asks `awaitAction` with the call's `callId` and gets the
-  result once the user answers); one whose agent went with the host (a crash, a failed take-over) expires; one approved
+  result once the user answers); one whose agent was lost (including a failed take-over) expires; one approved
   but not run runs once; one cut off while it ran is checked by its key, else fails "interrupted by a host restart;
   check before retrying". The shim puts back what the agent said of a tool call before into each tool call update and
   permission request it holds (`acp::calls`), so a host that never read the call's start still shows its kind and
@@ -115,9 +121,11 @@ Windows the agent's job ends with the host, so there is no record.
 
 ## The actor row, written as it changes
 
-`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 3: `running` marks a row written
-while the host ran, version 1 upgrades with `running: false`, and version 2 with no limit notice held back) is written while the host runs, not
-only as it stops, so the next host takes the agent over however this one ended:
+`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 3) is written while the host
+runs, not only as it stops, so the next host takes the agent over however this one ended. Version 1 upgrades with
+`running: false` because it only recorded clean stops. Independent replies and pending reports are kept when present
+and default to none on rows without them. Version 2 upgrades with no held Antigravity limit notice or unrecognized
+limit flag.
 
 - at every flush point (each 300 ms tick, when something changed), when a prompt is sent or a turn finishes (before the
   bot reads as idle, via `sync_row`), and at once when an incoming line or command changes its shape (tie, a tool call,
@@ -135,7 +143,7 @@ only as it stops, so the next host takes the agent over however this one ended:
   idle agent, a prompt not out yet) there is no row: the next host stops the agent as one no row names, and resumes
   its turn the old way if it is marked. A prompt going out clears the row first and writes it back with the prompt's id
   once sent. A Stop unmarks the turn and deletes the row before the cancel goes out, so a stopped turn never comes back
-  after a crash.
+  after a crash. A pending failed-reopen cleanup also suppresses crash checkpoints: its guard is live on this host.
 - When the agent goes (stopped, restarted, exited) the row is deleted.
 
 Writes: one row write per tick only while the agent says something (the shim's `ack` moves) or the actor's state
@@ -148,11 +156,15 @@ unless something below ties it to this process; each one logs `left the agent ru
 `the agent stops with the host` with `why` (`shim::Tie`, or `unshimmed` / `no_mark` / `not_saved`), which is also
 reported (`turn_kept` `failed`, `error`: the same name). An agent that runs without a shim (one didn't start) stops
 with the host (`unshimmed`). A plan thread's agent always stops with the host (`sandbox`): it runs in the OS sandbox, which
-the next host couldn't tell, nor put back the locked files it changed (Linux); and a host never takes over a plan
+the next host couldn't verify, nor recover locked files without its launch snapshot. A host never takes over a plan
 thread's agent another host left (`plan_thread`: an older one may have run it outside the sandbox), so its turn
-resumes in a new sandboxed start. Nor does it take over a turn this computer's own access row now holds lower than its
-agent runs (`row_lowered`): that turn resumes in a new start too. A plan thread idle while its task still works (on a background subagent) has no
+resumes only with a new sandboxed start. A plan thread idle while its task still works (on a background subagent) has no
 turn to resume: its task ends as cut off by the restart (`work::pick_up`), as any thread's whose agent stopped.
+
+A kept turn held to this computer's own access row isn't taken over if the current row tightens its saved hold
+(`row_lowered`). The host stops the kept agent without replaying it and resumes the turn under the stricter hold,
+even past the normal cutoff for interrupted turns. A row at Read or Deny (including an unreadable row) caps
+affected turns already in progress at Ask and prevents unsent requests between this computer's bots from being sent.
 
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
   is left running when nothing tying it to this process would be lost: no routine run, compaction, joined steer or
@@ -176,8 +188,11 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   task (`waits_on_background`, which lets a server alone end it) doesn't decide this: on 2026-12-03 a thread whose list
   held a command beside a dev server after its workflow dropped off it stopped with the host there, and its task failed
   as cut off. The next host starts that thread's actor for it (`work::pick_up`), and no other idle thread.
-- The record carries what the agent reported running in the background (`runtime.background`), so the next host shows
-  it and a thread's task still waits on it.
+- The record carries what the agent reported running in the background (`runtime.background`), with each job's
+  session when known, so the next host can still match its reports. An older row with no session stays unscoped:
+  the kept agent's turn session need not be the job's. It also carries live independent replies by session and id,
+  and a pending report request even if the last job already ended. A replayed reply in the thread's session replaces
+  the request; an independent reply defers it until that reply ends. The report keeps its original deadline and task round.
 - It also carries the session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast
   mode option (`Kept::modes`, `mode_set`, `fast_option`): the agent lists them only as a session opens, and a taken-over
   session isn't opened again. `bot_mode` names the bot's mode `mode_set` was true of: the next host counts it as set
@@ -192,7 +207,21 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   task's thread alike. A bot's actor then takes its record (`take_over`): it attaches, waits on the same
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
   once, as if nothing happened). An idle record is taken the same way (`take_idle`), with no turn: what the agent
-  said meanwhile (a background command's end, a request) is replayed to this host.
+  said meanwhile (a background command's end, a reply, a request) is replayed to this host. The actor applies the
+  finite replay before handling commands, timer ticks, or prompt completions. A completed automatic reply that ran
+  as a turn of its own is saved before the next reply begins. It can report the task it was already working on,
+  but the dispatcher cannot assign the next task to that thread until replay is over. The actor doesn't release the
+  link or start another prompt during replay. When idle at the boundary, it applies up to 64 live frames before
+  entering the event loop. If that batch leaves a backlog, the handoff takes a snapshot of the frames still
+  buffered on the same link and processes them one at a time alongside commands and timer ticks. Ordinary updates
+  alone get at most 64 additional frames. At the boundary, the actor also keeps the hold through the latest
+  automatic reply start already in that shim's inbox, reading the prefix in order, one frame per actor iteration.
+  Ordinary updates don't refill the allowance. Once catch-up ends, dispatch can resume and unread frames return
+  to normal live handling.
+  The actor saves each completed live reply before handling the next start. A later reply can supply the task's
+  report. A reply still running keeps the link and the user's message waits behind it.
+- If the actor shuts down during the live handoff, it clears the dispatch hold without running another scheduling
+  pass. The adoption report still records what was recovered, but counts a deferred dispatch only if it ran again.
 - A turn the user stopped as the host stops loses its in-flight mark, shim or not, so no host resumes what the user
   stopped (`leave_running`).
 - Messages the user queued behind a turn stay `queued` across the restart: once the actors run, the next host hands
@@ -214,7 +243,9 @@ listening before a call fails (`mcp::host_call`), so a tool call made during the
 `turn_kept` (analytics) counts each agent left (`left`), taken over (`adopted`) or not (`failed`, with why in `error`:
 an `Unkept` or `shim::Tie` name, see [analytics events](../reference/analytics-events.md)), with `idle` for an agent no
 turn ran on (on `left`, `adopted`, and a `failed` as the host stopped) and `task: working` for a thread that stopped
-with the host while its task still worked, and a host whose bots' agents run without shims (`unavailable`).
+with the host while its task still worked, and a host whose bots' agents run without shims (`unavailable`). The
+adoption is reported once, with the recovery flags observed by the time the handoff drains or ends. A replacement
+link's replies don't count toward it.
 
 `codync-host uninstall` stops every kept agent. `codync-host stop` doesn't: an update stops the host that way, so a
 bot's agent goes on until a host is back, or for `UNATTENDED` after it. Neither does a crash.

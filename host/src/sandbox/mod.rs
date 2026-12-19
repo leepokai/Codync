@@ -10,6 +10,7 @@ mod policy;
 mod run;
 mod token;
 
+use crate::analytics::LockRestoreReason;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 use anyhow::{Result, bail};
@@ -134,32 +135,38 @@ pub(crate) async fn ready(
     ready.inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))
 }
 
-/// What a sandboxed agent ran for: where the notice that something was put back goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What triggered restoration and where the notice goes.
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Ran {
-    /// A thread's turn: the notice is in its chat.
-    Thread,
+    /// A thread's cleanup: the notice is in its chat.
+    Thread(LockRestoreReason),
     /// A side question (`chat::side`): in its bot's chat, kept out of every session (`side: true`).
     Side,
 }
 
 /// Puts back `locks` (from [`ready`]), reports what the agent of `cfg` had changed (counts only), and tells the
 /// user in its bot's chat which files went back, and which couldn't. Only where the kernel can't block those writes
-/// (Linux): a change the user or another agent made to one of them meanwhile is undone too, which the notice says.
-pub(crate) async fn restore(hub: &Hub, cfg: &BotConfig, locks: Arc<Snapshot>, ran: Ran) {
+/// (Linux): the notice explains that a concurrent change can also be undone. Returns a snapshot for guarded retries.
+pub(crate) async fn restore(hub: &Hub, cfg: &BotConfig, locks: Arc<Snapshot>, ran: Ran) -> Arc<Snapshot> {
     if locks.is_empty() {
-        return;
+        return locks;
     }
     let cwd = PathBuf::from(&cfg.cwd);
-    let (restored, git) = tokio::task::spawn_blocking(move || {
-        let restored = locks.restore();
+    let (restored, retry, git) = match tokio::task::spawn_blocking(move || {
+        let (restored, retry) = locks.restore_with_retry();
         let git = if restored.is_empty() { 0 } else { policy::named_by_git(&cwd, &restored.put_back) };
-        (restored, git)
+        (restored, Arc::new(retry), git)
     })
     .await
-    .unwrap_or_default();
+    {
+        Ok(repair) => repair,
+        Err(e) => {
+            tracing::error!(error = format!("{e:#}"), "locked settings recovery did not finish");
+            return Arc::default();
+        }
+    };
     if restored.is_empty() {
-        return;
+        return retry;
     }
     let bot = cfg.id.as_str();
     tracing::warn!(
@@ -168,10 +175,15 @@ pub(crate) async fn restore(hub: &Hub, cfg: &BotConfig, locks: Arc<Snapshot>, ra
         failed = restored.failed.len(),
         "a sandboxed agent changed locked files"
     );
-    crate::analytics::sandbox_lock_restored(hub, restored.put_back.len(), restored.failed.len(), git);
+    let reason = match ran {
+        Ran::Thread(reason) => reason,
+        Ran::Side => LockRestoreReason::SideEnded,
+    };
+    crate::analytics::sandbox_lock_restored(hub, restored.put_back.len(), restored.failed.len(), git, reason);
     for data in notices(&restored, dirs::home_dir().as_deref(), ran) {
         hub.add_entry(&crate::store::Lane::main(bot), crate::store::EntryKind::Notice, hub.store.live_turn(bot), &data);
     }
+    retry
 }
 
 /// Files a notice of [`restore`] names at most; the rest are counted.
@@ -202,7 +214,7 @@ fn notices(restored: &codync_sandbox::Restored, home: Option<&Path>, ran: Ran) -
         .chain(failed)
         .map(|(text, style)| {
             let mut data = serde_json::json!({"text": text, "style": style});
-            if ran == Ran::Side {
+            if matches!(ran, Ran::Side) {
                 data["side"] = true.into();
             }
             data
@@ -653,7 +665,9 @@ mod tests {
     fn the_put_back_notice_names_the_files_under_the_home_and_counts_the_rest() {
         let home = Path::new("/home/u");
         let one = codync_sandbox::Restored { put_back: vec![home.join(".claude/settings.json")], failed: vec![] };
-        let [notice] = &notices(&one, Some(home), Ran::Thread)[..] else { panic!("one notice") };
+        let [notice] = &notices(&one, Some(home), Ran::Thread(LockRestoreReason::TurnEnded))[..] else {
+            panic!("one notice")
+        };
         let text = notice["text"].as_str().unwrap();
         assert!(text.starts_with("The sandbox put back a settings file"), "{text}");
         assert!(text.contains("~/.claude/settings.json") && text.contains("undone too"), "{text}");

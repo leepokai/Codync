@@ -103,6 +103,8 @@ pub(crate) enum FromShim {
     Stderr {
         line: String,
     },
+    /// All held output has been sent; what follows is live.
+    ReplayEnd,
     /// The agent's process ended: nothing follows.
     Closed,
 }
@@ -118,6 +120,9 @@ pub(crate) struct Hello {
     pub pending: Vec<i64>,
     /// Every line after `ack` is still held (none was dropped to bound memory).
     pub complete: bool,
+    /// The shim delimits the replay with `ReplayEnd`.
+    #[serde(default)]
+    pub replay_boundary: bool,
     /// The last line an app before this one said it handled; none from a shim older than this field.
     #[serde(default)]
     pub acked: Option<u64>,

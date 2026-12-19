@@ -208,6 +208,7 @@ impl Log {
             next_id: self.next_id.max(1),
             pending: self.pending.keys().copied().collect(),
             complete: self.dropped <= ack,
+            replay_boundary: true,
             acked: Some(acked),
         };
         let mut out = vec![FromShim::Hello(hello)];
@@ -217,6 +218,7 @@ impl Log {
         out.extend(asked.into_iter().map(|(_, line)| FromShim::Line { seq: 0, line: line.clone() }));
         out.extend(self.tail.iter().map(|line| FromShim::Stderr { line: line.clone() }));
         out.extend(self.held.iter().map(|(seq, line)| FromShim::Line { seq: *seq, line: line.clone() }));
+        out.push(FromShim::ReplayEnd);
         out
     }
 }
@@ -467,8 +469,9 @@ mod tests {
         log.ack(2);
         // An app that never handled what the one before it did changes nothing.
         log.ack(0);
-        let again: Vec<Value> = log
-            .replay(1, 2)
+        let replay = log.replay(1, 2);
+        assert!(matches!(replay.last(), Some(FromShim::ReplayEnd)));
+        let again: Vec<Value> = replay
             .into_iter()
             .filter_map(|msg| match msg {
                 FromShim::Line { seq: 0, line } => serde_json::from_str(&line).ok(),

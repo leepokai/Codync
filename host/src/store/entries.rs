@@ -1,7 +1,7 @@
 //! The `entries` table: the transcript of every chat.
 
 use super::model::{Entry, EntryKind, Lane, side_ids};
-use super::{Store, logged, next_rev, now_ms};
+use super::{Store, logged, next_rev, now_ms, write_kv};
 use crate::LockExt;
 use anyhow::{Result, ensure};
 use rusqlite::{OptionalExtension, params};
@@ -86,6 +86,31 @@ impl Entry {
     }
 }
 
+fn insert_entry(c: &rusqlite::Connection, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Result<Entry> {
+    let rev = next_rev(c)?;
+    let now = now_ms();
+    let id = uuid::Uuid::new_v4().to_string();
+    let added = c.execute(
+        &format!(
+            "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 {LIVE_CHAT}"
+        ),
+        params![id, lane.chat, rev, kind.as_str(), turn, data.to_string(), now],
+    )?;
+    ensure!(added == 1, "the chat was deleted");
+    Ok(Entry {
+        id,
+        seq: c.last_insert_rowid(),
+        bot_id: lane.chat.clone(),
+        rev,
+        kind: kind.as_str().to_owned(),
+        turn,
+        data: data.clone(),
+        created_at: now,
+        updated_at: now,
+    })
+}
+
 /// [`Store::waiting_cards`]'s read, which every event of a bot with work runs too (`entries_waiting`).
 pub(super) fn waiting_cards_sql() -> String {
     format!("SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {WAITING_CARD} ORDER BY seq")
@@ -93,29 +118,23 @@ pub(super) fn waiting_cards_sql() -> String {
 
 impl Store {
     pub fn insert_entry(&self, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Result<Entry> {
-        let c = self.db.locked();
-        let rev = next_rev(&c)?;
-        let now = now_ms();
-        let id = uuid::Uuid::new_v4().to_string();
-        let added = c.execute(
-            &format!(
-                "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 {LIVE_CHAT}"
-            ),
-            params![id, lane.chat, rev, kind.as_str(), turn, data.to_string(), now],
-        )?;
-        ensure!(added == 1, "the chat was deleted");
-        Ok(Entry {
-            id,
-            seq: c.last_insert_rowid(),
-            bot_id: lane.chat.clone(),
-            rev,
-            kind: kind.as_str().to_owned(),
-            turn,
-            data: data.clone(),
-            created_at: now,
-            updated_at: now,
-        })
+        insert_entry(&self.db.locked(), lane, kind, turn, data)
+    }
+
+    pub(crate) fn insert_entry_with_kv(
+        &self,
+        lane: &Lane,
+        kind: EntryKind,
+        turn: i64,
+        data: &Value,
+        (key, value): (&str, &str),
+    ) -> Result<Entry> {
+        let mut c = self.db.locked();
+        let tx = c.transaction()?;
+        let entry = insert_entry(&tx, lane, kind, turn, data)?;
+        write_kv(&tx, key, value)?;
+        tx.commit()?;
+        Ok(entry)
     }
 
     /// Deterministic IDs make routine transcript publication retryable after a crash.
@@ -415,6 +434,21 @@ impl Store {
              ORDER BY seq"
         ))?;
         Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(crate) fn queued_report_request(&self, thread: &str, task: &str, started_at: Option<i64>) -> Result<bool> {
+        let c = self.db.locked();
+        Ok(c.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM entries
+                    WHERE bot_id = ?1 AND kind = 'user' AND json_extract(data, '$.status') = 'queued'
+                      AND json_extract(data, '$.from') = 'host'
+                      AND json_extract(data, '$.workReport.task') = ?2
+                      AND json_extract(data, '$.workReport.startedAt') IS ?3 AND {NOT_REMOVED})"
+            ),
+            params![thread, task, started_at],
+            |row| row.get(0),
+        )?)
     }
 
     /// Cards still waiting for the user to sign in to agent `backend`, oldest first; not one a rewind took back.

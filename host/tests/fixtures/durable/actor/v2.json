@@ -22,7 +22,9 @@
   "turn_all_entries": ["entry-user-1", "entry-run-1"],
   "turn_call": "call-1",
   "renamed": {"codync": "codync-2"},
-  "background": [{"id": "bg-1", "kind": "shell", "name": "npm run dev", "activity": "listening", "startedAt": 1794650400000}],
+  "background": [{"id": "bg-1", "kind": "shell", "name": "npm run dev", "activity": "listening", "startedAt": 1794650400000, "origin": {"session": "session-1"}, "completedSessions": ["session-2"]}],
+  "independent_turns": [["session-2", "reply-1"]],
+  "pending_report": {"task": "work-1", "started_at": 1794650400000, "due": 1794650401000, "why": "background_ended", "deferred_by_workflow": false, "carried": "ask"},
   "modes": {
     "config_id": "mode",
     "current": "default",

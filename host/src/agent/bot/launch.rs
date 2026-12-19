@@ -337,10 +337,12 @@ impl Conn {
             servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
             sessions,
             loaded: HashMap::new(),
+            independent_turns: HashSet::new(),
             spent: false,
             idle_held: false,
             started: Instant::now(),
             opening: false,
+            unprepared_reopen: None,
             fast_options: HashMap::new(),
             modes: HashMap::new(),
             mode_set: HashSet::new(),
@@ -350,6 +352,8 @@ impl Conn {
             on_profile: None,
             codex_home: None,
             locks: None,
+            #[cfg(test)]
+            fixture_lock_snapshot: false,
         }
     }
 }

@@ -1,9 +1,11 @@
 use super::serve;
-use super::{Spec, sockets};
+use super::{FromShim, Hello, Spec, VERSION, frame, sockets};
 use crate::acp::{Acp, Incoming};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::net::UnixListener;
 
 /// An agent that answers each request after a moment, saying first that it's on it.
 const AGENT: &str = r#"
@@ -48,6 +50,43 @@ async fn until(what: impl Fn() -> bool) -> bool {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     false
+}
+
+#[tokio::test]
+async fn a_legacy_shim_that_closed_still_hands_on_its_complete_final_replay() {
+    let dir = shim_dir();
+    let socket = dir.join("a.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let shim = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _attach = BufReader::new(&mut stream).lines().next_line().await.unwrap().unwrap();
+        let hello = FromShim::Hello(Hello {
+            version: VERSION,
+            pid: 0,
+            next_id: 1,
+            pending: Vec::new(),
+            complete: true,
+            replay_boundary: false,
+            acked: None,
+        });
+        let line = FromShim::Line {
+            seq: 1,
+            line: json!({"jsonrpc": "2.0", "method": "finalReply", "params": {"done": true}}).to_string(),
+        };
+        for message in [hello, line, FromShim::Closed] {
+            stream.write_all(&frame(&message)).await.unwrap();
+        }
+        stream.shutdown().await.unwrap();
+    });
+    let mut attached = Acp::attach_with_replay(&socket, 0, None).await.expect("complete terminal replay");
+    assert!(attached.acp.replaying(&attached.inbox));
+    assert!(matches!(attached.inbox.recv().await, Some(Incoming::Notification { method, params })
+        if method == "finalReply" && params["done"] == true));
+    assert!(attached.acp.replaying(&attached.inbox), "the actor must observe the close");
+    assert!(matches!(attached.inbox.recv().await, Some(Incoming::Closed { .. })));
+    assert!(!attached.acp.replaying(&attached.inbox));
+    shim.await.unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]

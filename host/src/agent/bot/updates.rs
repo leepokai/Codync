@@ -4,11 +4,12 @@ use super::fast_mode::Listing;
 use super::tool_entry::{HubNames, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content};
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
+use crate::analytics::LockRestoreReason;
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, Update};
+use codync_agent::events::{Event, Task, TaskChange, Update};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -41,14 +42,12 @@ impl Actor {
                     Some(Incoming::Closed { stderr_tail }) => stderr_tail,
                     _ => String::new(),
                 };
-                self.conn = None;
-                self.forget_row();
                 // The in-flight prompt request resolves with an error; finish_turn reports it with this output.
                 self.exit_tail = Some(tail);
-                self.background_lost();
+                self.agent_exited().await;
             }
             Some(Incoming::Update(update)) => {
-                if !self.on_session_wide(&update).await
+                if !self.on_live_session_wide(&update).await
                     && update.session.as_deref() == self.turn_session.as_deref()
                     && self.turn.is_some()
                 {
@@ -66,6 +65,18 @@ impl Actor {
         }
     }
 
+    pub(super) async fn on_live_session_wide(&mut self, update: &Update) -> bool {
+        let was_working = matches!(update.event, Event::Task(Task { change: TaskChange::Ended(_), .. }))
+            && self.tracks_deferred_background_repair()
+            && self.runs_in_background();
+        let handled = self.on_session_wide(update).await;
+        if was_working && !self.runs_in_background() {
+            // Repair at the observed completion, not at a later idle check.
+            self.restore_deferred_reopen_locks(LockRestoreReason::FailedReopenWorkEnded).await;
+        }
+        handled
+    }
+
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
     /// itself, its commands, or work it runs in the background. Returns whether it was one.
     pub(super) async fn on_session_wide(&mut self, update: &Update) -> bool {
@@ -74,7 +85,9 @@ impl Actor {
             (Event::ConfigOptions(options), Some(sid)) => self.note_options(sid, options, Listing::Update),
             (Event::ModeChanged { mode }, Some(sid)) => self.note_current_mode(sid, mode.as_deref()),
             (Event::Commands(commands), _) => self.note_commands(commands),
-            (Event::Task(task), sid) => self.on_task(task.clone(), sid).await,
+            (Event::Task(task), sid) => {
+                self.on_task(task.clone(), sid).await;
+            }
             _ => return false,
         }
         true

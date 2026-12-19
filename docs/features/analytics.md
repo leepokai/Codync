@@ -92,6 +92,42 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   commit in its description. The bug is gone when the fixed versions stop showing it; if they don't,
   reopen the issue.
 
+For the Claude chat and user-started thread skill withdrawal repair, the proposed insight is daily
+unique users of `claude_profile_skill_resend_needed` with `env = main`, broken down by `app_version`.
+It counts recovery attempts, not proof that the summary lost the removal or that the attempt succeeded.
+
+For the background work repairs in #591, the proposed *Bug fixes* insights use the current release
+target (2.63.0). Count daily unique users (UTC), filter to `env = main`, and break down by
+`app_version` for each:
+
+| Insight name | Event |
+|---|---|
+| Fixed in 2.63.0: Adopted background job missed its scoped end | `thread_background_legacy_end_recovered` |
+| Fixed in 2.63.0: Separate workflow turn dropped a background task report request | `thread_background_workflow_report_recovered` |
+| Fixed in 2.63.0: Host restart forgot an independent reply or pending report | `thread_background_state_restored` |
+| Fixed in 2.63.0: A failed task save queued a duplicate report request | `thread_settled` with `action = request_save_failed` |
+| Fixed in 2.63.0: Due report could run before shim replay was applied | `thread_background_state_restored` with `due_report_awaits_replay = true` |
+| Fixed in 2.63.0: A queued turn could discard a replayed reply | `turn_kept` with `outcome = adopted`, `idle = true`, and `reply_finished_before_queued_send = true` |
+| Fixed in 2.63.0: Work could advance between recovered replies | `turn_kept` with `outcome = adopted` and `task_dispatch_deferred_by_replay = true` |
+| Fixed in 2.63.0: Releasing a replayed turn could drop a buffered live reply | `turn_kept` with `outcome = adopted` and `buffered_live_reply_preserved = true` |
+
+The queued-turn insight counts users whose idle adoption finished at least one automatic reply in the finite shim replay
+while a user message was still queued for that thread. It measures the recovered case, not reply starts,
+adoptions with no matching queued message, or whether the queued message was later delivered.
+The work insight counts users for whom adoption deferred at least one dispatcher pass for a replaying thread and
+ran it at handoff, including when a pass counted the replay hold against capacity after a stop. The live-reply
+insight counts users for whom a buffered live reply started before the actor could release an earlier turn.
+Use the shipped version in each name and include the corresponding commit in its description.
+[Background work fixes](https://github.com/leepokai/Codync/commit/ddd92a7240ca284f613460d1f303534b5c59857f)
+[Report persistence fix](https://github.com/leepokai/Codync/commit/97c4686987400c53f44ca7cb5dad1be0c2e92fde)
+[Replay ordering fix](https://github.com/leepokai/Codync/commit/2c00d84f3aa8b7405fc85ba4970de6f7409cf851)
+
+Name the settings recovery insight **Fixed in 2.63.0: Settings restored after deferred work ended**.
+Count daily unique users (UTC) of `sandbox_lock_restored` by `app_version`, filtered to `env = main`,
+`reason = failed_reopen_work_ended` and `count > 0`. Restorations can include files
+that the initial recovery could not put back. The description references the
+[settings recovery fix](https://github.com/leepokai/Codync/commit/91223a94a8beffb5bf865f993b4b5ae41c0e23b5).
+
 ## Where events come from
 
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to

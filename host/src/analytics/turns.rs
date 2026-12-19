@@ -415,14 +415,18 @@ pub enum Retired {
     Idle,
     /// A thread's turn (a routine's run among them) ended with no other session open.
     RoutineFinished,
-    /// A thread's turn ended and the agent couldn't close its session, which holds MCP servers (Cursor can't close one).
+    /// The agent couldn't close a finished thread session or a failed reopen.
     SessionNotClosed,
+    /// The agent did not answer a close request after a failed session reopen.
+    SessionCloseTimeout,
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
     ServersLost,
     /// A sandboxed plan thread's turn ended where its settings can only be put back afterwards (Landlock): the next turn
     /// starts a new process, whose sandbox takes them as they are then.
     SandboxTurnEnded,
+    /// A failed session reopen was closed, but the sandbox's launch snapshot must not carry over to another reopen.
+    SandboxReopenClosed,
 }
 
 /// What set how long an unused agent waits before it stops (`agent_retired`'s `timer`).
@@ -571,10 +575,16 @@ pub fn context_rolled_over(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CompactionFailure {
+    /// The Host could not start the compaction command.
+    StartFailed,
+    /// A fresh session replaced the saved one, so the command was not sent.
+    FreshSession,
     /// The command's turn ended in an error.
     TurnFailed,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
     Unconfirmed,
+    /// Codync skills would hide every usable compaction command from the user's slash-command list.
+    SkillShadowed,
     /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.
     NoSummary,
 }

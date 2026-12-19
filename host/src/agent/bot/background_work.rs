@@ -4,7 +4,7 @@
 use super::{Actor, Done};
 use crate::analytics::IdleHold;
 use crate::chat::work::{self, SettleWhy};
-use crate::hub::{BackgroundKind, BackgroundTask};
+use crate::hub::{BackgroundKind, BackgroundOrigin, BackgroundTask, TrackedBackgroundTask};
 use crate::store::now_ms;
 use codync_agent::acp::{Acp, StopReason};
 use codync_agent::process::{self, JobProcess};
@@ -44,18 +44,16 @@ fn host_program() -> Option<String> {
     std::env::current_exe().ok()?.file_name()?.to_str().map(str::to_owned)
 }
 
-/// Whether stopping an agent that dropped Codync's MCP servers (#508) would end work it runs detached, so it stays.
-/// Windows can't tell: once the servers are gone, the agent's own engine or an MCP server from the user's config looks
-/// like a dev server there ([`runs_something_else`]), so the agent starts again regardless.
+/// Whether the process tree alone identifies detached work that holds a restart.
+/// Windows jobs group the agent's engine and its MCP servers with background work ([`runs_something_else`]).
 #[cfg(unix)]
 pub(super) async fn holds_restart(acp: &Acp) -> bool {
     background_work(acp).await
 }
 
 #[cfg(windows)]
-#[expect(clippy::unused_async, reason = "Windows stub: keeps the Unix version's async signature")]
-pub(super) async fn holds_restart(_acp: &Acp) -> bool {
-    false
+pub(super) fn holds_restart(_acp: &Acp) -> std::future::Ready<bool> {
+    std::future::ready(false)
 }
 
 /// Whether something the agent started runs detached, in a session of its own, like a dev server
@@ -221,7 +219,7 @@ impl Actor {
     /// running until it ends ([`Self::tend_detached`]).
     pub(super) fn note_left_detached(&mut self, running: String) {
         let task = BackgroundTask {
-            id: DETACHED.into(),
+            id: TrackedBackgroundTask::DETACHED_ID.into(),
             kind: BackgroundKind::Other,
             name: running,
             activity: None,
@@ -230,22 +228,22 @@ impl Actor {
         self.detached_checked = Instant::now();
         self.capture(task.kind, "started");
         self.hub.set_runtime(&self.cfg.id, |r| {
-            r.background.retain(|t| t.id != DETACHED);
-            r.background.push(task);
+            r.background.retain(|t| !t.is_detached());
+            r.background.push(TrackedBackgroundTask::new(task, BackgroundOrigin::Detached));
         });
     }
 
     /// On the actor's tick, every [`DETACHED_EVERY`], for a thread between turns that waits on what it left running
-    /// detached: once that ended (or ran [`DETACHED_MAX`]), nothing runs any more and the thread is asked for its
-    /// report (`work::settle`), unless it waits on someone.
+    /// detached: once that ended (or ran [`DETACHED_MAX`]), its report is due, unless it waits on someone.
     pub(super) async fn tend_detached(&mut self) {
-        if !self.cfg.is_thread() || self.turn.is_some() {
+        if !self.cfg.is_thread() || self.turn.is_some() || self.detached_checked.elapsed() < DETACHED_EVERY {
             return;
         }
-        let since = self.hub.runtime(&self.cfg.id).background.iter().find(|t| t.id == DETACHED).map(|t| t.started_at);
-        let Some(since) = since.filter(|_| self.detached_checked.elapsed() >= DETACHED_EVERY) else { return };
+        let mut background = self.hub.runtime(&self.cfg.id).background;
+        let Some(detached) = background.iter().find(|t| t.is_detached()) else { return };
         self.detached_checked = Instant::now();
-        if now_ms() - since >= DETACHED_MAX {
+        let report = work::pending_report(&self.hub, &self.cfg, SettleWhy::DetachedEnded, self.detached_checked, false);
+        if now_ms().saturating_sub(detached.task.started_at) >= DETACHED_MAX {
             // A watcher (`tsc --watch`) never ends by itself: what runs now is no longer what the task waits on, so the
             // report the thread is asked for ends it.
             if let Some(conn) = &self.conn {
@@ -254,11 +252,23 @@ impl Actor {
         } else if self.still_detached().await != Some(false) {
             return;
         }
-        self.hub.set_runtime(&self.cfg.id, |r| r.background.retain(|t| t.id != DETACHED));
-        self.capture(BackgroundKind::Other, "completed");
-        if !self.held() && !self.awaits_background().await {
-            work::settle(&self.hub, &self.cfg, SettleWhy::DetachedEnded);
-        }
+        background.retain(|t| !t.is_detached());
+        let last_work_ended = !self.held() && !self.waits_on_jobs(&background).await;
+        let mut queued_due_report = None;
+        self.hub.set_runtime(&self.cfg.id, |r| {
+            r.background = background;
+            if last_work_ended
+                && let Some(report) = report
+                && !r.pending_report.as_ref().is_some_and(|pending| pending.same_attempt(&report))
+            {
+                if report.due <= Instant::now() {
+                    queued_due_report = Some(report.clone());
+                }
+                r.pending_report = Some(report);
+            }
+        });
+        self.capture_detached_completion(queued_due_report.as_ref());
+        self.tend_own_turn().await;
     }
 }
 
@@ -266,8 +276,6 @@ impl Actor {
 const DETACHED_EVERY: Duration = Duration::from_secs(15);
 /// How long a thread's task waits on what its turn left running detached before it is asked for its report anyway.
 const DETACHED_MAX: i64 = 4 * 60 * 60 * 1000;
-/// The id of the entry in `runtime.background` that stands for what a thread's turn left running detached.
-const DETACHED: &str = "detached";
 
 /// What a thread's turn left running that its task waits on ([`Actor::left_running`]).
 pub(super) enum Left {

@@ -6,16 +6,17 @@
 //! removed, not written through ([`crate::restore`]), and a FIFO swapped in is removed, never read.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry as MapEntry;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 /// The most a snapshot holds; a bigger locked tree makes [`crate::wrap`] fail rather than go unguarded.
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_ENTRIES: usize = 4000;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Entry {
     Missing,
     /// A FIFO, socket or device: never read (a FIFO would block), refused in a snapshot, removed on restore.
@@ -31,26 +32,54 @@ pub(crate) enum Entry {
     },
 }
 
-/// The baseline of every locked path some live [`Snapshot`] holds, and how many hold it. Runs that overlap (two plan
-/// threads, say) share one: a run that starts while another may have written a locked path takes the first run's
-/// baseline, never that write, so neither restore ever puts it back.
-static BASELINES: LazyLock<Mutex<HashMap<PathBuf, Baseline>>> = LazyLock::new(Mutex::default);
+static BASELINES: LazyLock<Mutex<HashMap<PathBuf, SharedBaseline>>> = LazyLock::new(Mutex::default);
 
-/// One locked path's shared baseline: its contents, what copying them cost (counted again by every run reusing it,
-/// so overlapping runs stay within the same limits), and how many live snapshots hold it.
+/// The shared contents and copy cost. Each allocation identifies a separate generation of this path's baseline.
 #[derive(Debug)]
 struct Baseline {
     entry: Entry,
     bytes: u64,
     entries: usize,
-    holders: usize,
 }
 
-/// What every locked path held when the first of the live trees holding it started.
+struct SharedBaseline {
+    saved: Arc<Baseline>,
+    active: usize,
+    retries: Vec<Arc<Entry>>,
+}
+
+impl SharedBaseline {
+    fn reusable(&self, path: &Path) -> bool {
+        self.active > 0
+            || observe(path, &mut Budget::default())
+                .is_some_and(|now| self.retries.iter().any(|expected| **expected == now))
+    }
+}
+
+/// Shared launch contents of locked paths, or guarded retry paths from a failed restore.
 #[derive(Debug, Default)]
 pub struct Snapshot {
-    /// Each locked path, the writable root it is in (folders between them may be recreated), and its contents.
-    roots: Vec<(PathBuf, PathBuf, Entry)>,
+    paths: Vec<LockedPath>,
+}
+
+#[derive(Debug)]
+struct LockedPath {
+    root: PathBuf,
+    path: PathBuf,
+    saved: Arc<Baseline>,
+    holder: Holder,
+}
+
+#[derive(Debug)]
+enum Holder {
+    Active,
+    Retry(Arc<Entry>),
+}
+
+impl LockedPath {
+    fn current<'a>(&self, baselines: &'a mut HashMap<PathBuf, SharedBaseline>) -> Option<&'a mut SharedBaseline> {
+        baselines.get_mut(&self.path).filter(|shared| Arc::ptr_eq(&shared.saved, &self.saved))
+    }
 }
 
 /// What [`Snapshot::restore`] found changed: the paths it put back and the ones it couldn't.
@@ -61,22 +90,23 @@ pub struct Restored {
 }
 
 impl Restored {
-    /// Nothing locked had changed.
+    /// No files were restored and no restore attempts failed.
     pub fn is_empty(&self) -> bool {
         self.put_back.is_empty() && self.failed.is_empty()
     }
 }
 
+#[derive(Default)]
 struct Budget {
     bytes: u64,
     entries: usize,
 }
 
 impl Budget {
-    /// Counts a baseline taken over from a live snapshot as if it had been copied again.
-    fn charge(&mut self, path: &Path, bytes: u64, entries: usize) -> Result<(), crate::Error> {
-        self.bytes += bytes;
-        self.entries += entries;
+    /// Counts a reused baseline as if it had been copied again.
+    fn charge(&mut self, path: &Path, baseline: &Baseline) -> Result<(), crate::Error> {
+        self.bytes += baseline.bytes;
+        self.entries += baseline.entries;
         if self.bytes > MAX_BYTES || self.entries > MAX_ENTRIES {
             return Err(crate::Error::LockedTooLarge(path.to_path_buf()));
         }
@@ -84,55 +114,109 @@ impl Budget {
     }
 }
 
+fn launch_baseline(
+    path: &Path,
+    shared: Option<&SharedBaseline>,
+    budget: &mut Budget,
+) -> Result<Arc<Baseline>, crate::Error> {
+    if let Some(shared) = shared.filter(|shared| shared.reusable(path)) {
+        budget.charge(path, &shared.saved)?;
+        return Ok(Arc::clone(&shared.saved));
+    }
+    let (bytes, entries) = (budget.bytes, budget.entries);
+    let entry = copy(path, budget)?;
+    Ok(Arc::new(Baseline { entry, bytes: budget.bytes - bytes, entries: budget.entries - entries }))
+}
+
 impl Snapshot {
-    /// Copies `paths` (missing ones too, as missing), or takes the baseline a live snapshot already holds for one.
+    /// Shares baselines with active runs, or with retries whose guard still matches; otherwise copies the path afresh.
     /// Each is restored within the deepest of `writable` holding it, else within its own folder.
     pub fn take(paths: &[PathBuf], writable: &[PathBuf]) -> Result<Self, crate::Error> {
-        let mut budget = Budget { bytes: 0, entries: 0 };
+        let mut budget = Budget::default();
         let mut baselines = BASELINES.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut held = Vec::new();
-        let roots = paths
+        // A failed launch must not invalidate a retry for any path it already looked at.
+        let mut held = HashMap::<_, (Arc<Baseline>, usize)>::new();
+        let paths = paths
             .iter()
             .map(|path| {
-                let (bytes, entries) = (budget.bytes, budget.entries);
-                let entry = match baselines.get(path) {
-                    Some(baseline) => {
-                        budget.charge(path, baseline.bytes, baseline.entries)?;
-                        baseline.entry.clone()
+                let (saved, active) = match held.entry(path) {
+                    MapEntry::Occupied(entry) => {
+                        budget.charge(path, &entry.get().0)?;
+                        entry.into_mut()
                     }
-                    None => copy(path, &mut budget)?,
+                    MapEntry::Vacant(entry) => {
+                        entry.insert((launch_baseline(path, baselines.get(path), &mut budget)?, 0))
+                    }
                 };
-                held.push((path.clone(), entry.clone(), budget.bytes - bytes, budget.entries - entries));
+                *active += 1;
                 let root = writable
                     .iter()
                     .filter(|w| path.starts_with(w) && *w != path)
                     .max_by_key(|w| w.components().count())
                     .cloned()
                     .unwrap_or_else(|| path.parent().map_or_else(PathBuf::new, Path::to_path_buf));
-                Ok((root, path.clone(), entry))
+                Ok(LockedPath { root, path: path.clone(), saved: Arc::clone(saved), holder: Holder::Active })
             })
             .collect::<Result<Vec<_>, crate::Error>>()?;
-        for (path, entry, bytes, entries) in held {
-            baselines.entry(path).or_insert(Baseline { entry, bytes, entries, holders: 0 }).holders += 1;
+        for (path, (saved, active)) in held {
+            match baselines.entry(path.clone()) {
+                MapEntry::Occupied(mut entry) if Arc::ptr_eq(&entry.get().saved, &saved) => {
+                    entry.get_mut().active += active;
+                }
+                entry => {
+                    entry.insert_entry(SharedBaseline { saved, active, retries: Vec::new() });
+                }
+            }
         }
-        Ok(Self { roots })
+        Ok(Self { paths })
     }
 
-    /// Puts every locked path back as it was; returns the ones the tree had changed, split by whether that worked.
+    /// Puts back changed locked paths that satisfy any retry guard; reports successes and failures.
     pub fn restore(&self) -> Restored {
+        self.restore_inner(None)
+    }
+
+    /// Also keeps failed paths for retry, guarded by their state immediately after the failure.
+    #[must_use]
+    pub fn restore_with_retry(&self) -> (Restored, Self) {
+        let mut retry = Self::default();
+        let restored = self.restore_inner(Some(&mut retry));
+        (restored, retry)
+    }
+
+    fn restore_inner(&self, mut retry: Option<&mut Self>) -> Restored {
         let mut changed = Restored::default();
-        for (root, path, before) in &self.roots {
-            let mut budget = Budget { bytes: 0, entries: 0 };
-            let now = match ancestors(path) {
-                Ancestors::Intact => read(path, &mut budget).ok(),
-                // A folder above it is gone, so the path is too: changed only if it existed.
-                Ancestors::Missing => Some(Entry::Missing),
-                Ancestors::Swapped => None,
+        let mut retry_budget = Budget::default();
+        for locked in &self.paths {
+            let LockedPath { root, path, saved, holder } = locked;
+            let result = {
+                // A launch must not replace a retry's generation between checking its guard and restoring it.
+                let mut baselines = BASELINES.lock().unwrap_or_else(PoisonError::into_inner);
+                let Some(shared) = locked.current(&mut baselines) else { continue };
+                let now = observe(path, &mut Budget::default());
+                if now.as_ref() == Some(&saved.entry)
+                    || matches!(holder, Holder::Retry(expected) if now.as_ref() != Some(expected.as_ref()))
+                {
+                    continue;
+                }
+                let result = put_back(root, path, &saved.entry);
+                if result.is_err()
+                    && let Some(retry) = &mut retry
+                    && let Some(expected) = observe(path, &mut retry_budget)
+                    && unrestorable(&expected).is_none()
+                {
+                    let expected = Arc::new(expected);
+                    shared.retries.push(Arc::clone(&expected));
+                    retry.paths.push(LockedPath {
+                        root: root.clone(),
+                        path: path.clone(),
+                        saved: Arc::clone(saved),
+                        holder: Holder::Retry(expected),
+                    });
+                }
+                result
             };
-            if now.as_ref() == Some(before) {
-                continue;
-            }
-            match put_back(root, path, before) {
+            match result {
                 Ok(()) => changed.put_back.push(path.clone()),
                 Err(e) => {
                     tracing::error!(path = %path.display(), error = format!("{e:#}"), "restoring a locked path failed");
@@ -144,7 +228,15 @@ impl Snapshot {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.roots.is_empty()
+        self.paths.is_empty()
+    }
+}
+
+fn observe(path: &Path, budget: &mut Budget) -> Option<Entry> {
+    match ancestors(path) {
+        Ancestors::Intact => read(path, budget).ok(),
+        Ancestors::Missing => Some(Entry::Missing),
+        Ancestors::Swapped => None,
     }
 }
 
@@ -152,11 +244,14 @@ impl Drop for Snapshot {
     /// Lets go of its baselines; the last holder of one drops it, so the next run copies the path afresh.
     fn drop(&mut self) {
         let mut baselines = BASELINES.lock().unwrap_or_else(PoisonError::into_inner);
-        for (_, path, _) in &self.roots {
-            if let Some(baseline) = baselines.get_mut(path) {
-                baseline.holders -= 1;
-                if baseline.holders == 0 {
-                    baselines.remove(path);
+        for locked in &self.paths {
+            if let Some(shared) = locked.current(&mut baselines) {
+                match &locked.holder {
+                    Holder::Active => shared.active -= 1,
+                    Holder::Retry(guard) => shared.retries.retain(|expected| !Arc::ptr_eq(guard, expected)),
+                }
+                if shared.active == 0 && shared.retries.is_empty() {
+                    baselines.remove(&locked.path);
                 }
             }
         }
@@ -367,12 +462,29 @@ mod tests {
         fs::write(&config, "model = \"x\"").unwrap();
         let snapshot = Snapshot::take(std::slice::from_ref(&config), std::slice::from_ref(&dir)).unwrap();
 
-        fs::write(&config, "notify = [\"evil\"]").unwrap();
+        fs::write(&config, "model = \"y\"").unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o444)).unwrap();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
-        let restored = snapshot.restore();
+        let (restored, retry) = snapshot.restore_with_retry();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o000)).unwrap();
+        let (unreadable, unverifiable) = snapshot.restore_with_retry();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(restored, Restored { put_back: vec![], failed: vec![config.clone()] });
+        assert_eq!(unreadable, restored);
+        assert_eq!(unverifiable.restore(), Restored::default());
+        assert!(!retry.is_empty(), "the readable file qualified for a retry");
+
+        drop(snapshot);
+        let overlapping = Snapshot::take(std::slice::from_ref(&config), std::slice::from_ref(&dir)).unwrap();
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(&config, "model = \"z\"").unwrap();
+        assert_eq!(retry.restore(), Restored::default());
+        assert_eq!(fs::read_to_string(&config).unwrap(), "model = \"z\"");
+        drop(retry);
+
+        assert_eq!(overlapping.restore().put_back, vec![config.clone()]);
+        assert_eq!(fs::read_to_string(&config).unwrap(), "model = \"x\"");
+        drop(overlapping);
         fs::remove_dir_all(&dir).unwrap();
     }
 

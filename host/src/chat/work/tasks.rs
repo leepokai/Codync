@@ -477,8 +477,7 @@ pub(super) struct Task {
     /// thread is told again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
-    /// For a plan thread on a throwaway copy (`plan::copy`, an agent nothing else holds read only): the user's folder
-    /// it copies, which its rows show and its work starts in. Its own folder (`setup.cwd`) is the copy.
+    /// A plan's original project when it runs on a copy (`plan::copy`), shown on its row and used when work starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<String>,
     /// For a plan: its open start card (`propose_start_work`), until it is answered or ends.
@@ -689,10 +688,14 @@ fn decode(json: &str) -> Vec<Task> {
     tasks
 }
 
-/// Changes `bot`'s box. One change at a time, so two can't write over each other.
 // ponytail: one lock for every bot's box; a lock per bot if boxes ever change often enough to wait on each other.
+pub(super) fn lock(hub: &Hub) -> std::sync::MutexGuard<'_, ()> {
+    hub.work.boxes.locked()
+}
+
+/// Changes `bot`'s box. One change at a time, so two can't write over each other.
 pub(super) fn change<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
-    let _g = hub.work.boxes.locked();
+    let _g = lock(hub);
     let mut tasks = load(&hub.store, bot);
     let out = change(&mut tasks)?;
     hub.store.kv_set(&key(bot), &serde_json::to_string(&tasks)?)?;
@@ -861,9 +864,10 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
 /// What a working task's thread does (`rt`: its runtime): its turn's activity, else between turns what its agent runs
 /// in the background, which then is the task's work; and that work.
 fn now_doing(rt: crate::hub::Runtime) -> (String, Vec<crate::hub::BackgroundTask>) {
-    let between = || rt.background.first().map(|t| t.activity.clone().unwrap_or_else(|| t.name.clone()));
-    let activity = Some(rt.activity.clone()).filter(|a| !a.is_empty()).or_else(between).unwrap_or_default();
-    (activity, rt.background)
+    let background: Vec<_> = rt.background.into_iter().map(|t| t.task).collect();
+    let between = || background.first().map(|t| t.activity.clone().unwrap_or_else(|| t.name.clone()));
+    let activity = Some(rt.activity).filter(|a| !a.is_empty()).or_else(between).unwrap_or_default();
+    (activity, background)
 }
 
 /// What the bot sees of its box: [`shown`] without the threads the user started, which are theirs
@@ -1707,12 +1711,31 @@ mod tests {
             activity: None,
             started_at: 5,
         };
-        hub.set_runtime("thread-bg", |r| r.background = vec![workflow.clone()]);
+        hub.set_runtime("thread-bg", |r| {
+            r.background = vec![crate::hub::TrackedBackgroundTask::new(
+                workflow,
+                crate::hub::BackgroundOrigin::Session("private".into()),
+            )];
+        });
         let row = wire(&hub, &cfg)[0].clone();
         assert_eq!(row["background"], json!([{"id": "w1", "kind": "workflow", "name": "code-change", "startedAt": 5}]));
         assert_eq!(row["activity"], "code-change", "no turn runs: the workflow is what it does");
-        hub.set_runtime("thread-bg", |r| r.background[0].activity = Some("Review: diff".into()));
-        assert_eq!(wire(&hub, &cfg)[0]["activity"], "Review: diff");
+        hub.set_runtime("thread-bg", |r| {
+            r.background[0].task.activity = Some("Review: diff".into());
+            let mut sibling = r.background[0].clone();
+            sibling.task.name = "sibling".into();
+            sibling.origin = crate::hub::BackgroundOrigin::Session("another-private-id".into());
+            r.background.push(sibling);
+        });
+        let row = &wire(&hub, &cfg)[0];
+        assert_eq!(row["activity"], "Review: diff");
+        assert_eq!(
+            row["background"],
+            json!([
+                {"id": "w1", "kind": "workflow", "name": "code-change", "activity": "Review: diff", "startedAt": 5},
+                {"id": "w1", "kind": "workflow", "name": "sibling", "activity": "Review: diff", "startedAt": 5},
+            ]),
+        );
         // A turn's own activity comes first.
         hub.set_runtime("thread-bg", |r| {
             r.status = BotStatus::Working;

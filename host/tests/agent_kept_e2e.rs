@@ -125,7 +125,9 @@ async fn a_turn_a_released_host_kept_goes_on_in_the_same_agent() {
     host.restart(|home| {
         let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
         let as_released = "INSERT INTO kv SELECT 'agent.kept.' || key,
-                json_remove(value, '$.turn_text', '$.turn_entries', '$.turn_all_entries', '$.turn_call')
+                json_remove(value, '$.turn_text', '$.turn_entries', '$.turn_all_entries', '$.turn_call',
+                    '$.running', '$.independent_turns', '$.pending_report',
+                    '$.pending_limit_notice', '$.last_chunk_unrecognized_limit')
                 FROM durable WHERE kind = 'actor';
             INSERT INTO kv SELECT 'turn.inflight.' || key, json_extract(value, '$.started')
                 FROM durable WHERE kind = 'turn';";
@@ -498,7 +500,9 @@ async fn a_turn_an_older_host_kept_is_taken_over_or_stopped_cleanly_and_resumed(
             let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
             let actor = format!(
                 "INSERT INTO kv SELECT 'agent.kept.' || key,
-                 json_remove(value, '$.turn_entries', '$.turn_all_entries', '$.running'{drop}) FROM durable WHERE kind = 'actor'"
+                 json_remove(value, '$.turn_entries', '$.turn_all_entries', '$.running',
+                     '$.independent_turns', '$.pending_report', '$.pending_limit_notice',
+                     '$.last_chunk_unrecognized_limit'{drop}) FROM durable WHERE kind = 'actor'"
             );
             assert_eq!(db.execute(&actor, []).unwrap(), 1);
             let turn = "INSERT INTO kv SELECT 'turn.inflight.' || key, CAST(json_extract(value, '$.started') AS TEXT)

@@ -214,7 +214,7 @@ impl Actor {
     }
 
     /// `start_turn`, once the turn has its lane and number: picks the agent. Not for hidden turns.
-    pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) {
+    pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) -> anyhow::Result<()> {
         if !std::mem::take(&mut self.relay.retrying) {
             // The same messages again after a host restart: the agents they already failed on stay passed.
             self.relay.tried = tried::kept(&self.hub.store, &self.cfg.id, entries);
@@ -229,13 +229,16 @@ impl Actor {
         self.keep_turn();
         let now = now_ms();
         let target = self.pick_step(now);
-        self.left_signed_out_before(target, now);
         let from = self.cfg.clone();
         let was = self.step();
         // Why it leaves that agent, read as the step is picked: its rest can end while the next one starts, and the
         // line is told only then (`tell_moved`).
         let stopped = self.relay.stopped.or_else(|| self.resting(&from, now));
         let switched = fallback::login(&self.base, target) != fallback::login::of(&from);
+        if switched && !self.retire_unprepared_reopen().await {
+            anyhow::bail!(super::lifecycle::REOPEN_BUSY);
+        }
+        self.left_signed_out_before(target, now);
         if switched {
             self.switch_to(target).await;
         }
@@ -247,11 +250,12 @@ impl Actor {
             self.relay.moved = Some(Moved { from, stopped, target });
         }
         // Another step on the same login is another model in the same session.
-        self.settle_model(target, now).await;
+        self.settle_model(target, now).await?;
         // Back up the chain, its rest over: the agent heading it, or one nearer it.
         if was.is_some_and(|w| target < w) {
             crate::analytics::agent_returned(&self.hub, &self.cfg.backend, crate::analytics::Returned::Auto);
         }
+        Ok(())
     }
 
     /// The step this turn starts on: the first, from the top of the chain, that isn't resting and this turn hasn't
@@ -619,7 +623,7 @@ impl Actor {
             return false;
         };
         let mut start_error: Option<anyhow::Error> = None;
-        loop {
+        while self.conn.as_ref().is_none_or(|c| c.unprepared_reopen.is_none()) {
             let now = now_ms();
             let (agent, key) = (self.cfg.backend.clone(), fallback::login::of(&self.cfg));
             let login = Login::of(&self.hub.store, &self.cfg);
@@ -652,14 +656,9 @@ impl Actor {
                     let entries = self.turn_entries.clone();
                     self.sign_in_card(&first, &entries);
                 }
-                return match start_error {
-                    Some(e) => {
-                        self.start_failed(&e);
-                        true
-                    }
-                    None => false,
-                };
+                break;
             };
+            self.settle_context(false);
             if reason == Reason::SignedOut {
                 self.left_signed_out(&login);
             }
@@ -699,6 +698,12 @@ impl Actor {
                     start_error = Some(e);
                 }
             }
+        }
+        if let Some(error) = start_error {
+            self.start_failed(&error);
+            true
+        } else {
+            false
         }
     }
 
@@ -841,13 +846,18 @@ impl Actor {
         }
         let was = self.step();
         if fallback::login::of(&self.cfg) != own {
+            if !self.retire_unprepared_reopen().await {
+                return;
+            }
             let from = self.cfg.clone();
             self.idle_relay();
             self.switch_to(0).await;
             self.tell_switch(&from, 0, None);
         }
         // Another model on its own login, a step of the chain or the one its own model's limit put it on.
-        self.settle_model(0, now_ms()).await;
+        if self.settle_model(0, now_ms()).await.is_err() {
+            return;
+        }
         if was != Some(0) {
             crate::analytics::agent_returned(&self.hub, &self.cfg.backend, crate::analytics::Returned::Manual);
         }
@@ -860,6 +870,9 @@ impl Actor {
         // A model or mode the agent lacked may be one the bot no longer asks for.
         self.relay.skipped.clear();
         if self.step().is_none() && self.turn.is_none() {
+            if !self.retire_unprepared_reopen().await {
+                return;
+            }
             let from = self.cfg.clone();
             self.idle_relay();
             let target = self.next_step(now_ms()).unwrap_or(0);
@@ -978,7 +991,7 @@ mod tests {
             };
 
             let lane = actor.lane.clone();
-            actor.relay_turn(&lane, &[], "go").await;
+            actor.relay_turn(&lane, &[], "go").await.expect("select a fallback");
             assert_eq!(actor.cfg.backend, "codex", "the turn starts on the next agent");
             rest::clear(store, &login);
             rest::clear_model(store, &login, "opus");

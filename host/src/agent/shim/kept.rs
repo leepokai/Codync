@@ -72,7 +72,11 @@ pub(crate) struct Kept {
     /// Codync's MCP servers the session knows by another name (`codync_agent::mcp_names`).
     pub renamed: Option<codync_agent::mcp_names::Renamed>,
     /// What the agent reported running in the background (a command, a monitor), which it still runs.
-    pub background: Vec<crate::hub::BackgroundTask>,
+    pub background: Vec<crate::hub::TrackedBackgroundTask>,
+    // An upstream v3 row can predate independent reply tracking.
+    #[serde(default)]
+    pub independent_turns: HashSet<(Option<String>, String)>,
+    pub pending_report: Option<crate::chat::work::PendingReport>,
     /// The session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast mode option:
     /// the agent lists them only as a session opens, so the next host holds them as this one did.
     pub modes: Option<codync_agent::modes::Modes>,
@@ -91,29 +95,31 @@ impl Durable for Kept {
     const VERSION: u32 = 3;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
-        match from {
+        match (from, value) {
             // An older host's `agent.kept.<bot>` record: the same shape, unless it came from before the session's modes
             // and cards were kept, which the next host can't stand in for (the agent is stopped, its turn resumed).
-            0 if ["modes", "cards", "background"].iter().all(|key| value.get(key).is_some()) => {
-                let mut value = value;
-                value["turn_entries"] = json!([]);
-                value["turn_all_entries"] = json!([]);
-                Ok(value)
+            (0, Value::Object(mut row)) if row.contains_key("modes") && row.contains_key("cards") => {
+                row.insert("turn_entries".into(), json!([]));
+                row.insert("turn_all_entries".into(), json!([]));
+                row.entry("background").or_insert_with(|| json!([]));
+                Ok(Value::Object(row))
             }
             // Version 1 wrote the actor row only at a clean stop, so none came from a crash.
-            1 => {
-                let mut value = value;
-                value["running"] = json!(false);
-                Ok(value)
+            (1, Value::Object(mut row)) => {
+                row.insert("running".into(), json!(false));
+                row.entry("independent_turns").or_insert_with(|| json!([]));
+                row.entry("pending_report").or_insert(Value::Null);
+                Ok(Value::Object(row))
             }
             // Version 2 held no limit notice back: it was in the reply already.
-            2 => {
-                let mut value = value;
-                value["pending_limit_notice"] = Value::Null;
-                value["last_chunk_unrecognized_limit"] = json!(false);
-                Ok(value)
+            (2, Value::Object(mut row)) => {
+                row.entry("independent_turns").or_insert_with(|| json!([]));
+                row.entry("pending_report").or_insert(Value::Null);
+                row.insert("pending_limit_notice".into(), Value::Null);
+                row.insert("last_chunk_unrecognized_limit".into(), json!(false));
+                Ok(Value::Object(row))
             }
-            _ => crate::store::no_upgrade(Self::KIND, from),
+            (from, _) => crate::store::no_upgrade(Self::KIND, from),
         }
     }
 }
@@ -132,7 +138,7 @@ pub(crate) enum Keeping {
     /// This host stopped and left the agent running (`idle`: no turn ran).
     Left { idle: bool },
     /// This host took it over; `crash`: from a host that didn't stop cleanly.
-    Adopted { idle: bool, crash: bool },
+    Adopted { idle: bool, crash: bool, replay: ReplayRecovery },
     /// It wasn't taken over: the agent was stopped and the turn resumed the old way, if at all.
     Failed(Unkept),
     /// This host stopped and didn't leave it running (`why`), mid-turn or idle (`idle`), with its thread's task still
@@ -140,6 +146,13 @@ pub(crate) enum Keeping {
     Stopped { why: Unkept, idle: bool, task: bool },
     /// Bots' agents run without shims on this host.
     Unavailable(Unavailable),
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ReplayRecovery {
+    pub reply_finished_before_queued_send: bool,
+    pub task_dispatch_deferred_by_replay: bool,
+    pub buffered_live_reply_preserved: bool,
 }
 
 /// Why a kept turn wasn't taken over.
@@ -244,11 +257,20 @@ pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
     if let Some(error) = error {
         props.insert("error".to_owned(), error.into());
     }
-    if let Keeping::Adopted { crash, .. } = keeping {
-        props.insert("crash".to_owned(), crash.into());
-    }
     if let Keeping::Stopped { task: true, .. } = keeping {
         props.insert("task".to_owned(), "working".into());
+    }
+    if let Keeping::Adopted { idle, crash, replay } = keeping {
+        props.insert("crash".to_owned(), crash.into());
+        for (key, recovered) in [
+            ("reply_finished_before_queued_send", idle && replay.reply_finished_before_queued_send),
+            ("task_dispatch_deferred_by_replay", replay.task_dispatch_deferred_by_replay),
+            ("buffered_live_reply_preserved", replay.buffered_live_reply_preserved),
+        ] {
+            if recovered {
+                props.insert(key.to_owned(), true.into());
+            }
+        }
     }
     analytics::capture(hub, Event::TurnKept, props);
 }
@@ -423,6 +445,8 @@ mod tests {
             turn_call: None,
             renamed: None,
             background: Vec::new(),
+            independent_turns: HashSet::new(),
+            pending_report: None,
             modes: None,
             mode_set: false,
             bot_mode: None,
@@ -436,7 +460,7 @@ mod tests {
         let saved = serde_json::to_string(&kept(Some("work"))).unwrap();
         let read: Kept = serde_json::from_str(&saved).unwrap();
         assert_eq!(read.profile.as_deref(), Some("work"));
-        assert_eq!(read.cards, ["card-1"], "the cards to mark asked again");
+        assert_eq!(read.cards, ["card-1"], "the cards that stay open");
     }
 
     #[test]
@@ -458,29 +482,78 @@ mod tests {
     /// version writes back the same.
     #[test]
     fn the_stored_sample_of_every_version_reads_back_whole() {
-        let stored = |sample: &str| serde_json::from_str::<Value>(sample).unwrap();
-        let v1 = stored(include_str!("../../../tests/fixtures/durable/actor/v1.json"));
-        let upgraded: Kept = serde_json::from_value(Kept::upgrade(2, Kept::upgrade(1, v1).unwrap()).unwrap()).unwrap();
-        assert!(!upgraded.running, "v1 rows came from a clean stop");
-        assert_eq!(upgraded.cards, ["card-1"]);
+        let stored = |sample| serde_json::from_str::<Value>(sample).unwrap();
+        let mut v1 = stored(include_str!("../../../tests/fixtures/durable/actor/v1.json"));
+        let upgraded = Kept::upgrade(2, Kept::upgrade(1, v1.clone()).unwrap()).unwrap();
+        let read: Kept = serde_json::from_value(upgraded).unwrap();
+        assert!(!read.running, "v1 rows came from a clean stop");
+        assert!(read.independent_turns.is_empty());
+        assert!(read.pending_report.is_none());
+        v1["running"] = json!(false);
+        v1["independent_turns"] = json!([]);
+        v1["pending_report"] = Value::Null;
+        v1["pending_limit_notice"] = Value::Null;
+        v1["last_chunk_unrecognized_limit"] = json!(false);
+        assert_eq!(serde_json::to_value(&read).unwrap(), v1);
 
         let v2 = stored(include_str!("../../../tests/fixtures/durable/actor/v2.json"));
-        let upgraded: Kept = serde_json::from_value(Kept::upgrade(2, v2).unwrap()).unwrap();
-        assert!(upgraded.running && upgraded.pending_limit_notice.is_none() && !upgraded.last_chunk_unrecognized_limit);
+        let mut sample = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
+        let unset = sample.as_object().unwrap().values().filter(|v| v.is_null() || *v == &json!([])).count();
+        assert_eq!(unset, 0, "the current sample sets every field");
 
-        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
-        let read: Kept = serde_json::from_value(sample.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&read).unwrap(), sample);
-        let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();
-        assert_eq!(unset, 0, "the sample sets every field");
+        // The report's deadline uses this process's monotonic clock and can round to a nearby millisecond.
+        let due = crate::store::now_ms() + 60_000;
+        let mut upgraded = Kept::upgrade(2, v2).unwrap();
+        assert!(upgraded["pending_limit_notice"].is_null());
+        assert_eq!(upgraded["last_chunk_unrecognized_limit"], false);
+        for sample in [&mut upgraded, &mut sample] {
+            sample["pending_report"]["due"].as_i64().expect("a Unix millisecond deadline");
+            sample["pending_report"]["due"] = due.into();
+            let read: Kept = serde_json::from_value(sample.clone()).unwrap();
+            let mut written = serde_json::to_value(&read).unwrap();
+            let written_due = written["pending_report"]["due"].as_i64().unwrap();
+            assert!(written_due.abs_diff(due) <= 1_000, "the report still has its deadline");
+            written["pending_report"]["due"] = due.into();
+            assert_eq!(written, *sample);
+        }
+    }
+
+    #[test]
+    fn upstream_rows_without_reply_tracking_still_read() {
+        for (version, sample) in [
+            (2, include_str!("../../../tests/fixtures/durable/actor/v2.json")),
+            (3, include_str!("../../../tests/fixtures/durable/actor/v3.json")),
+        ] {
+            let mut row: Value = serde_json::from_str(sample).unwrap();
+            let fields = row.as_object_mut().unwrap();
+            fields.remove("independent_turns");
+            fields.remove("pending_report");
+            let row = if version == 2 { Kept::upgrade(version, row).unwrap() } else { row };
+            let read: Kept = serde_json::from_value(row).unwrap();
+            assert!(read.running);
+            assert!(read.independent_turns.is_empty());
+            assert!(read.pending_report.is_none());
+            assert_eq!(read.pending_limit_notice.is_some(), version == 3);
+            assert_eq!(read.last_chunk_unrecognized_limit, version == 3);
+        }
     }
 
     #[test]
     fn an_older_hosts_record_reads_unless_it_lacks_what_cant_be_stood_in_for() {
         let store = Store::open(Path::new(":memory:")).expect("a store");
         let mut old = serde_json::to_value(kept(Some("work"))).unwrap();
-        // The released hosts' records came without the turn's own state.
-        for added in ["turn_text", "turn_entries", "turn_all_entries", "turn_call"] {
+        // Earlier records lacked the turn's own state; the oldest also lacked background state.
+        for added in [
+            "turn_text",
+            "turn_entries",
+            "turn_all_entries",
+            "turn_call",
+            "background",
+            "independent_turns",
+            "pending_report",
+            "pending_limit_notice",
+            "last_chunk_unrecognized_limit",
+        ] {
             old.as_object_mut().unwrap().remove(added);
         }
         let import = |value: &Value| {
@@ -488,7 +561,12 @@ mod tests {
             store.import_kv().unwrap();
             store.get::<Kept>("b")
         };
-        assert_eq!(import(&old).unwrap().unwrap().cards, ["card-1"]);
+        let read = import(&old).unwrap().unwrap();
+        assert_eq!((read.prompt, read.turn), (Some(7), Some(2)));
+        assert_eq!(read.cards, ["card-1"]);
+        assert_eq!(read.background, Vec::new());
+        assert!(read.independent_turns.is_empty());
+        assert!(read.pending_report.is_none());
         old.as_object_mut().unwrap().remove("modes");
         let failed = import(&old).expect_err("from before the modes were kept");
         assert_eq!((failed.version, failed.reason), (Some(0), Reason::Upgrade));

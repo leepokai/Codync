@@ -200,6 +200,79 @@ pub(super) fn commands_serving(tree: &[JobProcess], programs: &[String], servers
     commands.len()
 }
 
+/// A failed reopen must not end a shell server in the Windows job.
+#[cfg(windows)]
+pub(crate) async fn agent_blocks_reopen(acp: &Acp, backend: &str, command: &str) -> Result<bool> {
+    let own_program = own_program().context("couldn't identify the host program")?;
+    let programs = agent_programs(backend, command);
+    let (own_program, programs) = (own_program.as_str(), programs.as_slice());
+    retry_reopen_scan(move || async move {
+        let listening = tokio::task::spawn_blocking(ports::listening)
+            .await
+            .context("couldn't join the listening port scan")?
+            .context("couldn't read listening ports")?;
+        let tree = acp.job_processes().await.context("couldn't read the agent's process list")?;
+        Ok(shell_server_blocks_reopen(&tree, own_program, programs, &listening, acp.pid(), command))
+    })
+    .await
+}
+
+#[cfg(any(windows, test))]
+async fn retry_reopen_scan<F>(scan: impl Fn() -> F + Send) -> Result<bool>
+where
+    F: Future<Output = Result<bool>> + Send,
+{
+    match scan().await {
+        Ok(blocks_reopen) => Ok(blocks_reopen),
+        Err(error) => {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "retrying a failed shell server check before restarting the agent"
+            );
+            scan().await
+        }
+    }
+}
+
+#[cfg(any(windows, test))]
+pub(super) fn shell_server_blocks_reopen(
+    tree: &[JobProcess],
+    own_program: &str,
+    programs: &[String],
+    listening: &[Listening],
+    launcher: Option<u32>,
+    command: &str,
+) -> bool {
+    let foreground = launcher.and_then(|pid| foreground_pid(tree, pid, plain_name(first_word(command))));
+    servers_in(tree, own_program, programs, listening)
+        .iter()
+        .flat_map(|server| &server.pids)
+        .any(|&pid| Some(pid) != launcher && Some(pid) != foreground)
+}
+
+/// Follow an unambiguous cmd launch path to the configured program, not into that program's shell jobs.
+#[cfg(any(windows, test))]
+fn foreground_pid(tree: &[JobProcess], launcher: u32, program: &str) -> Option<u32> {
+    let mut current = tree.iter().find(|p| p.pid == launcher)?;
+    for _ in 0..tree.len() {
+        let name = plain_name(&current.name);
+        if name.eq_ignore_ascii_case(program) {
+            return Some(current.pid);
+        }
+        if !name.eq_ignore_ascii_case("cmd") {
+            return None;
+        }
+        let mut children =
+            tree.iter().filter(|p| p.parent == current.pid && p.pid != current.pid && !process::is_console(p));
+        let child = children.next()?;
+        if children.next().is_some() {
+            return None;
+        }
+        current = child;
+    }
+    None
+}
+
 fn own_program() -> Option<String> {
     std::env::current_exe().ok().and_then(|exe| Some(exe.file_name()?.to_str()?.to_owned()))
 }
@@ -292,4 +365,46 @@ async fn agent_trees(agents: &[RunningAgent]) -> Option<Vec<Vec<JobProcess>>> {
 #[cfg(windows)]
 async fn agent_tree(agent: &RunningAgent) -> Result<Vec<JobProcess>> {
     agent.acp.job_processes().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    #[tokio::test]
+    async fn reopening_retries_a_failed_server_scan_once() {
+        tokio::spawn(async {
+            let attempts = AtomicUsize::new(0);
+            let found = retry_reopen_scan(|| async {
+                if attempts.fetch_add(1, Relaxed) == 0 {
+                    bail!("couldn't read listening ports");
+                }
+                Ok(true)
+            })
+            .await;
+            assert!(found.unwrap());
+            assert_eq!(attempts.load(Relaxed), 2);
+
+            attempts.store(0, Relaxed);
+            let unavailable = retry_reopen_scan(|| async {
+                attempts.fetch_add(1, Relaxed);
+                bail!("couldn't read the agent's process list");
+            })
+            .await;
+            assert!(unavailable.is_err());
+            assert_eq!(attempts.load(Relaxed), 2);
+
+            attempts.store(0, Relaxed);
+            let clear = retry_reopen_scan(|| async {
+                attempts.fetch_add(1, Relaxed);
+                Ok(false)
+            })
+            .await;
+            assert!(!clear.unwrap());
+            assert_eq!(attempts.load(Relaxed), 1);
+        })
+        .await
+        .unwrap();
+    }
 }

@@ -6,11 +6,12 @@ use super::run;
 use super::store::{self, Saved};
 use super::{agent, hooks, schedule};
 use crate::LockExt;
+use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::now_ms;
 use anyhow::{Result, bail};
 use rusqlite::{OptionalExtension, params};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -245,23 +246,25 @@ impl Workflows {
         Ok(json!({}))
     }
 
+    /// Whether the session should survive for recovery or a follow-up turn.
     pub fn finish(&self, hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) -> bool {
         let settled = {
             let _gate = self.gate.locked();
             agent::settle(hub, step_id, output, error, stopped)
         };
         match settled {
-            Ok(settled) => {
-                if let Some(run_id) = settled.replay
-                    && let Err(error) = super::script_run::replay(hub, &run_id)
-                {
+            Ok(agent::Settled::Complete) => false,
+            Ok(agent::Settled::Followup) => true,
+            Ok(agent::Settled::Replay(run_id)) => {
+                if let Err(error) = super::script_run::replay(hub, &run_id) {
                     tracing::warn!(step = step_id, error = format!("{error:#}"), "couldn't replay a workflow script");
                 }
-                settled.keep
+                false
             }
             Err(error) => {
                 tracing::warn!(step = step_id, error = format!("{error:#}"), "couldn't settle a workflow step");
-                false
+                analytics::capture(hub, Event::WorkflowStepSaveFailed, Map::new());
+                true
             }
         }
     }
@@ -419,9 +422,7 @@ fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) ->
         let slot = agent::session_slot(&step);
         let key = crate::store::run_session_key(&bot, &slot);
         if began.is_some() && hub.store.kv_get(&key).is_none() {
-            if let Ok(settled) = agent::settle(hub, &step, None, Some("interrupted"), false)
-                && let Some(run_id) = settled.replay
-            {
+            if let Ok(agent::Settled::Replay(run_id)) = agent::settle(hub, &step, None, Some("interrupted"), false) {
                 replay.push(run_id);
             }
         } else if let Err(error) = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step }) {

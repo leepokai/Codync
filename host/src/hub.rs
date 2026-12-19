@@ -12,7 +12,7 @@ use crate::usage::Usage;
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -67,7 +67,10 @@ pub struct Runtime {
     pub agent_step: Option<AgentStep>,
     /// What a thread's agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): its task waits
     /// on it.
-    pub background: Vec<BackgroundTask>,
+    pub background: Vec<TrackedBackgroundTask>,
+    pub(crate) pending_report: Option<crate::chat::work::PendingReport>,
+    /// Keeps the actor alive without giving the reply a workflow seat or turn.
+    pub(crate) independent_reply: bool,
 }
 
 impl Runtime {
@@ -83,7 +86,54 @@ impl Runtime {
     }
 }
 
-/// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
+/// A live background job, with its ACP session stored only on the host (including in kept-agent records).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackedBackgroundTask {
+    #[serde(flatten)]
+    pub task: BackgroundTask,
+    #[serde(default, skip_serializing_if = "BackgroundOrigin::is_legacy")]
+    pub origin: BackgroundOrigin,
+    /// Sessions whose same-ID job ended while this legacy job was still tracked.
+    #[serde(default, rename = "completedSessions", skip_serializing_if = "BTreeSet::is_empty")]
+    pub completed_sessions: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BackgroundOrigin {
+    #[default]
+    Legacy,
+    Unscoped,
+    Session(String),
+    Detached,
+}
+
+impl BackgroundOrigin {
+    fn is_legacy(&self) -> bool {
+        *self == Self::Legacy
+    }
+}
+
+impl TrackedBackgroundTask {
+    pub const DETACHED_ID: &str = "detached";
+
+    pub fn new(task: BackgroundTask, origin: BackgroundOrigin) -> Self {
+        Self { task, origin, completed_sessions: BTreeSet::new() }
+    }
+
+    pub fn is_detached(&self) -> bool {
+        self.origin == BackgroundOrigin::Detached || self.origin.is_legacy() && self.task.id == Self::DETACHED_ID
+    }
+
+    pub fn session(&self) -> Option<&str> {
+        match &self.origin {
+            BackgroundOrigin::Session(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
+/// A piece of background work as shown to clients.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundTask {
@@ -323,6 +373,15 @@ impl Hub {
         crate::agent::project_settings::migrate(self);
         self.routines.restore(&self.store)?;
         crate::market::turn_on_installed_once(&self.store)?;
+        match crate::market::adopt_thread_skills(&self.store) {
+            Ok(true) => crate::analytics::capture(
+                self,
+                crate::analytics::Event::StartupSkillAdoptionWriteFailed,
+                serde_json::Map::new(),
+            ),
+            Ok(false) => {}
+            Err(_) => tracing::warn!("couldn't read the skills list during startup adoption"),
+        }
         for row in self.store.bots()? {
             if row.deleted {
                 self.routines.disable_bot(&self.store, &row.config.id)?;
@@ -400,6 +459,10 @@ impl Hub {
         self.bots.locked().contains_key(bot_id)
     }
 
+    pub(crate) fn thread_turn(&self, id: &str) -> Option<Arc<()>> {
+        self.bots.locked().get(id).and_then(|handle| handle.thread_turn.locked().clone())
+    }
+
     /// Stops `bot_id`'s actor, and so its agent process; its row and transcript stay.
     pub(crate) fn stop_actor(&self, bot_id: &str) {
         if let Some(handle) = self.bots.locked().remove(bot_id) {
@@ -425,7 +488,8 @@ impl Hub {
     pub(crate) fn list_ended_actor(&self, bot_id: &str) {
         let (tx, _) = tokio::sync::mpsc::unbounded_channel();
         let task = tokio::spawn(async {});
-        self.bots.locked().insert(bot_id.to_owned(), BotHandle { tx, task });
+        let thread_turn = Arc::default();
+        self.bots.locked().insert(bot_id.to_owned(), BotHandle { tx, task, thread_turn });
     }
 
     /// [`Self::send_cmd`], giving `cmd` back when `bot_id`'s actor doesn't run.
@@ -469,8 +533,17 @@ impl Hub {
     /// Stands in for bot `id`'s actor: what is sent to it arrives on the returned receiver.
     #[cfg(test)]
     pub fn attach_bot_for_test(&self, id: &str) -> tokio::sync::mpsc::UnboundedReceiver<Cmd> {
+        self.attach_bot_with_turn_for_test(id, Arc::default())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn attach_bot_with_turn_for_test(
+        &self,
+        id: &str,
+        thread_turn: bot::ThreadTurn,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<Cmd> {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        self.bots.locked().insert(id.into(), BotHandle { tx, task: tokio::spawn(async {}) });
+        self.bots.locked().insert(id.into(), BotHandle { tx, task: tokio::spawn(async {}), thread_turn });
         rx
     }
 
@@ -524,6 +597,7 @@ impl Hub {
             || before.fast_mode != after.fast_mode
             || before.agent_step != after.agent_step
             || before.background != after.background
+            || before.pending_report != after.pending_report
         {
             self.emit_bot(id);
             // A group shows what its busy member is doing.
@@ -661,6 +735,24 @@ impl Hub {
             self.order_on_message(&entry);
         }
         Ok((entry, added))
+    }
+
+    pub(crate) fn add_entry_with_kv(
+        &self,
+        lane: &Lane,
+        kind: EntryKind,
+        turn: i64,
+        data: &Value,
+        kv: (&str, &str),
+    ) -> Result<Entry> {
+        let entry = {
+            let _guard = self.emit_lock.locked();
+            let entry = self.store.insert_entry_with_kv(lane, kind, turn, data, kv)?;
+            let _ = self.events.send(entry_event(&entry));
+            entry
+        };
+        self.order_on_message(&entry);
+        Ok(entry)
     }
 
     /// Updates and broadcasts an entry; failures are logged here, like [`Self::add_entry`].

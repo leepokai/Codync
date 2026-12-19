@@ -1,4 +1,6 @@
-use super::detected::{Detected, agent_programs, changes, commands_serving, servers_in, still_in_tree};
+use super::detected::{
+    Detected, agent_programs, changes, commands_serving, servers_in, shell_server_blocks_reopen, still_in_tree,
+};
 use super::logs::{last_lines, read_end};
 use super::platform::same_boot;
 use super::ports::{Listening, Port, sockets_of, urls_with};
@@ -97,6 +99,43 @@ fn an_agents_own_listener_is_not_a_server_it_left_running() {
     assert_eq!(pids(&servers_in(&tree, "codync-host", &programs, &listening)), [[3]]);
     let unix = [process(2, 1, "/usr/local/bin/opencode")];
     assert_eq!(pids(&servers_in(&unix, "codync-host", &programs, &listening)), Vec::<Vec<u32>>::new());
+}
+
+#[test]
+fn a_windows_runtime_listening_in_the_agent_itself_does_not_block_reopen() {
+    let command = r#""C:\Program Files\nodejs\node.exe" --inspect agent.js"#;
+    let tree = [
+        process(10, 1, "cmd.exe"),
+        process(11, 10, "conhost.exe"),
+        process(12, 10, "node.exe"),
+        process(13, 12, "cmd.exe"),
+    ];
+    let listening = [row(12, "127.0.0.1:9229")];
+    let programs = agent_programs("custom", command);
+    assert_eq!(pids(&servers_in(&tree, "codync-hostw.exe", &programs, &listening)), [[12]], "discovery is unchanged");
+    assert!(!shell_server_blocks_reopen(&tree, "codync-hostw.exe", &programs, &listening, Some(10), command));
+}
+
+#[test]
+fn a_windows_shell_server_using_the_agents_runtime_still_blocks_reopen() {
+    let command = "node --inspect agent.js";
+    let tree = [
+        process(10, 1, "cmd.exe"),
+        process(12, 10, "node.exe"),
+        process(13, 12, "cmd.exe"),
+        process(14, 13, "node.exe"),
+    ];
+    let child = row(14, "127.0.0.1:5173");
+    assert!(shell_server_blocks_reopen(
+        &tree,
+        "codync-hostw.exe",
+        &[],
+        std::slice::from_ref(&child),
+        Some(10),
+        command
+    ));
+    let listening = [row(12, "127.0.0.1:9229"), child];
+    assert!(shell_server_blocks_reopen(&tree, "codync-hostw.exe", &[], &listening, Some(10), command));
 }
 
 #[test]

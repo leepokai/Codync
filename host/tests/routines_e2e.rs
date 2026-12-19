@@ -119,20 +119,23 @@ impl Host {
     }
 
     async fn wait_event(&self, name: &str, event: &str, contains: &str) -> Value {
+        self.wait_matching_event(name, &format!("{event} containing {contains}"), |e| {
+            e["event"] == event && e["text"].as_str().expect("text is a string").contains(contains)
+        })
+        .await
+    }
+
+    async fn wait_matching_event(&self, name: &str, description: &str, matches: impl Fn(&Value) -> bool) -> Value {
         tokio::time::timeout(Duration::from_secs(25), async {
             loop {
-                if let Some(e) = self
-                    .agent_events(name)
-                    .into_iter()
-                    .find(|e| e["event"] == event && e["text"].as_str().expect("text is a string").contains(contains))
-                {
+                if let Some(e) = self.agent_events(name).into_iter().find(&matches) {
                     return e;
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("missing agent event {event} containing {contains}"))
+        .unwrap_or_else(|_| panic!("missing agent event {description}"))
     }
 
     async fn send(&self, bot: &str, text: &str) {

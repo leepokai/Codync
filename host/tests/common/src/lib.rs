@@ -40,6 +40,15 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
 /// [`serve_with`] on `port` when given: a restarted host keeps its port, as an installed one does, so what its
 /// agents' Codync servers (`codync-host mcp … --port`) call still reaches it.
 pub async fn serve_on(home: &Path, env: &[(&str, &std::ffi::OsStr)], port: Option<u16>) -> (Child, String) {
+    serve_binary(Path::new(&host_binary()), home, env, port).await
+}
+
+async fn serve_binary(
+    binary: &Path,
+    home: &Path,
+    env: &[(&str, &std::ffi::OsStr)],
+    port: Option<u16>,
+) -> (Child, String) {
     let deadline = Instant::now() + Duration::from_secs(30);
     let _ = std::fs::create_dir_all(home);
     // The host logs to stdout (`tracing`) and panics to stderr: both go to one file.
@@ -50,7 +59,7 @@ pub async fn serve_on(home: &Path, env: &[(&str, &std::ffi::OsStr)], port: Optio
             std::net::TcpListener::bind("127.0.0.1:0").expect("free port").local_addr().expect("port").port()
         });
         let base = format!("http://127.0.0.1:{port}");
-        let mut child = Command::new(host_binary())
+        let mut child = Command::new(binary)
             .args(["serve", "--bind", "127.0.0.1", "--port", &port.to_string()])
             .env("CODYNC_HOME", home)
             .env("CODYNC_CLOUD", "off")

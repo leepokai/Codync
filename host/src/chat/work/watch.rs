@@ -611,7 +611,8 @@ mod tests {
         let hub = looping(Some(json!({"kind": "routine", "id": "r", "run": "u"})));
         // The bot's own turn runs, so the dispatcher starts nothing here.
         hub.set_runtime("b1", |rt| rt.status = BotStatus::Working);
-        let late = phase::Settling { at: now_ms() - phase::SETTLE_DEADLINE_MS, why: phase::SettleWhy::NoText };
+        let late =
+            phase::Settling { at: now_ms() - phase::SETTLE_DEADLINE_MS, why: phase::SettleWhy::NoText, carried: None };
         tasks::change(&hub, "b1", |tasks| {
             tasks[0].settling = Some(late);
             Ok(())
@@ -646,7 +647,7 @@ mod tests {
         };
         hub.set_runtime("thread-1", |rt| {
             rt.status = BotStatus::Idle;
-            rt.background.push(build);
+            rt.background.push(crate::hub::TrackedBackgroundTask::new(build, crate::hub::BackgroundOrigin::Unscoped));
         });
         look(&hub, 0);
         let memory = hub.work.watch.locked();

@@ -5,14 +5,15 @@ use super::launch::{
     Background, claude_meta, codex_config, has_own_command, launch_commands, resolve_candidate, start_agent,
     start_first, system_prompt,
 };
+use super::lifecycle::ReopenServerProbe;
 use super::model_refused;
-use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
+use super::{Actor, Adapter, Conn, Instructions, ServerWatch, UnpreparedReopen, background_work};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
 use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
 use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
-use anyhow::Result;
+use anyhow::{Result, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
@@ -264,32 +265,67 @@ impl Actor {
     /// `ensure_session` for the turn: a workflow step's or a routine run's setup must end by its time limit, and setup cut short
     /// mustn't leave the agent opening a session the host never learns of.
     pub(super) async fn ensure_turn_session(&mut self, slot: Option<&str>) -> Result<()> {
-        let Some(deadline) = self.routine_deadline else { return self.ensure_session(slot).await };
-        let setup = tokio::time::timeout_at(deadline.into(), self.ensure_session(slot)).await;
+        self.ensure_turn_session_with_probe(slot, ReopenServerProbe::Live).await
+    }
+
+    async fn ensure_turn_session_with_probe(&mut self, slot: Option<&str>, probe: ReopenServerProbe) -> Result<()> {
+        // Updates can arrive during setup, before the turn has selected a session.
+        self.turn_session = None;
+        let setup = if let Some(deadline) = self.routine_deadline {
+            tokio::time::timeout_at(deadline.into(), self.ensure_session(slot, probe))
+                .await
+                .map_err(|_| anyhow::Error::new(SetupTimedOut))
+                .flatten()
+        } else {
+            self.ensure_session(slot, probe).await
+        };
         if setup.is_err() {
             self.drop_unanswered().await;
+            let _ = self.try_retire_unprepared_reopen(probe).await;
         }
-        setup.map_err(|_| anyhow::Error::new(SetupTimedOut))?
+        setup
+    }
+
+    async fn apply_reopen_updates(&mut self, sid: &str, updates: Vec<Update>) {
+        let mut preserved = false;
+        for update in updates {
+            if other_session_work(&update, sid)
+                && let Event::Task(task) = update.event
+            {
+                preserved |= self.on_task(task, update.session.as_deref()).await;
+            } else {
+                self.on_session_wide(&update).await;
+            }
+        }
+        if preserved {
+            analytics::capture(
+                &self.hub,
+                analytics::Event::SessionReopenOtherSessionWorkPreserved,
+                serde_json::Map::new(),
+            );
+        }
     }
 
     /// Makes sure the agent runs and `slot`'s session (main, or a workflow step's) is live;
     /// sets `turn_session`.
-    async fn ensure_session(&mut self, slot: Option<&str>) -> Result<()> {
+    async fn ensure_session(&mut self, slot: Option<&str>, probe: ReopenServerProbe) -> Result<()> {
         let profile = self.cfg.login_profile.as_deref();
         if !self.cfg.connectors.is_empty()
             || crate::agent::auth::launch_reads_vault(&self.hub.store, &self.cfg.backend, profile)?
         {
             crate::market::vault::unlock(self.hub.clone()).await?;
         }
-        // A stale process starts again and resumes its session. One that can't resume keeps its process and session:
-        // its next new session gets the new tools.
-        let stale = std::mem::take(&mut self.restart_before_turn);
-        let adopted = std::mem::take(&mut self.restart_when_free);
-        if let Some(conn) = self.conn.as_ref().filter(|c| (stale || adopted) && c.sessions.reopen().is_some()) {
-            if !stale && (self.runs_in_background() || background_work::background_work(&conn.acp).await) {
-                self.restart_when_free = true;
-            } else {
-                self.kill_agent().await;
+        let reopen_blocker = self.try_retire_unprepared_reopen(probe).await.err();
+        let restart = self.restart_before_turn && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some());
+        if reopen_blocker.is_none() {
+            let stale = std::mem::take(&mut self.restart_before_turn);
+            let adopted = std::mem::take(&mut self.restart_when_free);
+            if let Some(conn) = self.conn.as_ref().filter(|c| (stale || adopted) && c.sessions.reopen().is_some()) {
+                if !stale && (self.runs_in_background() || background_work::background_work(&conn.acp).await) {
+                    self.restart_when_free = true;
+                } else {
+                    self.kill_agent().await;
+                }
             }
         }
         // A plan thread runs only in the OS sandbox: one it can't hold here (an agent switched to, another computer's
@@ -384,100 +420,124 @@ impl Actor {
         self.leave_fork_past_ceiling();
         let current = self.session_for(slot);
         // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
-        let moved = std::mem::take(&mut self.model_moved);
+        let moved = reopen_blocker.is_none() && std::mem::take(&mut self.model_moved);
         let Some(conn) = self.conn.as_ref() else { return Err(super::StartFailure::not_running()) };
-        if let Some(sid) = current {
-            // A session the agent holds is never loaded again for new instructions (`compose` sends them): Claude's
-            // adapter would stop its process first, and what that runs in the background with it.
-            if conn.loaded.contains_key(&sid) {
-                if !self.servers_dropped().await {
-                    self.turn_session = Some(sid);
-                    return Ok(());
-                }
-                self.retire(Retired::ServersLost).await;
-                return Box::pin(self.ensure_session(slot)).await;
+        // The agent keeps the open session and its instructions; a reload could stop its background work.
+        if let Some(sid) = &current
+            && conn.loaded.contains_key(sid)
+            && !restart
+        {
+            if !self.servers_dropped().await {
+                self.turn_session = current;
+                return Ok(());
             }
+            if reopen_blocker.is_none() {
+                self.retire(Retired::ServersLost).await;
+                return Box::pin(self.ensure_session(slot, probe)).await;
+            }
+        }
+        if let Some(blocker) = reopen_blocker {
+            bail!(blocker.message());
+        }
+        if let Some(sid) = current {
             let Some(reopen) = conn.sessions.reopen() else {
                 tracing::info!(bot = %self.cfg.id, "the agent can't resume sessions; starting a fresh one");
                 self.set_session(slot, None);
-                return Box::pin(self.ensure_session(slot)).await;
+                return Box::pin(self.ensure_session(slot, probe)).await;
             };
             // Work still listed as running means this load ends it: the bug `reloaded` tracks.
             for task in self.hub.runtime(&self.cfg.id).background {
-                self.capture(task.kind, "reloaded");
+                self.capture(task.task.kind, "reloaded");
             }
             self.hub.set_runtime(&self.cfg.id, |r| r.activity = "Resuming session…".into());
-            // Claude gets the instructions as they are now as the loaded session's system prompt.
             let snapshot = match instructions {
-                Instructions::ClaudeMeta => Some(self.snapshot(&sid).await?),
-                _ => None,
+                Instructions::ClaudeMeta | Instructions::SystemPrompt => Some(self.snapshot(&sid, instructions).await?),
+                Instructions::FirstMessage => None,
             };
             let mut params = self.session_params(&servers, Some(&sid));
-            if let Some(s) = &snapshot {
-                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), &s.system);
-            }
-            if instructions == Instructions::SystemPrompt {
-                params["systemPrompt"] = system_prompt(&self.snapshot(&sid).await?.system);
-            }
+            let mut skills_repaired = false;
+            let reopen_skills = if let Some(s) = &snapshot {
+                if instructions == Instructions::SystemPrompt {
+                    let (system, skills) = context::standard_reopen_prompt(&self.hub.store, &self.cfg, s);
+                    context::mark_standard_reopen_uncertain(&self.hub.store, self.cfg.owner(), s, skills.as_deref())?;
+                    skills_repaired = matches!(system, std::borrow::Cow::Owned(_));
+                    self.instruct(&mut params, instructions, &system);
+                    Some(skills)
+                } else {
+                    self.instruct(&mut params, instructions, &s.system);
+                    None
+                }
+            } else {
+                None
+            };
             let res = self.session_request(reopen.method(), params).await;
             let may_drop = self.may_drop_model(moved);
             let mut picked = model_refused::Picked::Own;
             let Some(conn) = self.conn.as_mut() else { return res.map(drop) };
-            let not_history = drop_replay(conn);
+            let live_updates = drop_replay(conn, Some(&sid));
+            self.apply_reopen_updates(&sid, live_updates).await;
             match res {
                 Ok(res) => {
-                    // A resumed session can come back on the agent's last-used model (Cursor
-                    // keeps one for all its sessions), so the bot's own is set again; and after the chain moved it to
-                    // another model, that one, even when the answer lists none.
+                    if skills_repaired {
+                        analytics::capture(
+                            &self.hub,
+                            analytics::Event::SessionReopenSkillsRepaired,
+                            serde_json::Map::new(),
+                        );
+                    }
+                    let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
+                    let last_used = conn.loaded.remove(&sid);
+                    conn.unprepared_reopen = Some(UnpreparedReopen::Close(sid.clone()));
+                    let as_bot = context::as_bot(&self.cfg, &self.task_source);
+                    let delivery = reopen_skills
+                        .as_ref()
+                        .map(|skills| context::SystemSkillsDelivery::MayDefer(skills.as_deref()))
+                        .or_else(|| (!as_bot).then_some(context::SystemSkillsDelivery::Immediate));
+                    if let (Some(s), Some(delivery)) = (&snapshot, delivery) {
+                        context::system_skills_reopened(&self.hub.store, self.cfg.owner(), s, delivery)?;
+                    }
                     let res = if res.get("configOptions").is_some() || res.get("models").is_some() || moved {
                         match model_refused::select_or_default(&conn.acp, &res, &sid, &self.cfg, may_drop).await {
                             Ok((selected, how)) => {
                                 picked = how;
                                 selected
                             }
-                            Err(error) => {
-                                // The agent now holds a session the host doesn't track, and `session/resume` refuses
-                                // one it holds. Stopped, it takes the session again on the next message.
-                                if reopen == acp::Reopen::Resume || moved {
-                                    self.kill_agent().await;
+                            Err(error) if moved => {
+                                if self.try_retire_unprepared_reopen(probe).await.is_err() {
+                                    self.model_moved = true;
+                                    return Err(error);
                                 }
-                                if moved {
-                                    // It can't switch this session's model: a new one on it, told the conversation so
-                                    // far (the handoff `change_model` owes).
-                                    tracing::info!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't move the session to the chain's next model; starting fresh");
-                                    self.set_session(slot, None);
-                                    return Box::pin(self.ensure_session(slot)).await;
-                                }
-                                return Err(error);
+                                tracing::info!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't move the session to the chain's next model; starting fresh");
+                                self.set_session(slot, None);
+                                return Box::pin(self.ensure_session(slot, probe)).await;
                             }
+                            Err(error) => return Err(error),
                         }
                     } else {
                         res
                     };
-                    // Loaded again in the same process (a new opening) is no use of it: its idle clock goes on.
-                    conn.loaded.entry(sid.clone()).or_insert_with(Instant::now);
-                    conn.renamed.insert(sid.clone(), renamed);
                     watch_servers(conn).await;
-                    self.note_options(&sid, &res, Listing::Session);
-                    for update in &not_history {
-                        self.on_session_wide(update).await;
-                    }
-                    if let Some(s) = snapshot {
-                        // Its system prompt names the bot and holds memory as rendered, and the conversation keeps
-                        // what it heard since: neither goes back to what that prompt says.
-                        context::mark_applied(&self.hub.store, self.cfg.owner(), &s)?;
+                    if instructions == Instructions::ClaudeMeta
+                        && let Some(s) = snapshot
+                    {
+                        if as_bot {
+                            context::mark_applied(&self.hub.store, self.cfg.owner(), &s)?;
+                        }
                         if memory::reopened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)? {
                             analytics::memory_notice(&self.hub, memory::Notice::Held);
                         }
                     }
+                    self.note_options(&sid, &res, Listing::Session);
+                    self.sync_mode(&sid).await?;
+                    let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
+                    conn.unprepared_reopen = None;
+                    conn.loaded.insert(sid.clone(), last_used.unwrap_or_else(Instant::now));
+                    conn.renamed.insert(sid.clone(), renamed);
                     self.turn_session = Some(sid);
                     self.settle_picked(picked);
                     return Ok(());
                 }
                 Err(e) => {
-                    for update in &not_history {
-                        self.on_session_wide(update).await;
-                    }
                     tracing::warn!(bot = %self.cfg.id, method = reopen.method(), error = format!("{e:#}"), "couldn't reopen the session; starting fresh");
                 }
             }
@@ -486,10 +546,12 @@ impl Actor {
         if slot.is_none() {
             crate::chat::work::began(&self.hub, &self.cfg);
         }
-        let (revision, system) = {
+        let (revision, system, identity) = {
             let (hub, cfg) = (self.hub.clone(), self.cfg.clone());
             tokio::task::spawn_blocking(move || {
-                (memory::current_revision(&hub.store, cfg.owner()), context::render(&hub.store, &cfg))
+                let revision = memory::current_revision(&hub.store, cfg.owner());
+                let (system, identity) = context::render_with_identity(&hub.store, &cfg);
+                (revision, system, identity)
             })
             .await?
         };
@@ -506,20 +568,20 @@ impl Actor {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't fork the chat's session; starting fresh");
                 self.fork_failed = true;
                 // One that timed out stopped the agent: this starts it again.
-                return Box::pin(self.ensure_session(slot)).await;
+                return Box::pin(self.ensure_session(slot, probe)).await;
             }
             res => res?,
         };
-        // A fork may replay the history it copied, as a reopened session does.
+        // A fork may replay the history it copied; keep the existing unscoped filter.
         let not_history = match self.conn.as_mut() {
-            Some(conn) if source.is_some() => drop_replay(conn),
+            Some(conn) if source.is_some() => drop_replay(conn, None),
             _ => Vec::new(),
         };
         let sid = self.adopt_opened(&res, slot, renamed).await?;
         for update in &not_history {
             self.on_session_wide(update).await;
         }
-        context::adopt(&self.hub.store, &self.cfg, &sid, system, revision)?;
+        context::adopt(&self.hub.store, &self.cfg, &sid, system, identity, revision)?;
         if let Some((start, _)) = start {
             self.conversation_started(&sid, start);
         }
@@ -563,15 +625,25 @@ impl Actor {
     /// would otherwise hold the bot, and its Stop, forever.
     pub(super) async fn session_request(&mut self, method: &str, params: Value) -> Result<Value> {
         let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
-        conn.opening = acp::opens_session(method);
-        let answered = tokio::time::timeout(SESSION_TIMEOUT, conn.acp.request(method, params)).await;
-        conn.opening = false;
+        let opens = acp::opens_session(method);
+        if opens {
+            conn.opening = true;
+        }
+        let preparing_reopen = matches!(conn.unprepared_reopen, Some(UnpreparedReopen::Close(_)));
+        let timeout = if preparing_reopen { REOPEN_SETUP_REQUEST_TIMEOUT } else { SESSION_TIMEOUT };
+        let answered = tokio::time::timeout(timeout, conn.acp.request(method, params)).await;
+        if opens {
+            conn.opening = false;
+        }
         if let Ok(result) = answered {
             // Cursor's refusal of a folder it doesn't trust comes as `session/new`'s error answer.
             return result.map_err(codync_agent::trust::typed);
         }
-        self.kill_agent().await;
-        let message = format!("the agent didn't answer {method} within {}s", SESSION_TIMEOUT.as_secs());
+        // An unfinished reopen closes its session before considering whether the agent can stop.
+        if !conn.opening && !preparing_reopen {
+            self.kill_agent().await;
+        }
+        let message = format!("the agent didn't answer {method} within {}s", timeout.as_secs());
         Err(acp::Failure::error(acp::FailureKind::Timeout, message))
     }
 
@@ -653,14 +725,17 @@ async fn watch_servers(conn: &mut Conn) {
 /// How long opening a session (`session/new`, `session/load`, `session/resume`, `session/fork`) may take.
 const SESSION_TIMEOUT: Duration = Duration::from_mins(3);
 
-/// An agent replays a session's history as `session/update` before it answers a reopen or a fork: drops it, and
-/// refuses the requests in it. What isn't history ([`not_history`]) is returned for `on_session_wide`.
-fn drop_replay(conn: &mut Conn) -> Vec<Update> {
+/// Bounds approval setup on a reopened session even when the turn has no routine deadline.
+const REOPEN_SETUP_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Replay is queued before the answer. Bound the drain so ongoing updates cannot hold session setup open.
+fn drop_replay(conn: &mut Conn, reopened: Option<&str>) -> Vec<Update> {
     let mut kept = Vec::new();
-    while let Ok(inc) = conn.rx.try_recv() {
+    for _ in 0..conn.rx.len() {
+        let Ok(inc) = conn.rx.try_recv() else { break };
         // A request in it is refused as it drops.
         if let Incoming::Update(update) = inc
-            && not_history(&update.event)
+            && (not_history(&update.event) || reopened.is_some_and(|sid| other_session_work(&update, sid)))
         {
             kept.push(update);
         }
@@ -668,15 +743,366 @@ fn drop_replay(conn: &mut Conn) -> Vec<Update> {
     kept
 }
 
-/// What an agent says during a reopen that is about now: its commands, and background work ending (the process the
-/// session ran in stops first). Never work starting or going on, which the history could bring back from the dead.
+/// Commands and task ends still count even when a session is replaying its history.
 fn not_history(event: &Event) -> bool {
     matches!(event, Event::Commands(_) | Event::Task(Task { change: TaskChange::Ended(_), .. }))
+}
+
+/// Starts and progress can be replay unless explicitly reported by another session.
+fn other_session_work(update: &Update, reopened: &str) -> bool {
+    matches!(update.event, Event::Task(Task { change: TaskChange::Started { .. } | TaskChange::Progress { .. }, .. }))
+        && update.session.as_deref().is_some_and(|sid| !sid.is_empty() && sid != reopened)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    fn task_update(session: Option<&str>, kind: &str, id: &str, fields: Value) -> Update {
+        let mut params = json!({});
+        params["update"] = fields;
+        params["update"]["sessionUpdate"] = kind.into();
+        params["update"]["asyncTaskId"] = id.into();
+        if let Some(session) = session {
+            params["sessionId"] = session.into();
+        }
+        Update::parse(&params)
+    }
+
+    #[cfg(unix)]
+    async fn thread_with_agent()
+    -> (super::super::test_support::TurboFixture, std::path::PathBuf, tokio::sync::mpsc::UnboundedSender<Incoming>)
+    {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-reopen-{}", uuid::Uuid::new_v4()));
+        let mut cfg = turbo_cfg("reopen-thread", &dir, Some("owner"), false);
+        cfg.mode = None;
+        cfg.plain = true;
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let conn = fixture.actor.conn.as_mut().unwrap();
+        conn.loaded.insert(SID.into(), Instant::now());
+        conn.rx = rx;
+        (fixture, dir, tx)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_shell_server_check_explains_why_an_idle_agent_cannot_reopen() {
+        use super::super::{lifecycle::REOPEN_BUSY, test_support::SID};
+        use std::sync::Arc;
+
+        let (mut fixture, dir, updates) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        actor.set_session(Some("open"), Some("already-open"));
+        let conn = actor.conn.as_mut().unwrap();
+        conn.sessions.tasks = true;
+        conn.sessions.close = false;
+        conn.loaded.remove(SID);
+        conn.loaded.insert("already-open".into(), Instant::now());
+        conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        let original = conn.acp.clone();
+        let failed_probe = ReopenServerProbe::Fixed(Err("private process details"));
+
+        let error = actor.ensure_turn_session_with_probe(None, failed_probe).await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "The agent couldn't prepare its session because the shell server check failed. Try again. If it keeps failing, restart the Codync host when it is safe to stop any running work."
+        );
+        assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &original));
+        assert!(actor.conn.as_ref().unwrap().unprepared_reopen.is_some());
+        assert!(!actor.runs_in_background());
+
+        actor.ensure_turn_session_with_probe(Some("open"), failed_probe).await.unwrap();
+        assert_eq!(actor.turn_session.as_deref(), Some("already-open"));
+        assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &original));
+
+        updates
+            .send(Incoming::Update(task_update(
+                Some("already-open"),
+                "async_task_spawned",
+                "build",
+                json!({"taskType": "shell"}),
+            )))
+            .unwrap();
+        let error = actor.ensure_turn_session_with_probe(None, failed_probe).await.unwrap_err();
+        assert_eq!(error.to_string(), REOPEN_BUSY);
+        assert!(actor.runs_in_background());
+
+        updates
+            .send(Incoming::Update(task_update(
+                Some("already-open"),
+                "async_task_state_update",
+                "build",
+                json!({"state": "completed"}),
+            )))
+            .unwrap();
+        actor.ensure_turn_session_with_probe(None, ReopenServerProbe::Fixed(Ok(false))).await.unwrap();
+        assert_eq!(actor.turn_session.as_deref(), Some(SID));
+        assert!(!actor.runs_in_background());
+        let conn = actor.conn.as_ref().unwrap();
+        assert!(!Arc::ptr_eq(&conn.acp, &original), "the idle guarded agent was retired before reopening");
+        assert!(conn.unprepared_reopen.is_none());
+        let calls = std::fs::read_to_string(&fixture.log).unwrap();
+        assert_eq!(calls.matches(conn.sessions.reopen().unwrap().method()).count(), 1);
+
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sibling_reply_during_reopen_holds_the_agent_without_joining_the_turn() {
+        use super::super::test_support::SID;
+
+        let (mut fixture, dir, tx) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        actor.set_session(Some("step"), Some("workflow"));
+        let own_start =
+            |session| task_update(session, "async_task_spawned", "claude-turn-1", json!({"taskType": "turn"}));
+        let own_end =
+            |session| task_update(session, "async_task_state_update", "claude-turn-1", json!({"state": "failed"}));
+        tx.send(Incoming::Update(own_start(Some(SID)))).unwrap();
+
+        actor.ensure_turn_session(Some("step")).await.unwrap();
+        assert_eq!(actor.turn_session.as_deref(), Some("workflow"));
+        assert!(actor.runs_in_background(), "the sibling reply holds the process");
+        assert!(actor.agent_turn.is_none(), "the previous turn's session must not join this one");
+
+        actor.on_session_wide(&own_start(None)).await;
+        assert!(actor.agent_turn.is_none(), "an unscoped start cannot join a turn");
+        actor.on_session_wide(&own_end(Some(SID))).await;
+        assert!(actor.runs_in_background(), "the unscoped reply is still running");
+        actor.on_session_wide(&own_end(Some(""))).await;
+        assert!(!actor.runs_in_background());
+        assert!(actor.joined_failure.is_none());
+
+        actor.on_session_wide(&own_start(Some("workflow"))).await;
+        actor.on_session_wide(&own_end(Some(SID))).await;
+        actor.on_session_wide(&own_end(None)).await;
+        assert!(actor.agent_turn.is_some(), "neither end belongs to the workflow, even with the same task ID");
+        assert!(actor.joined_failure.is_none());
+        actor.on_session_wide(&own_end(Some("workflow"))).await;
+        assert!(actor.agent_turn.is_none());
+        assert!(actor.joined_failure.is_some(), "a same-session reply still fails the turn it joined");
+
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_workflow_reopen_failure_leaves_the_threads_background_task_running() {
+        use super::super::lifecycle::REOPEN_BUSY;
+        use super::super::test_support::SID;
+        use crate::agent::bot::Cmd;
+        use crate::chat::calls::context::tests::bot;
+        use crate::chat::work;
+
+        let (mut fixture, dir, _updates) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        let hub = actor.hub.clone();
+        let thread = actor.cfg.id.clone();
+        let owner = actor.cfg.thread_of.clone().unwrap();
+        hub.store.save_bot(&bot(&owner, "Owner", dir.to_str().unwrap())).unwrap();
+        hub.store.save_bot(&actor.cfg).unwrap();
+        work::put_working_for_test(&hub.store, &owner, &thread);
+        let mut commands = hub.attach_bot_for_test(&thread);
+        let conn = actor.conn.as_mut().unwrap();
+        conn.sessions.tasks = true;
+        conn.sessions.close = false;
+        conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        actor
+            .on_session_wide(&task_update(
+                Some(SID),
+                "async_task_spawned",
+                "render",
+                json!({"taskType": "workflow", "name": "Render"}),
+            ))
+            .await;
+        assert!(actor.runs_in_background());
+
+        let graph = serde_json::from_value(json!({
+            "nodes": [{"id": "check", "kind": "agent", "at": {"x": 0.0, "y": 0.0},
+                "fields": {"botId": thread, "task": "Check the result."}}],
+            "edges": [],
+        }))
+        .unwrap();
+        let workflow = hub.workflows.create(&hub, "Inspect the result", Some(graph), None, None, None).unwrap();
+        let workflow_id = workflow["workflow"]["id"].as_str().unwrap();
+        let step = hub.workflows.run_step(&hub, workflow_id, "check", "other-work").unwrap();
+        let step_id = step["step"]["id"].as_str().unwrap();
+        let cmd = commands.try_recv().unwrap();
+        assert!(matches!(&cmd, Cmd::WorkflowStep { step_id: queued } if queued == step_id));
+
+        let (ready, _done) = tokio::sync::mpsc::unbounded_channel();
+        actor.on_cmd(cmd, &ready).await;
+
+        let failed = hub.workflows.step(&hub, step_id).unwrap();
+        assert_eq!(failed["step"]["status"], "failed");
+        assert_eq!(failed["step"]["error"], REOPEN_BUSY);
+        assert!(work::thread_works(&hub.store, &owner, &thread));
+        assert!(actor.turn.is_none());
+        assert!(actor.active_workflow.is_none());
+        assert!(actor.routine_deadline.is_none());
+        assert!(actor.runs_in_background());
+        assert!(hub.runtime(&thread).started_at.is_none());
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_reopen_counts_only_updates_that_change_tracked_sibling_work() {
+        use super::super::test_support::SID;
+
+        let (mut fixture, dir, tx) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        let start = || {
+            task_update(
+                Some(SID),
+                "async_task_spawned",
+                "build",
+                json!({"taskType": "shell", "description": "working"}),
+            )
+        };
+        actor.on_session_wide(&start()).await;
+        let progress = |session, id, description| {
+            task_update(session, "async_task_progress", id, json!({"description": description}))
+        };
+
+        for (slot, updates) in [
+            (
+                "no-change",
+                vec![
+                    progress(Some(SID), "missing", "working"),
+                    progress(Some("unrelated"), "build", "wrong"),
+                    progress(Some(SID), "build", "working"),
+                    start(),
+                ],
+            ),
+            ("changed", vec![progress(Some(SID), "build", "testing"), progress(Some(SID), "build", "linking")]),
+        ] {
+            actor.set_session(Some(slot), Some(slot));
+            for update in updates {
+                tx.send(Incoming::Update(update)).unwrap();
+            }
+            actor.ensure_turn_session(Some(slot)).await.unwrap();
+        }
+
+        let background = actor.hub.runtime(&actor.cfg.id).background;
+        assert_eq!(background.len(), 1);
+        assert_eq!(background[0].task.activity.as_deref(), Some("linking"));
+        let events = actor.hub.analytics.take_events();
+        assert_eq!(
+            events.iter().filter(|event| event["event"] == "session_reopen_other_session_work_preserved").count(),
+            1,
+        );
+
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_reopen_keeps_same_id_background_jobs_in_their_own_sessions() {
+        use super::super::test_support::SID;
+
+        let (mut fixture, dir, tx) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        let start =
+            |sid, name| task_update(sid, "async_task_spawned", "build", json!({"taskType": "shell", "name": name}));
+        let progress =
+            |sid, description| task_update(sid, "async_task_progress", "build", json!({"description": description}));
+        let end = |sid| task_update(sid, "async_task_state_update", "build", json!({"state": "completed"}));
+        let runtime = |actor: &Actor| actor.hub.runtime(&actor.cfg.id);
+        let background = |actor: &Actor| runtime(actor).background;
+        let owner = actor.cfg.thread_of.as_deref().unwrap();
+        crate::chat::work::put_working_for_test(&actor.hub.store, owner, &actor.cfg.id);
+
+        actor.on_incoming(Some(Incoming::Update(start(Some("reopened"), "first")))).await;
+        actor.on_incoming(Some(Incoming::Update(start(Some(SID), "second")))).await;
+        actor.set_session(Some("step"), Some("reopened"));
+        for update in [progress(Some(SID), "testing"), progress(Some("reopened"), "replayed")] {
+            tx.send(Incoming::Update(update)).unwrap();
+        }
+        actor.ensure_turn_session(Some("step")).await.unwrap();
+        let jobs = background(actor);
+        assert_eq!(jobs.len(), 2);
+        assert_eq!(jobs[0].task.activity, None, "sibling progress must not touch the first job");
+        assert_eq!(jobs[1].task.activity.as_deref(), Some("testing"));
+
+        assert!(actor.close_session(SID).await);
+        for update in [
+            start(Some(""), "unscoped retry"),
+            progress(None, "unknown"),
+            end(Some("")),
+            end(Some("unrelated")),
+            end(Some(SID)),
+            end(Some(SID)),
+            progress(Some(""), "still unknown"),
+            end(None),
+        ] {
+            actor.on_incoming(Some(Incoming::Update(update))).await;
+        }
+        let jobs = background(actor);
+        assert_eq!(jobs.len(), 1, "only the sibling's actual end is applied");
+        assert_eq!(jobs[0].task.name, "first");
+        assert_eq!(jobs[0].task.activity, None);
+        assert!(actor.runs_in_background());
+        assert!(runtime(actor).pending_report.is_none(), "the last real job has not ended");
+        actor.on_incoming(Some(Incoming::Update(end(Some("reopened"))))).await;
+        assert!(!actor.runs_in_background());
+        assert!(runtime(actor).pending_report.is_some());
+
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn background_reports_without_a_session_can_only_update_unscoped_work() {
+        let (mut fixture, dir, _) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        let start =
+            |sid, name| task_update(sid, "async_task_spawned", "build", json!({"taskType": "shell", "name": name}));
+        let progress =
+            |sid, description| task_update(sid, "async_task_progress", "build", json!({"description": description}));
+        let end = |sid| task_update(sid, "async_task_state_update", "build", json!({"state": "completed"}));
+        let background = |actor: &Actor| actor.hub.runtime(&actor.cfg.id).background;
+        for update in [
+            start(None, "unscoped"),
+            start(Some(""), "unscoped retry"),
+            progress(Some(""), "working"),
+            end(Some("unrelated")),
+        ] {
+            actor.on_incoming(Some(Incoming::Update(update))).await;
+        }
+        let jobs = background(actor);
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].task.name, "unscoped");
+        assert_eq!(jobs[0].task.activity.as_deref(), Some("working"));
+
+        for update in [start(Some("sibling"), "scoped"), progress(None, "unknown"), end(Some(""))] {
+            actor.on_incoming(Some(Incoming::Update(update))).await;
+        }
+        let jobs = background(actor);
+        assert_eq!(jobs.len(), 2, "the report's origin is ambiguous");
+        assert_eq!(jobs[0].task.activity.as_deref(), Some("working"));
+        assert_eq!(jobs[1].task.activity, None);
+        actor.on_incoming(Some(Incoming::Update(end(Some("sibling"))))).await;
+        actor.on_incoming(Some(Incoming::Update(end(None)))).await;
+        assert!(!actor.runs_in_background(), "a consistently unscoped job can still end");
+
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_reopen_keeps_background_work_ending_and_nothing_that_would_list_it_again() {

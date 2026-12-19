@@ -2,6 +2,7 @@
 
 use super::decisions::Picked;
 use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, Seg, StartedBy};
+use crate::LockExt;
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::chat::group::TurnKind;
@@ -277,6 +278,7 @@ impl Actor {
             acp.kill().await;
             self.background_lost();
             self.conn = None;
+            self.sync_independent_reply();
         }
     }
 
@@ -337,7 +339,7 @@ impl Actor {
             self.turn_over(Outcome::Stopped);
         }
         // Nor does one whose task waits on what its agent runs in the background: that stops with its agent.
-        if self.turn.is_none() && self.cfg.is_thread() && self.runs_in_background() {
+        if self.turn.is_none() && self.cfg.is_thread() && (self.runs_in_background() || self.kept_live.is_some()) {
             self.hub.set_runtime(&self.id(), |r| r.background.clear());
             self.kill_agent().await;
             self.turn_over(Outcome::Stopped);
@@ -395,7 +397,17 @@ impl Actor {
         self.forget_session();
     }
 
+    pub(super) fn finish_workflow_step(&mut self, id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) {
+        if !self.hub.workflows.finish(&self.hub, id, output, error, stopped) {
+            let slot = crate::workflows::session_slot(id);
+            self.set_session(Some(&slot), None);
+        }
+    }
+
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
+        if self.kept_live.is_some() {
+            return;
+        }
         // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
         self.finish_rewind().await;
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
@@ -421,7 +433,8 @@ impl Actor {
                             let result = self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx).await;
                             if let Err(error) = result {
                                 self.routine_deadline = None;
-                                self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
+                                self.start_failed(&error);
+                                self.finish_workflow_step(&id, None, Some(&format!("{error:#}")), false);
                                 self.active_workflow = None;
                             } else if let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id) {
                                 tracing::warn!(error = format!("{error:#}"), "couldn't mark a workflow step started");
@@ -429,7 +442,7 @@ impl Actor {
                         }
                         Ok(None) => self.active_workflow = None,
                         Err(error) => {
-                            self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
+                            self.finish_workflow_step(&id, None, Some(&format!("{error:#}")), false);
                             self.active_workflow = None;
                         }
                     }
@@ -639,12 +652,17 @@ impl Actor {
         }
     }
 
+    pub(super) fn is_separate_workflow(&self) -> bool {
+        self.cfg.is_thread() && self.active_workflow.is_some()
+    }
+
     pub(super) fn start_failed(&mut self, e: &anyhow::Error) {
+        let separate_workflow = self.is_separate_workflow();
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
         self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
-        if !self.invite_folder_trust(e) && !self.invite_sign_in(e) {
+        if !separate_workflow && !self.invite_folder_trust(e) && !self.invite_sign_in(e) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
@@ -659,6 +677,8 @@ impl Actor {
                 && !work::ask_chat::waits(&self.hub, &self.cfg.id);
             work::peer::cant_hold(&self.hub, &self.cfg, &entries, idle);
             None
+        } else if separate_workflow {
+            None
         } else {
             self.end_task(|| Outcome::start_failed(e))
         };
@@ -671,21 +691,25 @@ impl Actor {
         self.end_host_turn(false);
         memory::turns::drop_turn(&self.cfg.id);
         self.set_inflight(false);
-        let needs = self.needs_after(goes_on.as_ref());
+        let held = if separate_workflow { self.relay.held.as_ref() } else { goes_on.as_ref() };
+        let needs = self.needs_after(held);
         self.hub.set_runtime(&self.id(), |r| {
             r.status = if needs.is_some() {
                 BotStatus::NeedsYou
-            } else if cant_hold {
+            } else if separate_workflow || cant_hold {
                 BotStatus::Idle
             } else {
                 BotStatus::Failed
             };
-            r.activity = needs.unwrap_or_else(|| if cant_hold { String::new() } else { "Couldn't start".into() });
+            r.activity = needs.unwrap_or_else(|| {
+                if separate_workflow || cant_hold { String::new() } else { "Couldn't start".into() }
+            });
             r.started_at = None;
             r.lane = None;
             r.message = None;
             r.session = None;
         });
+        *self.thread_turn.locked() = None;
         self.wait_for_sign_in(goes_on.as_ref());
         self.wait_for_folder_trust(goes_on.as_ref());
         self.hub.end_turn(&self.cfg.id);
@@ -728,7 +752,8 @@ impl Actor {
     /// instead, which then stays as it is ([`work::finished`]).
     pub(super) fn turn_over(&mut self, outcome: Outcome) -> bool {
         if self.cfg.is_thread() {
-            let goes_on = work::finished(&self.hub, &self.cfg, outcome);
+            let turn = self.thread_turn.locked().clone();
+            let goes_on = work::finished(&self.hub, &self.cfg, outcome, turn);
             if !goes_on {
                 // Its task's next round begins from what runs then.
                 self.detached_before = None;
@@ -983,12 +1008,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_request_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_request_boundary(Access::Ask).await;
+        Box::pin(assert_request_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_request_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_request_boundary(Access::Auto).await;
+        Box::pin(assert_request_boundary(Access::Auto)).await;
     }
 
     async fn assert_reply_boundary(access: Access) {
@@ -1007,12 +1032,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_reply_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_reply_boundary(Access::Ask).await;
+        Box::pin(assert_reply_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_reply_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_reply_boundary(Access::Auto).await;
+        Box::pin(assert_reply_boundary(Access::Auto)).await;
     }
 
     async fn assert_group_boundary(access: Access) {
@@ -1032,12 +1057,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_group_request_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_group_boundary(Access::Ask).await;
+        Box::pin(assert_group_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_group_request_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_group_boundary(Access::Auto).await;
+        Box::pin(assert_group_boundary(Access::Auto)).await;
     }
 
     async fn assert_thread_boundary(level: Level) {
@@ -1060,12 +1085,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_thread_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_thread_boundary(Level::Ask).await;
+        Box::pin(assert_thread_boundary(Level::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_thread_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_thread_boundary(Level::Auto).await;
+        Box::pin(assert_thread_boundary(Level::Auto)).await;
     }
 
     #[tokio::test]

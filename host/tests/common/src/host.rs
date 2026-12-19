@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use std::{
     ffi::{OsStr, OsString},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Child,
     time::{Duration, Instant},
 };
@@ -17,6 +17,14 @@ pub struct Host {
     pub token: String,
     /// What [`Self::start_with`] set on top of the test host's own, kept by [`Self::restart`].
     env: Vec<(String, OsString)>,
+}
+
+/// Returns complete JSON records from a fixture log that may still be receiving its last line.
+pub fn fixture_log_entries(log: &str) -> Vec<Value> {
+    log.split_inclusive('\n')
+        .filter_map(|line| line.strip_suffix('\n'))
+        .map(|line| serde_json::from_str(line).expect("a fixture agent logs JSON lines"))
+        .collect()
 }
 
 impl Drop for Host {
@@ -34,7 +42,7 @@ impl Drop for Host {
 }
 
 /// Where a host on `home` keeps its shims' sockets: as the host works it out (`agent::shim::sockets_dir`).
-pub fn shims_dir(home: &std::path::Path) -> PathBuf {
+pub fn shims_dir(home: &Path) -> PathBuf {
     use sha2::Digest as _;
     let own = home.join("shims");
     if own.as_os_str().len() + 1 + 16 + ".sock".len() <= 100 {
@@ -49,11 +57,11 @@ pub fn shims_dir(home: &std::path::Path) -> PathBuf {
 
 /// Tells every shim of a host on `home` to stop its agent, and waits until each is gone. Windows has no shims.
 #[cfg(not(unix))]
-pub fn stop_shims(_home: &std::path::Path) {}
+pub fn stop_shims(_home: &Path) {}
 
 /// Tells every shim of a host on `home` to stop its agent, and waits until each is gone.
 #[cfg(unix)]
-pub fn stop_shims(home: &std::path::Path) {
+pub fn stop_shims(home: &Path) {
     use std::io::{BufRead, Write};
     let Ok(entries) = std::fs::read_dir(shims_dir(home)) else { return };
     for socket in entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "sock")) {
@@ -72,8 +80,13 @@ impl Host {
 
     /// [`Self::start`] with `env` on top of the test host's own.
     pub async fn start_with(env: &[(&str, &OsStr)]) -> Self {
+        Self::start_from(Path::new(&super::host_binary()), env).await
+    }
+
+    /// Starts an older binary for a test that upgrades through [`Self::restart`].
+    pub async fn start_from(binary: &Path, env: &[(&str, &OsStr)]) -> Self {
         let home = std::env::temp_dir().join(format!("codync-memory-e2e-{}", uuid::Uuid::new_v4()));
-        let (child, base) = super::serve_with(&home, env).await;
+        let (child, base) = super::serve_binary(binary, &home, env, None).await;
         let token = std::fs::read_to_string(home.join("token"))
             .expect("a host that answers has written its token")
             .trim()
@@ -104,18 +117,18 @@ impl Host {
     }
 
     /// Stops the host, lets `between` change its files, and starts it again on the same data and env.
-    pub async fn restart(&mut self, between: impl FnOnce(&std::path::Path)) {
+    pub async fn restart(&mut self, between: impl FnOnce(&Path)) {
         self.restart_on(between, None).await;
     }
 
     /// [`Self::restart`] on the same port, as an installed host comes back: what a kept agent's Codync servers
     /// (`codync-host mcp … --port`) call still reaches it. Only where that matters: another test may take the port.
-    pub async fn restart_on_same_port(&mut self, between: impl FnOnce(&std::path::Path)) {
+    pub async fn restart_on_same_port(&mut self, between: impl FnOnce(&Path)) {
         let port = self.base.rsplit(':').next().and_then(|port| port.parse().ok());
         self.restart_on(between, port).await;
     }
 
-    async fn restart_on(&mut self, between: impl FnOnce(&std::path::Path), port: Option<u16>) {
+    async fn restart_on(&mut self, between: impl FnOnce(&Path), port: Option<u16>) {
         super::stop(&mut self.child);
         between(&self.home);
         let env: Vec<(&str, &OsStr)> = self.env.iter().map(|(k, v)| (k.as_str(), v.as_os_str())).collect();
@@ -253,11 +266,7 @@ impl Host {
 
     /// The JSON lines a fixture agent logged to `file` in a bot's workspace (none before it started).
     pub fn log(&self, bot: &str, file: &str) -> Vec<Value> {
-        let log = std::fs::read_to_string(self.workspace(bot).join(file));
-        log.unwrap_or_default()
-            .lines()
-            .map(|l| serde_json::from_str::<Value>(l).expect("a fixture agent logs JSON lines"))
-            .collect()
+        fixture_log_entries(&std::fs::read_to_string(self.workspace(bot).join(file)).unwrap_or_default())
     }
 
     /// The requests a fixture agent (`instructions_agent.py`, `steer_agent.py`) logged in a bot's workspace.
@@ -271,5 +280,18 @@ impl Host {
             .iter()
             .map(|r| r["params"]["prompt"][0]["text"].as_str().expect("a prompt starts with text").to_owned())
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixture_log_waits_for_the_last_line_while_its_writer_is_active() {
+        let partial = "{\"turn\":1}\n{\"turn\":\"incomp";
+        assert_eq!(fixture_log_entries(partial), [json!({"turn": 1})]);
+        let complete = format!("{partial}lete\"}}\n");
+        assert_eq!(fixture_log_entries(&complete), [json!({"turn": 1}), json!({"turn": "incomplete"})]);
     }
 }

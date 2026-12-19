@@ -3,7 +3,7 @@
 use super::sources::{self, Begin};
 use super::tasks::{self, Kind, Setup, Source, Status, Task};
 use super::worktree::{self, Place, Worktree};
-use super::{Outcome, finished, of, prompts};
+use super::{Outcome, finished, of, prompts, thread};
 use crate::LockExt;
 use crate::agent::fallback;
 use crate::analytics::errors::host_error;
@@ -171,7 +171,16 @@ pub(super) fn held(hub: &Hub, task: &Task) -> bool {
 /// Whether a turn of `id` runs. `over`: the actor whose turn is ending as this is asked (its status still says it
 /// works).
 fn turn_runs(hub: &Hub, id: &str, over: Option<&str>) -> bool {
-    over != Some(id) && matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsYou)
+    replay_holds_dispatch(hub, id) || active_turn(hub, id, over)
+}
+
+fn active_turn(hub: &Hub, id: &str, over: Option<&str>) -> bool {
+    over != Some(id)
+        && (hub.thread_turn(id).is_some() || matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsYou))
+}
+
+fn can_end(hub: &Hub, id: &str, over: Option<&str>) -> bool {
+    !turn_runs(hub, id, over) && !hub.runtime(id).independent_reply
 }
 
 /// A thread busy with its agent's background work is busy with its task, which waits on it (`Outcome::Waiting`); one
@@ -188,7 +197,10 @@ pub(super) fn thread_state(hub: &Hub, thread: &str, over: Option<&str>) -> Threa
 
 /// What `cfg`'s waiting tasks can count on now. `tasks`: its box.
 pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<&str>) -> Capacity {
-    let stopping = stopping(hub, cfg, tasks, over);
+    capacity_with_stopping(hub, cfg, tasks, over, stopping(hub, cfg, tasks, over, replay_holds_dispatch))
+}
+
+fn capacity_with_stopping(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<&str>, stopping: usize) -> Capacity {
     let running = tasks::working(tasks) + stopping;
     let free = seats_left(cfg, tasks, stopping);
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
@@ -214,15 +226,24 @@ pub(super) fn guarded_agent(hub: &Hub, cfg: &BotConfig) -> String {
 
 /// How many more of `cfg`'s threads may work at once now (`tasks`: its box), past those working or still stopping.
 pub(super) fn free_seats(hub: &Hub, cfg: &BotConfig, tasks: &[Task]) -> usize {
-    seats_left(cfg, tasks, stopping(hub, cfg, tasks, None))
+    seats_left(cfg, tasks, stopping(hub, cfg, tasks, None, replay_holds_dispatch))
 }
 
 /// `cfg`'s threads told to stop (their task stopped, gave way or was replaced) whose turn still runs: each still
 /// works until it ends. `over`: the turn that just ended, which runs no more.
-fn stopping(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<&str>) -> usize {
+fn stopping(
+    hub: &Hub,
+    cfg: &BotConfig,
+    tasks: &[Task],
+    over: Option<&str>,
+    replay_holds: fn(&Hub, &str) -> bool,
+) -> usize {
     of(&hub.store, &cfg.id)
         .iter()
-        .filter(|thread| tasks::of_thread(tasks, &thread.id).is_none() && turn_runs(hub, &thread.id, over))
+        .filter(|thread| {
+            tasks::of_thread(tasks, &thread.id).is_none()
+                && (active_turn(hub, &thread.id, over) || replay_holds(hub, &thread.id))
+        })
         .count()
 }
 
@@ -276,13 +297,71 @@ struct Plan {
 /// Looks over `bot`'s box: waiting tasks go to threads where they can, threads with nothing left end. Run whenever the
 /// box or one of its threads changes.
 pub fn dispatch(hub: &Arc<Hub>, bot: &str) {
-    run(hub, bot, None);
+    run(hub, bot, || None);
 }
 
-/// [`dispatch`], from the end of `over`'s turn (the bot's own, or one of its threads').
-pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
+pub(crate) struct ReplayDispatch {
+    hub: Arc<Hub>,
+    owner: String,
+    thread: Option<String>,
+}
+
+pub(crate) fn replay_holds_dispatch(hub: &Hub, thread: &str) -> bool {
+    hub.work.replay_dispatch.locked().contains_key(thread)
+}
+
+pub(crate) fn hold_replay_dispatch(hub: &Arc<Hub>, cfg: &BotConfig) -> Option<ReplayDispatch> {
+    let owner = cfg.thread_of.as_ref().filter(|_| cfg.in_box())?;
+    hub.work.replay_dispatch.locked().insert(cfg.id.clone(), false);
+    Some(ReplayDispatch { hub: hub.clone(), owner: owner.clone(), thread: Some(cfg.id.clone()) })
+}
+
+pub(crate) fn defer_replay_dispatch(hub: &Hub, thread: &str) -> bool {
+    if let Some(deferred) = hub.work.replay_dispatch.locked().get_mut(thread) {
+        *deferred = true;
+        return true;
+    }
+    false
+}
+
+impl ReplayDispatch {
+    fn unhold(&mut self) -> bool {
+        self.thread.take().and_then(|thread| self.hub.work.replay_dispatch.locked().remove(&thread)).unwrap_or(false)
+    }
+
+    pub(crate) fn resume(mut self) -> bool {
+        let deferred = self.unhold();
+        if deferred {
+            dispatch(&self.hub, &self.owner);
+        }
+        deferred
+    }
+}
+
+impl Drop for ReplayDispatch {
+    fn drop(&mut self) {
+        self.unhold();
+    }
+}
+
+pub(super) fn after_thread(hub: &Arc<Hub>, bot: &str, thread: &str, turn: Option<&Arc<()>>) {
+    if defer_replay_dispatch(hub, thread) {
+        return;
+    }
+    run(hub, bot, || {
+        let turn = turn?;
+        if thread::unheard(&hub.store, thread) {
+            return None;
+        }
+        let current = hub.thread_turn(thread)?;
+        Arc::ptr_eq(turn, &current).then_some(thread)
+    });
+}
+
+/// `over` identifies the same ending turn each time, even when dispatch follows a Git check.
+pub(super) fn run<'a>(hub: &Arc<Hub>, bot: &str, over: impl Fn() -> Option<&'a str>) {
     let Some(cfg) = hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted).map(|r| r.config) else { return };
-    let plan = match tasks::change(hub, bot, |tasks| plan(hub, &cfg, tasks, over)) {
+    let plan = match tasks::change(hub, bot, |tasks| plan(hub, &cfg, tasks, over())) {
         Ok(plan) => plan,
         Err(error) => {
             host_error!(hub, "couldn't look over a bot's work", error: &error, bot);
@@ -302,15 +381,29 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
         }
     }
     for thread in plan.end {
-        // Looked at again under the box's lock: a message the user wrote to its thread since reopened its task
-        // (`thread::message`, which holds the lock from there to the actor).
+        // A continuation may already be stopping, with no working task in the box.
         let _g = hub.work.boxes.locked();
-        if !tasks::thread_works(&hub.store, bot, &thread) {
+        if !tasks::thread_works(&hub.store, bot, &thread)
+            && !thread::unheard(&hub.store, &thread)
+            && can_end(hub, &thread, over())
+        {
             hub.stop_actor(&thread);
         }
     }
     for thread in plan.delete {
-        if let Err(error) = hub.delete_bot(&thread) {
+        let _g = hub.work.boxes.locked();
+        let named = tasks::load(&hub.store, bot).iter().any(|i| i.thread.as_deref() == Some(&thread));
+        if !named
+            && can_end(hub, &thread, over())
+            && hub
+                .store
+                .bot(&thread)
+                .inspect_err(|error| {
+                    tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread before removing it");
+                })
+                .is_ok_and(|row| row.is_some_and(|row| !row.deleted))
+            && let Err(error) = hub.delete_bot(&thread)
+        {
             tracing::warn!(thread, error = format!("{error:#}"), "couldn't remove a thread");
         }
     }
@@ -357,7 +450,9 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
     let mut plan = Plan::default();
     // A run whose routine was paused or deleted while it waited, a request the last host process took with it.
     tasks.retain(|i| i.status != Status::Waiting || !sources::withdrawn(hub, i));
-    let capacity = capacity(hub, cfg, tasks, over);
+    // Unlike a capacity read, this pass owes another look if replay alone held a seat.
+    let stopping = stopping(hub, cfg, tasks, over, defer_replay_dispatch);
+    let capacity = capacity_with_stopping(hub, cfg, tasks, over, stopping);
     let seated = tasks::in_seats(tasks);
     let standings = {
         let all: &[Task] = tasks;
@@ -421,7 +516,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             // Its actor moves there at the turn's start (`Actor::leave_gone_folder`).
             if let Some(mut row) = hub.store.bot(&thread)?.map(|row| row.config) {
                 let folder = folder.unwrap_or_else(|| task.folder(cfg));
-                super::thread::back_to_folder(hub, folder, &mut row)?;
+                thread::back_to_folder(hub, folder, &mut row)?;
             }
             plan.join.push((thread, task.clone()));
         } else {
@@ -454,7 +549,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
     plan.settle = worktree::over(tasks, |thread| turn_runs(hub, thread, over));
     for thread in of(&hub.store, &cfg.id) {
         if tasks::of_thread(tasks, &thread.id).is_some()
-            || turn_runs(hub, &thread.id, over)
+            || !can_end(hub, &thread.id, over)
             || followed_in(tasks, &thread.id)
         {
             continue;
@@ -535,11 +630,11 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
                 Ok(message)
             }
         };
-        message.and_then(|message| super::thread::post(hub, thread, message))
+        message.and_then(|message| thread::post(hub, thread, message))
     };
     if let Err(error) = posted {
         host_error!(hub, "couldn't hand work to a thread", error: &error, thread = %thread.id);
-        finished(hub, thread, Outcome::not_dispatched(&error));
+        finished(hub, thread, Outcome::not_dispatched(&error), None);
     }
 }
 
@@ -621,6 +716,7 @@ pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::bot::Cmd;
     use crate::chat::calls::context::tests::{bot, hub};
 
     fn task(id: &str, status: Status, order: i64) -> Task {
@@ -879,7 +975,7 @@ mod tests {
         let waiting = json!({"id": "i1", "title": "Work", "brief": "x", "status": "waiting", "order": 1,
             "createdAt": 0, "worktree": worktree});
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([waiting]).to_string()).expect("saved");
-        run(&hub, "b1", None);
+        dispatch(&hub, "b1");
         assert_eq!(tasks::load(&hub.store, "b1")[0].status, Status::Waiting);
     }
 
@@ -948,6 +1044,43 @@ mod tests {
         let p = super::capacity(&hub, &cfg, &replaced, None);
         assert_eq!((p.free, p.running), (0, 1), "the replacement waits for it");
         assert_eq!(super::capacity(&hub, &cfg, &replaced, Some("thread-1")).free, 1, "its turn is over");
+    }
+
+    #[tokio::test]
+    async fn stopping_an_idle_replaying_thread_frees_its_seat_at_handoff() {
+        let hub = hub();
+        let cfg = BotConfig { max_threads: Some(1), ..bot("b1", "Mika", "/tmp") };
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some(cfg.id.clone()), ..cfg.clone() };
+        hub.store.save_bot(&cfg).unwrap();
+        hub.store.save_bot(&thread).unwrap();
+        let mut commands = hub.attach_bot_for_test(&thread.id);
+        let box_ = [on(&thread.id, task("old", Status::Working, 0)), task("next", Status::Waiting, 1)];
+        hub.store.kv_set_json("work.b1", &box_).unwrap();
+
+        let idle_replay = hold_replay_dispatch(&hub, &thread).unwrap();
+        dispatch(&hub, &cfg.id);
+        assert!(!idle_replay.resume(), "the working task had the seat, not the ordinary idle replay");
+
+        let replay = hold_replay_dispatch(&hub, &thread).unwrap();
+        super::super::stop(&hub, &cfg.id, Some("old")).unwrap();
+        let box_ = tasks::load(&hub.store, &cfg.id);
+        assert_eq!(box_[0].status, Status::Stopped);
+        assert_eq!(box_[1].status, Status::Waiting, "the replay hold still has the only seat");
+        assert!(matches!(commands.try_recv().unwrap(), Cmd::Stop));
+        assert!(matches!(commands.try_recv().unwrap(), Cmd::TaskOver));
+        assert!(commands.try_recv().is_err(), "the actor was not shut down during replay");
+        assert!(hub.thread_turn(&thread.id).is_none());
+        assert_eq!(hub.runtime(&thread.id).status, BotStatus::Idle);
+
+        assert!(replay.resume(), "the pass that counted the hold must run again without a turn ending");
+        let box_ = tasks::load(&hub.store, &cfg.id);
+        assert_eq!(box_[1].status, Status::Working);
+        let next = box_[1].thread.as_deref().unwrap();
+        assert_ne!(next, thread.id);
+        let history = hub.store.history(next, i64::MAX, 20).unwrap();
+        assert_eq!(history.iter().filter(|e| e.kind == "user" && e.data["status"] == "queued").count(), 1);
+        assert!(matches!(commands.try_recv().unwrap(), Cmd::Shutdown));
+        hub.stop_actor(next);
     }
 
     #[test]

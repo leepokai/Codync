@@ -54,10 +54,27 @@ pub fn sandbox_failed(hub: &Hub, profile: Profile, error: &anyhow::Error) {
     capture(hub, Event::SandboxStartFailed, p.as_object().cloned().unwrap_or_default());
 }
 
-/// Locked paths an agent changed: `count` put back, `failed` that couldn't be, `git` of those put back what the
-/// repository's git config names (its hooks folder, a config file or an include).
-pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize, git: usize) {
-    let p = json!({"count": count, "failed": failed, "git": git, "backend": codync_sandbox::backend().as_str()});
+#[derive(Clone, Copy, Debug)]
+pub enum LockRestoreReason {
+    TurnEnded,
+    AgentStopped,
+    AgentExit,
+    FailedReopen,
+    FailedReopenWorkEnded,
+    SideEnded,
+}
+
+/// Locked paths that differed: `count` put back, `failed` that couldn't be, `git` paths named by Git configuration, and why recovery ran.
+pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize, git: usize, reason: LockRestoreReason) {
+    let reason = match reason {
+        LockRestoreReason::TurnEnded => "turn_ended",
+        LockRestoreReason::AgentStopped => "agent_stopped",
+        LockRestoreReason::AgentExit => "agent_exit",
+        LockRestoreReason::FailedReopen => "failed_reopen",
+        LockRestoreReason::FailedReopenWorkEnded => "failed_reopen_work_ended",
+        LockRestoreReason::SideEnded => "side_ended",
+    };
+    let p = json!({"count": count, "failed": failed, "git": git, "backend": codync_sandbox::backend().as_str(), "reason": reason});
     capture(hub, Event::SandboxLockRestored, p.as_object().cloned().unwrap_or_default());
 }
 

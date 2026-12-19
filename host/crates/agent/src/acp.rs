@@ -337,8 +337,7 @@ pub struct Acp {
     next_id: AtomicI64,
     pending: Pending,
     owner: Owner,
-    /// The process and process group leader.
-    #[cfg(unix)]
+    /// The process group leader on Unix, the job's launch shell on Windows.
     pid: Option<u32>,
     /// What the embedder ties to this process's life (a cloud computer's keeper grants): dropped once it is stopped,
     /// or gone.
@@ -363,7 +362,6 @@ impl Acp {
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
         let stderr = child.stderr.take().expect("stderr is piped");
-        #[cfg(unix)]
         let pid = child.id();
         let child = Arc::new(tokio::sync::Mutex::new(Process::new(child)?));
         let (ended, leader_ended) = oneshot::channel();
@@ -394,7 +392,10 @@ impl Acp {
                     let mut lines = BufReader::new(stdout).lines();
                     let mut calls = calls::Calls::default();
                     while let Ok(Some(line)) = lines.next_line().await {
-                        dispatch(&line, &mut calls, &tx, &pending, &requests_writer);
+                        if let Dispatched::Incoming(incoming) = dispatch(&line, &mut calls, &pending, &requests_writer)
+                        {
+                            let _ = tx.send(incoming);
+                        }
                     }
                 };
                 // Once the agent exited by itself, what it wrote last is read for a moment, not until stdout closes: a
@@ -425,7 +426,6 @@ impl Acp {
             next_id: AtomicI64::new(1),
             pending,
             owner: Owner::Local(child),
-            #[cfg(unix)]
             pid,
             held: std::sync::Mutex::default(),
             opening: std::sync::Mutex::default(),
@@ -434,7 +434,6 @@ impl Acp {
         Ok((acp, rx))
     }
 
-    #[cfg(unix)]
     pub fn pid(&self) -> Option<u32> {
         self.pid
     }
@@ -567,30 +566,21 @@ pub struct Attached {
 }
 
 /// What [`dispatch`] did with a line from the agent's stdout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Dispatched {
-    /// Queued in the inbox.
-    Queued,
+enum Dispatched {
+    /// A message for the inbox.
+    Incoming(Incoming),
     /// Answered pending request `id`.
-    Answered(i64),
+    Answered(#[cfg_attr(not(unix), expect(dead_code, reason = "only the Unix shim tracks answer lines"))] i64),
     /// Ignored or dropped.
     None,
 }
 
-/// Hands one line the agent wrote to whoever waits for it: a response to its request's waiter, anything else to
-/// `inbox`.
-fn dispatch(
-    line: &str,
-    calls: &mut calls::Calls,
-    inbox: &mpsc::UnboundedSender<Incoming>,
-    pending: &Pending,
-    requests_writer: &Weak<Writer>,
-) -> Dispatched {
+/// Hands a response to its request's waiter and returns other messages for the inbox.
+fn dispatch(line: &str, calls: &mut calls::Calls, pending: &Pending, requests_writer: &Weak<Writer>) -> Dispatched {
     let Ok(mut msg) = serde_json::from_str::<Value>(line) else {
         tracing::debug!(target: "agent", stdout = %line, "ignoring non-JSON output");
         return Dispatched::None;
     };
-    let queued = |ok: bool| if ok { Dispatched::Queued } else { Dispatched::None };
     let method = msg["method"].as_str().map(str::to_owned);
     match (method, msg.get("id").cloned()) {
         (Some(method), Some(id)) if !id.is_null() => {
@@ -598,15 +588,13 @@ fn dispatch(
                 calls.permission(&mut msg["params"]);
             }
             let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
-            queued(inbox.send(Incoming::Request(request)).is_ok())
+            Dispatched::Incoming(Incoming::Request(request))
         }
         (Some(method), _) if method == "session/update" => {
             calls.update(&mut msg["params"]);
-            queued(inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok())
+            Dispatched::Incoming(Incoming::Update(Update::parse(&msg["params"])))
         }
-        (Some(method), _) => {
-            queued(inbox.send(Incoming::Notification { method, params: msg["params"].clone() }).is_ok())
-        }
+        (Some(method), _) => Dispatched::Incoming(Incoming::Notification { method, params: msg["params"].clone() }),
         (None, Some(id)) => {
             if let Some(id) = id.as_i64()
                 && let Some(waiter) = pending.locked().remove(&id)

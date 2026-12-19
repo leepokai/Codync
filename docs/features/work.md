@@ -57,9 +57,10 @@ No client lists a thread bot. `Store::bots()` leaves them out, `emit_bot` for on
 entries leave as `threadEntry` events, not `entry`.
 
 A thread works one task per turn. When the turn ends the task is done and reported (unless a message of the user's
-waits in its [thread](#talking-to-a-thread): that message's turn is the task's end); a thread with no task left ends (its
-actor and agent process stop; its transcript stays for its tasks' details, and a message to one of them starts it again). A thread bot no task names any more is
-deleted with its transcript; one whose tasks went to the [archive](#older-threads) is parked there instead.
+waits in its [thread](#talking-to-a-thread): that message's turn is the task's end); a thread with no task or independent
+reply left ends (its actor and agent process stop; its transcript stays, and a message to one of its tasks starts it
+again). A thread bot no task names any more is deleted with its transcript; one whose tasks went to the
+[archive](#older-threads) is parked there instead.
 
 ## The dispatcher
 
@@ -102,6 +103,9 @@ reopened`), or should a dispatcher pass ever seat more work past it than it foun
 A new thread waits for any turn of the bot to end, a routine run's too (it shares its actor); that turn's end looks
 over the box again. A bot's chat in a group is no thread of the box: it neither waits for these nor counts toward
 `maxThreads` ([groups](groups-and-replies.md)).
+
+If a task is stopped while its idle thread's agent is being adopted, a dispatcher pass can still count the replay
+hold against capacity. In that case the dispatcher checks again when the hold lifts, even if no turn finishes.
 
 The decisions are one pure function (`dispatch::standings`), which the wire's `wait` reads too.
 
@@ -461,7 +465,7 @@ what a thread may call: `ask_chat`, its own [`tell_thread` and `work_status`](#t
 message is its report), `react`, `save_skill`, the box's other tools, the profile's or the fallbacks' (`mcp::chat_tools`, `work::chat_only`;
 a call to one is still refused, and counted as `thread_tool_refused`). Its instructions are kept with its bot's
 sessions (`context::resolve` keys by `BotConfig::owner`), and a profile update is announced only to a thread that was
-told who the bot is.
+told who the bot is. A task handed out by a bot hears changes to its enabled skills on its next message.
 
 A thread's message for a task says what it is, gives the brief, the user's own words and what they said since, and
 how its words reach the user (`prompts::task_prompt`). A task that follows another is the thread's next message in
@@ -524,9 +528,12 @@ monitor, and a turn the agent begins by itself to answer what such work said as 
 leaves out what a tool call's later updates said before (`_meta.claudeCode`) and a permission request's kind and
 diff; the crate puts them back (`acp/calls.rs`), so every event reads as from any other client.
 
-- **The list.** What runs shows in the thread's `runtime.background` (`hub::BackgroundTask`: id, kind, name,
-  activity, since when) and on its task's wire row (`background`); a workflow's progress updates its activity
-  (`Count: two`). Every client shows it as a capsule over the thread's composer (`Background · <name> · <activity>`,
+- **The list.** The thread's `runtime.background` holds what runs. Its task's wire row (`background`) shows each
+  job's `hub::BackgroundTask`: id, kind, name, activity and start time. A workflow's progress updates its activity
+  (`Count: two`). The host matches a job by session and task ID; a report without a session can update only an
+  unscoped job with no competing ID. A job restored from a record saved before the host kept session IDs can
+  accept an end with a session ID only when no other reported job has that task ID. The session ID is not part
+  of the wire row. Every client shows the work as a capsule over the thread's composer (`Background · <name> · <activity>`,
   or the names of several, with the time). Background subagents aren't in the list: the adapter holds the turn
   that launched them open until they finish, so their steps nest in that turn's as before.
 - **The task waits.** A turn that ends while something in the list runs ends `Outcome::Waiting`
@@ -539,13 +546,16 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   and a dev server alone lets the task end with the turn's last message; once only servers are left, the work counts as
   ended (`Actor::awaits_background`). What listens is read again at each such decision (a turn's end, a command's
   end), never kept: a server starts listening after the turn or stops before the command beside it.
-  A thread whose task ended doesn't stay for what still runs.
-- **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
-  the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
+  An independent automatic reply can keep the process alive even after the task ends.
+- **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). An automatic reply
+  in the thread's idle session becomes its turn (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
-  is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
-  the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
+  is the report when nothing else still runs. One that begins in the same session while a turn runs, or just as it
+  ends (reported before the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
+  A reply from another session, or with no session ID, keeps the agent running but doesn't join the turn, take a seat,
+  or affect its result. Work can still follow in the thread. If no work follows, the dispatcher checks again when the
+  last independent reply ends. The host matches an automatic reply's end by session and task ID, not task ID alone.
   Codync's adapter puts why an own turn failed on its end (`error` on `async_task_state_update`), so a usage limit
   there moves a bot with fallbacks on: the next agent is asked to check what was left and report
   ([agent fallbacks](agent-fallback.md)).
@@ -562,13 +572,17 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   host asks for the report (`settling`, `background_ended`); while the thread still seems to wait on its work then,
   the minute starts again. Limit: when the agent's processes or listening ports can't be read
   (`detected::serving_commands` counts that as no server), a command that left a server listening counts as one
-  still at work, so the task stays working until a later read succeeds or that command ends. A thread that still reaches its idle stop with its task
-  working and in no phase is a bug (`thread_phase_invalid` `found_by: idle`): it is asked for its report
+  still at work, so the task stays working until a later read succeeds or that command ends. A pending request stays
+  with that round of the task while competing work or an independent reply still runs. If the last job ends while a
+  separate workflow step is reopening its session, the request stays pending even if the step can't start. A thread
+  that still reaches its idle stop with its task working and in no phase is a bug (`thread_phase_invalid`
+  `found_by: idle`): it is asked for its report
   (`settling`, `invalid`) rather than stopped; one that waits on something else (a usage limit's reset, the network,
   a sign-in) stops as before.
 - **A host restart** leaves the agent running in its shim while its task still works, the list with it, and the next
-  host takes it over
-  ([agents that outlive a host restart](../architecture/agent-shim.md)).
+  host takes it over. Each reply the agent finished while the host was away is saved on its own. A reply can report
+  the original task, but a task that follows gets its brief only after replay; an older reply cannot become the new
+  task's result ([agents that outlive a host restart](../architecture/agent-shim.md)).
 - **A stop.** The agent hears nothing of a stopped piece, so no turn of its own follows: when the stopped piece was
   the last that ran and no turn runs, the host asks the thread for its report (`settling`, `background_stopped`). Stopping the task while it waits between turns stops its agent and that work
   (`Actor::stop`).
@@ -585,7 +599,9 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **Never loaded again under it.** `session/load` on a session the agent holds would stop Claude Code and the work with
   it, so a compaction leaves the session and its instructions as they are
   ([context](context-and-memory.md#instruction-snapshot-hostsrcchatcontextrs)). A reopen that does happen drops the replayed history but
-  keeps the ends of background work in it, so nothing stays listed after it is gone.
+  keeps the ends of background work in it, so nothing stays listed after it is gone. Starts and progress reported
+  explicitly by other sessions stay in effect while the session reopens, and live work can keep a failed reopen
+  from stopping the agent.
 - Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
   (listed work met a `session/load`; should stay at zero); `other` for
   what a turn left running detached) and `thread_agent_turn` (`agent`, `afterEnd`: its task had already ended, a
@@ -1280,7 +1296,9 @@ only recalled, never listed.
   thread bot (`archive::bring_back`, under the box's lock: the dispatcher never sees the thread without its task).
 - **A deleted bot** takes its archive and parked threads with it.
 - Analytics: `setting_changed` (`thread_keep_days`, `days`), `threads_deleted` (`count`, `days`, `default`: the user never chose),
-  `older_threads_listed` (`count`, `more`, `first`); a failed archive is a host error.
+  `older_threads_listed` (`count`, `more`, `first`). During retention cleanup, `thread_expiry_failed` counts failed
+  attempts to unpark or delete a thread or clear its pending deletion record, including retries (`error`).
+  The host logs unreadable archived task records and keeps them for the next cleanup. A failed cleanup batch is a host error.
 
 ## Wire
 

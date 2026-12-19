@@ -17,11 +17,14 @@ const USED_UP: f64 = 99.5;
 impl Actor {
     /// Puts the bot on the model step `step` runs (`fallback::model_for`), on the login it is on already: its own, or
     /// the agent's next one while its own rests. A move down says so in the chat. The session stays (`change_model`).
-    pub(in crate::agent::bot) async fn settle_model(&mut self, step: usize, now: i64) {
+    pub(in crate::agent::bot) async fn settle_model(&mut self, step: usize, now: i64) -> anyhow::Result<()> {
         let own = fallback::effective(&self.base, step);
         let wanted = fallback::model_for(&self.hub.store, &self.base, step, now);
         if wanted == self.cfg.model {
-            return;
+            return Ok(());
+        }
+        if !self.retire_unprepared_reopen().await {
+            anyhow::bail!(super::super::lifecycle::REOPEN_BUSY);
         }
         let down = wanted != own.model || self.step().is_some_and(|was| step > was);
         let from = self.cfg.model.clone();
@@ -36,6 +39,7 @@ impl Actor {
         }
         self.change_model().await;
         self.mark_step();
+        Ok(())
     }
 
     /// The bot moved to another model on the login it is on: the agent starts again in the same session, which takes

@@ -13,6 +13,8 @@ mod scan;
 mod tests;
 mod tools;
 
+#[cfg(windows)]
+pub(crate) use detected::agent_blocks_reopen;
 pub(crate) use platform::process_start;
 pub use run::{remove, restart, stop};
 pub use scan::scan_loop;

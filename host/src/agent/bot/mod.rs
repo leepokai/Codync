@@ -89,7 +89,7 @@ use codync_agent::config::FastModeSupport;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 
@@ -105,7 +105,11 @@ pub struct BotHandle {
     pub tx: mpsc::UnboundedSender<Cmd>,
     /// The actor task; it kills its agent process on the way out.
     pub task: tokio::task::JoinHandle<()>,
+    pub(crate) thread_turn: ThreadTurn,
 }
+
+// A token for the running turn, shared only by this actor and its handle.
+pub(crate) type ThreadTurn = Arc<Mutex<Option<Arc<()>>>>;
 
 pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     let (tx, rx) = mpsc::unbounded_channel();
@@ -130,6 +134,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     hub.set_runtime(&cfg.id, |r| r.fast_mode = support);
     let mut versions = crate::agent::versions::Saves::default();
     versions.ready(&hub, &base);
+    let thread_turn = ThreadTurn::default();
     let actor = Actor {
         hub,
         base,
@@ -147,7 +152,6 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         model_moved: false,
         fork_failed: false,
         unfiled: codex_section::Unfiled::default(),
-        profile_resend: HashSet::new(),
         compacting: None,
         raw_prompt: false,
         handoff: None,
@@ -165,6 +169,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         announce: None,
         first_prompt: None,
         turn: None,
+        thread_turn: thread_turn.clone(),
         queue: VecDeque::new(),
         steers_in_flight: HashMap::new(),
         held_done: None,
@@ -182,6 +187,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         detached_before: None,
         agent_turn: None,
         done_tx: None,
+        handoff_end: None,
+        kept_live: None,
         plan_entry: None,
         last_text: None,
         turn_notes: Vec::new(),
@@ -211,7 +218,6 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
-        own_turn_due: None,
         detached_checked: Instant::now(),
         row: None,
         relay: fallback::Relay::default(),
@@ -221,7 +227,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         rewinding: None,
     };
     let task = tokio::spawn(actor.run(rx, interrupted, kept));
-    BotHandle { tx, task }
+    BotHandle { tx, task, thread_turn }
 }
 
 /// How the bot's instructions (identity and memory) reach the agent.
@@ -249,6 +255,16 @@ pub(crate) enum ServerWatch {
     Unseen,
     /// Seen running under it: once none does, the agent dropped them.
     Seen,
+}
+
+enum UnpreparedReopen {
+    Close(String),
+    Retire {
+        reason: crate::analytics::Retired,
+        deferred_lock_retry: Option<Arc<codync_sandbox::Snapshot>>,
+        #[cfg(any(windows, test))]
+        server_deferral_reported: bool,
+    },
 }
 
 #[derive(codync_handoff_derive::Handoff)]
@@ -281,6 +297,9 @@ pub(crate) struct Conn {
     /// its agent ran in the background last ended: `idle_from_now`).
     #[handoff(derived = "the kept session, idle since its last turn (`last_turn`)")]
     loaded: HashMap<String, Instant>,
+    /// Automatic replies that hold this process but do not belong to the current turn, keyed by session and task.
+    #[handoff(durable)]
+    independent_turns: HashSet<(Option<String>, String)>,
     /// A finished thread turn's session it couldn't close is still open, with its MCP servers (`release_spent`).
     #[handoff(live = "a session it couldn't close ties the agent to the host (`Tie::Restart`)")]
     spent: bool,
@@ -293,6 +312,9 @@ pub(crate) struct Conn {
     /// the agent may then open that session, tools and all, under an id the host never learns (`drop_unanswered`).
     #[handoff(live = "a session it opens ties the agent to the host (`Tie::Opening`)")]
     opening: bool,
+    /// An accepted reopen still needs cleanup, or its process must retire before any further reopen.
+    #[handoff(live = "guarded reopen cleanup belongs to this agent process")]
+    unprepared_reopen: Option<UnpreparedReopen>,
     /// Each live session's Fast mode option, as the agent last listed it.
     #[handoff(durable)]
     fast_options: HashMap<String, Value>,
@@ -317,16 +339,26 @@ pub(crate) struct Conn {
     /// The `CODEX_HOME` the process started with, when it isn't Codex's own default.
     #[handoff(derived = "not handed over: only read as a process starts")]
     codex_home: Option<String>,
-    /// The locked paths its sandbox can't block writes to (Linux), put back after each turn and when it ends. Some
-    /// exactly when the process started in the OS sandbox (empty where the kernel blocks them).
+    /// Launch snapshot for guarded cleanup; present exactly when this process started in the OS sandbox.
     #[handoff(live = "a plan thread's agent in the OS sandbox is never handed over (`Tie::Sandbox`)")]
     locks: Option<Arc<codync_sandbox::Snapshot>>,
+    #[cfg(test)]
+    #[handoff(derived = "set only by the fixture")]
+    fixture_lock_snapshot: bool,
 }
 
 impl Conn {
     /// Whether the process started in the OS sandbox: an agent a shim kept from before may not have.
     pub(crate) fn sandboxed(&self) -> bool {
+        #[cfg(test)]
+        if self.fixture_lock_snapshot {
+            return false;
+        }
         self.locks.is_some()
+    }
+
+    fn has_lock_snapshot(&self) -> bool {
+        self.locks.as_ref().is_some_and(|locks| !locks.is_empty())
     }
 
     pub(crate) fn adapter(&self) -> Adapter {
@@ -437,10 +469,6 @@ struct Actor {
     /// The new Codex sessions that aren't in Codex's Codync section yet.
     #[handoff(derived = "Codex's own sessions list, read again")]
     unfiled: codex_section::Unfiled,
-    /// Sessions that compacted away the `<bot_profile>` their first message carried; their next prompt carries
-    /// a fresh one.
-    #[handoff(derived = "not handed over: the profile goes again after the session's next compaction")]
-    profile_resend: HashSet<String>,
     /// The running turn is a compaction the host started (`Some(true)` while the user is away).
     #[handoff(live = "a compaction ties the agent to the host (`Tie::Compaction`)")]
     compacting: Option<bool>,
@@ -491,6 +519,8 @@ struct Actor {
     first_prompt: Option<Snapshot>,
     #[handoff(durable)]
     turn: Option<i64>,
+    #[handoff(derived = "a process-local token shared with this actor and its handle")]
+    thread_turn: ThreadTurn,
     #[handoff(
         derived = "the queued entries (`status: queued`), handed to the actor at start, and the owners that queue the rest again: follow-ups, `work::pick_up`, `workflows::recover`, team `restart`"
     )]
@@ -549,6 +579,12 @@ struct Actor {
     /// Where a turn ends (`run`'s own channel), for one the agent began by itself, which no prompt answers.
     #[handoff(derived = "this actor's own channel")]
     done_tx: Option<mpsc::UnboundedSender<Done>>,
+    /// While applying shim handoff frames, finish each resulting turn before reading another frame.
+    #[handoff(live = "the current replay frame, which the shim holds until acknowledged")]
+    handoff_end: Option<adopt::HandoffEnd>,
+    /// The finite live backlog left for the actor loop after adopting a kept agent.
+    #[handoff(live = "live frames waiting on the adopted link, held by its shim until acknowledged")]
+    kept_live: Option<adopt::KeptLive>,
     #[handoff(durable)]
     plan_entry: Option<String>,
     /// What it wrote last this turn, since its last `send_message` or `react`.
@@ -649,10 +685,6 @@ struct Actor {
     /// When idle sessions and agents were last looked for.
     #[handoff(derived = "this process's clock")]
     idle_checked: Instant,
-    /// Work its agent reported running in the background ended with nothing else left: when the thread is asked for its
-    /// report unless the agent begins a turn by itself first (`background_tasks::own_turn_wait`).
-    #[handoff(derived = "not handed over: the thread is asked for its report through its task (`work::pick_up`)")]
-    own_turn_due: Option<Instant>,
     /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
     #[handoff(derived = "this process's clock")]
     detached_checked: Instant,
@@ -679,6 +711,11 @@ struct Actor {
 
 type Done = Result<Value>;
 
+struct TurnRelease {
+    session: Option<String>,
+    failed: bool,
+}
+
 impl Actor {
     /// The connected adapter's `agentInfo.name`, as analytics events name it.
     fn adapter_name(&self) -> Option<&str> {
@@ -687,10 +724,11 @@ impl Actor {
 
     /// The running turn is over, with every steer answered (`turn_ended`): it finishes or goes on with the next agent.
     async fn on_turn_done(&mut self, done: Done, done_tx: &mpsc::UnboundedSender<Done>) {
-        self.restore_locked().await;
-        // Updates sent before the prompt response are already queued; apply them first.
-        // That includes the text the refusal check below reads (`chat::oneshot` does the same).
-        while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
+        self.restore_locked(crate::analytics::LockRestoreReason::TurnEnded).await;
+        // Apply the updates queued before the prompt response, then return to live output.
+        let queued = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
+        for _ in 0..queued {
+            let Some(inc) = self.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) else { break };
             match inc {
                 // No agent ends a turn it waits on: a request queued here is for work after it.
                 Incoming::Request(request) => self.answer_outside_turn(request).await,
@@ -705,6 +743,19 @@ impl Actor {
         }
         // Checkpoint updates drained above before async turn-end checks; the prompt answer stays held until finish_turn.
         self.keep_row().await;
+        let done = self.turn_result(done);
+        if let Err(error) = &done
+            && self.fall_back(error, done_tx).await
+        {
+            return;
+        }
+        if let Some(release) = self.finish_with_result(&done, false).await {
+            self.release_finished_turn(release).await;
+        }
+        self.next_in_queue(done_tx).await;
+    }
+
+    fn turn_result(&mut self, done: Done) -> Done {
         // A refusal that streamed a limit notice (or an Antigravity `end_turn` right after its `"\n⚠ <limit>\n"` chunk)
         // is the fallback chain's limit error, not a decline or a completed reply.
         let text = std::mem::take(&mut self.agent_text);
@@ -722,30 +773,32 @@ impl Actor {
         self.end_turn_mentions_limit =
             done.as_ref().is_ok_and(|r| r["stopReason"] == "end_turn") && unrecognized_end_turn;
         let done = background_tasks::joined_end(done, self.joined_failure.take());
-        let done = codync_agent::pi::turn_result(done, self.agent_error.take());
-        if let Err(error) = &done
-            && self.fall_back(error, done_tx).await
-        {
-            return;
-        }
+        codync_agent::pi::turn_result(done, self.agent_error.take())
+    }
+
+    async fn finish_with_result(&mut self, done: &Done, queued_behind: bool) -> Option<TurnRelease> {
         let session = self.turn_session.clone();
         let failed = done.as_ref().is_err_and(acp::may_end_session);
-        let left = self.left_running(&done).await;
-        if self.finish_turn(&done, left.as_ref()) {
-            // Its task waits on what it left running, in this session and this agent: nothing of either goes.
+        let left = self.left_running(done).await;
+        // Its task waits on what it left running, in this session and this agent: nothing of either goes.
+        if self.finish_turn(done, left.as_ref(), queued_behind) {
             self.keep_row().await;
-            return self.next_in_queue(done_tx).await;
+            None
+        } else {
+            Some(TurnRelease { session, failed })
         }
-        match session {
+    }
+
+    async fn release_finished_turn(&mut self, release: TurnRelease) {
+        match release.session {
             // A thread's session is spent with its turn; a task that follows reopens it. A group chat keeps its
             // agent for the room's next turn, as a bot does for its chat.
             Some(sid) if self.cfg.in_box() => self.release_spent(&sid).await,
-            Some(sid) if failed => self.close_reopenable(&sid).await,
+            Some(sid) if release.failed => self.close_reopenable(&sid).await,
             _ => {}
         }
         self.stop_spent().await;
         self.keep_row().await;
-        self.next_in_queue(done_tx).await;
     }
 
     /// `interrupted`: the previous host process stopped a turn in the bot's chat; resume it first. `kept`: it left
@@ -763,6 +816,9 @@ impl Actor {
             self.drop_kept(kept, Unkept::NotResumed).await;
         }
         loop {
+            if self.discard_kept_live_on_old_link() {
+                self.next_in_queue(&done_tx).await;
+            }
             tokio::select! {
                 cmd = rx.recv() => {
                     let Some(cmd) = cmd else { break };
@@ -779,14 +835,8 @@ impl Actor {
                         self.keep_row().await;
                     }
                 }
-                inc = recv_incoming(&mut self.conn) => {
-                    let shape = self.row_shape();
-                    self.on_incoming(inc).await;
-                    if self.row_shape() != shape {
-                        self.keep_row().await;
-                    }
-                }
-                Some(done) = done_rx.recv() => self.turn_ended(done, &done_tx).await,
+                inc = recv_incoming(&mut self.conn) => self.receive_live(inc, &done_tx).await,
+                Some(done) = done_rx.recv(), if self.kept_live.is_none() => self.turn_ended(done, &done_tx).await,
                 _ = flush_tick.tick() => {
                     self.flush(false);
                     // The actor row as things stand; then the agent's shim holds only what this host hasn't handled.
@@ -806,7 +856,9 @@ impl Actor {
                     }
                     self.tend_own_turn().await;
                     self.tend_detached().await;
-                    self.release_idle().await;
+                    if self.kept_live.is_none() {
+                        self.release_idle().await;
+                    }
                     // The idle check may have queued a compaction.
                     if self.turn.is_none() && !self.queue.is_empty() {
                         self.next_in_queue(&done_tx).await;
@@ -1104,7 +1156,6 @@ for line in sys.stdin:
             model_moved: false,
             fork_failed: false,
             unfiled: super::codex_section::Unfiled::default(),
-            profile_resend: std::collections::HashSet::new(),
             compacting: None,
             raw_prompt: false,
             handoff: None,
@@ -1122,6 +1173,7 @@ for line in sys.stdin:
             announce: None,
             first_prompt: None,
             turn: None,
+            thread_turn: super::ThreadTurn::default(),
             queue: std::collections::VecDeque::new(),
             steers_in_flight: std::collections::HashMap::new(),
             held_done: None,
@@ -1139,6 +1191,8 @@ for line in sys.stdin:
             agent_turn: None,
             joined_failure: None,
             done_tx: None,
+            handoff_end: None,
+            kept_live: None,
             plan_entry: None,
             last_text: None,
             turn_notes: Vec::new(),
@@ -1168,7 +1222,6 @@ for line in sys.stdin:
             restart_after_turn: false,
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),
-            own_turn_due: None,
             detached_checked: std::time::Instant::now(),
             row: None,
             relay: super::fallback::Relay::default(),

@@ -8,8 +8,11 @@ use super::ask_chat::On;
 use super::tasks::{Status, Task};
 use crate::LockExt;
 use crate::hub::{BotStatus, Hub};
+use crate::store::BotConfig;
+use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::time::Instant;
 
 /// What a working task's thread is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,16 +83,89 @@ pub enum SettleWhy {
     Invalid,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct PendingReport {
+    task: String,
+    started_at: Option<i64>,
+    #[serde(with = "deadline")]
+    pub(crate) due: Instant,
+    pub(crate) why: SettleWhy,
+    pub(super) deferred_by_workflow: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) carried: Option<Access>,
+}
+
+// Keep the live timer monotonic, but record its deadline as Unix milliseconds for the next host.
+mod deadline {
+    use crate::store::now_ms;
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::time::{Duration, Instant};
+
+    pub(super) fn serialize<S: Serializer>(due: &Instant, serializer: S) -> Result<S::Ok, S::Error> {
+        let now = Instant::now();
+        let millis = |duration: Duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
+        let offset = if *due >= now { millis(*due - now) } else { -millis(now - *due) };
+        serializer.serialize_i64(now_ms().saturating_add(offset))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Instant, D::Error> {
+        let offset = i64::deserialize(deserializer)?.saturating_sub(now_ms());
+        let duration = Duration::from_millis(offset.unsigned_abs());
+        let now = Instant::now();
+        Ok(if offset < 0 { now.checked_sub(duration) } else { now.checked_add(duration) }.unwrap_or(now))
+    }
+}
+
+impl PendingReport {
+    pub(super) fn new(task: &Task, why: SettleWhy, due: Instant, deferred_by_workflow: bool, carried: Access) -> Self {
+        let carried = carried.is_ceiling().then_some(carried);
+        Self { task: task.id.clone(), started_at: task.started_at, due, why, deferred_by_workflow, carried }
+    }
+
+    pub(super) fn matches(&self, task: &Task) -> bool {
+        self.is_attempt(&task.id, task.started_at)
+    }
+
+    pub(crate) fn same_attempt(&self, other: &Self) -> bool {
+        self.is_attempt(&other.task, other.started_at)
+    }
+
+    pub(crate) fn can_request(&self, hub: &Hub, cfg: &BotConfig) -> bool {
+        if !cfg.in_box() {
+            return false;
+        }
+        let _box = super::tasks::lock(hub);
+        super::task_of(&hub.store, cfg).is_some_and(|task| self.matches(&task) && task.settling.is_none())
+            && hub
+                .store
+                .queued_messages(&cfg.id)
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        thread = %cfg.id,
+                        error = format!("{error:#}"),
+                        "couldn't read a thread's waiting messages"
+                    );
+                })
+                .is_ok_and(|messages| messages.is_empty())
+    }
+
+    fn is_attempt(&self, id: &str, started_at: Option<i64>) -> bool {
+        self.task == id && self.started_at == started_at
+    }
+}
+
 /// The host asked a task's thread for its report at `at` (Unix ms), for `why`.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Settling {
     pub at: i64,
     pub why: SettleWhy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) carried: Option<Access>,
 }
 
 impl Settling {
-    pub fn now(why: SettleWhy) -> Self {
-        Self { at: crate::store::now_ms(), why }
+    pub fn now(why: SettleWhy, carried: Access) -> Self {
+        Self { at: crate::store::now_ms(), why, carried: carried.is_ceiling().then_some(carried) }
     }
 
     /// Past its deadline at `now` while nothing of its thread runs or waits (`busy`, [`busy`]).
@@ -181,7 +257,7 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
         resend: crate::agent::fallback::resend::waits(&hub.store, thread),
         // A message waiting for its turn (the user's, the host's request) starts one next.
         turn: rt.status == BotStatus::Working || super::thread::unheard(&hub.store, thread),
-        background: !rt.background.is_empty(),
+        background: !rt.background.is_empty() || rt.pending_report.is_some_and(|report| report.matches(task)),
         bot: super::thread_reply::waits(hub, thread),
     })
 }
@@ -212,6 +288,34 @@ pub(super) fn invalid(hub: &Hub, thread: &str, found_by: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::now_ms;
+    use std::time::Duration;
+
+    #[test]
+    fn a_pending_report_keeps_its_round_and_deadline_across_a_restart() {
+        let now = Instant::now();
+        let report = PendingReport {
+            task: "i1".into(),
+            started_at: Some(42),
+            due: now + Duration::from_secs(60),
+            why: SettleWhy::BackgroundEnded,
+            deferred_by_workflow: true,
+            carried: Some(Access::Ask),
+        };
+        let mut saved = serde_json::to_value(&report).unwrap();
+        let restored: PendingReport = serde_json::from_value(saved.clone()).unwrap();
+        let (before, after) = (report.due, restored.due);
+        assert!(before.max(after) - before.min(after) < Duration::from_secs(1));
+        assert_eq!(PendingReport { due: report.due, ..restored }, report);
+
+        saved.as_object_mut().unwrap().remove("carried");
+        let legacy: PendingReport = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(legacy.carried, None);
+
+        saved["due"] = (now_ms() - 1_000).into();
+        let restored: PendingReport = serde_json::from_value(saved).unwrap();
+        assert!(restored.due <= Instant::now(), "time spent stopped counts towards the deadline");
+    }
 
     #[test]
     fn the_first_fact_that_holds_is_the_phase() {
@@ -244,7 +348,7 @@ mod tests {
 
     #[test]
     fn a_report_is_overdue_only_while_nothing_runs_or_waits() {
-        let s = Settling { at: 0, why: SettleWhy::NoText };
+        let s = Settling { at: 0, why: SettleWhy::NoText, carried: None };
         assert!(!s.overdue(false, SETTLE_DEADLINE_MS - 1));
         assert!(s.overdue(false, SETTLE_DEADLINE_MS));
         assert!(!s.overdue(true, SETTLE_DEADLINE_MS * 4), "its turn is writing the report, or waits on someone");

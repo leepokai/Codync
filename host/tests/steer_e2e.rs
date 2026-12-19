@@ -356,8 +356,10 @@ async fn a_message_moved_first_takes_the_earlier_turn() {
         host.requests(&bot, "session/prompt").len() == 2 && idle(&host, &bot).await
     })
     .await;
-    let prompt = host.requests(&bot, "session/prompt")[1]["params"]["prompt"][0]["text"].to_string();
-    assert!(prompt.find("third") < prompt.find("second"), "{prompt}");
+    let requests = host.requests(&bot, "session/prompt");
+    let prompt = requests[1]["params"]["prompt"][0]["text"].as_str().unwrap();
+    let messages: Vec<_> = prompt.lines().filter(|line| matches!(*line, "second" | "third")).collect();
+    assert_eq!(messages, ["third", "second"], "{prompt}");
     let (second, third) = (entry(&host, &bot, &second).await, entry(&host, &bot, third.as_str().unwrap()).await);
     assert!(third["turn"].as_i64() < second["turn"].as_i64(), "turns follow the order they went out in");
     let reply = entries(&host, &bot).await.into_iter().rev().find(|e| e["data"]["final"] == true).unwrap();

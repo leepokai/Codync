@@ -76,9 +76,13 @@ impl Hub {
         v["fastModeSupport"] = rt.fast_mode.as_str().into();
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
-            v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, rt.agent(cfg)));
-            // Why side questions don't run for it on this computer (no OS sandbox holds its agent): every client shows
-            // it on `/side`. Absent where they run.
+            v["agentCommands"] = json!(crate::agent::bot::agent_commands(
+                &self.store,
+                &cfg.id,
+                rt.agent(cfg),
+                &crate::chat::context::enabled_skills(&self.store, cfg)
+            ));
+            // Why `/side` is unavailable to this bot; null where it runs.
             v["sideUnavailable"] = crate::chat::side::unavailable(&self.store, cfg).into();
             // How it stands to what shows it outside its chat (a Live Activity, an ongoing notification, a tray):
             // the chat's status with its work in the background, as the pushes say it.

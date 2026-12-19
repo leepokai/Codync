@@ -139,7 +139,7 @@ pub enum Event {
     SandboxStarted,
     /// An agent's sandbox couldn't be set up, so its turn didn't start: the kind and the failure's category.
     SandboxStartFailed,
-    /// Locked paths a sandboxed agent changed were put back after its turn (Linux): how many.
+    /// Locked paths differed from the sandbox's snapshot (Linux): restored and failed counts, and the cleanup reason.
     SandboxLockRestored,
     /// An outside app's thread at Auto took a turn at Ask: the OS sandbox can't hold its agent here.
     AppThreadAskWithoutSandbox,
@@ -229,6 +229,14 @@ pub enum Event {
     /// line naming the files) or `unchanged` (nothing it sees changed, nothing said); `held` when a session taken
     /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
     MemoryNotice,
+    SessionReopenSkillsRepaired,
+    /// A live shell server held a Windows agent after a failed reopen, once per failed reopen.
+    #[cfg(any(windows, test))]
+    SessionReopenDeferredForServer,
+    SessionReopenBackgroundWorkPreserved,
+    SessionReopenOtherSessionWorkPreserved,
+    ClaudeProfileSkillResendNeeded,
+    ClaudeTaskSkillResendNeeded,
     /// A bot's own folder became a git repository that keeps its versions (`agent::versions`).
     OwnFolderVersioned,
     /// Saving a version of a bot's own folder failed (`stage`).
@@ -275,6 +283,8 @@ pub enum Event {
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
     WorkflowScriptFailed,
+    /// A workflow agent step's result couldn't be saved; its session stays available for recovery.
+    WorkflowStepSaveFailed,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
     /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
     ChainPaused,
@@ -404,6 +414,9 @@ pub enum Event {
     /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
     /// `stopped`).
     ThreadBackground,
+    ThreadBackgroundLegacyEndRecovered,
+    ThreadBackgroundWorkflowReportRecovered,
+    ThreadBackgroundStateRestored,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
@@ -456,8 +469,11 @@ pub enum Event {
     OrphanDevServersStopped,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
     WorkRecalled,
-    /// Threads that last ended longer ago than the user keeps them were deleted (`count`, `days`) (`work::archive`).
+    /// Retention cleanup dropped old task rows (`count`, `days`, `default`) (`work::archive`).
     ThreadsDeleted,
+    /// One failed retention cleanup attempt for an expired thread (`error`).
+    ThreadExpiryFailed,
+    ThreadArchiveReadFailed,
     /// An app listed a page of older threads (`count`, `more`, `first`: the first page) (`olderThreads`).
     OlderThreadsListed,
     McpClientCreated,
@@ -544,6 +560,8 @@ pub enum Event {
     SkillInstalled,
     SkillRemoved,
     SkillWritten,
+    SkillSaveFailed,
+    StartupSkillAdoptionWriteFailed,
     /// A manager bot's `create_bot` or `update_bot`.
     TeamManaged,
     /// A computer call found another session's turn holding the computer (the computer lock).
@@ -800,6 +818,13 @@ impl Event {
             Self::ComputerRefused => "computer_refused",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
+            Self::SessionReopenSkillsRepaired => "session_reopen_skills_repaired",
+            #[cfg(any(windows, test))]
+            Self::SessionReopenDeferredForServer => "session_reopen_deferred_for_server",
+            Self::SessionReopenBackgroundWorkPreserved => "session_reopen_background_work_preserved",
+            Self::SessionReopenOtherSessionWorkPreserved => "session_reopen_other_session_work_preserved",
+            Self::ClaudeProfileSkillResendNeeded => "claude_profile_skill_resend_needed",
+            Self::ClaudeTaskSkillResendNeeded => "claude_task_skill_resend_needed",
             Self::OwnFolderVersioned => "own_folder_versioned",
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
@@ -826,6 +851,7 @@ impl Event {
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::WorkflowStepSaveFailed => "workflow_step_save_failed",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
@@ -876,6 +902,9 @@ impl Event {
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
+            Self::ThreadBackgroundLegacyEndRecovered => "thread_background_legacy_end_recovered",
+            Self::ThreadBackgroundWorkflowReportRecovered => "thread_background_workflow_report_recovered",
+            Self::ThreadBackgroundStateRestored => "thread_background_state_restored",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::ThreadSettled => "thread_settled",
@@ -897,6 +926,8 @@ impl Event {
             Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
+            Self::ThreadExpiryFailed => "thread_expiry_failed",
+            Self::ThreadArchiveReadFailed => "thread_archive_read_failed",
             Self::OlderThreadsListed => "older_threads_listed",
             Self::McpClientCreated => "mcp_client_created",
             Self::AccessMigrated => "access_migrated",
@@ -945,6 +976,8 @@ impl Event {
             Self::SkillInstalled => "skill_installed",
             Self::SkillRemoved => "skill_removed",
             Self::SkillWritten => "skill_written",
+            Self::SkillSaveFailed => "skill_save_failed",
+            Self::StartupSkillAdoptionWriteFailed => "startup_skill_adoption_write_failed",
             Self::TeamManaged => "team_managed",
             Self::ComputerLockWaited => "computer_lock_waited",
             Self::ArtifactPublished => "artifact_published",

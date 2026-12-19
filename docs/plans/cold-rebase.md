@@ -33,7 +33,8 @@ Both terms go into the shared names table ([file structure](../architecture/file
   `host/crates/agent/src/usage/claude.rs` (the rate-limit event).
 - [Usage limits](../features/usage-limits.md) and the [upstream agent pages](../upstream-agents/README.md).
 - [Remote computers](remote-computers-and-groups.md#a8-keeping-the-two-computers-apart): its `<computers>` update is
-  this plan's first warm patch (`kind="computers"`), agreed with that thread.
+  this plan's first warm patch (`kind="computers"`), proposed to that thread on 2026-12-19 and named so in its plan
+  (branch `codync/a`).
 
 ## What holds today
 
@@ -57,10 +58,12 @@ Codync already keeps much of a session append-only:
 
 One finding from this research: Claude Code keeps the system prompt it recorded on a session's first request, also
 after `--resume`. A new `--append-system-prompt` takes effect only after a compaction or in a new conversation
-([prompt caching: resuming a session](https://code.claude.com/docs/en/prompt-caching)). So the re-render
-`context::invalidate` asks for (after the move from the old memory) never reached a resumed Claude session.
-`mark_applied` still recorded it as applied and reset `announced`, so a profile change that session hadn't heard was
-dropped. The build fixes this as part of the Claude route ([per agent](#every-agent)).
+([prompt caching: resuming a session](https://code.claude.com/docs/en/prompt-caching)). By those docs, the re-render
+`context::invalidate` asks for (after the move from the old memory) wouldn't reach a resumed Claude session, while
+`mark_applied` records it as applied and resets `announced`, dropping a profile change that session hadn't heard.
+Unverified: before 2.1.265 any system-prompt flag turned the recording off, so older Claude Code builds did take the
+new prompt. The `warm-patch` scenario settles it ([verification](#verification)), and the build fixes `mark_applied`
+with the Claude route if it holds.
 
 ## The rule
 
@@ -71,7 +74,18 @@ At the start of every turn, for the session the turn uses (`ensure_session`):
    session opened with them.
 2. **Cold and at rest**: cold rebase, by the agent's route ([per agent](#every-agent)), when something changed since
    the opening (a fresh render differs from the snapshot, or the server set differs from the one the session opened
-   with). With nothing changed there is nothing to rebuild, so the turn goes on as today.
+   with). With nothing changed there is nothing to rebuild, so the turn goes on as today. A lossless route
+   (`reopen`, `servers`) runs for any change. A lossy one (`compact`, `fresh`) runs only for a change the conversation
+   can't simply be told: the server set, computers, the instructions, the profile. Memory alone never triggers one,
+   since a memory patch is a line pointing at the files and the bot already reads memory when it matters. Most cold
+   returns change only memory, so lossy rebases stay rare: the measurement is `cold_rebase` per route, per bot, per
+   day.
+
+A warm reopen (the agent stopped by its idle stop while the cache still holds, which Claude does after 10 minutes)
+sends the server set the session opened with, not the current one: names, commands and arguments as recorded, with
+ports and tokens filled in fresh. Today it sends `mcp_servers()` as it is now, so any drift (a connector, `.mcp.json`
+edited on disk, a renamed clash) lands on the first warm reopen and costs a cache write on agents that load tools
+upfront.
 
 **Cold** means the [cache expiry](#live-ttl) has passed: now ≥ the session's last model call + its TTL. A TTL known
 only as a bound (an agent that reports no cache figures) is cold once its upper bound has passed. A cache already lost
@@ -136,6 +150,10 @@ carried as an appended note. *Prefix* names what the change touches in the cache
 | 25 | Rollover (a large conversation gone cold, or long away) | a new session from a handoff | all | handoff card | unchanged, and it goes before a rebase |
 | 26 | *New session*, `/new` | a new session | all | fresh render | unchanged |
 | 27 | A thread's or group chat's session, a workflow step's | each has its own snapshot | as above | as above | the same rule per session, with its own TTL clock ([live TTL](#live-ttl)) |
+| 28 | A host update changes Codync's own MCP tool descriptions or server instructions | tools | tools | the next process start loads them; on a warm reopen (after the idle stop) a cache write on agents that load tools upfront | unavoidable, since the old host's servers are gone: a host update counts as a cold point for the rule, and the rebase folds whatever else waits |
+| 29 | The project's `.mcp.json` edited on disk | MCP set | tools | read again on every reopen (`project_settings::session_servers`) | warm reopen keeps the recorded set (above); warm patch `connectors`; folded in |
+| 30 | A server renamed to avoid a clash with the agent's own config (`mcp_names::avoid_clashes`) | MCP names | tools | renamed again on every reopen | warm reopen keeps the recorded names; folded in |
+| 31 | Composio turned on or off | the `composio` server | tools | in the set on the next start | as 7 |
 
 The safety rows (7 off, 14 off, 19, 20) stay immediate: "guide, don't fence" exempts permission and isolation
 boundaries ([overview](../architecture/overview.md#guide-agents-dont-fence-them)). A tool the user took away goes at
@@ -190,8 +208,9 @@ Those are their own prompt sections. Codync's profile still needs one of the rou
 
 ## Every agent
 
-Researched 2026-12-19 from each agent's official docs and source at its default branch (no agent installed or run
-on this computer); *unverified* marks what no source states. *Channel* is where Codync's instructions can live at
+Researched 2026-12-19 from each agent's official docs, its source at the default branch where it is public, and
+else its published package or binary read as text (strings of a binary, a minified bundle: the weakest source, so
+marked as such in the row). No agent was installed or run on this computer; *unverified* marks what no source states. *Channel* is where Codync's instructions can live at
 system level. Today every agent but Claude Code gets them in the first message: none advertises ACP `systemPrompt`
 (`Instructions` in `host/src/agent/bot/mod.rs`). *MCP* is whether a reopen in a new process takes a new
 `mcpServers`. *Tools* is upfront (a change rewrites the tool list) or deferred (tool search: a server added later
@@ -244,8 +263,12 @@ keep-warm pings ([option 5](idle-and-prompt-cache.md#options)): [decision 4](#de
 The rule, the idle stop, idle compaction and rollover all key off one per-session record, kept in `kv` as
 `cache.<bot>.<session>`:
 
-- `life`: `CacheLife`, which grows to `FiveMinutes`, `ThirtyMinutes`, `OneHour`, `OneDay` (Gemini implicit, OpenAI
-  24 h retention, DeepSeek's disk cache: best effort, so an upper bound);
+- `warm_for` and `cold_after`: two bounds, not one value. The cache is certainly still there until `last_call +
+  warm_for`, and certainly gone after `last_call + cold_after`. An exact signal makes them equal (Claude's usage: 5
+  minutes or an hour). A provider default is a lower bound only (OpenAI GPT-5.6+: at least 30 minutes, and the idle
+  plan measured Codex reading the cache after 107 and 345 minutes), so it sets `warm_for` and leaves `cold_after` at
+  the provider's longest (24 hours). Turns tighten both: a turn that read the cache after a gap raises `warm_for` to
+  that gap, and one that wrote its context in full lowers `cold_after` to it;
 - `source`: `usage` (the turn's own usage says what it wrote), `limits` (the account's state says), `setting` (what
   the agent was started with: `CLAUDE_CODE_PROMPT_CACHE_TTL`, `PI_CACHE_RETENTION`, Qwen's `cacheRetention`,
   OpenCode's `cache.ttl`, Codex's `prompt_cache_ttl`), `default` (the provider's documented default for the model),
@@ -253,7 +276,7 @@ The rule, the idle stop, idle compaction and rollover all key off one per-sessio
   with no cache figures and no documented TTL);
 - `last_call`: the end of the session's last model call (its last turn's end), which a hit or write refreshes.
 
-`expiry = last_call + life`. Per session, not per bot, since a thread, a group chat and the chat each have their own
+The expiry the [words](#words) name is `last_call + cold_after`: past it, the cache is gone. Per session, not per bot, since a thread, a group chat and the chat each have their own
 prefix. Each signal, best first:
 
 1. **The turn's own usage.** Claude Code's `result.usage.cache_creation` splits what a turn wrote by TTL
@@ -279,8 +302,8 @@ prefix. Each signal, best first:
 5. **Observed** (today's rule, from turns 6–55 minutes apart): for agents that report cache reads, where nothing
    above applies (Copilot, Amp, Droid, Mistral Vibe, Qoder, MiniMax, Cortex, Poolside, Devin).
 6. **Bound**: agents that report no cache figures and document no TTL (Cursor, Auggie, DeepSeek Harness, Kiro,
-   Doubao, Grok). Their cache is treated as warm until 24 hours after the last call, so a rebase never throws a warm
-   cache away. They get one rarely, after a day away.
+   Doubao, Grok). `cold_after` is 24 hours, so a rebase never throws a warm cache away. They get one rarely, after a day
+   away; their idle stop keeps today's fixed 30 minutes.
 
 No agent reports the TTL of what it wrote over ACP, and the ACP `Usage` type has no field for it. Copilot's SDK
 (`assistant.usage.cacheExpiresAt`), oh-my-pi and OpenCode know it but keep it to themselves. Claude Code's guess from
@@ -288,24 +311,29 @@ the sign-in goes: its usage says.
 
 Consumers:
 
-- **Cold rebase**: cold = `now ≥ expiry`.
-- **Idle stop** (`lifecycle.rs` `idle_stop`): `CacheLife` → `cache life + 5 minutes` becomes
-  `expiry + 5 minutes`, per session.
-- **Idle compaction and rollover** (`codync_mem::compaction`): read the same record instead of the per-bot
-  `cache.life.<bot>`, which goes (no legacy key kept).
+- **Cold rebase** reads the upper bound: cold = `now ≥ last_call + cold_after`, so it never throws a warm cache away.
+  An agent with only a bound waits a day for one.
+- **Idle stop** (`lifecycle.rs` `idle_stop`) reads the lower bound: `warm_for + 5 minutes` where `warm_for` is exact
+  or learned, else today's fixed 30 minutes. A 24-hour bound never holds a process: that would keep an agent running
+  a day for a cache the host can't see.
+- **Idle compaction** reads `warm_for` (it must run before the cache could expire). **Rollover** reads `cold_after` (it
+  starts over only once the cache is surely gone), falling back to today's five minutes where nothing is known, as
+  now. Both move from the per-bot `cache.life.<bot>` to the per-session record, and the old key goes (no legacy key
+  kept).
 - **Turn usage log** (`turn usage` in `host.log`) adds `life` and `source`.
 
 ## Analytics
 
 - `warm_patch`: `agent`, `kind`. Sent once per patch that went out.
-- `cold_rebase`: `agent`, `route` (`reopen`/`fork`/`compact`/`fresh`), `reasons` (the kinds folded in, plus `servers`),
+- `cold_rebase`: `agent`, `route` (`reopen`/`compact`/`fresh`/`servers`), `reasons` (the kinds folded in, plus `servers`),
   `outcome` (`done`/`failed`/`skipped`), and with `skipped` `held` (`turn`/`queue`/`background`/`threads`/`adopted`).
 - `turn_finished` adds `cache` (`read`: most of the input read from cache, `cold`: written in full, `none`: no cache
   figures), `cache_life`, `cache_life_source`, `patches`, and `rebased: true` on the first turn after a rebase. A
   rebased turn should be `cold`. A `read` one means it was rebased while the cache was still warm, which is the bug
   to watch.
-- A *Bug fixes* insight for the Claude re-render that was marked applied but ignored ([fixing a bug](../features/analytics.md#fixing-a-bug)):
-  `cold_rebase` `route: fork` on Claude with `outcome`, per app version.
+- If the `warm-patch` scenario confirms the Claude re-render that was marked applied but ignored, its fix gets a
+  *Bug fixes* insight ([fixing a bug](../features/analytics.md#fixing-a-bug)): `cold_rebase` on Claude by `route` and
+  `outcome`, per app version.
 
 ## Verification
 
@@ -358,7 +386,7 @@ One build, all of it, once the decisions are answered:
 6. **Docs**: [context and memory](../features/context-and-memory.md), [conversation runtime](../architecture/conversation-runtime.md),
    [prompt format](../architecture/prompt-format.md), [idle and prompt cache](idle-and-prompt-cache.md) (its TTL table
    moves here and its "unknown" rows are filled in), [analytics events](../reference/analytics-events.md), the
-   upstream pages. A patch version bump, with `codync-agent` and `codync-mem` raised.
+   upstream pages. A minor version bump (a new feature), with `codync-agent` and `codync-mem` raised.
 
 No client changes: nothing the apps show changes, and nothing crosses the wire (no `minApp`).
 
@@ -381,9 +409,11 @@ No client changes: nothing the apps show changes, and nothing crosses the wire (
    Kilo, Cline, OpenCode, oh-my-pi, Grok, Hermes, Droid, Amp, Auggie, Vibe, DeepSeek Harness, Kiro, Devin, Qoder,
    CodeBuddy, WorkBuddy, MiniMax, Cortex, Poolside, Doubao). Their profile can only be replaced by resetting the
    history:
-   - **A. `compact` or `fresh` at the cold point** (recommended): with patches pending and the cache cold, the
-     agent's own compaction runs (or a new session from Codync's carry where it has none), then the fresh profile goes
-     in. Lossy like any compaction, but the next message would have paid the whole context anyway.
+   - **A. `compact` or `fresh` at the cold point** (recommended): with a non-memory patch pending and the cache cold,
+     the agent's own compaction runs (or a new session from Codync's carry where it has none), then the fresh profile
+     goes in. Lossy like any compaction, but the next message would have paid the whole context anyway. Memory alone
+     never triggers it ([the rule](#the-rule)), so it runs only after a profile, instructions, computers, connectors or
+     settings change: on the order of once per such change, not once per return.
    - **B. `servers` only**: the server set is rebuilt at the cold point, and the profile patches stay appended until
      the next compaction, rollover or new session.
 3. **A compaction as a rebase point**: right after a compaction the conversation layer is rewritten, but the system

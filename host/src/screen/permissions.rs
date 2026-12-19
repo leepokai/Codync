@@ -38,7 +38,7 @@ impl Screen {
     async fn start_for_setup(&self) {
         let now = std::time::Instant::now();
         *self.setting_up.locked() = Some(now + DIALOG);
-        while self.link.locked().is_none() && self.health.locked().problem.is_none() && now.elapsed() < START {
+        while self.link.locked().is_none() && now.elapsed() < START {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
     }

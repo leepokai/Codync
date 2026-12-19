@@ -30,6 +30,15 @@ struct ScreenCapabilityTests {
         #expect(row.value == "Not available" && row.why == nil)
     }
 
+    @Test func aNewerHostsFeatureOrLevelLeavesTheRestReadable() throws {
+        let later = try screen("""
+        {"enabled":true,"capabilities":[{"feature":"later","level":"full"},{"feature":"computerUse","level":"later"},{"feature":"remoteScreen","level":"full"}]}
+        """)
+        #expect(later.enabled)
+        #expect(later.capabilityRow(.remoteScreen)?.value == "Ready")
+        #expect(later.capabilityRow(.computerUse)?.value == "Not available")
+    }
+
     @Test func useTheComputerReadsWhatBotsCanDoNotTheRemoteScreenSwitch() throws {
         let off = try screen("""
         {"platform":"linux","computerUse":true,"capabilities":[{"feature":"computerUse","level":"full"},{"feature":"remoteScreen","level":"full"}]}

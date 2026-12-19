@@ -154,12 +154,9 @@ const REOPENING: Duration = Duration::from_secs(15);
 async fn granted(hub: &Hub, bot: &str) -> Result<()> {
     let screen = &hub.screen;
     let restarting = || {
+        // Not connected: it may still start. A missing streaming package doesn't keep it from that.
         let portal = screen.status.locked().portal;
-        if screen.link.locked().is_some() {
-            portal == Some(PortalGrant::Reopening)
-        } else {
-            screen.health.locked().problem.is_none()
-        }
+        screen.link.locked().is_none() || portal == Some(PortalGrant::Reopening)
     };
     let until = tokio::time::Instant::now() + REOPENING;
     while !screen.computer_use() && restarting() && tokio::time::Instant::now() < until {

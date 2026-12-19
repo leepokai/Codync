@@ -9,10 +9,31 @@ pub(in crate::tui) struct Line {
     pub(in crate::tui) why: Option<String>,
 }
 
+const SET_UP: &str = "Set it up on that computer: Settings → Computer access";
+
+fn capability<'a>(screen: &'a Value, feature: &str) -> Option<&'a Value> {
+    screen["capabilities"].as_array()?.iter().find(|c| c["feature"] == feature)
+}
+
+/// *Use the computer* can't be turned on: this computer can't do it at all.
+pub(in crate::tui) fn impossible(screen: &Value) -> bool {
+    capability(screen, "computerUse").is_some_and(|c| {
+        c["level"] == "unsupported" && ["noDisplay", "noPortal", "systemTooOld"].iter().any(|r| c["reason"] == **r)
+    })
+}
+
 /// `feature`'s line; `None` before the host said.
 pub(in crate::tui) fn line(screen: &Value, feature: &str) -> Option<Line> {
-    let capability = screen["capabilities"].as_array()?.iter().find(|c| c["feature"] == feature)?;
     let plain = |value: &str| Some(Line { value: tr(value).into_owned(), why: None });
+    // An older host says only whether bots can act there.
+    if screen.is_object() && screen["capabilities"].is_null() && feature == "computerUse" {
+        return if screen["computerUse"] == true {
+            plain("Ready")
+        } else {
+            Some(Line { value: tr("Not available").into_owned(), why: Some(tr(SET_UP).into_owned()) })
+        };
+    }
+    let capability = capability(screen, feature)?;
     let unsupported = capability["level"] == "unsupported";
     // Switched off is a choice, not something missing.
     if feature == "remoteScreen" && screen["enabled"] != true && !unsupported {
@@ -30,9 +51,7 @@ fn why(capability: &Value, mac: bool) -> Option<String> {
         "asksAfterRestart" => "Asks for approval again after each restart",
         "noAccessibility" => "Can't type saved logins: accessibility is off",
         "remoteScreenOff" if mac => "Turn on Remote screen on that Mac",
-        "needsSetup" | "helperNotRunning" | "remoteScreenOff" => {
-            "Set it up on that computer: Settings → Computer access"
-        }
+        "needsSetup" | "helperNotRunning" | "remoteScreenOff" => SET_UP,
         "noDisplay" => "This computer has no screen",
         "noPortal" => "This desktop can't share its screen",
         "notOnWindows" => "Not on Windows yet",
@@ -99,5 +118,13 @@ mod tests {
         assert_eq!(status(&mac, true), "Not available: Turn on Remote screen on that Mac");
         assert_eq!(status(&mac, false), "Computer offline");
         assert_eq!(status(&Value::Null, true), "Checking computer access");
+    }
+
+    #[test]
+    fn an_older_host_says_whether_bots_can_act_there() {
+        assert_eq!(status(&json!({"platform": "macos", "computerUse": true}), true), "Ready");
+        let off = json!({"platform": "macos", "computerUse": false});
+        assert_eq!(status(&off, true), format!("Not available: {SET_UP}"));
+        assert!(line(&off, "remoteScreen").is_none() && !impossible(&off));
     }
 }

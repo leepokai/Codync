@@ -120,6 +120,8 @@ struct Facts {
     driver_installed: bool,
     accessibility: bool,
     helper: Helper,
+    /// What a picture still needs where the helper runs: it starts without its streaming plugins.
+    viewing: Option<Problem>,
 }
 
 impl Facts {
@@ -175,8 +177,12 @@ impl Facts {
         if !self.enabled && matches!(self.helper, Helper::Stopped) {
             return Ok(None);
         }
+        let status = self.helper()?;
+        if let Some(problem) = &self.viewing {
+            return Err(problem.clone());
+        }
         // Without input people can look and not control.
-        self.helper().map(|status| (!status.input).then_some(Reason::NeedsSetup))
+        Ok((!status.input).then_some(Reason::NeedsSetup))
     }
 
     fn capabilities(&self) -> [Capability; 2] {
@@ -210,10 +216,10 @@ impl Screen {
         };
         #[cfg(not(target_os = "linux"))]
         let (problem, accessibility) = (None, true);
-        let helper = match problem {
-            _ if connected => Helper::Connected(status),
-            Some(problem) => Helper::Broken(problem),
-            None => Helper::Stopped,
+        let (helper, viewing) = match problem {
+            _ if connected => (Helper::Connected(status), problem),
+            Some(problem) => (Helper::Broken(problem), None),
+            None => (Helper::Stopped, None),
         };
         Facts {
             os: OS,
@@ -231,6 +237,7 @@ impl Screen {
             driver_installed: codync_computer::cua::executable().is_some(),
             accessibility,
             helper,
+            viewing,
         }
         .capabilities()
     }
@@ -281,6 +288,7 @@ mod tests {
             driver_installed: true,
             accessibility: true,
             helper,
+            viewing: None,
         }
     }
 
@@ -324,6 +332,11 @@ mod tests {
         let x11 = Facts { enabled: false, ..facts(Os::Linux, true, Helper::Broken(missing)) };
         assert_eq!(answers(&x11), [FULL, not(Reason::GstreamerMissing)]);
         assert_eq!(x11.capabilities()[1].detail.as_deref(), Some("gstreamer1.0-nice"));
+        let connected = Facts {
+            viewing: Some(Problem { reason: Reason::GstreamerMissing, detail: None }),
+            ..facts(Os::Linux, true, Helper::Connected(granted()))
+        };
+        assert_eq!(answers(&connected), [FULL, not(Reason::GstreamerMissing)], "it runs, and can't send a picture");
         let silent = Facts { accessibility: false, ..facts(Os::Linux, true, Helper::Connected(granted())) };
         assert_eq!(answers(&silent), [partial(Reason::NoAccessibility), FULL]);
         let bare = Facts { driver_installed: false, ..windows };

@@ -47,6 +47,11 @@ fn learned(before: CacheTtl, usage: &Value, gap_ms: i64, same_prefix: bool) -> C
     before.learn(gap_ms, read, input, same_prefix)
 }
 
+/// `ttl` as the idle stop and idle compaction time themselves by ([`Actor::held_ttl`]).
+pub(super) fn held(ttl: CacheTtl) -> CacheTtl {
+    CacheTtl { warm_for: ttl.warm_for.min(CacheTtl::ONE_HOUR), ..ttl }
+}
+
 /// The provider's documented TTL for agent `backend`'s fixed provider; unknown where it depends on the model the user
 /// picked (learned from turns there).
 fn provider_default(backend: &str) -> CacheTtl {
@@ -101,8 +106,7 @@ impl Actor {
     /// The TTL the idle stop and idle compaction time themselves by: a bound past an hour (up to a day for Codex) holds no
     /// agent process and puts off no compaction that long.
     pub(super) fn held_ttl(&self) -> CacheTtl {
-        let ttl = self.cache_ttl();
-        CacheTtl { warm_for: ttl.warm_for.min(CacheTtl::ONE_HOUR), ..ttl }
+        held(self.cache_ttl())
     }
 
     /// What a session starts with before its turns say: Claude Code's setting, else its sign-in (an hour on a

@@ -373,27 +373,17 @@ mod tests {
         let wait = |main, warm, life| idle_stop(main, warm, life);
         let mins = |m| Duration::from_mins(m);
         let fixed = IdleStop { timer: IdleTimer::Fixed, after: IDLE };
-        assert_eq!(
-            wait(true, false, Some(CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage))),
-            IdleStop { timer: IdleTimer::CacheLife, after: mins(65) }
-        );
+        let hour = Some(CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage));
+        assert_eq!(wait(true, false, hour), IdleStop { timer: IdleTimer::CacheLife, after: mins(65) });
         assert_eq!(
             wait(true, false, Some(CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Usage))),
             IdleStop { timer: IdleTimer::CacheLife, after: mins(10) }
         );
         assert_eq!(wait(true, false, None), fixed, "an unknown cache life keeps 30 minutes");
         let warm = IdleStop { timer: IdleTimer::ResumeWarm, after: mins(10) };
-        assert_eq!(
-            wait(true, true, Some(CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage))),
-            warm,
-            "the cache carries the next message"
-        );
+        assert_eq!(wait(true, true, hour), warm, "the cache carries the next message");
         assert_eq!(wait(true, true, None), warm);
-        assert_eq!(
-            wait(false, true, Some(CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage))),
-            fixed,
-            "threads keep theirs"
-        );
+        assert_eq!(wait(false, true, hour), fixed, "threads keep theirs");
     }
 
     #[test]

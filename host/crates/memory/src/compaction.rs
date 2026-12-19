@@ -9,7 +9,7 @@ mod threshold;
 
 pub use threshold::{Sizes, Threshold, sizes};
 
-pub use crate::cache_ttl::{CacheTtl, Source as TtlSource};
+use crate::cache_ttl::CacheTtl;
 use serde::{Deserialize, Serialize};
 
 const MINUTE_MS: i64 = 60_000;
@@ -271,6 +271,7 @@ impl Handoff<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cache_ttl::Source as TtlSource;
 
     const HOUR: CacheTtl = CacheTtl { warm_for: HOUR_MS, cold_after: Some(HOUR_MS), source: TtlSource::Usage };
     const FIVE: CacheTtl =

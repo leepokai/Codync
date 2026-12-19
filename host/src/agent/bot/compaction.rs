@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use super::cache_ttl::held;
 use super::fallback::context_window;
 use super::{Actor, Adapter, Conn, Done, Instructions, Queued};
 use crate::agent::fallback::login;
@@ -410,14 +411,14 @@ impl Actor {
             return;
         }
         let now = now_ms();
-        let life = self.cache_ttl();
+        let ttl = self.cache_ttl();
         let at = self.threshold();
         if self.compacts_here()
-            && rules::while_idle(&c, at, self.idle_compaction(), self.held_ttl(), now) == Decision::Compact
+            && rules::while_idle(&c, at, self.idle_compaction(), held(ttl), now) == Decision::Compact
         {
             self.queue.push_back(Queued::Compact { idle: true });
-        } else if rules::rollover_due(&c, at, life, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
-            let reason = if life.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
+        } else if rules::rollover_due(&c, at, ttl, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
+            let reason = if ttl.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
             self.draft_handoff(&sid, reason);
         }
     }
@@ -511,10 +512,10 @@ impl Actor {
             && handoff::pending(&self.hub.store, &self.cfg.id).is_none()
         {
             let c = self.settle_kept(&sid);
-            let life = self.cache_ttl();
-            if rules::rollover_due(&c, self.threshold(), life, now_ms()) {
+            let ttl = self.cache_ttl();
+            if rules::rollover_due(&c, self.threshold(), ttl, now_ms()) {
                 let reason =
-                    if life.cold(now_ms() - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
+                    if ttl.cold(now_ms() - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
                 self.draft_handoff(&sid, reason);
             }
         }
@@ -551,6 +552,7 @@ fn summary_missing(adapter: Adapter, notice: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codync_mem::cache_ttl::{CacheTtl, Source};
 
     #[test]
     fn only_claudes_compaction_is_missing_a_summary_it_never_sent() {
@@ -606,12 +608,8 @@ mod tests {
             "any agent that told its window"
         );
         let cold = Conversation { used: 150_000, size: 1_000_000, last_turn: 1, ..Conversation::default() };
-        assert!(!rules::rollover_due(
-            &cold,
-            threshold(&store, &cfg, None),
-            codync_mem::cache_ttl::CacheTtl::exact(5 * 60_000, codync_mem::cache_ttl::Source::Usage),
-            2 * 3_600_000
-        ));
+        let five = CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Usage);
+        assert!(!rules::rollover_due(&cold, threshold(&store, &cfg, None), five, 2 * 3_600_000));
         std::fs::remove_file(&path).ok();
     }
 }

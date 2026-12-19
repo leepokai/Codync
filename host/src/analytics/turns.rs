@@ -788,6 +788,7 @@ pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codync_mem::cache_ttl::{CacheTtl, Source};
 
     #[test]
     fn a_failed_turn_names_its_kind_not_its_text() {
@@ -882,11 +883,7 @@ mod tests {
             turbo: TurboTurn::Off,
             cache: None,
         };
-        let codex = codync_mem::cache_ttl::CacheTtl::between(
-            30 * 60_000,
-            Some(codync_mem::cache_ttl::CacheTtl::ONE_DAY),
-            codync_mem::cache_ttl::Source::Default,
-        );
+        let codex = CacheTtl::between(30 * 60_000, Some(CacheTtl::ONE_DAY), Source::Default);
         turn_finished(&hub, &own, TurnEnd { cache: Some(codex), ..turn });
         turn_finished(&hub, &thread, turn);
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");

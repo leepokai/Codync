@@ -10,6 +10,8 @@ export type PageMinimumWindow = Pick<
   on(event: 'ready-to-show' | 'show' | 'resize', listener: () => void): unknown
 }
 
+const sameSize = (a: Size, b: Size) => a[0] === b[0] && a[1] === b[1]
+
 const validSize = (size: Size) =>
   Array.isArray(size) && Number.isFinite(size[0]) && Number.isFinite(size[1]) && size[0] > 0 && size[1] > 0
 
@@ -22,6 +24,9 @@ const validSize = (size: Size) =>
  */
 export function holdPageMinimum(win: PageMinimumWindow, track: (event: AnalyticsEvent) => void) {
   let reported = false
+  // After we grow the window to a new minimum, ignore resize callbacks that still report the pre-growth page size
+  // while Chromium's async visual-properties update is in flight.
+  let pendingPage: Size | null = null
   const pageSize = () => win.webContents.executeJavaScript('[innerWidth, innerHeight]') as Promise<Size>
   const skip = () => win.isDestroyed() || win.isMinimized() || win.isFullScreen()
   const measure = async (): Promise<{ frame: Size; page: Size } | null> => {
@@ -38,13 +43,16 @@ export function holdPageMinimum(win: PageMinimumWindow, track: (event: Analytics
   const applyFrame = (frame: Size, page: Size) => {
     const [width, height] = frameMinimum(frame, page)
     const [curMinWidth, curMinHeight] = win.getMinimumSize()
-    if (width === curMinWidth && height === curMinHeight) return
+    if (width === curMinWidth && height === curMinHeight) return false
     win.setMinimumSize(width, height)
     if (frame[0] < width || frame[1] < height) {
+      pendingPage = page
       win.setSize(Math.max(frame[0], width), Math.max(frame[1], height))
     }
+    return true
   }
   const apply = async () => {
+    pendingPage = null
     const measured = await measure()
     if (measured) applyFrame(measured.frame, measured.page)
   }
@@ -54,12 +62,16 @@ export function holdPageMinimum(win: PageMinimumWindow, track: (event: Analytics
     const [width, height] = win.getSize()
     if (width > minWidth && height > minHeight) return
     const measured = await measure()
-    if (!measured || !pageBelowFloor(measured.page)) return
-    if (!reported) track({ event: 'chat_window_page_short' })
-    reported = true
-    applyFrame(measured.frame, measured.page)
+    if (!measured) return
+    if (pendingPage && sameSize(measured.page, pendingPage)) return
+    pendingPage = null
+    if (!pageBelowFloor(measured.page)) return
+    if (applyFrame(measured.frame, measured.page) && !reported) {
+      track({ event: 'chat_window_page_short' })
+      reported = true
+    }
   }
-  // eslint-disable-next-line no-restricted-syntax -- a page that is reloading or gone has no size to read; the next load or resize measures again
+  // eslint-disable-next-line no-restricted-syntax -- a page that is reloading or gone has no size to read; the next show or resize measures again
   const run = (step: () => Promise<void>) => () => void step().catch(() => {})
   // The page has its size once it first paints; `show` again because Linux adds its frame when the window maps.
   win.on('ready-to-show', run(apply))

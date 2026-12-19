@@ -5,7 +5,8 @@ Cloudflare Worker for accounts and the off-LAN relay (spec: [docs/reference/remo
 - **`/v1` API** (`src/api.ts`, route groups in `src/routes/`): Clerk-authenticated account routes (devices, claims, computers, access
   requests, grants), `Codync-Sig`-authenticated host routes (`/v1/host/*`), the Clerk webhook, and a
   15-minute cron that expires requests and prunes nonces, a 5-minute cron that runs the release gate
-  while a release waits behind GitHub's latest mark or the Homebrew tap trails it (`src/release-gate.ts`), and the public routine
+  while a release waits behind GitHub's latest mark or the Homebrew tap trails it (`src/release-gate.ts`), on dev a daily cron for
+  [idle dev accounts](../docs/guides/dev-app.md#idle-dev-accounts) (`src/idle-accounts.ts`), and the public routine
   webhook route `POST /v1/hooks/:computerId/:routineId` (spec §7.8). D1 schema: `migrations/` (later files rebuild some tables).
 - **Cloud assistant connector** (`src/routes/assistant.ts`, spec §7.9): the MCP server at `mcp.codync.dev/mcp`
   (dev `dev-mcp.codync.dev`, same Worker) that ChatGPT, Claude and other MCP clients sign in to with the Codync

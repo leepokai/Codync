@@ -186,6 +186,9 @@ pub enum ApprovalsStage {
     /// A bot's stored mode was an agent's that its new agent lacks, and it was rewritten to the stand-in it runs in, so
     /// every client shows the mode in effect.
     StandIn,
+    /// The agent began a turn by itself on a side session its conversation holds, and its session didn't take the hold
+    /// in time: the turn was stopped.
+    OwnTurn,
 }
 
 /// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
@@ -223,6 +226,7 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Save => "save",
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
+        ApprovalsStage::OwnTurn => "own_turn",
     };
     p.insert("stage".into(), stage.into());
     capture(hub, Event::ApprovalsSyncFailed, p);

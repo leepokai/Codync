@@ -396,6 +396,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
     This one follows *Compact while idle* rather than the threshold: under Auto too, once the context is over
     Early's 100k (or the size the user set).
+    Being replaced by the idle rebase, which also folds in what changed since the session opened
+    ([warm patch and rebase](../plans/cold-rebase.md#the-rule)).
 
   It runs as a hidden turn: dreaming first, then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose
   keep-list is its

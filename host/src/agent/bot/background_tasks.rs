@@ -3,8 +3,9 @@
 //! in the thread, and the turn the agent begins by itself once such work ends is a turn of the thread's, whose last
 //! message is the task's report when nothing else still runs.
 
-use super::{Actor, Done};
+use super::{Actor, Done, inflight};
 use crate::analytics::{self, Event as Analytics};
+use crate::chat::team::Hold;
 use crate::chat::work::{self, SettleWhy};
 use crate::hub::{BackgroundKind, BackgroundTask, BotStatus};
 use codync_agent::acp::RpcError;
@@ -89,6 +90,23 @@ impl Actor {
         awaited(&background, self.hub.dev_servers.agent_serving_commands(&self.cfg.id).await)
     }
 
+    /// A thread's turn ends: while its agent still runs something, or is about to begin a turn about what that said,
+    /// what held this turn holds that one too ([`inflight::background_hold`]).
+    pub(super) fn keep_background_hold(&self) {
+        if !self.cfg.is_thread() {
+            return;
+        }
+        let (store, id) = (&self.hub.store, &self.cfg.id);
+        let hold = if self.runs_in_background() || self.own_turn_due.is_some() {
+            inflight::background_hold(store, id).joined(self.hub.ceilings.held(id))
+        } else {
+            Hold::FREE
+        };
+        if let Err(error) = inflight::keep_background_hold(store, id, hold) {
+            tracing::warn!(bot = %id, error = format!("{error:#}"), "couldn't keep what holds background work");
+        }
+    }
+
     async fn background_ended(&mut self, id: &str, end: TaskEnd) {
         let mut ended = None;
         self.hub.set_runtime(&self.cfg.id, |r| {
@@ -142,6 +160,13 @@ impl Actor {
             self.agent_turn = Some(AgentTurn::Joined(id));
             return;
         }
+        // It goes on with what the turns before it read and left running, so it is held as they were, and to the rules
+        // as they are now.
+        let left = inflight::background_hold(&self.hub.store, &self.cfg.id);
+        self.turn_carried = Some(left.joined(self.hub.ceilings.held(&self.cfg.id)));
+        self.hold_turn();
+        self.own_turn_unheld = self.hub.ceilings.holds(&self.cfg.id);
+        self.side_turn_began("self");
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
         self.agent_turn = Some(AgentTurn::Own(id));
@@ -226,6 +251,26 @@ impl Actor {
         }
     }
 
+    /// The agent's own turn on a held side session: its live session takes the hold now, as a queued turn's does before
+    /// it starts, since the mode it was left in may approve tools by itself. A Turbo process can't be lowered: it is
+    /// retired, which ends the turn; a session that doesn't switch in time is stopped.
+    pub(super) async fn hold_own_turn(&mut self) {
+        if !std::mem::take(&mut self.own_turn_unheld) || !matches!(self.agent_turn, Some(AgentTurn::Own(_))) {
+            return;
+        }
+        self.enforce_turn_turbo_boundary().await;
+        let Some(sid) = self.turn_session.clone().filter(|_| self.conn.is_some()) else { return };
+        let switched = tokio::time::timeout(super::modes::MID_TURN_SWITCH, self.sync_mode(&sid)).await;
+        let switched = switched.unwrap_or_else(|_| Err(anyhow::anyhow!("no answer in time")));
+        if let Err(error) = switched {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "stopping an own turn that couldn't be held");
+            analytics::approvals_sync_failed(&self.hub, analytics::ApprovalsStage::OwnTurn);
+            if let Some(conn) = &self.conn {
+                let _ = conn.acp.session(&sid).cancel().await;
+            }
+        }
+    }
+
     pub(super) fn capture(&self, kind: BackgroundKind, outcome: &str) {
         let properties = json!({"agent": self.cfg.backend, "kind": kind, "outcome": outcome});
         analytics::capture(&self.hub, Analytics::ThreadBackground, properties.as_object().cloned().unwrap_or_default());
@@ -274,6 +319,40 @@ mod tests {
         assert!(!awaited(&[], 0));
         let workflow = BackgroundTask { kind: BackgroundKind::Workflow, ..shell("review") };
         assert!(awaited(&[shell("npm run dev"), workflow], 1));
+    }
+
+    /// A held turn leaves work running; a free turn comes and goes before the agent begins one of its own about that
+    /// work, also on the next host: the agent's is held as the one that started the work was.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_the_agent_begins_itself_is_held_as_the_turn_that_left_its_work() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        use codync_network::Access;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-own-turn-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("thread-own", &dir, Some("owner"), false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let id = actor.cfg.id.clone();
+        let own_turn_at = |actor: &mut Actor| {
+            actor.turn = None;
+            actor.turn_carried = None;
+            actor.hold_turn();
+            assert!(!hub.ceilings.holds(&id), "the turn between is free");
+            actor.agent_turn_began("own".into(), None);
+            hub.ceilings.held(&id).carried
+        };
+        hub.set_runtime(&id, |r| r.background = vec![shell("build")]);
+        actor.turn_carried = Some(Hold::message(Access::Ask));
+        actor.hold_turn();
+        actor.keep_background_hold();
+        assert_eq!(own_turn_at(actor), Access::Ask);
+        // Nothing runs any more as it ends: the next one starts from nothing.
+        hub.set_runtime(&id, |r| r.background.clear());
+        actor.agent_turn = None;
+        actor.keep_background_hold();
+        assert_eq!(own_turn_at(actor), Access::Allow);
     }
 
     #[test]

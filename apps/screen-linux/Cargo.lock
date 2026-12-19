@@ -293,6 +293,7 @@ dependencies = [
  "ashpd",
  "atspi",
  "base64",
+ "codync-screen-protocol",
  "dirs",
  "futures-util",
  "gstreamer",
@@ -306,6 +307,14 @@ dependencies = [
  "tracing-subscriber",
  "x11rb",
  "zbus",
+]
+
+[[package]]
+name = "codync-screen-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

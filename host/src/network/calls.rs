@@ -116,16 +116,16 @@ fn reach(hub: &Hub, computer: &str) -> Result<(Slot, String), CallError> {
         Some(n) => vec![hub.network.slot(Some(n)).map_err(|e| CallError::Refused(format!("{e:#}")))?],
         None => hub.network.slots(),
     };
-    let found: Vec<Slot> = slots
+    let mut found: Vec<(Slot, String)> = slots
         .into_iter()
-        .filter(|s| s.node.directory().iter().any(|p| !p.me && p.name.eq_ignore_ascii_case(name)))
+        .filter_map(|s| {
+            let peer = s.node.directory().into_iter().find(|p| !p.me && p.name.eq_ignore_ascii_case(name))?;
+            Some((s, peer.name))
+        })
         .collect();
-    match &found[..] {
-        [] => Err(CallError::Refused(format!("no computer called {computer} in this computer's networks"))),
-        [only] => {
-            let exact = only.node.directory().into_iter().find(|p| p.name.eq_ignore_ascii_case(name));
-            Ok((only.clone(), exact.map_or_else(|| name.to_owned(), |p| p.name)))
-        }
+    match found.len() {
+        0 => Err(CallError::Refused(format!("no computer called {computer} in this computer's networks"))),
+        1 => Ok(found.remove(0)),
         _ => Err(CallError::Refused(format!(
             "more than one network has a computer called {name}: name it as {name}.<network>"
         ))),
@@ -150,17 +150,19 @@ pub async fn ask(
     limit: Duration,
 ) -> Result<(Value, Vec<u8>), CallError> {
     let started = Instant::now();
-    let answer = tokio::time::timeout(limit, async {
+    let answered = tokio::time::timeout(limit, async {
         let calling = call(hub, computer, caller, op, args).await?;
         calling.finish(max).await
     })
     .await;
-    let timed_out = answer.is_err();
-    let answer = answer
-        .unwrap_or_else(|_| Err(CallError::Lost(format!("{computer} didn't answer within {} s", limit.as_secs()))));
+    let (answer, outcome) = if let Ok(answer) = answered {
+        let outcome = answer.as_ref().map(|_| ()).map_err(CallOutcome::of);
+        (answer, outcome)
+    } else {
+        let lost = CallError::Lost(format!("{computer} didn't answer within {} s", limit.as_secs()));
+        (Err(lost), Err(CallOutcome::Timeout))
+    };
     let size = answer.as_ref().map_or(0, |(_, data)| data.len());
-    let outcome =
-        if timed_out { Err(CallOutcome::Timeout) } else { answer.as_ref().map(|_| ()).map_err(CallOutcome::of) };
     crate::analytics::remote_call(hub, op, outcome, started.elapsed(), size);
     answer
 }

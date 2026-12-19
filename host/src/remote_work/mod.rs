@@ -32,13 +32,13 @@ pub async fn serve(hub: &Hub, op: Op, incoming: Incoming) {
     let Incoming { network, call } = incoming;
     let computer_id = call.peer.to_string();
     let bot = call.caller.agent.clone();
-    let (served, answer) = match op {
-        Op::Grants => (Served::Ok, Ok(state_for(hub, &computer_id, &bot))),
-        Op::Revoke => match revoke_own(hub, &network, &computer_id, &call.computer, &bot) {
-            Ok(()) => (Served::Ok, Ok(json!({}))),
-            Err(error) => (Served::Failed, Err(format!("{error:#}"))),
-        },
+    let answer = match op {
+        Op::Grants => Ok(state_for(hub, &computer_id, &bot)),
+        Op::Revoke => revoke_own(hub, &network, &computer_id, &call.computer, &bot)
+            .map(|()| json!({}))
+            .map_err(|error| format!("{error:#}")),
     };
+    let served = if answer.is_ok() { Served::Ok } else { Served::Failed };
     if op != Op::Grants {
         record(hub, &network, &call.computer, &computer_id, &bot, op.as_str(), "", served);
     }

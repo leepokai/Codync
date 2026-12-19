@@ -5,7 +5,7 @@ use super::{Event, capture};
 use crate::hub::Hub;
 use crate::network::calls::{CallOutcome, Op};
 use crate::remote_work::Served;
-use crate::remote_work::grants::{Changed, Grant};
+use crate::remote_work::grants::{ANY_BOT, Changed, Grant};
 use serde_json::json;
 use std::time::Duration;
 
@@ -36,7 +36,7 @@ pub fn remote_grant_changed(hub: &Hub, changed: &Changed) {
     let p = json!({
         "now": gives(after),
         "before": gives(changed.before.as_ref()),
-        "allBots": after.or(changed.before.as_ref()).is_some_and(|g| g.bot == crate::remote_work::grants::ANY_BOT),
+        "allBots": after.or(changed.before.as_ref()).is_some_and(|g| g.bot == ANY_BOT),
         "folders": after.map_or(0, |g| g.folders.len()),
     });
     capture(hub, Event::RemoteGrantChanged, p.as_object().cloned().unwrap_or_default());

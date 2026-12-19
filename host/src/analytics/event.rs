@@ -340,7 +340,8 @@ pub enum Event {
     ProjectMcpFailed,
     /// A connector a bot has on went without in its chat (`stage`: `missing`, its command isn't on this computer;
     /// `credentials` | `start`, `codync-host mcp local` couldn't start it; `runtime`: `docker` | `npx` | `uvx` | `dnx`
-    /// | `custom`; `market::unavailable`).
+    /// | `custom`; on `missing`, `program`: `name` | `path` | `drive_relative`, the last a Windows command split with
+    /// POSIX rules, #1267, fixed in 2.65.0; `market::unavailable`).
     ConnectorUnavailable,
     /// A remote connector's sign-in ended on its own, so it shows as signed out until the user signs in again
     /// (`connector`: catalog name or `custom`; `reason`: `no_refresh_token` | `revoked` | `unregistered` | `keeper`;

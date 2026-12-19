@@ -35,6 +35,7 @@ import { BotExport } from './bot-import'
 import { FileDownloads } from './file-downloads'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
+import { RemoteComputerCalls } from './bot-computers'
 import { BotSync, sleep } from './bot-sync'
 import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
 import { canRecall, canRecallStopped, refusalText, stopNotice, type RecallAnswer } from '@shared/recall'
@@ -74,6 +75,8 @@ export class BotStore extends BotSync {
   readonly fileDownloads = new FileDownloads(() => this.changed())
   readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly devServers = new DevServerCommands((op) => this.perform(op), (op) => this.withLink(op))
+  /** A bot's other computers (`botComputers` and the calls that change them). */
+  readonly remoteComputers = new RemoteComputerCalls((op) => this.withLink(op))
   readonly botExport = new BotExport(this)
 
   override retire() { this.fileDownloads.retire(); super.retire() }

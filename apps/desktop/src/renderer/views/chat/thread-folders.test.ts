@@ -35,3 +35,9 @@ test('a thread without a bot sends no folder where the host makes its own, the h
   assert.deepEqual(wire(sentSetup({ backend: 'claude', cwd: '/home' }, { ...plain, hostChooses: true })), { backend: 'claude', cwd: '/home' }, 'the home folder picked goes')
   assert.deepEqual(wire(sentSetup({ backend: 'claude', place: 'here' }, { ...plain, hostChooses: true })), { backend: 'claude' })
 })
+
+test("a thread in a folder on another computer sends that folder and its place, and no folder here", () => {
+  const remote = { computer: 'vps', path: '/srv/app' }
+  assert.deepEqual(sentSetup({ remote, place: 'worktree' }, { offered: true, plain: false, home: '/Users/u', hostChooses: false }), { remote, place: 'worktree' })
+  assert.deepEqual(sentSetup({ remote }, { offered: true, plain: false, home: '/Users/u', hostChooses: false }), { remote })
+})

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@shared/models'
-import { permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, settledAs } from './requests.ts'
+import { grantOptionLabel, isGrantRequest, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, settledAs } from './requests.ts'
 
 test('an MCP tool reads as its name in words and its server', () => {
   assert.deepEqual(requestName('memory-read_memory: read_memory'), { name: 'Read memory', source: 'memory', literal: false })
@@ -82,4 +82,17 @@ test('settled approvals fold together only when they ended in the same named opt
   assert.equal(settledAs(entry('session')), settledAs(entry('session')))
   assert.notEqual(settledAs(entry('session')), settledAs(entry('forever')))
   assert.equal(settledAs(entry('session', 'pending')), null)
+})
+
+test("a grant request's card (Codync's approval_card for a remoteGrant action) answers Allow or Decline", () => {
+  // host/src/agent/bot/updates.rs `approval_card`: options without names, so each client labels them.
+  const card = {
+    title: 'lead on laptop asks to use this computer: files, shell', toolKind: 'other', detail: 'Files: reads and changes files in /srv/app.',
+    options: [{ optionId: 'allow', name: '', kind: 'allow_once' }, { optionId: 'deny', name: '', kind: 'reject_once' }],
+    status: 'pending', actionKind: 'remoteGrant',
+  }
+  assert.equal(isGrantRequest(card), true)
+  assert.equal(isGrantRequest({ ...card, actionKind: 'devServer' }), false)
+  assert.equal(isGrantRequest({}), false)
+  assert.deepEqual(card.options.map((o) => grantOptionLabel(o, (s) => s)), ['Allow', 'Decline'])
 })

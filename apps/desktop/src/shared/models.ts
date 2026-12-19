@@ -682,6 +682,9 @@ export interface EntryData {
   forUser?: { message?: string }
   /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
   askedAgain?: boolean
+  /** permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
+   * asks to use this one); absent for an agent's request, and from a host that doesn't say. */
+  actionKind?: string
   command?: string
   detail?: string
   cwd?: string
@@ -938,6 +941,8 @@ export interface ScreenState {
   displays: ScreenDisplay[]
   userControl: boolean
   agentBot?: string | null
+  /** Who `agentBot` is, for one that isn't a bot here (another computer's: "lead on laptop"); null from older hosts. */
+  agentName?: string | null
   /** Bots with computer use can act here (Windows: always; elsewhere Remote screen is on). */
   computerUse: boolean
   viewers: number
@@ -955,6 +960,7 @@ export function normalizeScreen(raw: Partial<ScreenState> | undefined | null): S
     displays: raw.displays ?? [],
     userControl: raw.userControl ?? false,
     agentBot: raw.agentBot ?? null,
+    agentName: raw.agentName ?? null,
     computerUse: raw.computerUse ?? false,
     viewers: raw.viewers ?? 0,
   }

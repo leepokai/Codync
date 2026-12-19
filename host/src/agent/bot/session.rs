@@ -299,7 +299,7 @@ impl Actor {
         // through an update) stops first.
         let sandbox = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg);
         // The agent the turn settled on (a fallback's) may not be the one its ceiling was set for.
-        self.hold_to_ceiling();
+        self.hold_turn();
         if self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox != crate::sandbox::Profile::Off)) {
             self.kill_agent().await;
         }

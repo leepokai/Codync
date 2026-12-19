@@ -245,7 +245,8 @@ async fn ask_member(
         }
     };
     let members = members(hub, group);
-    let (prompt, shown) = ask(hub, group, &members, member, lane, (fresh, what.hold), what.lead.as_deref())?;
+    // What it reads may raise its hold: worked out as its turn starts ([`refresh`]), from what is unread then.
+    let (prompt, shown, _) = ask(hub, group, &members, member, lane, (fresh, what.hold), what.lead.as_deref())?;
     asked.insert(member.id.clone(), shown);
     let (reply, answer) = oneshot::channel();
     let kind = what.kind;
@@ -385,10 +386,7 @@ pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
     let group = group(hub, &turn.lane.chat)?;
     let members = members(hub, &group);
     let me = members.iter().find(|m| m.id == me).ok_or_else(|| anyhow!("no longer in the group"))?;
-    if group.conversation.is_some() {
-        turn.asked.hold = raised(hub, &turn.lane, &me.id, turn.fresh, turn.asked.hold)?;
-    }
-    (turn.prompt, turn.shown) =
+    (turn.prompt, turn.shown, turn.asked.hold) =
         ask(hub, &group, &members, me, &turn.lane, (turn.fresh, turn.asked.hold), turn.asked.lead.as_deref())?;
     if turn.asked.kind == TurnKind::Room {
         turn.answers = answers(&since_last_user_message(hub, &turn.lane)?);
@@ -396,12 +394,11 @@ pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
     Ok(())
 }
 
-/// `hold` made as strict as every message `me`'s side session is about to read in its conversation, quoted ones
-/// included: it reads all their words, so the turn is held as each one is.
-fn raised(hub: &Hub, lane: &Lane, me: &str, fresh: bool, hold: Hold) -> Result<Hold> {
-    let lines = unread(hub, lane, me, fresh)?;
+/// `hold` made as strict as every message in `lines`, which a side session is about to read, and those they quote: it
+/// reads all their words, so its turn is held as each one is.
+fn raised(hub: &Hub, lines: &[Entry], hold: Hold) -> Hold {
     let quotes = lines.iter().filter_map(|e| hub.store.entry(e.data["replyTo"]["id"].as_str()?));
-    Ok(lines.iter().map(held_at).chain(quotes.map(|e| held_at(&e))).fold(hold, |h, at| h.joined(Hold::message(at))))
+    lines.iter().map(held_at).chain(quotes.map(|e| held_at(&e))).fold(hold, |h, at| h.joined(Hold::message(at)))
 }
 
 /// The messages in `lane` a turn of `me`'s shows: those since it last spoke; a `fresh` session, which knows nothing of
@@ -426,9 +423,11 @@ fn ask(
     lane: &Lane,
     (fresh, hold): (bool, Hold),
     lead: Option<&str>,
-) -> Result<(String, i64)> {
+) -> Result<(String, i64, Hold)> {
     let shown = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
-    Ok((member_prompt(hub, group, members, me, lane, (fresh, hold), lead)?, shown))
+    let lines = unread(hub, lane, &me.id, fresh)?;
+    let hold = if group.conversation.is_some() { raised(hub, &lines, hold) } else { hold };
+    Ok((member_prompt(hub, group, members, me, lane, (&lines, hold), lead), shown, hold))
 }
 
 /// The skills any of the group's members has on: what a `/<id>` in the room can ask for.
@@ -569,9 +568,9 @@ fn member_prompt(
     members: &[BotConfig],
     me: &BotConfig,
     lane: &Lane,
-    (fresh, hold): (bool, Hold),
+    (lines, hold): (&[Entry], Hold),
     lead: Option<&str>,
-) -> Result<String> {
+) -> String {
     let peers: Vec<&BotConfig> = members.iter().filter(|m| m.id != me.id).collect();
     let away = group.conversation.as_ref().and_then(|c| c.peer.as_ref());
     let peer_names = if let Some(peer) = away {
@@ -625,7 +624,6 @@ fn member_prompt(
         out.push(work);
         out.push(String::new());
     }
-    let lines = unread(hub, lane, &me.id, fresh)?;
     let room = Element::new(Tag::GroupChat).attr("name", &group.name).attr("with", &peer_names);
     let room = if lines.is_empty() {
         room.ours("No new messages in the room since your last turn.")
@@ -664,7 +662,7 @@ fn member_prompt(
             me.name
         )),
     }
-    Ok(out.join("\n"))
+    out.join("\n")
 }
 
 /// What a turn reads of a room message held further than it: that it is there, never its words, which wait for a turn

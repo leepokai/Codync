@@ -1021,29 +1021,32 @@ async fn an_answer_from_a_held_turn_keeps_its_hold_past_a_freer_conversation() {
     f.shutdown().await;
 }
 
-/// A thread of the recipient's answers by `replyTo` from a turn held to Ask (it read a reply from a computer under Ask):
-/// the answer goes on at the thread's level, not the side session's, and stays marked so in the conversation.
+/// A thread of the recipient's, or its side session, answers by `replyTo` from a turn held to Ask (it read a reply from
+/// a computer under Ask): the answer goes on at that turn's level and stays marked so in the conversation.
 #[tokio::test]
-async fn an_answer_from_a_held_thread_keeps_the_threads_hold() {
-    let f = Fixture::new();
-    f.careful("a");
-    let receipt = f.message("BLOCK work").unwrap();
-    let conversation = f.conversation(&receipt);
-    f.until(|| f.prompts_of("b").iter().any(|p| p.contains("BLOCK work"))).await;
-    f.hub.ceilings.set("thread-t", Access::Ask);
-    let answer = json!({"botId": "a", "replyTo": receipt["requestId"], "message": "from the thread"});
-    call_async(&f.hub, "b", "thread-t", "message_bot", &answer).await.unwrap();
-    // The reply's turn waits for the running one in the conversation.
-    std::fs::write(f.dir.join("b").join("release"), "").unwrap();
-    let relayed = |p: &String| p.contains("b replied to your message_bot request");
-    f.until(|| f.prompts_of("a").iter().any(relayed)).await;
-    let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
-    assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
-    assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
-    let lines = f.hub.store.history(&conversation, i64::MAX, 100).unwrap();
-    let said = lines.iter().find(|e| e.data["text"] == "from the thread").expect("shown there");
-    assert_eq!(said.data["level"], "ask");
-    f.shutdown().await;
+async fn an_answer_from_a_held_turn_goes_back_at_its_level() {
+    for thread in [true, false] {
+        let f = Fixture::new();
+        f.careful("a");
+        let receipt = f.message("BLOCK work").unwrap();
+        let conversation = f.conversation(&receipt);
+        f.until(|| f.prompts_of("b").iter().any(|p| p.contains("BLOCK work"))).await;
+        let held = if thread { "thread-t".to_owned() } else { format!("groupchat-{conversation}.b") };
+        f.hub.ceilings.set(&held, Access::Ask);
+        let answer = json!({"botId": "a", "replyTo": receipt["requestId"], "message": "the answer"});
+        call_async(&f.hub, "b", &held, "message_bot", &answer).await.unwrap();
+        // The reply's turn waits for the running one in the conversation.
+        std::fs::write(f.dir.join("b").join("release"), "").unwrap();
+        let relayed = |p: &String| p.contains("b replied to your message_bot request");
+        f.until(|| f.prompts_of("a").iter().any(relayed)).await;
+        let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
+        assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+        assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
+        let lines = f.hub.store.history(&conversation, i64::MAX, 100).unwrap();
+        let said = lines.iter().find(|e| e.data["text"] == "the answer").expect("shown there");
+        assert_eq!(said.data["level"], "ask");
+        f.shutdown().await;
+    }
 }
 
 /// The user writes in a conversation at Allow that shows words held to Ask: the turn that reads them sees them whole
@@ -1085,6 +1088,33 @@ async fn a_turn_that_reads_held_words_in_its_conversation_is_held_as_they_are() 
     let (level, prompt) = answered("@b about this", Some(&quoted)).await;
     assert!(prompt.contains("QUOTED WORDS"), "the quote is read whole: {prompt}");
     assert_eq!(level, "ask", "a quote holds it as well");
+    f.shutdown().await;
+}
+
+/// This computer's own row holds each turn of a conversation, never what that turn says: the next turn that reads it
+/// carries nothing on.
+#[tokio::test]
+async fn words_said_under_this_computers_own_row_carry_no_level() {
+    let f = Fixture::new();
+    f.careful("a");
+    f.careful("b");
+    access::set_local(&f.hub.store, access::Level::Ask).unwrap();
+    let receipt = f.message("work").unwrap();
+    let conversation = f.conversation(&receipt);
+    f.until(|| f.ended(&receipt, "completed") && f.idle("a") && f.idle("b")).await;
+    let lines = f.hub.store.history(&conversation, i64::MAX, 100).unwrap();
+    let said = lines.iter().find(|e| e.data["author"] == "b").expect("b's answer");
+    assert_eq!(said.data["level"], Value::Null, "{said:?}");
+    let lane = Lane::main(&conversation);
+    let side = format!("groupchat-{conversation}.a");
+    let params = json!({"botId": conversation, "text": "@a BLOCK on"});
+    crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "send", params).await.unwrap();
+    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("BLOCK on"))).await;
+    let held = f.hub.ceilings.held(&side);
+    assert_eq!((held.access(), held.carried), (Access::Ask, Access::Allow), "held by the row alone");
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+    f.until(|| f.hub.store.messages_after(&lane, 0, 100).unwrap().last().is_some_and(|e| e.data["author"] == "a"))
+        .await;
     f.shutdown().await;
 }
 

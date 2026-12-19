@@ -116,7 +116,8 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   words (`group::covers`), which wait for a turn held as strictly. A [conversation](../plans/conversations.md)'s side
   session reads all of its conversation, every word: each turn of it is held to the level the rules give the other side,
   read again at each turn (`conversation::level`, `Actor::side_hold`), and to the strictest level on the messages that
-  turn reads or quotes there (`group::raised`), the user's own turn too.
+  turn reads or quotes there (`group::raised`), the user's own turn too. This computer's own row holds each
+  of its turns again, so what a turn says there carries every level but the row.
 - An answer by `message_bot`'s `replyTo` goes back at the level of the turn that gave it, a thread's as much as the side
   session's (`Ceilings::answers_at`), and keeps that level on its message in the conversation.
 - Queued messages, reports and answers batch only when their holds match; a stricter message never joins or interrupts a

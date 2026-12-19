@@ -274,8 +274,8 @@ The rule, the idle stop, idle compaction and rollover all key off one per-sessio
 - `source`: `usage` (the turn's own usage says what it wrote), `limits` (the account's state says), `setting` (what
   the agent was started with: `CLAUDE_CODE_PROMPT_CACHE_TTL`, `PI_CACHE_RETENTION`, Qwen's `cacheRetention`,
   OpenCode's `cache.ttl`, Codex's `prompt_cache_ttl`), `default` (the provider's documented default for the model),
-  `observed` (`CacheLife::observed`, as today), `bound` (the longest the provider keeps anything: 24 h for an agent
-  with no cache figures and no documented TTL);
+  `observed` (`CacheLife::observed`, as today), `bound` (the longest the provider documents keeping anything, where it
+  documents one: 24 hours for OpenAI's extended retention and Gemini's implicit cache), or unknown;
 - `last_call`: the end of the session's last model call (its last turn's end), which a hit or write refreshes.
 
 The expiry the [words](#words) name is `last_call + cold_after`: past it, the cache is gone. Per session, not per bot, since a thread, a group chat and the chat each have their own
@@ -303,9 +303,12 @@ prefix. Each signal, best first:
    models an hour, Junie's default OpenAI model 24 h, Kimi five minutes ([every agent](#every-agent)).
 5. **Observed** (today's rule, from turns 6–55 minutes apart): for agents that report cache reads, where nothing
    above applies (Copilot, Amp, Droid, Mistral Vibe, Qoder, MiniMax, Cortex, Poolside, Devin).
-6. **Bound**: agents that report no cache figures and document no TTL (Cursor, Auggie, DeepSeek Harness, Kiro,
-   Doubao, Grok). `cold_after` is 24 hours, so a rebase never throws a warm cache away. They get one rarely, after a day
-   away; their idle stop keeps today's fixed 30 minutes.
+6. **Bound**, where the provider documents a longest life (24 hours: OpenAI's extended retention, Gemini's implicit
+   cache). Otherwise `cold_after` stays unknown: Cursor, Auggie, Kiro, Doubao and Grok report no cache figures and
+   document no TTL, and DeepSeek's disk cache can last days. An unknown `cold_after` is never a guess: a cold rebase
+   waits for evidence that the cache is gone (a turn that read nothing from it after a gap, which sets `cold_after` to
+   that gap), so it never throws a warm cache away. Until then their warm patches stay notes, which is what they get
+   today. Their idle stop keeps today's fixed 30 minutes.
 
 No agent reports the TTL of what it wrote over ACP, and the ACP `Usage` type has no field for it. Copilot's SDK
 (`assistant.usage.cacheExpiresAt`), oh-my-pi and OpenCode know it but keep it to themselves. Claude Code's guess from
@@ -314,7 +317,8 @@ the sign-in goes: its usage says.
 Consumers:
 
 - **Cold rebase** reads the upper bound: cold = `now ≥ last_call + cold_after`, so it never throws a warm cache away.
-  An agent with only a bound waits a day for one.
+  An agent with only a documented bound waits that long for one; one with an unknown `cold_after` waits for a cold
+  read to set it.
 - **Idle stop** (`lifecycle.rs` `idle_stop`) keeps its timers: 10 minutes where a reopened session reads the cache
   (`ResumeWarm`, Claude), since the cache, not the process, carries the next message. Elsewhere it reads the lower
   bound: `warm_for + 5 minutes` where `warm_for` is exact or learned, else today's fixed 30 minutes. A 24-hour bound
@@ -432,7 +436,7 @@ UI), and are kept per bot (its threads follow the bot, as with `compaction`).
   before it pays off.
 - Off: no idle compaction, and the agent doesn't wait past its idle stop for one.
 - Analytics: `bot_updated` lists `idleCompaction` in `fields` and adds `idle_compaction` (its new value, as `turbo`
-  does); `context_compacted` with `when: idle` gains `threshold: auto`.
+  does); `context_compacted` with `when: idle` gains `threshold: off` (Auto, `Threshold::kind`).
 
 ### Keep the cache warm
 
@@ -441,7 +445,21 @@ UI), and are kept per bot (its threads follow the bot, as with `compaction`).
   are off unless set, so it is listed too).
 - Off: Codync starts the agent with its pings off for that process only (an environment variable, a flag or a config
   layer Codync owns: per agent in `codync-agent`, never by editing the user's own files). On: the agent's own
-  default.
+  default. Per agent (read from source for pi 1.10.0, oh-my-pi 19.8.4, Hermes 1.0.6 and OpenCode 2.6.4; from the
+  docs and the strings of the published binaries for Droid 1.38.0 and Devin 3000.17.20, which were never run):
+
+| Agent | Its setting (default) | Where the user sets it | Off for one process | Source |
+|---|---|---|---|---|
+| pi | `cacheWarming` `off`/`streaming`/`idle` (`idle`) | `settings.json` in `PI_CODING_AGENT_DIR` or `~/.pi/agent`, global only | Codync's own extension answers `cache_warming_decision` with `stop` while the session is idle | `settings-defaults.ts`, `cache-warmer.ts`, docs/extensions.md |
+| oh-my-pi | `providers.cacheWarming` (`idle`) and `providers.anthropic.cacheKeepalive` (`true`, a `cache_touch` every 30 s on Claude subscriptions) | `~/.omp/agent/config.yml` (profile, `PI_CODING_AGENT_DIR`), `<cwd>/.omp/config.yml` | an overlay file Codync owns through `PI_CONFIG_FILES`, setting both off | `settings.ts`, `config-overlays.ts`, docs/settings.md |
+| Factory Droid | `anthropicConversationCacheMode` `5m`/`1h`/`5m-1h-keepalive` (default undocumented) | `~/.factory/settings(.local).json`, `<project>/.factory/` | `--settings <file>` with `5m` (unverified: that the ACP daemon honors it) | docs.factory.com settings, release notes v0.70.0 |
+| OpenCode | `warming` (off) | `opencode.json(c)`, user and project, or a model's `cache.warming` | nothing to do; On sets it through `OPENCODE_CONFIG_CONTENT` | `config/warming.ts`, `plugin/warming.ts` |
+| Hermes | none: keep-alives always on for ACP sessions | only `prompt_caching.cache_ttl: off`, which turns caching off altogether | none | developer guide, `prompt_cache_lifecycle/edge.py` |
+| Devin | none documented: the policy comes from Devin's server | none | none documented (an undocumented `DEVIN_CACHE_KEEPALIVE_MAX_PINGS` in the binary is not used) | changelog v3000.6.14 |
+
+  Hermes and Devin show the switch on and read-only, "<agent> keeps its own pings and has no setting to turn them
+  off", with a row each in [upstream agent bugs](../upstream-agents/README.md). Each Off route is checked by a cloud
+  CI scenario before it ships; one that fails there moves its agent to the read-only rows.
 - **The user's own config comes first**: when the agent's own settings set the pings (on or off), or a cache TTL, or
   an idle behavior, Codync doesn't override it. The bot's JSON carries `cacheWarmingFrom: "agent"` with the value it
   read. The apps show the switch read-only with "From your <agent> settings", as they show the agent's own compaction

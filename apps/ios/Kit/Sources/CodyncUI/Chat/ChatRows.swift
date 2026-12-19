@@ -96,8 +96,6 @@ struct ChatRow: View {
                 ContinueChainRow(entry: entry).padding(.top, 10)
             } else if entry.data.projectSettings != nil {
                 ProjectSettingsOfferRow(entry: entry).padding(.top, 10)
-            } else if let ask = entry.data.threadAsk {
-                ThreadAskRow(ask: ask, open: openPlanThread.map { open in { open(ask.taskId, .outsideThreadOpened(.question)) } })
             } else if let link = entry.data.planThread, !link.id.isEmpty, let openPlanThread {
                 PlanNoticeRow(text: L10n.tr(entry.data.text ?? ""), icon: SlashCommands.plan.icon) { openPlanThread(link.id, nil) }
                     .padding(.top, 10)

@@ -75,6 +75,7 @@ public struct ChatView: View {
                              queued: model.chat(botId).hidingCalls().queue(working: busy),
                              onCall: !calling && bot != nil ? { calling = true } : nil,
                              onInterrupt: callSpeaking ? interruptCall : nil)
+                    ConversationHeldCaption(conversation: bot)
                 }
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
@@ -287,7 +288,7 @@ public struct ChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationLinkRow(botId: botId, entries: entries) { openConversation($0) }
+            ConversationCapsuleRow(botId: botId, entries: entries) { openConversation($0) }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):
@@ -438,7 +439,7 @@ struct ChatItem: Identifiable {
         case entry(Entry, groupStart: Bool)
         /// Approvals in a row that ended alike, as one line.
         case requests([Entry])
-        /// Requests in a row in one conversation between bots, as one line.
+        /// What leads to one conversation in a row, as one capsule.
         case conversation([Entry])
         /// One routine's runs in a row, as one counted line; `latest` has the routine's current name.
         case routineRuns(latest: Entry, routine: String, count: Int)
@@ -449,7 +450,7 @@ struct ChatItem: Identifiable {
 
     /// Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's
     /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row
-    /// in one conversation between bots fold into one item, so do approvals in a row that ended alike, and one
+    /// in one conversation fold into one capsule, so do approvals in a row that ended alike, and one
     /// routine's runs in a row however far apart: the line stands where its latest run would, with that run's
     /// separator before it.
     static func build(_ entries: [Entry]) -> [ChatItem] {
@@ -481,9 +482,7 @@ struct ChatItem: Identifiable {
                 }
             }
             if e.routineRun != nil { dateBeforeLine = lastDate }
-            let conversation = e.kind == "notice" ? e.data.conversation?.id : nil
-            if let conversation, let last = out.last, case .conversation(let run) = last.kind,
-               run.first?.data.conversation?.id == conversation {
+            if let last = out.last, case .conversation(let run) = last.kind, ConversationCapsule.joins(run, e) {
                 out[out.count - 1] = ChatItem(id: last.id, kind: .conversation(run + [e]))
                 lastDate = date
                 continue
@@ -493,7 +492,7 @@ struct ChatItem: Identifiable {
                 lastAuthor = nil
             }
             lastDate = date
-            if conversation != nil {
+            if e.conversationId != nil {
                 out.append(ChatItem(id: id, kind: .conversation([e])))
                 lastAuthor = nil
                 continue

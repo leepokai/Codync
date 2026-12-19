@@ -1,0 +1,101 @@
+import CodyncKit
+import SwiftUI
+
+/// A conversation in a chat or a thread that is one of its sides: who it is with, the level held there and how it
+/// stands, never what was said. A tap opens it. What it settled on goes under it.
+struct ConversationCapsuleRow: View {
+    let botId: String
+    /// A run of notices that lead to one conversation, oldest first; never empty.
+    let entries: [Entry]
+    var open: ((String) -> Void)?
+    @Environment(BotStore.self) private var model
+
+    var body: some View {
+        let id = entries.last?.conversationId
+        let conversation = id.flatMap { model.bots[$0] }
+        let capsule = ConversationCapsule(entries, conversation: conversation)
+        VStack(spacing: 6) {
+            Button { if let id { open?(id) } } label: { label(capsule, conversation) }
+                .buttonStyle(PressScale())
+                .disabled(conversation == nil || open == nil)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(L10n.tr("Open conversation"))
+            if let conclusion = capsule.conclusion {
+                Text(conclusion.text)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+    }
+
+    private func label(_ capsule: ConversationCapsule, _ conversation: Bot?) -> some View {
+        let peer = conversation?.conversation?.peer
+        let quiet = capsule.failed ? Palette.danger : Palette.secondary
+        return HStack(spacing: 6) {
+            if capsule.failed { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger) }
+            if let other = conversation?.members.first(where: { $0 != botId }) { ConversationSide(id: other, conversation: conversation) }
+            Text(L10n.fill(L10n.tr(capsule.lead), ["count": String(capsule.count)])).foregroundStyle(quiet)
+            Text(peer?.label ?? capsule.name).fontWeight(.semibold).foregroundStyle(capsule.failed ? Palette.danger : Palette.text)
+            // Never cut off: the name gives way to what follows it.
+            HStack(spacing: 6) {
+                if let app = capsule.app { Text("· \(app)") }
+                if let state = capsule.state { Text("· \(L10n.tr(state))").foregroundStyle(capsule.attention ? Palette.attention : quiet) }
+                if let level = capsule.level { ConversationLevelMark(level: level) }
+                if conversation != nil { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Palette.tertiary) }
+            }
+            .layoutPriority(1)
+        }
+        .lineLimit(1)
+        .font(.footnote)
+        .foregroundStyle(Palette.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Palette.field, in: .capsule)
+        .contentShape(.capsule)
+    }
+}
+
+/// The face of a side: a bot's avatar, a thread's mark, nothing for one that isn't on this computer.
+struct ConversationSide: View {
+    let id: String
+    let conversation: Bot?
+    @Environment(BotStore.self) private var model
+
+    var body: some View {
+        if let bot = model.bots[id] {
+            CharacterAvatar(bot: bot, size: 18, animated: false)
+        } else if conversation?.conversation?.threads?.contains(where: { $0.id == id }) == true {
+            Image(systemName: "text.bubble")
+        }
+    }
+}
+
+/// A level as a symbol and one word, in quiet ink.
+struct ConversationLevelMark: View {
+    let level: ConversationLevel
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: level.symbol).font(.caption2)
+            Text(L10n.tr(level.label)).fontWeight(.medium)
+        }
+        .foregroundStyle(Palette.secondary)
+    }
+}
+
+/// Under the box in a conversation held below Allow: what the user types there is held too.
+struct ConversationHeldCaption: View {
+    let conversation: Bot?
+
+    var body: some View {
+        if let level = conversation?.conversation?.level.flatMap(ConversationLevel.init), level != .allow {
+            Text(L10n.fill(L10n.tr("You type at {level} here too"), ["level": L10n.tr(level.label)]))
+                .font(.caption)
+                .foregroundStyle(Palette.tertiary)
+                .padding(.bottom, 4)
+        }
+    }
+}

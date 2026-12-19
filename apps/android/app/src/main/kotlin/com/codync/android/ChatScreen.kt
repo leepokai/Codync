@@ -179,6 +179,7 @@ import kotlinx.coroutines.delay
                 replyTo = replyTo, cancelReply = { replyId = null; replyPart = null },
                 queued = queuedMessages(state.chatEntries(bot), bot.isWorking),
                 restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } })
+            if (mismatch == null && viewing == null) ConversationHeldCaption(bot)
         }
     }) {
         Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
@@ -358,9 +359,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                     val routine = item.entry.data.text("routineId").takeIf { item.entry.kind == "notice" }
                     // `Planning · …` and `Working from plan · …` open the plan thread, in the bot's details.
                     val plan = item.entry.planLink.takeIf { item.entry.kind == "notice" && bot.kind != "group" }
-                    val ask = item.entry.threadAsk
-                    if (ask != null) ThreadAskRow(ask) { openThread(ask.taskId, AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Question)) }
-                    else if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id, null) }
+                    if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id, null) }
                     else if (routine != null) RoutineNotice(item.entry, item.runs, retrying = "retry:" + item.entry.id in state.busy,
                         retry = { store.retryRoutineRun(item.entry) }) { openRoutine(routine) }
                     else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = 6.dp)) {
@@ -386,7 +385,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                         })
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
-                is ChatItem.Conversation -> ConversationLinkRow(bot.id, item.entries, state, store)
+                is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entries, state, store)
             }
             } }
         }

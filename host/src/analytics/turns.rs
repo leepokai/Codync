@@ -74,6 +74,9 @@ pub struct TurnEnd<'a> {
     /// A refusal that stayed one though its opening text names a usage or rate limit
     /// (`codync_agent::acp::refusal::mentions_limit`): a limit notice the host doesn't recognize yet.
     pub refusal_mentions_limit: bool,
+    /// An Antigravity `end_turn` whose final `"\n⚠ …\n"` chunk mentions a quota or limit yet wasn't recognized as one
+    /// (`codync_agent::acp::refusal::antigravity_unrecognized_limit_chunk`): a new upstream wording to add.
+    pub end_turn_mentions_limit: bool,
     /// The adapter's name (`agentInfo.name`): Codync's own for Claude Code and Codex (`codync-claude`,
     /// `codync-codex`), so their failures read apart from any other adapter's.
     pub adapter: Option<&'a str>,
@@ -93,6 +96,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         context_bytes,
         reminders,
         refusal_mentions_limit,
+        end_turn_mentions_limit,
         adapter,
         turbo,
     } = turn;
@@ -129,6 +133,9 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
     }
     if refusal_mentions_limit {
         p["refusal_mentions_limit"] = true.into();
+    }
+    if end_turn_mentions_limit {
+        p["end_turn_mentions_limit"] = true.into();
     }
     if let Some(adapter) = adapter {
         p["adapter"] = adapter.into();
@@ -844,6 +851,7 @@ mod tests {
             context_bytes: 0,
             reminders: 0,
             refusal_mentions_limit: false,
+            end_turn_mentions_limit: false,
             adapter: Some("codync-claude"),
             turbo: TurboTurn::Off,
         };
@@ -908,6 +916,7 @@ mod tests {
             context_bytes: 0,
             reminders: 0,
             refusal_mentions_limit: false,
+            end_turn_mentions_limit: false,
             adapter: None,
             turbo: TurboTurn::Active,
         };
@@ -948,5 +957,34 @@ mod tests {
         );
         assert!(events[5]["properties"].get("turbo").is_none());
         assert!(events[5]["properties"].get("turbo_requested").is_none());
+    }
+
+    #[test]
+    fn turn_finished_reports_unrecognized_end_turn_limit_notice_only_when_true() {
+        use crate::chat::calls::context::tests::{bot, hub};
+
+        let hub = hub();
+        let cfg = BotConfig { backend: "antigravity".into(), ..bot("b-agy", "Agy", "/tmp") };
+        let base = TurnEnd {
+            outcome: TurnOutcome::Done,
+            stop_reason: "end_turn",
+            failure: None,
+            source: TurnSource::User,
+            work: "bot",
+            ms: 1000,
+            context_bytes: 0,
+            reminders: 0,
+            refusal_mentions_limit: false,
+            end_turn_mentions_limit: false,
+            adapter: Some("Antigravity ACP Server"),
+            turbo: TurboTurn::Off,
+        };
+        turn_finished(&hub, &cfg, base);
+        turn_finished(&hub, &cfg, TurnEnd { end_turn_mentions_limit: true, ..base });
+
+        let events = hub.analytics.take_events();
+        assert_eq!(events.len(), 2);
+        assert!(events[0]["properties"].get("end_turn_mentions_limit").is_none());
+        assert_eq!(events[1]["properties"]["end_turn_mentions_limit"], json!(true));
     }
 }

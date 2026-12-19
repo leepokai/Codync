@@ -614,18 +614,22 @@ impl Actor {
             if reason == Reason::SignedOut {
                 self.note_signed_out(&login);
             }
+            let failed = start_error.as_ref().unwrap_or(error);
             // A model's own limit (Fable's weekly one, the login's others left; or one the chain has another model on
             // this login for): the same login goes on with its next model (`settle_model`), the login itself doesn't
             // rest.
             let on_model = self.model_scoped(reason, now);
-            let rest = if on_model { self.rest_model(reason, now) } else { self.rest_failed(reason, &login, now) };
+            let rest = if on_model {
+                self.rest_model(reason, failed, now)
+            } else {
+                self.rest_failed(reason, failed, &login, now)
+            };
             let passed = if on_model { fallback::key_of(&self.cfg) } else { key };
             if matches!(reason, Reason::ModelMissing | Reason::ModeMissing) {
                 self.relay.skipped.push(passed.clone());
             }
             self.relay.tried.push(passed);
             self.keep_turn();
-            let failed = start_error.as_ref().unwrap_or(error);
             let Some(next) = self.next_step(now) else {
                 self.relay.exhausted = true;
                 // No agent answers the turn's messages: they go out again once the first one left signed out is
@@ -686,9 +690,10 @@ impl Actor {
         }
     }
 
-    /// The agent the turn just failed on (`login`) rests for `reason` (until its usage resets, read for the model it
-    /// ran); every bot on it shows that. Its rest, unless the reason doesn't rest it.
-    fn rest_failed(&self, reason: Reason, login: &Login, now: i64) -> Option<rest::Rest> {
+    /// The agent the turn just failed on (`login`) rests for `reason` (until its usage resets, from the error's own
+    /// `Resets in …` clause when present or else the model's usage window); every bot on it shows that. Its rest,
+    /// unless the reason doesn't rest it.
+    fn rest_failed(&self, reason: Reason, error: &anyhow::Error, login: &Login, now: i64) -> Option<rest::Rest> {
         let key = fallback::login::of(&self.cfg);
         // With another model of the chain on this login, the login rests until its own windows reset, and the model's
         // own used-up window (Opus's weekly one) rests that model alone: the next model there comes back first.
@@ -699,8 +704,9 @@ impl Actor {
         }
         let family = if shared { None } else { Family::of(&self.cfg.backend, self.cfg.model.as_deref()) };
         let usage = self.hub.usage.locked();
-        let resets = rest::reset_time(&usage, &self.cfg.backend, login.profile.as_deref(), family, now);
+        let usage_resets = rest::reset_time(&usage, &self.cfg.backend, login.profile.as_deref(), family, now);
         drop(usage);
+        let resets = fallback::reason::resets_at(error, now).or(usage_resets);
         let rest = rest::record(&self.hub.store, &key, reason, now, resets)?;
         fallback::tell_bots(&self.hub, &key);
         if rest.flapped {

@@ -73,10 +73,10 @@ At the start of every turn, for the session the turn uses (`ensure_session`):
    the opening (a fresh render differs from the snapshot, or the server set differs from the one the session opened
    with). With nothing changed there is nothing to rebuild, so the turn goes on as today.
 
-**Cold** means the [cache expiry](#live-ttl) has passed: now ≥ the session's last model call + its TTL. An unknown
-TTL is never cold: no rebase on a guess. A cache already lost another way also counts as cold: a model switch, fast
-mode on or off, an agent upgrade, a compaction the agent just ran (the system part is still cached there: see
-[decision 3](#decisions-for-the-maintainer)).
+**Cold** means the [cache expiry](#live-ttl) has passed: now ≥ the session's last model call + its TTL. A TTL known
+only as a bound (an agent that reports no cache figures) is cold once its upper bound has passed. A cache already lost
+another way also counts as cold: a model switch, fast mode on or off, an agent upgrade. A compaction the agent just ran
+does not: the system part is still cached there ([decision 3](#decisions-for-the-maintainer)).
 
 **At rest** is the existing hold set, nothing new:
 
@@ -155,33 +155,103 @@ once, even at the price of a cache write.
 
 ## Cold rebase, per route
 
-Each agent gets one route (`Adapter::rebase_route`, in `codync-agent`, beside `resume_reads_cache`), picked from what
-its upstream supports. Each route is proven by a `tools/agent-upstream` scenario, `cold-rebase`, before it is turned
-on ([verification](#verification)).
+A cold rebase rebuilds two things, which each agent may take by a different path:
 
-| Route | How | Who |
+- **The MCP server set**: almost every agent takes `mcpServers` on a reopen in a new process (ACP: "Agents SHOULD
+  connect to all MCP servers specified" on `session/load`,
+  [session setup](https://agentclientprotocol.com/protocol/v1/draft/session-setup.md)). Several only add or replace
+  servers inside a process they already run (OpenCode, Kilo, goose, Qwen and Kimi for a session they hold), so the
+  rebase always restarts the agent process. The restart costs seconds, and the cache is cold anyway.
+- **Codync's instructions**: where they live decides the path. With a system-level channel (Claude's
+  `--append-system-prompt`, ACP `systemPrompt`), the channel is refilled. With the first message (`<bot_profile>`, most
+  agents today), the profile sits in the recorded history, and reopening can't replace it whatever the agent rebuilds
+  of its own prompt. So the rebase either moves Codync's instructions to a system-level channel the agent offers, or
+  resets the history.
+
+Each agent gets one route (`Adapter::rebase_route` in `codync-agent`, beside `resume_reads_cache`), the best its
+upstream offers. A route is turned on only after the agent's `cold-rebase` scenario passes in cloud CI
+([verification](#verification)).
+
+| Route | How | Cost |
 |---|---|---|
-| `reopen` | The reopen (`session/load` or `session/resume`) carries the new `systemPrompt` and `mcpServers`, and the agent uses them. | agents that rebuild their prompt per process or per request ([per agent](#every-agent)) |
-| `fork` | `session/fork` of the session in a new process with the new instructions and servers. The fork is a new conversation with the full history, so the agent records the new prompt. The bot moves to the fork's id, and the old session is closed. | agents that keep a recorded prompt on resume but record a fresh one for a fork (to prove: Claude Code) |
-| `compact` | The agent's own compaction runs at the cold point, then the first message carries the fresh `<bot_profile>` marked as replacing, as after any compaction today. | first-message agents with a compaction command ([decision 2](#decisions-for-the-maintainer)) |
-| `fresh` | A new session, seeded with the conversation so far (`agent::fallback::carry`, as after a move to another agent), and the old one closed. | agents with neither ([decision 2](#decisions-for-the-maintainer)) |
-| none | Append-only always, with a row on the agent's upstream page saying why. | only where none of the above works |
+| `reopen` | Restart, then reopen with the new instructions on the agent's system-level channel and the new `mcpServers`. The agent applies them on the reopen. | none beyond the cold write |
+| `compact` | Restart and reopen with the new servers, then the agent's own compaction, after which it re-reads its system-level instructions (Claude Code: "Claude Code switches to the current prompt"; Codex: `thread/compact/start` installs the full initial context with the new `developerInstructions`). A first-message agent gets the fresh `<bot_profile>` marked as replacing on the next message, as after any compaction today. | the summary replaces the history: lossy, [decision 2](#decisions-for-the-maintainer) |
+| `fresh` | Restart, `session/new` with the new instructions and servers, seeded with the conversation so far (`agent::fallback::carry`, as after a move to another agent); the old session closes. | as `compact`, with Codync's carry instead of the agent's summary |
+| `servers` | Only the server set is rebuilt (restart and reopen). The instructions stay as patched, because the agent has no way to take new ones short of losing the history. Used where [decision 2](#decisions-for-the-maintainer) answers B. | none |
+| none | Append-only always, with a row on the agent's upstream page saying why. | |
 
-The MCP set rebuilds with any route that starts a process: each reopen already sends `mcp_servers()`.
+Three agents rebuild part of this themselves:
+
+- oh-my-pi holds prompt and tool changes as "head drift" while its cache is warm, and replaces the head once it is cold
+  (`session/agent-session.ts:3405`).
+- pi and DeepSeek Harness (on `deepseek-flash`) append a changed system section after the cached history.
+
+Those are their own prompt sections. Codync's profile still needs one of the routes above.
 
 ## Every agent
 
-_Filled from the per-agent research below._
+Researched 2026-12-19 from each agent's official docs and source at its default branch (no agent installed or run
+on this computer); *unverified* marks what no source states. *Channel* is where Codync's instructions can live at
+system level. Today every agent but Claude Code gets them in the first message: none advertises ACP `systemPrompt`
+(`Instructions` in `host/src/agent/bot/mod.rs`). *MCP* is whether a reopen in a new process takes a new
+`mcpServers`. *Tools* is upfront (a change rewrites the tool list) or deferred (tool search: a server added later
+keeps the cache). *TTL* is how the host learns it ([live TTL](#live-ttl)).
+
+| Agent | Reopen / fork | Channel for Codync's instructions | MCP | Tools | Route | TTL | Sources |
+|---|---|---|---|---|---|---|---|
+| Claude Code | `--resume` / `--fork-session` | `--append-system-prompt`, but a resumed session keeps the prompt recorded on its first request until a compaction; `--system-prompt-snapshot off` (2.1.257+) rebuilds it every request instead. Whether a fork records a fresh one: unverified | yes (`--mcp-config` each launch; servers added later come as deferred tools) | deferred; Codync's own `alwaysLoad` | `reopen` with `--system-prompt-snapshot off`, once the scenario shows the warm reopen still sends identical bytes; else `compact` (`/compact` switches to the current prompt) | **exact**: `result.usage.cache_creation.ephemeral_5m/1h_input_tokens` (main loop only; subagents in `modelUsage`); `isUsingOverage` in the rate-limit event | [CLI reference](https://code.claude.com/docs/en/cli-reference), [prompt caching](https://code.claude.com/docs/en/prompt-caching), [cost tracking](https://code.claude.com/docs/en/agent-sdk/cost-tracking); `native/claude/launch.rs`, `session.rs` |
+| Codex | `thread/resume` / `thread/fork` | `developerInstructions` on `thread/resume` (Codync uses the first message today); a resumed thread sends only context diffs, so new ones reach the model after a compaction (read in source, unverified by a run). `baseInstructions` applies at once but replaces Codex's own base prompt | yes (`config` `mcp_servers.*`) | deferred (`tool_search`, models that support it) | `compact` (resume with new `developerInstructions` and servers, then `thread/compact/start`) | no TTL field; server default (≥30 min on GPT-5.6+, Codex sends no `prompt_cache_ttl`); usage has `cachedInputTokens` and `cacheWriteInputTokens` (Codync drops the write) | openai/codex `ThreadResumeParams.ts`, `core/src/session/mod.rs`, `client.rs`, `spec_plan.rs` |
+| Cursor | `session/load` / none | none (first message); rules files re-read on load: unverified | sent; honoured on load unverified | unknown | `fresh` | unknown, and no usage events at all: bound | [cursor](../upstream-agents/cursor.md); forum.cursor.com |
+| GitHub Copilot | `session/load` / CLI `/fork` only | ACP `systemPrompt` unverified (its SDK's resume takes `systemMessage`) | yes ("provide MCP servers when starting or loading sessions") | deferred (`deferTools: auto`) | `reopen` if `initialize` advertises `systemPrompt`, else `compact` (`/compact` over ACP) | ACP usage cached read/write; SDK's `assistant.usage.cacheExpiresAt` (not on ACP): observed | github/copilot-cli `changelog.md`; github/copilot-sdk docs |
+| Gemini CLI | `session/load` / none | GEMINI.md and its own prompt are rebuilt on load; `GEMINI_SYSTEM_MD` replaces the whole prompt (untried) | yes, merged over settings | upfront | `fresh` (no ACP `/compress`) | Gemini implicit, best effort up to 24 h: bound | gemini-cli `acpSessionManager.ts`, `core/src/core/client.ts`; [caching](https://ai.google.dev/gemini-api/docs/caching) |
+| Google Antigravity | `session/resume` / CLI `/fork` only | unverified (closed source) | unverified | behind `call_mcp_tool` | `compact` if ACP `/compact` works, else `fresh` | unverified (Gemini implicit assumed): bound | [antigravity](../upstream-agents/antigravity.md); antigravity.google CLI docs |
+| Qwen Code | load, resume / fork | `--append-system-prompt` per process, rebuilt on load | yes (new process) | deferred | `reopen` (Codync's instructions move to the flag) | `cache_control` 5 min, 1 h with `cacheRetention`; read tokens only | qwen-code `acpAgent.ts`, `core/client.ts`, `dashscope.ts` |
+| Kimi Code | load, resume / fork | none: the profile is rendered once and recorded | yes (new process; a fork ignores them) | deferred | `fresh` | Kimi API 5 min default; no cache fields over ACP | MoonshotAI/kimi-code `server.ts`, `profileService.ts`; [context caching](https://platform.kimi.ai/docs/guide/context-caching) |
+| Kilo | load, resume / fork | its `instructions` files, re-read every request (the list itself read at start) | in a new process (adds only inside one) | upfront | `compact` (`/compact`), or `reopen` through an instructions file Codync owns (to prove) | ephemeral 5 min; read and write reported | Kilo-Org/kilocode `acp/service.ts`, `session/prompt.ts`, `instruction.ts`, `transform.ts` |
+| Cline | `session/load` / none | none; its own prompt is rebuilt on load | **no**: ACP `mcpServers` are ignored altogether, a gap today too ([cline](../upstream-agents/cline.md)) | upfront | `fresh` for the profile; MCP can't follow | 5 min on Anthropic routes; no usage over ACP: bound | cline `apps/cli/src/acp/acpAgent.ts`, `session-updates.ts` |
+| OpenCode | load, resume / fork | none for Codync's profile; its own instructions re-base at a compaction | in a new process (adds or replaces inside one) | deferred (Code Mode) | `compact` | 5 min unless the model sets `cache.ttl`; read and write reported | anomalyco/opencode `cli/src/acp/service.ts`, `sessions.ts`, `session/projector.ts`, `cache-policy.ts` |
+| Pi | `session/load` (resume and fork on pi-acp `main`, unreleased) | none over ACP; Codync's own pi extension can set `systemPrompt` in `before_agent_start` | only at start (`CODYNC_PI_MCP_SERVERS`): restart | deferred | `reopen` through the extension (to prove), else `compact` | 5 min, 1 h with `PI_CACHE_RETENTION=long`; no cache fields over ACP: default | pi-acp `src/acp/agent.ts`; earendil-works/pi `agent-session.ts`, `docs/settings.md` |
+| oh-my-pi | load, resume / fork | none; holds its own head until cold | yes, replaces the whole set | deferred | `compact` (its own head re-bases itself) | short, 1 h on Anthropic OAuth; read and write reported | can1357/oh-my-pi `acp-agent.ts`, `agent-session.ts`, `cache-warmer.ts` |
+| Grok Build | load, resume / `x.ai/session/fork` | `_meta.systemPromptOverride` replaces the whole harness prompt (not usable without Grok's base); `_meta.rules` only on a new session | yes (`UpdateMcpServers`) | deferred | `fresh` with `_meta.rules` (to prove), else `compact` | xAI undocumented; cached read in `_meta`: bound | xai-org/grok-build (1.0.45 source; Codync checks 1.0.114: unverified) |
+| Hermes Agent | load, resume / fork | none; its prompt is stored and rebuilt after `/compress` | yes, rebinds | deferred | `compact` (`/compress`) | `auto`: 5 min, then 1 h; read only | NousResearch/hermes-agent `gateway_server.py`, `agent/system_prompt.py`, `prompt_cache_lifecycle/` |
+| goose | `session/load` / none advertised | `_goose/unstable/session/system-prompt/set` (`append`, keyed), applied on the next request | adds or replaces; dropping unverified | upfront | `reopen` (Codync's instructions move to the keyed append) | 5 min (no ttl); cache tokens only in `_goose` `message_usage` | aaif-goose/goose `crates/goose/src/acp/server.rs`, `custom_requests.rs` |
+| Factory Droid | CLI `-s`; ACP load unverified / `--fork` refused in acp-daemon | none: ACP `systemPrompt` listed as "Deferred" in its binary | unverified | deferred | `compact` (`/compress` moves to a new session with a summary) | `anthropicConversationCacheMode` 5m/1h/keepalive, default unknown: observed | [docs.factory.ai](https://docs.factory.ai); droid 1.37.0 binary strings |
+| Amp | load, resume / none | none; AGENTS.md re-read after an hour idle | yes (new process) | upfront | `fresh` (Amp's own Handoff is the same idea) | undocumented; read and write reported: observed | tao12345666333/amp-acp `server.ts`, `turn-usage.ts`; ampcode.com docs |
+| Auggie | load, resume / none | none; its prompt is rebuilt from files on reopen | yes | upfront | `fresh` (`/compact` over ACP unverified) | server-side, not visible; no cache fields: bound | @augmentcode/auggie 1.3.0; docs.augmentcode.com/cli |
+| Mistral Vibe | load, resume / fork | none; recorded until a model or agent switch | yes (HTTP only) | upfront | `fresh` (`/compact` keeps the prompt) | Mistral automatic, no TTL sent; read only: observed | mistralai/mistral-vibe `vibe/acp/agent.py`, `core/system_prompt.py` |
+| DeepSeek Harness | `session/resume` / none | profile persona only (config); rebuilt every step | yes | upfront (unverified) | `fresh` (`/compact` not over ACP) | DeepSeek disk cache, hours to days; none over ACP: bound | `@deepseek-ai/dsh` 0.2.2-rc.5 `dsh-acp/src/index.ts`, `session.ts` |
+| Kiro CLI | load / fork (documented) | none over ACP; `_kiro/session/compact` takes instructions | yes, must be sent again | deferred | `compact` with the new profile as the instructions | undocumented; no cache fields: bound | [kiro.dev ACP migration](https://kiro.dev/docs/cli/v3/acp-migration) |
+| Devin | load / extension fork | none; rules at session start | yes | unverified | `compact` (`/compact`), else `fresh` | undocumented; keeps the cache warm itself; read and write in `_meta`: observed | docs.devin.ai CLI changelog; `@cognition-ai/sdk` types |
+| Qoder CLI | load, resume / fork | none over ACP (`--append-system-prompt` is a CLI flag only); its own prompt rebuilt in a new process (unverified) | yes (`dynamicMcpServers`) | unverified | `compact` (`compact`) | its gateway: server-side, unknown; read and write reported: observed | `qodercli` 1.2.1 bundle |
+| CodeBuddy Code | `session/load` (resume and fork built, not advertised) | none over ACP; CODEBUDDY.md/AGENTS.md re-read on a process restart | yes | deferred behind `ToolSearch` (default ambiguous) | `compact` (`/compact`) | `cache_retention: long` (1 h) on its own models, fixed per session; read and write reported | `codebuddy` 2.191.3 bundle and its docs; [codebuddy-workbuddy](../upstream-agents/codebuddy-workbuddy.md) |
+| WorkBuddy | as CodeBuddy (its lite bundle) | as CodeBuddy | yes | as CodeBuddy | `compact` | as CodeBuddy | `codebuddy-lite-wb.mjs` (not the app itself) |
+| MiniMax Code | load, resume / fork | none over ACP; a new process starts its prompt fresh | yes, explicitly replaced | unverified | `compact` (its compaction uses a separate model once the cache is cold) | assumes 1 h for long retention, 5 min otherwise; read and write reported: observed | `mcode` 0.8.9 bundle |
+| Junie | load, resume / fork | `_meta.jetbrains.air.customInstructions`, read only when a session is created and restored on resume | unverified | partly deferred (a capability filter, `enable_mcp`) | `fresh` with the new instructions in that `_meta` | default model on OpenAI with `prompt_cache_retention: 24h`; Anthropic 5 min; read and write reported | Junie 4327.8 release |
+| Cortex Code | load, resume / fork (1.2.70) | none over ACP (it picks prompt overrides by client name) | **no**: ignores `mcpServers` on new, load and resume, so Codync's servers never reach it (a gap today, now on [its page](../upstream-agents/cortex-code.md)) | upfront | `compact` (`/compact` re-sends its instruction files); MCP can't follow | server-side, unknown; read and write reported: observed | `cortex` 1.2.70 binary strings |
+| Poolside | `session/load` (resume and fork present, not advertised) | none over ACP | unverified | upfront | `compact` (`/compact`) | requests no caching (estimates its provider's TTL from misses); read and write reported: observed | poolsideai/pool README and CHANGELOG, `pool` 1.0.16 strings |
+| Doubao | `session/load` / none | server-side prompt, none over ACP | yes (`openMcp`) | unverified | `compact` (its `compact` starts a new context section seeded with an excerpt) | server-side, invisible; no usage sent: bound | installed `doubao` 2.39.1 runtime |
+
+No agent is left without a route. Cline and Cortex Code take no MCP servers from Codync at all, a gap of their own
+that a rebase can't close. An agent whose scenario fails keeps
+`warm patch` only until its route is fixed, with a `known` entry naming its upstream row.
+
+Agents that keep their cache warm by themselves while a bot is idle, on the user's tokens: pi (`cacheWarming: idle`
+by default), oh-my-pi (`providers.cacheWarming: idle`), Hermes (up to 3 keep-alives per message), Devin (a background
+cache refresh), and Droid when set to `5m-1h-keepalive`. OpenCode's are off by default. The idle plan rejects
+keep-warm pings ([option 5](idle-and-prompt-cache.md#options)): [decision 4](#decisions-for-the-maintainer).
 
 ## Live TTL
 
 The rule, the idle stop, idle compaction and rollover all key off one per-session record, kept in `kv` as
 `cache.<bot>.<session>`:
 
-- `life`: `CacheLife`, which grows to `FiveMinutes`, `ThirtyMinutes`, `OneHour`, `OneDay` (best effort: Gemini
-  implicit, DeepSeek, OpenAI 24 h retention), `Unknown`;
-- `source`: `usage` (the turn's own usage says what it wrote), `limits` (the account's state says), `default` (the
-  provider's documented default for the model), `observed` (`CacheLife::observed`, as today), `guess`;
+- `life`: `CacheLife`, which grows to `FiveMinutes`, `ThirtyMinutes`, `OneHour`, `OneDay` (Gemini implicit, OpenAI
+  24 h retention, DeepSeek's disk cache: best effort, so an upper bound);
+- `source`: `usage` (the turn's own usage says what it wrote), `limits` (the account's state says), `setting` (what
+  the agent was started with: `CLAUDE_CODE_PROMPT_CACHE_TTL`, `PI_CACHE_RETENTION`, Qwen's `cacheRetention`,
+  OpenCode's `cache.ttl`, Codex's `prompt_cache_ttl`), `default` (the provider's documented default for the model),
+  `observed` (`CacheLife::observed`, as today), `bound` (the longest the provider keeps anything: 24 h for an agent
+  with no cache figures and no documented TTL);
 - `last_call`: the end of the session's last model call (its last turn's end), which a hit or write refreshes.
 
 `expiry = last_call + life`. Per session, not per bot, since a thread, a group chat and the chat each have their own
@@ -201,15 +271,25 @@ prefix. Each signal, best first:
    where the main conversation's TTL is five minutes
    ([Claude Code prompt caching](https://code.claude.com/docs/en/prompt-caching)). It moves `life` to `FiveMinutes`
    as soon as it arrives, before the turn's usage confirms it (unverified: that `isUsingOverage` lines up exactly
-   with the five-minute TTL). Codex: no signal found yet.
-3. **The provider's default for the model**: OpenAI GPT-5.6+ at least 30 minutes, earlier models best effort
-   (Codex sends no TTL, [idle and prompt cache](idle-and-prompt-cache.md#provider-cache-lifetimes)), and the table
-   per agent.
-4. **Observed** (today's rule) and **guess** (Claude from its sign-in), only where none of the above exists.
+   with the five-minute TTL). No other agent's account state was found to say this.
+3. **The agent's setting**, read from what Codync starts it with (its environment and config), where the agent lets
+   the TTL be set. Codync sets none of them ([idle and prompt cache, open question 7](idle-and-prompt-cache.md#open-questions)).
+4. **The provider's default for the model**: OpenAI GPT-5.6+ at least 30 minutes (Codex sends no TTL), Anthropic's
+   ephemeral marker without a `ttl` five minutes (OpenCode, Kilo, goose, Cline, pi, Vibe on Claude), CodeBuddy's own
+   models an hour, Junie's default OpenAI model 24 h, Kimi five minutes ([every agent](#every-agent)).
+5. **Observed** (today's rule, from turns 6–55 minutes apart): for agents that report cache reads, where nothing
+   above applies (Copilot, Amp, Droid, Mistral Vibe, Qoder, MiniMax, Cortex, Poolside, Devin).
+6. **Bound**: agents that report no cache figures and document no TTL (Cursor, Auggie, DeepSeek Harness, Kiro,
+   Doubao, Grok). Their cache is treated as warm until 24 hours after the last call, so a rebase never throws a warm
+   cache away. They get one rarely, after a day away.
+
+No agent reports the TTL of what it wrote over ACP, and the ACP `Usage` type has no field for it. Copilot's SDK
+(`assistant.usage.cacheExpiresAt`), oh-my-pi and OpenCode know it but keep it to themselves. Claude Code's guess from
+the sign-in goes: its usage says.
 
 Consumers:
 
-- **Cold rebase**: cold = `now ≥ expiry`, with a known `life`.
+- **Cold rebase**: cold = `now ≥ expiry`.
 - **Idle stop** (`lifecycle.rs` `idle_stop`): `CacheLife` → `cache life + 5 minutes` becomes
   `expiry + 5 minutes`, per session.
 - **Idle compaction and rollover** (`codync_mem::compaction`): read the same record instead of the per-bot
@@ -240,11 +320,21 @@ Consumers:
 - Fake agents (`host/tests/fixtures/`): a scripted ACP agent with `systemPrompt`, one with first-message
   instructions, and the Claude fake with `cache_creation`, through a host test that waits out a shortened TTL
   (`CODYNC_IDLE_STOP_SECS`, extended to the TTL for tests).
-- Cloud CI (`tools/agent-upstream`, never an agent installed on this computer): a `cold-rebase` scenario for every
-  agent. One turn, a profile change, the cache made cold (a test-only knob that sets the session's `expiry` to now),
-  a second turn. The scripted model checks that the request's system text (or first message) holds the new
-  description and no `warm_patch`. A `warm-patch` scenario does the same without the cold knob and checks the
-  opposite. Agents that fail it get a `known` entry naming their upstream row.
+- Cloud CI (`tools/agent-upstream`, never an agent installed on this computer), every agent in `accepted.json` plus the
+  ones the catalog offers that it doesn't run yet (Qoder, MiniMax, Poolside, Cortex and the others with no entry, added
+  in the same change):
+  - `warm-patch`: one turn, a profile change, a second turn with the cache still warm. The scripted model (aimock)
+    sees the same system text and tools as the first request, and a `warm_patch` in the message.
+  - `cold-rebase`: the same, with a test-only knob that puts the session's expiry in the past. The model sees the new
+    description in the system text (`reopen`), or right after a summary (`compact`, `fresh`), and no `warm_patch`.
+    The tools list follows the new server set.
+  - For Claude, `warm-patch` also proves that `--system-prompt-snapshot off` with Codync's frozen prompt sends the
+    same system bytes on a warm reopen (`--exclude-dynamic-system-prompt-sections` keeps Claude's own per-session
+    parts out of it). If it doesn't, Claude takes the `compact` route.
+  - The scripted model can't show a cache TTL (aimock has no cache), so the TTL signals are checked on recorded
+    streams: Claude's `result.usage.cache_creation` in an adapter fixture, and the real-model job where a pinned model
+    runs (`real: true`).
+  - An agent that fails gets a `known` entry naming its upstream row and stays on warm patches until the row is gone.
 - Measurement after release: `turn_finished` `cache` on rebased turns, per agent.
 - e2e: the desktop Playwright and iOS Maestro flows that change a profile, memory and a connector, walked against
   the sandbox host (minimal e2e), since what the apps show doesn't change.
@@ -253,43 +343,55 @@ Consumers:
 
 One build, all of it, once the decisions are answered:
 
-1. Live TTL: the Claude adapter's `cacheWrites`, the overage signal, `CacheLife`'s new values, the per-session
-   record, its consumers (idle stop, compaction, rollover), analytics.
-2. Warm patch: `Tag::WarmPatch` and `PatchKind`, the existing notes moved onto it, ledgers for computers and
-   connectors (with the remote thread's state).
-3. Cold rebase: the rule in `ensure_session`, `context::rebase`, the routes, `Adapter::rebase_route`, the Claude fix
-   above.
-4. The scenarios' new behaviors (the table), `restart_before_turn` split into *now* (safety, repair) and *at the
+1. **Live TTL**: Claude's adapter passes `cache_creation` on (`cacheWrites`), and Codex's keeps
+   `cacheWriteInputTokens`. The overage signal, `CacheLife`'s new values, the per-session record and its sources per
+   agent. Its consumers: idle stop, idle compaction, rollover. Analytics.
+2. **Warm patch**: `Tag::WarmPatch` and `PatchKind`, the existing notes moved onto it, and ledgers for computers and
+   connectors (sharing the shape with the remote thread's `computers`).
+3. **Cold rebase**: the rule in `ensure_session`, `context::rebase`, the routes, `Adapter::rebase_route` per agent, and
+   the Claude fix above. Codync's instructions move to a system-level channel where an agent offers one: Codex
+   `developerInstructions`, Qwen `--append-system-prompt`, goose's keyed append, pi through Codync's own extension,
+   Junie's `customInstructions`. Each move lands only with its scenario green.
+4. **The scenarios' new behaviors** (the table): `restart_before_turn` split into *now* (safety, repair) and *at the
    rebase*.
-5. The `cold-rebase` and `warm-patch` agent-upstream scenarios, upstream rows for any agent left append-only.
-6. Docs: [context and memory](../features/context-and-memory.md), [conversation runtime](../architecture/conversation-runtime.md),
-   [prompt format](../architecture/prompt-format.md), [idle and prompt cache](idle-and-prompt-cache.md) (TTL moved
-   here), [analytics events](../reference/analytics-events.md), the upstream pages; a patch version bump, with
-   `codync-agent` and `codync-mem` raised.
+5. **The `warm-patch` and `cold-rebase` scenarios**, the missing agents added to the upstream check, upstream rows
+   for what stays open (Cline's and Cortex's MCP gaps, any route a scenario refutes).
+6. **Docs**: [context and memory](../features/context-and-memory.md), [conversation runtime](../architecture/conversation-runtime.md),
+   [prompt format](../architecture/prompt-format.md), [idle and prompt cache](idle-and-prompt-cache.md) (its TTL table
+   moves here and its "unknown" rows are filled in), [analytics events](../reference/analytics-events.md), the
+   upstream pages. A patch version bump, with `codync-agent` and `codync-mem` raised.
 
 No client changes: nothing the apps show changes, and nothing crosses the wire (no `minApp`).
 
 ## Decisions for the maintainer
 
 1. **A tool given while the cache is warm** (a connector or computer use turned on, team management, Codync's
-   memory, the project's `.mcp.json`, a connection the bot itself asked for). On Claude Code with tool search, a
-   server added later comes as a deferred tool and keeps the cache, so it can apply now at no cost. On agents that
-   load tools upfront, adding one rewrites the tool list:
+   memory, the project's `.mcp.json`, a connection the bot itself asked for). Agents that defer MCP tools behind tool
+   search keep their cache when a server is added: Claude Code, Codex, Copilot, Qwen, Kimi, OpenCode, pi, oh-my-pi,
+   Grok, Hermes, Droid, Kiro and CodeBuddy ([every agent](#every-agent)). On agents that load tools upfront (Gemini,
+   Kilo, Cline, goose, Amp, Auggie, Mistral Vibe, DeepSeek Harness, Cortex, Poolside), adding one rewrites the tool
+   list:
    - **A. Now everywhere** (today): the agent restarts with the new server before its next turn and pays one cache
      write on agents that load tools upfront.
-   - **B. Wait for the cold rebase**: a warm patch says the tool is on and arrives at the next cold rebase (up to the
-     TTL, an hour on a Claude subscription). A connection the bot asked for waits too.
-   - **C. Now where it's free, else wait, except what this conversation asked for** (recommended): Claude Code (and
-     any agent shown to defer tools) restarts now. Elsewhere a warm patch waits for the rebase. A connection the bot
-     requested, or a tool the user turned on in reply to the bot, applies now anyway, since the user is waiting on
-     it.
-2. **Agents that can't take a new prompt on a reopen or a fork** (first-message agents):
-   - **A. `compact` route** (recommended where the agent has a compaction command): at a cold point with patches
-     pending, the agent's own compaction runs, then the fresh profile goes in. Lossy like any compaction, but the
-     next message would have paid the whole context anyway.
-   - **B. Ride along only**: no compaction just to rebase. The patches fold in at the next compaction, rollover or
-     new session.
-   - **C. `fresh` route**: a new session seeded with the conversation so far.
+   - **B. Wait for the cold rebase everywhere**: a warm patch says the tool is on, and it arrives at the next cold
+     rebase (up to the TTL, an hour on a Claude subscription). A connection the bot asked for waits too.
+   - **C. Now where it's free, else wait, except what the conversation is waiting on** (recommended): agents that
+     defer tools restart now. Elsewhere a warm patch waits for the rebase. A connection the bot requested, or a tool
+     the user turned on right after the bot asked, applies now anyway.
+2. **Agents whose history holds Codync's instructions** (no system-level channel: Cursor, Gemini, Antigravity, Kimi,
+   Kilo, Cline, OpenCode, oh-my-pi, Grok, Hermes, Droid, Amp, Auggie, Vibe, DeepSeek Harness, Kiro, Devin, Qoder,
+   CodeBuddy, WorkBuddy, MiniMax, Cortex, Poolside, Doubao). Their profile can only be replaced by resetting the
+   history:
+   - **A. `compact` or `fresh` at the cold point** (recommended): with patches pending and the cache cold, the
+     agent's own compaction runs (or a new session from Codync's carry where it has none), then the fresh profile goes
+     in. Lossy like any compaction, but the next message would have paid the whole context anyway.
+   - **B. `servers` only**: the server set is rebuilt at the cold point, and the profile patches stay appended until
+     the next compaction, rollover or new session.
 3. **A compaction as a rebase point**: right after a compaction the conversation layer is rewritten, but the system
    prompt and tools are still cached. Should the first turn after a compaction also rebuild the instructions (a few
    thousand tokens written again) when patches are pending? Recommended: no, unless the cache is cold by its TTL.
+4. **The agents' own keep-warm pings** (pi, oh-my-pi and Hermes by default, Devin, Droid's keepalive mode): they
+   spend the user's tokens on an idle bot, which the [idle plan](idle-and-prompt-cache.md#options) rejected for
+   Codync's own design, and they keep a cache warm past its TTL, which the live TTL can't see. Recommended: Codync
+   starts each of them with its pings off (pi `cacheWarming`, oh-my-pi `providers.cacheWarming`, Hermes
+   `prompt_caching` keep-alives, Droid's cache mode), unless the user set them on themselves.

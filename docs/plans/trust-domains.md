@@ -107,9 +107,9 @@ The 2026-12-17 decisions name outside apps. Sessions and cloud assistants start 
 this plan treats them as apps, each its own domain. That needs a key of its own per
 session: `StartedBy` gains the sender's kind and a session's address, since `client` alone is `local` for every session
 without a token, and "no check inside one app" would take them all for one. Another computer keeps its network
-rules as they are, and since stage 6 its text holds only the turn that handles it, as an app's does
-([below](#conversations-with-other-computers-only-the-turn)); the rule that the user's own chat is shared only
-with computers at `allow` stays (that conversation never starts as a copy of the chat). Only an app's thread asking
+rules as they are, and its conversations hold the bot's side session there for every turn
+([below](#conversations-with-other-computers)); that side session is a fork of the user's chat at every level (the
+owner's decision in [conversations](conversations.md#who-talks-from-where)). Only an app's thread asking
 its own bot's chat may get the chat's private content (decided).
 
 ## What changes in today's rules
@@ -123,10 +123,10 @@ its own bot's chat may get the chat's private content (decided).
 | An app's thread below Allow can't reach a thread without a ceiling, and an app's `thread_send` is refused above its level (`access::within`, `mode_escalation_denied`) | its message is delivered, held to `min`; `thread_steer`, `thread_interrupt` and answering cards keep `within` |
 | Two apps' threads at the same level talk freely | they still talk, the turn held to `min`; an app-to-app row can lower or deny one direction |
 | Overlap notice: the higher of two levels is told, the lower isn't | the later-started thread is told, always; an app's thread that may not see the other's title is told without it ([below](#who-sees-whom)) |
-| A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). A turn held by words from elsewhere (`Hold::away`) still can't |
+| A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). Since [conversations](conversations.md), a held side session can too |
 | Sessions without a token are one principal (`local`) | each session its own domain, keyed by its address (`Sender::Session`) |
 | Network rules and letter ceilings | unchanged |
-| A conversation with another computer, an app (X ⇄ bot B), a session or a cloud assistant holds every later turn there, the user's included (`conversation.ceiling.*`) | only the turn that handles that side's text is held; a restart resumes it held (stage 6) |
+| A conversation with another computer, an app (X ⇄ bot B), a session or a cloud assistant holds every later turn there, the user's included (`conversation.ceiling.*`) | every turn of the bot's side session there, at the level the rules give that side, read again at each turn ([conversations](conversations.md)) |
 
 ## How the host does it
 
@@ -153,11 +153,9 @@ Proposed throughout, unless marked decided.
 
 - **One ceiling a turn**: the lower of the thread's own ceiling (`work::ceiling_of`: an app's thread at its level,
   every other thread at Allow) and the levels stamped on the entries the turn handles.
-- **Worked out in one place**, `Actor::hold_to_ceiling` (`agent/bot/turn.rs`). Today it sets only the thread's own
-  ceiling, and runs twice a turn (`begin_task_source`, and again in `ensure_session` once a fallback agent is chosen),
-  each time overwriting what the queue set. It takes the entries' levels into account instead, so the fallback agent
-  works under the same ceiling. A bot's chat sets it when its queue takes the item, as for another computer's replies
-  today (`next_in_queue`, `BotReply::access`).
+- **Worked out in one place**, `Actor::hold_turn` (`agent/bot/turn.rs`), for every kind of turn: from what the queue
+  took it with, what it reads in its room, its conversation's rules and the thread's own ceiling, again once a fallback
+  agent is chosen and once its prompt is settled ([message levels](../architecture/permissions.md#message-levels)).
 - **The rest stays as it is**: the agent's mode is lowered for the turn (`sync_mode_under`, `Modes::under`), nothing
   is approved for it (`Ceilings::own_action`), and it may call only the tools a ceiling lets through. Next, the queue
   sets the ceiling back to Allow (`next_in_queue`), and the session's own mode comes back before its next turn
@@ -267,41 +265,14 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 - **Turbo**: Antigravity's launch flag can't be lowered, so a held turn on it restarts its process first
   (`enforce_turn_turbo_boundary`), as for a network ceiling today.
 
-### Conversations with other computers: only the turn
+### Conversations with other computers
 
-> To be superseded by [conversations](conversations.md) (decided, not built), which holds each side for the whole conversation instead of
-> the turn. This section stays the current behavior until that plan is built.
-
-**Decided** by the owner (2026-12-17, 「統一成只有那一輪，接著跑限制還在」): in a conversation with a bot on another
-computer, an outside app (X ⇄ bot B), a session or a cloud assistant, only the turn that handles that side's text is
-held, as for messages on this computer, and after a host restart it goes on, still held. Kept as they are (decided):
-a turn held by such text can't `message_bot` (nor `ask_chat` or `answer_thread`), and the user's private chat reaches
-only a computer the rules set to `allow`. How (built in stage 6):
-
-- **The source is a fact on the message.** A request's record keeps its level and that it came from elsewhere
-  (`Record::away`), and so does an answer from another computer (on the request it answers, which a restart relays
-  from, `BotReply::entry`). `Hold::away` replaces `Hold::conversation`: it keeps the tools above refused and marks the
-  text as another party's, but holds that turn alone. The running mark keeps it (`Inflight`'s `away`), so a turn that
-  resumes (one reading an answer from elsewhere, a waiting answer relayed again) goes on held.
-- **A request whose turn was running when the host restarted ends failed** (decided, 2026-12-18), on this computer
-  and from elsewhere alike, never run again free; its sender decides whether to ask again. Stage 3 of the
-  [host handoff](host-handoff-state.md) changes this: a new host picks the old agent's turn up, at the level kept on
-  the message.
-- **The private chat goes by the level last heard from elsewhere.** `conversation::limited` reads the newest request
-  from elsewhere or answer from another computer in the conversation (its latest 200 lines): only one that came in at
-  `allow` lets the session begin as a copy of the user's chat. A level that can't be read is limited, and so is
-  another computer not heard from yet; two bots of this computer that heard nothing from elsewhere share it.
-- **A level that can't be read is never Allow.** A record from elsewhere that keeps no level, or one this host doesn't
-  know, is Ask; a level is always written for such a record, Allow included, so lost and Allow differ.
-- **The kv rows go.** `conversation.ceiling.*` and every read of it (`ceiling`, `carry`, the turn's hold, restart,
-  the bot's chat's news, forks) are deleted, with nothing kept for an old host's rows: the conversation's next turns
-  are held by their own messages from the next start on.
-- **A freer turn in the same room** reads that a held message is there, never its words (stage 6's first part, built:
-  [message levels](../architecture/permissions.md#message-levels)).
-- **Background work** a turn held this way left running: decided 2026-12-18 (「背景任務也應該算做那一輪的一部分」), it
-  is part of that turn, runs to its end and stays held until then; built in the next stage
-  ([only the turn's background work](#stages)).
-- **Its words stay in the conversation's session** (decided, known): see [what stays open](#what-stays-open).
+Superseded by [conversations](conversations.md) (built in its PR 1): a conversation with a bot on another computer,
+an outside app, a session or a cloud assistant holds every turn of the bot's side session there to the level the
+rules give that side, read again at each turn, instead of the turn that handles its text (the 2026-12-17 decision
+「只有那一輪」, `Hold::away`, `conversation::limited`, the levels kept on requests and the `feat/turn-background-held`
+branch are gone). A request whose turn was running when the host restarted still ends failed until
+[host handoff](host-handoff-state.md) phase 3.
 
 ### Host restart
 
@@ -418,7 +389,7 @@ Feature use only, never content:
 
 ## Tests
 
-- Unit: a message carries the lower of its domain level and its turn's carried level; `hold_to_ceiling` with stamped
+- Unit: a message carries the lower of its domain level and its turn's carried level; `hold_turn` with stamped
   levels, a fallback step after it; the queue batches only equal levels; a lower message neither joins nor stops a
   freer turn, an equal or higher one joins; `UNDER_CEILING` lets the three messaging tools through for a message's
   ceiling, not a network rule's; `answer_thread` only to an open question; `Inflight` resumes a held turn held.
@@ -454,8 +425,8 @@ Feature use only, never content:
    [MCP access](../features/mcp-access.md), [thread communication](../design/thread-communication.md) and the user
    manual (`web/content/docs/`). Each stage's built part moves to `docs/features/` as it lands.
 
-6. **Conversations with other computers hold only the turn**: the room's words a freer turn reads (built),
-   [only the turn](#conversations-with-other-computers-only-the-turn) (built), then its background work (open).
+6. **Conversations with other computers**: superseded by [conversations](conversations.md), which holds the side
+   session for the whole conversation ([below](#conversations-with-other-computers)).
 
 ## Why this model
 

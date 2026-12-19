@@ -65,7 +65,7 @@ pub fn member_of(hub: &Hub, group: &str, bot: &str) -> bool {
     has_member(&hub.store, group, bot)
 }
 
-pub(super) fn turns_key(chat: &str) -> String {
+pub(crate) fn turns_key(chat: &str) -> String {
     format!("group.chat.turns.{chat}")
 }
 

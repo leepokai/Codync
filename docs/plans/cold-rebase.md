@@ -198,7 +198,10 @@ once, even at the price of a cache write.
 
 ## The rebase
 
-One action, the same for all 31 agents, in an order that keeps the summary on the warm cache:
+One action, the same for all 31 agents, in an order that keeps the summary on the warm cache. The order never
+changes: compact with the old tools, server set and instructions, and only then restart with the new ones. A restart
+with new servers before the compaction would break the cache on agents that load tools upfront, and the compaction
+would pay full price for the whole history; after it, the new prefix (tools, instructions, summary) is written once.
 
 1. **Compact with the agent's own command** (`codync_agent::compaction::command`), in the session as it opened: the
    prompt and server set it recorded (an agent stopped by its idle stop is reopened warm with that set, [the
@@ -207,7 +210,9 @@ One action, the same for all 31 agents, in an order that keeps the summary on th
    The agent's summary replaces the history, and with it the old first-message `<bot_profile>`.
 2. **Restart the agent** with what is current: the latest server set (`mcp_servers()`, rendered fresh) and, where the
    agent takes Codync's instructions at launch, the latest render (Claude Code's `--append-system-prompt`). Reopen
-   the session (`session/load` or the agent's resume) with that server set. Almost every agent takes `mcpServers` on a
+   the session with that server set, by `session/resume` where the agent offers it, else `session/load`: Codync keeps
+   its own transcript and drops the replay (`drop_replay`), so the replay `session/load` sends is wasted work
+   (`acp::Capabilities::reopen` today prefers load except on `agy acp`; it changes to resume first). Almost every agent takes `mcpServers` on a
    reopen in a new process (ACP: "Agents SHOULD connect to all MCP servers specified" on `session/load`,
    [session setup](https://agentclientprotocol.com/protocol/v1/draft/session-setup.md)); several only add servers
    inside a process they already run, so the restart is what makes the set current. Only the summary is behind the
@@ -412,8 +417,8 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
 4. **Warm patch**: `Tag::WarmPatch` and `PatchKind`, the existing notes moved onto it, ledgers for computers and
    connectors (sharing the shape with the remote thread's `computers`), and a warm reopen sending the server set
    the session opened with.
-5. **Rebase**: the one action (`context::rebase`, the restart with current servers and instructions, the agent's
-   compact command or a fresh session), its one condition checked on every input (the idle tick, turn, background
+5. **Rebase**: the one action (`context::rebase`: the agent's compact command in the session as it opened, then the
+   restart with current servers and instructions, or a fresh session; reopens by `session/resume` first), its one condition checked on every input (the idle tick, turn, background
    and thread ends, a patch added, a wake, and in `ensure_session` before a message's turn), replacing idle
    compaction, `restart_before_turn` split into *now* (safety, repair, tools on deferring agents, what the
    conversation is waiting on) and *at the rebase*. The `warm-patch` and `rebase` scenarios in `tools/agent-upstream`,

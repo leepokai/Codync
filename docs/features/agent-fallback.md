@@ -64,8 +64,8 @@ What their issues taught, and the answer here:
   apps drop a fallback on the new login unless the chain has that login more than once, then only the one on the same
   model, as `chain::behind` does).
 - **Adding one** (the apps' `addChoices` and `freeStep`, the TUI's `next_step`): the editor's + offers the chain's own
-  agent on its other signed-in logins first (Suggested, on the head's model), then every signed-in login of an
-  installed agent, the ones the chain doesn't have first; a login the chain has comes with the first model of its list it
+  agent on its other signed-in logins first (Suggested, on the head's model), then every login there is of an
+  installed agent (one without a [login](login-profiles.md) isn't offered), the ones the chain doesn't have first; a login the chain has comes with the first model of its list it
   doesn't run yet (the default last), and one that runs them all isn't offered. What counts is the chain the editor
   shows: the bot's own agent and fallbacks, or Thread settings' threads' agent and theirs. A login whose list hasn't
   come (the rows and the head's picker load their logins' lists) and that runs its default model already is shown but

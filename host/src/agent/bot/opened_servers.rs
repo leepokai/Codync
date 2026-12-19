@@ -23,6 +23,11 @@ fn key(bot: &str, session: &str) -> String {
     format!("context.servers.{bot}.{session}")
 }
 
+/// The path Codync's own servers run (`command` of each), as [`of`] and [`keep`] compare it; empty when unknown.
+pub(super) fn own_exe() -> String {
+    std::env::current_exe().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 /// The `--port` flag every Codync server takes (`mcp::acp_server`).
 const PORT: &str = "--port";
 

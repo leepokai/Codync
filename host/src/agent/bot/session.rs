@@ -133,16 +133,14 @@ impl Actor {
         }
         // An outside app's sandboxed thread gets only the servers its token can call (`sandbox::Grant::allows`).
         let app = self.app_thread();
-        let mut servers: Vec<Value> = (if self.connectors_enabled().is_empty() {
-            Vec::new()
-        } else {
-            crate::market::connectors(&self.hub.store)?
-        })
-        .iter()
-        .filter(|c| self.cfg.connectors.contains(&c.id))
-        .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
-        .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
-        .collect();
+        let enabled = self.connectors_enabled();
+        let all = if enabled.is_empty() { Vec::new() } else { crate::market::connectors(&self.hub.store)? };
+        let mut servers: Vec<Value> = all
+            .iter()
+            .filter(|c| enabled.contains(&c.id))
+            .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
+            .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
+            .collect();
         let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
@@ -206,10 +204,10 @@ impl Actor {
             return;
         }
         if self.conn.as_ref().is_none_or(|c| !c.loaded.contains_key(&sid)) {
-            opened_servers::forget(&self.hub.store, &bot);
+            opened_servers::forget(store, &bot);
             return;
         }
-        let Some(opened) = opened_servers::load(&self.hub.store, &bot, &sid) else { return };
+        let Some(opened) = opened_servers::load(store, &bot, &sid) else { return };
         let mut servers = match self.mcp_servers() {
             Ok(servers) => servers,
             Err(error) => {
@@ -218,10 +216,10 @@ impl Actor {
             }
         };
         self.add_project_servers(&mut servers).await;
-        let exe = std::env::current_exe().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+        let exe = opened_servers::own_exe();
         if opened_servers::of(&servers, &exe) != opened {
             tracing::info!(bot = %bot, "its servers changed since the session opened; restarting into it after its compaction");
-            opened_servers::forget(&self.hub.store, &bot);
+            opened_servers::forget(store, &bot);
             self.restart_before_turn = true;
         }
     }
@@ -387,7 +385,7 @@ impl Actor {
         self.add_project_servers(&mut servers).await;
         // A reopen while the session's cache holds sends the servers it opened with; a restart it is due for (its
         // tools changed: `restart_before_turn`) sends them as they are now.
-        let exe = std::env::current_exe().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+        let exe = opened_servers::own_exe();
         let kept = if stale { None } else { self.kept_servers(slot) };
         if let Some(opened) = &kept {
             opened_servers::keep(&mut servers, opened, &exe);

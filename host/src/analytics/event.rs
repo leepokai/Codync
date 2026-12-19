@@ -490,8 +490,8 @@ pub enum Event {
     /// (`spoke`, `silent`, `failed`, `dropped`, `left`), `fellBack` (a report that went to the bot's own chat
     /// instead), `asked` (the members its words @-mentioned, each asked once).
     GroupSpoke,
-    /// A turn in a room was shown that messages held further than it are there, not their words (`count`,
-    /// `conversation`: two bots' conversation) (`group::member_prompt`).
+    /// A turn in a room was shown that messages held further than it are there, not their words (`count`)
+    /// (`group::member_prompt`).
     RoomWordsWithheld,
     /// A bot called `message_bot` in a group chat, which refused it (it @-mentions there instead).
     GroupMessageBotRefused,

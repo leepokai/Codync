@@ -37,12 +37,13 @@ impl Actor {
     }
 
     /// `conversation_turn`: a turn of this side session began, `by` a message (`message`), the user (`user`) or its agent
-    /// by itself (`self`); `round`: its turns in this session so far, bucketed; `raised`: what it reads holds it (`hold`)
-    /// below its conversation's level.
-    pub(super) fn side_turn_began(&self, by: &str, hold: Hold) {
+    /// by itself (`self`); `round`: its turns in this session so far, bucketed; `raised`: what it reads holds it below its
+    /// conversation's level.
+    pub(super) fn side_turn_began(&self, by: &str) {
         let Some(conversation) = self.two_bot_conversation() else { return };
         let access = conversation::level(&self.hub, &conversation, self.side());
-        let raised = hold.access() != access && crate::access::stricter(hold.access(), access) == hold.access();
+        let held = self.hub.ceilings.access(&self.cfg.id);
+        let raised = held != access && crate::access::stricter(held, access) == held;
         let level = crate::access::Level::of(access).word();
         let round = chats::round(&self.hub.store, &self.cfg.id);
         let kind = conversation::kind(&self.hub, &conversation);
@@ -52,14 +53,6 @@ impl Actor {
             analytics::Event::ConversationTurn,
             properties.as_object().cloned().unwrap_or_default(),
         );
-    }
-
-    /// Holds this side session to its conversation's level now, before a turn starts that no queued item brings (the
-    /// agent's own after its background work), so a rule changed meanwhile applies.
-    pub(super) fn hold_side(&self) {
-        if let Some(hold) = self.side_hold() {
-            self.hub.ceilings.hold(&self.cfg.id, hold);
-        }
     }
 
     /// How the conversation chat's new session starts, and the session to fork when it is a fork; `None` for any

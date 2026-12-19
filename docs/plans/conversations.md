@@ -87,7 +87,7 @@ thread rows                      a thread whose task came from a conversation is
 
 - `Conversation { peer }` becomes `Conversation { sides, origin }`; `Elsewhere` replaces `Peer` and keeps its kind
   (`computer`, `app`, `session`, `cloud`) for the capsule and analytics.
-- `conversation::between` keys one row per unordered pair of sides and floor (decided in trust domains: one
+- `conversation::between` keys one row per unordered pair of sides (each client of a cloud assistant its own) and floor (decided in trust domains: one
   conversation a pair; a floor only comes from a held sender passing words on). A bot and its thread
   have one conversation for the thread's life: the brief, steers, questions, answers and the report are all in it.
 - **The held level is read, not stored.** It comes from the access rules at each side-session turn (see

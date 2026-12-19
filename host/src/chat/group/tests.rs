@@ -871,7 +871,7 @@ async fn a_side_session_may_answer_from_the_users_chat_at_every_level() {
     let talk = crate::chat::team::conversation::between(&room.hub, &a, side, Access::Allow).unwrap();
     let members = members(&room.hub, &talk);
     let lane = Lane::main(&talk.id);
-    let prompt = |hold| member_prompt(&room.hub, &talk, &members, &a, &lane, (true, hold), None).unwrap();
+    let prompt = |hold| member_prompt(&room.hub, &talk, &members, &a, &lane, (&[], hold), None);
     assert!(prompt(Hold::FREE).contains("You may answer from what you know of your own chat"));
     assert!(prompt(Hold::message(Access::Ask)).contains("You may answer from what you know of your own chat"));
     room.shutdown().await;

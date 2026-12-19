@@ -51,6 +51,14 @@ pub(crate) struct Kept {
     /// The opening of what the agent streamed this turn (`Actor::agent_text`): a limit notice there makes the turn's
     /// refusal a usage limit, also once this turn is taken over.
     pub agent_text: String,
+    /// An Antigravity `"\n⚠ <limit>\n"` chunk held until the turn ends (`Actor::pending_limit_notice`), preserved
+    /// across a host handover so a trailing `end_turn` still triggers fallback (or more content flushes it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_limit_notice: Option<codync_agent::acp::refusal::LimitNotice>,
+    /// Whether the latest content chunk was an unrecognized Antigravity `"\n⚠ <quota/limit>\n"` notice
+    /// (`Actor::last_chunk_unrecognized_limit`), preserved across a host handover for `turn_finished` analytics.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub last_chunk_unrecognized_limit: bool,
     pub seg: Option<OpenSeg>,
     pub message: Option<String>,
     /// The user's words the turn answers, for its memory notes (`Actor::turn_text`); the messages it answers, all the
@@ -386,6 +394,8 @@ mod tests {
             last_text: None,
             turn_notes: Vec::new(),
             agent_text: String::new(),
+            pending_limit_notice: None,
+            last_chunk_unrecognized_limit: false,
             seg: None,
             message: None,
             turn_text: None,
@@ -408,6 +418,21 @@ mod tests {
         let read: Kept = serde_json::from_str(&saved).unwrap();
         assert_eq!(read.profile.as_deref(), Some("work"));
         assert_eq!(read.cards, ["card-1"], "the cards to mark asked again");
+    }
+
+    #[test]
+    fn pending_limit_notice_and_unrecognized_flag_survive_the_record() {
+        let mut row = kept(None);
+        row.pending_limit_notice = codync_agent::acp::refusal::antigravity_limit_chunk(
+            "antigravity",
+            None,
+            "\n⚠ Individual quota reached. Resets in 3h50m12s.\n",
+        );
+        row.last_chunk_unrecognized_limit = true;
+        let saved = serde_json::to_string(&row).unwrap();
+        let read: Kept = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.pending_limit_notice, row.pending_limit_notice);
+        assert!(read.last_chunk_unrecognized_limit);
     }
 
     /// A row as the released version 1 wrote it, every field set: it reads, and writes back the same.

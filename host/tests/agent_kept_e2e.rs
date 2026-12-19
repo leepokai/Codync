@@ -219,6 +219,35 @@ async fn a_quota_notice_before_a_restart_still_ends_the_turn_as_a_usage_limit() 
     .await;
 }
 
+/// An Antigravity `"\n⚠ Individual quota reached...\n"` chunk held before a host handover survives into the next host,
+/// so a trailing `end_turn` still moves the turn to the fallback instead of completing with `"Started."`.
+#[tokio::test]
+async fn an_antigravity_quota_chunk_before_a_restart_still_falls_back_on_end_turn() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let standin = common::fixture_command("relay_agent.py", "standin");
+    let command = common::fixture_command("kept_agent.py", "");
+    let (bot, folder) = kept_bot_with(
+        &host,
+        json!({
+            "backend": "antigravity",
+            "command": command,
+            "fallbacks": [{"backend": "codex", "command": standin}],
+        }),
+    )
+    .await;
+    host.call("send", json!({"botId": bot, "text": "go on with it agy_quota"})).await;
+    wait_for(&host, &bot, "the plan update after the quota chunk", |e| e["kind"] == "plan").await;
+
+    host.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    carried_on(&host, &bot, "usageLimit").await;
+    let history = entries(&host, &bot).await;
+    assert!(!history.iter().any(says("Individual quota reached")), "{history:#?}");
+}
+
 /// The card the agent's permission request waits on stays the same through host restarts: the request its shim sends
 /// again to each next host comes back to it, no second card shows, and the answer reaches the agent once.
 #[tokio::test]

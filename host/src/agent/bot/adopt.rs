@@ -142,6 +142,8 @@ impl Actor {
         self.last_text.clone_from(&kept.last_text);
         self.turn_notes.clone_from(&kept.turn_notes);
         self.agent_text.clone_from(&kept.agent_text);
+        self.pending_limit_notice.clone_from(&kept.pending_limit_notice);
+        self.last_chunk_unrecognized_limit = kept.last_chunk_unrecognized_limit;
         self.turn_text.clone_from(&kept.turn_text);
         self.turn_entries.clone_from(&kept.turn_entries);
         self.turn_all_entries.clone_from(&kept.turn_all_entries);
@@ -303,6 +305,8 @@ impl Actor {
             last_text: self.last_text.clone(),
             turn_notes: self.turn_notes.clone(),
             agent_text: self.agent_text.clone(),
+            pending_limit_notice: self.pending_limit_notice.clone(),
+            last_chunk_unrecognized_limit: self.last_chunk_unrecognized_limit,
             seg,
             message: self.hub.runtime(&self.cfg.id).message,
             turn_text: self.turn_text.clone(),

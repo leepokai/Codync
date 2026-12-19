@@ -8,6 +8,7 @@
 
 use super::{INTERNAL_ERROR, RpcError};
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Prefix `agy acp` uses when forwarding an unwrapped upstream error (e.g. Gemini API key 429).
@@ -15,33 +16,50 @@ const EXECUTOR_ERROR: &str = "agent executor error:";
 /// Sanity upper bound for a relative `Resets in <duration>` wait (365 days), preventing overflow.
 const MAX_RESET_MS: i64 = 365 * 86_400_000;
 
+/// The error kind carried on the [`RpcError`] built from a limit notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitKind {
+    UsageLimitExceeded,
+    RateLimitExceeded,
+}
+
+impl LimitKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::UsageLimitExceeded => "usage_limit_exceeded",
+            Self::RateLimitExceeded => "rate_limit_exceeded",
+        }
+    }
+}
+
 /// The words an adapter opens its streamed text (or `agy acp` error chunk) with when it stops on a limit, and the
 /// error kind each one is: an exhausted quota rests the agent until it resets, a rate limit only briefly.
-const LIMIT_TEXT: [(&str, &str); 11] = [
-    ("individual quota reached", "usage_limit_exceeded"),
-    ("5-hour usage limit reached", "usage_limit_exceeded"),
-    ("5-hour third-party usage limit reached", "usage_limit_exceeded"),
-    ("usage limit reached", "usage_limit_exceeded"),
-    ("you have reached your current quota", "usage_limit_exceeded"),
-    ("you have exhausted your capacity", "usage_limit_exceeded"),
-    ("quota exhausted", "usage_limit_exceeded"),
-    ("quota exceeded", "usage_limit_exceeded"),
-    ("out of quota", "usage_limit_exceeded"),
-    ("rate limit exceeded", "rate_limit_exceeded"),
-    ("too many requests", "rate_limit_exceeded"),
+const LIMIT_TEXT: [(&str, LimitKind); 11] = [
+    ("individual quota reached", LimitKind::UsageLimitExceeded),
+    ("5-hour usage limit reached", LimitKind::UsageLimitExceeded),
+    ("5-hour third-party usage limit reached", LimitKind::UsageLimitExceeded),
+    ("usage limit reached", LimitKind::UsageLimitExceeded),
+    ("you have reached your current quota", LimitKind::UsageLimitExceeded),
+    ("you have exhausted your capacity", LimitKind::UsageLimitExceeded),
+    ("quota exhausted", LimitKind::UsageLimitExceeded),
+    ("quota exceeded", LimitKind::UsageLimitExceeded),
+    ("out of quota", LimitKind::UsageLimitExceeded),
+    ("rate limit exceeded", LimitKind::RateLimitExceeded),
+    ("too many requests", LimitKind::RateLimitExceeded),
 ];
 
 /// A limit notice streamed by `agy acp` as a single `agent_message_chunk` (`"\n⚠ <error>\n"`) right before ending
 /// the turn with `stopReason: "end_turn"`. Held until the turn ends: if any more content arrives, the raw chunk is
 /// emitted as ordinary reply text instead.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LimitNotice {
     /// The exact raw chunk as streamed, kept so it can be flushed into the reply if more content follows.
     pub raw: String,
     /// The trimmed notice body (without the leading `⚠ `), carried on the resulting [`RpcError`].
     pub message: String,
     /// `usage_limit_exceeded` or `rate_limit_exceeded`.
-    pub kind: &'static str,
+    pub kind: LimitKind,
 }
 
 fn is_antigravity(backend: &str, adapter: Option<&str>) -> bool {
@@ -56,21 +74,25 @@ fn strip_warning_prefix(text: &str) -> &str {
     }
 }
 
-fn limit_kind_in_body(body: &str) -> Option<&'static str> {
+fn limit_kind_in_body(body: &str) -> Option<LimitKind> {
     let body = body.trim_start();
     if let Some((_, kind)) = LIMIT_TEXT
         .iter()
         .find(|(words, _)| body.get(..words.len()).is_some_and(|start| start.eq_ignore_ascii_case(words)))
     {
-        return Some(kind);
+        return Some(*kind);
     }
     if body.get(..EXECUTOR_ERROR.len()).is_some_and(|start| start.eq_ignore_ascii_case(EXECUTOR_ERROR)) {
         let lower = body.to_ascii_lowercase();
         if let Some((_, kind)) = LIMIT_TEXT.iter().find(|(words, _)| lower.contains(words)) {
-            return Some(kind);
+            return Some(*kind);
         }
         if lower.contains("resource_exhausted") {
-            return Some(if lower.contains("quota") { "usage_limit_exceeded" } else { "rate_limit_exceeded" });
+            return Some(if lower.contains("quota") {
+                LimitKind::UsageLimitExceeded
+            } else {
+                LimitKind::RateLimitExceeded
+            });
         }
     }
     None
@@ -78,7 +100,7 @@ fn limit_kind_in_body(body: &str) -> Option<&'static str> {
 
 /// The error kind of the limit notice `text`, what the adapter streamed this turn, opens with. A later mention inside
 /// a content-policy refusal is not that notice.
-fn limit_kind(text: &str) -> Option<&'static str> {
+fn limit_kind(text: &str) -> Option<LimitKind> {
     limit_kind_in_body(strip_warning_prefix(text))
 }
 
@@ -92,10 +114,11 @@ fn antigravity_warning_body<'a>(backend: &str, adapter: Option<&str>, chunk: &'a
     (!inner.is_empty() && !inner.contains(['\n', '\r'])).then_some(inner)
 }
 
-fn antigravity_limit_kind(body: &str) -> Option<&'static str> {
+fn antigravity_limit_kind(body: &str) -> Option<LimitKind> {
     limit_kind_in_body(body).or_else(|| {
         let lower = body.to_ascii_lowercase();
-        (lower.contains("quota") && lower.contains("has already been exhausted")).then_some("usage_limit_exceeded")
+        (lower.contains("quota") && lower.contains("has already been exhausted"))
+            .then_some(LimitKind::UsageLimitExceeded)
     })
 }
 
@@ -129,7 +152,7 @@ pub fn antigravity_unrecognized_limit_chunk(backend: &str, adapter: Option<&str>
 /// held raw chunk so nothing is lost.
 pub fn end_turn_limit_result(result: Value, notice: LimitNotice) -> Result<(Value, String)> {
     if matches!(result["stopReason"].as_str(), Some("end_turn" | "refusal")) {
-        Err(RpcError { code: INTERNAL_ERROR, message: notice.message, kind: Some(notice.kind.into()) }.into())
+        Err(RpcError { code: INTERNAL_ERROR, message: notice.message, kind: Some(notice.kind.as_str().into()) }.into())
     } else {
         Ok((result, notice.raw))
     }
@@ -154,7 +177,7 @@ pub fn prompt_result(result: Value, text: &str) -> Result<Value> {
         Some(kind) => Err(RpcError {
             code: INTERNAL_ERROR,
             message: strip_warning_prefix(text).trim().to_owned(),
-            kind: Some(kind.into()),
+            kind: Some(kind.as_str().into()),
         }
         .into()),
         None => Ok(result),
@@ -250,7 +273,7 @@ mod tests {
     fn antigravity_end_turn_warning_chunks_become_limit_errors_without_false_positives() {
         let real = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n";
         let notice = antigravity_limit_chunk("antigravity", None, real).expect("recognized");
-        assert_eq!(notice.kind, "usage_limit_exceeded");
+        assert_eq!(notice.kind, LimitKind::UsageLimitExceeded);
         assert_eq!(
             notice.message,
             "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s."
@@ -271,16 +294,19 @@ mod tests {
 
         // Wrapped API-key 429 executor error and rolling 5-hour limits are recognized too.
         let api_key = "\n⚠ agent executor error: generating and executing: Error 429, Message: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s., Status: RESOURCE_EXHAUSTED, Details: []\n";
-        assert_eq!(antigravity_limit_chunk("antigravity", None, api_key).map(|n| n.kind), Some("usage_limit_exceeded"));
+        assert_eq!(
+            antigravity_limit_chunk("antigravity", None, api_key).map(|n| n.kind),
+            Some(LimitKind::UsageLimitExceeded)
+        );
         let five_hour = "\n⚠ 5-hour usage limit reached. Resets in 1h20m.\n";
         assert_eq!(
             antigravity_limit_chunk("antigravity", None, five_hour).map(|n| n.kind),
-            Some("usage_limit_exceeded")
+            Some(LimitKind::UsageLimitExceeded)
         );
         let generic_429 = "\n⚠ agent executor error: Error 429, Message: slow down, Status: RESOURCE_EXHAUSTED\n";
         assert_eq!(
             antigravity_limit_chunk("antigravity", None, generic_429).map(|n| n.kind),
-            Some("rate_limit_exceeded")
+            Some(LimitKind::RateLimitExceeded)
         );
 
         // Normal replies discussing quota (missing exact `\n⚠ ...\n` single-line envelope) are never matched.

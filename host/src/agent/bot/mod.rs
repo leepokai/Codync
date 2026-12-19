@@ -619,11 +619,11 @@ struct Actor {
     agent_text: String,
     /// An Antigravity `"\n⚠ <limit>\n"` chunk held until the turn ends: flushed as ordinary text if more content
     /// arrives, or turned into a limit [`RpcError`](codync_agent::acp::RpcError) when `end_turn` follows immediately.
-    #[handoff(derived = "set and read as a prompt is answered, which ends the turn before a hand-over")]
+    #[handoff(durable)]
     pending_limit_notice: Option<acp::refusal::LimitNotice>,
     /// The latest content chunk was an unrecognized Antigravity `"\n⚠ <quota/limit>\n"` notice; cleared by any
     /// subsequent content event and copied into `end_turn_mentions_limit` if the turn still ends `end_turn`.
-    #[handoff(derived = "set and read as a turn ends")]
+    #[handoff(durable)]
     last_chunk_unrecognized_limit: bool,
     /// The turn ended in a refusal that stayed one though its text names a limit (`turn_finished`).
     #[handoff(derived = "set and read as a turn ends")]

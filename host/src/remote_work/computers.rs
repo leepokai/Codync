@@ -60,6 +60,9 @@ pub struct Row {
     pub reach: Reach,
     /// What it allows the bot, `None` when nothing.
     pub allowed: Option<Allowed>,
+    /// What the bot asked for there and waits for someone to allow.
+    #[serde(default)]
+    pub pending: Option<Allowed>,
     /// Whether its screen can be used now (its own computer access set up).
     #[serde(default)]
     pub computer_use: bool,
@@ -128,6 +131,7 @@ fn peers(hub: &Hub) -> Vec<Row> {
                 online: peer.online,
                 reach: Reach::Ready,
                 allowed: None,
+                pending: None,
                 computer_use: false,
                 os: String::new(),
                 version: String::new(),
@@ -179,6 +183,7 @@ pub fn heard(row: &mut Row, answer: Result<Value, CallError>) {
             row.reach = Reach::Ready;
             row.online = true;
             row.allowed = serde_json::from_value(v["grant"].clone()).ok().flatten();
+            row.pending = serde_json::from_value(v["pending"].clone()).ok().flatten();
             row.computer_use = v["computerUse"] == true;
             v["os"].as_str().unwrap_or_default().clone_into(&mut row.os);
             v["version"].as_str().unwrap_or_default().clone_into(&mut row.version);
@@ -240,6 +245,7 @@ mod tests {
             online: true,
             reach: Reach::TooOld,
             allowed: Some(allowed),
+            pending: None,
             computer_use: false,
             os: "linux".into(),
             version: "2.65.0".into(),
@@ -274,6 +280,7 @@ mod tests {
             online: true,
             reach: Reach::Ready,
             allowed: None,
+            pending: None,
             computer_use: false,
             os: String::new(),
             version: String::new(),

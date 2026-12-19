@@ -879,6 +879,7 @@ impl Actor {
             end_turn_mentions_limit,
             adapter,
             turbo,
+            cache: self.in_main_chat().then(|| self.cache_ttl()),
         };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }

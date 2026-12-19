@@ -189,6 +189,7 @@ impl Actor {
                 if let Some(info) = &usage.claude_rate_limit {
                     let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
                     crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
+                    self.note_overage(info);
                 }
                 if let Some(used) = usage.used {
                     self.track_usage(used, usage.size.unwrap_or(0));

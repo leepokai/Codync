@@ -81,6 +81,9 @@ pub struct TurnEnd<'a> {
     /// `codync-codex`), so their failures read apart from any other adapter's.
     pub adapter: Option<&'a str>,
     pub turbo: TurboTurn,
+    /// The bot's own chat: its session's cache TTL after the turn (`codync_mem::cache_ttl`), whose source says how it is
+    /// known.
+    pub cache: Option<codync_mem::cache_ttl::CacheTtl>,
 }
 
 /// `turn_finished`: the bot's agent, how the turn ended, why it failed, how long it ran, the ceiling a network
@@ -99,6 +102,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         end_turn_mentions_limit,
         adapter,
         turbo,
+        cache,
     } = turn;
     let failure = failure.map(failure_kind);
     let outcome = outcome_name(outcome, failure.map(|(kind, _)| kind));
@@ -119,6 +123,11 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         TurnSource::Watchdog => "watchdog",
     };
     let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000, "context_bytes": context_bytes, "reminders": reminders});
+    if let Some(ttl) = cache {
+        p["cache_ttl_source"] = ttl.source.as_str().into();
+        p["cache_warm_minutes"] = (ttl.warm_for / 60_000).into();
+        p["cache_cold_minutes"] = ttl.cold_after.map(|c| c / 60_000).into();
+    }
     let held = hub.ceilings.held(&bot.id);
     let access = held.access();
     if access.is_ceiling() {
@@ -779,6 +788,7 @@ pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codync_mem::cache_ttl::{CacheTtl, Source};
 
     #[test]
     fn a_failed_turn_names_its_kind_not_its_text() {
@@ -871,17 +881,27 @@ mod tests {
             end_turn_mentions_limit: false,
             adapter: Some("codync-claude"),
             turbo: TurboTurn::Off,
+            cache: None,
         };
-        for cfg in [&own, &thread] {
-            turn_finished(&hub, cfg, turn);
-        }
+        let codex = CacheTtl::between(30 * 60_000, Some(CacheTtl::ONE_DAY), Source::Default);
+        turn_finished(&hub, &own, TurnEnd { cache: Some(codex), ..turn });
+        turn_finished(&hub, &thread, turn);
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
         let mut work = Vec::new();
+        let mut cache = Vec::new();
         while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
             assert_eq!(event["properties"]["adapter"], "codync-claude");
             work.push(event["properties"]["work"].clone());
+            let p = &event["properties"];
+            cache.push((
+                p["cache_ttl_source"].clone(),
+                p["cache_warm_minutes"].clone(),
+                p["cache_cold_minutes"].clone(),
+            ));
         }
         assert_eq!(work, [Value::Null, json!("routine")], "the bot's own turn in its chat has none");
+        assert_eq!(cache[0], (json!("default"), json!(30), json!(1440)), "its chat's TTL and how it is known");
+        assert_eq!(cache[1].0, Value::Null, "a thread's turn has none");
     }
 
     #[test]
@@ -936,6 +956,7 @@ mod tests {
             end_turn_mentions_limit: false,
             adapter: None,
             turbo: TurboTurn::Active,
+            cache: None,
         };
         turn_finished(&hub, &cfg, base);
         turn_finished(
@@ -995,6 +1016,7 @@ mod tests {
             end_turn_mentions_limit: false,
             adapter: Some("Antigravity ACP Server"),
             turbo: TurboTurn::Off,
+            cache: None,
         };
         turn_finished(&hub, &cfg, base);
         turn_finished(&hub, &cfg, TurnEnd { end_turn_mentions_limit: true, ..base });

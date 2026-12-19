@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, openDetails } from './sandbox.ts'
+import { api, attach, dropLoginProfile, openDetails, twoMoreAgents } from './sandbox.ts'
 
 type Fallback = { backend: string; model?: string | null }
 
@@ -8,7 +8,9 @@ test('a fallback row is picked in place and keeps its place in the chain', async
   const { browser, page } = await attach()
   const name = `Fallback edit e2e ${Date.now()}`
   let botId: string | undefined
+  const logins: string[] = []
   try {
+    await twoMoreAgents(page, ['kimi', 'codex', 'gemini'], logins)
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
       name, backend: 'kimi', connectors: [], skills: [], notify: false,
       fallbacks: [
@@ -55,6 +57,7 @@ test('a fallback row is picked in place and keeps its place in the chain', async
     await expect.poll(async () => (await saved()).length).toBe(3)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    for (const id of logins) await dropLoginProfile(page, id).catch(() => {})
     await browser.close()
   }
 })

@@ -95,6 +95,18 @@ def turn(rid, text):
                         {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}})
         ev.wait()
         say("Answered: " + json.dumps(ev.answer.get("outcome", {})))
+    elif "agy_quoted" in text:
+        say("\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n")
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+            "sessionUpdate": "tool_call", "toolCallId": "q1", "title": "Check", "kind": "read", "status": "completed"}}})
+        say("Finished.")
+    elif "agy_quota" in text:
+        say("Started.")
+        say("\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n")
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+            "sessionUpdate": "plan", "entries": [{"content": "Waiting for restart", "status": "in_progress"}]}}})
+        while not os.path.exists("release"):
+            time.sleep(0.05)
     elif text.endswith("count"):
         n = 0
         while not os.path.exists("release"):

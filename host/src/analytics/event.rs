@@ -171,6 +171,10 @@ pub enum Event {
     /// A turn failed where the chain couldn't move on for Codync's own lack (`cause`): nothing of the turn to send
     /// again, or a turn of the agent's own that didn't say why it failed.
     FallbackMissed,
+    /// The line of a move to the bot's next agent couldn't say why it left the one before (`tell_switch`).
+    FallbackReasonMissing,
+    /// A thread found at host start on fallbacks its bot no longer has (`chat::work::align_threads`, which fixes it).
+    ThreadFallbacksStale,
     /// The user picked an agent, login or model in a bot chat's message box (`setChatModel`, `chat::chat_model`):
     /// `agent`, and `onFallback` when the bot ran on a fallback then.
     ChatModelPicked,
@@ -780,6 +784,8 @@ impl Event {
             Self::TurnFinished => "turn_finished",
             Self::AgentFellBack => "agent_fell_back",
             Self::FallbackMissed => "fallback_missed",
+            Self::FallbackReasonMissing => "fallback_reason_missing",
+            Self::ThreadFallbacksStale => "thread_fallbacks_stale",
             Self::ChatModelPicked => "chat_model_picked",
             Self::AgentReturned => "agent_returned",
             Self::FallbackFlapped => "fallback_flapped",

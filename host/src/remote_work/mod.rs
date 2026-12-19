@@ -47,13 +47,13 @@ impl Served {
     }
 }
 
-/// What the calling bot may do here: its grant, and whether this computer's screen can be used now.
 /// What `computer_id`'s bots may no longer do here stops: their jobs, and their hold on this screen.
 pub fn recheck(hub: &Hub, computer_id: &str) {
     jobs::recheck(hub, computer_id);
     screen::recheck(hub, computer_id);
 }
 
+/// What the calling bot may do here: its grant, and whether this computer's screen can be used now.
 /// The grant `owner` works under here: its own or its computer's `*`, covering the worktrees made for it from the
 /// folders it holds too.
 pub fn grant_of(hub: &Hub, owner: &jobs::Owner) -> Option<Grant> {

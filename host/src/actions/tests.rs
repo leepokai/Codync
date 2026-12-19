@@ -297,3 +297,20 @@ async fn a_card_posted_but_not_linked_before_a_crash_closes_at_start() {
     assert_eq!(hub.store.action(&action).expect("read").expect("a row").state, ActionState::Expired);
     assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired");
 }
+
+/// A host killed between an action's end and closing the card linked after that end's row was read: the next start
+/// closes the card, however the action ended, though the row already names it.
+#[tokio::test]
+async fn a_linked_card_still_open_on_an_ended_action_closes_at_start() {
+    let hub = hub(&temp());
+    let mut actor = hub.attach_bot_for_test("lead");
+    for (call, to) in [("k17", ActionState::Expired), ("k18", ActionState::Denied)] {
+        let _call = rename(&hub, call, "Killed");
+        let (action, card, _reply) = post_unlinked(&hub, &mut actor).await;
+        link_card(&hub, &action, &card.id).expect("linked");
+        let end = Move { id: &action, from: ActionState::Pending, to, result: None, card: None };
+        assert!(hub.move_action(&end).expect("ended"));
+        restore(&hub).run(&hub);
+        assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired", "{to:?}");
+    }
+}

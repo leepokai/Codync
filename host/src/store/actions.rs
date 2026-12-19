@@ -2,7 +2,7 @@
 //! outlives the host that showed it. Every change of state is a compare-and-set, with the card's entry in the same
 //! transaction, so neither a double tap nor a second host can move one twice.
 
-use super::entries::{ENTRY_COLS, row_entry};
+use super::entries::{ENTRY_COLS, OPEN_CARD, row_entry};
 use super::{Entry, Store, next_rev, now_ms};
 use crate::LockExt;
 use anyhow::Result;
@@ -160,12 +160,15 @@ impl Store {
         Ok(st.query_map([state.as_str()], row)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Links `card` to a pending action. Whether it is the action's card: also when a press that came first linked it
-    /// ([`Self::move_action`]).
+    /// Links `card` to a pending action. Whether it is the action's card: also when a press that came first linked and
+    /// answered it ([`Self::move_action`]), but not while it still waits on an action that ended.
     pub fn set_action_card(&self, id: &str, card: &str) -> Result<bool> {
         let c = self.db.locked();
         let linked = c.execute(
-            "UPDATE actions SET card = ?2, updated = ?3 WHERE id = ?1 AND (state = 'pending' OR card = ?2)",
+            &format!(
+                "UPDATE actions SET card = ?2, updated = ?3 WHERE id = ?1 AND (state = 'pending' OR
+                   (card = ?2 AND NOT EXISTS (SELECT 1 FROM entries WHERE entries.id = ?2 AND ({OPEN_CARD}))))"
+            ),
             params![id, card, now_ms()],
         )?;
         Ok(linked == 1)

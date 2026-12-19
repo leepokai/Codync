@@ -36,7 +36,7 @@ pub(super) const NOT_REMOVED: &str = "json_extract(data, '$.removed') IS NOT 1";
 /// Leaves out a `/side` question (`chat::side`): an aside no bot, session, memory or room reads.
 const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
 /// An approval or choice card still waiting: what a thread's cards are to its bot and apps, and what a restart expires.
-const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
+pub(super) const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
   OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')";
 /// Every card waiting on the user: [`OPEN_CARD`] plus a sign-in, password or connector request, unless a rewind took
 /// it. The one answer to "is something waiting on the user": dots, the icon's count, Needs you and a task's card all

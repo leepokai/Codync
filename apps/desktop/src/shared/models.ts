@@ -931,6 +931,8 @@ export interface ScreenDisplay {
 export interface ScreenCapability {
   feature: 'computerUse' | 'remoteScreen'
   level: 'full' | 'partial' | 'unsupported'
+  /** What bots act through: the computer-use driver, or GNOME's and KDE's portal. */
+  backend?: 'driver' | 'portal'
   /** The host's name for it; one this app doesn't know shows no explanation. */
   reason?: string
   /** The package or version `reason` is about. */

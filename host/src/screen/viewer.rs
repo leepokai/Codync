@@ -29,7 +29,7 @@ impl Default for IceConfig {
 impl Screen {
     /// Reserve one session before the phone gathers ICE; the host keeps the exact configuration.
     pub fn prepare(&self, owner: &str, ice: IceConfig, trickle: bool) -> Result<Value> {
-        self.with_link(|link| {
+        self.with_viewer_link(|link| {
             let trickle = trickle && self.status.locked().trickle;
             let mut sessions = self.sessions.locked();
             let now = crate::store::now_ms();
@@ -67,7 +67,7 @@ impl Screen {
 
     /// Answers an offer on a session `prepare` reserved.
     pub async fn offer(&self, owner: &str, sdp: &str, session: &str, display: Option<u32>) -> Result<Value> {
-        let link = self.link()?;
+        let link = self.viewer_link()?;
         if !self.status.locked().capture {
             bail!("Codync isn't allowed to record this computer's screen yet. Allow it in System Settings there.");
         }
@@ -213,12 +213,13 @@ impl Screen {
         ends: impl Fn(&str, &Viewer) -> bool,
     ) -> bool {
         let now = crate::store::now_ms();
+        let gstreamer = self.status.locked().gstreamer.clone();
         let mut ended = self.ended.locked();
         let before = sessions.len();
         sessions.retain(|id, viewer| {
             let end = ends(id, viewer);
             if end {
-                ended.insert(id.clone(), viewer.ended(now));
+                ended.insert(id.clone(), viewer.ended(now, gstreamer.clone()));
             }
             !end
         });

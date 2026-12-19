@@ -80,7 +80,7 @@ Codync/
 - `iOS` (`apps/ios/`) — iOS app
 - `Screen` (`apps/screen-macos/`) — Codync Screen: capture, input and WebRTC for Remote screen, embedded in the macOS desktop app (`Contents/Library/LoginItems`); starts the computer-use driver it carries in `Contents/Helpers`
 - `apps/screen-macos-tests/` — native helper tests: socket lifecycle, candidate rules and the protocol it shares with the host (`swift test --package-path apps/screen-macos-tests --scratch-path build/dd/screen-macos-tests`)
-- `apps/screen-linux/` — `codync-screen` (Rust, GStreamer + xdg portals, or `ximagesrc` + XTest on a plain X display: `backend.rs`, `x11/`), the Linux Remote screen helper
+- `apps/screen-linux/` — `codync-screen` (Rust, GStreamer + xdg portals, or `ximagesrc` + XTest on a plain X display: `control/`, `x11/`; viewers in `viewer/`), the Linux Remote screen helper
 - `Widgets` (`apps/ios/Widgets/`) — usage widget + bot Live Activity (bundle id `com.pokai.Codync.ios.LiveActivity`)
 - `apps/android/` — Android app (`com.pokai.Codync.android`, Dev `.dev`; Gradle modules `app`, `core`, `design`; CI `.github/workflows/android.yml`)
 - `CodyncKit` (`apps/ios/Kit/`) — the iPhone app's Swift package: `CodyncKit` + `CodyncUI` libraries (tests: `../../../tools/xcodebuild.sh test -scheme CodyncKit-Package` from `apps/ios/Kit` on an iOS simulator)

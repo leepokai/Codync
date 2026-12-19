@@ -1,4 +1,7 @@
-//! What desktop session this Linux process can reach.
+//! What desktop session this Linux process can reach, and opening apps in it.
+
+use anyhow::{Result, anyhow};
+use std::process::Stdio;
 
 /// A Wayland socket in this user's runtime dir, or a running X server.
 pub fn graphical() -> bool {
@@ -37,6 +40,26 @@ pub fn x_display() -> Option<String> {
         servers.sort();
         servers.into_iter().next()
     })
+}
+
+/// Opens an app by desktop-file id or name, else runs it as a command.
+pub async fn open_app(name: &str) -> Result<()> {
+    let id = name.trim().trim_end_matches(".desktop");
+    let lower = id.to_lowercase();
+    for candidate in [id, &lower, &lower.replace(' ', "-")] {
+        let launched = quiet("gtk-launch").arg(candidate).status().await;
+        if launched.is_ok_and(|status| status.success()) {
+            return Ok(());
+        }
+    }
+    quiet(&lower).spawn().map_err(|_| anyhow!("Couldn't find an app named {name}."))?;
+    Ok(())
+}
+
+fn quiet(program: &str) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(program);
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command
 }
 
 #[cfg(test)]

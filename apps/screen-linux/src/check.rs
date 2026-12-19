@@ -1,8 +1,7 @@
 //! `codync-screen --check`: whether the GStreamer plugins a session needs are here. A missing one is named by its Debian
 //! and Ubuntu package on stdout, with a failing exit code. Missing libraries fail before this, in the loader.
 
-use crate::encoding::ENCODERS;
-use crate::portal;
+use crate::viewer::encoding::ENCODERS;
 use anyhow::{Context, Result, bail};
 
 /// Elements every session uses, with the package that has them.
@@ -18,7 +17,7 @@ const NEEDED: &[(&str, &str)] = &[
 pub async fn run() -> Result<()> {
     gst::init().context("starting GStreamer")?;
     // As the backend is chosen: portals first, else the X display (Sway's too).
-    let portals = portal::available().await;
+    let portals = codync_computer::portal::available().await;
     if let Some(package) = missing(portals, |name| gst::ElementFactory::find(name).is_some()) {
         println!("{package}");
         bail!("{package} isn't installed");

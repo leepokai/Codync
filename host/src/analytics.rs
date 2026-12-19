@@ -32,6 +32,8 @@ pub use dream::{
     refusal as memory_refusal,
 };
 pub use event::Event;
+#[cfg(any(target_os = "linux", test))]
+pub use lifecycle::computer_use_turned_off;
 #[cfg(unix)]
 pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{

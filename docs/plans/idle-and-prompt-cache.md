@@ -180,7 +180,7 @@ a warm one as a write the size of the new message.
   turn. The compaction turn doesn't reset the stop's clock (`turn.rs`; the session isn't loaded again for it), so the agent stops at its next check. Compacting at the 10-minute stop
   instead was rejected: the cache still has 50 minutes and a reopen reads it, so the lossy summary would save
   nothing.
-  Being replaced by the idle rebase ([warm patch and rebase](cold-rebase.md#the-rule)): the same moment, also for a
+  Being replaced by the rebase ([warm patch and rebase](cold-rebase.md#the-rule)): the same moment, also for a
   pending change, with the latest instructions and servers, and an agent already stopped is started for it.
 - **Adopted agents** (`agent/bot/adopt.rs`): an agent the next host takes over keeps its last turn's end as its last
   use and start, so a host restart doesn't give it a new wait.

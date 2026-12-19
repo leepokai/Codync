@@ -3,7 +3,7 @@
 **Status: decided, being built** (2026-12-19). The maintainer named the terms on 2026-12-19, asked for every scenario
 where they apply, every agent Codync runs, and the cache's time to live (TTL) read live per turn instead of guessed,
 and decided the [questions](#decisions) the plan raised. The same day they replaced the per-agent routes with one
-action, the rebase, run at two moments: idle (the main one, before the cache expires) and cold (the fallback).
+action, the rebase, run by one condition: the bot at rest, something to fold, and its cache about to expire or gone.
 
 ## Words
 
@@ -11,17 +11,16 @@ action, the rebase, run at two moments: idle (the main one, before the cache exp
 |---|---|
 | **warm patch** | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory index, profile, computers, connectors, settings) reaches the agent only as a note appended at the start of its next turn. A note is one `<warm_patch kind="…">` element built by `host/src/prompt`. The system prompt and tool list stay byte for byte as the cache holds them. |
 | **rebase** | The one action that rebuilds what was fixed at session start: the agent's own compaction (its compact command, `codync_agent::compaction::command`) run in a process started with the latest system prompt, Codync instructions and MCP server set; for an agent with no compact command, a new session seeded with a summary (Codync's carry). The warm patches since are folded in, and the session's ledgers are reset to the new opening. The same for every agent. |
-| **idle rebase** | The rebase at its main moment: the bot at rest, its cache about to expire, and something worth it waiting (a warm patch other than memory, or a context past the idle-compaction size). It runs while the cache is still warm, so the summary reads it and the user never waits on their return. It replaces idle compaction: they are one thing. |
-| **cold rebase** | The same rebase as a fallback, before the next turn, where the idle one was missed (a host restart, the bot busy then, a TTL not known in time): the cache is cold, a warm patch other than memory waits, and the bot is at rest. |
+| **rebase condition** | When the rebase runs: the bot at rest, something to fold (a warm patch other than memory, or a context past the idle-compaction size), and the cache about to expire (past `warm_for` minus five minutes) or already gone (past `cold_after`). Checked whenever its inputs change, and run at the first moment it holds: before the cache expires where the bot sits idle, else before the next turn. It replaces idle compaction. |
 | **cache expiry** | When the provider drops the cached prefix: the session's last model call plus the TTL of what that call wrote ([live TTL](#live-ttl)). A hit refreshes the TTL on every provider that documents one, so the last call counts, not the first. |
 
-All four go into the shared names table ([file structure](../architecture/file-structure.md#names)).
+These go into the shared names table ([file structure](../architecture/file-structure.md#names)).
 
 ## Sources this plan relies on
 
 - [Idle stop and the prompt cache](idle-and-prompt-cache.md): the idle stop (`host/src/agent/bot/lifecycle.rs`), the
   background-work hold (`host/src/agent/bot/background_work.rs`), and idle compaction (`host/src/agent/bot/compaction.rs`,
-  `codync_mem::compaction::while_idle`), which the idle rebase replaces.
+  `codync_mem::compaction::while_idle`), which the rebase replaces.
 - `codync_agent::compaction::command` (the agent's compact command: `/compact`, `/compress` or `/summarize` from the
   commands it lists, Kilo's unlisted `/compact`; Claude Code's and Codex's through their native adapters) and
   `agent::fallback::carry` (the summary a new session is seeded with).
@@ -71,25 +70,39 @@ rebase runs, and `mark_applied` is set only then.
 ## The rule
 
 Every change to what a session opened with goes one way: appended while the cache is warm, folded in by the rebase
-at one of two moments.
+when one condition holds. One check, one code path.
 
 1. **Warm patch, always first.** Every change since the session's opening that it hasn't heard goes in front of the
    next message as `<warm_patch>` elements, one per kind. The prompt and tool list stay as the session opened with
    them.
-2. **Idle rebase (the main moment).** When the bot is [at rest](#at-rest) and its cache is about to expire (`warm_for`
-   minus five minutes, [live TTL](#live-ttl)), and either a warm patch other than memory waits or the context is past
-   the idle-compaction size (Early's 100k, `Conversation::large`, or the size the user set), the host runs the
-   [rebase](#the-rebase) then, while the cache is still warm: the compaction reads the cached history instead of
-   writing it again, and the next message finds a small, current session. Once per stretch of idle; only where
-   `warm_for` is at least 30 minutes (a five-minute cache expires before it pays off), and at most an hour after the
-   last turn (a longer bound never holds a process). An agent stopped by its idle stop is started for it, since the
-   rebase starts a new process anyway, and stops again at its next idle stop.
-3. **Cold rebase (the fallback).** Before the next turn (`ensure_session`), when the idle one was missed: the cache is
-   cold by `cold_after`, a warm patch other than memory waits, and the bot is at rest. The same rebase. A context that
-   is only large waits for the rollover, as today (`rollover_due` goes first: its new session is rendered fresh).
+2. **Rebase when all three hold:**
+   - the bot is [at rest](#at-rest);
+   - there is something to fold: a warm patch other than memory waits, or the context is past the idle-compaction size
+     (Early's 100k, `Conversation::large`, or the size the user set);
+   - the cache is about to expire or already gone: past `warm_for` minus five minutes, or past `cold_after`
+     ([live TTL](#live-ttl)).
 
-Memory alone never triggers either: a memory patch is a line pointing at the files, and the bot reads memory when it
-matters. *Compact while idle* switches both moments ([settings](#compact-while-idle)); off, the session stays
+   The host checks it whenever its inputs change: a turn ends, background work ends, a thread ends, a warm patch is
+   added, the host or the computer wakes, a message arrives, and on the bot's idle tick as the clock passes
+   `warm_for`. It runs the [rebase](#the-rebase) at the first moment the condition holds; when a message is what made
+   it hold, before that message's turn (`ensure_session`), and the message waits for it.
+
+Held at the right moment, the cache is still warm, so the summary reads it and the user finds a small, current
+session on their return. The same check covers what that moment can miss, with nothing extra: a computer asleep
+through the expiry, a bot busy until after it, a change made while the cache was already cold, and a host restart
+all find the condition true at the next change or message. An agent whose TTL is only a documented bound rebases
+once a message arrives past that bound. An agent whose `cold_after` is unknown and whose `warm_for` is not known
+never finds its cache expiring, so it stays on warm patches until a turn teaches its TTL ([live TTL](#live-ttl)).
+
+Bounds on the moment, not extra rules: the warm side needs a `warm_for` of at least 30 minutes (a five-minute cache
+expires before it pays off; there the cold side does it) and reads at most an hour of it (a longer bound never holds a
+process). An agent stopped by its idle stop is started for it, since the rebase starts a new process anyway, and
+stops again at its next idle stop. A rollover due (`rollover_due`: a large conversation long gone cold, its handoff
+card) goes first, since its new session is rendered fresh. Once a rebase ran, its session is new: nothing waits, so
+the condition can't hold again until something changes.
+
+Memory alone never triggers it: a memory patch is a line pointing at the files, and the bot reads memory when it
+matters. *Compact while idle* switches the rebase ([settings](#compact-while-idle)); off, the session stays
 append-only, as before this plan.
 
 A warm reopen (the agent stopped by its idle stop while the cache still holds, which Claude does after 10 minutes)
@@ -100,13 +113,13 @@ upfront.
 
 **Cold** means the [cache expiry](#live-ttl) has passed: now ≥ the session's last model call + `cold_after`. A cache
 already lost another way also counts as cold: a model switch, fast mode on or off, an agent upgrade. An unknown
-`cold_after` is never cold: those agents rely on the idle rebase.
+`cold_after` is never cold.
 
 ### At rest
 
 The existing hold set, nothing new:
 
-- the bot's `at_rest()` (minus the turn being started, for the cold rebase): no other turn running, nothing queued
+- the bot's `at_rest()` (minus the turn a message is about to start): no other turn running, nothing queued
   ahead of it, no open approval or question, no group or workflow turn active, no cancel pending;
 - no detached background work in its agent (`background_work`, `runs_in_background`, the check
   `restart_when_free` already does);
@@ -205,7 +218,7 @@ One action, the same for all 31 agents, in an order that keeps the summary on th
 
 No other path: no lossless reopen with a new system prompt, no `--system-prompt-snapshot off`, no exception for a short
 conversation. The compaction is lossy by nature; that is the price of one action that works on every agent, and the
-idle moment keeps it cheap. Where an agent keeps parts of its own prompt that a compaction re-bases (oh-my-pi's head,
+moment before expiry keeps it cheap. Where an agent keeps parts of its own prompt that a compaction re-bases (oh-my-pi's head,
 OpenCode's instructions, Hermes after `/compress`), those come along for free.
 
 ## Every agent
@@ -308,10 +321,9 @@ prefix. Each signal, best first:
    above applies (Copilot, Amp, Droid, Mistral Vibe, Qoder, MiniMax, Cortex, Poolside, Devin).
 6. **Bound**, where the provider documents a longest life (24 hours: OpenAI's extended retention, Gemini's implicit
    cache). Otherwise `cold_after` stays unknown: Cursor, Auggie, Kiro, Doubao and Grok report no cache figures and
-   document no TTL, and DeepSeek's disk cache can last days. An unknown `cold_after` is never a guess: a cold rebase
+   document no TTL, and DeepSeek's disk cache can last days. An unknown `cold_after` is never a guess: the rebase
    waits for evidence that the cache is gone (a turn that read nothing from it after a gap, which sets `cold_after` to
-   that gap), so it never throws a warm cache away. Until then the idle rebase is what folds their patches in, where
-   `warm_for` is known. Their idle stop keeps today's fixed 30 minutes.
+   that gap), so it never throws a warm cache away. Until then only a known `warm_for` brings the rebase. Their idle stop keeps today's fixed 30 minutes.
 
 No agent reports the TTL of what it wrote over ACP, and the ACP `Usage` type has no field for it. Copilot's SDK
 (`assistant.usage.cacheExpiresAt`), oh-my-pi and OpenCode know it but keep it to themselves. Claude Code's guess from
@@ -322,15 +334,16 @@ Consumers:
 - **Pings** refresh the cache without a turn, so while an agent pings (Hermes and Devin always, a bot with *Keep the
   cache warm* on) `last_call` is not the last read: `cold_after` stays unknown there unless the agent says when it
   last pinged.
-- **Cold rebase** reads the upper bound: cold = `now ≥ last_call + cold_after`, so it never throws a warm cache away.
+- **The rebase's condition** reads both: about to expire = `now ≥ last_call + warm_for − 5 min`, cold = `now ≥
+  last_call + cold_after`, so it never throws a warm cache away early.
   An agent with only a documented bound waits that long for one; one with an unknown `cold_after` waits for a cold
   read to set it.
 - **Idle stop** (`lifecycle.rs` `idle_stop`) keeps its timers: 10 minutes where a reopened session reads the cache
   (`ResumeWarm`, Claude), since the cache, not the process, carries the next message. Elsewhere it reads the lower
   bound: `warm_for + 5 minutes` where `warm_for` is exact or learned, else today's fixed 30 minutes. A 24-hour bound
   never holds a process: that would keep an agent running a day for a cache the host can't see. An agent with an
-  idle rebase ahead waits for it, and one already stopped is started for it ([the rule](#the-rule)).
-- **Idle rebase** reads `warm_for`, at most an hour (it must run before the cache could expire). **Rollover** reads `cold_after` (it
+  rebase ahead waits for it, and one already stopped is started for it ([the rule](#the-rule)).
+- The warm side reads `warm_for`, at most an hour (it must run before the cache could expire). **Rollover** reads `cold_after` (it
   starts over only once the cache is surely gone), falling back to today's five minutes where nothing is known, as
   now. Both move from the per-bot `cache.life.<bot>` to the per-session record, and the old key goes (no legacy key
   kept).
@@ -339,22 +352,24 @@ Consumers:
 ## Analytics
 
 - `warm_patch`: `agent`, `kind`. Sent once per patch that went out.
-- `rebase`: `agent`, `moment` (`idle`/`cold`), `via` (`compact`: the agent's own command, `fresh`: a new session with
+- `rebase`: `agent`, `cache` (`warm`: before expiry, `cold`: after it), `cause` (what made the condition hold:
+  `idle_tick`, `turn_end`, `background_end`, `thread_end`, `patch`, `wake`, `message`), `via` (`compact`: the agent's own command, `fresh`: a new session with
   a summary), `reasons` (the patch kinds folded in, plus `size` when the context was past the idle-compaction size),
   `outcome` (`done`/`failed`/`skipped`), and with `skipped` `held` (`turn`/`queue`/`background`/`threads`/`adopted`).
-  It takes the place of `context_compacted` with `when: idle`: idle compaction is the idle rebase now.
+  It takes the place of `context_compacted` with `when: idle`: idle compaction is the rebase now.
 - `turn_finished` adds `cache` (`read`: most of the input read from cache, `cold`: written in full, `none`: no cache
   figures), `patches`, and `rebased` (`idle`/`cold`) on the first turn after a rebase. The first turn after a rebase
-  writes the new prefix in full; `moment: cold` rebases per agent show how often the idle one was missed.
+  writes the new prefix in full; `cache: cold` rebases per agent show how often the moment before expiry was missed.
 
 ## Verification
 
 - Unit tests (`host/src/agent/bot/`, `host/src/chat/context.rs`, `host/crates/memory`):
   - a change while warm only appends (the prompt and server set sent on the reopen are the stored ones, and the
     message carries the `warm_patch`);
-  - the idle rebase comes due at `warm_for` minus five minutes with a non-memory patch or a large context, and not
-    with memory alone, a five-minute cache, the switch off, or the bot not at rest;
-  - the cold rebase runs before the next turn when the idle one was missed, and never on an unknown `cold_after`;
+  - the condition holds at `warm_for` minus five minutes, or past `cold_after`, with a non-memory patch or a large
+    context, and not with memory alone, the switch off, the bot not at rest, or an unknown TTL;
+  - each input re-checks it: a turn, background work or a thread ending, a patch added, a wake, a message (which
+    waits for the rebase);
   - the rebase restarts with the current servers and instructions, runs the agent's compact command (or a fresh
     session where it has none), and resets the ledgers;
   - each hold blocks it: a running thread, detached background work, a queued turn;
@@ -373,7 +388,7 @@ Consumers:
     streams: Claude's `result.usage.cache_creation` in an adapter fixture, and the real-model job where a pinned model
     runs (`real: true`).
   - An agent that fails gets a `known` entry naming its upstream row and stays on warm patches until the row is gone.
-- Measurement after release: `rebase` by `moment` and `outcome`, and `turn_finished` `cache` per agent.
+- Measurement after release: `rebase` by `cache`, `cause` and `outcome`, and `turn_finished` `cache` per agent.
 - e2e: the desktop Playwright and iOS Maestro flows that change a profile, memory and a connector, walked against
   the sandbox host (minimal e2e), and the *Compact while idle* row's new detail.
 
@@ -395,8 +410,9 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
    connectors (sharing the shape with the remote thread's `computers`), and a warm reopen sending the server set
    the session opened with.
 5. **Rebase**: the one action (`context::rebase`, the restart with current servers and instructions, the agent's
-   compact command or a fresh session), the idle moment replacing idle compaction, the cold moment in
-   `ensure_session`, `restart_before_turn` split into *now* (safety, repair, tools on deferring agents, what the
+   compact command or a fresh session), its one condition checked on every input (the idle tick, turn, background
+   and thread ends, a patch added, a wake, and in `ensure_session` before a message's turn), replacing idle
+   compaction, `restart_before_turn` split into *now* (safety, repair, tools on deferring agents, what the
    conversation is waiting on) and *at the rebase*. The `warm-patch` and `rebase` scenarios in `tools/agent-upstream`,
    the missing agents added there, and upstream rows for what stays open (Cline's and Cortex's MCP gaps, any agent a
    scenario refutes).
@@ -415,11 +431,11 @@ The maintainer decided on 2026-12-19:
    the cache holds. Agents that load tools upfront get a warm patch, and the tool arrives at the rebase. A connection
    the bot itself requested (`request_connection`), or a tool the user turned on in answer to the bot's question in
    the same conversation, applies now on every agent.
-2. **One action, two moments** (replacing the per-agent routes and "rebuild only when cold"): the rebase is the
+2. **One action, one condition** (replacing the per-agent routes and "rebuild only when cold"): the rebase is the
    agent's own compaction with the latest prompt and servers, or a fresh session with a summary where it has no
-   compact command, the same for every agent. It runs idle, before the cache expires, when a warm patch other than
-   memory waits or the context is large; and cold, before the next turn, only where the idle one was missed and a
-   warm patch other than memory waits. Both only at rest.
+   compact command, the same for every agent. It runs at the first moment one condition holds: the bot at rest,
+   something to fold (a warm patch other than memory, or a large context), and the cache about to expire or already
+   gone. No separate fallback: the same check, run on every change and every message, covers a missed moment.
 3. **A rebase always rebuilds the prompt**: it is one action. The agent's own compaction at its limit is not a rebase:
    warm patches are sent again after it, as today.
 4. **Two new per-bot settings** ([settings](#settings)): *Compact while idle* switches the rebase, on by default; the
@@ -433,9 +449,9 @@ UI), and are kept per bot (its threads follow the bot, as with `compaction`).
 ### Compact while idle
 
 - Bot field `idleCompaction` (bool, default `true`, labelled recommended): Codync rebases the bot's idle chat, at both
-  [moments](#the-rule). It no longer depends on the threshold: under Auto the agent still compacts on its own at its
-  limit, and the idle rebase also runs when the context is large (over Early's 100k, `Conversation::large`, or past a
-  size the user set) or a warm patch other than memory waits. Off: no rebase at either moment, so the session stays
+  [condition](#the-rule). It no longer depends on the threshold: under Auto the agent still compacts on its own at its
+  limit, and the rebase also runs when the context is large (over Early's 100k, `Conversation::large`, or past a
+  size the user set) or a warm patch other than memory waits. Off: no rebase, so the session stays
   append-only, and the agent doesn't wait past its idle stop for one.
 - **The compaction is always the agent's official one.** The rebase runs the agent's own compact command, so the row
   says what runs, truthfully: "On · Codync runs <agent>'s own /compact" (the command the agent lists), or "On · a new
@@ -454,7 +470,7 @@ UI), and are kept per bot (its threads follow the bot, as with `compaction`).
   user asked for, through the agent's own command, while the agent's self-triggered one stays off.
 - Not idle compaction, so left alone: CodeBuddy's compaction before the next message after an hour idle, and Hermes'
   `idle_compact_after_seconds` in ACP. Both run only when a message arrives and need the context still large, which
-  the idle rebase has already made small.
+  the rebase has already made small.
 - Analytics: `bot_updated` lists `idleCompaction` in `fields` and adds `idle_compaction` (its new value, as `turbo`
   does); the rebase itself is the `rebase` event ([analytics](#analytics)).
 

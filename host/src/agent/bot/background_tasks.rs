@@ -145,7 +145,7 @@ impl Actor {
         // A side session's own turn is held as all its turns are, to the rules as they are now.
         self.hold_side();
         self.own_turn_unheld = self.hub.ceilings.holds(&self.cfg.id);
-        self.side_turn_began("self");
+        self.side_turn_began("self", self.hub.ceilings.held(&self.cfg.id));
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
         self.agent_turn = Some(AgentTurn::Own(id));

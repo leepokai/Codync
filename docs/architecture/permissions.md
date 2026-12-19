@@ -114,8 +114,11 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
 - In a group the user made, a turn reads the room's words only as far as its hold covers them: what a held turn says
   there carries its hold (`data.level`, `Actor::add`), and a freer turn reads that such a message is there, never its
   words (`group::covers`), which wait for a turn held as strictly. A [conversation](../plans/conversations.md)'s side
-  session reads all of its conversation: every turn of it is held to the level the rules give the other side, read
-  again at each turn (`conversation::level`, `Actor::side_hold`), never per message.
+  session reads all of its conversation, every word: each turn of it is held to the level the rules give the other side,
+  read again at each turn (`conversation::level`, `Actor::side_hold`), and to the strictest level on the messages that
+  turn reads or quotes there (`group::raised`), the user's own turn too.
+- An answer by `message_bot`'s `replyTo` goes back at the level of the turn that gave it, a thread's as much as the side
+  session's (`Ceilings::answers_at`), and keeps that level on its message in the conversation.
 - Queued messages, reports and answers batch only when their holds match; a stricter message never joins or interrupts a
   freer running turn (`steer`: `Steer::Held`) and instead waits for its own held turn.
 - Before delivering a message that requires a ceiling, the host checks that the recipient's agent has a mode that can

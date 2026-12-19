@@ -582,9 +582,9 @@ impl Actor {
                         matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
-                    // What the message itself brings (a reply from a stricter side) holds the turn too.
+                    // What it brings (a reply from a stricter side) or reads there (`group::raised`) holds the turn too.
                     let hold = self.side_hold().map_or(turn.asked.hold, |side| side.joined(turn.asked.hold));
-                    self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });
+                    self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" }, hold);
                     self.hub.ceilings.hold(&self.cfg.id, hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);

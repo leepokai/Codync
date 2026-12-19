@@ -134,10 +134,9 @@ impl BotRequest {
         &self.conversation
     }
 
-    /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it.
-    pub fn complete(mut self, text: &str, shown: bool) {
-        let held =
-            self.lifetime.hub.ceilings.answers_at(&crate::chat::group::chats::id(&self.conversation, &self.member));
+    /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it. `held`: the
+    /// level of the turn the text came from (`Ceilings::answers_at`), a thread's as much as the side session's.
+    pub fn complete(mut self, text: &str, shown: bool, held: Access) {
         self.lifetime.end(&End::Replied { text, shown, held }, "reply");
     }
 
@@ -614,7 +613,7 @@ pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args
     if name == "message_bot" {
         let (to, message) = message_args(args)?;
         if let Some(id) = conversation::answers(hub, from, turn, to, args["replyTo"].as_str())? {
-            return reply(hub, &id, message);
+            return reply(hub, &id, turn, message);
         }
     }
     match name {
@@ -688,10 +687,10 @@ fn names_bot(hub: &Hub, to: &str) -> bool {
 }
 
 /// `message`, from `turn`'s running turn, answers request `id`, which one of this computer's bots was asked.
-fn reply(hub: &Hub, id: &str, message: &str) -> Result<Value> {
+fn reply(hub: &Hub, id: &str, turn: &str, message: &str) -> Result<Value> {
     check_message(message)?;
     let request = hub.team.take(id).ok_or_else(|| anyhow!("request {id} already ended"))?;
-    request.complete(message, false);
+    request.complete(message, false, hub.ceilings.answers_at(turn));
     Ok(json!({"requestId": id, "status": RequestStatus::Completed, "note": "Delivered as your reply."}))
 }
 

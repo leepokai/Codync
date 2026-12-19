@@ -488,8 +488,12 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     let conversation = asked.bot_id.clone();
     let (lane, turn) = (Lane::main(&conversation), hub.store.max_turn(&conversation));
     match end {
-        End::Replied { text, shown: false, .. } => {
-            let data = json!({"text": text, "final": true, "author": record.to});
+        End::Replied { text, shown: false, held } => {
+            let mut data = json!({"text": text, "final": true, "author": record.to});
+            // Whoever reads it there later is held as the turn it came from was (`group::raised`).
+            if held.is_ceiling() {
+                work::level::stamp(&mut data, *held);
+            }
             hub.add_entry(&lane, EntryKind::Agent, turn, &data);
         }
         End::Replied { .. } => {}
@@ -586,11 +590,12 @@ pub fn turn_ended(
         return;
     }
     let said = result.as_ref().ok().and_then(Option::as_deref);
+    let held = hub.ceilings.answers_at(&chats::id(conversation, bot));
     for id in started {
         let Some(request) = hub.team.take(&id) else { continue };
         match (said, report, result) {
-            (Some(text), ..) => request.complete(text, true),
-            (None, Some(report), _) => request.complete(report, false),
+            (Some(text), ..) => request.complete(text, true, held),
+            (None, Some(report), _) => request.complete(report, false, held),
             (None, None, Err(error)) => request.fail(&no_reply::did_not_finish(&format!("{error:#}"))),
             (None, None, Ok(_)) => request.fail(&no_reply::no_text()),
         }
@@ -598,8 +603,15 @@ pub fn turn_ended(
 }
 
 /// A task `bot` added from `conversation` ended with no turn there to tell of it (stopped, or its report went to the
-/// bot's own chat): once nothing else is running for it, the requests there end with `outcome`.
-pub fn work_over(hub: &Hub, bot: &str, conversation: &str, outcome: &std::result::Result<String, String>) {
+/// bot's own chat): once nothing else is running for it, the requests there end with `outcome`, at `held`, the
+/// task's level.
+pub fn work_over(
+    hub: &Hub,
+    bot: &str,
+    conversation: &str,
+    outcome: &std::result::Result<String, String>,
+    held: Access,
+) {
     if hub.routines.stopping() || get(&hub.store, conversation).is_none() || busy(hub, bot, conversation) {
         return;
     }
@@ -610,7 +622,7 @@ pub fn work_over(hub: &Hub, bot: &str, conversation: &str, outcome: &std::result
     for open in hub.team.open_for(bot).into_iter().filter(|r| r.started && r.conversation == conversation) {
         let Some(request) = hub.team.take(&open.id) else { continue };
         match outcome {
-            Ok(text) => request.complete(text, false),
+            Ok(text) => request.complete(text, false, held),
             Err(why) => request.fail(&no_reply::did_not_finish(why)),
         }
     }

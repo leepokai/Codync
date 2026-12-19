@@ -960,7 +960,7 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
         let result = task.result.as_deref();
         crate::chat::group::work::ended(hub, bot, group, &task.id, &task.title, line, result);
         let stopped = Err(format!("its thread \"{}\" was stopped", task.title));
-        crate::chat::team::conversation::work_over(hub, bot, &group.id, &stopped);
+        crate::chat::team::conversation::work_over(hub, bot, &group.id, &stopped, codync_network::Access::Allow);
     }
 }
 

@@ -228,18 +228,25 @@ fn lost(hub: &Hub, talk: &BotConfig, why: Lost) {
 /// running, and no turn of another side session of this computer's running there.
 fn settled(hub: &Hub, talk: &BotConfig, bot: &str) -> bool {
     let open = |member: &str| hub.team.open_for(member).into_iter().any(|r| r.conversation == talk.id);
+    let runs = |id: &str| {
+        let runtime = hub.runtime(id);
+        runtime.turn_runs() && !runtime.turn_ended()
+    };
     // A bot's own thread is its side itself: their conversation is that thread's task, which moves on while it works,
     // whatever it asked meanwhile. A thread that only talked to another bot or thread is done with it once answered.
     let own_work = conversation::own_work(hub, talk);
     let thread_works = |member: &str| {
         own_work
-            && hub.store.bot(member).ok().flatten().is_some_and(|row| {
-                row.config.in_box() && (hub.runtime(member).turn_runs() || work::works(&hub.store, &row.config))
-            })
+            && hub
+                .store
+                .bot(member)
+                .ok()
+                .flatten()
+                .is_some_and(|row| row.config.in_box() && (runs(member) || work::works(&hub.store, &row.config)))
     };
     !conversation::busy(hub, bot, &talk.id)
         && talk.members.iter().all(|m| !open(m) && !thread_works(m))
-        && talk.members.iter().filter(|m| *m != bot).all(|m| !hub.runtime(&chats::id(&talk.id, m)).turn_runs())
+        && talk.members.iter().filter(|m| *m != bot).all(|m| !runs(&chats::id(&talk.id, m)))
 }
 
 /// The conclusion in `said`, when its turn wrote one, else all of it.
@@ -535,6 +542,32 @@ mod tests {
         assert!(take(&hub, "b1").is_some(), "kept until a turn read it");
         read(&hub, "b1", &taken.keys);
         assert!(take(&hub, "b1").is_none());
+    }
+
+    /// What a turn came to reaches the other side before the turn's status changes: that side may be done by then, and
+    /// nothing looks again later, so its conclusion would never go home.
+    #[tokio::test]
+    async fn a_conversation_settles_while_the_turn_that_answered_still_reads_as_working() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).expect("made");
+        let side = chats::id(&talk.id, "b");
+        let works = |since: i64| {
+            hub.set_runtime(&side, |rt| {
+                rt.status = crate::hub::BotStatus::Working;
+                rt.started_at = Some(since);
+            });
+        };
+        works(1);
+        assert!(!settled(&hub, &talk, "a"), "b's turn runs");
+        hub.mark_turn_ended(&side);
+        assert!(settled(&hub, &talk, "a"), "b's turn ended, though its status shows it");
+        works(2);
+        assert!(!settled(&hub, &talk, "a"), "its next turn runs like any other");
     }
 
     #[tokio::test]

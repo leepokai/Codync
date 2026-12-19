@@ -3,15 +3,15 @@
 // once wrangler.toml's IDLE_ACCOUNTS_DELETE_FROM has come (before, its report says `"mode": "report"`).
 // Prints counts and user ids, never an email or a name.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { unstable_readConfig } from "wrangler";
 import { requireKey } from "../../apps/desktop/tools/dev-account.mjs";
 import { idleAccounts } from "../src/idle-accounts.ts";
 
 const { values } = parseArgs({ options: { delete: { type: "boolean", default: false } } });
 
-const IDLE_ACCOUNTS_DELETE_FROM = /\bIDLE_ACCOUNTS_DELETE_FROM = "([^"]*)"/.exec(readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8"))?.[1];
+const { CLERK_ISSUER, IDLE_ACCOUNTS_DELETE_FROM } = unstable_readConfig({ config: fileURLToPath(new URL("../wrangler.toml", import.meta.url)), env: "dev" }).vars;
 
 /** The dev cloud's database, read through wrangler. */
 const DB = {
@@ -24,6 +24,6 @@ const DB = {
   }),
 };
 
-const report = await idleAccounts({ DB, CLERK_SECRET_KEY: requireKey(), IDLE_ACCOUNTS_DELETE_FROM }, values.delete ? "delete" : "report", Date.now());
+const report = await idleAccounts({ DB, CLERK_ISSUER, CLERK_SECRET_KEY: requireKey(), IDLE_ACCOUNTS_DELETE_FROM }, values.delete ? "delete" : "report", Date.now());
 console.log(JSON.stringify(report, null, 2));
 if (report.failed.length) process.exitCode = 1;

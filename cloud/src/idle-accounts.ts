@@ -14,9 +14,12 @@ const PAGE = 100;
  * (a Worker's limit on the free plan): two a deletion, and a few to list. */
 export const MAX_DELETIONS = 20;
 
-/** Whether the earliest deletion time (`2027-01-18T08:10Z`) has come. Unset or written any other way: never. */
-export const deletionAllowed = (from: string | undefined, now: number) =>
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(from ?? "") && now >= Date.parse(from!);
+/** Whether the earliest deletion time (`2027-01-18T08:10Z`) has come. Unset, written any other way or not a real time:
+ * never. Compared with the time written back, since `Date.parse` reads February 30 as March 2. */
+export const deletionAllowed = (from: string | undefined, now: number) => {
+  const at = Date.parse(from ?? "");
+  return now >= at && new Date(at).toISOString() === from?.replace(/Z$/, ":00.000Z");
+};
 
 /** Sandboxes, CI runs and the fixed `cloud-e2e` account: made and deleted by their own tools (apps/desktop/tools). */
 const TEST_ACCOUNT = /\+clerk_test@example\.com$/i;
@@ -76,10 +79,10 @@ export interface IdleReport {
 }
 
 /** Lists the idle accounts and, only with `mode: "delete"` and once `IDLE_ACCOUNTS_DELETE_FROM` has come, deletes them
- * (the report's `mode` says which it did). Throws before any deletion when the key isn't the development instance's or
- * the accounts or their activity can't be read in full. */
+ * (the report's `mode` says which it did). Throws before any deletion when the key isn't for the development instance
+ * this cloud signs in with (`CLERK_ISSUER`), or the accounts or their activity can't be read in full. */
 export async function idleAccounts(
-  env: { DB: Pick<D1Database, "prepare">; CLERK_SECRET_KEY?: string; IDLE_ACCOUNTS_DELETE_FROM?: string },
+  env: { DB: Pick<D1Database, "prepare">; CLERK_ISSUER: string; CLERK_SECRET_KEY?: string; IDLE_ACCOUNTS_DELETE_FROM?: string },
   requested: IdleReport["mode"],
   now: number,
 ): Promise<IdleReport> {
@@ -102,6 +105,9 @@ export async function idleAccounts(
 
   const instance = await get<{ environment_type?: string }>("/instance");
   if (instance.environment_type !== "development") throw new Error("idle accounts: not Clerk's development instance");
+  // Another instance's users are unknown to this database, so all of them would look idle.
+  const domains = await get<{ data: { frontend_api_url: string }[] }>("/domains");
+  if (!domains.data.some((d) => d.frontend_api_url === env.CLERK_ISSUER)) throw new Error("idle accounts: the key is not for this cloud's Clerk instance");
   const users: ClerkAccount[] = [];
   let page: ClerkAccount[];
   do {

@@ -21,13 +21,14 @@ const account = (id: string, daysAgo: number, o: Partial<ClerkAccount> & { email
 });
 
 /** Stands in for Clerk: `fresh` is what a user reads as right before its deletion; returns the requests made. */
-function clerk(users: ClerkAccount[], o: { environment?: string; listStatus?: number; fresh?: Record<string, ClerkAccount>; failDelete?: string } = {}) {
+function clerk(users: ClerkAccount[], o: { environment?: string; domains?: string[]; listStatus?: number; fresh?: Record<string, ClerkAccount>; failDelete?: string } = {}) {
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(String(input));
     const id = /^\/v1\/users\/(.+)$/.exec(url.pathname)?.[1];
     if (init?.method === "DELETE") return Response.json({}, { status: id === o.failDelete ? 500 : 200 });
     if (id) return Response.json(o.fresh?.[id] ?? users.find((u) => u.id === id));
     if (url.pathname === "/v1/instance") return Response.json({ environment_type: o.environment ?? "development" });
+    if (url.pathname === "/v1/domains") return Response.json({ data: (o.domains ?? [env.CLERK_ISSUER]).map((frontend_api_url) => ({ frontend_api_url })) });
     const offset = Number(url.searchParams.get("offset"));
     return Response.json(users.slice(offset, offset + 100), { status: offset > 0 ? (o.listStatus ?? 200) : 200 });
   });
@@ -35,7 +36,7 @@ function clerk(users: ClerkAccount[], o: { environment?: string; listStatus?: nu
   return { spy, deletes };
 }
 
-const run = (mode: IdleReport["mode"], DB: Pick<D1Database, "prepare"> = env.DB) => idleAccounts({ DB, CLERK_SECRET_KEY: KEY, IDLE_ACCOUNTS_DELETE_FROM: "2026-01-01T00:00Z" }, mode, now);
+const run = (mode: IdleReport["mode"], DB: Pick<D1Database, "prepare"> = env.DB) => idleAccounts({ DB, CLERK_ISSUER: env.CLERK_ISSUER, CLERK_SECRET_KEY: KEY, IDLE_ACCOUNTS_DELETE_FROM: "2026-01-01T00:00Z" }, mode, now);
 
 beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -73,7 +74,7 @@ it("allows deletion from its set minute, never without a proper time", () => {
   const at = Date.parse("2027-01-18T08:10:00Z");
   expect(deletionAllowed("2027-01-18T08:10Z", at)).toBe(true);
   expect(deletionAllowed("2027-01-18T08:10Z", at - 1)).toBe(false);
-  for (const bad of [undefined, "", "delete", "1", "2026-01-01", "2026-13-45T00:00Z"]) expect(deletionAllowed(bad, at)).toBe(false);
+  for (const bad of [undefined, "", "delete", "1", "2026-01-01", "2026-13-45T00:00Z", "2026-02-30T08:10Z", "2026-04-31T08:10Z", "2026-01-01T24:00Z"]) expect(deletionAllowed(bad, at)).toBe(false);
 });
 
 describe("a run", () => {
@@ -128,11 +129,20 @@ describe("a run", () => {
   it("sends nothing with a production key, and deletes nothing in a production instance", async () => {
     const c = clerk([account("user_idle", 60)], { environment: "production" });
     for (const CLERK_SECRET_KEY of ["sk_live_x", "", undefined]) {
-      await expect(idleAccounts({ DB: env.DB, CLERK_SECRET_KEY }, "delete", now)).rejects.toThrow("sk_test_");
+      await expect(idleAccounts({ DB: env.DB, CLERK_ISSUER: env.CLERK_ISSUER, CLERK_SECRET_KEY }, "delete", now)).rejects.toThrow("sk_test_");
     }
     expect(c.spy).not.toHaveBeenCalled();
     await expect(run("delete")).rejects.toThrow("not Clerk's development instance");
     expect(c.deletes()).toEqual([]);
+  });
+
+  it("deletes nothing with the key of another development instance, whose users this cloud's database doesn't know", async () => {
+    for (const domains of [["https://other-1.clerk.accounts.dev"], []]) {
+      const c = clerk([account("user_idle", 60)], { domains });
+      await expect(run("delete")).rejects.toThrow("not for this cloud's Clerk instance");
+      expect(c.deletes()).toEqual([]);
+      vi.restoreAllMocks();
+    }
   });
 
   it("deletes nothing when the accounts or their use can't be read in full", async () => {

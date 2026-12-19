@@ -49,7 +49,8 @@ function LinuxSteps({ access, selection }: { access: ComputerAccess; selection?:
   const use = screen ? capability(screen, 'computerUse') : undefined
   const remote = screen ? capability(screen, 'remoteScreen') : undefined
   const controlled = screen?.computerUse === true
-  const viewable = screen?.enabled === true && remote?.level === 'full'
+  // A host from before capabilities says it only through the step.
+  const viewable = remote ? screen?.enabled === true && remote.level === 'full' : step === 'ready'
   const missing = remote?.reason === 'gstreamerMissing' ? remote.detail : undefined
   const viewing = missing ? fill(tr('To view this computer from your phone, install {name}, then check again.'), { name: missing })
     : (screen && viewingImpossible(screen, tr)) ?? (step === 'portal' ? 'Ready once the screen is shared.' : 'See and control this computer from your phone.')

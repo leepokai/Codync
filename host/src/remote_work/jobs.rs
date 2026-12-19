@@ -244,7 +244,16 @@ fn start(owner: Owner, id: &str, command: &str, cwd: PathBuf, grant: &Grant) -> 
         stop,
         read_at: Mutex::new(Instant::now()),
     });
-    JOBS.locked().insert(id.to_owned(), job.clone());
+    {
+        let mut jobs = JOBS.locked();
+        // A grant change after `grant` was read: its recheck may already have looked, so this job doesn't start.
+        if super::grants::generation(&job.owner.computer_id) != grant.generation {
+            drop(jobs);
+            tokio::spawn(async move { job.stop().await });
+            anyhow::bail!("the grant here changed while `{command}` was starting: run it again");
+        }
+        jobs.insert(id.to_owned(), job.clone());
+    }
     let mut readers = Vec::new();
     readers.extend(stdout.map(|o| tokio::spawn(capture(job.clone(), o))));
     readers.extend(stderr.map(|e| tokio::spawn(capture(job.clone(), e))));

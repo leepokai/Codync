@@ -221,3 +221,19 @@ fn browse_with_no_path_lists_the_granted_folders() {
     assert_eq!(browse(&fence, &json!({})).expect("browse").result["folders"], json!([shown(&f.0)]));
     assert_eq!(browse(&fence, &json!({"path": f.path("")})).expect("browse").result["folders"], json!([f.path("app")]));
 }
+
+#[test]
+fn a_line_with_no_break_is_never_held_whole() {
+    let long = vec![b'a'; 1_000_000];
+    let mut text = long.clone();
+    text.extend_from_slice(b"\nsecond\n");
+    let mut file = std::io::Cursor::new(text);
+    let mut line = Vec::new();
+    assert!(bounded_line(&mut file, &mut line, 100).expect("read"));
+    assert_eq!(line.len(), 100, "only what is kept of the long line");
+    assert!(bounded_line(&mut file, &mut line, 100).expect("read"));
+    assert_eq!(line, b"second\n");
+    assert!(!bounded_line(&mut file, &mut line, 100).expect("read"), "the end");
+    let (lines, more) = numbered(std::io::Cursor::new(long), 1, 1).expect("numbered");
+    assert!(lines.len() < LINE_MAX * 4 + 16 && !more, "a file of one long line reads as one cut line");
+}

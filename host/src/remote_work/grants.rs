@@ -7,8 +7,9 @@ use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 const KV: &str = "remote_grants";
 /// Folders one grant may name.
@@ -41,6 +42,9 @@ pub struct Grant {
     /// folder, yet the bot's to use. Worked out for each call, never saved.
     #[serde(skip)]
     pub made: Vec<String>,
+    /// The [`generation`] its computer's grants had when it was read: a job started under it runs only while it holds.
+    #[serde(skip)]
+    pub generation: u64,
     /// When it was last set (ms).
     #[serde(default)]
     pub at: i64,
@@ -59,6 +63,19 @@ impl Grant {
 
 /// One change to the grants at a time.
 static CHANGING: Mutex<()> = Mutex::new(());
+
+/// How many times each computer's grants changed since the host started, raised before the jobs a change stops are
+/// looked over.
+static GENERATIONS: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Mutex::default);
+
+/// How many times the grants of computer `computer_id` changed since the host started.
+pub fn generation(computer_id: &str) -> u64 {
+    GENERATIONS.locked().get(computer_id).copied().unwrap_or(0)
+}
+
+fn changed(computer_id: &str) {
+    *GENERATIONS.locked().entry(computer_id.to_owned()).or_default() += 1;
+}
 
 /// Every grant here; none while the saved ones can't be read (no bot gets more than the user set).
 pub fn all(hub: &Hub) -> Vec<Grant> {
@@ -99,12 +116,14 @@ pub fn set(hub: &Hub, mut grant: Grant) -> Result<Changed> {
         bail!("files and shell need at least one folder on this computer");
     }
     grant.at = crate::store::now_ms();
+    let grant_key = grant.computer_id.clone();
     let _one = CHANGING.locked();
     let mut grants = saved(hub)?;
     let before = grants.iter().position(|g| g.is_for(&grant.computer_id, &grant.bot)).map(|i| grants.remove(i));
     let after = (!grant.is_empty()).then_some(grant);
     grants.extend(after.clone());
     hub.store.kv_set_json(KV, &grants).context("couldn't save the grants")?;
+    changed(&grant_key);
     Ok(Changed { before, after })
 }
 
@@ -128,6 +147,9 @@ pub fn prune(hub: &Hub, network: &str, members: Option<&[String]>) -> Vec<Grant>
     {
         tracing::warn!(error = format!("{error:#}"), "couldn't drop the grants of computers that left");
         return Vec::new();
+    }
+    for grant in &gone {
+        changed(&grant.computer_id);
     }
     gone
 }

@@ -12,6 +12,12 @@ fn grant(dir: &std::path::Path) -> Grant {
     Grant { files: true, shell: true, folders: vec![dir.to_string_lossy().into_owned()], ..Grant::default() }
 }
 
+/// The grant a call from `who` is served under, as `serve` reads it.
+#[cfg(unix)]
+fn as_served(hub: &crate::hub::Hub, who: &Owner) -> Grant {
+    super::super::grant_of(hub, who).expect("granted")
+}
+
 fn owner() -> Owner {
     Owner { computer_id: uuid::Uuid::new_v4().to_string(), bot: "lead".into() }
 }
@@ -117,7 +123,7 @@ async fn losing_shell_stops_only_that_computers_jobs() {
     grants::set(&hub, granted(&here, true)).expect("granted");
     let args = json!({"command": "sleep 30", "cwd": dir, "background": true});
     let (lost_id, kept_id) = (id(), id());
-    answered(bash(&grant(&dir), here.clone(), &lost_id, &args, std::future::pending()).await);
+    answered(bash(&as_served(&hub, &here), here.clone(), &lost_id, &args, std::future::pending()).await);
     answered(bash(&grant(&dir), elsewhere.clone(), &kept_id, &args, std::future::pending()).await);
     grants::set(&hub, granted(&here, false)).expect("changed");
     recheck(&hub, &here.computer_id);
@@ -141,7 +147,7 @@ async fn a_job_stops_when_its_folder_leaves_the_grant() {
     };
     grants::set(&hub, granted(&dir)).expect("granted");
     let args = json!({"command": "sleep 30", "cwd": dir, "background": true});
-    answered(bash(&grant(&dir), here.clone(), &id(), &args, std::future::pending()).await);
+    answered(bash(&as_served(&hub, &here), here.clone(), &id(), &args, std::future::pending()).await);
     grants::set(&hub, granted(&other)).expect("moved");
     recheck(&hub, &here.computer_id);
     assert_eq!(jobs(&here)["jobs"], json!([]));
@@ -164,8 +170,32 @@ async fn a_job_stops_when_any_folder_its_sandbox_could_change_leaves_the_grant()
     let both = granted(&[&dir, &other]);
     grants::set(&hub, both.clone()).expect("granted");
     let args = json!({"command": "sleep 30", "cwd": dir, "background": true});
-    answered(bash(&both, here.clone(), &id(), &args, std::future::pending()).await);
+    answered(bash(&as_served(&hub, &here), here.clone(), &id(), &args, std::future::pending()).await);
     grants::set(&hub, granted(&[&dir])).expect("narrowed");
     recheck(&hub, &here.computer_id);
     assert_eq!(jobs(&here)["jobs"], json!([]), "its sandbox could still change the folder taken away");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_whose_grant_changed_while_it_started_doesnt_run() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let dir = folder();
+    let here = owner();
+    let granted = |shell: bool| Grant {
+        network: "n".into(),
+        computer_id: here.computer_id.clone(),
+        computer: "laptop".into(),
+        bot: here.bot.clone(),
+        shell,
+        ..grant(&dir)
+    };
+    grants::set(&hub, granted(true)).expect("granted");
+    let read = as_served(&hub, &here);
+    grants::set(&hub, granted(false)).expect("shell taken away before the job was listed");
+    recheck(&hub, &here.computer_id);
+    let args = json!({"command": "sleep 30", "cwd": dir, "background": true});
+    let started = bash(&read, here.clone(), &id(), &args, std::future::pending()).await;
+    assert!(started.is_err(), "a command started under a grant that changed");
+    assert_eq!(jobs(&here)["jobs"], json!([]), "nothing left running under the old grant");
 }

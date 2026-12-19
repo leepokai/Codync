@@ -157,8 +157,7 @@ pub fn read(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
 fn numbered(mut file: impl BufRead, offset: usize, limit: usize) -> Result<(String, bool)> {
     let (mut out, mut line, mut number) = (String::new(), Vec::new(), 0);
     loop {
-        line.clear();
-        if file.read_until(b'\n', &mut line)? == 0 {
+        if !bounded_line(&mut file, &mut line, LINE_MAX * 4)? {
             return Ok((out, false));
         }
         number += 1;
@@ -171,6 +170,27 @@ fn numbered(mut file: impl BufRead, offset: usize, limit: usize) -> Result<(Stri
         let text = String::from_utf8_lossy(&line);
         let text: String = text.trim_end_matches(['\n', '\r']).chars().take(LINE_MAX).collect();
         let _ = writeln!(out, "{number:>6}\t{text}");
+    }
+}
+
+/// Reads one line of `file` into `line`, keeping at most `keep` bytes of it and skipping the rest, so a file with no
+/// line breaks is never held whole; false at the end of the file.
+fn bounded_line(file: &mut impl BufRead, line: &mut Vec<u8>, keep: usize) -> std::io::Result<bool> {
+    line.clear();
+    let mut read_any = false;
+    loop {
+        let buf = file.fill_buf()?;
+        if buf.is_empty() {
+            return Ok(read_any);
+        }
+        read_any = true;
+        let (piece, ended) = buf.iter().position(|&b| b == b'\n').map_or((buf.len(), false), |i| (i + 1, true));
+        let room = keep.saturating_sub(line.len());
+        line.extend_from_slice(&buf[..piece.min(room)]);
+        file.consume(piece);
+        if ended {
+            return Ok(true);
+        }
     }
 }
 

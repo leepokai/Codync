@@ -127,6 +127,7 @@ pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
         screen: wanted.screen,
         folders: wanted.folders,
         made: Vec::new(),
+        generation: 0,
         at: 0,
     };
     let changed = grants::set(hub, grant)?;

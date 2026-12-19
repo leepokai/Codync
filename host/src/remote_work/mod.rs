@@ -50,7 +50,9 @@ impl Served {
 /// The grant `owner` works under here: its own or its computer's `*`, covering the worktrees made for it from the
 /// folders it holds too.
 pub fn grant_of(hub: &Hub, owner: &jobs::Owner) -> Option<Grant> {
+    let generation = grants::generation(&owner.computer_id);
     let mut grant = grants::of(hub, &owner.computer_id, &owner.bot)?;
+    grant.generation = generation;
     let made: Vec<String> = worktrees::covered(hub, owner, &grant)
         .iter()
         .map(|m| paths::real(std::path::Path::new(m)).to_string_lossy().into_owned())
@@ -203,6 +205,7 @@ pub fn set(hub: &Hub, b: &Value) -> Result<Value> {
         screen: b["screen"] == true,
         folders,
         made: Vec::new(),
+        generation: 0,
         at: 0,
     };
     let changed = grants::set(hub, grant)?;

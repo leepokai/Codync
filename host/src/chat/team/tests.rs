@@ -940,6 +940,42 @@ async fn a_threads_question_outlasts_the_rooms_patience() {
     f.shutdown().await;
 }
 
+/// A report its bot's side session passes on in silence still reaches the bot's chat, also from a turn the room stopped
+/// waiting for; until then it stays on its task, for a restart to send again.
+#[tokio::test]
+async fn a_report_the_side_session_says_nothing_to_comes_home() {
+    use crate::chat::work::{FromGroup, Report};
+    let f = Fixture::new();
+    f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    working_threads(&f, &[("thread-u", None)]);
+    let talk = conversation::handed(&f.hub, "a", "thread-u", "thread-u").unwrap();
+    let report = Report {
+        task: "thread-u".into(),
+        title: "Docs".into(),
+        outcome: Ok("BLOCK SPEAK_SILENT".into()),
+        hops: 0,
+        worktree: None,
+        told: Vec::new(),
+        level: None,
+    };
+    let mut tasks: Value = serde_json::from_str(&f.hub.store.kv_get("work.a").unwrap()).unwrap();
+    tasks[0]["report"] = json!(report);
+    f.hub.store.kv_set("work.a", &tasks.to_string()).unwrap();
+    let kept = || f.hub.store.kv_get("work.a").unwrap().contains("SPEAK_SILENT");
+    let from = FromGroup { id: talk.id.clone(), name: talk.name.clone() };
+    crate::chat::group::speak::report(&f.hub, "a", &from, report);
+    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("SPEAK_SILENT"))).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(kept(), "its turn still runs: the report isn't delivered yet");
+    assert!(f.conclusions_of("a").is_empty());
+    std::fs::write(f.dir.join("a/release"), "").unwrap();
+    f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("SPEAK_SILENT"))).await;
+    f.until(|| !kept()).await;
+    let events = f.hub.analytics.take_events();
+    assert!(!events.iter().any(|e| e["event"] == "conclusion_lost"), "nothing was lost: {events:?}");
+    f.shutdown().await;
+}
+
 /// The user's row from Y's app to X's holds what comes back to X's thread, and at Deny closes it: X's thread hears only
 /// that no answer comes, also when the row changed after it asked, or a restart hands the answer on.
 #[tokio::test]

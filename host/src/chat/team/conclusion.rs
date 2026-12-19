@@ -54,9 +54,10 @@ fn pending_key(side: &str, newest: i64) -> String {
     format!("{PENDING}{side}#{newest}")
 }
 
-/// Where a report that came home without its conversation waits ([`report_home`]): `bot`'s chat itself, then the task.
-fn report_key(bot: &str, task: &str) -> String {
-    format!("{PENDING}{bot}#{task}")
+/// Where a report that came home without its conversation waits ([`report_home`]): `bot`'s chat itself, then the task
+/// and when (`at`), so the chat's turn on one never clears the next one of the same task.
+fn report_key(bot: &str, task: &str, at: i64) -> String {
+    format!("{PENDING}{bot}#{task}#{at}")
 }
 
 /// The home pending row `key` waits for (a bot, or a thread): its side session's id names it, or the home itself for
@@ -123,6 +124,8 @@ pub struct Ended<'a> {
     pub said: Option<&'a str>,
     /// How far into its chain it was (`limit::hops`).
     pub hops: u8,
+    /// It was asked for a task's report, which comes home by itself when it said nothing (`group::speak`).
+    pub report: bool,
     /// A card waits there.
     pub card_open: bool,
     /// Requests whose turn hasn't begun.
@@ -135,6 +138,8 @@ pub struct Said {
     held: Access,
     /// How far into its chain that turn was (`limit::hops`).
     hops: u8,
+    /// [`Ended::report`].
+    report: bool,
 }
 
 /// Side session → what its last turn said, until its conversation settles: the end of another side's turn may be what
@@ -149,7 +154,7 @@ pub fn goes_on(hub: &Hub, bot: &str, group: &str) {
 /// `bot`'s side session in `group` ended a turn (`ended`). Once the conversation is settled, the conclusion goes home:
 /// its own, and that of a side whose turn ended while this one still ran.
 pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
-    let Ended { said, hops, card_open, waiting } = *ended;
+    let Ended { said, hops, report, card_open, waiting } = *ended;
     if hub.routines.stopping() {
         return;
     }
@@ -160,7 +165,7 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
         let side = chats::id(group, bot);
         // Held as strictly as the turn that said it, which may have read words held further than the conversation is.
         let held = hub.ceilings.access(&side);
-        hub.unsettled.locked().insert(side, Said { text: said.map(str::to_owned), held, hops });
+        hub.unsettled.locked().insert(side, Said { text: said.map(str::to_owned), held, hops, report });
     }
     for member in &talk.members {
         let side = chats::id(group, member);
@@ -185,13 +190,15 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
     // None written: what this side said since it last concluded, so nothing in between (a task's earlier report) is
     // lost. Either is held as strictly as the turn that said it, which may have read words held further than the
     // conversation is.
-    let (turn, hops, said) = (said.held, said.hops, said.text.as_deref());
+    let (turn, hops, report, said) = (said.held, said.hops, said.report, said.text.as_deref());
     let wrote = said.map(written).filter(|(_, written)| *written).map(|(text, _)| (text, true, turn));
     let found = wrote
         .or_else(|| said_since(hub, group, bot, since.unwrap_or(0)).map(|(text, held)| (text, false, held)))
         .or_else(|| said.map(|said| (written(said).0, false, turn)));
     let Some((text, written, held)) = found.filter(|(text, ..)| !text.trim().is_empty()) else {
-        lost(hub, talk, Lost::NothingSaid);
+        if !report {
+            lost(hub, talk, Lost::NothingSaid);
+        }
         return;
     };
     let level = crate::access::stricter(conversation::level(hub, talk, bot), held);
@@ -222,7 +229,7 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
 }
 
 /// `report` of `bot`'s own work comes home without its conversation (in `conversation`, when one was open): its side
-/// session's turn there failed or never ran, or the conversation couldn't be opened. It goes to the chat as a
+/// session's turn there failed, said nothing or never ran, or the conversation couldn't be opened. It goes to the chat as a
 /// conclusion of its own, the report's words at the level its turn was held to, so it reads as any conclusion does,
 /// and waits in the store until the chat's turn read it. False when it couldn't be kept: the report stays on its task
 /// for the next host start.
@@ -235,7 +242,7 @@ pub fn report_home(hub: &Hub, bot: &str, conversation: Option<&str>, report: &wo
         work: true,
         hops: report.hops,
     };
-    if let Err(error) = hub.store.kv_set_json(&report_key(bot, &report.task), &conclusion) {
+    if let Err(error) = hub.store.kv_set_json(&report_key(bot, &report.task, crate::store::now_ms()), &conclusion) {
         tracing::warn!(bot, task = report.task, error = format!("{error:#}"), "couldn't keep a task's report");
         return false;
     }
@@ -578,7 +585,14 @@ mod tests {
         assert!(read_as.contains(r#"from="Docs""#) && read_as.contains(r#"level="ask""#), "{read_as}");
         assert!(read_as.contains("that party's words"), "framed below Allow: {read_as}");
         assert!(take(&hub, "b1").is_some(), "kept until a turn read it");
+        // The same task's next report, while the chat still reads this one: it stays for a turn of its own.
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let next = work::Report { outcome: Ok("done after all".into()), ..report };
+        assert!(report_home(&hub, "b1", None, &next));
         read(&hub, "b1", &taken.keys);
+        let left = take(&hub, "b1").expect("the next report still waits");
+        assert!(left.prompt.contains("done after all") && !left.prompt.contains("it was cut off"), "{}", left.prompt);
+        read(&hub, "b1", &left.keys);
         assert!(take(&hub, "b1").is_none());
     }
 
@@ -594,7 +608,7 @@ mod tests {
         }
         let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).expect("made");
         let side = chats::id(&talk.id, "b");
-        let said = |said: Option<&'static str>| Ended { said, hops: 0, card_open: false, waiting: &[] };
+        let said = |said: Option<&'static str>| Ended { said, hops: 0, report: false, card_open: false, waiting: &[] };
         let works = |since: i64| {
             hub.set_runtime(&side, |rt| {
                 rt.status = crate::hub::BotStatus::Working;

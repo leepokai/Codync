@@ -379,7 +379,8 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 - **One conversation for a thread's life.** Each later task of a thread is a new message in it. A task that starts over
   (`steer_task`'s `replace`, or one that gave way to `now`) gets a new thread and so a new conversation.
 - **A thread's `message_bot` opens (thread, other)**, not (its bot, other).
-- **A report no conversation takes** (it couldn't be opened, the bot left the group, its side session failed) is a
+- **A report no conversation takes** (it couldn't be opened, the bot left the group, its side session failed or said
+  nothing) is a
   conclusion of its own (`conclusion::report_home`), at the level the report's turn was held to.
 - **A reply a conversation couldn't take** goes to the bot's own chat only when nothing holds it (`speak::reply_home`).
 - **A conclusion for a thread that has ended** is dropped and counted (`conclusion_lost`, `home_ended`): in the bot's

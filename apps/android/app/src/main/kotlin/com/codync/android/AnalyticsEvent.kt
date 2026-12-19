@@ -43,8 +43,9 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SignInStarted(val provider: SignInProvider) : AnalyticsEvent("sign_in_started") {
         override val properties get() = mapOf("provider" to provider.json)
     }
-    data class SignInFailed(val provider: SignInProvider, val reason: SignInFailure) : AnalyticsEvent("sign_in_failed") {
-        override val properties get() = mapOf("provider" to provider.json, "reason" to reason.json)
+    /** [cause] only with [SignInFailure.Error]. */
+    data class SignInFailed(val provider: SignInProvider, val reason: SignInFailure, val cause: SignInCause? = null) : AnalyticsEvent("sign_in_failed") {
+        override val properties get() = mapOf("provider" to provider.json, "reason" to reason.json) + listOfNotNull(cause?.let { "cause" to it.json })
     }
     data class SignedIn(val provider: SignInProvider) : AnalyticsEvent("signed_in") {
         override val properties get() = mapOf("provider" to provider.json)
@@ -119,8 +120,16 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SetupTerminalFailed(val reason: com.codync.android.core.SetupTerminalFailure) : AnalyticsEvent("setup_terminal_failed") {
         override val properties get() = mapOf("reason" to JsonPrimitive(reason.wire))
     }
-    data class PairingFailed(val reason: PairingFailure) : AnalyticsEvent("pairing_failed") {
-        override val properties get() = mapOf("reason" to reason.json)
+    /** [cause] only with [PairingFailure.Other]. */
+    data class PairingFailed(val reason: PairingFailure, val cause: PairingCause? = null) : AnalyticsEvent("pairing_failed") {
+        override val properties get() = mapOf("reason" to reason.json) + listOfNotNull(cause?.let { "cause" to it.json })
+
+        companion object {
+            fun of(error: Throwable): PairingFailed {
+                val reason = PairingFailure.of(error)
+                return PairingFailed(reason, if (reason == PairingFailure.Other) PairingCause.of(error) else null)
+            }
+        }
     }
     /** Sends the computer's analytics key (`Analytics.computerTag`), never its id. */
     data class ComputerPaired(val via: PairedVia, val computerId: String) : AnalyticsEvent("computer_paired") {
@@ -444,6 +453,24 @@ internal enum class SignInFailure(override val wire: String) : CatalogValue {
     Cancelled("cancelled"), Timeout("timeout"), Verification("verification"), Error("error")
 }
 
+/** What a sign-in that ended in [SignInFailure.Error] ran into, the same on every client (iOS `SignInCause`). */
+internal enum class SignInCause(override val wire: String) : CatalogValue {
+    NotConfigured("not_configured"), NotReady("not_ready"), Network("network"), Refused("refused"), Provider("provider"), Other("other");
+
+    companion object {
+        /**
+         * A Clerk failure: [provider] when the provider's page sent a refusal back on the redirect, [answered] when Clerk
+         * itself replied with an error; a network failure anywhere in [cause]'s chain otherwise.
+         */
+        fun of(cause: Throwable?, provider: Boolean, answered: Boolean): SignInCause = when {
+            provider -> Provider
+            cause != null && generateSequence(cause) { it.cause }.any { it is IOException } -> Network
+            answered -> Refused
+            else -> Other
+        }
+    }
+}
+
 /** [Saved]; [Refused]: the cloud or the provider turned the key down (what to fix was shown); [Failed]: anything else. */
 internal enum class CloudKeyOutcome(override val wire: String) : CatalogValue {
     Saved("saved"), Refused("refused"), Failed("failed");
@@ -516,6 +543,7 @@ internal enum class PairingFailure(override val wire: String) : CatalogValue {
 
     companion object {
         fun of(error: Throwable): PairingFailure = when {
+            error is PairingStop -> Other
             error is PairingProblem -> when (error.kind) {
                 PairingProblem.Kind.NotPairingLink -> NotPairingLink
                 PairingProblem.Kind.OutdatedHost -> OutdatedHost
@@ -539,6 +567,25 @@ internal enum class PairingFailure(override val wire: String) : CatalogValue {
         }
     }
 }
+
+/** What a pairing that failed as [PairingFailure.Other] ran into, the same on both phones (iOS `PairingCause`). */
+internal enum class PairingCause(override val wire: String) : CatalogValue {
+    NoCertificate("no_certificate"), NoDirectAddress("no_direct_address"), ShortCodeNeedsAccount("short_code_needs_account"),
+    Cloud("cloud"), Host("host"), Decode("decode"), Other("other");
+
+    companion object {
+        fun of(error: Throwable): PairingCause = when (error) {
+            is PairingStop -> error.why
+            is CloudError -> Cloud
+            is HostError -> Host
+            is kotlinx.serialization.SerializationException -> Decode
+            else -> Other
+        }
+    }
+}
+
+/** A pairing this phone stops before it reaches the computer, and why. */
+internal class PairingStop(val why: PairingCause, message: String) : IOException(message)
 
 /** A deadline or a socket timeout anywhere in the chain. */
 internal val Throwable.isTimeout: Boolean

@@ -153,6 +153,9 @@ data class Bot(
      *  Continue. Null from an older host: no setting to show. */
     val pauseNearLimit: Boolean? = null,
     val pauseNearLimitPercent: Int? = null,
+    /** The agent's own messaging between sessions of the computer, allowed in Limits (off by default). Null for an agent
+     *  with none Codync can close, or an older host: no switch to show. */
+    val agentMessaging: Boolean? = null,
     /** Its limits on runaway work, by key (`limits`, each off by default; a group's on its room turns). Null from an older
      *  host: none to show. Keys this app doesn't know are kept and never shown. */
     val limits: Map<String, Limit>? = null,

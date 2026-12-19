@@ -8,8 +8,12 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-async fn wait<T>(what: &str, mut check: impl AsyncFnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(30);
+async fn wait<T>(what: &str, check: impl AsyncFnMut() -> Option<T>) -> T {
+    wait_within(what, Duration::from_secs(30), check).await
+}
+
+async fn wait_within<T>(what: &str, within: Duration, mut check: impl AsyncFnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + within;
     loop {
         if let Some(found) = check().await {
             return found;
@@ -114,6 +118,11 @@ fn task_prompts_in(dir: &Path, title: &str) -> Vec<Value> {
     let named = format!("title=\"{title}\"");
     let of_title = |p: &Value| p["text"].as_str().is_some_and(|t| t.contains("<task_brief ") && t.contains(&named));
     logged(dir, "prompts.jsonl").into_iter().filter(of_title).collect()
+}
+
+/// Log `file` once a fixture agent finished writing a line to it: it opens the file (made empty) before it writes.
+fn whole_lines(file: &Path) -> Option<String> {
+    std::fs::read_to_string(file).ok().filter(|log| log.ends_with('\n'))
 }
 
 /// The JSON lines a fixture agent working in `dir` logged to `file` there.
@@ -458,6 +467,15 @@ async fn an_agents_own_turn_out_of_usage_moves_its_thread_to_the_fallback() {
     assert!(text.contains("<codync_note kind=\"report_due\">"), "{text}");
 }
 
+/// A port nothing listens on, for a server the fixture runs (`SERVE:<port>`).
+#[cfg(unix)]
+fn free_port() -> u16 {
+    let start = 20_000 + u16::try_from(uuid::Uuid::new_v4().as_u128() % 10_000).expect("under 10,000 fits a u16");
+    (start..32_000)
+        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+        .expect("a free port above 20,000")
+}
+
 /// A server its agent runs in the background, left listening for the user, doesn't hold its task: the turn's last
 /// message is the report.
 #[cfg(unix)]
@@ -465,9 +483,7 @@ async fn an_agents_own_turn_out_of_usage_moves_its_thread_to_the_fallback() {
 async fn a_server_its_agent_leaves_listening_doesnt_hold_its_task() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
-    let port = (20_000 + u16::try_from(uuid::Uuid::new_v4().as_u128() % 10_000).unwrap()..32_000)
-        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
-        .unwrap();
+    let port = free_port();
     host.reply(&bot, &format!("ADD Serve|SERVE:{port}")).await;
     let done = task(&host, &bot, "Serve", "done").await;
     assert_eq!(done["result"], "Report Serve: briefed; no chat; the dev server runs", "{done}");
@@ -579,7 +595,9 @@ async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_st
     assert_eq!(now["status"], "working", "{now}");
     release(&host, &bot, "review");
     let asked = "What you left running has ended";
-    let prompts = wait("the host to ask for the report", async || {
+    // The host looks for what a thread left running every 15 s (`DETACHED_EVERY`): a look that still finds it (it
+    // ends a moment after `release`, later on a loaded machine) leaves the next one 15 s on, past a 30 s wait.
+    let prompts = wait_within("the host to ask for the report", Duration::from_secs(60), async || {
         let prompts = host.log(&bot, "prompts.jsonl");
         prompts.iter().any(|p| p["text"].as_str().unwrap_or_default().contains(asked)).then_some(prompts)
     })
@@ -1212,32 +1230,66 @@ async fn a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_r
 }
 
 /// A thread whose task still waits keeps its agent across a host restart whatever its agent still reports running:
-/// here a command beside the server it left listening, once the workflow the task waited on dropped off the list
-/// without a report (2026-12-03: such a thread's agent stopped with the host, `waits_on_background` being false beside
-/// a server, and its task failed as cut off by the restart).
+/// here a command beside the server it left listening (2026-12-03: such a thread's agent stopped with the host,
+/// `waits_on_background` being false beside a server, and its task failed as cut off by the restart).
 #[cfg(unix)]
 #[tokio::test]
 async fn a_thread_still_waiting_beside_its_server_keeps_its_agent_across_a_host_restart() {
     let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
-    let port = (20_000 + u16::try_from(uuid::Uuid::new_v4().as_u128() % 10_000).unwrap()..32_000)
-        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
-        .unwrap();
-    host.reply(&bot, &format!("ADD Review|WORKFLOW:review STOP SERVE:{port}")).await;
+    host.reply(&bot, &format!("ADD Review|SERVE:{} SHELL:tests", free_port())).await;
     let thread = task(&host, &bot, "Review", "working").await["thread"].clone();
     thread_turn_ended(&host, &bot, &thread).await;
-    release(&host, &bot, "review");
-    let only_server = |i: &Value| i["background"].as_array().is_some_and(|b| b.len() == 1);
-    wait_for_row(&host, &bot, "Review", only_server).await;
     let agent = task_prompts(&host, &bot, "Review")[0]["pid"].to_string();
 
     host.restart(|_| {}).await;
     assert!(common::alive(&agent), "the thread's agent outlived the host");
-    let row = wait_for_row(&host, &bot, "Review", only_server).await;
-    assert_eq!((&row["status"], &row["background"][0]["name"]), (&json!("working"), &json!("npm run dev")), "{row}");
+    let both = |i: &Value| i["background"].as_array().is_some_and(|b| b.len() == 2);
+    let row = wait_for_row(&host, &bot, "Review", both).await;
+    assert_eq!(row["status"], "working", "{row}");
     assert_eq!(thread_agents_started(&host, &bot), 1, "no second agent for the thread");
-    host.call("stopWork", json!({"botId": bot, "taskId": id(&row)})).await;
-    common::eventually("its agent to stop", Duration::from_secs(10), async || !common::alive(&agent)).await;
+    release(&host, &bot, "tests");
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "Report Review: the tests passed", "{done}");
+}
+
+/// The `afterEnd` regression (analytics event `thread_agent_turn`, from 2.58.2 on): a command its agent runs in the
+/// background beside a server it left listening still holds its task. Before, any listening server let every command
+/// go: the turn's progress line became the report, and once the command ended Claude began a turn of its own after the
+/// task's end.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_beside_its_listening_server_holds_the_task_until_it_ends() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, &format!("ADD Build|SERVE:{} SHELL:tests", free_port())).await;
+    let thread = task(&host, &bot, "Build", "working").await["thread"].clone();
+    thread_turn_ended(&host, &bot, &thread).await;
+    // Its progress line isn't the report: the task waits on the tests.
+    let row = wait_for_row(&host, &bot, "Build", |i| i["status"] != "working" || i["phase"] == "background").await;
+    assert_eq!((&row["status"], &row["phase"]), (&json!("working"), &json!("background")), "{row}");
+    release(&host, &bot, "tests");
+    let done = task(&host, &bot, "Build", "done").await;
+    assert_eq!(done["result"], "Report Build: the tests passed", "{done}");
+}
+
+/// A server that began listening only after its thread's turn ended still holds no task: once the command beside it
+/// is stopped, the thread is asked for its report (a server count kept from the turn's end left it working).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stopped_command_beside_a_server_that_listened_late_has_its_thread_asked_for_the_report() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    let port = free_port();
+    host.reply(&bot, &format!("ADD Late|SERVE:{port} LATE SHELL:tests STOP")).await;
+    let thread = task(&host, &bot, "Late", "working").await["thread"].clone();
+    thread_turn_ended(&host, &bot, &thread).await;
+    release(&host, &bot, "serve");
+    let listens = async || std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+    common::eventually("the server to listen", Duration::from_secs(10), listens).await;
+    release(&host, &bot, "tests");
+    let done = task(&host, &bot, "Late", "done").await;
+    assert!(done["result"].as_str().is_some_and(|r| r.ends_with("Report after the stop")), "{done}");
 }
 
 /// A thread whose agent's background work ended, with no turn of its own coming after it, isn't left working with
@@ -1627,6 +1679,35 @@ async fn a_thread_asks_the_user_to_choose_and_shares_in_the_chat() {
     assert!(library.to_string().contains("Page"), "the artifact is in the bot's Library: {library}");
 }
 
+/// A thread's choice card waits in its bot's chat with no turn running. After a host crash nothing of the thread runs
+/// (its task was cut off), so its card isn't left open with no one to take a press.
+#[tokio::test]
+async fn a_threads_choice_card_never_waits_on_a_thread_a_host_crash_ended() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "hello").await;
+    host.reply(&bot, "ADD Pick one|ASK").await;
+    let pending = async |host: &Host| {
+        let mut cards = history(host, &bot).await.into_iter().filter(|e| e["data"]["decision"] == true);
+        cards.rfind(|e| e["data"]["status"] == "pending")
+    };
+    let card = wait("the thread's choice card in the chat", async || pending(&host).await).await;
+    let waits = task(&host, &bot, "Pick one", "needsYou").await;
+    let thread = waits["thread"].as_str().unwrap().to_owned();
+    // Its turn ended with the card open.
+    wait("the asking turn's end", async || {
+        history(&host, &thread).await.into_iter().find(|e| e["kind"] == "agent" && e["data"]["final"] == true)
+    })
+    .await;
+    host.crash();
+    host.restart(|_| {}).await;
+    let left = history(&host, &bot).await.into_iter().find(|e| e["id"] == card["id"]).expect("the card");
+    assert_eq!(left["data"]["status"], "expired", "no thread runs to take its press: {left}");
+    // Its task starts again once, and asks again on a card that works.
+    let again = wait("the card asked again", async || pending(&host).await).await;
+    host.call("respondDecision", json!({"entryId": again["id"], "option": "B"})).await;
+}
+
 /// The user tells the chat their answer to a thread's card: the chat answers the card for them (`answer_thread`'s
 /// `forUser`), and the thread goes on in its own session as with their press. Without the user's word, or without
 /// `forUser`, nothing is answered and the call says why, instead of passing the words on while the card waits.
@@ -1728,7 +1809,7 @@ async fn a_threads_edit_memory_is_its_own_turns_so_it_adds_and_never_takes_out()
     let done = task(&host, &bot, "Notes", "done").await;
     let result = done["result"].as_str().unwrap();
     assert!(result.contains("Remembered: {\"status\":\"saved\""), "{result}");
-    assert!(result.contains("Refused: Only in a turn the user started in your own chat"), "{result}");
+    assert!(result.contains("Refused: Only in your own chat with the user can memory lose"), "{result}");
     let main = host.memory_folder(Some(&bot)).join("MEMORY.md");
     assert_eq!(std::fs::read_to_string(main).unwrap(), "- Likes tea\n- Has two cats\n- Works at night\n");
     // The line it added is the bot's, as one added from the chat is.
@@ -1837,10 +1918,8 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     assert_eq!(third["worktree"]["branch"], "codync/third");
     // Its agent runs there, from the folder's commit, and was told so.
     assert!(folder(&second).join("README.md").exists());
-    let told = wait("the thread's prompt in its worktree", async || {
-        std::fs::read_to_string(folder(&second).join("prompts.jsonl")).ok()
-    })
-    .await;
+    let told =
+        wait("the thread's prompt in its worktree", async || whole_lines(&folder(&second).join("prompts.jsonl"))).await;
     assert!(told.contains("You work in a git worktree of your own") && told.contains("codync/second-thread"), "{told}");
     assert_eq!(task_prompts_in(&dir, "Second thread"), [] as [Value; 0], "not in the bot's folder");
     assert!(logged(&dir, "forks.jsonl").is_empty(), "no thread forks the chat");
@@ -2968,7 +3047,7 @@ async fn a_task_names_its_place_and_a_new_worktree_gets_the_ignored_files_and_sh
         assert!(folder.join("node_modules").symlink_metadata().unwrap().file_type().is_symlink());
     }
     assert!(!folder.join("uncommitted.txt").exists(), "never the user's uncommitted changes");
-    let told = wait("its prompt", async || std::fs::read_to_string(folder.join("prompts.jsonl")).ok()).await;
+    let told = wait("its prompt", async || whole_lines(&folder.join("prompts.jsonl"))).await;
     assert!(told.contains("from the project's last commit"), "{told}");
 
     // Always mode, but the task asks to stay: it works in the folder itself.

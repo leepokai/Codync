@@ -45,8 +45,8 @@ export class AccountSession extends Observable {
   async signIn(provider: SignInProvider) {
     this.provider = provider
     analytics.track({ event: 'sign_in_started', provider })
-    const reason = await window.codync.account.signIn(provider)
-    if (reason) analytics.track({ event: 'sign_in_failed', provider, reason })
+    const end = await window.codync.account.signIn(provider)
+    if (end) analytics.track({ event: 'sign_in_failed', provider, ...end })
   }
 
   async signOut() {

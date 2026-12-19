@@ -430,6 +430,8 @@ impl Store {
         ))?;
         c.execute_batch(super::archive::TABLES)?;
         c.execute_batch(super::plans::TABLES)?;
+        c.execute_batch(super::actions::TABLES)?;
+        c.execute_batch(super::durable::TABLES)?;
         migrate(&c)?;
         drop_room_threads(&c)?;
         ensure_ticket_level(&c)?;

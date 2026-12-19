@@ -15,6 +15,7 @@ use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag};
 use crate::store::{BotConfig, EntryKind, Lane};
 use codync_agent::acp::truncate;
+use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -56,7 +57,8 @@ pub struct Conclusion {
     /// Who the other side is, as the conversation names it.
     pub from: String,
     pub text: String,
-    /// What the rules let the other side do with this side when it settled.
+    /// What the rules let the other side do with this side when it settled, or the level of the turn that said it when
+    /// that is stricter.
     pub level: Level,
 }
 
@@ -82,8 +84,10 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, said: Option<&str>, card_op
     if hub.store.kv_get(&settled_key(&side)).and_then(|s| s.parse::<i64>().ok()) == Some(newest) {
         return;
     }
-    let (text, written) = match said.map(written).or_else(|| last_said(hub, group, bot).map(|t| (t, false))) {
-        Some((text, written)) if !text.trim().is_empty() => (text, written),
+    // Held as strictly as the turn that said it, which may have read words held further than the conversation is.
+    let spoken = said.map(|said| (written(said), hub.ceilings.access(&side))).or_else(|| last_said(hub, group, bot));
+    let (text, written, held) = match spoken {
+        Some(((text, written), held)) if !text.trim().is_empty() => (text, written, held),
         _ => {
             analytics::capture(
                 hub,
@@ -93,7 +97,7 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, said: Option<&str>, card_op
             return;
         }
     };
-    let level = conversation::level(hub, &talk, bot);
+    let level = crate::access::stricter(conversation::level(hub, &talk, bot), held);
     let from = other_side(hub, &talk, bot);
     let conclusion =
         Conclusion { conversation: group.to_owned(), from, text: truncate(&text, MAX_BYTES), level: Level::of(level) };
@@ -136,12 +140,13 @@ fn written(said: &str) -> (String, bool) {
     }
 }
 
-/// `bot`'s newest message in conversation `group`.
-fn last_said(hub: &Hub, group: &str, bot: &str) -> Option<String> {
+/// `bot`'s newest message in conversation `group` as a conclusion it didn't write as one, and its level.
+fn last_said(hub: &Hub, group: &str, bot: &str) -> Option<((String, bool), Access)> {
     let lines = hub.store.history(group, i64::MAX, LAST_LINES).ok()?;
     let mine = lines.into_iter().filter(|e| e.kind == EntryKind::Agent.as_str() && e.data["author"] == bot);
     let newest = mine.max_by_key(|e| e.seq)?;
-    newest.data["text"].as_str().map(|t| written(t).0)
+    let text = written(newest.data["text"].as_str()?).0;
+    Some(((text, false), crate::chat::work::level::of(&newest.data)))
 }
 
 /// How `talk` names its side other than `bot`.

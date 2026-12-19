@@ -1585,7 +1585,7 @@
   "Icon with badge": "圖示加角標",
   "Show each bot's agent picture, or keep your icon large with the agent's logo in the corner.": "每個 bot 只顯示它的智慧體原圖，或保持你選的圖示為大圖、智慧體標誌為角標。",
   " · undone": " · 已撤銷",
-  ", over the {cap} cap": "，超過 {cap} 的上限",
+  ", over the recommended {cap}": "，超過建議的 {cap}",
   "A deleted bot": "已刪除的 Bot",
   "A persistent workspace allocated for this bot": "為這個 Bot 分配的持久工作區",
   "About {name}": "關於 {name}",
@@ -2768,6 +2768,8 @@
   "Hold background work near usage limit": "接近用量上限時暫停背景工作",
   "Near the agent's usage limit, dreaming, the lead's scheduled check-ins and watchdog wake-ups wait. Off: they run at any usage.": "接近代理的用量上限時，做夢、主導機器人的排程檢查和看門狗喚醒都會等待。關閉：不論用量都會執行。",
   "Limit waiting requests to bots": "限制等待中的對機器人請求",
+  "Allow the agent's own session messaging": "允許 agent 自己的跨 session 訊息",
+  "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.": "agent 可以用自己的工具傳訊息給這台電腦上的其他 session，不經過 Codync，你看不到。關閉：bot 和 thread 只透過 Codync 溝通。",
   "Refuse the bot's requests to other bots while this many wait to start.": "當這麼多請求在等待開始時，拒絕機器人發給其他機器人的請求。",
   "From thread {name}": "來自 thread「{name}」",
   "From {app}": "來自 {app}",
@@ -2845,6 +2847,7 @@
   "Saved. MEMORY.md is over its size; dreaming will move detail into notes.": "已儲存。MEMORY.md 超過容量，整理時會把細節移到筆記。",
   "Saved. This line is long for MEMORY.md.": "已儲存。這一行對 MEMORY.md 來說太長。",
   "Saved. This note is over 2,000 tokens.": "已儲存。這則筆記超過 2,000 tokens。",
+  "Saved. This note has no description: add one saying when to read it.": "已儲存。這則筆記沒有描述：補上一句說明何時該讀它。",
   "This changed meanwhile, so nothing was saved. It shows as it is now.": "這段期間內容已被更改，所以沒有儲存。現在顯示的是最新內容。",
   "No bot or dreaming will write it back.": "之後 Bot 和整理（dreaming）都不會再把它寫回來。",
   "Delete this note?": "要刪除這則筆記嗎？",
@@ -2989,7 +2992,7 @@
   "From conversation {name}": "來自對話 {name}",
   "{used} of {cap}": "{used} / {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "刪掉的行就是忘記：Bot 和 Dreaming 都不會再寫回來。",
-  "{tokens} tokens, over the {cap} cap": "{tokens} 個 token，超過 {cap} 的上限",
+  "{tokens} tokens, over the recommended {cap}": "{tokens} 個 token，超過建議的 {cap}",
   "Messaged": "已傳訊息",
   "Message from": "訊息來自",
   "{count} messages with": "{count} 則訊息往來：",
@@ -3059,5 +3062,7 @@
   "Trusted": "已信任",
   "Not trusted": "未信任",
   "trusts": "信任",
-  "The answer didn't reach the computer. Try again.": "回答沒有送到電腦。請再試一次。"
+  "The answer didn't reach the computer. Try again.": "回答沒有送到電腦。請再試一次。",
+  "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Windows 已關閉 Codync 的通知，所以不會跳出。請在 Windows 設定中開啟。",
+  "Open Windows Settings": "開啟 Windows 設定"
 }

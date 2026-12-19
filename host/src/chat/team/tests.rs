@@ -1,7 +1,7 @@
 use super::*;
 use crate::LockExt;
 use crate::hub::BotStatus;
-use crate::store::Store;
+use crate::store::{EntryKind, Lane, Store};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -1011,6 +1011,125 @@ async fn a_held_reply_to_the_private_chat_goes_to_its_side_session() {
     f.shutdown().await;
 }
 
+/// An answer the recipient's turn gave while held (it read a reply from a computer under Ask) passes on held though
+/// the conversation itself is at Allow: the stricter of the two holds the sender's turn, in its side session.
+#[tokio::test]
+async fn an_answer_from_a_held_turn_keeps_its_hold_past_a_freer_conversation() {
+    let f = Fixture::new();
+    f.careful("a");
+    f.careful("b");
+    let receipt = f.message("BLOCK work").unwrap();
+    let conversation = f.conversation(&receipt);
+    f.until(|| f.prompts_of("b").iter().any(|p| p.contains("BLOCK work"))).await;
+    // What the answering turn read since holds it.
+    f.hub.ceilings.set(&format!("groupchat-{conversation}.b"), Access::Ask);
+    std::fs::write(f.dir.join("b").join("release"), "").unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
+    let relayed = |p: &String| p.contains("b replied to your message_bot request");
+    f.until(|| f.prompts_of("a").iter().any(relayed)).await;
+    let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
+    assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+    assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
+    let side = format!("groupchat-{conversation}.a");
+    f.until(|| f.hub.store.bot(&side).unwrap().is_some()).await;
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+    f.shutdown().await;
+}
+
+/// A thread of the recipient's answers by `replyTo` from a turn held to Ask (it read a reply from a computer under Ask):
+/// the answer goes on at the thread's level, not the side session's, and stays marked so in the conversation.
+#[tokio::test]
+async fn an_answer_from_a_held_thread_keeps_the_threads_hold() {
+    let f = Fixture::new();
+    f.careful("a");
+    let receipt = f.message("BLOCK work").unwrap();
+    let conversation = f.conversation(&receipt);
+    f.until(|| f.prompts_of("b").iter().any(|p| p.contains("BLOCK work"))).await;
+    f.hub.ceilings.set("thread-t", Access::Ask);
+    let answer = json!({"botId": "a", "replyTo": receipt["requestId"], "message": "from the thread"});
+    call_async(&f.hub, "b", "thread-t", "message_bot", &answer).await.unwrap();
+    // The reply's turn waits for the running one in the conversation.
+    std::fs::write(f.dir.join("b").join("release"), "").unwrap();
+    let relayed = |p: &String| p.contains("b replied to your message_bot request");
+    f.until(|| f.prompts_of("a").iter().any(relayed)).await;
+    let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
+    assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+    assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
+    let lines = f.hub.store.history(&conversation, i64::MAX, 100).unwrap();
+    let said = lines.iter().find(|e| e.data["text"] == "from the thread").expect("shown there");
+    assert_eq!(said.data["level"], "ask");
+    f.shutdown().await;
+}
+
+/// The user writes in a conversation at Allow that shows words held to Ask: the turn that reads them sees them whole
+/// and is held to Ask; the one after, which reads none, is free.
+#[tokio::test]
+async fn a_turn_that_reads_held_words_in_its_conversation_is_held_as_they_are() {
+    let f = Fixture::new();
+    f.careful("a");
+    f.careful("b");
+    let receipt = f.message("work").unwrap();
+    let conversation = f.conversation(&receipt);
+    f.until(|| f.ended(&receipt, "completed") && f.idle("a") && f.idle("b")).await;
+    let lane = Lane::main(&conversation);
+    let held = |author: &str, text: &str| {
+        let data = json!({"text": text, "final": true, "author": author, "level": "ask"});
+        f.hub.add_entry(&lane, EntryKind::Agent, f.hub.store.max_turn(&conversation), &data).unwrap().id
+    };
+    held("a", "HELD WORDS");
+    // The level b's answer to `text` was written at.
+    let answered = async |text: &str, quote: Option<&str>| {
+        let params = json!({"botId": conversation, "text": text, "replyTo": quote});
+        crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "send", params).await.unwrap();
+        let answer = || {
+            let lines = f.hub.store.messages_after(&lane, 0, 100).unwrap();
+            let asked = lines.iter().position(|e| e.data["text"] == text)?;
+            lines[asked..].iter().find(|e| e.data["author"] == "b" && e.data["final"] == true).cloned()
+        };
+        f.until(|| answer().is_some()).await;
+        let prompt = f.prompts_of("b").into_iter().rfind(|p| p.contains(text)).unwrap();
+        (answer().unwrap().data["level"].clone(), prompt)
+    };
+    let (level, prompt) = answered("@b go on", None).await;
+    assert!(prompt.contains("HELD WORDS"), "read whole: {prompt}");
+    assert_eq!(level, "ask");
+    let (level, _) = answered("@b and now", None).await;
+    assert_eq!(level, Value::Null, "nothing it read holds it");
+    // Its own words, which it reads again only as the quote.
+    let quoted = held("b", "QUOTED WORDS");
+    let (level, prompt) = answered("@b about this", Some(&quoted)).await;
+    assert!(prompt.contains("QUOTED WORDS"), "the quote is read whole: {prompt}");
+    assert_eq!(level, "ask", "a quote holds it as well");
+    f.shutdown().await;
+}
+
+/// An answer from a held turn still waiting for its sender as the host stopped keeps that hold: the request's row
+/// keeps it for the restart to send.
+#[tokio::test]
+async fn a_restart_keeps_the_hold_of_a_held_turns_waiting_answer() {
+    let f = Fixture::new();
+    f.careful("a");
+    f.send_to("a", "BLOCK user work").await;
+    f.until(|| f.prompts_of("a").len() == 1).await;
+    let receipt = f.message("work").unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
+    let waiting = f.hub.store.unrelayed_replies().unwrap().remove(0);
+    // As it ended had the answering turn been held.
+    conversation::finish(
+        &f.hub,
+        &waiting.id,
+        &End::Replied { text: "reply: work", shown: true, held: Access::Ask },
+        true,
+    );
+    assert_eq!(conversation::record(&f.hub, &waiting.id).unwrap().held, Some(Access::Ask));
+    let f = f.restart().await;
+    let relayed = |p: &String| p.contains("b replied to your message_bot request");
+    f.until(|| f.prompts_of("a").iter().any(relayed)).await;
+    let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
+    assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
     let f = Fixture::new();
@@ -1031,10 +1150,10 @@ async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
         elsewhere: false,
     };
     // Another bot's mark, so a's own running turn doesn't overwrite it.
-    relayed(&f.hub, &[reply], &[("turn.inflight.other".into(), "42".into())]);
+    relayed(&f.hub, &[reply], &[crate::agent::bot::running_row("other", 42)]);
     assert!(f.hub.store.unrelayed_replies().unwrap().is_empty());
     assert!(f.hub.store.kv_get(&relaying_key(&notice.id)).is_none());
-    assert_eq!(f.hub.store.kv_get("turn.inflight.other").as_deref(), Some("42"));
+    assert_eq!(crate::agent::bot::running_since(&f.hub.store, "other"), Some(42));
     f.shutdown().await;
 }
 
@@ -1060,7 +1179,7 @@ fn restart_closes_the_notices_an_older_host_left_open() {
     let store = Store::open(std::path::Path::new(":memory:")).unwrap();
     let notice = |status: &str| {
         let data = json!({"delegationId": status, "status": status, "heading": "Message from a", "text": "x"});
-        store.insert_entry(&crate::store::Lane::main("b"), crate::store::EntryKind::Notice, 1, &data).unwrap()
+        store.insert_entry(&Lane::main("b"), EntryKind::Notice, 1, &data).unwrap()
     };
     let (open, done) = (notice("queued"), notice("completed"));
     store.expire_pending().unwrap();

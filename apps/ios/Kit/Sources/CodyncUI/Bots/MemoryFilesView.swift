@@ -68,7 +68,7 @@ struct MemoryFilesList: View {
                     Text(description).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
                 }
                 if file.tokens > cap {
-                    Text("\(file.tokens) tokens, over the \(cap) cap").font(.caption).foregroundStyle(Palette.attention)
+                    Text(L10n.fill(L10n.tr("{tokens} tokens, over the recommended {cap}"), ["tokens": file.tokens.formatted(), "cap": cap.formatted()])).font(.caption).foregroundStyle(Palette.attention)
                 }
             }
             .padding(.leading, CGFloat(depth) * 18 + 18)

@@ -3,7 +3,7 @@
 
 use super::{Conn, ServerWatch};
 use crate::store::BotConfig;
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use codync_agent::acp::{self, Acp, Capabilities, Incoming};
 use codync_agent::backends::{self, Launch, LaunchTrail, Server};
 use codync_agent::registry::{Candidate, Cmd};
@@ -46,9 +46,9 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     if sandboxed {
         codync_agent::footprint::claude_sandbox_off(&mut settings);
     }
-    // Threads talk through Codync's `tell_thread`, which the user sees and which reaches any agent, never behind its
-    // back through Claude Code's own session messaging. A thread the user started without a bot has no `tell_thread`.
-    if cfg.is_thread() && !cfg.plain {
+    // Bots, threads and groups talk through Codync, never behind its back through Claude Code's own session
+    // messaging, unless the user allowed it in Limits (`agent::session_messaging`).
+    if !crate::agent::session_messaging::open(cfg) {
         acp::claude::refuse_peer_sessions(&mut settings);
     }
     json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
@@ -101,18 +101,18 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
     let mut current = res.clone();
     if selected.is_some() {
         if let Some(config_id) = acp::models::model_config(res).and_then(|c| c["id"].as_str()) {
-            let answer = set(config_id, model).await.map_err(|e| model_error(model, &e))?;
+            let answer = set(config_id, model).await.map_err(|e| model_error(model, e))?;
             if answer["configOptions"].is_array() {
                 current = answer;
             }
         } else {
             acp.request("session/set_model", json!({"sessionId": sid, "modelId": model}))
                 .await
-                .map_err(|e| model_error(model, &e))?;
+                .map_err(|e| model_error(model, e))?;
         }
     }
     for (id, value) in options {
-        let answer = set(id, value).await.map_err(|e| model_error(&format!("{model} with {id}={value}"), &e))?;
+        let answer = set(id, value).await.map_err(|e| option_error(model, id, value, &e))?;
         if answer["configOptions"].is_array() {
             current = answer;
         }
@@ -140,9 +140,24 @@ fn model_choice<'a>(
     (model, options)
 }
 
-fn model_error(model: &str, e: &anyhow::Error) -> anyhow::Error {
+/// The agent didn't take `model`: refused (an error answer), `NoModel`; any other failure (it timed out or quit) stays
+/// what it was, so a session that never answered isn't read as a model the agent dropped (`model_refused`).
+fn model_error(model: &str, e: anyhow::Error) -> anyhow::Error {
     tracing::warn!(model, error = format!("{e:#}"), "couldn't set model");
-    acp::Failure::error(acp::FailureKind::NoModel, format!("Couldn't select model {model}: {e:#}"))
+    let message = format!("Couldn't select model {model}");
+    if e.chain().any(|cause| cause.downcast_ref::<acp::RpcError>().is_some()) {
+        return acp::Failure::error(acp::FailureKind::NoModel, format!("{message}: {e:#}"));
+    }
+    e.context(message)
+}
+
+/// The agent refused option `id`=`value` of `model` (an effort level that model doesn't have).
+fn option_error(model: &str, id: &str, value: &str, e: &anyhow::Error) -> anyhow::Error {
+    tracing::warn!(model, option = id, error = format!("{e:#}"), "couldn't set a model option");
+    super::StartFailure::error(
+        super::StartKind::OptionRefused,
+        format!("Couldn't select model {model} with {id}={value}: {e:#}"),
+    )
 }
 
 /// A Cursor model variant ([`cursor_variant`](acp::models::cursor_variant)): when the agent lists plain
@@ -228,7 +243,7 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
         return Ok(conn);
     }
     crate::analytics::agent_server_started(hub, &cfg.backend, trail.gave_up());
-    Err(last_err.unwrap_or_else(|| anyhow!("agent failed to start")))
+    Err(last_err.unwrap_or_else(|| super::StartFailure::error(super::StartKind::NoneStarted, "agent failed to start")))
 }
 
 /// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).
@@ -251,6 +266,7 @@ pub(crate) async fn start_agent(
     budget: Duration,
     background: Background,
 ) -> Result<Conn> {
+    crate::agent::shim::cleared().await;
     let turn = acp::first_session::turn(backend).await;
     let (acp, mut rx) = match crate::agent::shim::shim() {
         Some(shim) => Acp::spawn_shimmed(command, cwd, env, shim).await?,
@@ -328,7 +344,6 @@ impl Conn {
             fast_options: HashMap::new(),
             modes: HashMap::new(),
             mode_set: HashSet::new(),
-            modes_unread: None,
             reports_compaction: false,
             usage: HashMap::new(),
             renamed: HashMap::new(),
@@ -342,6 +357,18 @@ impl Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the agent's own refusal is a model it won't take: a request that timed out or whose agent quit keeps its
+    /// kind, so the model isn't read as one the agent dropped.
+    #[test]
+    fn only_a_refusal_is_a_refused_model() {
+        let refused = anyhow::Error::new(acp::RpcError { code: -32602, message: "invalid model".into(), kind: None });
+        let kind = |e: &anyhow::Error| e.downcast_ref::<acp::Failure>().map(|f| f.kind);
+        assert_eq!(kind(&model_error("gpt-old", refused)), Some(acp::FailureKind::NoModel));
+        let hung = model_error("gpt-old", acp::Failure::error(acp::FailureKind::Timeout, "no answer"));
+        assert_eq!(kind(&hung), Some(acp::FailureKind::Timeout));
+        assert_eq!(format!("{hung:#}"), "Couldn't select model gpt-old: no answer");
+    }
 
     #[tokio::test]
     async fn an_outdated_agent_that_quits_at_start_is_told_to_update() {
@@ -737,16 +764,20 @@ mod tests {
     }
 
     #[test]
-    fn only_a_bots_thread_refuses_claude_codes_own_session_messaging() {
+    fn every_bot_session_refuses_claude_codes_own_session_messaging_unless_the_user_allows_it() {
         let settings = |more: Value| {
             let mut cfg = json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"});
             cfg.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
             claude_options(&serde_json::from_value(cfg).unwrap(), false)["settings"].clone()
         };
-        let thread = settings(json!({"threadOf": "b"}));
-        assert_eq!(thread["crossSessionInbound"], "refuse");
-        assert_eq!(thread["permissions"]["deny"], json!(["ListAgents"]));
-        for kept in [json!({}), json!({"threadOf": "b", "plain": true})] {
+        // The bot's chat, a thread, a group chat; `null`: a client sending back a bot that had no switch.
+        for closed in [json!({}), json!({"threadOf": "b"}), json!({"threadOf": "b", "agentMessaging": null})] {
+            let closed = settings(closed);
+            assert_eq!(closed["crossSessionInbound"], "refuse", "{closed}");
+            assert_eq!(closed["permissions"]["deny"], json!(["ListAgents"]), "{closed}");
+        }
+        // Turned on in Limits, or a thread without a bot (the agent on its own).
+        for kept in [json!({"agentMessaging": true}), json!({"threadOf": "b", "plain": true})] {
             let kept = settings(kept);
             assert!(kept.get("crossSessionInbound").is_none(), "{kept}");
             assert!(kept["permissions"].get("deny").is_none(), "{kept}");

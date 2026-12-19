@@ -437,9 +437,26 @@ pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleS
     capture(hub, Event::AgentRetired, p.as_object().cloned().unwrap_or_default());
 }
 
+/// What kept an idle agent running (`agent_idle_held`'s `what`), told by the held processes' program names, which
+/// never leave the computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdleHold {
+    /// git among them (Claude Code's file watcher in a form the host doesn't recognize, or a git command left running).
+    Git,
+    /// An interpreter (node, python, bun…): a dev server or a script.
+    Runtime,
+    /// Only shells.
+    Shell,
+    /// Any other program.
+    Other,
+    /// The processes couldn't be listed, or ended before they were looked at.
+    Unsure,
+}
+
 /// `agent_idle_held`: a bot's idle `agent` kept running, with its sessions, for what it runs detached.
-pub fn agent_idle_held(hub: &Hub, agent: &str) {
-    capture(hub, Event::AgentIdleHeld, obj(json!({"agent": agent})));
+pub fn agent_idle_held(hub: &Hub, agent: &str, what: IdleHold) {
+    capture(hub, Event::AgentIdleHeld, obj(json!({"agent": agent, "what": what})));
 }
 
 /// How a bot's session in a two-bot conversation started: a fork of its own chat, or new and why.
@@ -638,6 +655,9 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         };
         return (kind, None);
     }
+    if let Some(f) = e.downcast_ref::<crate::agent::bot::StartFailure>() {
+        return (f.kind.category(), None);
+    }
     // A routine run's or workflow step's session setup ran past its time limit.
     if e.is::<crate::chat::work::SetupTimedOut>() {
         return ("setup_timeout", None);
@@ -768,6 +788,23 @@ mod tests {
         let limited = rpc_error(-32603, "x", Some("rate_limit"));
         assert_eq!(failure_kind(&limited).1.and_then(|r| r.kind.as_deref()), Some("rate_limit"));
         assert_eq!(code(&anyhow::anyhow!("something else")), ("other", None));
+    }
+
+    /// A turn that didn't start for a reason of the host's own names it, not `other` (`mode_missing` on the bot's own
+    /// agent, `no_session`, `not_running`, `none_started`), and a refused model option isn't `no_model`.
+    #[test]
+    fn a_turn_that_didnt_start_names_why() {
+        use crate::agent::bot::{StartFailure, StartKind};
+        use crate::agent::fallback::{Reason, reason};
+        let kind = |e: &anyhow::Error| failure_kind(e).0;
+        let mode = StartFailure::error(StartKind::ModeMissing, "Codex doesn't have plan");
+        assert_eq!((kind(&mode), reason::of(&mode)), ("mode_missing", None), "the bot's own agent: no fallback");
+        assert_eq!(kind(&StartFailure::no_session()), "no_session");
+        assert_eq!(kind(&StartFailure::not_running()), "not_running");
+        assert_eq!(kind(&StartFailure::error(StartKind::NoneStarted, "agent failed to start")), "none_started");
+        let option = StartFailure::error(StartKind::OptionRefused, "Couldn't select model o3 with effort=max");
+        assert_eq!(kind(&option), "option_refused");
+        assert_eq!(reason::of(&option), Some(Reason::ModelMissing), "the next agent may take it, as before");
     }
 
     #[test]

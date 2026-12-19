@@ -17,7 +17,7 @@ use crate::network::sessions::{Mail, Session};
 use crate::store::{BotConfig, EntryKind, Lane, PeerRule};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
-use codync_network::AgentKind;
+use codync_network::{Access, AgentKind};
 use codync_network::{Address, Letter, Message, Node, Sent};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -403,7 +403,7 @@ struct Asked<'a> {
 fn open_request(hub: &Hub, asked: Asked<'_>, session: Option<(&Session, String)>, hops: u8) -> Result<String> {
     let Asked { source, id, address, peer, rule, body, origin, asker } = asked;
     let other = Side::Peer { id: address, name: peer, rule };
-    let conversation = super::conversation::between(hub, source, other, codync_network::Access::Allow)?;
+    let conversation = super::conversation::between(hub, source, other, Access::Allow)?;
     let new = super::conversation::New {
         id,
         from: Side::Bot(source),
@@ -643,7 +643,7 @@ fn requested(
     network: &str,
     target: &BotConfig,
     m: &Message,
-    access: codync_network::Access,
+    access: Access,
     back: Return,
 ) -> Result<()> {
     let peer = peer_name(hub, network, &m.from);
@@ -652,7 +652,7 @@ fn requested(
     let cloud = (m.from.agent == super::assistant::HANDLE).then(|| cloud_client(m).unwrap_or_default().to_owned());
     let rule = computer_rule(network, &m.from, cloud);
     let other = Side::Peer { id: &from, name: &peer, rule: &rule };
-    let conversation = super::conversation::between(hub, target, other, codync_network::Access::Allow)?;
+    let conversation = super::conversation::between(hub, target, other, Access::Allow)?;
     let new = super::conversation::New {
         id: &m.id,
         from: other,
@@ -733,7 +733,7 @@ fn replied(
     body: &str,
     status: Option<RequestStatus>,
     hops: u8,
-    heard: Option<codync_network::Access>,
+    heard: Option<Access>,
 ) {
     let peer = &waiter.peer;
     let ReplyTo::Bot { id: sender, entry, origin } = waiter.to else {
@@ -746,7 +746,7 @@ fn replied(
     };
     // Read at the sender's side of the conversation, as the rules say now; this host's own word that none comes isn't
     // the other side's.
-    let access = heard.map_or(codync_network::Access::Allow, |heard| {
+    let access = heard.map_or(Access::Allow, |heard| {
         crate::access::stricter(heard, super::answered_at(hub, &entry, &sender).access())
     });
     let outcome = match status {
@@ -762,7 +762,12 @@ fn replied(
         // A reply, also from an agent that isn't a Codync bot (it sends no `meta`).
         _ => {
             let text = truncate(body, MAX_MESSAGE_BYTES);
-            super::conversation::finish(hub, &entry, &End::Replied { text: &text, shown: false }, true);
+            super::conversation::finish(
+                hub,
+                &entry,
+                &End::Replied { text: &text, shown: false, held: Access::Allow },
+                true,
+            );
             Ok(text)
         }
     };

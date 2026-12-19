@@ -39,6 +39,7 @@ impl App {
             Field::ThreadWorktrees => f.thread_worktrees.is_some(),
             Field::SlowNearLimit => f.slow_near_limit.is_some(),
             Field::PauseNearLimit => f.pause_near_limit.is_some(),
+            Field::AgentMessaging => f.agent_messaging.is_some(),
             Field::Limit(key) => f.limits.contains_key(&key),
             Field::Projects => f.projects.is_some(),
             Field::ProjectSettings => {

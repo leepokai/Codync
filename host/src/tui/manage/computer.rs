@@ -1,41 +1,267 @@
-//! A bot's Computer page: the computer it lives on (the host this terminal is attached to) and whether it
-//! may use it, which `u` switches. The apps' live picture of the screen isn't here: a terminal can't draw it.
+//! A bot's Computer page: the computer it lives on (the host this terminal is attached to) and whether it may use it,
+//! then the user's other computers it may work on (`botComputers`). The cursor picks a line; the keys act on the
+//! computer it belongs to: Space its switch, `f` / `s` / `u` Files, Shell, Use the computer, `a` adds a folder, `x`
+//! removes a folder or stops a job. The apps' live picture of the screen isn't here: a terminal can't draw it.
 
 use crossterm::event::{KeyCode, KeyEvent};
-use serde_json::json;
+use serde_json::{Value, json};
+use std::time::Duration;
 
-use super::super::app::{After, App, Overlay};
-use super::Page;
+use super::super::app::{After, App, Editor, Overlay};
+use super::other_computers::{self, AddFolder, ComputerPage, Grant, Line};
+use super::{Page, Reply};
+
+/// The first host that lists other computers.
+const OTHERS_SINCE: &str = "2.65.0";
+/// A `botComputers` event this soon after an answer is the listing's own (it asks every computer again).
+const OWN_EVENT: Duration = Duration::from_secs(2);
 
 impl App {
     /// A group has no computer page; the key does nothing on one.
     pub fn open_computer(&mut self) {
-        if let Some(bot) = self.bot().filter(|b| !b.group).map(|b| b.id.clone()) {
-            self.overlays.push(Overlay::Computer(bot));
+        let Some(bot) = self.bot().filter(|b| !b.group).map(|b| b.id.clone()) else { return };
+        let mut page = ComputerPage::new(bot);
+        if crate::compat::at_least(&self.host_version, OTHERS_SINCE) {
+            self.list_computers(&mut page);
+        } else {
+            page.error = Some(format!("Other computers need Codync {OTHERS_SINCE} on this computer"));
+        }
+        self.overlays.push(Overlay::Computer(Box::new(page)));
+    }
+
+    fn list_computers(&self, page: &mut ComputerPage) {
+        page.busy = true;
+        self.sheet("botComputers", json!({"botId": page.bot}), Reply::BotComputers(page.bot.clone()));
+    }
+
+    /// A change sent: its answer is the list again.
+    fn set_computer(&self, page: &mut ComputerPage, body: Value) {
+        page.busy = true;
+        page.error = None;
+        self.sheet("setBotComputer", body, Reply::BotComputers(page.bot.clone()));
+    }
+
+    pub(in crate::tui) fn computer_key(&mut self, mut page: Box<ComputerPage>, k: KeyEvent) -> Option<Overlay> {
+        if let Some(add) = page.add.take() {
+            page.add = self.add_folder_key(&mut page, add, k);
+            return Some(Overlay::Computer(page));
+        }
+        if let Some(next) = Page::Computer.step(k) {
+            self.open_page(next);
+            return None;
+        }
+        let lines = page.lines().len();
+        let line = page.line();
+        match k.code {
+            KeyCode::Esc | KeyCode::Char('q' | 'O') => return None,
+            KeyCode::Down | KeyCode::Char('j') => page.cursor = (page.cursor + 1).min(lines.saturating_sub(1)),
+            KeyCode::Up | KeyCode::Char('k') => page.cursor = page.cursor.saturating_sub(1),
+            KeyCode::Char('n') if page.others.as_ref().is_some_and(|o| !o.in_network) => {
+                self.open_network();
+                return Some(Overlay::Computer(page));
+            }
+            KeyCode::Char(' ' | 'u') if line == Line::Own => self.switch_own(&page.bot),
+            _ => {
+                if let Some(i) = line.computer() {
+                    self.other_key(&mut page, i, line, k);
+                }
+            }
+        }
+        Some(Overlay::Computer(page))
+    }
+
+    /// Use the computer for this one: only a computer that reports a screen offers it, as in the apps.
+    fn switch_own(&mut self, bot: &str) {
+        if self.screen.is_null() {
+            return;
+        }
+        let on = self.bots.get(bot).is_some_and(|b| b.computer);
+        self.call("updateBot", json!({"id": bot, "computer": !on}), After::Nothing);
+    }
+
+    /// A key on another computer's lines: what it changes there, unless that computer can't be changed now.
+    fn other_key(&mut self, page: &mut ComputerPage, i: usize, line: Line, k: KeyEvent) {
+        let Some(other) = page.other(i).cloned() else { return };
+        // Space is the computer's own switch: on a folder or a job it would take the whole computer away.
+        let space = k.code == KeyCode::Char(' ') && !matches!(line, Line::Computer(_));
+        if space || !matches!(k.code, KeyCode::Char(' ' | 'f' | 's' | 'u' | 'a' | 'x')) {
+            return;
+        }
+        if page.busy {
+            self.flash("Wait for the last change to finish");
+            return;
+        }
+        if let Some(why) = other.read_only() {
+            self.flash(&why);
+            return;
+        }
+        let bot = page.bot.clone();
+        let name = other.name().to_owned();
+        let grant = match k.code {
+            KeyCode::Char(' ') if other.on() => return self.set_computer(page, other_computers::off(&bot, &other)),
+            KeyCode::Char(' ' | 'a') => return page.add = Some(self.browse_folders(&bot, &other)),
+            KeyCode::Char('x') => return self.remove_line(page, &other, line),
+            KeyCode::Char('f') => Grant::Files,
+            KeyCode::Char('s') => Grant::Shell,
+            _ => Grant::Screen,
+        };
+        if !other.on() {
+            self.flash(&format!("Space turns {name} on first, with a folder"));
+        } else if grant == Grant::Screen && !other.row.computer_use && !other.wanted().screen {
+            self.flash(&format!("Set up Computer access on {name} first"));
+        } else {
+            self.set_computer(page, other_computers::toggled(&bot, &other, grant));
         }
     }
 
-    pub(in crate::tui) fn computer_key(&mut self, bot: String, k: KeyEvent) -> Option<Overlay> {
-        if let Some(page) = Page::Computer.step(k) {
-            self.open_page(page);
-            return None;
+    /// `x`: a folder leaves the list, or a job stops.
+    fn remove_line(&mut self, page: &mut ComputerPage, other: &other_computers::Other, line: Line) {
+        match line {
+            Line::Folder(_, j) => {
+                let mut folders = other.wanted().folders;
+                if j < folders.len() {
+                    folders.remove(j);
+                    self.set_computer(page, other_computers::with_folders(&page.bot, other, &folders));
+                }
+            }
+            Line::Job(_, j) => {
+                let Some(job) = other.jobs.get(j) else { return };
+                page.busy = true;
+                let body = json!({"botId": page.bot, "computer": other.name(), "id": job.job});
+                self.sheet("stopRemoteWork", body, Reply::RemoteJobStopped(page.bot.clone()));
+            }
+            Line::Own | Line::Computer(_) => self.flash("x removes a folder or stops a job: pick one first"),
         }
+    }
+
+    /// Opens Add folder on `other`, listing the folders the bot may already pick from there.
+    fn browse_folders(&self, bot: &str, other: &other_computers::Other) -> AddFolder {
+        let granted = other.row.allowed.as_ref().is_some_and(|a| !a.folders.is_empty());
+        if granted {
+            self.browse(bot, other.name(), None);
+        }
+        AddFolder {
+            computer: other.name().to_owned(),
+            path: Editor::default(),
+            folders: (!granted).then(Vec::new),
+            cursor: None,
+            error: None,
+        }
+    }
+
+    fn browse(&self, bot: &str, computer: &str, path: Option<&str>) {
+        let r = Reply::RemoteBrowse { bot: bot.to_owned(), computer: computer.to_owned() };
+        self.sheet("remoteBrowse", json!({"botId": bot, "computer": computer, "path": path}), r);
+    }
+
+    /// A key in Add folder: ↑↓ pick a listed folder (none: the typed path), → opens it, ↵ adds it, esc goes back.
+    fn add_folder_key(&mut self, page: &mut ComputerPage, mut add: AddFolder, k: KeyEvent) -> Option<AddFolder> {
+        let listed = add.folders.as_ref().map_or(0, Vec::len);
+        let picked = add.cursor.and_then(|i| add.folders.as_ref()?.get(i).cloned());
         match k.code {
-            KeyCode::Esc | KeyCode::Char('q' | 'O') => return None,
-            // Only a computer that reports a screen offers it, as in the apps.
-            KeyCode::Char('u') if !self.screen.is_null() => {
-                let on = self.bots.get(&bot).is_some_and(|b| b.computer);
-                self.call("updateBot", json!({"id": bot, "computer": !on}), After::Nothing);
+            KeyCode::Esc => return None,
+            KeyCode::Down if listed > 0 => add.cursor = Some(add.cursor.map_or(0, |i| (i + 1).min(listed - 1))),
+            KeyCode::Up => add.cursor = add.cursor.and_then(|i| i.checked_sub(1)),
+            KeyCode::Right | KeyCode::Tab if picked.is_some() => {
+                let folder = picked.unwrap_or_default();
+                self.browse(&page.bot, &add.computer, Some(&folder));
+                add.path = Editor::with(&folder);
+                (add.folders, add.cursor, add.error) = (None, None, None);
+            }
+            KeyCode::Enter => {
+                let folder = picked.unwrap_or_else(|| add.path.text.trim().to_owned());
+                if folder.is_empty() {
+                    add.error = Some("Type a folder's full path, or pick one".into());
+                    return Some(add);
+                }
+                let other = page.others.as_ref().and_then(|o| o.computers.iter().find(|c| c.name() == add.computer))?;
+                let mut folders = other.wanted().folders;
+                if !folders.contains(&folder) {
+                    folders.push(folder);
+                }
+                let body = other_computers::with_folders(&page.bot, other, &folders);
+                self.set_computer(page, body);
+                return None;
+            }
+            _ if add.cursor.is_none() => {
+                add.path.key(k);
             }
             _ => {}
         }
-        Some(Overlay::Computer(bot))
+        Some(add)
+    }
+
+    /// `botComputers` or `setBotComputer` answered for `bot`.
+    pub(in crate::tui) fn bot_computers_listed(&mut self, bot: &str, res: Result<&Value, &str>) {
+        for o in &mut self.overlays {
+            let Overlay::Computer(page) = o else { continue };
+            if page.bot != bot {
+                continue;
+            }
+            match &res {
+                Ok(v) => page.show(v),
+                Err(e) => {
+                    page.busy = false;
+                    page.error = Some((*e).to_owned());
+                }
+            }
+        }
+    }
+
+    /// `remoteBrowse` answered for Add folder on `computer`.
+    pub(in crate::tui) fn remote_browsed(&mut self, bot: &str, computer: &str, res: Result<&Value, &str>) {
+        for o in &mut self.overlays {
+            let Overlay::Computer(page) = o else { continue };
+            let Some(add) = page.add.as_mut().filter(|a| page.bot == bot && a.computer == computer) else { continue };
+            match &res {
+                Ok(v) => {
+                    let folders = v["folders"].as_array().into_iter().flatten();
+                    add.folders = Some(folders.filter_map(Value::as_str).map(str::to_owned).collect());
+                }
+                Err(e) => {
+                    add.folders = Some(Vec::new());
+                    add.error = Some((*e).to_owned());
+                }
+            }
+        }
+    }
+
+    /// `stopRemoteWork` answered: the list again, or why it didn't stop.
+    pub(in crate::tui) fn remote_job_stopped(&mut self, bot: &str, res: Result<(), String>) {
+        let Some(i) = self.overlays.iter().position(|o| matches!(o, Overlay::Computer(p) if p.bot == bot)) else {
+            return;
+        };
+        let Overlay::Computer(mut page) = self.overlays.remove(i) else { return };
+        match res {
+            Ok(()) => self.list_computers(&mut page),
+            Err(e) => {
+                page.busy = false;
+                page.error = Some(e);
+            }
+        }
+        self.overlays.insert(i, Overlay::Computer(page));
+    }
+
+    /// The `botComputers` event: an open page for that bot lists again, unless its own listing set it off.
+    pub(in crate::tui) fn bot_computers_changed(&mut self, bot: &str) {
+        let Some(i) = self.overlays.iter().position(|o| {
+            matches!(o, Overlay::Computer(p) if p.bot == bot && !p.busy
+                && p.answered.is_none_or(|at| at.elapsed() >= OWN_EVENT))
+        }) else {
+            return;
+        };
+        let Overlay::Computer(mut page) = self.overlays.remove(i) else { return };
+        self.list_computers(&mut page);
+        self.overlays.insert(i, Overlay::Computer(page));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::{Bot, Overlay, test_app};
+    use super::super::other_computers::tests::row;
+    use super::*;
+    use crate::tui::app::{Bot, next_request, recording_host, test_app};
+    use crate::tui::net::Client;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use serde_json::json;
 
@@ -50,12 +276,154 @@ mod tests {
         assert!(app.overlays.is_empty(), "a group has no computer page");
         app.selected = Some("b".into());
         app.on_key(KeyEvent::from(KeyCode::Char('O')));
-        assert!(matches!(app.overlays.last(), Some(Overlay::Computer(b)) if b == "b"));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Computer(p)) if p.bot == "b"));
         app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
         assert!(matches!(app.overlays.as_slice(), [Overlay::Details(_)]), "in place of the Computer page");
         app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
         assert!(matches!(app.overlays.as_slice(), [Overlay::Computer(_)]));
         app.on_key(KeyEvent::from(KeyCode::Esc));
         assert!(app.overlays.is_empty());
+    }
+
+    fn page(app: &App) -> &ComputerPage {
+        let Some(Overlay::Computer(p)) = app.overlays.last() else { panic!("the Computer page is open") };
+        p
+    }
+
+    fn press(app: &mut App, c: char) {
+        app.on_key(KeyEvent::from(KeyCode::Char(c)));
+    }
+
+    /// A page for bot `b` on a host that lists other computers, answered with `computers`.
+    async fn listed(computers: Value) -> (App, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        let (base, mut requests) = recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new(&base, Some("token")), tx, String::new());
+        app.host_version = OTHERS_SINCE.into();
+        app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B"})).expect("a bot"));
+        app.selected = Some("b".into());
+        press(&mut app, 'O');
+        assert!(next_request(&mut requests).await.contains(r#""botId":"b""#), "it lists the bot's computers");
+        app.bot_computers_listed("b", Ok(&json!({"inNetwork": true, "computers": computers})));
+        (app, requests)
+    }
+
+    #[tokio::test]
+    async fn the_keys_change_the_picked_computer_with_only_what_moves() {
+        let granted = json!({"files": true, "shell": false, "screen": false, "folders": ["/srv/app"]});
+        let mut vps = row("vps", granted, Value::Null);
+        vps["jobs"] = json!([{"job": "j1", "command": "npm run dev", "running": true, "started": 1}]);
+        let (mut app, mut requests) = listed(json!([vps])).await;
+        press(&mut app, 'j');
+        assert_eq!(page(&app).line(), Line::Computer(0));
+        press(&mut app, 's');
+        let sent = next_request(&mut requests).await;
+        assert!(sent.contains("setBotComputer") && sent.contains(r#""shell":true"#) && sent.contains(r#""on":true"#));
+        assert!(!sent.contains("files"), "only the toggle that changes: {sent}");
+        assert!(page(&app).busy);
+        press(&mut app, 'f');
+        assert!(page(&app).busy, "a second change waits for the first");
+
+        app.bot_computers_listed("b", Ok(&json!({"inNetwork": true, "computers": [vps]})));
+        press(&mut app, 'u');
+        assert!(!page(&app).busy, "Use the computer waits for computer access there");
+        press(&mut app, 'j');
+        assert_eq!(page(&app).line(), Line::Folder(0, 0));
+        press(&mut app, ' ');
+        assert!(!page(&app).busy, "Space on a folder never turns the computer off");
+        press(&mut app, 'x');
+        let sent = next_request(&mut requests).await;
+        assert!(sent.contains(r#""folders":[]"#), "the folder leaves the list: {sent}");
+        app.bot_computers_listed("b", Ok(&json!({"inNetwork": true, "computers": [vps]})));
+        press(&mut app, 'j');
+        assert_eq!(page(&app).line(), Line::Job(0, 0));
+        press(&mut app, 'x');
+        let sent = next_request(&mut requests).await;
+        assert!(sent.contains("stopRemoteWork") && sent.contains(r#""id":"j1""#), "{sent}");
+        app.remote_job_stopped("b", Ok(()));
+        assert!(next_request(&mut requests).await.contains("botComputers"), "the list again");
+        app.bot_computers_listed("b", Ok(&json!({"inNetwork": true, "computers": [vps]})));
+        page_cursor(&mut app, 1);
+        press(&mut app, ' ');
+        let sent = next_request(&mut requests).await;
+        assert!(sent.contains(r#""on":false"#), "Space turns it off: {sent}");
+    }
+
+    fn page_cursor(app: &mut App, to: usize) {
+        if let Some(Overlay::Computer(p)) = app.overlays.last_mut() {
+            p.cursor = to;
+        }
+    }
+
+    #[tokio::test]
+    async fn turning_a_computer_on_picks_its_first_folder() {
+        let (mut app, mut requests) = listed(json!([row("vps", Value::Null, Value::Null)])).await;
+        press(&mut app, 'j');
+        press(&mut app, 's');
+        assert!(page(&app).add.is_none(), "a toggle waits for the switch");
+        press(&mut app, ' ');
+        let add = page(&app).add.as_ref().expect("Add folder opens");
+        assert_eq!(add.folders.as_deref(), Some(&[][..]), "nothing granted to browse yet: the path is typed");
+        for c in "/srv/app".chars() {
+            press(&mut app, c);
+        }
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let sent = next_request(&mut requests).await;
+        assert!(sent.contains(r#""folders":["/srv/app"]"#) && sent.contains(r#""files":true"#), "{sent}");
+        assert!(page(&app).add.is_none());
+    }
+
+    #[tokio::test]
+    async fn add_folder_browses_the_granted_folders_and_adds_the_picked_one() {
+        let granted = json!({"files": true, "shell": false, "screen": false, "folders": ["/srv"]});
+        let (mut app, mut requests) = listed(json!([row("vps", granted, Value::Null)])).await;
+        press(&mut app, 'j');
+        press(&mut app, 'a');
+        assert!(next_request(&mut requests).await.contains("remoteBrowse"));
+        app.remote_browsed("b", "vps", Ok(&json!({"folders": ["/srv"]})));
+        app.on_key(KeyEvent::from(KeyCode::Down));
+        app.on_key(KeyEvent::from(KeyCode::Right));
+        let sent = next_request(&mut requests).await;
+        assert!(sent.contains(r#""path":"/srv""#), "it opens the picked folder: {sent}");
+        app.remote_browsed("b", "vps", Ok(&json!({"folders": ["/srv/app", "/srv/tools"]})));
+        app.on_key(KeyEvent::from(KeyCode::Down));
+        app.on_key(KeyEvent::from(KeyCode::Down));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let sent = next_request(&mut requests).await;
+        assert!(sent.contains(r#""folders":["/srv","/srv/tools"]"#), "{sent}");
+        assert!(!sent.contains("files"), "already on: only the folders change");
+    }
+
+    #[tokio::test]
+    async fn an_away_or_old_computer_is_read_only_and_no_network_links_the_network_page() {
+        let mut away = row("vps", json!({"files": true, "shell": false, "screen": false, "folders": []}), Value::Null);
+        away["online"] = false.into();
+        let mut old = row("desk", Value::Null, Value::Null);
+        old["reach"] = "tooOld".into();
+        let (mut app, _requests) = listed(json!([away, old])).await;
+        for (to, key) in [(1, 'f'), (2, ' ')] {
+            page_cursor(&mut app, to);
+            press(&mut app, key);
+            assert!(!page(&app).busy && page(&app).add.is_none(), "nothing is sent");
+        }
+        app.bot_computers_listed("b", Ok(&json!({"inNetwork": false, "computers": []})));
+        press(&mut app, 'n');
+        assert!(matches!(app.overlays.last(), Some(Overlay::Network(_))), "n opens the Network page");
+    }
+
+    #[tokio::test]
+    async fn an_event_lists_again_unless_the_page_just_listed() {
+        let (mut app, mut requests) = listed(json!([])).await;
+        app.bot_computers_changed("b");
+        assert!(!page(&app).busy, "its own listing's event");
+        if let Some(Overlay::Computer(p)) = app.overlays.last_mut() {
+            p.answered = None;
+        }
+        app.bot_computers_changed("other");
+        assert!(!page(&app).busy, "another bot's");
+        app.bot_computers_changed("b");
+        assert!(next_request(&mut requests).await.contains("botComputers"));
+        app.bot_computers_listed("b", Err("vps refused: no grant"));
+        assert_eq!(page(&app).error.as_deref(), Some("vps refused: no grant"), "the host's words");
     }
 }

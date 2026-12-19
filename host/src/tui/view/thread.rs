@@ -88,6 +88,7 @@ fn place(app: &App, task: &WorkTask, room: usize) -> Option<String> {
         Some(match task.folder.as_ref()? {
             Folder::Own => truncate(&tr("Own folder"), room),
             Folder::Path(folder) => md::truncate_path(&tilde(folder, &app.home), room),
+            Folder::Remote(folder) => md::truncate_path(folder, room),
         })
     })
 }

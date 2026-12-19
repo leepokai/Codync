@@ -85,6 +85,9 @@ pub enum NetworkStage {
     Reply,
     /// A letter from another computer couldn't be taken in.
     Receive,
+    /// An answer came to a request whose letter Stop took back before it went to a computer that was away: it went
+    /// after all.
+    TakenBackAnswered,
     /// A turn under a rule's ceiling (`auto`, `ask`) didn't start: the bot's agent has no mode careful enough.
     Ceiling,
     /// A network saved before the `auto` default couldn't keep the computers already in it at `allow`.
@@ -106,6 +109,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Send => "send",
         NetworkStage::Reply => "reply",
         NetworkStage::Receive => "receive",
+        NetworkStage::TakenBackAnswered => "taken_back_answered",
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
         NetworkStage::CloudInvite => "cloud_invite",

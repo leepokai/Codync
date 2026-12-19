@@ -191,6 +191,8 @@ Scout's side session runs at Ask on every turn, its self-woken ones and those af
 the rule between two bots of this computer is Allow; laptop's words can't reach a Bypass session through Reviewer.
 The floor is set only at the open and never raised; a conversation with a floor is a different row from the two
 bots' own (Reviewer ⇄ Scout opened from Reviewer's chat has none), so the floor never lowers their direct talk.
+A host before 2.65.0 kept the level on each request instead; the first start after the update makes the strictest one
+its conversation's floor (`store::schema`, schema 19), and the two bots' next direct message opens a new one.
 
 To another computer the level travels in the letter (the wire was this plan's own pick, the owner
 decided only that it travels): `Letter::level` (`Envelope.level`, left out at `allow`) is the turn's carried level

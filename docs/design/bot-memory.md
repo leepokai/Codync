@@ -488,9 +488,9 @@ turn may have gone first, or the user changed the setting). When the setting cha
 calls for is withdrawn (shown as kept, without counting as the user turning the rollover down) and the old
 conversation goes on.
 
-Claude Code's own `idleCompaction` never runs in SDK sessions, so Codync compacts the idle chat itself and also
-turns Claude Code's off in the session `settings`, unless the user set it in their own settings, whose value then
-shows as the bot's *Compact while idle* ([context and memory](../features/context-and-memory.md#compaction-and-rollover-hostsrcagentbotcompactionrs-rules-in-codync_memcompaction)).
+Claude Code's own `idleCompaction` never runs in SDK sessions, so Codync compacts the idle chat itself, through
+Claude Code's `/compact`, and always turns Claude Code's off in the session `settings`; a value the user set in their
+own settings shows as the bot's *Compact while idle* ([context and memory](../features/context-and-memory.md#compaction-and-rollover-hostsrcagentbotcompactionrs-rules-in-codync_memcompaction)).
 
 **Loop guard.** It allows at most 3 host-initiated compactions per lane per 24 hours. If post-compaction usage is
 ≥ 60% of the trigger, or two compactions happen within 5 turns, the host rolls over instead

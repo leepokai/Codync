@@ -261,6 +261,19 @@ fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, asker: Option<&Aske
     }
 }
 
+/// `reply` wasn't heard in conversation `group`, whose Stop dropped it or whose turn failed: it goes to `bot`'s own chat,
+/// unless it is held below Allow, as it came or by what the conversation reads from the rules now. That chat is never
+/// held ([`send_reply`]), and the conversation already shows the reply.
+pub(crate) fn reply_home(hub: &Hub, group: &str, bot: &str, mut reply: BotReply) {
+    let now = conversation::get(&hub.store, group).map_or(Hold::FREE, |c| conversation::hold(hub, &c, bot));
+    (reply.outcome, reply.hold) = under_row(reply.outcome, reply.hold.joined(now));
+    if reply.hold.access().is_ceiling() {
+        relayed(hub, &[reply], &[]);
+    } else if let Err(error) = hub.send_cmd(bot, Cmd::BotReply(reply)) {
+        tracing::warn!(bot, error = format!("{error:#}"), "couldn't hand a reply back to a bot's chat");
+    }
+}
+
 /// `replies` reached their sender's turn, or the user stopped it before they did: they stop waiting for one, so a
 /// host restart doesn't send them again. `running`: the row (if any) marking that turn as running (`Inflight`), saved in
 /// the same write, so a crash leaves the replies either to be relayed again or in a turn that resumes, never neither

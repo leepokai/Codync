@@ -159,7 +159,7 @@ pub(super) fn dropped(hub: &Hub, group: &str, speaks: Vec<Speak>) {
 
 /// `speak` won't be heard in `group` (`outcome`): its reports go to the member's own chat, and the group gets each
 /// task's line; its follow-up runs in the member's own chat when it left the group, else it is cancelled. A request
-/// is cancelled; a reply and a question go to the member's own chat.
+/// is cancelled; a reply (unless it is held: `team::reply_home`) and a question go to the member's own chat.
 fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
     let home = outcome == Outcome::Left || matches!(speak.why, Why::Reports(_) | Why::Reply(_) | Why::Question { .. });
     captured(hub, speak.kind(), outcome, home, 0);
@@ -169,7 +169,7 @@ fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
         Why::FollowUp(id) => hub.routines.drop_group_follow_up(hub, &id),
         // Dropped, it is cancelled.
         Why::Request(id) => drop(hub.team.take(&id)),
-        Why::Reply(reply) => home_cmd(hub, &speak.member, Cmd::BotReply(*reply)),
+        Why::Reply(reply) => team::reply_home(hub, group, &speak.member, *reply),
         Why::Question { prompt, hops, hold, asked } => {
             home_cmd(hub, &speak.member, Cmd::TaskAnswer { prompt, hops, hold, question: Some(asked) });
         }
@@ -285,7 +285,7 @@ pub(super) async fn run(
                 request.fail(&team::no_reply::not_started("it couldn't answer"));
             }
         }
-        Why::Reply(reply) if outcome == Outcome::Failed => home_cmd(hub, &member.id, Cmd::BotReply(*reply)),
+        Why::Reply(reply) if outcome == Outcome::Failed => team::reply_home(hub, group_id, &member.id, *reply),
         Why::Question { prompt, hops, hold, asked } if outcome == Outcome::Failed => {
             home_cmd(hub, &member.id, Cmd::TaskAnswer { prompt, hops, hold, question: Some(asked) });
         }

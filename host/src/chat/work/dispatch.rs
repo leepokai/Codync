@@ -168,10 +168,17 @@ pub(super) fn held(hub: &Hub, task: &Task) -> bool {
     sources::held(hub, task) || task.worktree.as_ref().is_some_and(|w| w.left == worktree::Left::Settling)
 }
 
-/// Whether a turn of `id` runs. `over`: the actor whose turn is ending as this is asked (its status still says it
-/// works).
+/// Whether the turn `id`'s status still shows has ended: `over`'s, whose end this pass looks from, or one whose own
+/// pass went before ([`run`]). A turn's pass comes before its status changes, so two turns that end at once would each
+/// find the other's still running, and neither would start what waits.
+fn turn_ended(hub: &Hub, id: &str, over: Option<&str>) -> bool {
+    let shown = || hub.runtime(id).started_at;
+    over == Some(id) || hub.work.over.locked().get(id).is_some_and(|ended| shown() == Some(*ended))
+}
+
+/// Whether a turn of `id` runs. `over`: the actor whose turn is ending as this is asked.
 fn turn_runs(hub: &Hub, id: &str, over: Option<&str>) -> bool {
-    over != Some(id) && matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsYou)
+    !turn_ended(hub, id, over) && matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsYou)
 }
 
 /// A thread busy with its agent's background work is busy with its task, which waits on it (`Outcome::Waiting`); one
@@ -193,11 +200,17 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
     let free = seats_left(cfg, tasks, stopping);
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
     // A card left open past the chat's turn runs nothing.
-    let chat_free = over == Some(cfg.id.as_str())
+    let chat_free = turn_ended(hub, &cfg.id, over)
         || !(hub.runtime(&cfg.id).turn_runs() || crate::agent::bot::resumable(&hub.store, &cfg.id));
     let near_limit =
         cfg.slow_near_limit && crate::usage::above(hub, &starts_on(hub, cfg), f64::from(cfg.slow_near_limit_percent));
     Capacity { free, running, near_limit, chat_free }
+}
+
+/// Where each waiting task of `cfg`'s box `tasks` stands now.
+pub(super) fn standings_now(hub: &Hub, cfg: &BotConfig, tasks: &[Task]) -> Vec<(String, Standing)> {
+    let capacity = capacity(hub, cfg, tasks, None);
+    standings(tasks, &capacity, |thread| thread_state(hub, thread, None), |task| held(hub, task))
 }
 
 /// The agent a new thread of `cfg`'s starts on, whose usage limit the guard watches: the threads' own (with Thread
@@ -282,6 +295,12 @@ pub fn dispatch(hub: &Arc<Hub>, bot: &str) {
 /// [`dispatch`], from the end of `over`'s turn (the bot's own, or one of its threads').
 pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
     let Some(cfg) = hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted).map(|r| r.config) else { return };
+    // Before the pass takes the box's lock: of two turns ending at once, the second pass finds both over.
+    if let Some(over) = over
+        && let Some(started) = hub.runtime(over).started_at
+    {
+        hub.work.over.locked().insert(over.to_owned(), started);
+    }
     let plan = match tasks::change(hub, bot, |tasks| plan(hub, &cfg, tasks, over)) {
         Ok(plan) => plan,
         Err(error) => {
@@ -954,6 +973,39 @@ mod tests {
         let p = super::capacity(&hub, &cfg, &replaced, None);
         assert_eq!((p.free, p.running), (0, 1), "the replacement waits for it");
         assert_eq!(super::capacity(&hub, &cfg, &replaced, Some("thread-1")).free, 1, "its turn is over");
+    }
+
+    /// The turns of the chat and of a thread it stopped end at once: each looks while the other still reads as
+    /// working. The second to look starts what waits, or nobody does until the hourly look.
+    #[test]
+    fn of_two_turns_that_end_at_once_the_second_finds_the_chat_and_the_seat_free() {
+        for (first, second) in [("b1", "thread-1"), ("thread-1", "b1")] {
+            let hub = hub();
+            let cfg = BotConfig { max_threads: Some(1), ..bot("b1", "Mika", "/tmp") };
+            hub.store.save_bot(&cfg).expect("saved");
+            let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+            hub.store.save_bot(&thread).expect("saved");
+            let works = |id: &str, since: i64| {
+                hub.set_runtime(id, |rt| {
+                    rt.status = BotStatus::Working;
+                    rt.started_at = Some(since);
+                });
+            };
+            works("b1", 1);
+            works("thread-1", 2);
+            let box_ = [on("thread-1", task("a", Status::Stopped, 0)), task("b", Status::Waiting, 1)];
+            let json = serde_json::to_string(&box_).expect("json");
+            hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json).expect("saved");
+
+            run(&hub, "b1", Some(first));
+            assert_eq!(tasks::load(&hub.store, "b1")[1].status, Status::Waiting, "{second} still runs");
+            let p = super::capacity(&hub, &cfg, &box_, Some(second));
+            assert_eq!((p.free, p.chat_free), (1, true), "{first} ended before {second}");
+            // Its next turn runs like any other.
+            works(first, 3);
+            let p = super::capacity(&hub, &cfg, &box_, Some(second));
+            assert!(p.free == 0 || !p.chat_free, "{first} works again");
+        }
     }
 
     #[test]

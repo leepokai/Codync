@@ -27,7 +27,8 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, bot: &str) {
         let y = inner.y + 2;
         let on = app.bots.get(bot).is_some_and(|b| b.computer);
         put(buf, inner.x, y, inner.width, &tr("Use the computer"), t.text.patch(t.panel));
-        let x = rput(buf, inner.right(), y, "  u switches", t.dim.patch(t.panel));
+        let hint = if on || !computer_access::impossible(&app.screen) { "  u switches" } else { "" };
+        let x = rput(buf, inner.right(), y, hint, t.dim.patch(t.panel));
         rput(buf, x, y, if on { "◉ On" } else { "○ Off" }, if on { t.text } else { t.secondary }.patch(t.panel));
         let mut y = y + 2;
         for (feature, title) in [("computerUse", "Computer use"), ("remoteScreen", "Remote screen")] {

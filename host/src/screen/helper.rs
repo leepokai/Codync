@@ -179,9 +179,8 @@ pub async fn supervise_linux_helper(screen: Arc<Screen>) {
     let mut next_start = Instant::now();
     loop {
         if Instant::now() >= next_look && graphical_session() {
-            // One that is connected runs.
-            let running = screen.link.locked().is_some();
-            let problem = if running { None } else { problem(&program).await };
+            // A connected one too: it starts without its streaming plugins.
+            let problem = problem(&program).await;
             let health = Health { problem, accessibility: codync_computer::atspi::available().await };
             let before = std::mem::replace(&mut *screen.health.locked(), health.clone());
             if before != health {

@@ -1,6 +1,7 @@
 # Warm patch and rebase
 
-**Status: decided, being built** (2026-12-19). The maintainer named the terms on 2026-12-19, asked for every scenario
+**Status: decided, being built** (2026-12-19; the whole design approved 2026-12-20, explained with its reasons and
+worked examples in [agent prompt and cache](../architecture/agent-prompt-and-cache.md)). The maintainer named the terms on 2026-12-19, asked for every scenario
 where they apply, every agent Codync runs, and the cache's time to live (TTL) read live per turn instead of guessed,
 and decided the [questions](#decisions) the plan raised. The same day they replaced the per-agent routes with one
 action, the rebase, run by one condition: the bot at rest, something to fold, and its cache about to expire or gone.
@@ -10,7 +11,7 @@ action, the rebase, run by one condition: the bot at rest, something to fold, an
 | Term | Meaning |
 |---|---|
 | **warm patch** | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory index, profile, computers, connectors, settings) reaches the agent only as a note appended at the start of its next turn. A note is one `<warm_patch kind="…">` element built by `host/src/prompt`. The system prompt and tool list stay byte for byte as the cache holds them. |
-| **rebase** | The one action that rebuilds what was fixed at session start: the agent's own compaction (its compact command, `codync_agent::compaction::command`) run in a process started with the latest system prompt, Codync instructions and MCP server set; for an agent with no compact command, a new session seeded with a summary (Codync's carry). The warm patches since are folded in, and the session's ledgers are reset to the new opening. The same for every agent. |
+| **rebase** | The one action that rebuilds what was fixed at session start: always the same sequence: the agent's own compaction (its compact command, `codync_agent::compaction::command`) with everything old unchanged, then the agent stopped and started with the latest system prompt, Codync instructions and MCP server set, resuming the session, and the next message carrying the latest instructions marked as replacing; for an agent with no compact command, a new session seeded with a summary (Codync's carry). The warm patches since are folded in, and the session's ledgers are reset to the new opening. The same for every agent. |
 | **rebase condition** | When the rebase runs: the bot at rest, something to fold (a warm patch other than memory, or a context past the idle-compaction size), and the cache about to expire (past `warm_for` minus five minutes) or already gone (past `cold_after`). Checked whenever its inputs change, and run at the first moment it holds: before the cache expires where the bot sits idle, else before the next turn. It replaces idle compaction. |
 | **cache expiry** | When the provider drops the cached prefix: the session's last model call plus the TTL of what that call wrote ([live TTL](#live-ttl)). A hit refreshes the TTL on every provider that documents one, so the last call counts, not the first. |
 
@@ -198,31 +199,39 @@ once, even at the price of a cache write.
 
 ## The rebase
 
-One action, the same for all 31 agents, in an order that keeps the summary on the warm cache. The order never
-changes: compact with the old tools, server set and instructions, and only then restart with the new ones. A restart
-with new servers before the compaction would break the cache on agents that load tools upfront, and the compaction
-would pay full price for the whole history; after it, the new prefix (tools, instructions, summary) is written once.
+One action, the same sequence for all 31 agents, every time: no step is skipped because nothing changed (no "restart
+only if the servers or instructions changed"). The order keeps the summary on the warm cache: compact with everything
+old, and only then start with the new. A restart with new servers before the compaction would break the cache on
+agents that load tools upfront, and the compaction would pay full price for the whole history; after it, the new
+prefix (tools, instructions, summary) is written once.
 
-1. **Compact with the agent's own command** (`codync_agent::compaction::command`), in the session as it opened: the
-   prompt and server set it recorded (an agent stopped by its idle stop is reopened warm with that set, [the
-   rule](#the-rule)), so the summary request sends the cached prefix and reads the history from the cache. As idle
-   compaction does today: a hidden turn, dreaming first, then the command with Codync's keep-list where it takes one.
-   The agent's summary replaces the history, and with it the old first-message `<bot_profile>`.
-2. **Restart the agent** with what is current: the latest server set (`mcp_servers()`, rendered fresh) and, where the
-   agent takes Codync's instructions at launch, the latest render (Claude Code's `--append-system-prompt`). Reopen
-   the session with that server set, by `session/resume` where the agent offers it, else `session/load`: Codync keeps
-   its own transcript and drops the replay (`drop_replay`), so the replay `session/load` sends is wasted work
-   (`acp::Capabilities::reopen` today prefers load except on `agy acp`; it changes to resume first). Almost every agent takes `mcpServers` on a
-   reopen in a new process (ACP: "Agents SHOULD connect to all MCP servers specified" on `session/load`,
-   [session setup](https://agentclientprotocol.com/protocol/v1/draft/session-setup.md)); several only add servers
-   inside a process they already run, so the restart is what makes the set current. Only the summary is behind the
-   new prefix now, so the next turn writes little. Claude Code records the system prompt again on the first request
-   after a compaction ([prompt caching](https://code.claude.com/docs/en/prompt-caching)), so it takes the new one
-   there (the `rebase` scenario shows it). Every agent gets the fresh `<bot_profile>` on the next message, marked as
-   replacing, as after any compaction today (`Instructions`).
-3. **No compact command**: a new session (`session/new`) with the latest instructions and servers, seeded with
-   Codync's carry (`agent::fallback::carry`, as after a move to another agent); the old session closes.
-4. **Reset the ledgers** ([above](#at-rest)) and the TTL record (the new prefix is written in full on the next turn).
+1. **Compact, with everything old unchanged**, by the agent's own command (`codync_agent::compaction::command`), in
+   the session as it opened: the prompt and server set it recorded (an agent stopped by its idle stop is reopened warm
+   with that set, [the rule](#the-rule)), so the summary request sends the cached prefix and reads the history from
+   the cache. As idle compaction does today: a hidden turn, dreaming first, then the command with Codync's keep-list
+   where it takes one. The agent's summary replaces the history, and with it the old first-message `<bot_profile>`.
+2. **Stop the agent process** (`kill_agent`), always.
+3. **Start it with the current launch settings and resume the session**: the latest server set (`mcp_servers()`,
+   rendered fresh) and the latest render of Codync's instructions on the agent's own system channel where it has one
+   (Claude Code's `--append-system-prompt`, Codex's `developerInstructions`, which Codync's Codex adapter starts
+   passing in this phase, an agent's own equivalent). Reopen the
+   session with that server set by `session/resume` where the agent offers it, else `session/load`: Codync keeps its
+   own transcript and drops the replay (`drop_replay`), so the replay `session/load` sends is wasted work
+   (`acp::Capabilities::reopen` today prefers load except on `agy acp`; it changes to resume first). Almost every
+   agent takes `mcpServers` on a reopen in a new process (ACP: "Agents SHOULD connect to all MCP servers specified" on
+   `session/load`, [session setup](https://agentclientprotocol.com/protocol/v1/draft/session-setup.md)); several only
+   add servers inside a process they already run, so the restart is what makes the set current. Only the summary is
+   behind the new prefix now, so the next turn writes little. Claude Code records the system prompt again on the
+   first request after a compaction ([prompt caching](https://code.claude.com/docs/en/prompt-caching)), so it takes
+   the new one there (the `rebase` scenario shows it).
+4. **The next message starts with the latest instructions**: the fresh `<bot_profile>`, marked as replacing earlier
+   ones, for agents whose Codync instructions live in the first message, as after any compaction today
+   (`Instructions`).
+
+**No compact command**: a new session (`session/new`) on a started agent with the current launch settings, seeded
+with Codync's carry (`agent::fallback::carry`, the summary, as after a move to another agent) in place of steps 1 and
+3's resume; the old session closes. Either way, the ledgers ([above](#at-rest)) and the TTL record reset (the new
+prefix is written in full on the next turn).
 
 No other path: no lossless reopen with a new system prompt, no `--system-prompt-snapshot off`, no exception for a short
 conversation. The compaction is lossy by nature; that is the price of one action that works on every agent, and the
@@ -417,8 +426,9 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
 4. **Warm patch**: `Tag::WarmPatch` and `PatchKind`, the existing notes moved onto it, ledgers for computers and
    connectors (sharing the shape with the remote thread's `computers`), and a warm reopen sending the server set
    the session opened with.
-5. **Rebase**: the one action (`context::rebase`: the agent's compact command in the session as it opened, then the
-   restart with current servers and instructions, or a fresh session; reopens by `session/resume` first), its one condition checked on every input (the idle tick, turn, background
+5. **Rebase**: the one sequence (`context::rebase`: compact in the session as it opened, stop, start with the current
+   launch settings and resume by `session/resume` first, the next message's replacing `<bot_profile>`; or a fresh
+   session with the summary), its one condition checked on every input (the idle tick, turn, background
    and thread ends, a patch added, a wake, and in `ensure_session` before a message's turn), replacing idle
    compaction, `restart_before_turn` split into *now* (safety, repair, tools on deferring agents, what the
    conversation is waiting on) and *at the rebase*. The `warm-patch` and `rebase` scenarios in `tools/agent-upstream`,
@@ -438,7 +448,11 @@ The maintainer decided on 2026-12-19:
    `tool_search`, and the others the [agent table](#every-agent) marks deferred once their `warm-patch` scenario shows
    the cache holds. Agents that load tools upfront get a warm patch, and the tool arrives at the rebase. A connection
    the bot itself requested (`request_connection`), or a tool the user turned on in answer to the bot's question in
-   the same conversation, applies now on every agent.
+   the same conversation, applies now on every agent. On a deferring agent that announces new tools itself (Claude
+   Code appends its own notice of new deferred tools after a restart with a new `--mcp-config`, keeping the prefix),
+   that notice is the warm patch: Codync sends no `connectors` warm patch for a change that only adds or removes
+   tools there, so the news isn't said twice. Text changes (grants, a computer online, profile, instructions,
+   settings) still go as Codync's warm patches (maintainer, 2026-12-20).
 2. **One action, one condition** (replacing the per-agent routes and "rebuild only when cold"): the rebase is the
    agent's own compaction with the latest prompt and servers, or a fresh session with a summary where it has no
    compact command, the same for every agent. It runs at the first moment one condition holds: the bot at rest,

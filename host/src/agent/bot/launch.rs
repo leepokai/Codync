@@ -46,9 +46,9 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     if sandboxed {
         codync_agent::footprint::claude_sandbox_off(&mut settings);
     }
-    // Threads talk through Codync's `tell_thread`, which the user sees and which reaches any agent, never behind its
-    // back through Claude Code's own session messaging. A thread the user started without a bot has no `tell_thread`.
-    if cfg.is_thread() && !cfg.plain {
+    // Bots, threads and groups talk through Codync, never behind its back through Claude Code's own session
+    // messaging, unless the user allowed it in Limits (`agent::session_messaging`).
+    if !crate::agent::session_messaging::open(cfg) {
         acp::claude::refuse_peer_sessions(&mut settings);
     }
     json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
@@ -266,6 +266,7 @@ pub(crate) async fn start_agent(
     budget: Duration,
     background: Background,
 ) -> Result<Conn> {
+    crate::agent::shim::cleared().await;
     let turn = acp::first_session::turn(backend).await;
     let (acp, mut rx) = match crate::agent::shim::shim() {
         Some(shim) => Acp::spawn_shimmed(command, cwd, env, shim).await?,
@@ -345,7 +346,6 @@ impl Conn {
             fast_options: HashMap::new(),
             modes: HashMap::new(),
             mode_set: HashSet::new(),
-            modes_unread: None,
             reports_compaction: false,
             usage: HashMap::new(),
             renamed: HashMap::new(),
@@ -768,16 +768,20 @@ mod tests {
     }
 
     #[test]
-    fn only_a_bots_thread_refuses_claude_codes_own_session_messaging() {
+    fn every_bot_session_refuses_claude_codes_own_session_messaging_unless_the_user_allows_it() {
         let settings = |more: Value| {
             let mut cfg = json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"});
             cfg.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
             claude_options(&serde_json::from_value(cfg).unwrap(), false)["settings"].clone()
         };
-        let thread = settings(json!({"threadOf": "b"}));
-        assert_eq!(thread["crossSessionInbound"], "refuse");
-        assert_eq!(thread["permissions"]["deny"], json!(["ListAgents"]));
-        for kept in [json!({}), json!({"threadOf": "b", "plain": true})] {
+        // The bot's chat, a thread, a group chat; `null`: a client sending back a bot that had no switch.
+        for closed in [json!({}), json!({"threadOf": "b"}), json!({"threadOf": "b", "agentMessaging": null})] {
+            let closed = settings(closed);
+            assert_eq!(closed["crossSessionInbound"], "refuse", "{closed}");
+            assert_eq!(closed["permissions"]["deny"], json!(["ListAgents"]), "{closed}");
+        }
+        // Turned on in Limits, or a thread without a bot (the agent on its own).
+        for kept in [json!({"agentMessaging": true}), json!({"threadOf": "b", "plain": true})] {
             let kept = settings(kept);
             assert!(kept.get("crossSessionInbound").is_none(), "{kept}");
             assert!(kept["permissions"].get("deny").is_none(), "{kept}");

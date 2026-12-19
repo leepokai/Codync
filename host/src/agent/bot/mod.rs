@@ -33,6 +33,7 @@ mod fork;
 mod handover;
 mod held;
 mod inflight;
+mod kept_cards;
 mod launch;
 mod lifecycle;
 mod model_refused;
@@ -63,6 +64,9 @@ pub(crate) use fallback::{context_window, kept_step, leave_fallback, on_fallback
 pub use handover::{Handed, Handover, hand_over};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};
+#[cfg(test)]
+pub(crate) use inflight::{running_row, running_since};
+pub(crate) use kept_cards::expire_kept_cards;
 pub(crate) use launch::{
     Background, launch_commands, resolve_candidate, select_model, start_agent, start_first, system_prompt,
 };
@@ -112,6 +116,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     let session_id = hub.store.bot(&base.id).ok().flatten().and_then(|b| b.session_id);
     // The agent its main session runs on: one of its fallbacks, if it was on one when the host stopped.
     let cfg = fallback::resume_step(&hub, &base);
+    inflight::check_restored(&hub, &cfg.id);
     let interrupted = resumable(&hub.store, &cfg.id).then(|| Lane::main(&cfg.id));
     if interrupted.is_some()
         && Inflight::load(&hub.store, &cfg.id)
@@ -194,6 +199,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         files: files::FileShares::default(),
         perms: HashMap::new(),
         action_cards: HashSet::new(),
+        kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
         stop_requested: false,
@@ -257,58 +263,83 @@ enum UnpreparedReopen {
     },
 }
 
+#[derive(codync_handoff_derive::Handoff)]
 pub(crate) struct Conn {
+    #[handoff(
+        live = "the agent's link: its shim holds the agent, and the actor row names the shim (`Kept::socket`, `Kept::ack`)"
+    )]
     pub(crate) acp: Arc<Acp>,
+    #[handoff(live = "what the agent says: the shim keeps the lines the host hasn't handled and sends them again")]
     pub(crate) rx: mpsc::UnboundedReceiver<Incoming>,
     /// Its `initialize` answer, and the command it runs as: what a later host needs to take it over (`adopt`).
+    #[handoff(durable)]
     init: Value,
+    #[handoff(durable)]
     command: String,
     /// True when this process was started with Antigravity's `--dangerously-skip-permissions` flag.
+    #[handoff(derived = "from the command it runs as")]
     pub(crate) turbo: bool,
     /// Started with its agent's trust flag (`agent::folder_trust`): a process started before the user trusted the
     /// folder stops before the next turn, so the next one gets it.
+    #[handoff(derived = "from the command it runs as")]
     pub(crate) trusted: bool,
     /// What the agent said it can do with sessions besides creating them. A reopened session's replay is thrown away
     /// (`drop_replay`), as the host keeps the chat itself.
+    #[handoff(derived = "from its `initialize` answer")]
     sessions: Capabilities,
+    #[handoff(derived = "from its `initialize` answer")]
     servers: ServerWatch,
     /// Sessions already created or loaded in this process, and when each was last used (or when work
     /// its agent ran in the background last ended: `idle_from_now`).
+    #[handoff(derived = "the kept session, idle since its last turn (`last_turn`)")]
     loaded: HashMap<String, Instant>,
     /// Automatic replies that hold this process but do not belong to the current turn, keyed by session and task.
+    #[handoff(durable)]
     independent_turns: HashSet<(Option<String>, String)>,
     /// A finished thread turn's session it couldn't close is still open, with its MCP servers (`release_spent`).
+    #[handoff(live = "a session it couldn't close ties the agent to the host (`Tie::Restart`)")]
     spent: bool,
     /// An idle stop was held by detached work and `agent_idle_held` sent, once per process.
+    #[handoff(derived = "sent once per process: a taken-over one may send it again")]
     idle_held: bool,
+    #[handoff(derived = "the kept session's last turn")]
     started: Instant,
     /// A `session/new` or `session/load` is waiting for its answer. Still set when a time limit cut it short:
     /// the agent may then open that session, tools and all, under an id the host never learns (`drop_unanswered`).
+    #[handoff(live = "a session it opens ties the agent to the host (`Tie::Opening`)")]
     opening: bool,
     /// An accepted reopen still needs cleanup, or its process must retire before any further reopen.
+    #[handoff(live = "guarded reopen cleanup belongs to this agent process")]
     unprepared_reopen: Option<UnpreparedReopen>,
     /// Each live session's Fast mode option, as the agent last listed it.
+    #[handoff(durable)]
     fast_options: HashMap<String, Value>,
     /// Each live session's modes, as the agent last listed them, and the sessions already switched to the bot's.
+    #[handoff(durable)]
     modes: HashMap<String, codync_agent::modes::Modes>,
+    #[handoff(durable)]
     mode_set: HashSet<String>,
-    /// A session taken over from a host that didn't pass on its modes (`Kept::modes`): the agent lists them only as a
-    /// session opens, so the bot's mode is asked for as it is (`Actor::sync_mode`).
-    modes_unread: Option<String>,
     /// The agent reports compactions (`compaction_update`); until it does, a fall in usage stands in for them.
+    #[handoff(derived = "learned again from its next `compaction_update`")]
     reports_compaction: bool,
     /// Each session's context use and window size at its last `usage_update` that reported use (a stream's
     /// provisional zero is skipped, see `record_usage`).
+    #[handoff(derived = "its next `usage_update`")]
     usage: HashMap<String, (u64, u64)>,
     /// Codync's MCP servers each session knows by another name (`codync_agent::mcp_names`), as it was created or loaded with.
+    #[handoff(durable)]
     renamed: HashMap<String, Renamed>,
     /// The login profile the process runs on, which isn't removed meanwhile.
+    #[handoff(durable)]
     on_profile: Option<crate::agent::login_profiles::Running>,
     /// The `CODEX_HOME` the process started with, when it isn't Codex's own default.
+    #[handoff(derived = "not handed over: only read as a process starts")]
     codex_home: Option<String>,
     /// Launch snapshot for guarded cleanup; present exactly when this process started in the OS sandbox.
+    #[handoff(live = "a plan thread's agent in the OS sandbox is never handed over (`Tie::Sandbox`)")]
     locks: Option<Arc<codync_sandbox::Snapshot>>,
     #[cfg(test)]
+    #[handoff(derived = "set only by the fixture")]
     fixture_lock_snapshot: bool,
 }
 
@@ -383,176 +414,276 @@ enum Seg {
     Open { kind: SegKind, entry_id: String, buf: String, flushed: Instant, dirty: bool },
 }
 
+#[derive(codync_handoff_derive::Handoff)]
 struct Actor {
+    #[handoff(derived = "this process's")]
     hub: Arc<Hub>,
     /// The bot as the user set it up.
+    #[handoff(derived = "the bot's row")]
     base: BotConfig,
     /// The bot as the agent it runs on now sees it: `base`, or one of its fallbacks (`agent::fallback::effective`).
+    #[handoff(derived = "the bot's row and the fallback it ran on (`fallback::resume_step`)")]
     cfg: BotConfig,
+    #[handoff(live = "the agent: its shim holds it for the next host, and the actor row names it (`Kept`)")]
     conn: Option<Conn>,
     /// The main session: the bot's own chat (a group chat's: that group's room turns).
+    #[handoff(derived = "the bot's row (`bots.session_id`)")]
     session_id: Option<String>,
     /// Workflow step slot -> the step's session (loaded from kv on first use).
+    #[handoff(derived = "their kv rows, read on first use")]
     run_sessions: HashMap<String, String>,
     /// Where the current (or last) turn talks; entries go there.
+    #[handoff(derived = "the bot's own chat, the only one a turn resumes in")]
     lane: Lane,
     /// The session the current turn prompts.
+    #[handoff(durable)]
     turn_session: Option<String>,
+    #[handoff(live = "a room turn ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
     active_group: Option<GroupTurn>,
+    #[handoff(live = "a workflow step ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
     active_workflow: Option<String>,
     /// The running workflow step's time limit; a thread's routine run's, for its session's setup.
+    #[handoff(live = "a workflow step's, which ties the agent to the host")]
     routine_deadline: Option<Instant>,
     /// The workflow step hit its time limit, and its agent was stopped.
+    #[handoff(live = "a workflow step's, which ties the agent to the host")]
     routine_timed_out: bool,
     /// True until the first prompt of a new ACP session has been sent.
+    #[handoff(derived = "a kept session has had its first prompt")]
     session_fresh: bool,
     /// The chain moved the bot to another model on its login (`settle_model`): the session it reopens next is set to
     /// that model even when the agent's answer lists none.
+    #[handoff(derived = "set as the chain moves, for the session it opens next; a kept session is open already")]
     model_moved: bool,
     /// A conversation chat's fork didn't open: its next session starts new.
+    #[handoff(derived = "set as a fork fails to open; a kept session is open already")]
     fork_failed: bool,
     /// The new Codex sessions that aren't in Codex's Codync section yet.
+    #[handoff(derived = "Codex's own sessions list, read again")]
     unfiled: codex_section::Unfiled,
     /// The running turn is a compaction the host started (`Some(true)` while the user is away).
+    #[handoff(live = "a compaction ties the agent to the host (`Tie::Compaction`)")]
     compacting: Option<bool>,
     /// The next prompt goes as it is: a command such as `/compact`, with nothing put before or after it.
+    #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     raw_prompt: bool,
     /// What the next prompt carries from the conversation it starts over from.
+    #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     handoff: Option<String>,
     /// The chat line of the last compaction, which a late summary fills in.
+    #[handoff(
+        derived = "not handed over: a summary that comes after a restart isn't put in the last compaction's line"
+    )]
     compaction_notice: Option<String>,
+    #[handoff(derived = "this process's dreamer for the bot")]
     dreamer: mpsc::UnboundedSender<memory::DreamEvent>,
     /// The user's words for this turn (None for a hidden turn or one not from the user); feeds memory.
+    #[handoff(durable)]
     turn_text: Option<String>,
     /// The versions its turns save in the bot's own folder (`agent::versions`).
+    #[handoff(derived = "the bot folder's saved versions, read again")]
     versions: crate::agent::versions::Saves,
     /// The user messages this turn answers (none when it isn't the user's).
+    #[handoff(durable)]
     turn_entries: Vec<String>,
     /// All entry ids passed to `start_turn` (including routine runs), so `cant_hold` can mark them failed.
+    #[handoff(durable)]
     turn_all_entries: Vec<String>,
     /// The voice call this turn answers while it lasts: its replies carry it (`chat::calls`).
+    #[handoff(durable)]
     turn_call: Option<String>,
     /// The memory change this turn's notice told the agent about (see `memory::change_notice`).
+    #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     turn_memory_revision: String,
     /// The paragraphs its instructions predate that this turn's prompt told, recorded once the turn went through.
+    #[handoff(derived = "recorded once the prompt went out, before a hand-over can happen")]
     told: Option<(Snapshot, Vec<crate::chat::context::Missing>)>,
     /// How many of those it told, and the bytes the host added around the message (`turn_finished`).
+    #[handoff(derived = "not handed over: the turn's report counts none")]
     turn_reminders: usize,
+    #[handoff(derived = "not handed over: the turn's report counts none")]
     turn_context_bytes: usize,
     /// A profile update this turn carried, recorded once the agent got it.
+    #[handoff(derived = "recorded once the prompt went out, before a hand-over can happen")]
     announce: Option<(Snapshot, Identity)>,
     /// The snapshot of a new session's first prompt, marked delivered once the agent answered it.
+    #[handoff(derived = "recorded once the prompt went out, before a hand-over can happen")]
     first_prompt: Option<Snapshot>,
+    #[handoff(durable)]
     turn: Option<i64>,
+    #[handoff(derived = "a process-local token shared with this actor and its handle")]
     thread_turn: ThreadTurn,
+    #[handoff(
+        derived = "the queued entries (`status: queued`), handed to the actor at start, and the owners that queue the rest again: follow-ups, `work::pick_up`, `workflows::recover`, team `restart`"
+    )]
     queue: VecDeque<Queued>,
     /// Queued messages handed to the agent to join the running turn, by entry id, until it answers (`steer`).
+    #[handoff(live = "a steer the agent hasn't answered ties the agent to the host (`Tie::Steer`)")]
     steers_in_flight: HashMap<String, steer::InFlight>,
     /// How the running turn ended, while the agent still owes an answer to a steer (`turn_ended`).
+    #[handoff(live = "a turn's end that waits on a steer ties the agent to the host (`Tie::Steer`)")]
     held_done: Option<Done>,
     /// A thread's running turn works a task that came from here (`chat::work`): a routine's run and another bot's
     /// request keep their own rules. Anything else: the bot's own.
+    #[handoff(derived = "the thread's task (`work::source_of`), read as the turn is taken over")]
     task_source: crate::chat::work::Source,
     /// The hold from the messages this turn handles (or restored across a restart from `Inflight`), combined with
     /// the thread's own ceiling in `hold_to_ceiling`.
+    #[handoff(durable)]
     turn_carried: Option<crate::chat::team::Hold>,
     /// The running turn handles a message between this computer's own bots and threads (`Inflight::own_row`).
+    #[handoff(durable)]
     own_row: bool,
     /// During a turn that takes bot replies: the hops of their chain (see `chat::team::BotReply`).
+    #[handoff(live = "a turn that takes bot replies isn't resumed (`resumes`)")]
     reply_hops: Option<u8>,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
+    #[handoff(durable)]
     host_turn: Option<HostTurn>,
     /// The thread's question the running turn is for (`HostTurn::TaskAnswer`), also while a fallback agent
     /// takes it over: a turn cut short leaves no thread waiting for an answer (`ask_chat::unheard`).
+    #[handoff(
+        derived = "not handed over: the thread's question stays unheard and is asked of the next turn (`ask_chat::unheard`)"
+    )]
     question: Option<crate::chat::work::ask_chat::Question>,
     /// The reports the running turn answers (`HostTurn::TaskReport`), kept until it ends (`end_host_turn`).
+    #[handoff(
+        derived = "not handed over: the task box delivers a report again until it is answered (`work::pick_up`)"
+    )]
     reports: Vec<crate::chat::work::Report>,
     /// The call the next host-started turn opens (`Cmd::Prompt`), whose replies are that call's.
+    #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     prompt_call: Option<String>,
+    #[handoff(durable)]
     seg: Seg,
+    #[handoff(durable)]
     tools: HashMap<String, String>,
     /// A thread's: the sessions its agent ran detached in when its task's round began, which aren't what the task
     /// leaves running (`left_running`, #634). Kept while the task goes on with what a turn left running.
+    #[handoff(derived = "not handed over: a taken-over thread's turn counts all it runs detached as its own")]
     detached_before: Option<Vec<i32>>,
     /// The turn its agent began by itself while it runs (`background_tasks`).
+    #[handoff(live = "a turn the agent began by itself ties it to the host (`Tie::AgentTurn`)")]
     agent_turn: Option<background_tasks::AgentTurn>,
     /// How a turn of the agent's own that joined the running prompt failed, kept for that prompt's end.
+    #[handoff(live = "set only with an agent's own turn, which ties it to the host (`Tie::AgentTurn`)")]
     joined_failure: Option<anyhow::Error>,
     /// Where a turn ends (`run`'s own channel), for one the agent began by itself, which no prompt answers.
+    #[handoff(derived = "this actor's own channel")]
     done_tx: Option<mpsc::UnboundedSender<Done>>,
     /// While applying shim handoff frames, finish each resulting turn before reading another frame.
+    #[handoff(live = "the current replay frame, which the shim holds until acknowledged")]
     handoff_end: Option<adopt::HandoffEnd>,
     /// The finite live backlog left for the actor loop after adopting a kept agent.
+    #[handoff(live = "live frames waiting on the adopted link, held by its shim until acknowledged")]
     kept_live: Option<adopt::KeptLive>,
+    #[handoff(durable)]
     plan_entry: Option<String>,
     /// What it wrote last this turn, since its last `send_message` or `react`.
+    #[handoff(durable)]
     last_text: Option<String>,
     /// Streamed narration entries of this attempt, oldest first: read by `Actor::so_far` on a mid-turn takeover.
+    #[handoff(durable)]
     turn_notes: Vec<String>,
     /// Messages the bot sent the user this turn (`send_message`); none: its last text is the reply.
+    #[handoff(durable)]
     sent: Vec<String>,
     /// The bot's `react` this turn; with no message sent, it is the reply.
+    #[handoff(derived = "not handed over: a reaction before the restart doesn't stand in for the reply")]
     reacted: Reacted,
     /// A steered message joined this turn: its last text is a reply even after a `send_message` or `react`.
     // ponytail: the host can't tell which message a send answered, so a closing note after one shows too; a bubble too
     // many beats a reply lost.
+    #[handoff(
+        live = "a steer the agent hasn't answered ties it to the host (`Tie::Steer`); not handed over once answered"
+    )]
     joined: bool,
     /// Messages that joined this turn (`steer`) with nothing from the agent since: a turn its agent then cancels on its
     /// own drops them (Codex, on a refused card), so they go out again (`requeue_unheard`).
     // ponytail: any text or tool call counts as the agent's word on them, so a card from the step already under way when
     // one joined, refused, still drops it; ACP doesn't say which step read the message.
+    #[handoff(
+        live = "a steer the agent hasn't answered ties it to the host (`Tie::Steer`); not handed over once answered"
+    )]
     unheard: Vec<Queued>,
+    #[handoff(derived = "not handed over: shares in progress end with the host")]
     files: files::FileShares,
     /// Permission card id -> the agent's request waiting for the user's answer.
+    #[handoff(durable)]
     perms: HashMap<String, Request>,
     /// The cards of Codync's own actions this turn asked (`crate::actions`), answered on their rows.
+    #[handoff(derived = "the pending stored actions of the bot (`actions::pending_of`)")]
     action_cards: HashSet<String>,
+    /// The cards the last host left waiting on the agent this actor took over (`kept_cards`).
+    #[handoff(durable)]
+    kept_cards: kept_cards::KeptCards,
     /// Decision card id -> the agent's own question (`elicitations`) waiting for this turn's choice.
+    #[handoff(durable)]
     asked: HashMap<String, decisions::Asked>,
     /// `request_decision`'s card, open until the user answers: their press or next message becomes the asker's next
     /// message.
+    #[handoff(derived = "the bot's open `request_decision` card in its chat (`Actor::reopen_card`)")]
     open_card: Option<decisions::OpenCard>,
+    #[handoff(live = "a stop the agent hasn't answered ties it to the host and unmarks the turn (`Tie::Cancel`)")]
     stop_requested: bool,
     /// Send now stopped the turn for a waiting message (`steer`): that message going out says so, not a `Stopped.`
     /// line drawn under it.
+    #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
     stopped_for_message: bool,
     /// A cancelled turn still running past this stops its agent process.
+    #[handoff(live = "a stop the agent hasn't answered ties it to the host (`Tie::Cancel`)")]
     cancel_deadline: Option<Instant>,
     /// When the agent last sent an update, or the turn began.
+    #[handoff(derived = "the take-over, as the turn's quiet time starts again")]
     heard: Instant,
     /// Last stderr lines of an agent process that just exited.
+    #[handoff(derived = "read as an agent exits, which ends what a host could hand over")]
     exit_tail: Option<String>,
     /// The error the agent said its turn ended in while answering it as a success (pi, `codync_agent::pi::turn_result`).
+    #[handoff(derived = "set and read as a prompt is answered, which ends the turn before a hand-over")]
     agent_error: Option<String>,
     /// The opening of the text the agent streamed this turn (`updates::AGENT_TEXT_KEPT`), so a refusal that opens
     /// with a limit notice can be told from a real one.
+    #[handoff(durable)]
     agent_text: String,
     /// The turn ended in a refusal that stayed one though its text names a limit (`turn_finished`).
+    #[handoff(derived = "set and read as a turn ends")]
     refusal_mentions_limit: bool,
     /// The agent's process is stale (its tools changed, or the grants or sign-in it started with are gone): a new one
     /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
+    #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_before_turn: bool,
     /// The agent was taken over from the last host (`adopt`), which set it up: as `restart_before_turn`, unless it runs
     /// work in the background then, which a restart would end; the turn after checks again.
+    #[handoff(derived = "set as the agent is taken over")]
     restart_when_free: bool,
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.
+    #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_after_turn: bool,
     /// What the agent says about Fast mode; clients see it in the bot's runtime.
+    #[handoff(derived = "its kv row (`fast_mode::stored_key`)")]
     fast_support: FastModeSupport,
     /// When idle sessions and agents were last looked for.
+    #[handoff(derived = "this process's clock")]
     idle_checked: Instant,
     /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
+    #[handoff(derived = "this process's clock")]
     detached_checked: Instant,
     /// The running turn's place in the fallback chain (see `fallback`).
+    #[handoff(derived = "not handed over: a taken-over turn starts at the top of its chain")]
     relay: fallback::Relay,
     /// The running turn's `session/prompt`, which a later host can wait on in its place (`adopt`).
+    #[handoff(durable)]
     prompt_id: Option<i64>,
     /// When this host sent that prompt (`None` for one it took over).
+    #[handoff(derived = "none for a taken-over prompt")]
     prompt_sent: Option<SystemTime>,
     /// Whether the running turn's chosen process carried Antigravity's Turbo launch flag, kept even if that process
     /// exits or is force-stopped before `report_turn`.
+    #[handoff(derived = "from the taken-over agent's command")]
     turn_turbo: bool,
     /// A rewind waiting for the running turn to end (`rewind`).
+    #[handoff(live = "a rewind stops the turn, which ties the agent to the host (`Tie::Cancel`)")]
     rewinding: Option<rewind::Pending>,
 }
 
@@ -634,6 +765,7 @@ impl Actor {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
+        self.reopen_card();
         if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
         } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
@@ -660,6 +792,7 @@ impl Actor {
                         conn.acp.ack(&conn.rx).await;
                     }
                     self.expire_abandoned_decisions();
+                    self.expire_unbound_kept(false);
                     if self.active_workflow.is_some() && self.turn.is_some() && self.routine_deadline.is_some_and(|deadline| Instant::now() >= deadline) && !self.routine_timed_out {
                         self.routine_timed_out = true;
                         self.stop_requested = true;
@@ -688,10 +821,13 @@ impl Actor {
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
         self.complete_group(Err(anyhow!("bot shut down")));
-        // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it.
-        self.expire_perms();
-        // A kept agent's calls wait on theirs across the restart.
-        if !kept {
+        // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it. A kept agent's stay
+        // open: its requests come back to them on the next host, and its calls wait on theirs across the restart.
+        if kept {
+            self.perms.clear();
+        } else {
+            self.expire_perms();
+            self.expire_unbound_kept(true);
             self.expire_action_cards(self.hub.is_stopping());
         }
         if let Some(c) = self.conn.take() {
@@ -992,6 +1128,7 @@ for line in sys.stdin:
             files: super::files::FileShares::default(),
             perms: std::collections::HashMap::new(),
             action_cards: std::collections::HashSet::new(),
+            kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,
             stop_requested: false,

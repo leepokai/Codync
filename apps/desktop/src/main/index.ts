@@ -12,6 +12,7 @@ import { keepArtifactsInFrame, registerArtifacts, registerContentSchemes } from 
 import { registerPreviews } from './previews'
 import { registerRemoteKeyboard } from './remote-keyboard'
 import { registerHostProxy } from './host-proxy'
+import { watchWakes } from './stream-stamp'
 import { readClipboardFiles, readFiles } from './files'
 import { Tray } from './tray'
 import { applyDockVisibility, setShowInDock, showInDock } from './dock'
@@ -32,7 +33,7 @@ import { Island } from './island'
 import { registerNotifications } from './notifications'
 import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
-import { reportHostSetupFailure, track } from './analytics'
+import { reportHostInstallSlow, reportHostSetupFailure, track } from './analytics'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
 import { activate, present, webPreferences } from './headless'
@@ -64,14 +65,16 @@ if (!app.isPackaged && process.env.CODYNC_REMOTE_DEBUG) {
 }
 
 const host = new HostController()
-const reportError = registerErrorReports(host)
+const quitLifecycle = new QuitLifecycle(app, autoUpdater)
+const reportError = registerErrorReports(host, quitLifecycle)
 registerRendererRecovery(host)
 host.on('setupFailed', reportHostSetupFailure)
+host.on('installSlow', reportHostInstallSlow)
 const account = new AccountService()
 const updates = new Updates(host)
+updates.on('quitCanceled', () => quitLifecycle.cancelQuit())
 let chat: BrowserWindow | null = null
 let pairing: BrowserWindow | null = null
-const quitLifecycle = new QuitLifecycle(app, autoUpdater)
 const isMac = process.platform === 'darwin'
 
 function rendererURL(page: string) {
@@ -273,9 +276,10 @@ if (yieldsToInstall()) {
     const tray = new Tray({ openChat, openPairing, send, host, updates, island })
     updates.on('change', () => tray.hostChanged())
     updates.on('upToDate', () => send({ kind: 'upToDate' }))
+    watchWakes()
     registerIPC(tray)
     island.register()
-    registerNotifications(send, reportError)
+    registerNotifications(send, { report: reportError, track: (event) => track(host, event) })
     // Voice input goes to the island while it's on, else to the chat window's composer.
     new VoiceShortcutKeys((key) => (island.enabled ? island.voiceKey(key) : send({ kind: 'voiceKey', key }, key === 'double'))).register()
     registerAuthIPC()

@@ -497,7 +497,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   waiting in the queue move below it (`requeue_below`), since they run in the new session. A group member's
   chat in the group starting over after its most turns (`StartedBy::Rollover`) draws none; neither do a compaction's
   rollover (its handoff card says so), a rewind, or a change of agent, model or folder.
-- `turn.inflight.<bot>` records when the running turn in the bot's chat started. If the host stops mid-turn (update, crash, restart), the next
+- The running turn's row (`Inflight`, `Durable` kind `turn`) records when the running turn in the bot's chat started. If the host stops mid-turn (update, crash, restart), the next
   start resumes that session with a hidden "you were interrupted, don't repeat finished steps" prompt. If the
   session can't be resumed, or the turn started over an hour ago, it does nothing.
 

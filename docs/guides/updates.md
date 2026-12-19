@@ -53,7 +53,9 @@ host takes it over ([agents that outlive a host restart](../architecture/agent-s
 Before replacement on macOS, Codync unregisters its screen helper and stops the host
 (`codync-host stop`), which runs from inside the app; on Linux the installed host keeps
 running. If stopping fails, installation pauses with a retry action, and an install that
-fails afterwards starts the host again. A
+fails afterwards starts the host again. A Quit with a staged release whose host can't stop
+doesn't quit: the app keeps running, and closing a window sends it to the background again
+(`quitCanceled`, `QuitLifecycle.cancelQuit`). A
 persistent restart marker makes the next app launch reinstall the host service from
 the new bundle; remote screen registration is restored when the host reports that
 it is enabled. Ordinary Quit keeps the host running when no update is staged.

@@ -2768,6 +2768,8 @@
   "Hold background work near usage limit": "接近用量上限时暂停后台工作",
   "Near the agent's usage limit, dreaming, the lead's scheduled check-ins and watchdog wake-ups wait. Off: they run at any usage.": "接近代理的用量上限时，做梦、主导机器人的定时检查和看门狗唤醒都会等待。关闭：无论用量如何都运行。",
   "Limit waiting requests to bots": "限制等待中的对机器人请求",
+  "Allow the agent's own session messaging": "允许 agent 自己的跨会话消息",
+  "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.": "agent 可以用自己的工具给这台电脑上的其他会话发消息，不经过 Codync，你看不到。关闭：bot 和线程只通过 Codync 沟通。",
   "Refuse the bot's requests to other bots while this many wait to start.": "当这么多请求等待开始时，拒绝机器人发给其他机器人的请求。",
   "From thread {name}": "来自 thread「{name}」",
   "From {app}": "来自 {app}",
@@ -3060,5 +3062,7 @@
   "Trusted": "已信任",
   "Not trusted": "未信任",
   "trusts": "信任",
-  "The answer didn't reach the computer. Try again.": "回答没有送到电脑。请再试一次。"
+  "The answer didn't reach the computer. Try again.": "回答没有送到电脑。请再试一次。",
+  "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Windows 已关闭 Codync 的通知，所以不会弹出。请在 Windows 设置中打开。",
+  "Open Windows Settings": "打开 Windows 设置"
 }

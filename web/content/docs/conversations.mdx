@@ -10,7 +10,7 @@ Replies support Markdown, including **bold**, lists, headings, links and inline 
 
 When your bot needs you to pick a way forward, it can show a question with two to twelve numbered options. On **iPhone**, **Android** and **Desktop**, tap the option you want, or type your own answer in the last row, **Something else**. **Suggested** marks its recommendation; nothing is selected for you. In the **Terminal UI**, use F1–F12, or 1–9 for the first nine options while the bot waits on the question (on a card left open after its reply, 1–9 jump to a bot as usual), or type your own answer in the message box. The bot doesn't wait on the card: it asks, then goes on with what doesn't depend on your choice or ends its reply. Your choice appears as your message and reaches the bot as your next message, quoting its question.
 
-You can also answer in the message box: anything you write while the card waits is your answer, the full option, its number, or anything else in your own words, and the card closes with what you wrote. The bot reads your message and decides what it means for its question. If an option itself is a number, the exact option text takes priority. Only a `/` command doesn't answer the card; it moves the bot on from the question. On an older app, the question and numbered options appear as text, answered the same way. The card stays open until you answer, however long that takes. Stopping the bot, the bot asking a new question, or restarting its computer expires it. An answered or expired card cannot be answered again.
+You can also answer in the message box: anything you write while the card waits is your answer, the full option, its number, or anything else in your own words, and the card closes with what you wrote. The bot reads your message and decides what it means for its question. If an option itself is a number, the exact option text takes priority. Only a `/` command doesn't answer the card; it moves the bot on from the question. On an older app, the question and numbered options appear as text, answered the same way. The card stays open until you answer, however long that takes. Stopping the bot or the bot asking a new question expires it; Codync restarting on the computer doesn't, except for a task's question when the restart ended that task (the task asks again if it starts over). An answered or expired card cannot be answered again.
 
 Some agents, such as Hermes, ask their own questions mid-reply. They show on the same card, and **Approve automatically** never answers them: only you do. Such a question has options to pick, **Yes** and **No**, or no options at all, when you answer in your own words in the **Something else** row or the message box. When it has options, the answer must be one of them, so the card has no **Something else** row: anything you write in the message box goes to the bot as your next message, and the bot goes on without an answer to its question. The card waits until you answer, with no time limit; stopping the bot or the end of its reply ends the question unanswered. A question with several fields, a number, or several options to tick at once can't be shown on a card, so the agent hears that you didn't answer it.
 
@@ -111,7 +111,7 @@ In the terminal UI, press `y` to allow once, `a` to always allow, `n` to reject,
 
 While a card waits, the bot's row in the bot list reads **Needs approval** and its dot is amber, even after you've opened the chat, until you answer it. A folded section with a waiting bot shows an amber dot too. See [Dots](#dots).
 
-The agent waits for your answer. If the turn ends before you answer, for example because you stopped it, the card reads **Expired — the agent moved on**. If Codync restarts on your computer while the agent waits, the agent asks again: a new card appears below, and the old one reads **Asked again below**.
+The agent waits for your answer. If the turn ends before you answer, for example because you stopped it, the card reads **Expired — the agent moved on**. If Codync restarts on your computer while the agent keeps working, as it does for an update, the same card stays and still works, even if you answer it the moment Codync is back. If the agent's work ended with the restart (Codync was force-quit or crashed), the card expires. With an older Codync on the computer, the agent asks again instead: a new card appears below, and the old one reads **Asked again below**.
 
 Codync's own cards (starting a [dev server](/docs/dev-servers#start-one), a team change by a bot that manages the team, a workflow's save or run) stay where they are when Codync restarts while the bot keeps working, as it does for an update: your Allow still works and does it once, and the bot gets the result. If the bot's work ended with the restart (Codync was force-quit or crashed), the card expires and nothing is done. If the bot or workflow the card was about changed while it waited, Allow does nothing and the bot is told what changed. If Codync stopped while an allowed action was running and can't tell whether it finished, a notice in the chat asks you to check before trying again.
 
@@ -383,19 +383,19 @@ You don't get one when:
 
 The Codync icon on the Home Screen can show how many things need you: the cards waiting for an answer (approvals, questions, sign-ins and password requests; the amber [dots](#dots)). A password or connector request you leave for 24 hours expires. It's off by default: turn on **Needs-you count on app icon** in Settings → Notifications (and keep **Badges** on for Codync in iOS Settings). Turned off, the icon shows no number. A card you answer on your computer lowers it the next time a notification arrives or you open the app. On Android, the launcher badge follows your notifications, and a chat's notification goes away once you've read the chat.
 
-Threads you started notify you like chats: when one needs you, finishes, fails or replies. Threads a bot started (tasks it gave itself, a routine's runs) don't; their approval cards notify you through the bot's chat. A group chat sends one "done" once its bots have finished answering your message.
+Threads you started notify you like chats: when one needs you, finishes, fails or replies (at **Important**, a finished thread or its reply arrives silently). Threads a bot started (tasks it gave itself, a routine's runs) don't; their approval cards notify you through the bot's chat. A group chat sends one "done" once its bots have finished answering your message.
 
 If system notification permission is off, **Push notifications** in **Manage computers** shows **Turn on notifications in Settings** instead of a switch. Tap it to allow notifications, or open iOS Settings if you previously denied permission. Returning to Codync refreshes the status in both Settings and Computer management. Your saved preference for that computer stays unchanged.
 
 ### How much makes a sound
 
-On the phone, tap the filter button at the top right of the Bots tab, choose **Manage computers**, and pick a level under **Push notifications**; each computer has its own.
+On the phone, tap the filter button at the top right of the Bots tab, choose **Manage computers**, and pick a level under **Push notifications**; each computer has its own. A computer you haven't picked a level for is on **Important**.
 
 | Level | Makes a sound | Arrives silently |
 | --- | --- | --- |
 | **Off** | Nothing: the computer sends this phone none | |
 | **All** | Every reply and report | |
-| **Important** | Replies to you, work done for you, a workflow's notification, anything that needs you | Routines, follow-ups and what bots do on their own |
+| **Important** (default) | A bot's replies to you in its chat or a group, its report of work done for you, a workflow's notification, anything that needs you | Thread replies, routines, follow-ups and what bots do on their own |
 | **Only when needed** | Questions, approvals, sign-ins and errors | Everything else |
 
 A silent notification still shows in the notification center; on Android it goes to the **Quiet updates** channel. A computer running an older Codync shows a switch instead.
@@ -406,9 +406,9 @@ Previews, sounds and Focus follow your iOS settings. The push relay and Apple se
 
 ### On the computer
 
-The desktop app can show the same notifications as system notifications on your Mac, Linux or Windows computer. They're off by default, since your phone already gets them and turning both on alerts you twice. Pick a level in Settings → General → System → **Notifications**; what would arrive silently on a phone isn't shown. The computer shows one for each computer the app is connected to, even while your phone app is open, but not for a chat you have open in a focused window. Clicking it opens that chat, the thread on the **Threads** page when it is a thread's, or the workflow when the notification is from a workflow. A thread you have open in a focused window shows none either. The bot's **Notifications** switch and hiding a bot apply here too. On macOS, allow notifications for Codync in System Settings → Notifications if none appear.
+The desktop app can show the same notifications as system notifications on your Mac, Linux or Windows computer. They're off by default, since your phone already gets them and turning both on alerts you twice. Pick a level in Settings → General → System → **Notifications**; what would arrive silently on a phone isn't shown. The computer shows one for each computer the app is connected to, even while your phone app is open, but not for a chat you have open in a focused window. Clicking it opens that chat, the thread on the **Threads** page when it is a thread's, or the workflow when the notification is from a workflow. A thread you have open in a focused window shows none either. The bot's **Notifications** switch and hiding a bot apply here too. On macOS, allow notifications for Codync in System Settings → Notifications if none appear. On Windows, if Windows settings turned Codync's notifications off, the **Notifications** row says so once one fails to appear; its gear button opens Windows Settings → Notifications to turn them back on.
 
-In the terminal UI, pick the level in the command palette (**Notifications**); it starts at All.
+In the terminal UI, pick the level in the command palette (**Notifications**); it starts at Important.
 
 ### Notch island (desktop, experimental)
 

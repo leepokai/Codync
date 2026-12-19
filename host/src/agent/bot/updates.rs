@@ -209,6 +209,8 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
+        // Before the mode or a ceiling: a request sent again after a host restart waits on the card it had.
+        let Some(request) = self.bind_kept_permission(request, &permission).await else { return };
         if self.hub.ceilings.approves_agent_requests(&self.cfg)
             && let Some(option) = permission.allow()
         {
@@ -355,7 +357,11 @@ impl Actor {
 
     /// The agent's permission request on card `entry_id` gets the user's press (none: cancelled).
     pub(super) async fn answer_permission(&mut self, entry_id: &str, option_id: Option<String>) {
-        let Some(request) = self.perms.remove(entry_id) else { return };
+        let Some(request) = self.perms.remove(entry_id) else {
+            // Its request, sent again after a host restart, takes it as it comes back (`kept_cards`).
+            self.hold_kept_permission(entry_id, option_id);
+            return;
+        };
         // Defense-in-depth: refuse any option id not offered on the stored card (e.g., stripped `allow_always`).
         let option_id = option_id.filter(|id| {
             self.hub.store.entry(entry_id).is_some_and(|e| {

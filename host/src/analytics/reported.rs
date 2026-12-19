@@ -73,6 +73,9 @@ pub enum Reported {
     SignInFailed {
         provider: Provider,
         reason: SignInFailure,
+        /// What an `error` ran into.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cause: Option<SignInCause>,
     },
     SignedIn {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -186,6 +189,9 @@ pub enum Reported {
     SshStepAfterDisconnect,
     SshConnectProblem {
         problem: SshProblem,
+    },
+    SetupTerminalFailed {
+        reason: SetupTerminalFailure,
     },
     ComputerHeadingTapped {
         target: ComputerHeadingTarget,
@@ -322,9 +328,13 @@ pub enum Reported {
         needs: VersionNeeds,
     },
     /// A change waited over 5 s for the desktop window to take it in (once per run): the window can't keep up, or hung.
-    /// Bots writing faster than it drew left it answering nothing until 2.64.0.
+    /// Bots writing faster than it drew left it answering nothing until 2.64.0. A connection's catch-up and a sleep
+    /// don't count from 2.65.0, which adds `catch_up`: the change came in while a catch-up was still being taken in.
     WindowFellBehind {
         seconds: u32,
+        /// Left out by desktop apps before 2.65.0, which counted catch-ups and sleeps too.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        catch_up: Option<bool>,
     },
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     HiddenSectionToggled {
@@ -352,6 +362,11 @@ pub enum Reported {
     DesktopNotificationOpened {
         kind: AlertKind,
     },
+    /// Windows settings turned the desktop's toasts off, so one wasn't shown (once per run and HRESULT); its Settings
+    /// says so. Each one went to error tracking as a `NotificationFailed` until 2.65.0.
+    NotificationsBlocked {
+        hresult: BlockedHresult,
+    },
     /// Settings → Chat → Show routine runs was switched on this device: off hides routines' run lines in the chats.
     RoutineRunsShown {
         on: bool,
@@ -378,6 +393,17 @@ pub enum AlertKind {
     NeedsInput,
     Failed,
     #[serde(other)]
+    Other,
+}
+
+/// The HRESULT of a toast Windows settings blocked: `WPN_E_NOTIFICATION_DISABLED` or `WPN_E_NOTIFICATION_TYPE_DISABLED`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BlockedHresult {
+    #[serde(rename = "0x803E0111")]
+    NotificationDisabled,
+    #[serde(rename = "0x803E0114")]
+    NotificationTypeDisabled,
+    #[serde(other, rename = "other")]
     Other,
 }
 
@@ -488,6 +514,20 @@ pub enum SshProblem {
     Other,
 }
 
+/// Why an agent's install or sign-in terminal gave up: no answer to its start, the computer refused it, the computer's
+/// Codync is too old for it, 30 s of failed reattaching while reachable, or the computer no longer has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupTerminalFailure {
+    Start,
+    Refused,
+    OutdatedHost,
+    Reconnect,
+    Gone,
+    #[serde(other)]
+    Other,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
@@ -506,6 +546,24 @@ pub enum SignInFailure {
     Timeout,
     Verification,
     Error,
+    #[serde(other)]
+    Other,
+}
+
+/// What a sign-in that ended in `error` ran into, the same on every client (docs/reference/analytics-events.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInCause {
+    /// This build has no sign-in set up.
+    NotConfigured,
+    /// Sign-in hadn't finished loading.
+    NotReady,
+    /// Clerk couldn't be reached, or something else answered.
+    Network,
+    /// Clerk answered with an error.
+    Refused,
+    /// The provider's page or the system's sign-in sheet reported an error.
+    Provider,
     #[serde(other)]
     Other,
 }
@@ -1139,6 +1197,10 @@ mod tests {
                 json!({"event": "sign_in_failed", "app": "desktop", "provider": "hosted", "reason": "verification"}),
                 Event::SignInFailed,
             ),
+            (
+                json!({"event": "sign_in_failed", "app": "desktop", "provider": "google", "reason": "error", "cause": "network"}),
+                Event::SignInFailed,
+            ),
             (json!({"event": "signed_in", "app": "desktop", "provider": "google"}), Event::SignedIn),
             (json!({"event": "signed_in", "app": "desktop", "provider": "github"}), Event::SignedIn),
             (json!({"event": "signed_out", "app": "desktop"}), Event::SignedOut),
@@ -1228,6 +1290,10 @@ mod tests {
                 Event::SshConnectProblem,
             ),
             (
+                json!({"event": "setup_terminal_failed", "app": "desktop", "reason": "outdated_host"}),
+                Event::SetupTerminalFailed,
+            ),
+            (
                 json!({"event": "computer_heading_tapped", "app": "desktop", "target": "reconnect"}),
                 Event::ComputerHeadingTapped,
             ),
@@ -1273,6 +1339,10 @@ mod tests {
                 Event::ChannelVersionRefused,
             ),
             (json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12}), Event::WindowFellBehind),
+            (
+                json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12, "catch_up": false}),
+                Event::WindowFellBehind,
+            ),
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
@@ -1291,6 +1361,10 @@ mod tests {
             (
                 json!({"event": "desktop_notification_opened", "app": "desktop", "kind": "needs_input"}),
                 Event::DesktopNotificationOpened,
+            ),
+            (
+                json!({"event": "notifications_blocked", "app": "desktop", "hresult": "0x803E0114"}),
+                Event::NotificationsBlocked,
             ),
             (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
             (json!({"event": "fallback_reordered", "app": "desktop", "via": "keyboard"}), Event::FallbackReordered),

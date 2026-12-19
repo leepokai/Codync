@@ -9,6 +9,7 @@ mod actions;
 mod archive;
 mod bots;
 mod devices;
+mod durable;
 mod entries;
 mod limits;
 mod memory;
@@ -22,6 +23,7 @@ pub use archive::Archived;
 pub(crate) use archive::UnparkError;
 pub use bots::Badge;
 pub use devices::{Device, DeviceAccount, DeviceSource, Scope};
+pub(crate) use durable::{Durable, Put, Reason, Unreadable, no_upgrade};
 pub use entries::INTERRUPTED;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{

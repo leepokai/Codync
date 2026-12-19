@@ -2768,6 +2768,8 @@
   "Hold background work near usage limit": "Retenir le travail en arrière-plan près de la limite d’utilisation",
   "Near the agent's usage limit, dreaming, the lead's scheduled check-ins and watchdog wake-ups wait. Off: they run at any usage.": "Près de la limite d’utilisation de l’agent, les rêves, les points programmés du lead et les réveils du watchdog attendent. Désactivé : ils s’exécutent quelle que soit l’utilisation.",
   "Limit waiting requests to bots": "Limiter les demandes en attente aux bots",
+  "Allow the agent's own session messaging": "Autoriser la messagerie entre sessions propre à l'agent",
+  "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.": "L'agent peut envoyer des messages à ses autres sessions sur cet ordinateur avec ses propres outils, en dehors de Codync, sans que vous les voyiez. Désactivé : les bots et les fils ne communiquent que via Codync.",
   "Refuse the bot's requests to other bots while this many wait to start.": "Refuser les demandes du bot à d’autres bots tant que ce nombre attend de démarrer.",
   "From thread {name}": "Du fil « {name} »",
   "From {app}": "De {app}",
@@ -3060,5 +3062,7 @@
   "Trusted": "Approuvé",
   "Not trusted": "Non approuvé",
   "trusts": "faire confiance",
-  "The answer didn't reach the computer. Try again.": "La réponse n'est pas parvenue à l'ordinateur. Réessayez."
+  "The answer didn't reach the computer. Try again.": "La réponse n'est pas parvenue à l'ordinateur. Réessayez.",
+  "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Les notifications Windows sont désactivées pour Codync, aucune ne s’affiche donc. Activez-les dans les Paramètres Windows.",
+  "Open Windows Settings": "Ouvrir les Paramètres Windows"
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildKey, healthProbe, hostProblem, pendingFailure, recoveredProperties, type HostFacts } from './host-setup.ts'
+import { buildKey, healthProbe, hostProblem, pendingFailure, recoveredProperties, slowInstallSeconds, type HostFacts } from './host-setup.ts'
 
 const own = { hash: 'abc', path: '/Applications/Codync.app/Contents/Resources/codync-host' }
 const host = { computerId: 'c1', environment: 'main', binaryHash: own.hash, binaryPath: own.path }
@@ -80,4 +80,12 @@ test('a recovery says what it recovered from, whether the app was opened again, 
   assert.deepEqual(recoveredProperties(pending, 'l1', 90_000), { stage: 'not_responding', reason: 'other_build', relaunched: false, minutes: 2 })
   assert.equal(recoveredProperties(pending, 'l2', 0).relaunched, true)
   assert.equal('reason' in recoveredProperties({ ...pending, stage: 'install', reason: undefined }, 'l1', 0), false)
+})
+
+test('an install that took a minute or more is slow, in whole seconds; a quicker one is not', () => {
+  assert.equal(slowInstallSeconds(1_200), null)
+  assert.equal(slowInstallSeconds(59_999), null)
+  assert.equal(slowInstallSeconds(60_000), 60)
+  // The Windows service kept the app waiting out its 2-minute limit (#1275).
+  assert.equal(slowInstallSeconds(120_400), 120)
 })

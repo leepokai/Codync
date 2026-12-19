@@ -146,6 +146,7 @@ impl Hub {
             cfg.plain = row.config.plain;
             self.settle_config(&mut cfg, Some(&row.config))?;
             crate::agent::own_memory::settle(&mut cfg, &row.config, patch);
+            crate::agent::session_messaging::settle(&mut cfg, &row.config, patch);
             self.store.save_bot(&cfg)?;
             // Noted in save order, under the save's lock; every change is noted, a form's revert alone reported.
             let flipped = cfg.backend != row.config.backend
@@ -193,6 +194,7 @@ impl Hub {
                 || cfg.fast_mode != before.fast_mode
                 || cfg.computer != before.computer
                 || cfg.manage_team != before.manage_team
+                || cfg.agent_messaging != before.agent_messaging
                 || cfg.compaction != before.compaction
                 || cfg.harness_memory != before.harness_memory
                 || cfg.codync_memory != before.codync_memory

@@ -821,6 +821,7 @@ impl Actor {
         self.end_seg(false);
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
+        self.expire_unbound_kept(true);
         self.expire_action_cards(false);
         for entry_id in self.tools.values() {
             if let Some(mut e) = self.hub.store.entry(entry_id)

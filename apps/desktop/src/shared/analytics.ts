@@ -58,6 +58,13 @@ export type SignInProvider = 'apple' | 'google' | 'github'
 
 /** Why a sign-in ended without an account. */
 export type SignInFailure = 'cancelled' | 'timeout' | 'verification' | 'error'
+/** What a sign-in that ended in `error` ran into, the same on every client (docs/reference/analytics-events.md). */
+export type SignInCause = 'not_configured' | 'not_ready' | 'network' | 'refused' | 'provider' | 'other'
+/** Why a sign-in ended without an account (`sign_in_failed`): `cause` only with `error`. */
+export interface SignInEnd {
+  reason: SignInFailure
+  cause?: SignInCause
+}
 
 /** What carried a voice call: on-device speech, a realtime model, or cloud transcription and speech. */
 export type VoiceCallEngine = 'on_device' | 'openai' | 'gemini' | 'cloud'
@@ -73,6 +80,12 @@ export type ReachOutcome = 'added' | 'own_relay' | 'cancelled' | 'failed'
 /** Why a computer couldn't be added to the account: the cloud couldn't be reached, it refused, or the host failed. */
 export type ClaimFailure = 'unreachable' | 'refused' | 'host'
 
+/** The HRESULTs Windows gives a toast its settings turned off (shared/error-report.ts). */
+export type BlockedHresult = '0x803E0111' | '0x803E0114'
+
+/** Why a setup terminal gave up (the phones send the same reasons, plus `input`). */
+export type SetupTerminalFailure = 'start' | 'refused' | 'outdated_host' | 'reconnect' | 'gone'
+
 export type AnalyticsEvent =
   | { event: 'app_opened'; at_login: boolean }
   | { event: 'window_opened' }
@@ -84,11 +97,14 @@ export type AnalyticsEvent =
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */
   | { event: 'computer_access_resumed'; page: AccessPage; advanced: boolean }
   | { event: 'sign_in_started'; provider: SignInProvider }
-  | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure }
+  | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure; cause?: SignInCause }
   | { event: 'signed_in'; provider?: SignInProvider }
   | { event: 'signed_out' }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }
   | { event: 'link_opened'; link: Link }
+  /** An agent's install or sign-in terminal gave up (`start`: no answer; `refused`; `outdated_host`; `reconnect`: 30 s of
+   * failed reattaching while the computer was reachable; `gone`: the computer no longer has it). */
+  | { event: 'setup_terminal_failed'; reason: SetupTerminalFailure }
   | { event: 'dev_server_action'; action: 'open' | 'copy' }
   | { event: 'voice_note_played'; outcome: 'played' }
   | { event: 'voice_note_played'; outcome: 'failed'; error: 'load' | 'playback' }
@@ -179,10 +195,12 @@ export type AnalyticsEvent =
   /** A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text. */
   | { event: 'command_bubble_unresolved'; where: 'chat' | 'thread' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
+  /** Windows settings blocked a toast (`0x803E0111` or `0x803E0114`), once per run and HRESULT: Settings says notifications are off. */
+  | { event: 'notifications_blocked'; hresult: BlockedHresult }
   /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
   | { event: 'channel_version_refused'; needs: 'host' | 'app' }
   /** A bot's change waited over 5 s for the window to take it in (once per run): the window can't keep up, or hung. */
-  | { event: 'window_fell_behind'; seconds: number }
+  | { event: 'window_fell_behind'; seconds: number; catch_up: boolean }
 
 /** `track`'s body: the event with its properties, from the desktop app. */
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })

@@ -210,7 +210,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   agents it failed on) until it ends, so a turn the next host takes over, or resumes after a crash, moves on as before.
   What the agents before the restart had done is not kept: the takeover summary of a resumed turn covers what happened
   since. A turn that waits to go out again (for a limit's reset or the network) is not resumed too: the write that keeps
-  it also clears its running mark (`turn.inflight.<bot>`), before its notice shows, so a host killed there sends it once.
+  it also clears its running turn's row (`Inflight`), before its notice shows, so a host killed there sends it once.
 - **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it fails
   with a reason, the next agent is asked to check what was left and report. Codync's Claude adapter puts the reason on
   that turn's end (`error` on `async_task_state_update`, as a prompt's error answer).
@@ -384,7 +384,8 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   row also moves with Alt+↑/↓; VoiceOver and TalkBack offer Move up / Move down, and the caption ends with "Touch and
   hold to reorder." ("Drag to reorder." on the desktop). Each row keeps an id of its own in the form while it moves (a
   step has none); when the number of fallbacks changes elsewhere (another device's save) while a row is held, the rows
-  start afresh and that drag ends without reordering (Android cancels it the same way). `fallback_reordered` (`via`) reports each new order; "No fallbacks yet."; a caption; and the "Let the bot change its fallbacks" switch. Then, from
+  start afresh and that drag ends without reordering (Android cancels it the same way); a trash, drag or Move up / Move
+  down that lands before the rows have caught up with the changed steps does nothing (`FallbackRowOrder`). `fallback_reordered` (`via`) reports each new order; "No fallbacks yet."; a caption; and the "Let the bot change its fallbacks" switch. Then, from
   a host that has it, the **Thread settings** switch; while it's on, **Threads' agent** (the threads' agent, model and
   login, picked in place like the bot's own, with its rest line, and the chat agent card's footer: the threads' own
   Permissions, Standard / Fast and Summarize long chats, [Thread settings](work.md#thread-settings)) and **Threads' fallbacks** (rows as above, with no

@@ -2,7 +2,10 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, keepPrefs, openDetails, openPage, sandbox, shoot, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+
+/** Why the background-work specs skip themselves on Windows. */
+const NO_BACKGROUND_SESSIONS = "Windows has no sessions to tell what a thread left running in the background (host/src/agent/bot/background_work.rs)."
 
 /** The prompts of the thread working task `title`, as the scripted agent logged them in the bot's folder. */
 const threadPrompts = (botId: string, title: string) =>
@@ -28,7 +31,7 @@ const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
 interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> }; permissions?: { mode?: string | null; own?: boolean } }
-interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; work: Task[] }
+interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; agentMessaging?: boolean | null; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
 const botState = async (page: Page, botId: string) => (await api<{ bot: BotState }>(page, 'updateBot', { id: botId })).bot
@@ -915,6 +918,7 @@ test("grouped by bot, the threads without a bot are one No bot group, whose + st
 })
 
 test('a new thread without a bot starts on the agent the last one did', async () => {
+  test.skip(process.platform === 'win32', NO_STAND_INS)
   test.setTimeout(60_000)
   const { browser, page } = await attach()
   try {
@@ -1115,6 +1119,37 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
   }
 })
 
+test("the agent's own session messaging is a closed switch, last in Work without you, only for an agent Codync can close it for", async () => {
+  const { browser, page } = await attach()
+  const name = `Claude messaging e2e ${Date.now()}`
+  const other = `Custom messaging e2e ${Date.now()}`
+  const ids: string[] = []
+  try {
+    // An agent without a channel Codync can close (here the custom one, like Codex) has no switch and no value.
+    ids.push(await openBot(page, other, 1))
+    expect((await botState(page, ids[0])).agentMessaging).toBe(null)
+    const plain = (await openDetails(page, 'Settings')).locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+    await expect(plain.getByText('Work without you', { exact: true })).toBeVisible()
+    await expect(plain.getByRole('switch').filter({ hasText: "Allow the agent's own session messaging" })).toHaveCount(0)
+
+    ids.push(await openBot(page, name, 1, 'claude'))
+    expect((await botState(page, ids[1])).agentMessaging).toBe(false)
+    const limits = (await openDetails(page, 'Settings')).locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+    const allow = limits.getByRole('switch').filter({ hasText: "Allow the agent's own session messaging" })
+    await expect(allow).toHaveAttribute('aria-checked', 'false')
+    await expect(limits.getByRole('switch').last()).toHaveText(/Allow the agent's own session messaging/)
+    await allow.click()
+    await expect.poll(async () => (await botState(page, ids[1])).agentMessaging).toBe(true)
+    await expect(allow).toHaveAttribute('aria-checked', 'true')
+    await shoot(limits, 'test-results/limits-agent-messaging.png')
+    await allow.click()
+    await expect.poll(async () => (await botState(page, ids[1])).agentMessaging).toBe(false)
+  } finally {
+    for (const id of ids) await cleanUp(page, id)
+    await browser.close()
+  }
+})
+
 test("a group's Limits section stops its room turns at the rounds the user picks", async () => {
   const { browser, page } = await attach()
   const name = `Group limits e2e ${Date.now()}`
@@ -1253,6 +1288,7 @@ test('the bot passes words on to a working task: its thread shows them as told, 
 })
 
 test('a thread that ends its turn while its background work runs waits in the background, then reports once', async () => {
+  test.skip(process.platform === 'win32', NO_BACKGROUND_SESSIONS)
   const { browser, page } = await attach()
   const name = `Work background e2e ${Date.now()}`
   let botId: string | undefined
@@ -1300,6 +1336,7 @@ test('a thread that ends without a report is asked for it, and its task fails wh
 })
 
 test('a thread that only points back once its background work ended reports with its progress line first', async () => {
+  test.skip(process.platform === 'win32', NO_BACKGROUND_SESSIONS)
   const { browser, page } = await attach()
   const name = `Work points back e2e ${Date.now()}`
   let botId: string | undefined

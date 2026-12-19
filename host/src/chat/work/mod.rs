@@ -315,6 +315,7 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
+    thread.agent_messaging = cfg.agent_messaging;
     thread.harness_memory = cfg.harness_memory;
     thread.codync_memory = cfg.codync_memory;
     thread.remember_person = cfg.remember_person;
@@ -325,7 +326,7 @@ fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.mode = tasks::approval_of(cfg, tasks, thread).mode;
 }
 
-/// `cfg`'s fallbacks, computer use, Manage the team, compaction, memory switches or mode changed: its threads fall back the same way
+/// `cfg`'s fallbacks, computer use, Manage the team, the agent's own session messaging, compaction, memory switches or mode changed: its threads fall back the same way
 /// from their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
 /// away where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
 /// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves
@@ -1120,7 +1121,7 @@ pub fn restore(hub: &Arc<Hub>) {
 /// and the reports that never arrived are sent again. `asked`: the tasks whose thread waits for another bot's answer.
 fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
     age(hub, bot);
-    let (resumed, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
+    let (resumed, idle, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
         let recheck = worktree::recheck(tasks);
         // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
         // the background, which the task waits on), or waits on for another bot's answer (`team::restart`); when it
@@ -1134,14 +1135,24 @@ fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
         });
         let threads = |of: Vec<&Task>| of.into_iter().filter_map(|i| i.thread.clone()).collect::<Vec<_>>();
         let (resumed, cut_off) = (threads(resumed), threads(cut_off));
+        // Every thread no actor starts for here: cut off, or its task ended (a plan thread left open); read
+        // before a cut-off task that starts again is set aside, which takes its thread off it.
+        let mut idle: Vec<String> =
+            tasks.iter().filter_map(|i| i.thread.clone()).filter(|thread| !resumed.contains(thread)).collect();
+        idle.sort();
+        idle.dedup();
         // The reports that never arrived, before this start's own are added.
         let undelivered: Vec<Task> = tasks.iter().filter(|i| i.report.is_some()).cloned().collect();
         let failed: Vec<Over> = cut_off
             .iter()
             .filter_map(|thread| end_claimed(tasks, thread, Outcome::Failed(Failure::Restart, CUT_OFF.into())))
             .collect();
-        Ok((resumed, failed, undelivered, recheck))
+        Ok((resumed, idle, failed, undelivered, recheck))
     })?;
+    // No actor of theirs starts here to take a press on the card they left open (`Actor::reopen_card`).
+    for thread in &idle {
+        crate::chat::decision::expire_idle(hub, bot, thread);
+    }
     for (task, kept) in recheck {
         let owner = bot.to_owned();
         worktree::settle_then(hub, bot, &task, kept, None, move |hub| dispatch(hub, &owner));
@@ -1255,6 +1266,28 @@ mod tests {
         let ids = |tasks: Vec<Task>| tasks.into_iter().map(|i| i.id).collect::<Vec<_>>();
         assert_eq!(ids(tasks::load(&hub.store, "b1")), ["new"]);
         assert_eq!(ids(archive::recent(&hub.store, "b1", 0, 10)), ["old"]);
+    }
+
+    /// A plan thread whose task ended left its `request_decision` card open: no actor of it starts with the next host
+    /// to take a press, so the card expires instead of refusing every press.
+    #[test]
+    fn at_host_start_a_card_of_a_thread_whose_task_ended_expires() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), plan: true, ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        let tasks = json!([{"id": "a", "title": "a", "brief": "x", "status": "done", "order": 0, "createdAt": 0,
+            "endedAt": now_ms(), "thread": "thread-1"}]);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+        let card = json!({"decision": true, "text": "Pick?", "choices": ["A", "B"], "status": "pending",
+            "asker": "tool"});
+        let lane = Lane { chat: "thread-1".into() };
+        let card = hub.add_entry(&lane, EntryKind::Notice, 1, &card).expect("card");
+
+        pick_up(&hub, "b1", &HashSet::new()).expect("picked up");
+        assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired");
     }
 
     /// A thread's Codync worktree counts as the project the host made it of for folder trust (`agent::folder_trust`),
@@ -1381,6 +1414,22 @@ mod tests {
         let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
         assert!(!crate::chat::memory::on(&row), "Codync's memory went off for the thread too");
         assert!(!row.remember_person);
+    }
+
+    #[test]
+    fn a_threads_agent_messaging_follows_its_bots() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let allowed = BotConfig { agent_messaging: true, ..cfg };
+        hub.store.save_bot(&allowed).expect("saved");
+        bot_changed(&hub, &allowed);
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        // One switch for every session of the bot's, so they keep one tool list and share Claude's prompt cache.
+        assert!(row.agent_messaging);
     }
 
     #[test]

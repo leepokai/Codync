@@ -62,6 +62,7 @@ impl App {
             thread_worktrees: b.thread_worktrees.filter(|_| b.git_repo && !b.managed_workspace && !self.projects),
             slow_near_limit: b.slow_near_limit,
             pause_near_limit: b.pause_near_limit,
+            agent_messaging: b.agent_messaging,
             limits: b
                 .limits
                 .iter()
@@ -236,6 +237,7 @@ impl App {
                         | Field::SlowNearLimit
                         | Field::PauseNearLimit
                         | Field::Limit(_)
+                        | Field::AgentMessaging
                         | Field::ThreadWorktrees
                         | Field::WorktreeMode
                         | Field::ProjectSettings
@@ -317,6 +319,7 @@ impl App {
                     Field::NotifyLevel => f.notification_level = super::notify_level::step(f.notification_level, d),
                     Field::Computer => f.computer = !f.computer,
                     Field::Team => f.manage_team = f.manage_team.map(|on| !on),
+                    Field::AgentMessaging => f.agent_messaging = f.agent_messaging.map(|on| !on),
                     Field::Network => f.offered_to_network = f.offered_to_network.map(|on| !on),
                     Field::Assistants => f.reachable_by_assistants = f.reachable_by_assistants.map(|on| !on),
                     Field::Color if !space => f.color = cycle(f.color, d, COLORS.len()),
@@ -423,6 +426,7 @@ impl Form {
             "slowNearLimitPercent": self.slow_near_limit.and_then(|b| b.percent),
             "pauseNearLimit": self.pause_near_limit.map(|b| b.on),
             "pauseNearLimitPercent": self.pause_near_limit.and_then(|b| b.percent),
+            "agentMessaging": self.agent_messaging,
             "limits": self.limits,
             "mode": self.chat.mode,
             "model": if model.is_empty() { Value::Null } else { model.into() },
@@ -531,6 +535,28 @@ mod tests {
         assert_eq!(f.changes()["pauseNearLimitPercent"], 85);
         let f = (0..4).fold(f, |f, _| press(f, KeyCode::Right));
         assert_eq!(f.changes()["pauseNearLimitPercent"], 95, "stops at the top");
+    }
+
+    #[tokio::test]
+    async fn the_agents_own_session_messaging_shows_only_where_the_host_offers_it_and_turns_on_with_space() {
+        let mut app = test_app();
+        for (id, bot) in [
+            ("b", json!({"id": "b", "backend": "claude", "agentMessaging": false})),
+            ("c", json!({"id": "c", "backend": "codex", "agentMessaging": null})),
+        ] {
+            app.bots.insert(id.into(), Bot::parse(&bot).expect("a bot"));
+        }
+        app.selected = Some("c".into());
+        app.edit_bot();
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert!(!app.field_shown(&f, Field::AgentMessaging), "an agent with none Codync can close");
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert!(app.field_shown(&f, Field::AgentMessaging));
+        f.field = FIELDS.iter().position(|x| *x == Field::AgentMessaging).expect("the field");
+        let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else { panic!("stays") };
+        assert_eq!(f.changes(), json!({"agentMessaging": true}));
     }
 
     #[tokio::test]
@@ -771,8 +797,9 @@ mod tests {
         let f = press(&mut app, f, [KeyCode::Tab]);
         assert_eq!(
             f.field,
-            at + 13,
-            "past the fields it doesn't have: Worktree per thread, this one, the two usage brakes and the ten limits"
+            at + 14,
+            "past the fields it doesn't have: Worktree per thread, this one, the two usage brakes, the ten limits and \
+             the agent's own session messaging"
         );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (folder, json!({})));

@@ -16,8 +16,12 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-async fn wait<T>(what: &str, mut check: impl AsyncFnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(30);
+async fn wait<T>(what: &str, check: impl AsyncFnMut() -> Option<T>) -> T {
+    wait_within(what, Duration::from_secs(30), check).await
+}
+
+async fn wait_within<T>(what: &str, within: Duration, mut check: impl AsyncFnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + within;
     loop {
         if let Some(found) = check().await {
             return found;
@@ -120,6 +124,11 @@ fn task_prompts_in(dir: &Path, title: &str) -> Vec<Value> {
     let named = format!("title=\"{title}\"");
     let of_title = |p: &Value| p["text"].as_str().is_some_and(|t| t.contains("<task_brief ") && t.contains(&named));
     logged(dir, "prompts.jsonl").into_iter().filter(of_title).collect()
+}
+
+/// Log `file` once a fixture agent finished writing a line to it: it opens the file (made empty) before it writes.
+fn whole_lines(file: &Path) -> Option<String> {
+    std::fs::read_to_string(file).ok().filter(|log| log.ends_with('\n'))
 }
 
 /// The JSON lines a fixture agent working in `dir` logged to `file` there.
@@ -632,7 +641,9 @@ async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_st
     assert_eq!(now["status"], "working", "{now}");
     release(&host, &bot, "review");
     let asked = "What you left running has ended";
-    let prompts = wait("the host to ask for the report", async || {
+    // The host looks for what a thread left running every 15 s (`DETACHED_EVERY`): a look that still finds it (it
+    // ends a moment after `release`, later on a loaded machine) leaves the next one 15 s on, past a 30 s wait.
+    let prompts = wait_within("the host to ask for the report", Duration::from_secs(60), async || {
         let prompts = host.log(&bot, "prompts.jsonl");
         prompts.iter().any(|p| p["text"].as_str().unwrap_or_default().contains(asked)).then_some(prompts)
     })
@@ -1747,6 +1758,35 @@ async fn a_thread_asks_the_user_to_choose_and_shares_in_the_chat() {
     assert!(library.to_string().contains("Page"), "the artifact is in the bot's Library: {library}");
 }
 
+/// A thread's choice card waits in its bot's chat with no turn running. After a host crash nothing of the thread runs
+/// (its task was cut off), so its card isn't left open with no one to take a press.
+#[tokio::test]
+async fn a_threads_choice_card_never_waits_on_a_thread_a_host_crash_ended() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "hello").await;
+    host.reply(&bot, "ADD Pick one|ASK").await;
+    let pending = async |host: &Host| {
+        let mut cards = history(host, &bot).await.into_iter().filter(|e| e["data"]["decision"] == true);
+        cards.rfind(|e| e["data"]["status"] == "pending")
+    };
+    let card = wait("the thread's choice card in the chat", async || pending(&host).await).await;
+    let waits = task(&host, &bot, "Pick one", "needsYou").await;
+    let thread = waits["thread"].as_str().unwrap().to_owned();
+    // Its turn ended with the card open.
+    wait("the asking turn's end", async || {
+        history(&host, &thread).await.into_iter().find(|e| e["kind"] == "agent" && e["data"]["final"] == true)
+    })
+    .await;
+    host.crash();
+    host.restart(|_| {}).await;
+    let left = history(&host, &bot).await.into_iter().find(|e| e["id"] == card["id"]).expect("the card");
+    assert_eq!(left["data"]["status"], "expired", "no thread runs to take its press: {left}");
+    // Its task starts again once, and asks again on a card that works.
+    let again = wait("the card asked again", async || pending(&host).await).await;
+    host.call("respondDecision", json!({"entryId": again["id"], "option": "B"})).await;
+}
+
 /// The user tells the chat their answer to a thread's card: the chat answers the card for them (`answer_thread`'s
 /// `forUser`), and the thread goes on in its own session as with their press. Without the user's word, or without
 /// `forUser`, nothing is answered and the call says why, instead of passing the words on while the card waits.
@@ -1957,10 +1997,8 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     assert_eq!(third["worktree"]["branch"], "codync/third");
     // Its agent runs there, from the folder's commit, and was told so.
     assert!(folder(&second).join("README.md").exists());
-    let told = wait("the thread's prompt in its worktree", async || {
-        std::fs::read_to_string(folder(&second).join("prompts.jsonl")).ok()
-    })
-    .await;
+    let told =
+        wait("the thread's prompt in its worktree", async || whole_lines(&folder(&second).join("prompts.jsonl"))).await;
     assert!(told.contains("You work in a git worktree of your own") && told.contains("codync/second-thread"), "{told}");
     assert_eq!(task_prompts_in(&dir, "Second thread"), [] as [Value; 0], "not in the bot's folder");
     assert!(logged(&dir, "forks.jsonl").is_empty(), "no thread forks the chat");
@@ -3157,7 +3195,7 @@ async fn a_task_names_its_place_and_a_new_worktree_gets_the_ignored_files_and_sh
         assert!(folder.join("node_modules").symlink_metadata().unwrap().file_type().is_symlink());
     }
     assert!(!folder.join("uncommitted.txt").exists(), "never the user's uncommitted changes");
-    let told = wait("its prompt", async || std::fs::read_to_string(folder.join("prompts.jsonl")).ok()).await;
+    let told = wait("its prompt", async || whole_lines(&folder.join("prompts.jsonl"))).await;
     assert!(told.contains("from the project's last commit"), "{told}");
 
     // Always mode, but the task asks to stay: it works in the folder itself.

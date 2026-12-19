@@ -544,6 +544,9 @@ impl Acp {
 /// own, so stopping it stops everything it started.
 pub(crate) fn agent_command(command: &str, cwd: &str, env: &[(String, String)]) -> tokio::process::Command {
     let mut process = crate::shell::exec(command).tokio();
+    // One this process inherited is its own agent's.
+    #[cfg(unix)]
+    process.env_remove(crate::shim::record::ENV);
     crate::shell::apply_env(process.as_std_mut(), env);
     // After `env`, whose `no_proxy` it extends: loopback goes direct, the rest through the user's proxy.
     crate::proxy::apply(process.as_std_mut());

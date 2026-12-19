@@ -8,7 +8,7 @@
 
 use super::adopt::HandoffEnd;
 use super::background_tasks::AgentTurn;
-use super::background_work::{background_work, holds_restart};
+use super::background_work::{background_work, holds_restart, what_holds};
 use super::{Actor, Conn, Done, UnpreparedReopen};
 use crate::analytics::{IdleStop, IdleTimer, LockRestoreReason, Retired};
 use crate::sandbox::{self, Ran};
@@ -214,7 +214,7 @@ impl Actor {
             return;
         }
         if background_work(&conn.acp).await {
-            self.report_idle_held();
+            self.report_idle_held().await;
             return;
         }
         if release == Release::Agent(Retired::Idle) && self.task_works() && !self.held() {
@@ -231,10 +231,11 @@ impl Actor {
         }
     }
 
-    fn report_idle_held(&mut self) {
+    async fn report_idle_held(&mut self) {
         let Some(conn) = self.conn.as_mut() else { return };
         if !std::mem::replace(&mut conn.idle_held, true) {
-            crate::analytics::agent_idle_held(&self.hub, &self.cfg.backend);
+            let what = what_holds(&conn.acp).await;
+            crate::analytics::agent_idle_held(&self.hub, &self.cfg.backend, what);
         }
     }
 

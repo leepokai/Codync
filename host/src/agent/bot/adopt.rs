@@ -124,7 +124,7 @@ impl Actor {
         }
         let Attached { acp, inbox, .. } = attach(kept, None, &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
-        self.asked_again(&kept.cards);
+        self.keep_cards(&kept.cards);
         self.apply_kept_replay(kept).await;
         Ok(())
     }
@@ -132,10 +132,11 @@ impl Actor {
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
     pub(super) async fn drop_kept(&mut self, kept: &Kept, why: Unkept) {
         self.report_kept(Keeping::Failed(why));
-        // Their calls end with the agent.
+        // Their calls and requests end with the agent.
         crate::actions::turn_ended(&self.hub, &self.cfg.id, true);
+        super::kept_cards::expire_kept_cards(&self.hub, &kept.cards);
         self.conn = None;
-        shim::stop(kept).await;
+        shim::stop(&self.hub, kept).await;
     }
 
     async fn adopt_turn(
@@ -159,7 +160,7 @@ impl Actor {
         let Attached { acp, inbox, answer } = attach(kept, Some(prompt), &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
-        self.asked_again(&kept.cards);
+        self.keep_cards(&kept.cards);
         // Its calls waiting on Codync's own actions still wait: their cards are this turn's.
         let pending = crate::actions::pending_of(&self.hub, &self.cfg.id);
         self.action_cards = pending.into_iter().filter_map(|row| row.card).collect();
@@ -403,6 +404,10 @@ impl Actor {
         self.last_text.clone_from(&kept.last_text);
         self.turn_notes.clone_from(&kept.turn_notes);
         self.agent_text.clone_from(&kept.agent_text);
+        self.turn_text.clone_from(&kept.turn_text);
+        self.turn_entries.clone_from(&kept.turn_entries);
+        self.turn_all_entries.clone_from(&kept.turn_all_entries);
+        self.turn_call.clone_from(&kept.turn_call);
         if let Some(open) = kept.seg.clone() {
             self.seg = Seg::Open {
                 kind: open.kind,
@@ -566,6 +571,10 @@ impl Actor {
             agent_text: self.agent_text.clone(),
             seg,
             message: runtime.message,
+            turn_text: self.turn_text.clone(),
+            turn_entries: self.turn_entries.clone(),
+            turn_all_entries: self.turn_all_entries.clone(),
+            turn_call: self.turn_call.clone(),
             renamed: conn.renamed.get(&session).cloned(),
             background: runtime.background,
             independent_turns: conn.independent_turns.clone(),
@@ -581,7 +590,7 @@ impl Actor {
         if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept agent");
             self.conn = None;
-            shim::stop(&kept).await;
+            shim::stop(&self.hub, &kept).await;
             return Err(Unkept::NotSaved);
         }
         self.conn = None;
@@ -592,23 +601,7 @@ impl Actor {
 
     /// The cards waiting on the agent's own requests: its permission requests and its questions.
     fn agents_cards(&self) -> Vec<String> {
-        self.perms.keys().chain(self.asked.keys()).cloned().collect()
-    }
-
-    /// The cards the last host left waiting on the agent's requests, which the shim sends again to this host (new
-    /// cards beside them): expired at start (`Store::expire_pending`), they now say they were asked again below.
-    fn asked_again(&self, cards: &[String]) {
-        for id in cards {
-            let Some(mut e) = self.hub.store.entry(id) else { continue };
-            e.data["askedAgain"] = true.into();
-            self.hub.set_entry(id, &e.data);
-            let kind = if e.kind == crate::store::EntryKind::Permission.as_str() {
-                crate::analytics::CardKind::Permission
-            } else {
-                crate::analytics::CardKind::Question
-            };
-            crate::analytics::card_asked_again(&self.hub, kind);
-        }
+        self.perms.keys().chain(self.asked.keys()).chain(self.unbound_kept()).cloned().collect()
     }
 
     /// Whether this is a thread whose task still works.
@@ -657,11 +650,8 @@ fn idle_tie(w: &IdleWaits) -> Option<Tie> {
 /// The bot's mode counts as set on it only while it is still `mode`, the one the bot works in now.
 fn hold_session_options(conn: &mut Conn, kept: &Kept, mode: Option<&str>) {
     let sid = &kept.session;
-    match &kept.modes {
-        Some(modes) => {
-            conn.modes.insert(sid.clone(), modes.clone());
-        }
-        None => conn.modes_unread = Some(sid.clone()),
+    if let Some(modes) = &kept.modes {
+        conn.modes.insert(sid.clone(), modes.clone());
     }
     if kept.mode_set && kept.bot_mode.as_deref() == mode {
         conn.mode_set.insert(sid.clone());
@@ -709,12 +699,22 @@ fn await_answer(answer: Option<Answer>, done_tx: &mpsc::UnboundedSender<Done>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use serde_json::Value;
     #[cfg(unix)]
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     #[cfg(unix)]
     use tokio::net::{UnixListener, UnixStream};
+
+    #[cfg(unix)]
+    fn kept_record(fields: Value) -> Kept {
+        let Value::Object(mut fields) = fields else { panic!("expected record fields") };
+        let mut record = json!({
+            "turn_notes": [], "agent_text": "", "turn_entries": [], "turn_all_entries": [],
+            "background": [], "independent_turns": [], "mode_set": false, "cards": [],
+        });
+        record.as_object_mut().unwrap().append(&mut fields);
+        serde_json::from_value(record).unwrap()
+    }
 
     #[cfg(unix)]
     async fn write_frame(socket: &mut UnixStream, frame: &Value) {
@@ -838,13 +838,12 @@ mod tests {
 
         let socket = dir.join("a.sock");
         let listener = UnixListener::bind(&socket).unwrap();
-        let kept = serde_json::from_value(json!({
+        let kept = kept_record(json!({
             "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend,
             "command": "fixture", "tools": {}, "sent": [],
             "init": {"agentCapabilities": {"loadSession": true},
                 "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}},
-        }))
-        .unwrap();
+        }));
         let replay: Vec<_> = (4..)
             .step_by(3)
             .zip(replies)
@@ -1016,11 +1015,10 @@ mod tests {
 
         let socket = dir.join("a.sock");
         let listener = UnixListener::bind(&socket).unwrap();
-        let kept: Kept = serde_json::from_value(json!({
+        let kept = kept_record(json!({
             "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
             "init": {"agentCapabilities": {"loadSession": true}}, "tools": {}, "sent": [],
-        }))
-        .unwrap();
+        }));
         let (finish_live, finished) = tokio::sync::oneshot::channel();
         let [started, mut chunk, mut ended] = reply_frames(7, "live", "Live automatic reply");
         chunk["seq"] = 9.into();
@@ -1148,12 +1146,11 @@ mod tests {
 
         let socket = dir.join("a.sock");
         let listener = UnixListener::bind(&socket).unwrap();
-        let kept: Kept = serde_json::from_value(json!({
+        let kept = kept_record(json!({
             "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
             "init": {"agentCapabilities": {"loadSession": true},
                 "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}, "tools": {}, "sent": [],
-        }))
-        .unwrap();
+        }));
         let progress = |seq| task_update(seq, SID, "job", "async_task_progress", "description", "Still working");
         let cap = u64::try_from(LIVE_HANDOFF_BATCH).unwrap();
         let mut initial = reply_frames(4, "first", FIRST_REPLY).to_vec();
@@ -1321,12 +1318,11 @@ mod tests {
 
         let socket = dir.join("a.sock");
         let listener = UnixListener::bind(&socket).unwrap();
-        let mut kept: Kept = serde_json::from_value(json!({
+        let mut kept = kept_record(json!({
             "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
             "init": {"agentCapabilities": {"loadSession": true},
                 "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}, "tools": {}, "sent": [],
-        }))
-        .unwrap();
+        }));
         let mut frames = Vec::new();
         if !late {
             frames.extend(reply_frames(4, "first", FIRST_REPLY));
@@ -1569,12 +1565,11 @@ mod tests {
 
         let socket = dir.join("a.sock");
         let listener = UnixListener::bind(&socket).unwrap();
-        let kept: Kept = serde_json::from_value(json!({
+        let kept = kept_record(json!({
             "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
             "init": {"agentCapabilities": {"loadSession": true},
                 "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}, "tools": {}, "sent": [],
-        }))
-        .unwrap();
+        }));
         let replay = [
             task_update(4, SID, "failed", "async_task_spawned", "taskType", "turn"),
             session_update(
@@ -1640,12 +1635,11 @@ mod tests {
 
         let socket = dir.join("a.sock");
         let listener = UnixListener::bind(&socket).unwrap();
-        let mut kept: Kept = serde_json::from_value(json!({
+        let mut kept = kept_record(json!({
             "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
             "init": {"agentCapabilities": {"loadSession": true},
                 "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}, "tools": {}, "sent": [],
-        }))
-        .unwrap();
+        }));
         if late {
             kept.init.as_object_mut().unwrap().remove("_meta");
         }
@@ -1836,11 +1830,10 @@ mod tests {
 
         let socket = dir.join("a.sock");
         let listener = UnixListener::bind(&socket).unwrap();
-        let kept = serde_json::from_value(json!({
+        let kept = kept_record(json!({
             "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend,
             "command": "fixture", "init": {}, "tools": {}, "sent": [], "pending_report": report,
-        }))
-        .unwrap();
+        }));
         let shim = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let attach = BufReader::new(&mut stream).lines().next_line().await.unwrap().unwrap();
@@ -1925,7 +1918,7 @@ mod tests {
                 {"id": "unscoped", "kind": "shell", "name": "unscoped", "startedAt": 5},
             ],
         });
-        let kept: Kept = serde_json::from_value(saved.clone()).unwrap();
+        let kept = kept_record(saved.clone());
         let serialized = serde_json::to_value(&kept).unwrap();
         assert_eq!(serialized["background"], saved["background"], "keep each scope and the old record shape");
         let kept = serde_json::from_value(serialized).unwrap();
@@ -1991,6 +1984,99 @@ mod tests {
         assert_eq!(at(0), now, "no turn recorded");
         assert_eq!(now.duration_since(at(1_000_000 - 420_000)), Duration::from_mins(7));
         assert_eq!(at(1_000_000 + 60_000), now, "a turn in the future, from a clock that moved back");
+    }
+
+    /// Where each durable field of the actor and its connection is stored: a key of the actor row (`Kept`) or of the
+    /// turn row (`Inflight`).
+    const STORED: &[(&str, Row)] = &[
+        ("init", Row::Actor("init")),
+        ("command", Row::Actor("command")),
+        ("independent_turns", Row::Actor("independent_turns")),
+        ("fast_options", Row::Actor("fast_option")),
+        ("modes", Row::Actor("modes")),
+        ("mode_set", Row::Actor("mode_set")),
+        ("renamed", Row::Actor("renamed")),
+        ("on_profile", Row::Actor("profile")),
+        ("turn_session", Row::Actor("session")),
+        ("turn_text", Row::Actor("turn_text")),
+        ("turn_entries", Row::Actor("turn_entries")),
+        ("turn_all_entries", Row::Actor("turn_all_entries")),
+        ("turn_call", Row::Actor("turn_call")),
+        ("turn", Row::Actor("turn")),
+        ("prompt_id", Row::Actor("prompt")),
+        ("seg", Row::Actor("seg")),
+        ("tools", Row::Actor("tools")),
+        ("plan_entry", Row::Actor("plan_entry")),
+        ("last_text", Row::Actor("last_text")),
+        ("turn_notes", Row::Actor("turn_notes")),
+        ("sent", Row::Actor("sent")),
+        ("agent_text", Row::Actor("agent_text")),
+        ("perms", Row::Actor("cards")),
+        ("asked", Row::Actor("cards")),
+        ("kept_cards", Row::Actor("cards")),
+        ("turn_carried", Row::Turn("hold")),
+        ("own_row", Row::Turn("own_row")),
+        ("host_turn", Row::Turn("follow_up")),
+    ];
+
+    /// What the actor row holds that isn't an actor's field: the shim's checkpoints, and what it reads from the bot's
+    /// row and its runtime as it is written.
+    const NOT_FIELDS: &[&str] = &["socket", "ack", "backend", "bot_mode", "message", "background", "pending_report"];
+
+    #[derive(Clone, Copy)]
+    enum Row {
+        Actor(&'static str),
+        Turn(&'static str),
+    }
+
+    fn keys(sample: &str) -> Vec<String> {
+        let sample: Value = serde_json::from_str(sample).unwrap();
+        sample.as_object().unwrap().keys().cloned().collect()
+    }
+
+    /// A field marked `#[handoff(durable)]` that no row stores, or a row key nothing fills, fails here.
+    #[test]
+    fn every_durable_field_has_its_place_in_a_row() {
+        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v2.json"));
+        let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v1.json"));
+        let mut durable: Vec<&str> = Actor::HANDOFF_DURABLE.iter().chain(Conn::HANDOFF_DURABLE).copied().collect();
+        let mut mapped: Vec<&str> = STORED.iter().map(|(field, _)| *field).collect();
+        durable.sort_unstable();
+        mapped.sort_unstable();
+        assert_eq!(durable, mapped, "every durable field, and only those, says where it is stored");
+        for (field, row) in STORED {
+            let (keys, key) = match row {
+                Row::Actor(key) => (&actor, key),
+                Row::Turn(key) => (&turn, key),
+            };
+            assert!(keys.iter().any(|k| k == key), "{field}: the row has no {key}");
+        }
+        let filled = |key: &String| {
+            NOT_FIELDS.contains(&key.as_str()) || STORED.iter().any(|(_, row)| matches!(row, Row::Actor(k) if k == key))
+        };
+        assert!(actor.iter().all(filled), "every key of the actor row comes from somewhere");
+    }
+
+    /// What the turn was answering (its prompt's text, the messages, the call) goes on with the turn a host takes over.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_taken_over_turn_still_answers_what_it_was_answering() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-restore", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, None).await;
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
+        let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
+        let actor = &fixture.actor;
+        assert_eq!(actor.turn_text.as_deref(), Some("Fix the tests"));
+        assert_eq!(actor.turn_entries, ["entry-user-1"]);
+        assert_eq!(actor.turn_all_entries, ["entry-user-1", "entry-run-1"]);
+        assert_eq!(actor.turn_call.as_deref(), Some("call-1"));
+        assert_eq!((actor.prompt_id, actor.turn), (Some(7), Some(3)));
     }
 
     #[test]

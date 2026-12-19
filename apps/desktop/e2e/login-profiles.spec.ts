@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
-import { addAccount, api, attach, dropLoginProfile, finishStandInSignIn, loginProfileRow, loginProfilesOf, openDetails, openLoginProfiles, openPage, standInAgent, typeMessage } from './sandbox.ts'
+import { addAccount, api, attach, dropLoginProfile, finishStandInSignIn, loginProfileRow, loginProfilesOf, NO_STAND_INS, openDetails, openLoginProfiles, openPage, standInAgent, typeMessage } from './sandbox.ts'
 
 // Both tests run on the stand-in Devin CLI of an e2e sandbox (`npm run dev -- --cdp`,
 // docs/guides/test-stack.md#stand-in-agents): its sign-in and its agent are that script, so nothing here starts a
 // real agent or touches a real account (login-profiles-real.spec.ts opens a real agent's sign-in, only when asked).
-test.skip(process.platform === 'win32', 'The stand-in agent is a script: not on Windows.')
+test.skip(process.platform === 'win32', NO_STAND_INS)
 
 const WORK = 'E2E work'
 const OWN = 'E2E default'

@@ -482,8 +482,6 @@ pub fn agent_idle_held(hub: &Hub, agent: &str, what: IdleHold) {
 #[serde(rename_all = "snake_case")]
 pub enum ConversationStart {
     Fork,
-    /// The other side is a computer this one doesn't fully trust.
-    LimitedAccess,
     /// The agent can't fork, or the chat is on a fallback agent.
     Unsupported,
     /// The bot's own chat has no session yet.

@@ -298,7 +298,7 @@ impl Actor {
         // through an update) stops first.
         let sandbox = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg);
         // The agent the turn settled on (a fallback's) may not be the one its ceiling was set for.
-        self.hold_to_ceiling();
+        self.hold_turn();
         if self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox != crate::sandbox::Profile::Off)) {
             self.kill_agent().await;
         }
@@ -381,7 +381,6 @@ impl Actor {
         } else {
             self.conn.as_ref().map_or(Instructions::FirstMessage, Conn::instructions)
         };
-        self.leave_fork_past_ceiling();
         let current = self.session_for(slot);
         // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
         let moved = std::mem::take(&mut self.model_moved);

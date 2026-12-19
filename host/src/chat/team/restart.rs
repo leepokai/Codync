@@ -9,7 +9,6 @@ use super::{
     Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, relayed, relaying_key,
     request_prompt, send_reply, under_row, visible_bot,
 };
-use crate::access::Level;
 use crate::analytics::errors::host_error;
 use crate::chat::work::thread_reply::{self, Asker};
 use crate::hub::Hub;
@@ -61,15 +60,6 @@ pub fn asking_tasks(hub: &Hub) -> HashSet<String> {
         .collect()
 }
 
-/// Counts a request from elsewhere that kept no level (`step`: where the restart read it).
-fn lost(hub: &Hub, record: &Record, step: &str) {
-    if record.level_lost() {
-        let mut properties = serde_json::Map::new();
-        properties.insert("step".into(), step.into());
-        crate::analytics::capture(hub, crate::analytics::Event::HeldLevelLost, properties);
-    }
-}
-
 /// One request left open, on its message `entry` in a conversation.
 fn settle(hub: &Arc<Hub>, entry: &Entry) {
     let Some(record) = conversation::record(hub, &entry.id) else { return };
@@ -95,13 +85,7 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     let mut lifetime = MessageLifetime::new(hub, &record.id, text, back, &name, record.hops);
     lifetime.entry = Some(entry.id.clone());
     lifetime.admitted = true;
-    let level = record.access();
-    lost(hub, &record, "request");
     let local = peer.is_none().then(|| crate::access::local_level(&hub.store));
-    let row = row_now(&record, local);
-    // An app's words: the turn on them can't message on, after a restart too.
-    let hold = Hold { away: record.away && level.is_ceiling(), ..Hold::message(level).with_row(row) };
-    (lifetime.level, lifetime.row) = (record.access(), row);
     let started = record.status == RequestStatus::Sent;
     match recipient {
         // Its threads picked up where they were, or their reports are on their way again: it waits for them.
@@ -112,7 +96,7 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
         {
             lifetime.start();
             let request =
-                BotRequest { lead: String::new(), hold, member: cfg.id, conversation: entry.bot_id.clone(), lifetime };
+                BotRequest { lead: String::new(), member: cfg.id, conversation: entry.bot_id.clone(), lifetime };
             hub.team.push(request, true);
         }
         Ok(_) if !started && local.is_some_and(|row| !row.sends()) => lifetime.end(&End::Failed(CLOSED), "failed"),
@@ -120,20 +104,17 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
         Ok(cfg) => {
             let name = peer.map_or_else(|| hub.bot_name(&record.from), |peer| peer.name);
             let who = Asker::who(asker.as_ref(), &name);
-            let prompt = request_prompt(&who, &name, &record.from, &record.id, hold.access(), text);
+            // Its side session is held to what the rules say now.
+            let level = conversation::get(&hub.store, &entry.bot_id)
+                .map_or(Access::Ask, |talk| conversation::level(hub, &talk, &cfg.id));
+            let prompt = request_prompt(&who, &name, &record.from, &record.id, level, text);
             // Not taken: the lifetime ends it, and the sender hears so.
-            if let Err(error) = lifetime.deliver(&cfg.id, &entry.bot_id, hold, prompt) {
+            if let Err(error) = lifetime.deliver(&cfg.id, &entry.bot_id, prompt) {
                 tracing::warn!(request = record.id, error = format!("{error:#}"), "couldn't send a bot request again");
             }
         }
         Err(_) => lifetime.end(&End::Failed(RECIPIENT_GONE), "failed"),
     }
-}
-
-/// What this computer's own row holds `record`'s request and its answer to after a restart: as strictly as when it was
-/// asked, and as the row `local` does now (none: not between this computer's own bots).
-fn row_now(record: &Record, local: Option<Level>) -> Access {
-    crate::access::stricter(record.row(), local.map_or(Access::Allow, Level::ceiling))
 }
 
 /// An outcome the sender's turn never took goes to that turn again, as kept.
@@ -142,23 +123,15 @@ fn relay(hub: &Hub, entry: &Entry) {
     let asker = conversation::asker(hub, &entry.id);
     let sender = sender(&record, asker.as_ref()).to_owned();
     let peer = conversation::get(&hub.store, &entry.bot_id).and_then(|c| c.conversation).and_then(|c| c.peer);
-    let local = peer.is_none().then(|| crate::access::local_level(&hub.store));
-    let row = row_now(&record, local);
     let outcome = if record.status == RequestStatus::Completed {
         Ok(hub.store.kv_get(&relaying_key(&entry.id)).unwrap_or_default())
     } else {
         Err(record.detail.clone().unwrap_or_else(|| "it ended without a reply".to_owned()))
     };
-    // An answer from elsewhere holds the turn that reads it as it did when it came in; this computer's own row
-    // doesn't apply to it, nor to this host's word that none came.
+    // Read at the sender's side of the conversation, as the rules say now.
     let elsewhere = peer.is_some() && !app_thread(hub, &record, asker.as_ref());
-    lost(hub, &record, "answer");
-    let (outcome, hold) = if elsewhere {
-        (outcome, Hold::away(record.answered_at()))
-    } else {
-        let (outcome, row) = under_row(outcome, row);
-        (outcome, Hold::message(record.access()).with_row(row))
-    };
+    let held = Hold::message(record.held.unwrap_or(Access::Allow));
+    let (outcome, hold) = under_row(outcome, super::answered_at(hub, &entry.id, &sender).joined(held));
     let reply = BotReply {
         request_id: record.id,
         quote: truncate(entry.data["text"].as_str().unwrap_or_default(), REQUEST_QUOTE_BYTES),
@@ -194,15 +167,14 @@ mod tests {
     use crate::chat::calls::context::tests::{bot, hub};
 
     /// An app's thread asking a bot here does so in the app's conversation with the bot, which has a peer: the answer
-    /// it waits for is still one of this computer's, held to the request's level after a restart, not as one from
-    /// elsewhere.
+    /// it waits for is still one of this computer's, not one from elsewhere.
     #[tokio::test]
     async fn an_apps_thread_waiting_on_a_bot_here_is_not_answered_from_elsewhere() {
         let hub = hub();
         hub.store.save_bot(&bot("b", "Bo", "/tmp")).expect("saved");
         let record = |to: &str| -> Record {
             serde_json::from_value(serde_json::json!({"id": "r", "from": "app", "to": to, "status": "completed",
-                "hops": 0, "level": "ask"}))
+                "hops": 0}))
             .expect("a record")
         };
         let asker = Asker { task_id: "t".into(), title: "T".into(), bot_id: "a".into(), app: None, to_chat: false };

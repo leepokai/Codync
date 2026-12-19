@@ -148,11 +148,7 @@ pub fn set(hub: &Hub, b: &Value) -> Result<Value> {
         |k: &str| b[k].as_str().map(str::trim).filter(|s| !s.is_empty()).with_context(|| format!("`{k}` is required"));
     let slot = hub.network.slot(b["network"].as_str())?;
     let computer = text("computer")?;
-    let peer = slot
-        .node
-        .directory()
-        .into_iter()
-        .find(|p| !p.me && p.name.eq_ignore_ascii_case(computer))
+    let peer = crate::network::calls::peer_named(&slot, computer)
         .with_context(|| format!("no computer called {computer} in {}", slot.name))?;
     let folders: Vec<String> = match &b["folders"] {
         Value::Null => Vec::new(),

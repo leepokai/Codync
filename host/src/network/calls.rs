@@ -8,7 +8,7 @@
 
 use super::{Slot, split_computer};
 use crate::hub::Hub;
-use codync_network::{Call, CallError, Caller, Calling, IncomingCall};
+use codync_network::{Call, CallError, Caller, Calling, IncomingCall, Peer};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -109,6 +109,11 @@ async fn route(hub: Arc<Hub>, incoming: Incoming) {
     }
 }
 
+/// The other computer called `name` (any case) in `slot`'s network.
+pub fn peer_named(slot: &Slot, name: &str) -> Option<Peer> {
+    slot.node.directory().into_iter().find(|p| !p.me && p.name.eq_ignore_ascii_case(name))
+}
+
 /// The node a computer's name (`vps`, or `vps.home` to name the network) is reached through, and its plain name.
 fn reach(hub: &Hub, computer: &str) -> Result<(Slot, String), CallError> {
     let (name, network) = split_computer(computer);
@@ -119,7 +124,7 @@ fn reach(hub: &Hub, computer: &str) -> Result<(Slot, String), CallError> {
     let mut found: Vec<(Slot, String)> = slots
         .into_iter()
         .filter_map(|s| {
-            let peer = s.node.directory().into_iter().find(|p| !p.me && p.name.eq_ignore_ascii_case(name))?;
+            let peer = peer_named(&s, name)?;
             Some((s, peer.name))
         })
         .collect();

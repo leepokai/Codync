@@ -35,7 +35,8 @@ fn path(what: &str) -> Value {
 
 fn tool(name: &str, description: &str, properties: &Value, required: &[&str], read_only: bool) -> Value {
     let mut required: Vec<&str> = required.to_vec();
-    if name != COMPUTERS {
+    // A copy names a computer on each side (`from`, `to`), not one for the whole call.
+    if ![COMPUTERS, COPY].contains(&name) {
         required.insert(0, "computer");
     }
     json!({
@@ -159,7 +160,10 @@ mod tests {
         for t in list {
             assert!(t.get("_meta").is_none(), "deferrable: no alwaysLoad");
             let name = t["name"].as_str().expect("named");
-            if ![COMPUTERS, COPY].contains(&name) {
+            if [COMPUTERS, COPY].contains(&name) {
+                let required = t["inputSchema"]["required"].as_array().expect("a list");
+                assert!(!required.contains(&json!("computer")), "{name} has no top-level computer");
+            } else {
                 assert!(t["description"].as_str().expect("described").starts_with("On another computer named by"));
                 assert_eq!(t["inputSchema"]["required"][0], "computer");
             }

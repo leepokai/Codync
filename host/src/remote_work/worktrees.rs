@@ -33,6 +33,11 @@ impl Made {
     fn is_of(&self, owner: &Owner) -> bool {
         self.computer_id == owner.computer_id && self.bot == owner.bot
     }
+
+    /// Its folder is still here (Codync's sweep removes a kept one once its commits are merged).
+    fn is_here(&self) -> bool {
+        std::path::Path::new(&self.worktree.path).is_dir()
+    }
 }
 
 fn all(hub: &Hub) -> Vec<Made> {
@@ -47,7 +52,7 @@ fn save(hub: &Hub, made: &[Made]) -> Result<()> {
 pub fn covered(hub: &Hub, owner: &Owner, grant: &Grant) -> Vec<String> {
     all(hub)
         .into_iter()
-        .filter(|m| m.is_of(owner) && std::path::Path::new(&m.worktree.path).is_dir())
+        .filter(|m| m.is_of(owner) && m.is_here())
         .filter(|m| m.worktree.source.as_ref().is_some_and(|s| grant.folders.iter().any(|f| s.starts_with(f.as_str()))))
         .map(|m| m.worktree.path)
         .collect()
@@ -80,7 +85,7 @@ async fn add(hub: &Hub, owner: &Owner, folder: &str, args: &Value) -> Result<Val
     let space = {
         let made = all(hub);
         anyhow::ensure!(
-            made.iter().filter(|m| m.is_of(owner)).count() < MAX_PER_BOT,
+            made.iter().filter(|m| m.is_of(owner) && m.is_here()).count() < MAX_PER_BOT,
             "{MAX_PER_BOT} worktrees made for this bot are still here: let their threads end first"
         );
         made.iter().find(|m| m.is_of(owner)).map_or_else(|| uuid::Uuid::new_v4().to_string(), |m| m.space.clone())
@@ -89,6 +94,8 @@ async fn add(hub: &Hub, owner: &Owner, folder: &str, args: &Value) -> Result<Val
     {
         let _one = CHANGING.locked();
         let mut made = all(hub);
+        // Those whose folders the sweep removed are forgotten, so they never count against the limit.
+        made.retain(Made::is_here);
         made.push(Made {
             computer_id: owner.computer_id.clone(),
             bot: owner.bot.clone(),
@@ -141,9 +148,38 @@ mod tests {
         let grant = Grant { files: true, folders: vec![folder.clone()], ..Grant::default() };
         let task = uuid::Uuid::new_v4().to_string();
         let args = json!({"action": "add", "task": task, "title": "Fix login"});
-        let made = op(&hub, &owner, Some(folder), &args).await.expect("made");
+        let made = op(&hub, &owner, Some(folder.clone()), &args).await.expect("made");
         let path = made["path"].as_str().expect("a path").to_owned();
         assert_eq!(covered(&hub, &owner, &grant), std::slice::from_ref(&path));
+        let saved = Grant {
+            network: "n".into(),
+            computer_id: owner.computer_id.clone(),
+            computer: "laptop".into(),
+            bot: owner.bot.clone(),
+            shell: true,
+            ..grant.clone()
+        };
+        super::super::grants::set(&hub, saved).expect("granted");
+        let theirs = super::super::grant_of(&hub, &owner).expect("a grant");
+        let fence = super::super::files::Fence::new(&theirs);
+        let file = format!("{path}/notes.md");
+        super::super::files::write(&fence, &json!({"path": file, "content": "hi"})).expect("written in its worktree");
+        let read = super::super::files::read(&fence, &json!({"path": file})).expect("read in its worktree");
+        assert!(read.result.to_string().contains("hi"), "{}", read.result);
+        if cfg!(unix) {
+            let args = json!({"command": "cat notes.md", "cwd": path});
+            let call = uuid::Uuid::new_v4().to_string();
+            let ran = super::super::jobs::bash(&theirs, owner.clone(), &call, &args, std::future::pending());
+            let Ok(super::super::jobs::Ran::Answered(state)) = ran.await else { panic!("the command ran") };
+            assert_eq!(state["exitCode"], 0, "{state}");
+            assert!(state["output"].as_str().is_some_and(|o| o.contains("hi")), "{state}");
+        }
+        let elsewhere = crate::service::data_dir().join("token").to_string_lossy().into_owned();
+        assert!(
+            super::super::files::read(&fence, &json!({"path": elsewhere})).is_err(),
+            "the rest of the data folder stays private"
+        );
+        std::fs::remove_file(format!("{path}/notes.md")).expect("removed");
         let other = Owner { bot: "helper".into(), ..owner.clone() };
         assert_eq!(covered(&hub, &other, &grant), Vec::<String>::new(), "another bot's grant doesn't cover it");
         assert_eq!(
@@ -151,6 +187,19 @@ mod tests {
             Vec::<String>::new(),
             "nor once its folder left the grant"
         );
+        let mut stale = all(&hub);
+        let gone = stale[0].clone();
+        stale.extend((0..MAX_PER_BOT).map(|n| {
+            let mut m = gone.clone();
+            m.worktree.path = format!("{}-swept-{n}", gone.worktree.path);
+            m
+        }));
+        save(&hub, &stale).expect("saved");
+        let second = json!({"action": "add", "task": uuid::Uuid::new_v4().to_string(), "title": "Next"});
+        let next = op(&hub, &owner, Some(folder), &second).await.expect("swept ones don't count against the limit");
+        assert_eq!(all(&hub).len(), 2, "and are forgotten");
+        let next = next["path"].as_str().expect("a path").to_owned();
+        op(&hub, &owner, None, &json!({"action": "settle", "path": next})).await.expect("settled");
         let settled = op(&hub, &owner, None, &json!({"action": "settle", "path": path})).await.expect("settled");
         assert_eq!(settled["left"], "removed");
         assert_eq!(covered(&hub, &owner, &grant), Vec::<String>::new());

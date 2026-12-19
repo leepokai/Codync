@@ -123,7 +123,14 @@ impl Copier<'_> {
                 if rel.is_empty() { base.to_owned() } else { format!("{}/{rel}", base.trim_end_matches(['/', '\\'])) }
             };
             let (source, target) = (join(&from.path), join(&to.path));
-            let mut sink = Sink { copier: self, to, target: &target, offset: 0, pending: Vec::new() };
+            let mut sink = Sink {
+                copier: self,
+                to,
+                target: &target,
+                transfer: uuid::Uuid::new_v4().to_string(),
+                offset: 0,
+                pending: Vec::new(),
+            };
             let read = self.read(from, &source, *size, &mut sink).await;
             if let Err(why) = read {
                 sink.abort().await;
@@ -182,6 +189,8 @@ struct Sink<'a> {
     copier: &'a Copier<'a>,
     to: &'a Place,
     target: &'a str,
+    /// This file's copy, naming its partial file there.
+    transfer: String,
     offset: u64,
     pending: Vec<u8>,
 }
@@ -206,7 +215,8 @@ impl Sink<'_> {
             return Err("a copy moves at most 2 GiB".into());
         }
         let data = base64::engine::general_purpose::STANDARD.encode(piece);
-        let args = json!({"path": self.target, "offset": self.offset, "data": data, "last": last});
+        let args =
+            json!({"path": self.target, "transfer": self.transfer, "offset": self.offset, "data": data, "last": last});
         self.send(args).await?;
         self.offset += piece.len() as u64;
         Ok(())
@@ -221,7 +231,7 @@ impl Sink<'_> {
 
     /// Drops what was written of a file that couldn't be copied.
     async fn abort(&self) {
-        let _ = self.send(json!({"path": self.target, "abort": true})).await;
+        let _ = self.send(json!({"path": self.target, "transfer": self.transfer, "abort": true})).await;
     }
 }
 

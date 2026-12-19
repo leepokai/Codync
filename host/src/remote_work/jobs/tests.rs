@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(unix)]
 use crate::remote_work::grants;
 
 fn folder() -> PathBuf {
@@ -19,6 +20,7 @@ fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+#[cfg(unix)]
 fn answered(ran: Result<Ran, super::super::files::OpError>) -> Value {
     match ran {
         Ok(Ran::Answered(v)) => v,
@@ -143,4 +145,27 @@ async fn a_job_stops_when_its_folder_leaves_the_grant() {
     grants::set(&hub, granted(&other)).expect("moved");
     recheck(&hub, &here.computer_id);
     assert_eq!(jobs(&here)["jobs"], json!([]));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_job_stops_when_any_folder_its_sandbox_could_change_leaves_the_grant() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let (dir, other) = (folder(), folder());
+    let here = owner();
+    let granted = |folders: &[&std::path::Path]| Grant {
+        network: "n".into(),
+        computer_id: here.computer_id.clone(),
+        computer: "laptop".into(),
+        bot: here.bot.clone(),
+        folders: folders.iter().map(|f| f.to_string_lossy().into_owned()).collect(),
+        ..grant(&dir)
+    };
+    let both = granted(&[&dir, &other]);
+    grants::set(&hub, both.clone()).expect("granted");
+    let args = json!({"command": "sleep 30", "cwd": dir, "background": true});
+    answered(bash(&both, here.clone(), &id(), &args, std::future::pending()).await);
+    grants::set(&hub, granted(&[&dir])).expect("narrowed");
+    recheck(&hub, &here.computer_id);
+    assert_eq!(jobs(&here)["jobs"], json!([]), "its sandbox could still change the folder taken away");
 }

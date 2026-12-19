@@ -90,9 +90,11 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
 
 - **Paths** are full paths on that computer, written back as `computer:/path` in every result and error. A path with
   `vps:` inside it is refused with how to call it; a missing or unknown computer too (`remote_path_mixed`).
-- **Files**: inside a granted folder by name and by where it really is (links followed), never Codync's data folder,
-  the user's credentials (the sandbox's private paths) or a change under `.git` (a hook or `core.fsmonitor` would run
-  on that computer's next `git`). `remote_read` numbers lines (2,000 from an offset, 256 KiB), sends images (scaled to
+- **Files**: inside a granted folder by name and by where it really is (links followed), never Codync's data folder
+  (but for the worktrees made there for the bot's own threads), the user's credentials (the sandbox's private paths),
+  or a change under `.git` or to anything the shell's sandbox locks in the folder (the hooks folder and config files
+  git names, `.husky`, `.vscode`, `.envrc`, `.claude`, …: they would run on that computer's next `git`, editor or agent
+  start, outside any sandbox). A copy writes each file to its own partial file beside it, never through a link. `remote_read` numbers lines (2,000 from an offset, 256 KiB), sends images (scaled to
   1,568 px), describes binaries; `remote_write` at most 1 MiB, keeping the file's mode; `remote_glob` and
   `remote_grep` follow `.gitignore` and skip `.git`.
 - **Commands** (`remote_bash`): run on that computer in a granted folder, as its user, **always in the sandbox** where
@@ -100,8 +102,8 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
   config locked, secrets in the environment dropped, Codync's data and the credentials hidden, network on). Output
   over 30 000 characters keeps its first and last 15 000. Past its `timeout` (2 min by default, at most 10) or with
   `background`, the command goes on as a **job** the bot reads and stops with `remote_job`; a job nobody read for a day
-  stops, and every job of a bot stops when its grant loses shell or the job's folder. Cancelling the tool stops the
-  command; a lost connection leaves it running as a job.
+  stops, and every job of a bot stops when its grant loses shell or any folder the job's sandbox was started with.
+  Cancelling the tool stops the command; a lost connection leaves it running as a job.
 - **Copy** (`remote_copy`): a file or folder between this computer and another, or two others, in 160 KiB pieces (at
   most 2 GiB and 20 000 files a copy, 30 minutes); written beside the target and renamed into place when whole.
 

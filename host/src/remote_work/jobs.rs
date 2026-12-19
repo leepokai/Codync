@@ -58,6 +58,8 @@ pub struct Job {
     pub owner: Owner,
     pub command: String,
     pub cwd: PathBuf,
+    /// The folders its sandbox lets it change, fixed at launch: it stops when the grant no longer holds one.
+    scope: Vec<PathBuf>,
     pub started: i64,
     pub sandboxed: bool,
     output: Mutex<Output>,
@@ -233,6 +235,7 @@ fn start(owner: Owner, id: &str, command: &str, cwd: PathBuf, grant: &Grant) -> 
         owner,
         command: command.to_owned(),
         cwd,
+        scope: folders,
         started: crate::store::now_ms(),
         sandboxed,
         output: Mutex::default(),
@@ -348,11 +351,14 @@ pub fn jobs(owner: &Owner) -> Value {
     json!({"jobs": list})
 }
 
-/// Stops `computer_id`'s jobs whose grant no longer lets them run: it went, lost shell, or no longer holds the job's
-/// folder.
+/// Stops `computer_id`'s jobs whose grant no longer lets them run: it went, lost shell, or no longer holds a folder
+/// the job's sandbox was started with (its own folder among them).
 pub fn recheck(hub: &Hub, computer_id: &str) {
     let allowed = |j: &Job| {
-        super::grant_of(hub, &j.owner).is_some_and(|g| g.shell && g.folders.iter().any(|f| j.cwd.starts_with(f)))
+        super::grant_of(hub, &j.owner).is_some_and(|g| {
+            let holds = |p: &std::path::Path| g.folders.iter().any(|f| p.starts_with(f));
+            g.shell && holds(&j.cwd) && j.scope.iter().all(|p| holds(p))
+        })
     };
     let lost: Vec<Arc<Job>> =
         JOBS.locked().values().filter(|j| j.owner.computer_id == computer_id && !allowed(j)).cloned().collect();

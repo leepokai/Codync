@@ -126,6 +126,7 @@ pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
         shell: wanted.shell,
         screen: wanted.screen,
         folders: wanted.folders,
+        made: Vec::new(),
         at: 0,
     };
     let computer_id = grant.computer_id.clone();

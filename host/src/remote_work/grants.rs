@@ -37,6 +37,10 @@ pub struct Grant {
     /// Canonical folders on this computer the file and shell tools stay in.
     #[serde(default)]
     pub folders: Vec<String>,
+    /// The worktrees made here for the bot's threads (`worktrees::covered`), in `folders` too: inside Codync's data
+    /// folder, yet the bot's to use. Worked out for each call, never saved.
+    #[serde(skip)]
+    pub made: Vec<String>,
     /// When it was last set (ms).
     #[serde(default)]
     pub at: i64,

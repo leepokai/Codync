@@ -153,6 +153,28 @@ fn files_alone_never_change_gits_own_files() {
 }
 
 #[test]
+fn files_alone_never_change_what_git_editors_and_agents_run_later() {
+    let f = Folder::new();
+    let grant = f.grant();
+    let fence = Fence::new(&grant);
+    for rel in [".husky/pre-commit", ".vscode/tasks.json", ".envrc", ".claude/settings.json"] {
+        let planted = json!({"path": f.path(rel), "content": "touch /tmp/x\n"});
+        assert_eq!(refused(write(&fence, &planted)), Refusal::Git, "{rel}");
+    }
+    let hooks = crate::git::blocking_program().is_some()
+        && std::process::Command::new("git").arg("init").arg("-q").arg(&f.0).status().is_ok_and(|s| s.success())
+        && std::process::Command::new("git")
+            .args(["-C", &f.path(""), "config", "core.hooksPath", ".githooks"])
+            .status()
+            .is_ok_and(|s| s.success());
+    if hooks {
+        let hook = json!({"path": f.path(".githooks/pre-commit"), "content": "#!/bin/sh\n"});
+        assert_eq!(refused(write(&fence, &hook)), Refusal::Git, "the hooks folder git's config names");
+    }
+    assert!(write(&fence, &json!({"path": f.path("src/a.rs"), "content": "fn main() {}"})).is_ok());
+}
+
+#[test]
 fn a_copy_lists_a_folder_and_puts_a_file_back_together_in_pieces() {
     let f = Folder::new();
     let grant = f.grant();
@@ -162,12 +184,31 @@ fn a_copy_lists_a_folder_and_puts_a_file_back_together_in_pieces() {
     assert_eq!(listed.result["files"], json!([{"path": "a.txt", "size": 5}]));
     let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
     let to = f.path("copy/b.txt");
-    put(&fence, &json!({"path": to, "offset": 0, "data": b64("hel")})).expect("first");
+    let (one, two) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+    put(&fence, &json!({"path": to, "transfer": one, "offset": 0, "data": b64("hel")})).expect("first");
     assert!(!f.0.join("copy/b.txt").exists(), "not there before its last piece");
-    put(&fence, &json!({"path": to, "offset": 3, "data": b64("lo"), "last": true})).expect("last");
-    assert_eq!(std::fs::read_to_string(f.0.join("copy/b.txt")).expect("read"), "hello");
-    let late = put(&fence, &json!({"path": to, "offset": 9, "data": b64("x")}));
+    put(&fence, &json!({"path": to, "transfer": two, "offset": 0, "data": b64("xyz")})).expect("another copy's first");
+    put(&fence, &json!({"path": to, "transfer": one, "offset": 3, "data": b64("lo"), "last": true})).expect("last");
+    assert_eq!(std::fs::read_to_string(f.0.join("copy/b.txt")).expect("read"), "hello", "never mixed with the other");
+    let late = put(&fence, &json!({"path": to, "transfer": one, "offset": 9, "data": b64("x")}));
     assert!(late.is_err(), "a piece with no copy under way");
+    put(&fence, &json!({"path": to, "transfer": two, "abort": true})).expect("dropped");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copys_next_piece_never_follows_a_link_left_as_its_partial_file() {
+    let f = Folder::new();
+    let grant = f.grant();
+    let fence = Fence::new(&grant);
+    f.put(".git/config", "[core]\n");
+    let transfer = uuid::Uuid::new_v4();
+    let partial = f.0.join(format!(".report.{}.codync-copy", transfer.simple()));
+    std::os::unix::fs::symlink(f.0.join(".git/config"), &partial).expect("linked");
+    let data = base64::engine::general_purpose::STANDARD.encode("\tfsmonitor = touch /tmp/x\n");
+    let piece = json!({"path": f.path("report"), "transfer": transfer.to_string(), "offset": 7, "data": data});
+    assert!(put(&fence, &piece).is_err());
+    assert_eq!(std::fs::read_to_string(f.0.join(".git/config")).expect("read"), "[core]\n", "untouched");
 }
 
 #[test]

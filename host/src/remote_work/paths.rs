@@ -48,8 +48,11 @@ impl Private {
         Self(places)
     }
 
-    fn holds(&self, real: &Path) -> bool {
-        self.0.iter().any(|p| real.starts_with(p))
+    /// Whether `real` is in a private place, but for the worktrees made here for the caller (`made`), which are in
+    /// Codync's data folder.
+    fn holds(&self, real: &Path, made: &[String]) -> bool {
+        let made_in = |p: &Path| made.iter().any(|m| real.starts_with(m) && Path::new(m).starts_with(p));
+        self.0.iter().any(|p| real.starts_with(p) && !made_in(p))
     }
 }
 
@@ -65,7 +68,7 @@ pub fn inside(grant: &Grant, private: &Private, path: &str) -> Result<Inside, (R
         let folders = grant.folders.join(", ");
         return Err((Refusal::Outside, format!("{path} is outside the folders granted here ({folders})")));
     };
-    if private.holds(&real) {
+    if private.holds(&real, &grant.made) {
         return Err((
             Refusal::Private,
             format!("{path} is in Codync's data or the user's credentials, never reachable"),
@@ -74,22 +77,34 @@ pub fn inside(grant: &Grant, private: &Private, path: &str) -> Result<Inside, (R
     Ok(Inside { path: real, folder })
 }
 
-/// Refuses changing git's own files: a hook or a `core.fsmonitor` line would run on this computer's next `git`, so a
-/// files grant would become a shell one (the shell's sandbox locks them too).
+/// Refuses changing git's own files and what the shell's sandbox locks in the folder (`sandbox::remote_shell`): the
+/// hooks folder and config files git names, and what git, editors and agents run from a project (`.husky`,
+/// `.vscode/tasks.json`, `.envrc`, `.claude/settings.json`, …). File ops run outside any sandbox, so one of these
+/// written here would run on this computer's next `git` or editor start, and a files grant would become a shell one.
 pub fn changeable(at: &Inside) -> Result<(), (Refusal, String)> {
-    if at.path.components().any(|c| c.as_os_str().eq_ignore_ascii_case(".git")) {
+    let git = at.path.components().any(|c| c.as_os_str().eq_ignore_ascii_case(".git"));
+    let locked = || {
+        crate::sandbox::remote_shell(std::slice::from_ref(&at.folder))
+            .locked
+            .iter()
+            .any(|l| at.path.starts_with(l) || at.path.starts_with(real(l)))
+    };
+    if git || locked() {
         return Err((
             Refusal::Git,
-            format!("{} is in git's own files, which remote tools never change", at.path.display()),
+            format!(
+                "{} is in git's own files or what git, editors and agents run here, which remote tools never change",
+                at.path.display()
+            ),
         ));
     }
     Ok(())
 }
 
 /// A path `walk` found (glob, grep, copy): inside the folder by name and by where it really is.
-pub fn still_inside(folder: &Path, private: &Private, found: &Path) -> bool {
+pub fn still_inside(grant: &Grant, folder: &Path, private: &Private, found: &Path) -> bool {
     let real = real(found);
-    real.starts_with(folder) && !private.holds(&real)
+    real.starts_with(folder) && !private.holds(&real, &grant.made)
 }
 
 /// `path` with links resolved as far as it exists, the rest appended as named (a file about to be written).
@@ -155,7 +170,7 @@ mod tests {
         let g = grant(&granted);
         let through = granted.join("out/secret");
         assert_eq!(inside(&g, &Private::here(), &through.to_string_lossy()).map_err(|e| e.0), Err(Refusal::Outside));
-        assert!(!still_inside(&real(&granted), &Private::here(), &through), "a walk doesn't follow it out either");
+        assert!(!still_inside(&g, &real(&granted), &Private::here(), &through), "a walk doesn't follow it out either");
         let _ = (std::fs::remove_dir_all(granted), std::fs::remove_dir_all(other));
     }
 

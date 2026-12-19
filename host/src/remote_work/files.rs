@@ -109,7 +109,7 @@ impl<'a> Fence<'a> {
     }
 
     pub(super) fn keeps(&self, folder: &Path, found: &Path) -> bool {
-        paths::still_inside(folder, &self.private, found)
+        paths::still_inside(self.grant, folder, &self.private, found)
     }
 }
 
@@ -420,12 +420,14 @@ pub fn get(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
     Ok(Answer { result: json!({"size": size}), data: Data::File(at.path), target })
 }
 
-/// `put {path, offset, data, last?, abort?}`: a piece (base64) of a file copied here, written beside it; the last
-/// piece renames it over the file, `abort` drops it.
+/// `put {path, transfer, offset, data, last?, abort?}`: a piece (base64) of a file copied here, written beside it in
+/// the copy's own partial file (`transfer`, its id, so two copies to one file never mix); the last piece renames it
+/// over the file, `abort` drops it.
 pub fn put(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
     let at = fence.place_to_change(args, "path")?;
     let dir = at.path.parent().context("a file needs a folder")?;
-    let partial = dir.join(format!(".{}.{PARTIAL}", file_name(&at.path)));
+    let transfer = uuid::Uuid::parse_str(&text(args, "transfer")?).context("`transfer` is the copy's id")?;
+    let partial = dir.join(format!(".{}.{}.{PARTIAL}", file_name(&at.path), transfer.simple()));
     let target = shown(&at.path);
     if args["abort"] == true {
         let _ = std::fs::remove_file(&partial);
@@ -442,8 +444,7 @@ pub fn put(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
         let _ = std::fs::remove_file(&partial);
         std::fs::OpenOptions::new().write(true).create_new(true).open(&partial)?
     } else {
-        let file =
-            std::fs::OpenOptions::new().write(true).open(&partial).context("the copy's first piece is missing")?;
+        let file = open_partial(&partial).context("the copy's first piece is missing")?;
         if file.metadata()?.len() != offset {
             let _ = std::fs::remove_file(&partial);
             return Err(anyhow!("a piece came out of order; copy again").into());
@@ -462,6 +463,29 @@ pub fn put(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
         std::fs::rename(&partial, &at.path)?;
     }
     Ok(Answer::of(json!({"at": at_now}), target))
+}
+
+/// A copy's partial file, for its next piece: never through a link, only a plain file.
+fn open_partial(path: &Path) -> Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT: the link itself, refused below
+    }
+    let file = options.open(path)?;
+    anyhow::ensure!(
+        std::fs::symlink_metadata(path)?.file_type().is_file() && file.metadata()?.is_file(),
+        "{} isn't a plain file",
+        path.display()
+    );
+    Ok(file)
 }
 
 #[cfg(test)]

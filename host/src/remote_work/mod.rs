@@ -51,8 +51,12 @@ impl Served {
 /// folders it holds too.
 pub fn grant_of(hub: &Hub, owner: &jobs::Owner) -> Option<Grant> {
     let mut grant = grants::of(hub, &owner.computer_id, &owner.bot)?;
-    let made = worktrees::covered(hub, owner, &grant);
-    grant.folders.extend(made);
+    let made: Vec<String> = worktrees::covered(hub, owner, &grant)
+        .iter()
+        .map(|m| paths::real(std::path::Path::new(m)).to_string_lossy().into_owned())
+        .collect();
+    grant.folders.extend(made.iter().cloned());
+    grant.made = made;
     Some(grant)
 }
 
@@ -168,6 +172,7 @@ pub fn set(hub: &Hub, b: &Value) -> Result<Value> {
         shell: b["shell"] == true,
         screen: b["screen"] == true,
         folders,
+        made: Vec::new(),
         at: 0,
     };
     let computer_id = grant.computer_id.clone();

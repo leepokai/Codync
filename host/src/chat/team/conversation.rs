@@ -57,7 +57,7 @@ pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
 }
 
 /// What this computer's rules let the peer `rule` names do with `bot` now.
-pub fn peer_rule(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
+fn peer_rule(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
     let Some(cfg) = hub.store.bot(bot).ok().flatten().map(|row| row.config) else { return Level::Ask };
     let handle = hub.network.handle_of(&cfg.id);
     match rule {

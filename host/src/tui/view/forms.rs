@@ -51,7 +51,7 @@ fn switch(on: bool) -> &'static str {
 fn agent_switch_value(s: Option<AgentSwitch>) -> String {
     match s {
         Some(AgentSwitch::Agent(on)) => {
-            format!("{}  · {}", on.map_or("—", switch), tr("from your agent's settings"))
+            format!("{}  · {}", on.map_or("—", switch), tr("From your agent's settings"))
         }
         s => switch(s.and_then(AgentSwitch::on) == Some(true)).to_owned(),
     }
@@ -211,9 +211,9 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             };
             [about.into_owned(), sizes].join(" ").trim_end().to_owned()
         }
-        Field::IdleCompaction => tr("Recommended. Summarizes a long chat before its cache expires.").into_owned(),
+        Field::IdleCompaction => tr("Recommended. Summarizes a long chat before its cache expires, so the next message costs less.").into_owned(),
         Field::CacheWarming => {
-            tr("Recommended off. The agent's own requests to keep its cache, which use your plan.").into_owned()
+            tr("Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.").into_owned()
         }
         Field::ThreadWorktrees => {
             tr("Threads that work at once in this repository each get their own branch.").into_owned()
@@ -929,9 +929,9 @@ mod tests {
         assert_eq!(agent_switch_value(Some(AgentSwitch::Bot(true))), switch(true));
         assert_eq!(
             agent_switch_value(Some(AgentSwitch::Agent(Some(false)))),
-            format!("{}  · from your agent's settings", switch(false))
+            format!("{}  · From your agent's settings", switch(false))
         );
-        assert_eq!(agent_switch_value(Some(AgentSwitch::Agent(None))), "—  · from your agent's settings");
+        assert_eq!(agent_switch_value(Some(AgentSwitch::Agent(None))), "—  · From your agent's settings");
     }
 
     #[test]

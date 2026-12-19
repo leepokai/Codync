@@ -102,3 +102,15 @@ test("a bot's dreaming settings read the host's defaults where it sends none or 
   assert.deepEqual([bot.dreamAgent, bot.dreamModelRule, bot.dreamModels], [null, 'cheapest', {}])
   assert.equal(normalizeBot({ id: 'b', dreamModelRule: 'perAgent' }).dreamModelRule, 'perAgent')
 })
+
+test('the cache switches are read from the bot, and only its own go back in its update', () => {
+  const bot = normalizeBot({ id: 'b', backend: 'claude', compaction: 'off', idleCompaction: false, idleCompactionFrom: 'agent', cacheWarming: true })
+  assert.deepEqual([bot.idleCompaction, bot.idleCompactionFrom, bot.cacheWarming, bot.cacheWarmingFrom], [false, 'agent', true, null])
+  const older = normalizeBot({ id: 'b', backend: 'claude' })
+  assert.deepEqual([older.idleCompaction, older.idleCompactionFrom, older.cacheWarming, older.cacheWarmingFrom], [null, null, null, null])
+  const draft = draftOf(bot)
+  assert.ok(!('idleCompaction' in draft), 'a value from the agent\'s own config is not saved as the bot\'s')
+  assert.equal(draft.cacheWarming, true)
+  assert.ok(!('idleCompaction' in draftOf(older)) && !('cacheWarming' in draftOf(older)), 'none to a host without them')
+  assert.ok(!('cacheWarming' in draftOf(normalizeBot({ id: 'b', backend: 'pi', cacheWarmingFrom: 'agent' }))), 'unknown, decided by the agent')
+})

@@ -5,9 +5,11 @@
 //! microseconds, so async callers use them directly; the one bulk read (a fresh
 //! client's catch-up) is capped per bot, and the history search runs through `spawn_blocking`.
 
+mod actions;
 mod archive;
 mod bots;
 mod devices;
+mod durable;
 mod entries;
 mod limits;
 mod memory;
@@ -16,9 +18,11 @@ mod plans;
 mod schema;
 mod workspaces;
 
+pub use actions::{ActionRow, ActionState, Move};
 pub use archive::Archived;
 pub use bots::Badge;
 pub use devices::{Device, DeviceAccount, DeviceSource, Scope};
+pub(crate) use durable::{Durable, Put, Reason, Unreadable, no_upgrade};
 pub use entries::INTERRUPTED;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{

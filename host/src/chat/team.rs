@@ -135,9 +135,10 @@ impl BotRequest {
         &self.conversation
     }
 
-    /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it.
-    pub fn complete(mut self, text: &str, shown: bool) {
-        self.lifetime.end(&End::Replied { text, shown }, "reply");
+    /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it. `held`: the
+    /// level of the turn the text came from (`Ceilings::answers_at`), a thread's as much as the side session's.
+    pub fn complete(mut self, text: &str, shown: bool, held: Access) {
+        self.lifetime.end(&End::Replied { text, shown, held }, "reply");
     }
 
     pub fn fail(mut self, error: &anyhow::Error) {
@@ -292,10 +293,10 @@ fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, asker: Option<&Aske
 }
 
 /// `replies` reached their sender's turn, or the user stopped it before they did: they stop waiting for one, so a
-/// host restart doesn't send them again. `running`: the kv row (if any) marking that turn as running
-/// (`turn.inflight`), saved in the same write, so a crash leaves the replies either to be relayed again or in a turn
-/// that resumes, never neither nor both.
-pub fn relayed(hub: &Hub, replies: &[BotReply], running: &[(String, String)]) {
+/// host restart doesn't send them again. `running`: the row (if any) marking that turn as running (`Inflight`), saved in
+/// the same write, so a crash leaves the replies either to be relayed again or in a turn that resumes, never neither
+/// nor both.
+pub(crate) fn relayed(hub: &Hub, replies: &[BotReply], running: &[crate::store::Put]) {
     let taken: Vec<(String, Value)> = replies
         .iter()
         .filter_map(|reply| reply.entry.as_deref())
@@ -470,6 +471,10 @@ impl MessageLifetime {
         }
         let properties = Map::from_iter([("how".into(), json!(how))]);
         analytics::capture(&self.hub, Event::BotRequestEnded, properties);
+        let held = match end {
+            End::Replied { held, .. } => Hold::message(*held),
+            _ => Hold::FREE,
+        };
         let outcome = match end {
             End::Replied { text, .. } => Ok(truncate(text, MAX_MESSAGE_BYTES)),
             End::Failed(why) | End::Cancelled(why) => Err((*why).to_owned()),
@@ -478,8 +483,12 @@ impl MessageLifetime {
         match &self.back {
             Back::Local { sender, origin, asker } => {
                 let origin = origin.as_deref();
-                let hold =
-                    self.entry.as_deref().map_or(Hold::message(Access::Ask), |e| answered_at(&self.hub, e, sender));
+                // The stricter of the conversation's level and the answering turn's own.
+                let hold = self
+                    .entry
+                    .as_deref()
+                    .map_or(Hold::message(Access::Ask), |e| answered_at(&self.hub, e, sender))
+                    .joined(held);
                 let (outcome, hold) = under_row(outcome, hold);
                 let reply = BotReply {
                     request_id: self.request_id.clone(),
@@ -638,7 +647,7 @@ pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args
     if name == "message_bot" {
         let (to, message) = message_args(args)?;
         if let Some(id) = conversation::answers(hub, from, turn, to, args["replyTo"].as_str())? {
-            return reply(hub, &id, message);
+            return reply(hub, &id, turn, message);
         }
     }
     match name {
@@ -712,10 +721,10 @@ fn names_bot(hub: &Hub, to: &str) -> bool {
 }
 
 /// `message`, from `turn`'s running turn, answers request `id`, which one of this computer's bots was asked.
-fn reply(hub: &Hub, id: &str, message: &str) -> Result<Value> {
+fn reply(hub: &Hub, id: &str, turn: &str, message: &str) -> Result<Value> {
     check_message(message)?;
     let request = hub.team.take(id).ok_or_else(|| anyhow!("request {id} already ended"))?;
-    request.complete(message, false);
+    request.complete(message, false, hub.ceilings.answers_at(turn));
     Ok(json!({"requestId": id, "status": RequestStatus::Completed, "note": "Delivered as your reply."}))
 }
 

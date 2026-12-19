@@ -314,17 +314,45 @@ async fn a_slash_command_expires_the_open_card_and_runs_as_its_own_message() {
     assert!(host.prompts()[1].contains("/x something"));
 }
 
-#[tokio::test]
-async fn host_restart_expires_the_open_card() {
+/// No call waits on `request_decision`'s card, so a host restart leaves it open (docs/plans/host-handoff-state.md): the
+/// next host's actor takes it back, and a press is the bot's next message. `crash`: the host is killed (SIGKILL).
+async fn restart_keeps_the_open_card(crash: bool) {
     let mut host = Host::start().await;
     let bot = host.bot().await;
-    let old = open_card(&host, &bot, "ASK Which?|Left|Right").await;
-    common::stop(&mut host.child);
+    let card = open_card(&host, &bot, "ASK Which?|Left|Right").await;
+    host.status(&bot, "idle").await;
+    if crash {
+        common::kill(&host.child.id().to_string());
+        let _ = host.child.wait();
+    } else {
+        common::stop(&mut host.child);
+    }
     let (child, base) = common::serve(&host.home).await;
     host.child = child;
     host.base = base;
-    host.wait_for(&bot, "notice", |e| e["id"] == old["id"] && e["data"]["status"] == "expired").await;
-    assert!(!host.post("respondDecision", json!({"entryId":old["id"],"option":"Left"})).await.status().is_success());
+    host.status(&bot, "idle").await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let kept = history["entries"]
+        .as_array()
+        .expect("entries is a list")
+        .iter()
+        .find(|e| e["id"] == card["id"])
+        .expect("the card is still there")
+        .clone();
+    assert_eq!(kept["data"]["status"], "pending", "{kept}");
+    host.call("respondDecision", json!({"entryId":card["id"],"option":"Left"})).await;
+    host.wait_for(&bot, "user", |e| e["data"]["from"] == "decision" && e["data"]["text"] == "Left").await;
+    host.wait_for(&bot, "notice", |e| e["id"] == card["id"] && e["data"]["status"] == "answered").await;
+}
+
+#[tokio::test]
+async fn host_restart_keeps_the_open_card() {
+    restart_keeps_the_open_card(false).await;
+}
+
+#[tokio::test]
+async fn host_crash_keeps_the_open_card() {
+    restart_keeps_the_open_card(true).await;
 }
 
 #[tokio::test]

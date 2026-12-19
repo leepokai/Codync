@@ -30,7 +30,6 @@ const savedChat = (page: Page, botId: string) => page.evaluate((botId) => {
 }, botId)
 
 test('a chat keeps its messages while a new version fetches it again, then holds what the computer has', async () => {
-  test.skip(process.platform === 'win32', 'Windows has no signal that freezes a process.')
   const { browser, page } = await attach()
   const name = `Keep chat e2e ${Date.now()}`
   const bubble = (text: string) => page.locator('.bubble', { hasText: text })

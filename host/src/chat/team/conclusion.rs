@@ -20,6 +20,7 @@ use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag};
 use crate::store::{BotConfig, EntryKind, Lane};
 use codync_agent::acp::truncate;
+use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
@@ -94,7 +95,8 @@ pub struct Conclusion {
     /// Who the other side is, as the conversation names it.
     pub from: String,
     pub text: String,
-    /// What the rules let the other side do with this side when it settled.
+    /// What the rules let the other side do with this side when it settled, or the level of the turn that said it when
+    /// that is stricter.
     pub level: Level,
     /// It carries a report of the bot's own work (its conversation with one of its threads, or a report that came
     /// home without it): the chat's turn on it alerts as a report the user waits for.
@@ -142,14 +144,18 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
         return;
     }
     // None written: what this side said since it last concluded, so nothing in between (a task's earlier report) is
-    // lost.
-    let fallback = || said_since(hub, group, bot, since.unwrap_or(0)).or_else(|| said.map(|s| written(s).0));
-    let found = said.map(written).filter(|(_, written)| *written).or_else(|| fallback().map(|text| (text, false)));
-    let Some((text, written)) = found.filter(|(text, _)| !text.trim().is_empty()) else {
+    // lost. Either is held as strictly as the turn that said it, which may have read words held further than the
+    // conversation is.
+    let turn = hub.ceilings.access(&side);
+    let wrote = said.map(written).filter(|(_, written)| *written).map(|(text, _)| (text, true, turn));
+    let found = wrote
+        .or_else(|| said_since(hub, group, bot, since.unwrap_or(0)).map(|(text, held)| (text, false, held)))
+        .or_else(|| said.map(|said| (written(said).0, false, turn)));
+    let Some((text, written, held)) = found.filter(|(text, ..)| !text.trim().is_empty()) else {
         lost(hub, &talk, Lost::NothingSaid);
         return;
     };
-    let level = conversation::level(hub, &talk, bot);
+    let level = crate::access::stricter(conversation::level(hub, &talk, bot), held);
     let from = other_side(hub, &talk, bot);
     let conclusion = Conclusion {
         conversation: group.to_owned(),
@@ -249,17 +255,19 @@ fn written(said: &str) -> (String, bool) {
     }
 }
 
-/// `bot`'s final messages in conversation `group` after entry `since`, oldest first; `None` when it said none.
-fn said_since(hub: &Hub, group: &str, bot: &str, since: i64) -> Option<String> {
+/// `bot`'s final messages in conversation `group` after entry `since`, oldest first, and the strictest level among them;
+/// `None` when it said none.
+fn said_since(hub: &Hub, group: &str, bot: &str, since: i64) -> Option<(String, Access)> {
     let lines = hub.store.history(group, i64::MAX, LAST_LINES).ok()?;
-    let mine: Vec<String> = lines
+    let (said, levels): (Vec<String>, Vec<Access>) = lines
         .into_iter()
         .filter(|e| e.seq > since && e.kind == EntryKind::Agent.as_str() && e.data["author"] == bot)
         .filter(|e| e.data["final"] == true)
-        .filter_map(|e| e.data["text"].as_str().map(|t| written(t).0))
-        .filter(|t| !t.trim().is_empty())
-        .collect();
-    (!mine.is_empty()).then(|| mine.join("\n\n"))
+        .filter_map(|e| Some((written(e.data["text"].as_str()?).0, work::level::of(&e.data))))
+        .filter(|(text, _)| !text.trim().is_empty())
+        .unzip();
+    let held = levels.into_iter().fold(Access::Allow, crate::access::stricter);
+    (!said.is_empty()).then(|| (said.join("\n\n"), held))
 }
 
 /// How `talk` names its side other than `bot`, to `bot`: a sibling thread as `bot` may see it (`work::peer`).

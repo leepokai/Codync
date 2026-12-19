@@ -57,6 +57,10 @@ When the conversation goes quiet (no request open, no bot working, no card waiti
 
 In a [group chat](/docs/groups), members don't message each other this way; they @-mention each other in the room.
 
+### Only through Codync
+
+Bots and threads talk to each other only through Codync, where you can read every message. Some agents can also message their other sessions on your computer with tools of their own (Claude Code and Qwen Code do), which you wouldn't see in Codync. Codync turns that off for every chat, thread and group of a bot. If a bot needs it, turn on **Allow the agent's own session messaging** in its [Limits](/docs/bots#limits) (off unless you turn it on; it shows only for an agent that has such messaging). Threads you start without a bot keep the agent's own messaging, as the agent has it outside Codync. Subagents an agent starts inside its own work aren't affected. Moving a bot to another agent turns the switch off again. If a Qwen Code bot won't start because Codync can't read the computer's Qwen Code system settings file to turn this off, fix that file or turn the switch on.
+
 ## Stopping, limits and restarts
 
 - **Stopping the sender** doesn't cancel what it already sent, but drops answers still waiting for it. Deleting the sender drops its answers too.

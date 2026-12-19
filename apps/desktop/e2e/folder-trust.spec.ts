@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { chmodSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { api, attach } from './sandbox.ts'
+import { api, attach, NO_STAND_INS } from './sandbox.ts'
 
 // Cursor refuses a folder it never trusted ("Workspace Trust Required"): the chat asks on a card, Not now leaves it
 // untrusted, the next message asks again, and Trust starts Cursor with its own --trust and answers the held message.
@@ -11,7 +11,7 @@ const root = resolve(__dirname, '../../..')
 const standIn = join(root, 'host/tests/fixtures/bin/cursor-agent')
 
 test('a cursor bot asks before trusting its folder, and Trust answers the held message', async () => {
-  test.skip(process.platform === 'win32', 'The stand-in agents are scripts: not on Windows.')
+  test.skip(process.platform === 'win32', NO_STAND_INS)
   test.setTimeout(120_000)
   writeFileSync(standIn, `#!/bin/sh\nexec python3 -X utf8 -u '${join(root, 'host/tests/fixtures/trust_agent.py')}' "$@"\n`)
   chmodSync(standIn, 0o755)

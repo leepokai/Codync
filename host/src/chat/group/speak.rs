@@ -204,7 +204,7 @@ fn hand_home(hub: &Hub, bot: &str, group: &str, reports: Vec<Report>) {
         if team::conclusion::report_home(hub, bot, Some(group), &report) {
             work::reported(hub, bot, std::slice::from_ref(&report.task));
         }
-        team::conversation::work_over(hub, bot, group, &report.outcome);
+        team::conversation::work_over(hub, bot, group, &report.outcome, report.access());
     }
 }
 

@@ -124,9 +124,49 @@ import UIKit
     #expect(abs(list.contentOffset.y - list.endOffset) < 1)
 }
 
+/// The keyboard's update reaches the list inside SwiftUI's update of it: laying out the rows there (each one a hosted
+/// SwiftUI view) trapped in UIKit's layout and hung long chats (PostHog: `ConversationCollectionView.layoutSubviews`
+/// under `updateViewport`). The viewport moves now and the rows wait for the next layout pass.
+@MainActor @Test func aKeyboardUpdateMovesTheListWithoutLayingOutItsRows() {
+    let list = ViewportConversationView(frame: CGRect(x: 0, y: 0, width: 390, height: 700),
+                                        collectionViewLayout: ViewportConversationLayout())
+    list.layoutIfNeeded()
+    list.contentSize = CGSize(width: 390, height: 2_000)
+    list.pinToEnd()
+    list.layouts = 0
+    list.updateViewport(frame: CGRect(x: 0, y: 0, width: 390, height: 400),
+                        insets: UIEdgeInsets(top: 0, left: 0, bottom: 300, right: 0), indicators: .zero)
+    #expect(list.layouts == 0)
+    #expect(abs(list.contentOffset.y - list.endOffset) < 1)
+}
+
+@MainActor @Test func theContainerPlacesTheListInsideAnAnimationWithoutLayingOutItsRows() {
+    let list = ViewportConversationView(frame: .zero, collectionViewLayout: ViewportConversationLayout())
+    let container = ConversationContainer(list: list)
+    container.frame = CGRect(x: 0, y: 100, width: 390, height: 600)
+    container.size = CGSize(width: 390, height: 600)
+    container.outsets = UIEdgeInsets(top: 100, left: 0, bottom: 144, right: 0)
+    container.layoutIfNeeded()
+    list.contentSize = CGSize(width: 390, height: 2_000)
+    list.layouts = 0
+    UIView.animate(withDuration: 0.3) {
+        container.size = CGSize(width: 390, height: 300)
+        container.outsets = UIEdgeInsets(top: 100, left: 0, bottom: 444, right: 0)
+        container.layoutViewport()
+    }
+    #expect(list.layouts == 0)
+    #expect(list.frame == CGRect(x: 0, y: -100, width: 390, height: 844))
+    #expect(abs(list.contentOffset.y - list.endOffset) < 1)
+}
+
 @MainActor private final class ViewportConversationView: ConversationCollectionView {
     var simulatingTouch = false
+    var layouts = 0
     override var isTracking: Bool { simulatingTouch }
+    override func layoutSubviews() {
+        layouts += 1
+        super.layoutSubviews()
+    }
 }
 
 @MainActor private final class ViewportConversationLayout: UICollectionViewLayout {

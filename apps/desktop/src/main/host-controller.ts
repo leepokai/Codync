@@ -9,7 +9,7 @@ import type { HostState, LocalHost } from '../shared/ipc'
 import { unregisterScreenAgent } from './screen'
 import { identity } from './environment'
 import { hostEnvironmentError } from '../shared/environment'
-import type { HostSetupStage } from './analytics'
+import { buildKey, healthProbe, hostProblem, slowInstallSeconds, type Health, type HealthProbe, type HostSetupStage, type SetupProblem } from '../shared/host-setup'
 
 /** `CODYNC_PORT` / `CODYNC_HOME` point the app at a dev host started with `codync-host serve`. */
 export const devPort = process.env.CODYNC_PORT ? Number(process.env.CODYNC_PORT) : null
@@ -20,26 +20,22 @@ if (identity.environment === 'dev' && (port === 19222 || resolve(dataDir) === re
 }
 export const baseURL = `http://127.0.0.1:${port}`
 
-interface Health {
-  environment?: string
-  ok?: boolean
-  computerId?: string
-  binaryPath?: string
-  binaryHash?: string
-  busy?: boolean
-  /** When another device asked this computer to update (`installHostUpdate`), if it's still waiting. */
-  updateRequested?: number | null
-}
-
 /** This app's own host; `app` tells it the app is open to carry out an update request. */
 export async function fetchHealth(url = baseURL, timeoutMs = 2000): Promise<Health | null> {
+  const probe = await probeHealth(url, timeoutMs)
+  return probe.kind === 'host' ? probe.health : null
+}
+
+/** Whether anything answers on the host's port, and whether that's a Codync host. */
+async function probeHealth(url: string, timeoutMs: number): Promise<HealthProbe> {
+  let res: Response
   try {
-    const res = await fetch(`${url}/health?app=true`, { signal: AbortSignal.timeout(timeoutMs) })
-    if (!res.ok) return null
-    return (await res.json()) as Health
+    res = await fetch(`${url}/health?app=true`, { signal: AbortSignal.timeout(timeoutMs) })
   } catch {
-    return null
+    return healthProbe(null, null)
   }
+  // A body that isn't JSON is another program's answer.
+  return healthProbe(res.status, await res.json().catch(() => null))
 }
 
 export function run(bin: string, args: string[]): Promise<{ status: number; output: string }> {
@@ -88,25 +84,30 @@ function runKeyValue(): string | null {
 
 const serviceInstalled = () => serviceDefinition() !== null
 
-/** A failed check of the host or its binary, and the `host_setup_failed` stage it counts as. */
+/** A failed check of the host's binary, and the `host_setup_failed` stage it counts as. */
 class SetupError extends Error {
   constructor(readonly stage: HostSetupStage, message: string) {
     super(message)
   }
 }
 
+/** A failure of getting a working host, without its message: what `host_setup_failed` reports. */
+export type SetupFailure = Omit<SetupProblem, 'message'>
+
 /**
  * Manages the local codync-host (binary, background service, health): bundled with the app,
- * else a Homebrew / cargo install. `setupFailed`: it couldn't get a working host;
+ * else a Homebrew / cargo install. `setupFailed`: it couldn't get a working host; `installSlow`: an install that
+ * worked took a minute or more;
  * `updateRequested`: another device asked this computer to update.
  */
-export class HostController extends EventEmitter<{ change: []; setupFailed: [stage: HostSetupStage]; updateRequested: [] }> {
+export class HostController extends EventEmitter<{ change: []; setupFailed: [failure: SetupFailure]; installSlow: [seconds: number]; updateRequested: [] }> {
   state: HostState = { kind: 'starting' }
   local: LocalHost | null = null
   private loop: NodeJS.Timeout | null = null
   private generation = 0
   private installing = false
-  private replacedStale = false
+  /** The other builds of the host this connection already replaced (`buildKey`), each once. */
+  private replaced = new Set<string>()
   private expectedHash: string | null = null
   private failures = 0
   private preparingForUpdate = false
@@ -142,8 +143,8 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
     this.emit('change')
   }
 
-  private setupFailed(stage: HostSetupStage, state: HostState) {
-    this.emit('setupFailed', stage)
+  private setupFailed(failure: SetupFailure, state: HostState) {
+    this.emit('setupFailed', failure)
     this.setState(state)
   }
 
@@ -162,7 +163,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
 
   async refresh() {
     if (this.preparingForUpdate) return
-    if (!this.binary && devPort === null) return this.setupFailed('missing_binary', { kind: 'missingBinary' })
+    if (!this.binary && devPort === null) return this.setupFailed({ stage: 'missing_binary' }, { kind: 'missingBinary' })
     if (devPort === null && prefs.get('hostRestartAfterAppUpdate') === true && serviceInstalled()) return this.install()
     if (devPort === null && !serviceInstalled()) {
       // The app is the way to run the host: set it up right away, unless the user took it out.
@@ -197,16 +198,19 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
     this.setState({ kind: 'starting' })
     try {
       await this.verifyBinary(bin)
+      const started = Date.now()
       const result = await run(bin, ['install', '--port', String(port)])
       if (result.status !== 0) {
-        this.setupFailed('install', { kind: 'failed', message: result.output || 'Install failed' })
+        this.setupFailed({ stage: 'install' }, { kind: 'failed', message: result.output || 'Install failed' })
       } else {
+        const slow = slowInstallSeconds(Date.now() - started)
+        if (slow !== null) this.emit('installSlow', slow)
         await sleep(1000)
         this.connect()
       }
     } catch (error) {
       // Only the binary's checks throw here (unreadable `compat` output too).
-      this.setupFailed(error instanceof SetupError ? error.stage : 'verify', { kind: 'failed', message: error instanceof Error ? error.message : String(error) })
+      this.setupFailed({ stage: error instanceof SetupError ? error.stage : 'verify' }, { kind: 'failed', message: error instanceof Error ? error.message : String(error) })
     } finally {
       this.installing = false
     }
@@ -217,7 +221,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
       this.setState({ kind: 'failed', message: 'Restart the manually started development host in its terminal.' })
       return
     }
-    this.replacedStale = false
+    this.replaced.clear()
     void this.install()
   }
 
@@ -310,7 +314,10 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
       } else {
         this.failures++
         // The other environment's host doesn't become this one's by waiting: shown right away.
-        if (problem.stage === 'environment' || this.failures > 5) this.setupFailed(problem.stage, { kind: 'failed', message: problem.message })
+        if (problem.stage === 'environment' || this.failures > 5) {
+          const { message, ...failure } = problem
+          this.setupFailed(failure, { kind: 'failed', message })
+        }
         else if (this.state.kind !== 'running') this.setState({ kind: 'starting' })
       }
       if (generation === this.generation) this.loop = setTimeout(tick, 5000)
@@ -323,29 +330,42 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
   }
 
   /** Attaches the local host once it answers, and again when its token or identity changed; else says why not. */
-  private async attachLocal(): Promise<SetupError | null> {
-    const health = await fetchHealth()
-    if (!health?.computerId) return new SetupError('not_responding', "The host isn't responding. See the log for details.")
-    const mismatch = hostEnvironmentError(identity.environment, health.environment)
-    if (mismatch) return new SetupError('environment', mismatch)
+  private async attachLocal(): Promise<SetupProblem | null> {
+    const probe = await probeHealth(baseURL, 2000)
     const token = await readToken()
-    if (!token) return new SetupError('not_responding', `The host is running, but its token (${join(dataDir, 'token')}) can't be read.`)
-    if (devPort === null) {
+    const bin = devPort === null ? this.binary : null
+    // An unreadable host may be a passing lock (an update, antivirus): tried again on each check.
+    if (bin && !this.expectedHash) this.expectedHash = await hashFile(bin)
+    const check = () => hostProblem({
+      probe,
+      environment: identity.environment,
+      port,
+      token,
+      tokenPath: join(dataDir, 'token'),
       // A rebuild can change the host without changing the release version.
-      const bin = this.binary
-      if (!this.expectedHash || !bin) return new SetupError('not_responding', "Couldn't read this app's host to check the one that's running.")
-      const matches = health.binaryHash === this.expectedHash && samePath(health.binaryPath, resolved(bin))
-      if (!matches) {
-        if (!this.replacedStale) {
-          this.replacedStale = true
-          void this.install()
-        }
-        return new SetupError('not_responding', "Another build of the host is running, not this app's. Try again to replace it.")
+      own: devPort === null ? { hash: bin ? this.expectedHash : null, path: bin ? resolved(bin) : '' } : null,
+      windows: isWindows,
+    })
+    let problem = check()
+    if (problem?.reason === 'other_build' && probe.kind === 'host' && bin && !this.replaced.has(buildKey(probe.health))) {
+      // This app's host may have changed since the check began (an update, a rebuild): read it again
+      // first, keeping the last good hash when it can't be read just then.
+      this.expectedHash = (await hashFile(bin)) ?? this.expectedHash
+      problem = check()
+      if (problem?.reason === 'other_build') {
+        // Replaced right away, once per build: `install` stops the old service and waits for it to exit
+        // before starting this app's. One that survives it isn't a service this app can stop.
+        this.replaced.add(buildKey(probe.health))
+        void this.install()
       }
     }
-    this.relayUpdateRequest(health)
-    if (this.local?.computerId === health.computerId && this.local.token === token) return null
-    this.setLocal({ computerId: health.computerId, baseURL, token })
+    if (problem) return problem
+    // No problem means a host answered with a token (`hostProblem`).
+    if (probe.kind !== 'host' || !token) return null
+    this.replaced.clear()
+    this.relayUpdateRequest(probe.health)
+    if (this.local?.computerId === probe.health.computerId && this.local.token === token) return null
+    this.setLocal({ computerId: probe.health.computerId, baseURL, token })
     return null
   }
 
@@ -381,9 +401,6 @@ function resolved(path: string) {
     return path
   }
 }
-
-/** Windows paths ignore case. */
-const samePath = (a: string | undefined, b: string) => (isWindows ? a?.toLowerCase() === b.toLowerCase() : a === b)
 
 /** Whether the installed service starts this binary. */
 function serviceRuns(bin: string) {

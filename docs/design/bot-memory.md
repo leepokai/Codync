@@ -194,7 +194,7 @@ per CJK character, one per four Latin characters.
 | | `MEMORY.md` | Notes |
 |---|---|---|
 | Holds | The index: one short rule or fact per line ("always …", time zone, people), or a pointer to a note | One point's detail, in a folder per topic of work (`<topic>/decisions.md`, `<topic>/feedback/`, `<topic>/reference/`; a project is a topic named after its folder), with `feedback/` and `reference/` at the top; folders about the user (`people/`, `health/`, `about-you/`) only in "yours", so a project with one of those names gets the next free slug (`health-2/`); notes a bot kept under the old slug stay where they are |
-| Cap | 400 tokens for "yours", 1,200 per bot; 150 a line | 2,000 tokens a note; no cap on how many (since 2.58.2) |
+| Size (recommended: past it a write is saved with a warning) | 400 tokens for "yours", 1,200 per bot; 150 a line | 2,000 tokens a note; no cap on how many (since 2.58.2) |
 | In the opening | In full | An index: path, description, size, within about 1,000 tokens (past it: each folder's count and the notes changed last) |
 | Names | `MEMORY.md` | `lowercase-with-dashes.md` in up to three topic folders (`health/allergies.md`), frontmatter `description:` first |
 
@@ -204,15 +204,14 @@ per CJK character, one per four Latin characters.
 | **This bot** | `<data>/bots/<id>/bot-memory/` | On; off only beside the harness's own memory (`codyncMemory`) | One bot, the work only (how the user wants it done, decisions, projects); wins over "yours" when they conflict |
 
 Active total: 1,600 tokens per opening within the caps, up to twice that after the user's own turns until dreaming
-tidies it (Hermes about 800 + 500, Claude Code's `MEMORY.md` index 200 lines, Letta blocks 5,000 characters). A file past a cap is marked in the opening and the apps, never cut.
+tidies it (Hermes about 800 + 500, Claude Code's `MEMORY.md` index 200 lines, Letta blocks 5,000 characters). A file past its size is marked in the opening and the apps. Since sizes only warn (2.65.0: refusing them was 37% and 12% of failed `edit_memory` calls), the opening is what bounds a session's start: a `MEMORY.md` past twice its size loads only its first lines that fit, and a line says how many were left out and that `read_memory` reads it whole. Unlike Hermes' silent cut, the bot is told.
 Project knowledge stays in the harness's files (`AGENTS.md`, `CLAUDE.md`) or the notes in the project's topic folder.
 
 **Memory is never full.** `MEMORY.md` relates to the notes the way a project's `CLAUDE.md` relates to its `docs/`:
 the short version in every session, with one line per topic that sums it up and points to its note
 (`Allergic to peanuts → health/allergies.md`), and the detail by topic in folders. Dreaming keeps it that way: once
-a `MEMORY.md` is nine-tenths full it moves detail out into topic notes and leaves the pointing line (see Dreaming). What the user asks a bot to remember in
-their own chat is never turned away for space: there `MEMORY.md` may grow to twice its cap until dreaming tidies
-it. Other turns stay within the cap and write what doesn't fit in a note.
+a `MEMORY.md` is nine-tenths full it moves detail out into topic notes and leaves the pointing line (see Dreaming). No write is turned away for space: a write past a size is saved and told to move detail into notes, and dreaming
+keeps each file within its size.
 
 **The file is the live copy.** The bot reads it from disk (its own tools or `read_memory`); the opening renders
 from the last recorded version, which a scan keeps current. SQLite keeps the history beside it:
@@ -250,12 +249,13 @@ recorded and the write fails. The host never reformats a file.
 These checks are deterministic code in the crate (`check`, `files::check_change`, `files::admit`), not another
 model's judgment.
 
-- **What memory may say**, on what every change brings in: no hidden characters, prompt-carrying links, planted
-  instructions (`ignore previous`, `system prompt`, `you are now`, 忽略之前, 系統提示, …), passwords, keys, ID,
-  card or account numbers; the caps (`MEMORY.md`'s doubled in the user's own turn); a note's description. Lines
-  the file already had aren't checked again, and a
-  file over its cap may still shrink, so a line the user wrote that the checks withhold never blocks the bot's
-  changes around it. The list catches known attack wording only; a planted fact in plain words passes, bounded by
+- **What memory may say**, on what every change brings in: no hidden characters, links whose query carries a prompt
+  (`prompt=`, `instructions=`), planted instructions (`ignore previous`, 忽略之前, …; "trusted source" in what
+  every session opens with), and secrets, found as values with gitleaks' own rules plus a person's (a password
+  after its label, a Luhn-valid card, a checksummed ID), never by a word: until 2.65.0 a keyword list refused
+  "API key renewal is due" and "Never put passwords in the repo" (1,044 refusals in 60 days). Sizes and a note's
+  description warn and never refuse. Lines the file already had aren't checked again, so a line the user wrote
+  that the checks withhold never blocks the bot's changes around it. The list catches known attack wording only; a planted fact in plain words passes, bounded by
   the turn rule below, the provenance the bot can't set, and dreaming's review.
 - **Who asked.** In a turn the user started in the bot's own chat, the bot may add, change and take out lines.
   In any other turn (routines, webhooks, rooms, other bots, a message the host wrote in the user's place, a thread

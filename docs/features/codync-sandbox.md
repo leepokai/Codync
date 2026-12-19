@@ -229,7 +229,7 @@ the bus, so it needs no proxy. `busctl` (sd-bus) can't talk through the proxy; l
 **The MCP token.** Codync's MCP servers run inside, so they can't read `~/.codync/token` (it is hidden). The host
 gives each sandboxed plan thread's servers a token of their own (`CODYNC_TOKEN`, an HMAC of the host's token, so it
 survives a restart and nothing is stored), bound to that thread and allowed only `chatCall`, `memoryCall`,
-`computerCall` and `computerTools`, always as that thread (`api::http`, `scoped`). The host refuses a plan thread the
+`computerCall`, `computerTools` and `awaitAction`, always as that thread (`api::http`, `scoped`). The host refuses a plan thread the
 writes among them itself (its `chat` tools are the plan tools, `edit_memory`, the computer's actions). With it an
 agent can't call `updateBot` or act as another bot.
 

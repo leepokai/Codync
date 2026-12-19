@@ -11,7 +11,7 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
 | npm | `/apps/desktop`, `/web`, `/cloud`, `/relay`, `/private-relay`, `/discord`, `/tools/agent-upstream` | `build(deps)`, `build(deps-dev)` |
 | bun | `/marketing/app-store-screenshots` | `build(deps)`, `build(deps-dev)` |
 | cargo | `/host` (the whole workspace), `/apps/screen-linux` | `build(deps)` |
-| gradle | `/apps/android` (`gradle/libs.versions.toml` and the build scripts) | `build(deps)` |
+| gradle | `/apps/android` (`gradle/libs.versions.toml`, the build scripts and the Gradle wrapper) | `build(deps)` |
 | swift | `/apps/ios/Kit` | `build(deps)` |
 | github-actions | `/` (`.github/workflows/`) | `ci(deps)` |
 
@@ -19,7 +19,11 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
 - **Into `dev`** (`target-branch: dev`), never `main`; a security update opens on `main` and is
   [moved to `dev`](#security-updates) at once.
 - **Grouped**: one pull request per folder for all its minor and patch updates (the `minor` group); each major update
-  is a pull request of its own, so its migration has room. At most 5 open pull requests per folder.
+  is a pull request of its own, so its migration has room. At most 5 open pull requests per folder. The Gradle wrapper
+  (`gradle-wrapper.properties` with its checksum, the wrapper jar and scripts) has a group of its own, `gradle-wrapper`,
+  so a new Gradle (majors included) arrives alone instead of waiting behind the Android libraries; CI's
+  `gradle/actions/setup-gradle` checks the wrapper jar against Gradle's published checksums, and
+  `distributionSha256Sum` pins the distribution.
 - **Cooldown**: Dependabot offers a release only once it is 7 days old. A freshly published version is the one most
   likely to be a hijacked or broken release (a stolen maintainer token, a malicious version, one yanked hours later),
   and those are usually caught and pulled within days, before Dependabot would ever offer it to us. Seven days is

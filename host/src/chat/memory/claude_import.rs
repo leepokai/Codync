@@ -111,7 +111,9 @@ fn bring(hub: &Hub, cfg: &BotConfig, topic: Option<&str>, note: &Note) -> Result
     let content = mf::compose_note(&note.description, &note.body);
     match mf::check_users(&name, layer, None, &content) {
         Ok(_) => {}
-        Err(refusal @ (Refusal::Secret | Refusal::Instruction | Refusal::HiddenCharacters | Refusal::PromptLink)) => {
+        Err(
+            refusal @ (Refusal::Secret(_) | Refusal::Instruction | Refusal::HiddenCharacters | Refusal::PromptLink),
+        ) => {
             return Err(refusal.code());
         }
         Err(_) => return Err("unreadable"),

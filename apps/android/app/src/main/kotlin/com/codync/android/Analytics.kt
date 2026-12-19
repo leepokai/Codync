@@ -56,7 +56,8 @@ internal object Analytics {
     /** Settings' switch; absent = on. Observable, so the switch follows it. */
     val enabled: Boolean get() = sharing
     private var prefs: SharedPreferences? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Lazy: reading Dispatchers.Main while the object loads fails in JVM unit tests with kotlinx-coroutines-test on the classpath.
+    private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
     private val http by lazy { OkHttpClient() }
     internal val pending = mutableListOf<JsonObject>()
     private var timer: Job? = null

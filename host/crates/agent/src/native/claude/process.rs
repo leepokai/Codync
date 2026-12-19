@@ -55,6 +55,8 @@ impl Process {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        #[cfg(unix)]
+        command.env_remove(crate::shim::record::ENV);
         crate::process::own_tree(&mut command);
         let mut child = command.spawn().with_context(|| format!("starting {}", bin.display()))?;
         let stdout = child.stdout.take().expect("stdout is piped");

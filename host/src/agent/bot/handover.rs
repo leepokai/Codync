@@ -46,6 +46,8 @@ pub enum Handed {
     Artifact,
     /// `request_decision`'s card.
     Decision,
+    /// An approval card of Codync's own action (`crate::actions`).
+    Approval,
     /// The user's press on a card (`respondDecision`).
     Choice,
 }

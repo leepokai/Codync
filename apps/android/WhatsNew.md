@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.65.0
 ### zh-Hant
+- 推播預設改成「Important」，thread 回覆改為安靜送達；原本「All」的會變成「Important」，要全部響請重選「All」。
 - Cursor 不肯在沒信任過的資料夾啟動時，聊天會跳卡片問你；按「信任」才用 --trust 重啟並重送，之後不再問。
 - 「網路」頁也列出預設規則，改過的會寫出原本的預設。
 - 「+」→「相機」直接在訊息框拍照並附加到訊息。
@@ -20,6 +21,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 安裝或登入 agent 的終端機斷線後會持續重連，不再幾秒就放棄。
 - 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
 ### en-US
+- Notifications default to Important and thread replies arrive silently; All moves to Important, so pick All again to hear everything.
 - Cursor asks on a card before trusting a new folder.
 - Network lists the default rules.
 - + → Camera takes a photo in the message box.

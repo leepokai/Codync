@@ -22,7 +22,7 @@ data class Computer(
     /** The badge color picked on this phone (an `AvatarPalette` id). */
     val color: String? = null,
     /** How much this computer pushes to this phone, picked on its card. */
-    val notificationLevel: NotificationLevel = NotificationLevel.All,
+    val notificationLevel: NotificationLevel = NotificationLevel.Important,
 ) {
     /** Keeps what this phone picked (color, route, push) over a newer copy from pairing or the account (iOS `keepDevicePicks`). */
     fun keepingDevicePicks(previous: Computer?): Computer =

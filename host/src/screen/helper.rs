@@ -180,7 +180,8 @@ pub async fn supervise_linux_helper(screen: Arc<Screen>) {
     loop {
         if Instant::now() >= next_look && graphical_session() {
             // A connected one too: it starts without its streaming plugins.
-            let problem = problem(&program).await;
+            let x11 = on_x11(&screen.status.locked());
+            let problem = problem(&program, x11).await;
             let health = Health { problem, accessibility: codync_computer::atspi::available().await };
             let before = std::mem::replace(&mut *screen.health.locked(), health.clone());
             if before != health {
@@ -255,8 +256,9 @@ const LOOK_AGAIN: Duration = Duration::from_mins(1);
 
 /// Why `codync-screen` can't run here, asked of itself (`--check`).
 #[cfg(target_os = "linux")]
-async fn problem(program: &std::path::Path) -> Option<Problem> {
-    let check = tokio::process::Command::new(program).arg("--check").kill_on_drop(true).output();
+async fn problem(program: &std::path::Path, x11: bool) -> Option<Problem> {
+    let check =
+        tokio::process::Command::new(program).arg("--check").args(x11.then_some("x11")).kill_on_drop(true).output();
     match tokio::time::timeout(Duration::from_secs(20), check).await {
         Ok(Ok(out)) if out.status.success() => None,
         Ok(Ok(out)) => Some(explain(&String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))),
@@ -266,6 +268,12 @@ async fn problem(program: &std::path::Path) -> Option<Problem> {
             None
         }
     }
+}
+
+/// Whether the connected helper already shows the screen through X11, so no portal package matters to it.
+#[cfg(any(target_os = "linux", all(unix, test)))]
+fn on_x11(status: &Status) -> bool {
+    status.capture && status.portal.is_none()
 }
 
 /// A failed `--check`: the package it names, or what the dynamic loader says before it even starts.

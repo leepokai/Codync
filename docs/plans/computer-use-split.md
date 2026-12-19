@@ -200,7 +200,7 @@ Each computer reports what it can do, honestly, in the shape of codync-sandbox's
 - Remote screen reasons: `helperMissing`, `gstreamerMissing`, `systemTooOld`, `notOnWindows` (until the Windows helper), `noDisplay`. Remote screen being switched off is not a capability: `enabled` stays its own field.
 - Where: in the host's screen state (`screenStatus`, the `screen` event) beside `enabled` and `computerUse`. `computerUse` stays the live "bots can act now"; `capabilities` says why or why not. Additive, so no `minApp` raise.
 - Built in the host (`screen/capability.rs`: one table of rules over plain facts), from `codync-computer` (session detection, driver present, AT-SPI bus) and the helper (connected, `protocol` match, its grants and its `status.portal`: `missing`, `remembered`, `forgotten`), so it is always current in the screen state. The types stay in the host, not the crate: half of them are about the helper and Remote screen.
-- While the helper isn't connected, the host runs `codync-screen --check` once a minute: it names the first missing GStreamer package, and what the dynamic loader prints tells a too old glibc or a missing library. No helper is started for it.
+- The host runs `codync-screen --check` once a minute (`--check x11` while the connected helper shows the X display, where no portal package counts): it names the first missing GStreamer package, and what the dynamic loader prints tells a too old glibc or a missing library. No helper is started for it.
 
 ## Client changes
 

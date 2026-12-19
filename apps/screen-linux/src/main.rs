@@ -76,7 +76,7 @@ pub struct Helper {
 async fn main() -> Result<()> {
     // The host asks whether this can run here, without starting it.
     if std::env::args().any(|arg| arg == "--check") {
-        return check::run().await;
+        return check::run(std::env::args().any(|arg| arg == "x11")).await;
     }
     tracing_subscriber::fmt()
         .with_env_filter(

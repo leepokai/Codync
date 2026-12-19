@@ -57,6 +57,7 @@ const LOCAL_ONLY: &[&str] = &[
     "networkHook",
     "manageCall",
     "memoryCall",
+    "remoteCall",
     "routineCall",
     "workflowCall",
     "awaitAction",

@@ -117,8 +117,8 @@ impl Actor {
             }
             Cmd::TaskOver => {}
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
-            Cmd::ShowAction { title, detail, action, reply } => {
-                reply.answer(|| self.show_action(&title, &detail, &action));
+            Cmd::ShowAction { kind, title, detail, action, reply } => {
+                reply.answer(|| self.show_action(kind, &title, &detail, &action));
             }
             Cmd::CardSettled { entry_id } => self.card_settled(&entry_id),
             Cmd::NewSession(by) => {

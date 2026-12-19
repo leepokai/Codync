@@ -41,6 +41,10 @@ import com.codync.android.core.CloudComputer
 import com.codync.android.core.Computer
 import com.codync.android.core.ConnectionRoute
 import com.codync.android.core.LinkState
+import com.codync.android.core.ScreenCapability
+import com.codync.android.core.ScreenState
+import com.codync.android.core.CapabilityLine
+import com.codync.android.core.capabilityLine
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -129,7 +133,7 @@ private class ComputerActions(val extensions: () -> Unit, val workflows: () -> U
 
 /**
  * The paired computer as the rows of its card: its connection and whether it's in the account, then
- * Extensions, Voice chat (its keys live on the computer), Screen, Network, MCP access (list and revoke), how long it keeps
+ * Extensions, Voice chat (its keys live on the computer), Computer use and Remote screen (what it can do, and why not), Network, MCP access (list and revoke), how long it keeps
  * threads, whether a turn every agent rests for goes out again once one resets, whether it sends push alerts here
  * (saved with the computer, so another account's computer keeps its own), how it's reached, the Codync it runs
  * (and its update) and, for a stale pairing, Remove (iOS `ComputerRows`).
@@ -140,7 +144,7 @@ private fun CardRows.computerRows(state: AppState, store: AppStore, inAccount: B
         row { RowLabel("Extensions", "square.grid.2x2", chevron = true, modifier = Modifier.plainButton(action = actions.extensions)) }
         if (state.offersWorkflows) row { WorkflowsComputerRow(state, online = true, action = actions.workflows) }
         row { RowLabel("Voice chat", "waveform", chevron = true, modifier = Modifier.plainButton(action = actions.voice)) }
-        if (state.screen != null) row { RowLabel("Screen", "display", chevron = true, modifier = Modifier.plainButton(action = actions.screen)) }
+        state.screen?.let { capabilityRows(it, actions.screen) }
         if (state.network?.shown == true) row { RowLabel("Network", NETWORK_ICON, chevron = true, modifier = Modifier.plainButton(action = actions.network)) }
         if (state.mcpAccess) row {
             RowLabel("MCP access", "key", chevron = true, modifier = Modifier.plainButton(action = actions.mcp))
@@ -157,6 +161,32 @@ private fun CardRows.computerRows(state: AppState, store: AppStore, inAccount: B
     // Kept while an update asked from here restarts the computer: its spinner says it's updating.
     if ((state.connection is LinkState.Ready || state.isUpdating) && state.hello != null) row { CodyncVersionRow(state, store::requestHostUpdate) }
     if (stale && !inAccount) row { RowLabel("Remove", "trash", Palette.danger, modifier = Modifier.plainButton(action = actions.remove)) }
+}
+
+/** What bots and viewers can do with this computer's screen; a tap on the second opens it. */
+private fun CardRows.capabilityRows(screen: ScreenState, open: () -> Unit) {
+    if (screen.capability(ScreenCapability.COMPUTER_USE) != null) row {
+        CapabilityRow("Computer use", "cursorarrow.motionlines", screen.capabilityLine(ScreenCapability.COMPUTER_USE, translator()))
+    }
+    row {
+        val remote = screen.capabilityLine(ScreenCapability.REMOTE_SCREEN, translator())
+        // Nothing to open where it can't be viewed.
+        val opens = remote?.opens != false
+        CapabilityRow("Remote screen", "display", remote, chevron = opens, modifier = Modifier.plainButton(enabled = opens, action = open))
+    }
+}
+
+/** One thing the computer can do, how it is, and under them why it isn't ready (iOS `CapabilityRow`). */
+@Composable private fun CapabilityRow(title: String, icon: String, line: CapabilityLine?, modifier: Modifier = Modifier, chevron: Boolean = false) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol(icon, size = 20.dp, tint = Palette.text) }
+            Text(tr(title), Modifier.weight(1f), style = Type.body, color = Palette.text)
+            if (line != null) Text(tr(line.value), style = Type.body, color = Palette.secondary, maxLines = 1)
+            if (chevron) Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
+        }
+        line?.why?.let { Text(it, Modifier.padding(start = 38.dp), style = Type.footnote, color = Palette.secondary) }
+    }
 }
 
 /** Workflows for this computer. Offline, or before hello offers them, the row only explains the link. */
@@ -188,7 +218,7 @@ private fun CardRows.computerRows(state: AppState, store: AppStore, inAccount: B
             if (online) MenuItem("Extensions", icon = "square.grid.2x2", action = actions.extensions) else null,
             if (online && state.offersWorkflows) MenuItem("Workflows", icon = "workflow", action = actions.workflows) else null,
             if (online) MenuItem("Voice chat", icon = "waveform", action = actions.voice) else null,
-            if (online && state.screen != null) MenuItem("Screen", icon = "display", action = actions.screen) else null,
+            if (online && state.screen != null) MenuItem("Remote screen", icon = "display", action = actions.screen) else null,
             if (online && state.network?.shown == true) MenuItem("Network", icon = NETWORK_ICON, action = actions.network) else null,
             actions.revoke?.let { MenuItem("Revoke this phone's access", icon = "lock.slash", destructive = true, divider = true, action = it) },
             if (!inAccount) MenuItem("Remove", icon = "trash", destructive = true, divider = actions.revoke == null, action = actions.remove) else null,

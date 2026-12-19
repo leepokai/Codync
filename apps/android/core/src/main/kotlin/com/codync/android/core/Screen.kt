@@ -32,8 +32,12 @@ data class ScreenState(
     val agentBot: String? = null,
     /** Bots with computer use can act here now (Windows and Linux X11/Sway: always; elsewhere once Codync Screen runs with its grants). */
     val computerUse: Boolean = false,
+    /** What this computer can do and why not; empty from a host that doesn't say. */
+    val capabilities: List<ScreenCapability> = emptyList(),
     val viewers: Int = 0,
 ) {
+    fun capability(feature: String): ScreenCapability? = capabilities.firstOrNull { it.feature == feature }
+
     val available: Boolean get() = enabled && connected && capture
     val controlReady: Boolean get() = computerUse
     val mainDisplay: ScreenDisplay? get() = displays.firstOrNull { it.main } ?: displays.firstOrNull()

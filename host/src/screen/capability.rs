@@ -40,8 +40,6 @@ pub enum Reason {
     AsksAfterRestart,
     /// No accessibility service: saved logins can't be typed.
     NoAccessibility,
-    /// Windows: administrators' windows are out of reach.
-    ElevatedWindows,
     /// cua-driver isn't installed beside the host.
     DriverMissing,
     RemoteScreenOff,
@@ -141,7 +139,7 @@ impl Facts {
         if self.os != Os::Mac && self.driver {
             return match self.os {
                 _ if !self.driver_installed => Err(Reason::DriverMissing.into()),
-                Os::Windows => Ok(Some(Reason::ElevatedWindows)),
+                Os::Windows => Ok(None),
                 _ => Ok(typing),
             };
         }
@@ -297,7 +295,7 @@ mod tests {
     #[test]
     fn where_the_host_runs_the_driver_bots_need_neither_the_helper_nor_the_switch() {
         let windows = facts(Os::Windows, true, Helper::Stopped);
-        assert_eq!(answers(&windows), [partial(Reason::ElevatedWindows), not(Reason::NotOnWindows)]);
+        assert_eq!(answers(&windows), [FULL, not(Reason::NotOnWindows)]);
         let missing = Problem { reason: Reason::GstreamerMissing, detail: Some("gstreamer1.0-nice".into()) };
         let x11 = Facts { enabled: false, ..facts(Os::Linux, true, Helper::Broken(missing)) };
         assert_eq!(answers(&x11), [FULL, not(Reason::GstreamerMissing)]);

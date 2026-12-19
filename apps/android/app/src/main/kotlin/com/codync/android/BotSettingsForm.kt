@@ -39,6 +39,8 @@ import com.codync.android.core.NotificationLevel
 import com.codync.android.core.login
 import com.codync.android.core.restOf
 import com.codync.android.core.ScreenState
+import com.codync.android.core.computerUseImpossible
+import com.codync.android.core.computerUseNote
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.serialization.json.contentOrNull
@@ -244,14 +246,10 @@ private fun CardRows.notifyRow(state: AppState, draft: BotDraft, change: (BotDra
 
 private fun CardRows.computerUseRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
     val screen = state.screen ?: return
-    row { SwitchRow("Use the computer", computerUseDetail(screen), draft.computer, { change(draft.copy(computer = it)) }) }
-}
-
-/** What turning on "Use the computer" does on this computer, or what it needs first. */
-private fun computerUseDetail(screen: ScreenState): String = when {
-    !screen.controlReady -> "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."
-    screen.available -> "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
-    else -> "Let this bot see the screen and use the mouse and keyboard."
+    row {
+        SwitchRow("Use the computer", screen.computerUseNote(translator()), draft.computer, { change(draft.copy(computer = it)) },
+            enabled = draft.computer || !screen.computerUseImpossible)
+    }
 }
 
 // Only from a host that has it (its bots say).

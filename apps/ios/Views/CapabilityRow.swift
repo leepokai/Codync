@@ -1,0 +1,41 @@
+import CodyncKit
+import SwiftUI
+
+/// One thing a computer can do, how it is, and under them why it isn't ready.
+struct CapabilityRow: View {
+    let title: String
+    let systemImage: String
+    let value: String?
+    /// Translated already.
+    let why: String?
+    let chevron: Bool
+
+    init(_ title: String, systemImage: String, value: String?, why: String?, chevron: Bool = false) {
+        self.title = title
+        self.systemImage = systemImage
+        self.value = value
+        self.why = why
+        self.chevron = chevron
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                Image(systemName: systemImage).font(.system(size: 17)).frame(width: 26)
+                Text(L10n.tr(title))
+                Spacer(minLength: 8)
+                if let value { Text(L10n.tr(value)).foregroundStyle(Palette.secondary) }
+                if chevron {
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
+                }
+            }
+            if let why {
+                Text(why).font(.footnote).foregroundStyle(Palette.secondary).padding(.leading, 38)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .foregroundStyle(Palette.text)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}

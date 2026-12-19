@@ -41,6 +41,8 @@ import com.codync.android.core.Bot
 import com.codync.android.core.LinkState
 import com.codync.android.core.ScreenSize
 import com.codync.android.core.ScreenViewport
+import com.codync.android.core.computerUseImpossible
+import com.codync.android.core.computerUseNote
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 
@@ -63,8 +65,7 @@ import com.kyant.shapes.RoundedRectangle
         state.screen?.let { screen ->
             CardSection {
                 row {
-                    SwitchRow("Use the computer", if (screen.controlReady) null else "On that computer, open Codync → Settings → Computer access to set it up first.",
-                        uses, change, enabled = online)
+                    SwitchRow("Use the computer", screen.computerUseNote(translator()), uses, change, enabled = online && (uses || !screen.computerUseImpossible))
                 }
             }
         }

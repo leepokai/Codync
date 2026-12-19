@@ -20,6 +20,8 @@ public struct ScreenState: Codable, Equatable, Sendable {
     /// Bots with computer use can act here now (Windows and Linux X11/Sway: always; elsewhere once Codync Screen runs
     /// with its grants).
     public var computerUse = false
+    /// What this computer can do and why not; empty from a host that doesn't say.
+    public var capabilities: [ScreenCapability] = []
     public var viewers = 0
 
     public init() {}
@@ -40,6 +42,7 @@ public struct ScreenState: Codable, Equatable, Sendable {
         userControl = try c.decodeIfPresent(Bool.self, forKey: .userControl) ?? false
         agentBot = try c.decodeIfPresent(String.self, forKey: .agentBot)
         computerUse = try c.decodeIfPresent(Bool.self, forKey: .computerUse) ?? false
+        capabilities = try c.decodeIfPresent([ScreenCapability].self, forKey: .capabilities) ?? []
         viewers = try c.decodeIfPresent(Int.self, forKey: .viewers) ?? 0
     }
 }
@@ -58,6 +61,10 @@ extension ScreenState {
     public var accessGuidance: String {
         if platform == "windows" {
             return "Remote screen viewing is not available on Windows yet. Bots can still use apps on that computer."
+        }
+        // What no setup there can fix.
+        if let remote = capability(.remoteScreen), remote.level == .unsupported, !remote.needsSetup, let why = remote.why(platform: platform) {
+            return ScreenCapability.sentence(why)
         }
         let setup = "On the computer, open Codync → Settings → Computer access. Permissions are set separately on each computer."
         if !enabled { return "Remote screen is off. \(setup)" }

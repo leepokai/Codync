@@ -5,7 +5,8 @@ import { Icon } from '../../components/Icon'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { fill } from '@shared/fill'
-import { controlReady, screenAvailable, screenNotice } from '../../lib/screen-state'
+import { computerUseImpossible, computerUseNote } from '../../lib/screen-capability'
+import { screenAvailable, screenNotice } from '../../lib/screen-state'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import type { BotStore } from '../../store/bot-store'
@@ -82,14 +83,15 @@ function ScreenPreview({ store, bot }: { store: BotStore; bot: Bot }) {
 
 /** Whether this bot may use the computer, switched right here (also in Settings). */
 function ComputerUse({ bot }: { bot: Bot }) {
+  const tr = useTr()
   const store = useStore()
   const screen = store.screen
   if (!screen) return null
   return (
     <div className="outlined-card details-switch">
-      <RowLabel grow label="Use the computer" detail={controlReady(screen) ? null : 'On that computer, open Codync → Settings → Computer access to set it up first.'} />
+      <RowLabel grow label="Use the computer" detail={computerUseNote(screen, tr)} />
       <HStack as="span" align="stretch" className="details-switch-control">
-        <Switch label="Use the computer" on={bot.computer} disabled={store.isOffline} onChange={(on) => store.setComputer(bot, on)} />
+        <Switch label="Use the computer" on={bot.computer} disabled={store.isOffline || (!bot.computer && computerUseImpossible(screen))} onChange={(on) => store.setComputer(bot, on)} />
       </HStack>
     </div>
   )

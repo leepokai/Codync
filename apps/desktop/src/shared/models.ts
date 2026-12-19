@@ -927,6 +927,16 @@ export interface ScreenDisplay {
   main: boolean
 }
 
+/** Whether bots can use a computer, or people view its screen, and why not. */
+export interface ScreenCapability {
+  feature: 'computerUse' | 'remoteScreen'
+  level: 'full' | 'partial' | 'unsupported'
+  /** The host's name for it; one this app doesn't know shows no explanation. */
+  reason?: string
+  /** The package or version `reason` is about. */
+  detail?: string
+}
+
 export interface ScreenState {
   /** The helper's display name in operating-system permission settings. */
   permissionApp?: string
@@ -940,6 +950,8 @@ export interface ScreenState {
   agentBot?: string | null
   /** Bots with computer use can act here (Windows: always; elsewhere Remote screen is on). */
   computerUse: boolean
+  /** What this computer can do and why not; empty from a host that doesn't say. */
+  capabilities: ScreenCapability[]
   viewers: number
 }
 
@@ -956,6 +968,7 @@ export function normalizeScreen(raw: Partial<ScreenState> | undefined | null): S
     userControl: raw.userControl ?? false,
     agentBot: raw.agentBot ?? null,
     computerUse: raw.computerUse ?? false,
+    capabilities: raw.capabilities ?? [],
     viewers: raw.viewers ?? 0,
   }
 }

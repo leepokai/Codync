@@ -71,14 +71,21 @@ impl Drop for Managed {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn managed_grant_rotation_does_not_change_the_connector_identity() {
+async fn managed_grant_rotation_and_timeout_edits_do_not_change_the_connector_identity() {
     let fixture = Managed::new().await;
     let remote = fixture.remote();
-    for _ in 0..3 {
-        fixture.send(&remote).await.unwrap();
-    }
+    fixture.send(&remote).await.unwrap();
+    update_connectors(&fixture.store, |all| {
+        all[0].tool_timeout_sec = Some(900);
+        Ok(())
+    })
+    .unwrap();
+    let target = remote.target(false, Edited::Refuse).await.unwrap();
+    assert_eq!(target.tool_timeout_sec, Some(900));
+    assert!(!target.moved);
+    fixture.send(&remote).await.unwrap();
     let seen = fixture.seen.locked();
-    assert_eq!(seen.len(), 3);
+    assert_eq!(seen.len(), 2);
     assert!(seen.iter().all(|(path, headers)| path == "/old" && headers["x-key"] == "first"));
 }
 

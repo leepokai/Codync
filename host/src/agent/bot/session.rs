@@ -16,6 +16,7 @@ use anyhow::Result;
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
+use codync_agent::mcp_timeout;
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -23,6 +24,13 @@ use std::time::{Duration, Instant};
 /// Seconds pi waits for a tool call (60 by default): past the host's own limit for any of them (`mcp::call`, the
 /// longest a team change waiting for its approval).
 const PI_CALL_TIMEOUT: u64 = crate::chat::own_action::APPROVAL_TIMEOUT.as_secs() + 60;
+
+#[derive(Default)]
+struct SessionServers {
+    servers: Vec<Value>,
+    /// The positions of emitted connectors with a budget. Built-ins and project servers only append to the list.
+    connector_timeouts: Vec<(usize, u64)>,
+}
 
 impl Actor {
     /// Renames the servers `agent`'s own config already names (`codync_agent::mcp_names`).
@@ -118,30 +126,43 @@ impl Actor {
     }
 
     /// ACP connectors, team collaboration, and optional team management and computer control.
-    pub(super) fn mcp_servers(&self) -> Result<Value> {
+    fn mcp_servers(&self) -> Result<SessionServers> {
         // An agent on its own (`BotConfig::plain`) has its own tools only, and a thread building a workflow its tools.
         if self.cfg.plain && self.cfg.workflow.is_none() {
-            return Ok(json!([]));
+            return Ok(SessionServers::default());
         }
         let Ok(exe) = std::env::current_exe() else {
             tracing::warn!("can't locate codync-host for MCP servers");
-            return Ok(json!([]));
+            return Ok(SessionServers::default());
         };
         let port = self.hub.port;
+        let mut session = SessionServers::default();
         if self.cfg.plain {
-            return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
+            session.servers.push(crate::mcp::acp_server(
+                "workflows",
+                &exe,
+                &["workflows", "--bot", &self.cfg.id],
+                port,
+            ));
+            return Ok(session);
         }
         // An outside app's sandboxed thread gets only the servers its token can call (`sandbox::Grant::allows`).
         let app = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg) == crate::sandbox::Profile::AppThread;
-        let mut servers: Vec<Value> =
-            // A plan thread gets none of the user's connectors: their tools may write elsewhere. Nor does an app's
-            // sandboxed thread: their secrets stay outside its sandbox.
-            (if self.cfg.connectors.is_empty() || self.cfg.plan || app { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
-                .iter()
-                .filter(|c| self.cfg.connectors.contains(&c.id))
-                .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
-                .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
-                .collect();
+        // Exclude connectors from plans because their tools may write elsewhere, and from app sandboxes to protect secrets.
+        if !self.cfg.connectors.is_empty() && !self.cfg.plan && !app {
+            for c in crate::market::connectors(&self.hub.store)?.iter().filter(|c| self.cfg.connectors.contains(&c.id))
+            {
+                if crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c) {
+                    continue;
+                }
+                if let Some(server) = c.acp(&exe, port, &self.cfg.id) {
+                    if let Some(seconds) = c.tool_timeout_sec {
+                        session.connector_timeouts.push((session.servers.len(), seconds));
+                    }
+                    session.servers.push(server);
+                }
+            }
+        }
         let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
@@ -162,9 +183,9 @@ impl Actor {
             if name == "chat" && self.cfg.lead && !self.cfg.is_thread() {
                 args.push("--lead");
             }
-            servers.push(crate::mcp::acp_server(name, &exe, &args, port));
+            session.servers.push(crate::mcp::acp_server(name, &exe, &args, port));
         }
-        Ok(Value::Array(servers))
+        Ok(session)
     }
 
     /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before the
@@ -313,7 +334,8 @@ impl Actor {
             let folder = std::path::Path::new(&self.cfg.cwd);
             crate::chat::work::plan::available(&self.hub, backend, self.cfg.login_profile.as_deref(), folder, at)?;
         }
-        let mut servers = self.mcp_servers()?;
+        let SessionServers { servers, connector_timeouts } = self.mcp_servers()?;
+        let mut servers = Value::Array(servers);
         self.add_project_servers(&mut servers).await;
         // Codync's servers run inside the agent's sandbox, where the data folder's token is hidden.
         if let Ok(exe) = std::env::current_exe() {
@@ -373,6 +395,10 @@ impl Actor {
         }
         self.note_agents_own_size().await;
         if self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Codex) {
+            // The handshake tells us which adapter is running. Attach each budget to its original server entry.
+            for (position, seconds) in connector_timeouts {
+                servers[position]["_meta"][mcp_timeout::META_KEY] = seconds.into();
+            }
             renamed = self.avoid_clashes(mcp_names::Agent::Codex, &mut servers).await;
         }
         // An agent on its own gets no system prompt of Codync's, and `compose` adds no first-message one.

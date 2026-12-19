@@ -16,6 +16,7 @@ pub mod config;
 pub mod events;
 pub mod footprint;
 pub mod mcp_names;
+pub mod mcp_timeout;
 pub mod models_chain;
 pub mod modes;
 pub mod native;

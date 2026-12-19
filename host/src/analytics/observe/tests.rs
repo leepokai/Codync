@@ -186,6 +186,21 @@ fn a_connector_edit_reports_how_it_ended_and_nothing_it_changed() {
 }
 
 #[test]
+fn a_connector_timeout_edit_reports_only_the_fixed_kind_and_outcome() {
+    let edit = json!({"id":"connector","toolTimeoutSec":600,"url":"https://private.invalid","command":"secret"});
+    let (event, p) = observe(&Caller::Local, "setConnectorTimeout", &edit).unwrap();
+    assert_eq!(event, Event::ConnectorUpdated);
+    let answer = answered(event, p.clone(), &json!({"connector": edit})).unwrap();
+    assert_eq!(Value::Object(answer), json!({"client":"local","kind":"tool_timeout","outcome":"saved"}));
+    let invalid = crate::market::connector_update::EditFailure::Invalid.error("untrusted input");
+    let (_, problem) = failed(event, p, &invalid).unwrap();
+    assert_eq!(
+        Value::Object(problem),
+        json!({"client":"local","kind":"tool_timeout","outcome":"failed","error":"invalid"})
+    );
+}
+
+#[test]
 fn a_bot_export_reports_its_counts_or_that_it_failed_never_the_path() {
     let (event, p) = observe(&Caller::Local, "exportBots", &json!({"path": "/Users/me/bots.zip"})).expect("tracked");
     assert_eq!(event, Event::BotsExported);

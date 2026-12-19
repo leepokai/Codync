@@ -429,7 +429,10 @@ async fn target_of(store: &Store, c: &Connector, stale: bool) -> Result<Value> {
         let o = fresh(store, c, &url, o, stale).await?;
         headers.insert("Authorization".into(), format!("Bearer {}", o.access_token));
     }
-    Ok(json!({"url":url,"connectorUrl":url,"headers":headers,"authRevision":c.auth_revision}))
+    Ok(json!({
+        "url": url, "connectorUrl": url, "headers": headers, "authRevision": c.auth_revision,
+        "toolTimeoutSec": c.tool_timeout_sec,
+    }))
 }
 
 /// `o`, or a new token when it's about to expire (or `stale`). `url`: the connector's.

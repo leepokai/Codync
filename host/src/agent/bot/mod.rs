@@ -499,7 +499,7 @@ struct Actor {
     #[handoff(derived = "the thread's task (`work::source_of`), read as the turn is taken over")]
     task_source: crate::chat::work::Source,
     /// The hold from the messages this turn handles (or restored across a restart from `Inflight`), combined with
-    /// the thread's own ceiling in `hold_to_ceiling`.
+    /// the thread's own ceiling in `hold_turn`.
     #[handoff(durable)]
     turn_carried: Option<crate::chat::team::Hold>,
     /// The running turn handles a message between this computer's own bots and threads (`Inflight::own_row`).
@@ -722,7 +722,7 @@ impl Actor {
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
         // A side session is held from the start, between its turns too (what its agent asks outside a turn).
-        self.hold_side();
+        self.hold_turn();
         self.reopen_card();
         if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;

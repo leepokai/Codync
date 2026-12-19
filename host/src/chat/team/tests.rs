@@ -1101,12 +1101,14 @@ async fn words_said_under_this_computers_own_row_carry_no_level() {
     access::set_local(&f.hub.store, access::Level::Ask).unwrap();
     let receipt = f.message("work").unwrap();
     let conversation = f.conversation(&receipt);
-    f.until(|| f.ended(&receipt, "completed") && f.idle("a") && f.idle("b")).await;
+    let side = format!("groupchat-{conversation}.a");
+    // Held by the row, the answer is read in a's side session, not its own chat.
+    f.until(|| f.prompts_of("a").len() == 1 && f.hub.runtime(&side).status == BotStatus::Idle).await;
+    assert!(f.ended(&receipt, "completed"));
     let lines = f.hub.store.history(&conversation, i64::MAX, 100).unwrap();
     let said = lines.iter().find(|e| e.data["author"] == "b").expect("b's answer");
     assert_eq!(said.data["level"], Value::Null, "{said:?}");
     let lane = Lane::main(&conversation);
-    let side = format!("groupchat-{conversation}.a");
     let params = json!({"botId": conversation, "text": "@a BLOCK on"});
     crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "send", params).await.unwrap();
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("BLOCK on"))).await;

@@ -19,7 +19,7 @@ pub(super) struct Inflight {
     /// A follow-up's turn: how many follow-ups led to it.
     pub(super) follow_up: Option<u32>,
     /// The hold of a turn held by its thread's level or a message's (`None` when unheld): its messages' part, since
-    /// the thread's own level is worked out again (`hold_to_ceiling`).
+    /// the thread's own level is worked out again (`hold_turn`).
     pub(super) hold: Option<Hold>,
     /// It handles a message between this computer's own bots and threads, so its own row holds it (`Hold::row`), at
     /// Allow too: the user may have lowered the row by the time the turn resumes ([`Self::under_row_now`]).
@@ -36,6 +36,7 @@ struct Stored {
     own_row: bool,
 }
 
+/// A [`Hold`] as stored; a thread's own level isn't, since it is worked out again (`hold_turn`).
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Held {
@@ -44,14 +45,46 @@ struct Held {
     row: String,
 }
 
+impl From<Hold> for Held {
+    fn from(hold: Hold) -> Self {
+        let word = |access| Level::of(access).word().to_owned();
+        Self { said: word(hold.said), carried: word(hold.carried), row: word(hold.row) }
+    }
+}
+
+impl TryFrom<Held> for Hold {
+    type Error = anyhow::Error;
+
+    fn try_from(held: Held) -> Result<Self> {
+        let level = |word: &str| Level::parse(word).map(Level::ceiling).ok_or_else(|| anyhow!("no level {word}"));
+        Ok(Self::thread(level(&held.said)?, level(&held.carried)?).with_row(level(&held.row)?))
+    }
+}
+
+fn background_key(bot: &str) -> String {
+    format!("background.hold.{bot}")
+}
+
+/// What holds the work `bot`'s turns left running in the background, for the turn its agent begins with it: also after
+/// a host restart its agent outlived. A row that doesn't read holds it to Ask.
+pub(super) fn background_hold(store: &Store, bot: &str) -> Hold {
+    let Some(kept) = store.kv_get(&background_key(bot)) else { return Hold::FREE };
+    let held = serde_json::from_str::<Held>(&kept).map_err(anyhow::Error::from).and_then(Hold::try_from);
+    held.unwrap_or(Hold::message(codync_network::Access::Ask))
+}
+
+/// Keeps `hold` as [`background_hold`]; [`Hold::FREE`] lets it go.
+pub(super) fn keep_background_hold(store: &Store, bot: &str, hold: Hold) -> Result<()> {
+    if hold == background_hold(store, bot) {
+        return Ok(());
+    }
+    let key = background_key(bot);
+    if hold == Hold::FREE { store.kv_delete(&key) } else { store.kv_set_json(&key, &Held::from(hold)) }
+}
+
 impl From<Inflight> for Stored {
     fn from(turn: Inflight) -> Self {
-        let word = |access| Level::of(access).word().to_owned();
-        let hold = turn.hold.filter(|hold| *hold != Hold::FREE).map(|hold| Held {
-            said: word(hold.said),
-            carried: word(hold.carried),
-            row: word(hold.row),
-        });
+        let hold = turn.hold.filter(|hold| *hold != Hold::FREE).map(Held::from);
         Self { started: turn.started, follow_up: turn.follow_up, hold, own_row: turn.own_row }
     }
 }
@@ -60,11 +93,7 @@ impl TryFrom<Stored> for Inflight {
     type Error = anyhow::Error;
 
     fn try_from(row: Stored) -> Result<Self> {
-        let level = |word: &str| Level::parse(word).map(Level::ceiling).ok_or_else(|| anyhow!("no level {word}"));
-        let hold = match row.hold {
-            Some(held) => Some(Hold::thread(level(&held.said)?, level(&held.carried)?).with_row(level(&held.row)?)),
-            None => None,
-        };
+        let hold = row.hold.map(Hold::try_from).transpose()?;
         Ok(Self { started: row.started, follow_up: row.follow_up, hold, own_row: row.own_row })
     }
 }

@@ -298,6 +298,14 @@ impl Actor {
     pub(super) fn after_turn(&mut self, done: &Done) {
         let compacting = self.settle_compaction(done);
         self.settle_summary(done);
+        // The compaction turn itself is no turn of the conversation: its usage says nothing of the cache's TTL.
+        let ttl = match (done, &self.turn_session) {
+            (Ok(answer), Some(sid)) if compacting.is_none() && self.in_main_chat() => {
+                let (sid, c) = (sid.clone(), self.conversation(sid));
+                Some(self.learn_ttl(&sid, answer, now_ms() - c.last_turn, c.compactions))
+            }
+            _ => None,
+        };
         if let Ok(answer) = done
             && answer["usage"].is_object()
         {
@@ -309,6 +317,8 @@ impl Actor {
                 cached_read = usage["cachedReadTokens"].as_u64().unwrap_or(0),
                 cached_write = usage["cachedWriteTokens"].as_u64().unwrap_or(0),
                 input = usage["inputTokens"].as_u64().unwrap_or(0),
+                life_min = ttl.map(|t| t.warm_for / 60_000),
+                source = ttl.map(|t| t.source.as_str()),
                 "turn usage"
             );
         }
@@ -329,9 +339,6 @@ impl Actor {
         if compacting.is_some() {
             self.save_conversation(&sid, &c);
             return;
-        }
-        if let Ok(answer) = done {
-            self.learn_ttl(&sid, answer, now - c.last_turn, c.compactions);
         }
         if c.rollover_declined
             && let Err(error) = self.hub.store.kv_set(&long_kept_key(&self.cfg.id), &sid)

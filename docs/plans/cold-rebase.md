@@ -384,7 +384,8 @@ Consumers:
   starts over only once the cache is surely gone), falling back to today's five minutes where nothing is known, as
   now. Both move from the per-bot `cache.life.<bot>` to the per-session record, and the old key goes (no legacy key
   kept).
-- **Turn usage log** (`turn usage` in `host.log`) adds `life` and `source`.
+- **Turn usage log** (**built**: `turn usage` in `host.log`) adds `life_min` (the session's `warm_for` after the
+  turn, in minutes) and `source`, in the bot's own chat.
 
 ## Analytics
 

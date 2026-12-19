@@ -596,6 +596,24 @@ mod tests {
         assert!(take(&hub, "b1").is_none());
     }
 
+    /// A side that said nothing lost its conclusion, unless it was asked for a report, which comes home by itself.
+    #[tokio::test]
+    async fn only_a_silent_side_with_no_report_lost_its_conclusion() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        for (report, lost) in [(false, 1), (true, 0)] {
+            let hub = hub();
+            let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+            for cfg in [&a, &b] {
+                hub.store.save_bot(cfg).expect("saved");
+            }
+            let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).expect("made");
+            hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "hi"}));
+            turn_ended(&hub, "a", &talk.id, &Ended { said: None, hops: 0, report, card_open: false, waiting: &[] });
+            let events = hub.analytics.take_events();
+            assert_eq!(events.iter().filter(|e| e["event"] == "conclusion_lost").count(), lost, "report: {report}");
+        }
+    }
+
     /// What a turn came to reaches the other side before the turn's status changes: that side may be done by then, and
     /// nothing looks again later, so its conclusion would never go home.
     #[tokio::test]

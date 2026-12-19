@@ -72,8 +72,9 @@ export interface Env {
    * "dev" marks them `env: dev` (main otherwise). */
   POSTHOG_HOST?: string;
   ANALYTICS_ENV?: string;
-  /** dev only: the first day (`YYYY-MM-DD`, UTC) idle dev accounts may be deleted; unset, they are only listed
-   * (`idle-accounts.ts`). */
+  /** dev only: "delete" lets the daily run delete idle dev accounts, from `IDLE_ACCOUNTS_DELETE_FROM` (UTC,
+   * `2027-01-18T08:10Z`) on; otherwise it only lists them (`idle-accounts.ts`). */
+  IDLE_ACCOUNTS?: string;
   IDLE_ACCOUNTS_DELETE_FROM?: string;
 }
 

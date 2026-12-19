@@ -35,7 +35,7 @@ function clerk(users: ClerkAccount[], o: { environment?: string; listStatus?: nu
   return { spy, deletes };
 }
 
-const run = (mode: IdleReport["mode"], DB: Pick<D1Database, "prepare"> = env.DB) => idleAccounts({ DB, CLERK_SECRET_KEY: KEY, IDLE_ACCOUNTS_DELETE_FROM: "2026-01-01" }, mode, now);
+const run = (mode: IdleReport["mode"], DB: Pick<D1Database, "prepare"> = env.DB) => idleAccounts({ DB, CLERK_SECRET_KEY: KEY, IDLE_ACCOUNTS_DELETE_FROM: "2026-01-01T00:00Z" }, mode, now);
 
 beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -69,11 +69,11 @@ describe("what counts as use", () => {
   });
 });
 
-it("allows deletion from 00:00 UTC of its day, never without a proper date", () => {
-  const day = Date.parse("2027-01-19T00:00:00Z");
-  expect(deletionAllowed("2027-01-19", day)).toBe(true);
-  expect(deletionAllowed("2027-01-19", day - 1)).toBe(false);
-  for (const bad of [undefined, "", "delete", "1", "2026-13-45"]) expect(deletionAllowed(bad, day)).toBe(false);
+it("allows deletion from its set minute, never without a proper time", () => {
+  const at = Date.parse("2027-01-18T08:10:00Z");
+  expect(deletionAllowed("2027-01-18T08:10Z", at)).toBe(true);
+  expect(deletionAllowed("2027-01-18T08:10Z", at - 1)).toBe(false);
+  for (const bad of [undefined, "", "delete", "1", "2026-01-01", "2026-13-45T00:00Z"]) expect(deletionAllowed(bad, at)).toBe(false);
 });
 
 describe("a run", () => {
@@ -148,18 +148,19 @@ describe("a run", () => {
 });
 
 describe("the daily cron", () => {
-  const cron = (IDLE_ACCOUNTS_DELETE_FROM?: string) =>
-    worker.scheduled(createScheduledController({ cron: "40 3 * * *" }), { ...env, CLERK_SECRET_KEY: KEY, IDLE_ACCOUNTS_DELETE_FROM });
+  const cron = (IDLE_ACCOUNTS?: string, IDLE_ACCOUNTS_DELETE_FROM?: string) =>
+    worker.scheduled(createScheduledController({ cron: "40 3 * * *" }), { ...env, CLERK_SECRET_KEY: KEY, IDLE_ACCOUNTS, IDLE_ACCOUNTS_DELETE_FROM });
 
-  it("deletes nobody before the set day, however idle, and leaves each run's report in the database", async () => {
+  it("deletes only when switched on and once the set time has come, and leaves each run's report in the database", async () => {
     const c = clerk([account("user_idle", 60)]);
-    await cron(env.IDLE_ACCOUNTS_DELETE_FROM);
-    await cron("2999-01-01");
+    await cron(env.IDLE_ACCOUNTS, "2026-01-01T00:00Z");
+    await cron("delete", "2999-01-01T00:00Z");
+    await cron("delete", "");
     expect(c.deletes()).toEqual([]);
-    await cron("2026-01-01");
+    await cron("delete", "2026-01-01T00:00Z");
     expect(c.deletes()).toEqual(["user_idle"]);
     const { results } = await env.DB.prepare("SELECT result FROM audit_events WHERE action = 'accounts.idle' ORDER BY id").all<{ result: string }>();
-    expect(results.map((r) => (JSON.parse(r.result) as IdleReport).mode)).toEqual(["report", "report", "delete"]);
+    expect(results.map((r) => (JSON.parse(r.result) as IdleReport).mode)).toEqual(["report", "report", "report", "delete"]);
   });
 });
 

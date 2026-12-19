@@ -14,9 +14,9 @@ const PAGE = 100;
  * (a Worker's limit on the free plan): two a deletion, and a few to list. */
 export const MAX_DELETIONS = 20;
 
-/** Whether the earliest deletion day (`YYYY-MM-DD`, from 00:00 UTC) has come. Unset or not a date: never. */
+/** Whether the earliest deletion time (`2027-01-18T08:10Z`) has come. Unset or written any other way: never. */
 export const deletionAllowed = (from: string | undefined, now: number) =>
-  /^\d{4}-\d{2}-\d{2}$/.test(from ?? "") && now >= Date.parse(from!);
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(from ?? "") && now >= Date.parse(from!);
 
 /** Sandboxes, CI runs and the fixed `cloud-e2e` account: made and deleted by their own tools (apps/desktop/tools). */
 const TEST_ACCOUNT = /\+clerk_test@example\.com$/i;
@@ -140,9 +140,10 @@ export async function idleAccounts(
   return report;
 }
 
-/** The dev Worker's daily run. Each leaves its report in `audit_events` (30 days), since the Worker keeps no logs. */
+/** The dev Worker's daily run: it deletes only with `IDLE_ACCOUNTS=delete`, and then not before
+ * `IDLE_ACCOUNTS_DELETE_FROM`. Each leaves its report in `audit_events` (30 days), since the Worker keeps no logs. */
 export async function idleAccountsCron(env: Env, now: number): Promise<void> {
-  const report = await idleAccounts(env, "delete", now);
+  const report = await idleAccounts(env, env.IDLE_ACCOUNTS === "delete" ? "delete" : "report", now);
   await env.DB.prepare("INSERT INTO audit_events(actor, action, target, result, created_at) VALUES ('system', 'accounts.idle', NULL, ?, ?)")
     .bind(JSON.stringify(report), now)
     .run();

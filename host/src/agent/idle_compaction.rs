@@ -34,17 +34,20 @@ pub fn wire(store: &Store, cfg: &BotConfig) -> (Value, Value) {
 }
 
 /// Reads what the user's own agent config sets, before a launch, for [`own`] and the agent's options.
+/// An agent with no idle compaction of its own clears what an earlier agent of the bot's had set.
 pub async fn read(hub: &Hub, cfg: &BotConfig, env: &[(String, String)]) {
-    if idle_compaction::native(&cfg.backend).is_none() {
-        return;
-    }
-    let claude = crate::agent::project_settings::claude_home(&hub.store, cfg);
-    let (backend, cwd, env) = (cfg.backend.clone(), cfg.cwd.clone(), env.to_vec());
-    let read = tokio::task::spawn_blocking(move || {
-        idle_compaction::users_own(&backend, &env, std::path::Path::new(&cwd), claude.as_ref())
-    })
-    .await;
-    let saved = match read.ok().flatten() {
+    let own = if idle_compaction::native(&cfg.backend).is_some() {
+        let claude = crate::agent::project_settings::claude_home(&hub.store, cfg);
+        let (backend, cwd, env) = (cfg.backend.clone(), cfg.cwd.clone(), env.to_vec());
+        let read = tokio::task::spawn_blocking(move || {
+            idle_compaction::users_own(&backend, &env, std::path::Path::new(&cwd), claude.as_ref())
+        })
+        .await;
+        read.ok().flatten()
+    } else {
+        None
+    };
+    let saved = match own {
         Some(on) => hub.store.kv_set(&own_key(&cfg.id), &on.to_string()),
         None => hub.store.kv_delete(&own_key(&cfg.id)),
     };
@@ -87,5 +90,16 @@ mod tests {
         store.kv_set(&own_key(&opencode.id), "false").expect("kv");
         assert!(!codync_compacts(&store, &opencode), "the user's own off wins");
         assert_eq!(wire(&store, &opencode), (json!(false), json!("agent")));
+    }
+
+    #[tokio::test]
+    async fn an_agent_without_its_own_clears_what_the_last_one_set() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let codex = BotConfig { idle_compaction: true, ..bot("codex", true) };
+        hub.store.kv_set(&own_key(&codex.id), "false").expect("kv");
+        read(&hub, &codex, &[]).await;
+        assert_eq!(own(&hub.store, &codex.id), None);
+        assert!(codync_compacts(&hub.store, &codex));
+        assert_eq!(wire(&hub.store, &codex), (json!(true), Value::Null));
     }
 }

@@ -101,19 +101,41 @@ pub fn users_own(id: &str, env: &[(String, String)], cwd: &Path) -> Option<bool>
 
 /// Blocking: sets agent `id`'s pings `on` for one process through its environment `env`, with any file it needs
 /// written in `dir` (a folder of the app's own). Only where [`control`] is [`Control::Switch`] and [`users_own`] is
-/// none; an agent already pinging as asked gets nothing.
+/// none; an agent already pinging as asked gets nothing. What the process would have had in the variable it uses
+/// (other overlays, the rest of an inline config) is kept; an inline config that isn't a JSON object is left as it is.
 pub fn apply(id: &str, on: bool, app: &str, env: &mut Vec<(String, String)>, dir: &Path) -> Result<()> {
     match (id, on) {
-        ("pi", false) => env.push((crate::pi::warming_var(app), "off".into())),
+        ("pi", false) => set(env, crate::pi::warming_var(app), "off".into()),
         ("omp", false) => {
             let file = dir.join("omp-no-cache-warming.yml");
             write_whole(&file, "providers:\n  cacheWarming: off\n  anthropic:\n    cacheKeepalive: false\n")?;
-            env.push((OMP_OVERLAY.into(), file.to_string_lossy().into_owned()));
+            let theirs = var(env, OMP_OVERLAY).map(|v| std::env::split_paths(&v).collect::<Vec<_>>());
+            let files = std::env::join_paths(theirs.into_iter().flatten().chain([file]))
+                .context("an overlay path holds the list separator")?;
+            set(env, OMP_OVERLAY.into(), files.to_string_lossy().into_owned());
         }
-        ("opencode", true) => env.push((OPENCODE_CONFIG.into(), r#"{"warming":true}"#.into())),
+        ("opencode", true) => {
+            let theirs = env.iter().find(|(k, _)| k == OPENCODE_CONFIG).map(|(_, v)| v.clone());
+            let theirs = theirs.or_else(|| std::env::var(OPENCODE_CONFIG).ok()).filter(|c| !c.trim().is_empty());
+            let mut config = match theirs {
+                None => Value::Object(serde_json::Map::new()),
+                Some(c) => match serde_json::from_str::<Value>(&c) {
+                    Ok(config @ Value::Object(_)) => config,
+                    _ => return Ok(()),
+                },
+            };
+            config["warming"] = Value::Bool(true);
+            set(env, OPENCODE_CONFIG.into(), config.to_string());
+        }
         _ => {}
     }
     Ok(())
+}
+
+/// Sets variable `name` in `env`, in place of any value it had there.
+fn set(env: &mut Vec<(String, String)>, name: String, value: String) {
+    env.retain(|(k, _)| *k != name);
+    env.push((name, value));
 }
 
 /// oh-my-pi's pings in one of its config files: off when either kind is off, on when either is on.
@@ -239,6 +261,31 @@ mod tests {
     }
 
     #[test]
+    fn turning_pings_on_or_off_keeps_the_rest_of_the_users_variable() {
+        let dir = scratch();
+        let provider = r#"{"provider":{"mine":{"npm":"x"}},"model":"mine/m"}"#;
+        let mut env = vec![(OPENCODE_CONFIG.to_owned(), provider.to_owned())];
+        assert_eq!(users_own("opencode", &env, &dir), None);
+        apply("opencode", true, "codync", &mut env, &dir).expect("applied");
+        assert_eq!(env.len(), 1, "replaced, not added: {env:?}");
+        let config: Value = serde_json::from_str(&env[0].1).expect("json");
+        assert_eq!(config, json!({"provider": {"mine": {"npm": "x"}}, "model": "mine/m", "warming": true}));
+
+        let mut env = vec![(OPENCODE_CONFIG.to_owned(), "not json".to_owned())];
+        apply("opencode", true, "codync", &mut env, &dir).expect("applied");
+        assert_eq!(env, [(OPENCODE_CONFIG.to_owned(), "not json".to_owned())], "left as it is");
+
+        let theirs = dir.join("theirs.yml");
+        std::fs::write(&theirs, "model: x\n").expect("write");
+        let mut env = vec![(OMP_OVERLAY.to_owned(), theirs.to_string_lossy().into_owned())];
+        apply("omp", false, "codync", &mut env, &dir).expect("applied");
+        assert_eq!(env.len(), 1, "replaced, not added: {env:?}");
+        let files: Vec<PathBuf> = std::env::split_paths(&env[0].1).collect();
+        assert_eq!(files, [theirs, dir.join("omp-no-cache-warming.yml")]);
+        std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
     fn droid_is_read_never_set() {
         let dir = scratch();
         std::fs::create_dir_all(dir.join(".factory")).expect("dir");
@@ -247,7 +294,7 @@ mod tests {
         assert_eq!(users_own("droid", &[], &dir), Some(true));
         let mut env = Vec::new();
         apply("droid", false, "codync", &mut env, &dir).expect("applied");
-        assert!(env.is_empty());
+        assert_eq!(env, Vec::<(String, String)>::new());
         std::fs::remove_dir_all(dir).expect("cleanup");
     }
 }

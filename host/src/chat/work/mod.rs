@@ -305,9 +305,10 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 
 /// What `thread`, one of bot `cfg`'s, takes from it as it is now: the chain behind its head (what it was started on or
 /// switched to, else the bot's own; `fallback::chain`), with Thread settings on the threads' own; computer use and
-/// Manage the team, only while the bot has them, and its memory switches; and, unless the thread keeps its own
-/// (`tasks::own_of`), its threads' mode, Fast mode (on the agent they run on only) and when its chats are summarized
-/// (`fallback::threads`: Thread settings' where set, else the bot's; `tasks`: the bot's box).
+/// Manage the team, only while the bot has them, its memory switches, Compact while idle and Keep the cache warm; and,
+/// unless the thread keeps its own (`tasks::own_of`), its threads' mode, Fast mode (on the agent they run on only) and
+/// when its chats are summarized (`fallback::threads`: Thread settings' where set, else the bot's; `tasks`: the bot's
+/// box).
 fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
@@ -315,6 +316,8 @@ fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig
     thread.harness_memory = cfg.harness_memory;
     thread.codync_memory = cfg.codync_memory;
     thread.remember_person = cfg.remember_person;
+    thread.idle_compaction = cfg.idle_compaction;
+    thread.cache_warming = cfg.cache_warming;
     let chain = crate::agent::fallback::threads(cfg);
     let own = tasks::own_of(tasks, &thread.id);
     crate::agent::fallback::chain::follow(thread, &chain);
@@ -441,7 +444,7 @@ fn align_threads(hub: &Hub) {
             if moved && !was.plan {
                 analytics::thread_fallbacks_stale(hub, &was.backend);
             }
-            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction);
+            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction, c.idle_compaction, c.cache_warming);
             (stale || moved || rest(&was) != rest(&aligned)).then_some(aligned)
         })
         .collect();
@@ -1479,6 +1482,29 @@ mod tests {
         hub.store.save_bot(&cfg).expect("saved");
         align_threads(&hub);
         assert_eq!(compaction(), Threshold::Tokens(300_000), "at host start too");
+    }
+
+    #[test]
+    fn a_threads_idle_compaction_and_cache_warming_follow_its_bots() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { cache_warming: true, idle_compaction: true, ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let switches = || {
+            let c = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+            (c.idle_compaction, c.cache_warming)
+        };
+
+        let off = BotConfig { cache_warming: false, idle_compaction: false, ..cfg.clone() };
+        hub.store.save_bot(&off).expect("saved");
+        bot_changed(&hub, &off);
+        assert_eq!(switches(), (false, false));
+
+        hub.store.save_bot(&cfg).expect("saved");
+        align_threads(&hub);
+        assert_eq!(switches(), (true, true), "at host start too");
     }
 
     fn working(id: &str, thread: &str) -> Task {

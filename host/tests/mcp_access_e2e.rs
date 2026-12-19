@@ -597,15 +597,15 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
         "accessLimit": "auto"});
     let launched = host.call("agentCall", call(&token, "thread_launch", args)).await;
     result(&host, launched["thread"]["taskId"].as_str().expect("a task id"), "Heard bot:").await;
-    let said = host.call("history", json!({"botId": conversation["id"]})).await;
-    let asked = |words: &str| {
-        let entries = said["entries"].as_array().expect("a list").iter();
-        let mut asked = entries.filter(|e| e["data"]["request"].is_object());
-        asked.find(|e| e["data"]["text"].as_str().is_some_and(|t| t.contains(words))).expect("the request").clone()
-    };
-    assert_eq!(asked("which queue?")["data"]["request"]["level"], "auto");
-    // Kept even at Allow: a request from elsewhere that keeps no level reads as Ask.
-    assert_eq!(asked("which cache?")["data"]["request"]["level"], "allow", "no limit of the app's own: Allow");
+    // The app's own limit is the floor of a conversation of its own, which holds every turn of Bo's side there.
+    let snapshot = host.snapshot().await;
+    let floored = snapshot["bots"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .any(|b| b["conversation"]["floor"] == "auto" && b["name"].as_str().is_some_and(|n| n.contains("AppX")));
+    assert!(floored, "a conversation floored at the app's limit");
+    assert_eq!(conversation["conversation"]["floor"], Value::Null, "the app's own talk with Bo keeps no floor");
 
     // Closed to X, Bo hears nothing; and its own bot is asked with ask_chat.
     rule(&host, "read").await;

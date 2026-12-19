@@ -19,7 +19,7 @@ pub(super) struct Inflight {
     /// A follow-up's turn: how many follow-ups led to it.
     pub(super) follow_up: Option<u32>,
     /// The hold of a turn held by its thread's level or a message's (`None` when unheld): its messages' part, since
-    /// the thread's own level is worked out again (`hold_to_ceiling`).
+    /// the thread's own level is worked out again (`hold_turn`).
     pub(super) hold: Option<Hold>,
     /// It handles a message between this computer's own bots and threads, so its own row holds it (`Hold::row`), at
     /// Allow too: the user may have lowered the row by the time the turn resumes ([`Self::under_row_now`]).
@@ -36,25 +36,55 @@ struct Stored {
     own_row: bool,
 }
 
+/// A [`Hold`] as stored; a thread's own level isn't, since it is worked out again (`hold_turn`).
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Held {
     said: String,
     carried: String,
     row: String,
-    /// Words from elsewhere hold it (`Hold::away`): what it may send stays as narrow after a restart.
-    away: bool,
+}
+
+impl From<Hold> for Held {
+    fn from(hold: Hold) -> Self {
+        let word = |access| Level::of(access).word().to_owned();
+        Self { said: word(hold.said), carried: word(hold.carried), row: word(hold.row) }
+    }
+}
+
+impl TryFrom<Held> for Hold {
+    type Error = anyhow::Error;
+
+    fn try_from(held: Held) -> Result<Self> {
+        let level = |word: &str| Level::parse(word).map(Level::ceiling).ok_or_else(|| anyhow!("no level {word}"));
+        Ok(Self::thread(level(&held.said)?, level(&held.carried)?).with_row(level(&held.row)?))
+    }
+}
+
+fn background_key(bot: &str) -> String {
+    format!("background.hold.{bot}")
+}
+
+/// What holds the work `bot`'s turns left running in the background, for the turn its agent begins with it: also after
+/// a host restart its agent outlived. A row that doesn't read holds it to Ask.
+pub(super) fn background_hold(store: &Store, bot: &str) -> Hold {
+    let Some(kept) = store.kv_get(&background_key(bot)) else { return Hold::FREE };
+    let held = serde_json::from_str::<Held>(&kept).map_err(anyhow::Error::from).and_then(Hold::try_from);
+    held.unwrap_or(Hold::message(codync_network::Access::Ask))
+}
+
+/// Keeps `hold` as [`background_hold`]; [`Hold::FREE`] lets it go.
+pub(super) fn keep_background_hold(store: &Store, bot: &str, hold: Hold) -> Result<()> {
+    if hold == background_hold(store, bot) {
+        return Ok(());
+    }
+    let key = background_key(bot);
+    if hold == Hold::FREE { store.kv_delete(&key) } else { store.kv_set_json(&key, &Held::from(hold)) }
 }
 
 impl From<Inflight> for Stored {
     fn from(turn: Inflight) -> Self {
-        let word = |access| Level::of(access).word().to_owned();
-        let hold = turn.hold.filter(|hold| *hold != Hold::FREE).map(|hold| Held {
-            said: word(hold.said),
-            carried: word(hold.carried),
-            row: word(hold.row),
-            away: hold.away,
-        });
+        let hold = turn.hold.filter(|hold| *hold != Hold::FREE).map(Held::from);
         Self { started: turn.started, follow_up: turn.follow_up, hold, own_row: turn.own_row }
     }
 }
@@ -63,21 +93,14 @@ impl TryFrom<Stored> for Inflight {
     type Error = anyhow::Error;
 
     fn try_from(row: Stored) -> Result<Self> {
-        let level = |word: &str| Level::parse(word).map(Level::ceiling).ok_or_else(|| anyhow!("no level {word}"));
-        let hold = match row.hold {
-            Some(held) => {
-                let hold = Hold::thread(level(&held.said)?, level(&held.carried)?).with_row(level(&held.row)?);
-                Some(Hold { away: held.away, ..hold })
-            }
-            None => None,
-        };
+        let hold = row.hold.map(Hold::try_from).transpose()?;
         Ok(Self { started: row.started, follow_up: row.follow_up, hold, own_row: row.own_row })
     }
 }
 
 impl Durable for Inflight {
     const KIND: &'static str = "turn";
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match (from, value) {
@@ -85,6 +108,13 @@ impl Durable for Inflight {
             (0, Value::String(mark)) => {
                 let turn = Self::parse(&mark).ok_or_else(|| anyhow!("unreadable turn mark"))?;
                 Ok(serde_json::to_value(turn)?)
+            }
+            // Version 1 also said whether words from another computer held the turn (`away`).
+            (1, mut row) => {
+                if let Some(hold) = row["hold"].as_object_mut() {
+                    hold.remove("away");
+                }
+                Ok(row)
             }
             (from, _) => crate::store::no_upgrade(Self::KIND, from),
         }
@@ -95,7 +125,6 @@ impl Inflight {
     const FOLLOW_UP: &str = "follow_up";
     const HOLD: &str = "hold";
     const ROW: &str = "row";
-    const AWAY: &str = "away";
 
     /// The turn of `bot` that is marked as running, if one is and its row reads: one that doesn't isn't resumed.
     pub(super) fn load(store: &Store, bot: &str) -> Option<Self> {
@@ -124,7 +153,7 @@ impl Inflight {
         Put::of(bot, turn.as_ref()).expect("a turn's row is plain JSON")
     }
 
-    /// An older host's mark (`<started> [follow_up N] [hold said carried] [row level] [away]`).
+    /// An older host's mark (`<started> [follow_up N] [hold said carried] [row level]`).
     fn parse(mark: &str) -> Option<Self> {
         let mut parts = mark.split(' ');
         let started = parts.next()?.parse().ok()?;
@@ -140,10 +169,6 @@ impl Inflight {
                     let said = Level::parse(parts.next()?)?.ceiling();
                     let carried = Level::parse(parts.next()?)?.ceiling();
                     hold = Some(Hold::thread(said, carried));
-                }
-                Self::AWAY => {
-                    let held = hold.unwrap_or(Hold::FREE);
-                    hold = Some(Hold { away: true, ..held });
                 }
                 Self::ROW if !own_row => {
                     own_row = true;
@@ -233,25 +258,25 @@ mod tests {
         assert_eq!(Inflight::parse("42 row sometimes"), None, "not resumed freer than it was");
         let both = round_trip("42 follow_up 2 hold allow ask");
         assert_eq!((both.follow_up, both.hold), (Some(2), Some(Hold::message(Access::Ask))));
-        // Another computer's words: what the turn may send stays as narrow after a restart.
-        assert_eq!(round_trip("42 hold allow ask away").hold, Some(Hold::away(Access::Ask)));
     }
 
     #[test]
     fn the_stored_sample_of_every_version_reads_back_whole() {
-        let sample: Value = serde_json::from_str(include_str!("../../../tests/fixtures/durable/turn/v1.json")).unwrap();
-        let read: Inflight = serde_json::from_value(sample.clone()).unwrap();
-        assert_eq!(serde_json::to_value(read).unwrap(), sample);
+        let v1: Value = serde_json::from_str(include_str!("../../../tests/fixtures/durable/turn/v1.json")).unwrap();
+        let v2: Value = serde_json::from_str(include_str!("../../../tests/fixtures/durable/turn/v2.json")).unwrap();
+        assert_eq!(Inflight::upgrade(1, v1).unwrap(), v2);
+        let read: Inflight = serde_json::from_value(v2.clone()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), v2);
         assert_eq!(read.hold.map(Hold::access), Some(Access::Ask));
     }
 
     #[test]
     fn a_level_this_host_doesnt_know_resumes_nothing() {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
-        let row = r#"{"started":42,"follow_up":null,"hold":{"said":"allow","carried":"sometimes","row":"allow","away":false},"own_row":false}"#;
+        let row = r#"{"started":42,"follow_up":null,"hold":{"said":"allow","carried":"sometimes","row":"allow"},"own_row":false}"#;
         store
             .with_immediate(|tx| {
-                tx.execute("INSERT INTO durable VALUES('turn', 'b', 1, ?1)", [row])?;
+                tx.execute("INSERT INTO durable VALUES('turn', 'b', 2, ?1)", [row])?;
                 Ok(())
             })
             .expect("a row");

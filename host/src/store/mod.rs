@@ -15,6 +15,7 @@ mod limits;
 mod memory;
 mod model;
 mod plans;
+mod remote_activity;
 mod schema;
 mod workspaces;
 
@@ -31,6 +32,7 @@ pub use model::{
     THREAD_PREFIX, WorktreeMode, is_group_chat_id, is_side_id, message_text, run_session_key,
 };
 pub use plans::Plan;
+pub use remote_activity::RemoteActivity;
 pub use schema::SCHEMA;
 
 use crate::LockExt;

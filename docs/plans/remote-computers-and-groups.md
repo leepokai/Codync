@@ -1,6 +1,8 @@
 # Working on other computers, and groups across computers
 
-**Status: proposed, not built** (2026-12-19). The owner reads it and decides whether to build. Two features, each
+**Status: being built** (2026-12-19): the owner decided to build both and answered the [decisions](#decisions-for-the-owner).
+Part A's built state is on [remote computers](../features/remote-computers.md) (A1 built); part B is built in its own
+thread. Two features, each
 built whole or not at all ([AGENTS.md](../../AGENTS.md#clean-code)): **A. Remote computers** (a bot works in a folder,
 a shell and on the screen of another of the user's computers without moving there) and **B. Groups across
 computers**. Both build on codync-network; B with one copy on the owner also needs A's calls (A.2) for member
@@ -61,8 +63,24 @@ Rejected, briefly:
 | D′. D with the agent's built-in tools turned off | superseded by the owner (2026-12-19): agents differ in whether and how they can turn them off, so it needs per-agent handling, and the bot loses its home computer |
 
 **Decided** (2026-12-19): one bot may be granted several computers, so **every remote tool takes an explicit
-`computer`** naming which one, and `remote_computers` lists the computers it may use. The server is offered when the
-bot has at least one granted computer; one server covers all of them.
+`computer`** naming which one, and `remote_computers` lists the computers it may use.
+
+**Decided** (2026-12-19, the owner, for the prompt cache: the user turns computers on and off mid-session, and the
+tool set is large): **everything about remote computers is append-only for the agent's context.**
+
+- The `remote` server's tools and their descriptions are **fixed**: the same for every bot, no computer's name or
+  grant inside a description ("On another computer named by `computer`: …"), never a `tools/list_changed`. Grants are
+  checked when a tool is called (refused with what `remote_computers` would say), never by hiding tools.
+- The server's presence doesn't depend on a grant (a server added mid-session needs a new session): it is mounted
+  for **every bot while this computer is in a codync-network with at least one other computer**, so turning a
+  computer on or off never changes a session's servers.
+- Grant and online changes reach the agent only as a note appended at the **start of its next turn**
+  (`<computers_update>`, [A.8](#a8-keeping-the-two-computers-apart)), never by rewriting the system prompt or an
+  earlier block; the session-start `<computers>` block stays as it was.
+- The tools stay **deferrable**: no `_meta {"anthropic/alwaysLoad": true}`, so Claude Code keeps them behind its tool
+  search; the `<computers>` blocks name the tools, so a deferring agent knows to search for them. `remote_screen_tools`
+  is folded into `remote_screen` (no `tool` lists them), leaving 10 tools; `remote_job` stays its own (a job's output and
+  stop read clearer apart from running a command).
 
 | Tool | Needs grant | Does |
 |---|---|---|
@@ -75,7 +93,7 @@ bot has at least one granted computer; one server covers all of them.
 | `remote_bash {computer, command, cwd, timeout?, background?}` | shell | runs a command in the remote's shell (`crates/agent/src/shell.rs`'s choice per OS); `background` returns a job id |
 | `remote_job {computer, id, action: output\|stop}` | shell | a background job's new output, or stops it |
 | `remote_copy {from: {computer?, path}, to: {computer?, path}}` | files | copies a file or folder between the home computer (no `computer`) and a remote one, or between two remotes |
-| `remote_screen_tools {computer}` / `remote_screen {computer, tool, args}` | screen | the remote's own computer-use tools (A.5) |
+| `remote_screen {computer, tool?, args?}` | screen | the remote's own computer-use tools (A.5): with no `tool`, lists them |
 
 A missing or unknown `computer` is refused with the list `remote_computers` would give.
 
@@ -136,7 +154,7 @@ per bot of another computer, **off by default**:
 | `shell` | `remote_bash`, `remote_job` with the granted folders as the working directory | files |
 | `screen` | the remote's computer use ([A.5](#a5-computer-use-on-the-remote)) | — (separate: a screen grant gives no files, files no screen) |
 
-- A grant is `{network, bot: "lead@laptop" | "*@laptop", folders: [path], files, shell, screen, sandbox}` kept by the
+- A grant is `{network, bot: "lead@laptop" | "*@laptop", folders: [path], files, shell, screen}` kept by the
   remote host (kv `remote_grants`). It names **a bot** on another computer (the user turns it on in that bot's
   Computer tab, [A.4](#a4-choosing-in-the-bots-computer-tab)). The remote checks the computer from the connection and
   takes the bot's name from the calling host: a grant to one bot holds against that host's other bots only as far as
@@ -273,11 +291,11 @@ use page and a new section on other computers) change with them.
 The home computer's sandbox ([Codync sandbox](../features/codync-sandbox.md)) holds the home agent; it can't reach the
 remote. **Proposed**: on the remote, `remote_bash` and background jobs run wrapped by codync-sandbox on that host
 (`sandbox::wrap_command`, which takes any shell line, `host/src/sandbox/mod.rs:521`): writable = the granted folders
-plus a temp folder, Codync's data folder and credentials hidden, network on. The grant's `sandbox` switch is on by
-default where the remote's `probe()` is `Full`, and the Shell toggle's explanation says what it doesn't hold where it is `Partial` or
-`Unsupported` (Windows before 11 24H2). A plan thread (and `/side`) gets only the read tools, and the remote runs them
+plus a temp folder, Codync's data folder and credentials hidden, network on. **Decided**: the sandbox is always on where the
+remote's `probe()` can hold it (no per-grant switch), and the Shell toggle's explanation says what it doesn't hold where
+it is `Partial` or `Unsupported` (Windows before 11 24H2). A plan thread (and `/side`) gets only the read tools, and the remote runs them
 as reads. This needs a sandbox profile of its own (`Profile::RemoteShell`), not tied to a `BotConfig`.
-**Decision 4**: whether the sandbox can be turned off per grant.
+(Decision 4, answered.)
 
 ## A.7 The remote folder's own files: instructions, skills, `.mcp.json`
 
@@ -304,11 +322,12 @@ this is handled by guidance and by names, not by blocking the agent's own tools:
   the model reads writes a remote place as `computer:/path` (`vps:/srv/app/x.ts`): the prompt, tool descriptions,
   every result and every error. A path with no computer is always the home computer's. A remote tool given a path that
   starts with another computer's name (`path: "vps:/srv/app"`) is answered with how to call it, not guessed.
-- **The prompt says where it is**: a `<computers>` block (built by `host/src/prompt`) at session start and when a computer
-  is turned on for the bot: "Your folder and your own tools (Read, Edit, Bash…) are on laptop. vps:/srv/app is on another
-  computer: use the `remote_*` tools there; your own tools can't see it." Each thread's brief names its remote folder
-  the same way.
-- **Tool descriptions** start with the side: "On another computer (vps, …): …".
+- **The prompt says where it is**: a `<computers>` block (built by `host/src/prompt`) at session start: "Your folder
+  and your own tools (Read, Edit, Bash…) are on laptop. vps:/srv/app is on another computer: use the `remote_*` tools
+  there (search for them if they aren't loaded); your own tools can't see it." When a computer is turned on or off, a
+  grant changes or a computer comes or goes, the next turn starts with an appended `<computers_update>` saying what
+  changed, never a rewrite of the first block. Each thread's brief names its remote folder the same way.
+- **Tool descriptions** start with the side, the same for every bot: "On another computer named by `computer`: …".
 - **Results carry the computer**: `remote_bash` returns `vps:/srv/app $ <command>` before its output, so a later local
   command isn't mistaken for one that ran there.
 - **Analytics** count the mix-ups the host can see, to know whether the guidance works: a remote tool called with a
@@ -491,6 +510,14 @@ Releases: each phase a minor bump; the crate (`codync-network`) a minor bump in 
 Additive on the wire: older apps don't show remote folders or remote members (unknown fields), so no `minApp` raise.
 
 # Decisions for the owner
+
+**Answered** (2026-12-19): 1 yes, a call kind for tools; 2 off by default per bot, any device that reaches the remote
+(a paired phone included) may grant, plus the grant request allowed on the remote; 3 three toggles, files < shell,
+screen separate; 4 the sandbox always on where available (no per-grant switch); 5 `type_login` left out; 6 a remote
+folder's `.mcp.json` never run; 7 ports not forwarded; 10 no extra screen, the Allow cards and the activity list are
+enough; the rest as proposed. A1 as built differs from A.2 in two small ways: the answer starts with a `Started`
+frame (it tells a stale connection and an old computer apart from a slow op), and a retry with the same id while the
+first still runs is refused (the remote keeps finished answers, A.9).
 
 1. **Calls on the network**: add a call kind beside letters (A.2), reversing "letters, not calls" for tools only?
 2. **Who grants**: off by default, per bot; set on the remote by a device that reaches it (a paired phone included),

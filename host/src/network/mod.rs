@@ -9,6 +9,7 @@
 //! bot requests (`chat::team::remote`).
 
 mod api;
+pub mod calls;
 mod handles;
 pub(crate) mod saved;
 pub mod sessions;
@@ -385,6 +386,7 @@ fn take_in(
     tokio::spawn(watch(hub.clone(), slot.node.changes()));
     publish(hub);
     tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), inbox));
+    calls::serve(hub, &slot);
     tracing::info!(network = slot.name, computer = slot.node.name().as_deref().unwrap_or("(none yet)"), "network on");
     slot
 }
@@ -393,6 +395,7 @@ fn take_in(
 /// change a node reports. Ends when the node goes (leaving the network).
 async fn watch(hub: Arc<Hub>, mut changes: tokio::sync::watch::Receiver<()>) {
     while changes.changed().await.is_ok() {
+        crate::remote_work::prune(&hub);
         emit(&hub);
     }
 }

@@ -30,6 +30,13 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
         "networkRecover" => network::recover(hub, which, str_arg(&b, "code")?)?,
         "setNetworkRules" => network::set_rules(hub, which, &b["rules"], &b["defaultAccess"]).await?,
         "setAccessRules" => crate::access::api::set(hub, &b["rows"], &b["local"]).await?,
+        // What other computers' bots may do here: set by any device that reaches this computer (a paired phone too).
+        "remoteGrants" => crate::remote_work::list(hub),
+        "setRemoteGrants" => crate::remote_work::set(hub, &b)?,
+        "remoteActivity" => crate::remote_work::activity(hub, &b)?,
+        "remoteGrantsThere" => {
+            crate::remote_work::grants_there(hub, str_arg(&b, "computer")?, str_arg(&b, "bot")?).await?
+        }
         // A brake, not access: phones set it too.
         "setSessionWakes" => {
             let limit = serde_json::from_value(b.clone()).context("on and at are required")?;

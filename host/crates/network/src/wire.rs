@@ -19,7 +19,12 @@ const MAX_META: usize = 16 * 1024;
 pub const MAX_ADDRESS: usize = 256;
 /// The longest letter id (`random_hex(12)` makes 24).
 pub(crate) const MAX_ID: usize = 64;
-const MAX_FRAME: usize = 1024 * 1024;
+pub(crate) const MAX_FRAME: usize = 1024 * 1024;
+/// The most bytes of a call's answer one [`Response::Chunk`] carries: base64 keeps it well inside [`MAX_FRAME`].
+pub const MAX_CHUNK: usize = 512 * 1024;
+/// The longest a call's `op`, and its arguments as JSON.
+const MAX_OP: usize = 64;
+pub const MAX_ARGS: usize = 256 * 1024;
 const TICKET_PREFIX: &str = "codync-network:";
 
 /// An agent a computer offers to the network.
@@ -142,6 +147,28 @@ pub enum Request {
     Deliver {
         envelope: Envelope,
     },
+    /// A call: the stream stays open and the answer comes as frames (`Started`, then `Chunk`s, then `Done` or
+    /// `Failed`). A computer from before calls can't read it and closes the stream with no answer.
+    Call {
+        id: String,
+        caller: Caller,
+        op: String,
+        args: Value,
+    },
+    /// Stops a call this computer made.
+    Cancel {
+        id: String,
+    },
+}
+
+/// Who on the calling computer makes a call: what that computer says, which the called one can't check.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Caller {
+    /// The agent (a bot's address name) the call is made for.
+    pub agent: String,
+    /// Its session there (a turn, a thread), so the called computer can tell two of them apart.
+    #[serde(default)]
+    pub session: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -161,6 +188,22 @@ pub enum Response {
     /// Not yet: the receiving computer hasn't offered its agents since it started. The sender
     /// keeps the letter and tries again (an older sender, which can't read this, does the same).
     Later {
+        reason: String,
+    },
+    /// A call was taken: its answer follows.
+    Started,
+    /// The next bytes of a call's answer, base64.
+    Chunk {
+        seq: u64,
+        data: String,
+    },
+    /// A call ended: its result, and the SHA-256 of every chunk's bytes in order.
+    Done {
+        result: Value,
+        sha256: String,
+    },
+    /// A call ended without a result.
+    Failed {
         reason: String,
     },
 }
@@ -216,6 +259,57 @@ pub async fn read<T: DeserializeOwned>(recv: &mut iroh::endpoint::RecvStream) ->
 pub async fn answer(send: &mut iroh::endpoint::SendStream, response: &Response) -> Result<()> {
     send.write_all(&serde_json::to_vec(response)?).await?;
     send.finish()?;
+    Ok(())
+}
+
+/// Writes one frame of a call's answer: its length (4 bytes, big-endian), then its JSON.
+pub(crate) async fn write_frame(send: &mut iroh::endpoint::SendStream, response: &Response) -> Result<()> {
+    let json = serde_json::to_vec(response)?;
+    let len = u32::try_from(json.len()).ok().filter(|&n| n as usize <= MAX_FRAME).context("a frame too large")?;
+    send.write_all(&len.to_be_bytes()).await?;
+    send.write_all(&json).await?;
+    Ok(())
+}
+
+/// Reads the next frame of a call's answer; `None` when the stream ended before one began.
+pub(crate) async fn read_frame(recv: &mut iroh::endpoint::RecvStream) -> Result<Option<Response>> {
+    let mut len = [0u8; 4];
+    match recv.read_exact(&mut len).await {
+        Ok(()) => {}
+        Err(iroh::endpoint::ReadExactError::FinishedEarly(0)) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    }
+    let len = u32::from_be_bytes(len) as usize;
+    if len > MAX_FRAME {
+        bail!("a frame too large");
+    }
+    let mut json = vec![0u8; len];
+    recv.read_exact(&mut json).await?;
+    serde_json::from_slice(&json).map(Some).context("unreadable frame")
+}
+
+pub(crate) fn encode_chunk(data: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(data)
+}
+
+pub(crate) fn decode_chunk(data: &str) -> Result<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD.decode(data).context("a chunk that isn't base64")
+}
+
+/// A call's id, op and arguments within bounds.
+pub(crate) fn check_call(id: &str, caller: &Caller, op: &str, args: &Value) -> Result<()> {
+    if id.is_empty() || id.len() > MAX_ID {
+        bail!("a call's id is 1–{MAX_ID} bytes");
+    }
+    if op.is_empty() || op.len() > MAX_OP {
+        bail!("a call's op is 1–{MAX_OP} bytes");
+    }
+    if caller.agent.len() > MAX_ADDRESS || caller.session.len() > MAX_ADDRESS {
+        bail!("a caller's agent and session are at most {MAX_ADDRESS} bytes");
+    }
+    if args.to_string().len() > MAX_ARGS {
+        bail!("a call's arguments are at most {MAX_ARGS} bytes");
+    }
     Ok(())
 }
 

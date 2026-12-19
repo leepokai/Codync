@@ -703,18 +703,12 @@ impl Actor {
         let text = std::mem::take(&mut self.agent_text);
         let pending = self.pending_limit_notice.take();
         let unrecognized_end_turn = std::mem::take(&mut self.last_chunk_unrecognized_limit);
-        let done = done.and_then(|result| {
-            if let Some(notice) = pending {
-                match acp::refusal::end_turn_limit_result(result, notice) {
-                    Ok((result, raw)) => {
-                        self.record_text(&raw);
-                        acp::refusal::prompt_result(result, &text)
-                    }
-                    Err(error) => Err(error),
-                }
-            } else {
-                acp::refusal::prompt_result(result, &text)
-            }
+        let done = done.and_then(|result| match pending {
+            Some(notice) => acp::refusal::end_turn_limit_result(result, notice).map(|(result, raw)| {
+                self.record_text(&raw);
+                result
+            }),
+            None => acp::refusal::prompt_result(result, &text),
         });
         self.refusal_mentions_limit =
             done.as_ref().is_ok_and(|r| r["stopReason"] == "refusal") && acp::refusal::mentions_limit(&text);

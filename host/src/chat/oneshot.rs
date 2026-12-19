@@ -317,18 +317,12 @@ async fn forget(acp: &Acp, bot: &str, sid: &str) {
 /// The job's reply `out`, or the error its prompt `answer` ended in: also a refusal that carried `CodeBuddy`'s error,
 /// streamed a limit notice (`acp::refusal`), or an Antigravity `end_turn` right after its `"\n⚠ <limit>\n"` chunk.
 fn reply(answer: Result<Value>, mut out: String, pending_limit: Option<acp::refusal::LimitNotice>) -> Result<String> {
-    answer.and_then(acp::codebuddy::prompt_result).and_then(|result| {
-        if let Some(notice) = pending_limit {
-            match acp::refusal::end_turn_limit_result(result, notice) {
-                Ok((result, raw)) => {
-                    out.push_str(&raw);
-                    acp::refusal::prompt_result(result, &out)
-                }
-                Err(error) => Err(error),
-            }
-        } else {
-            acp::refusal::prompt_result(result, &out)
-        }
+    answer.and_then(acp::codebuddy::prompt_result).and_then(|result| match pending_limit {
+        Some(notice) => acp::refusal::end_turn_limit_result(result, notice).map(|(result, raw)| {
+            out.push_str(&raw);
+            result
+        }),
+        None => acp::refusal::prompt_result(result, &out),
     })?;
     Ok(out)
 }

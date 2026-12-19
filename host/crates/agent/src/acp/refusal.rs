@@ -92,15 +92,19 @@ fn antigravity_warning_body<'a>(backend: &str, adapter: Option<&str>, chunk: &'a
     (!inner.is_empty() && !inner.contains(['\n', '\r'])).then_some(inner)
 }
 
+fn antigravity_limit_kind(body: &str) -> Option<&'static str> {
+    limit_kind_in_body(body).or_else(|| {
+        let lower = body.to_ascii_lowercase();
+        (lower.contains("quota") && lower.contains("has already been exhausted")).then_some("usage_limit_exceeded")
+    })
+}
+
 /// Whether `chunk` is a single `agent_message_chunk` formatted by `agy acp` (`"\n⚠ <limit error>\n"`) for a quota
 /// or rate limit. Only recognized for Antigravity, and only treated as a failed turn when no further content arrives
 /// before `session/prompt` ends (`end_turn_limit_result`).
 pub fn antigravity_limit_chunk(backend: &str, adapter: Option<&str>, chunk: &str) -> Option<LimitNotice> {
     let body = antigravity_warning_body(backend, adapter, chunk)?;
-    let kind = limit_kind_in_body(body).or_else(|| {
-        let lower = body.to_ascii_lowercase();
-        (lower.contains("quota") && lower.contains("has already been exhausted")).then_some("usage_limit_exceeded")
-    })?;
+    let kind = antigravity_limit_kind(body)?;
     Some(LimitNotice { raw: chunk.to_owned(), message: body.to_owned(), kind })
 }
 
@@ -111,7 +115,7 @@ pub fn antigravity_unrecognized_limit_chunk(backend: &str, adapter: Option<&str>
     let Some(body) = antigravity_warning_body(backend, adapter, chunk) else {
         return false;
     };
-    if antigravity_limit_chunk(backend, adapter, chunk).is_some() {
+    if antigravity_limit_kind(body).is_some() {
         return false;
     }
     let lower = body.to_ascii_lowercase();
@@ -192,32 +196,13 @@ pub fn resets_in_ms(text: &str) -> Option<i64> {
 }
 
 fn duration_unit_ms(unit: &str) -> Option<i64> {
-    if unit.eq_ignore_ascii_case("d") || unit.eq_ignore_ascii_case("day") || unit.eq_ignore_ascii_case("days") {
-        Some(86_400_000)
-    } else if unit.eq_ignore_ascii_case("h")
-        || unit.eq_ignore_ascii_case("hr")
-        || unit.eq_ignore_ascii_case("hrs")
-        || unit.eq_ignore_ascii_case("hour")
-        || unit.eq_ignore_ascii_case("hours")
-    {
-        Some(3_600_000)
-    } else if unit.eq_ignore_ascii_case("m")
-        || unit.eq_ignore_ascii_case("min")
-        || unit.eq_ignore_ascii_case("mins")
-        || unit.eq_ignore_ascii_case("minute")
-        || unit.eq_ignore_ascii_case("minutes")
-    {
-        Some(60_000)
-    } else if unit.eq_ignore_ascii_case("s")
-        || unit.eq_ignore_ascii_case("sec")
-        || unit.eq_ignore_ascii_case("secs")
-        || unit.eq_ignore_ascii_case("second")
-        || unit.eq_ignore_ascii_case("seconds")
-    {
-        Some(1_000)
-    } else {
-        None
-    }
+    const UNITS: [(&[&str], i64); 4] = [
+        (&["d", "day", "days"], 86_400_000),
+        (&["h", "hr", "hrs", "hour", "hours"], 3_600_000),
+        (&["m", "min", "mins", "minute", "minutes"], 60_000),
+        (&["s", "sec", "secs", "second", "seconds"], 1_000),
+    ];
+    UNITS.iter().find_map(|(names, ms)| names.iter().any(|name| unit.eq_ignore_ascii_case(name)).then_some(*ms))
 }
 
 #[cfg(test)]

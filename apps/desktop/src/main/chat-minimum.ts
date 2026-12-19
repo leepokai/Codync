@@ -24,9 +24,9 @@ const validSize = (size: Size) =>
  */
 export function holdPageMinimum(win: PageMinimumWindow, track: (event: AnalyticsEvent) => void) {
   let reported = false
-  // After we grow the window to a new minimum, ignore resize callbacks that still report the pre-growth page size
-  // while Chromium's async visual-properties update is in flight.
-  let pendingPage: Size | null = null
+  // After we grow the window to a new minimum, ignore resize callbacks at that grown frame that still report the
+  // pre-growth page size while Chromium's async visual-properties update is in flight; any other frame measures anew.
+  let pending: { frame: Size; page: Size } | null = null
   const pageSize = () => win.webContents.executeJavaScript('[innerWidth, innerHeight]') as Promise<Size>
   const skip = () => win.isDestroyed() || win.isMinimized() || win.isFullScreen()
   const measure = async (): Promise<{ frame: Size; page: Size } | null> => {
@@ -46,13 +46,14 @@ export function holdPageMinimum(win: PageMinimumWindow, track: (event: Analytics
     if (width === curMinWidth && height === curMinHeight) return false
     win.setMinimumSize(width, height)
     if (frame[0] < width || frame[1] < height) {
-      pendingPage = page
-      win.setSize(Math.max(frame[0], width), Math.max(frame[1], height))
+      const grown: Size = [Math.max(frame[0], width), Math.max(frame[1], height)]
+      pending = { frame: grown, page }
+      win.setSize(grown[0], grown[1])
     }
     return true
   }
   const apply = async () => {
-    pendingPage = null
+    pending = null
     const measured = await measure()
     if (measured) applyFrame(measured.frame, measured.page)
   }
@@ -63,8 +64,8 @@ export function holdPageMinimum(win: PageMinimumWindow, track: (event: Analytics
     if (width > minWidth && height > minHeight) return
     const measured = await measure()
     if (!measured) return
-    if (pendingPage && sameSize(measured.page, pendingPage)) return
-    pendingPage = null
+    if (pending && sameSize(measured.frame, pending.frame) && sameSize(measured.page, pending.page)) return
+    pending = null
     if (!pageBelowFloor(measured.page)) return
     if (applyFrame(measured.frame, measured.page) && !reported) {
       track({ event: 'chat_window_page_short' })

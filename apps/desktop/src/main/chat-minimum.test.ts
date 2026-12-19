@@ -140,6 +140,30 @@ test('a re-entrant resize with the stale page size does not inflate the minimum'
   assert.deepEqual(events, [{ event: 'chat_window_page_short' }])
 })
 
+test('a later shortfall on another frame is repaired even when the page matches the stale sample', async () => {
+  const f = fakeWindow({ size: [1100, 760], chrome: [16, 65] })
+  const events: AnalyticsEvent[] = []
+  holdPageMinimum(f.win, (e) => events.push(e))
+  await f.emit('ready-to-show')
+
+  f.size = [...f.min]
+  f.emitResizeOnSetSize = true
+  f.customPage = () => [chatWindowMinWidth, chatWindowMinHeight - 10]
+  await f.emit('resize')
+  assert.deepEqual(f.min, [chatWindowMinWidth + 16, chatWindowMinHeight + 75])
+
+  // The page settles without another resize; later the frame grows taller at its minimum width while the chrome grows
+  // more, leaving the very page size that was sampled before the repair.
+  f.emitResizeOnSetSize = false
+  f.customPage = null
+  f.size = [chatWindowMinWidth + 16, chatWindowMinHeight + 80]
+  f.chrome = [16, 90]
+  await f.emit('resize')
+
+  assert.deepEqual(f.min, [chatWindowMinWidth + 16, chatWindowMinHeight + 90])
+  assert.deepEqual(f.size, [chatWindowMinWidth + 16, chatWindowMinHeight + 90])
+})
+
 test('a window forced below an already-correct minimum does not send a false shortfall event', async () => {
   const f = fakeWindow({ size: [1100, 760], chrome: [0, 27] })
   const events: AnalyticsEvent[] = []

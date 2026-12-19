@@ -1,0 +1,165 @@
+use super::*;
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("codync-files-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).expect("made");
+        Self(paths::real(&dir))
+    }
+
+    fn grant(&self) -> Grant {
+        Grant { files: true, folders: vec![shown(&self.0)], ..Grant::default() }
+    }
+
+    fn path(&self, rel: &str) -> String {
+        shown(&self.0.join(rel))
+    }
+
+    fn put(&self, rel: &str, content: &str) {
+        let path = self.0.join(rel);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+        std::fs::write(path, content).expect("written");
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn refused(answer: Result<Answer, OpError>) -> Refusal {
+    match answer {
+        Err(OpError::Refused(refusal, _)) => refusal,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_read_numbers_lines_from_an_offset_and_says_more_follow() {
+    let f = Folder::new();
+    let grant = f.grant();
+    let fence = Fence::new(&grant);
+    f.put("a.txt", "one\ntwo\nthree\nfour\n");
+    let answer = read(&fence, &json!({"path": f.path("a.txt"), "offset": 2, "limit": 2})).expect("read");
+    assert_eq!(answer.result["lines"], "     2\ttwo\n     3\tthree\n");
+    assert_eq!(answer.result["more"], true);
+    let rest = read(&fence, &json!({"path": f.path("a.txt"), "offset": 4})).expect("read");
+    assert_eq!(rest.result["more"], false);
+}
+
+#[test]
+fn a_read_of_a_binary_file_describes_it() {
+    let f = Folder::new();
+    let grant = f.grant();
+    std::fs::write(f.0.join("b.bin"), [0u8, 1, 2, 3]).expect("written");
+    let answer = read(&Fence::new(&grant), &json!({"path": f.path("b.bin")})).expect("read");
+    assert_eq!(answer.result["kind"], "binary");
+    assert_eq!(answer.data, Data::None);
+}
+
+#[test]
+fn a_large_image_comes_back_scaled_to_the_longest_side() {
+    let f = Folder::new();
+    let grant = f.grant();
+    image::RgbImage::new(3000, 1000).save(f.0.join("big.png")).expect("saved");
+    let answer = read(&Fence::new(&grant), &json!({"path": f.path("big.png")})).expect("read");
+    let Data::Bytes(bytes) = answer.data else { panic!("image data") };
+    let image = image::load_from_memory(&bytes).expect("an image");
+    assert_eq!((image.width(), image.height()), (IMAGE_SIDE, 523));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_replaces_the_file_and_keeps_its_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Folder::new();
+    let grant = f.grant();
+    f.put("run.sh", "echo old\n");
+    std::fs::set_permissions(f.0.join("run.sh"), std::fs::Permissions::from_mode(0o755)).expect("set");
+    write(&Fence::new(&grant), &json!({"path": f.path("run.sh"), "content": "echo new\n"})).expect("written");
+    assert_eq!(std::fs::read_to_string(f.0.join("run.sh")).expect("read"), "echo new\n");
+    let mode = std::fs::metadata(f.0.join("run.sh")).expect("meta").permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
+}
+
+#[test]
+fn an_edit_refuses_an_ambiguous_match_unless_told_to_replace_all() {
+    let f = Folder::new();
+    let grant = f.grant();
+    let fence = Fence::new(&grant);
+    f.put("a.rs", "let x = 1;\nlet x = 1;\n");
+    let args = json!({"path": f.path("a.rs"), "old": "x = 1", "new": "x = 2"});
+    assert!(matches!(edit(&fence, &args), Err(OpError::Failed(_))));
+    let mut all = args.clone();
+    all["replaceAll"] = true.into();
+    assert_eq!(edit(&fence, &all).expect("edited").result["replaced"], 2);
+    assert_eq!(std::fs::read_to_string(f.0.join("a.rs")).expect("read"), "let x = 2;\nlet x = 2;\n");
+}
+
+#[test]
+fn a_glob_respects_gitignore_and_skips_git() {
+    let f = Folder::new();
+    let grant = f.grant();
+    f.put(".gitignore", "target/\n");
+    f.put("src/a.rs", "");
+    f.put("target/b.rs", "");
+    f.put(".git/c.rs", "");
+    let answer = glob(&Fence::new(&grant), &json!({"path": f.path(""), "pattern": "**/*.rs"})).expect("glob");
+    assert_eq!(answer.result["paths"], json!([f.path("src/a.rs")]));
+}
+
+#[test]
+fn a_grep_finds_lines_with_context_without_repeating_them() {
+    let f = Folder::new();
+    let grant = f.grant();
+    f.put("a.txt", "alpha\nbeta\ngamma\nbeta\n");
+    let args = json!({"path": f.path(""), "pattern": "beta", "mode": "content", "context": 1});
+    let found = grep(&Fence::new(&grant), &args).expect("grep").result["found"].as_str().expect("text").to_owned();
+    let name = f.path("a.txt");
+    assert_eq!(found, format!("{name}:1:alpha\n{name}:2:beta\n{name}:3:gamma\n{name}:4:beta\n"));
+}
+
+#[test]
+fn every_op_refuses_a_path_outside_the_grant() {
+    let (f, other) = (Folder::new(), Folder::new());
+    let grant = f.grant();
+    let fence = Fence::new(&grant);
+    other.put("secret", "x");
+    let outside = json!({"path": other.path("secret"), "content": "y", "old": "x", "new": "y", "pattern": "x"});
+    assert_eq!(refused(read(&fence, &outside)), Refusal::Outside);
+    assert_eq!(refused(write(&fence, &outside)), Refusal::Outside);
+    assert_eq!(refused(edit(&fence, &outside)), Refusal::Outside);
+    assert_eq!(refused(get(&fence, &outside)), Refusal::Outside);
+    assert_eq!(std::fs::read_to_string(other.0.join("secret")).expect("read"), "x", "untouched");
+}
+
+#[test]
+fn a_copy_lists_a_folder_and_puts_a_file_back_together_in_pieces() {
+    let f = Folder::new();
+    let grant = f.grant();
+    let fence = Fence::new(&grant);
+    f.put("src/a.txt", "hello");
+    let listed = list(&fence, &json!({"path": f.path("src")})).expect("list");
+    assert_eq!(listed.result["files"], json!([{"path": "a.txt", "size": 5}]));
+    let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+    let to = f.path("copy/b.txt");
+    put(&fence, &json!({"path": to, "offset": 0, "data": b64("hel")})).expect("first");
+    assert!(!f.0.join("copy/b.txt").exists(), "not there before its last piece");
+    put(&fence, &json!({"path": to, "offset": 3, "data": b64("lo"), "last": true})).expect("last");
+    assert_eq!(std::fs::read_to_string(f.0.join("copy/b.txt")).expect("read"), "hello");
+    let late = put(&fence, &json!({"path": to, "offset": 9, "data": b64("x")}));
+    assert!(late.is_err(), "a piece with no copy under way");
+}
+
+#[test]
+fn browse_with_no_path_lists_the_granted_folders() {
+    let f = Folder::new();
+    let grant = f.grant();
+    f.put("app/x", "");
+    let fence = Fence::new(&grant);
+    assert_eq!(browse(&fence, &json!({})).expect("browse").result["folders"], json!([shown(&f.0)]));
+    assert_eq!(browse(&fence, &json!({"path": f.path("")})).expect("browse").result["folders"], json!([f.path("app")]));
+}

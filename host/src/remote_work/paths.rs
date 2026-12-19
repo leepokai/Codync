@@ -34,8 +34,24 @@ impl Refusal {
     }
 }
 
+/// Codync's data folder and the credentials the sandbox hides (`sandbox::policy`), resolved once for an op.
+pub struct Private(Vec<PathBuf>);
+
+impl Private {
+    pub fn here() -> Self {
+        let home = dirs::home_dir().unwrap_or_default();
+        let mut places = vec![real(&crate::service::data_dir())];
+        places.extend(crate::sandbox::private_paths(&home).iter().map(|p| real(p)));
+        Self(places)
+    }
+
+    fn holds(&self, real: &Path) -> bool {
+        self.0.iter().any(|p| real.starts_with(p))
+    }
+}
+
 /// `path` checked against `grant`'s folders and this computer's private places.
-pub fn inside(grant: &Grant, path: &str) -> Result<Inside, (Refusal, String)> {
+pub fn inside(grant: &Grant, private: &Private, path: &str) -> Result<Inside, (Refusal, String)> {
     let given = Path::new(path.trim());
     if !given.is_absolute() || given.components().any(|c| c == Component::ParentDir) {
         return Err((Refusal::NotFull, format!("{path} isn't a full path without `..`")));
@@ -46,23 +62,19 @@ pub fn inside(grant: &Grant, path: &str) -> Result<Inside, (Refusal, String)> {
         let folders = grant.folders.join(", ");
         return Err((Refusal::Outside, format!("{path} is outside the folders granted here ({folders})")));
     };
-    if private(&real) {
-        return Err((Refusal::Private, format!("{path} is in Codync's data or the user's credentials, never reachable")));
+    if private.holds(&real) {
+        return Err((
+            Refusal::Private,
+            format!("{path} is in Codync's data or the user's credentials, never reachable"),
+        ));
     }
     Ok(Inside { path: real, folder })
 }
 
 /// A path `walk` found (glob, grep, copy): inside the folder by name and by where it really is.
-pub fn still_inside(folder: &Path, found: &Path) -> bool {
+pub fn still_inside(folder: &Path, private: &Private, found: &Path) -> bool {
     let real = real(found);
-    real.starts_with(folder) && !private(&real)
-}
-
-/// Codync's data folder and the credentials the sandbox hides (`sandbox::policy`), wherever a grant reaches.
-fn private(real: &Path) -> bool {
-    let home = dirs::home_dir().unwrap_or_default();
-    let data = self::real(&crate::service::data_dir());
-    real.starts_with(&data) || crate::sandbox::private_paths(&home).iter().any(|p| real.starts_with(self::real(p)))
+    real.starts_with(folder) && !private.holds(&real)
 }
 
 /// `path` with links resolved as far as it exists, the rest appended as named (a file about to be written).
@@ -111,11 +123,15 @@ mod tests {
         let (granted, other) = (temp("granted"), temp("other"));
         let g = grant(&granted);
         let file = granted.join("src/a.rs");
-        assert_eq!(inside(&g, &file.to_string_lossy()).expect("inside").path, real(&file), "a file not made yet");
-        assert_eq!(inside(&g, &other.to_string_lossy()).map_err(|e| e.0), Err(Refusal::Outside));
-        assert_eq!(inside(&g, "relative/a.rs").map_err(|e| e.0), Err(Refusal::NotFull));
+        assert_eq!(
+            inside(&g, &Private::here(), &file.to_string_lossy()).expect("inside").path,
+            real(&file),
+            "a file not made yet"
+        );
+        assert_eq!(inside(&g, &Private::here(), &other.to_string_lossy()).map_err(|e| e.0), Err(Refusal::Outside));
+        assert_eq!(inside(&g, &Private::here(), "relative/a.rs").map_err(|e| e.0), Err(Refusal::NotFull));
         let up = format!("{}/../{}", granted.display(), other.file_name().expect("a name").to_string_lossy());
-        assert_eq!(inside(&g, &up).map_err(|e| e.0), Err(Refusal::NotFull));
+        assert_eq!(inside(&g, &Private::here(), &up).map_err(|e| e.0), Err(Refusal::NotFull));
         let _ = (std::fs::remove_dir_all(granted), std::fs::remove_dir_all(other));
     }
 
@@ -127,8 +143,8 @@ mod tests {
         std::os::unix::fs::symlink(&other, granted.join("out")).expect("linked");
         let g = grant(&granted);
         let through = granted.join("out/secret");
-        assert_eq!(inside(&g, &through.to_string_lossy()).map_err(|e| e.0), Err(Refusal::Outside));
-        assert!(!still_inside(&real(&granted), &through), "a walk doesn't follow it out either");
+        assert_eq!(inside(&g, &Private::here(), &through.to_string_lossy()).map_err(|e| e.0), Err(Refusal::Outside));
+        assert!(!still_inside(&real(&granted), &Private::here(), &through), "a walk doesn't follow it out either");
         let _ = (std::fs::remove_dir_all(granted), std::fs::remove_dir_all(other));
     }
 
@@ -139,7 +155,7 @@ mod tests {
         let above = data.parent().expect("a parent");
         let g = grant(above);
         let token = data.join("token");
-        assert_eq!(inside(&g, &token.to_string_lossy()).map_err(|e| e.0), Err(Refusal::Private));
+        assert_eq!(inside(&g, &Private::here(), &token.to_string_lossy()).map_err(|e| e.0), Err(Refusal::Private));
     }
 
     #[test]

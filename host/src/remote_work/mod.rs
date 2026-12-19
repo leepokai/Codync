@@ -2,7 +2,9 @@
 //! computers works in a folder, a shell and on the screen of this one, as far as this computer's grant for it allows.
 //! This side answers its calls (`network::calls`) and keeps its grants and what they were used for.
 
+pub mod files;
 pub mod grants;
+pub mod paths;
 
 use crate::hub::Hub;
 use crate::network::calls::{Incoming, Op};

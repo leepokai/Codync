@@ -166,16 +166,29 @@ pub fn at_turn_end(c: &Conversation, at: Threshold, now: i64) -> Decision {
     }
 }
 
+/// Whether the caller compacts a conversation while it sits idle, before its cache goes cold: the bot's own switch,
+/// apart from the [`Threshold`] that decides the end of a turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdleCompaction {
+    On,
+    Off,
+}
+
 /// While nothing runs: compact a large conversation just before a one-hour cache expires, which is cheaper than
 /// reading it cold when the user returns. A five-minute cache expires before this pays off.
-pub fn while_idle(c: &Conversation, at: Threshold, life: CacheLife, now: i64) -> Decision {
-    let due = idle_compaction_ahead(c, at, life, now) && now - c.last_turn >= life.ms() - BEFORE_EXPIRY_MS;
+pub fn while_idle(c: &Conversation, at: Threshold, idle: IdleCompaction, life: CacheLife, now: i64) -> Decision {
+    let due = idle_compaction_ahead(c, at, idle, life, now) && now - c.last_turn >= life.ms() - BEFORE_EXPIRY_MS;
     if due { Decision::Compact } else { Decision::Keep }
 }
 
 /// Whether [`while_idle`] will still compact this conversation before its cache expires, if nothing else runs first:
 /// an agent that would stop sooner waits for it, so the compaction doesn't start it again.
-pub fn idle_compaction_ahead(c: &Conversation, at: Threshold, life: CacheLife, now: i64) -> bool {
+pub fn idle_compaction_ahead(c: &Conversation, at: Threshold, idle: IdleCompaction, life: CacheLife, now: i64) -> bool {
+    if idle == IdleCompaction::Off {
+        return false;
+    }
+    // Auto leaves the end of a turn to the harness, but a large context still compacts before its cache goes cold.
+    let at = if at == Threshold::Off { Threshold::Early } else { at };
     let (Some(trigger), Some(large)) = (at.trigger(c.size), c.large(at)) else { return false };
     life == CacheLife::OneHour
         && c.used >= large
@@ -194,9 +207,9 @@ pub fn rollover_due(c: &Conversation, at: Threshold, life: CacheLife, now: i64) 
         && ((away >= life.ms() && c.used >= large) || (away >= AWAY_MS && c.compactions >= AWAY_COMPACTIONS))
 }
 
-/// What a summary must keep. It goes with every compaction the caller starts, and in the opening for the ones the
-/// harness starts itself.
-pub const KEEP: &str = "When your context is summarized, keep word for word the user's latest request and every \"don't\" or \"不要\" they said; keep exact paths, URLs and ids; keep decisions with their reasons, open tasks with their next step, who said what in group chats, and what a thread is about. Leave out your profile and memory: you get them again.";
+/// What a summary must keep. The caller adds what it leaves out (what the caller gives the agent again after the
+/// summary), and sends both with every compaction it starts, and in the opening for the ones the harness starts itself.
+pub const KEEP: &str = "When your context is summarized, keep word for word the user's latest request and every \"don't\" or \"不要\" they said; keep exact paths, URLs and ids; keep decisions with their reasons, open tasks with their next step, who said what in group chats, and what a thread is about.";
 
 /// The most of one message a handoff repeats. A longer one (a pasted log, a document) is cut: carried whole it
 /// would fill the new conversation it starts, and `search_history` still reads it.
@@ -282,6 +295,7 @@ mod tests {
 
     const NOW: i64 = 100 * DAY_MS;
     const E: Threshold = Threshold::Early;
+    const ON: IdleCompaction = IdleCompaction::On;
 
     fn full() -> Conversation {
         Conversation { used: 210_000, size: 1_000_000, last_turn: NOW, turns_since: 9, ..Conversation::default() }
@@ -349,22 +363,23 @@ mod tests {
     #[test]
     fn idle_compaction_runs_just_before_a_one_hour_cache_expires() {
         let c = Conversation { used: 120_000, ..full() };
-        let at = |minutes: i64| while_idle(&c, E, CacheLife::OneHour, NOW + minutes * MINUTE_MS);
+        let at = |minutes: i64| while_idle(&c, E, ON, CacheLife::OneHour, NOW + minutes * MINUTE_MS);
         assert_eq!(at(30), Decision::Keep);
         assert_eq!(at(56), Decision::Compact);
         assert_eq!(at(61), Decision::Keep, "already cold");
-        assert_eq!(while_idle(&c, E, CacheLife::FiveMinutes, NOW + 4 * MINUTE_MS), Decision::Keep);
+        assert_eq!(while_idle(&c, E, ON, CacheLife::FiveMinutes, NOW + 4 * MINUTE_MS), Decision::Keep);
         let small = Conversation { used: 60_000, ..c.clone() };
-        assert_eq!(while_idle(&small, E, CacheLife::OneHour, NOW + 56 * MINUTE_MS), Decision::Keep);
+        assert_eq!(while_idle(&small, E, ON, CacheLife::OneHour, NOW + 56 * MINUTE_MS), Decision::Keep);
         let mut done = c;
         done.compacted(true, true, NOW + 56 * MINUTE_MS);
-        assert_eq!(while_idle(&done, E, CacheLife::OneHour, NOW + 57 * MINUTE_MS), Decision::Keep, "once");
+        assert_eq!(while_idle(&done, E, ON, CacheLife::OneHour, NOW + 57 * MINUTE_MS), Decision::Keep, "once");
     }
 
     #[test]
     fn an_idle_compaction_is_ahead_until_it_ran_or_the_cache_went_cold() {
         let c = Conversation { used: 120_000, ..full() };
-        let ahead = |c: &Conversation, life, minutes: i64| idle_compaction_ahead(c, E, life, NOW + minutes * MINUTE_MS);
+        let ahead =
+            |c: &Conversation, life, minutes: i64| idle_compaction_ahead(c, E, ON, life, NOW + minutes * MINUTE_MS);
         assert!(ahead(&c, CacheLife::OneHour, 10), "an agent stopping now waits for it");
         assert!(!ahead(&c, CacheLife::OneHour, 61), "already cold");
         assert!(!ahead(&c, CacheLife::FiveMinutes, 1));
@@ -372,6 +387,22 @@ mod tests {
         let mut done = c;
         done.compacted(true, true, NOW + 56 * MINUTE_MS);
         assert!(!ahead(&done, CacheLife::OneHour, 57), "once");
+    }
+
+    #[test]
+    fn idle_compaction_follows_its_own_switch_under_auto_too() {
+        let c = Conversation { used: 120_000, ..full() };
+        let idle = NOW + 56 * MINUTE_MS;
+        assert_eq!(while_idle(&c, Threshold::Off, ON, CacheLife::OneHour, idle), Decision::Compact, "Auto, as Early");
+        let small = Conversation { used: 60_000, ..c.clone() };
+        assert_eq!(while_idle(&small, Threshold::Off, ON, CacheLife::OneHour, idle), Decision::Keep, "small");
+        for threshold in [Threshold::Off, E, Threshold::Tokens(60_000)] {
+            assert_eq!(while_idle(&c, threshold, IdleCompaction::Off, CacheLife::OneHour, idle), Decision::Keep);
+            assert!(
+                !idle_compaction_ahead(&c, threshold, IdleCompaction::Off, CacheLife::OneHour, NOW),
+                "{threshold:?}"
+            );
+        }
     }
 
     #[test]
@@ -412,14 +443,15 @@ mod tests {
         let c = Conversation { used: 300_000, ..full() };
         let idle = NOW + 56 * MINUTE_MS;
         let cold = NOW + 61 * MINUTE_MS;
-        assert_eq!(while_idle(&c, E, CacheLife::OneHour, idle), Decision::Compact);
+        assert_eq!(while_idle(&c, E, ON, CacheLife::OneHour, idle), Decision::Compact);
         assert!(rollover_due(&c, E, CacheLife::OneHour, cold));
-        for threshold in [Threshold::Tokens(500_000), Threshold::NearLimit, Threshold::Off] {
-            assert_eq!(while_idle(&c, threshold, CacheLife::OneHour, idle), Decision::Keep, "{threshold:?}");
+        for threshold in [Threshold::Tokens(500_000), Threshold::NearLimit] {
+            assert_eq!(while_idle(&c, threshold, ON, CacheLife::OneHour, idle), Decision::Keep, "{threshold:?}");
             assert!(!rollover_due(&c, threshold, CacheLife::OneHour, cold), "{threshold:?}");
         }
+        assert!(!rollover_due(&c, Threshold::Off, CacheLife::OneHour, cold), "Auto never rolls over");
         let low = Threshold::Tokens(60_000);
-        assert_eq!(while_idle(&c, low, CacheLife::OneHour, idle), Decision::Compact, "past 100k, as Early");
+        assert_eq!(while_idle(&c, low, ON, CacheLife::OneHour, idle), Decision::Compact, "past 100k, as Early");
         let summarized = Conversation { used: 30_000, compactions: 3, ..full() };
         let away = NOW + 9 * HOUR_MS;
         assert!(

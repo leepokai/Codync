@@ -123,8 +123,8 @@ impl Actor {
             }
             Cmd::TaskOver => {}
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
-            Cmd::ShowAction { title, detail, action, reply } => {
-                reply.answer(|| self.show_action(&title, &detail, &action));
+            Cmd::ShowAction { kind, title, detail, action, reply } => {
+                reply.answer(|| self.show_action(kind, &title, &detail, &action));
             }
             Cmd::CardSettled { entry_id } => self.card_settled(&entry_id),
             Cmd::NewSession(by) => {
@@ -205,6 +205,8 @@ impl Actor {
                     || cfg.manage_team != self.cfg.manage_team
                     // Claude Code reads its session settings when it starts (`agent::session_messaging`).
                     || cfg.agent_messaging != self.cfg.agent_messaging
+                    // So do the agent's own keep-warm pings (`agent::warming`).
+                    || cfg.cache_warming != self.cfg.cache_warming
                     // The project's agent config is read when the agent starts (`agent::project_settings`).
                     || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
                     || memory_changed

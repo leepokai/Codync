@@ -133,7 +133,8 @@ It is **one action, the same for every agent**, always the same sequence, with n
    `codync_agent::compaction::command`) in the session as it opened. The keep-list sent with it, and also in the
    opening for agents whose command takes no text, tells the summary to leave out what Codync's own tags hold
    (`codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`, `memory_update`,
-   `agent_profile_update`, `codync_note`), since Codync gives them again.
+   `agent_profile_update`, `skills_update`; `chat::context::keep_list`), since Codync gives them again.
+   `codync_note` is not in the list: most notes are said once and aren't sent again.
 2. **Stop the agent process.**
 3. **Start it with the current launch settings** (the current MCP server set, the latest instructions on the agent's
    system channel) and **resume** the session (`session/resume`, else `session/load`).
@@ -150,6 +151,22 @@ whole history at 1.25×.
 **Example.** A 100k session. Compact first: the summary request reads ~100k × 0.1 ≈ 10k; the restarted session then
 writes its new front (tools + instructions + a ~5k summary) once. Reload first: the summary request writes ~100k ×
 1.25 ≈ 125k before it even starts, and the new front is written anyway.
+
+### Every compaction is a rebase
+
+Compaction and rebase are one operation: every compaction Codync triggers runs the sequence above, whoever starts it:
+the user's manual one (the button or `/compact`), the *Summarize long chats* threshold at a turn's end, and the idle
+one ([section 7](#7-when-the-rebase-runs-one-condition)). There is no "compact without rebuilding" state.
+
+*Why*: the extra over a plain compaction is writing tools and system once more, a few thousand tokens, small next to
+the compaction, and it folds every pending warm patch. *Example*: the user compacts a 100k chat by hand. The summary
+reads ~10k from the cache; the restarted session writes ~3k of tools and instructions plus the ~5k summary once;
+the two warm patches that waited (a connector, a profile change) are in the new opening instead of trailing in the
+history.
+
+The one compaction Codync can't make a rebase is the agent's own automatic one **mid-turn at its context limit**: it
+happens inside the agent, which can't be restarted mid-turn. Codync sends the warm patches again after it, as today,
+and once the turn ends the normal condition applies.
 
 **Why one sequence for all:** a per-agent menu of routes (reopen losslessly here, rebuild there, skip the restart when
 nothing changed) is more code, more tests and more ways to be wrong, for a saving only on the rare session where
@@ -195,8 +212,8 @@ moment costs).
 
 ## 8. Idle compaction is the rebase
 
-- *Compact while idle*, a per-bot setting, **on by default**: switches the rebase. Off, the session stays
-  append-only.
+- *Compact while idle*, a per-bot setting, **on by default**: switches the idle trigger. Off, nothing rebases on its
+  own; the user's manual compaction and the *Summarize long chats* threshold still rebase.
 - **The compaction is always the agent's official command**, and the settings row says which truthfully: "On · Codync
   runs <agent>'s own /compact", or "On · a new session with a summary".
 - **Agents' own self-triggered idle compaction stays off in Codync's launch.** *Why:* it can't swap in the new prompt
@@ -240,8 +257,8 @@ costs 2× instead of 1.25×, on every turn, to save a write only after idle gaps
    and the tool arrives at the rebase. A connection the bot itself asked for applies now on every agent. Taking a tool
    away is a safety boundary and always applies now.
 2. **One action, one condition**: the rebase above, run by the condition above, the same for every agent.
-3. **A rebase always rebuilds the prompt**; the agent's own compaction at its limit is not a rebase (warm patches are
-   sent again after it).
+3. *Dropped.* It separated a rebase from a compaction that keeps the old prompt. Now every compaction Codync
+   triggers is a rebase ([section 6](#every-compaction-is-a-rebase)), so there is nothing left to decide.
 4. **Two per-bot settings**: *Compact while idle* on by default; keep-warm pings off by default; the user's own agent
    config wins.
 

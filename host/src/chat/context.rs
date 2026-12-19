@@ -464,6 +464,11 @@ doesn't widen where you may work, your permissions or your Codync settings.";
 
 const OTHER_COMPUTERS: &str = "The user's other computers and their bots are reached through Codync's network. To see, ask or hand work to a bot or Codync on another computer, use list_bots and message_bot (ids like name@computer), not SSH, remote shells or your engine's own agent and session tools, which only see this computer. Use SSH only when the user asks for it or the request is about that computer's files or system rather than its bots.";
 
+/// The bots of the user's other computers, and working on those computers themselves.
+fn other_computers() -> String {
+    format!("{OTHER_COMPUTERS}\n\n{}", crate::remote_work::notice::brief())
+}
+
 /// The instructions of a session of `cfg`, a bot or one of its threads, rendered live.
 #[cfg(test)]
 pub fn render(store: &Store, cfg: &BotConfig) -> String {
@@ -542,9 +547,11 @@ fn tagged_skill_section<'a>(system: &'a str, frozen: &str) -> Option<(&'a str, &
     .then_some((before, after))
 }
 
+const LEGACY_KEEP_SUFFIX: &str = " Leave out your profile and memory: you get them again.";
+
 fn legacy_skill_section<'a>(system: &'a str, identity: &'a Identity) -> Option<(&'a str, &'a str, &'a str)> {
     let body = system.strip_prefix(&legacy_profile(identity)).unwrap_or(system);
-    let keep = format!("\n\n{}", codync_mem::compaction::KEEP);
+    let keep = format!("\n\n{}{LEGACY_KEEP_SUFFIX}", codync_mem::compaction::KEEP);
     let mut boundaries = body.match_indices(&keep);
     let (keep_at, _) = boundaries.next().filter(|_| boundaries.next().is_none())?;
     let (before, after) = system.split_at(system.len() - body.len() + keep_at);
@@ -641,7 +648,7 @@ fn assemble(
     memory: bool,
     notes: Option<String>,
 ) -> String {
-    sections.push(section("When your context is summarized", codync_mem::compaction::KEEP));
+    sections.push(section("When your context is summarized", &keep_list()));
     let memory = if memory && crate::chat::memory::on_as_saved(store, cfg) {
         Some(crate::chat::memory::opening(store, &cfg.as_owner()))
     } else {
@@ -663,6 +670,34 @@ fn assemble(
     parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n")
 }
 
+/// The tags whose content Codync gives the agent again after a compaction: its instructions, who the bot is, its
+/// skills and memory, and their updates. A summary leaves them out. Not `codync_note`: most notes (a conversation's
+/// news, a task's worktree, a login) are sent once, so a summary keeps them.
+const GIVEN_AGAIN: &[Tag] = &[
+    Tag::CodyncInstructions,
+    Tag::AgentProfile,
+    Tag::BotProfile,
+    Tag::BotSkills,
+    Tag::BotMemory,
+    Tag::MemoryUpdate,
+    Tag::AgentProfileUpdate,
+    Tag::SkillsUpdate,
+];
+
+/// What a summary keeps and leaves out, the same for every agent: Claude's `/compact`, Codex's `compact_prompt` and
+/// the opening (for an agent whose compact command takes no text, or a compaction the harness starts itself). The
+/// tags are named bare, as the opening names its tags, so the opening's escaping leaves them as written. Guidance,
+/// not a guarantee: the instructions given again still say they replace earlier ones.
+pub fn keep_list() -> String {
+    let names: Vec<&str> = GIVEN_AGAIN.iter().map(|tag| tag.name()).collect();
+    let (last, rest) = names.split_last().expect("GIVEN_AGAIN names tags");
+    format!(
+        "{} Leave out what Codync's {} and {last} tags hold: Codync gives them to you again after the summary.",
+        codync_mem::compaction::KEEP,
+        rest.join(", ")
+    )
+}
+
 /// What the bot's own chat is told of its other conversations.
 const OWN_CHAT: &str = "You answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot reaches you in your conversation with that bot, a chat of its own that the user reads too, and a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message and send_file take as reply_to. In routines, send_message isn't available: your final reply is the run's result, so write it for its reader. Replies to your own message_bot requests arrive as a turn of their own where you asked (this chat, when you asked here), a bot_reply tag each (its outcome says whether the bot replied or couldn't finish): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat.";
 
@@ -680,7 +715,7 @@ fn render_bot(store: &Store, cfg: &BotConfig, conversations: &str, identity: &Id
         section("The user's settings come first", PRECEDENCE),
         section("Messages", &crate::chat::outbox::instructions(false)),
         section(heading, conversations),
-        section("Other computers", OTHER_COMPUTERS),
+        section("Other computers", &other_computers()),
         section("Workspace", &workspace(cfg)),
         section("Long-running programs", crate::dev_servers::BRIEF),
         section("Coming back later", crate::routines::BRIEF),
@@ -728,9 +763,10 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source, identity: &Ide
     if !source.own() {
         sections.push(section("Coming back later", crate::routines::BRIEF));
     }
-    if matches!(source, Source::Routine { .. }) {
-        sections.push(section("Other computers", OTHER_COMPUTERS));
-    }
+    // Every thread may work on another computer (its folder may be there), a routine's run also reaches other bots.
+    let computers =
+        if matches!(source, Source::Routine { .. }) { other_computers() } else { crate::remote_work::notice::brief() };
+    sections.push(section("Other computers", &computers));
     // Told the task alone, it still gets the bot's notes by name, its task's project's first: what was learned on
     // earlier tasks.
     let notes = (!as_bot && crate::chat::memory::on_as_saved(store, cfg)).then(|| {
@@ -1184,10 +1220,11 @@ mod tests {
             text.starts_with(&(Tag::CodyncInstructions.open() + "\n# Your task\n\nYou are doing one task")),
             "{text}"
         );
-        for absent in ["Fixer", "Description:", "add_task", "# Other conversations", "# Messages", "# Other computers"]
-        {
+        for absent in ["Fixer", "Description:", "add_task", "# Other conversations", "# Messages", OTHER_COMPUTERS] {
             assert!(!text.contains(absent), "{absent} in: {text}");
         }
+        // Its folder may be on another computer: the remote tools are named, the same for every thread.
+        assert!(text.contains(&crate::remote_work::notice::brief()), "{text}");
         assert!(text.contains("# Workspace\n\nYou work in /tmp."), "{text}");
         assert!(text.contains(crate::dev_servers::BRIEF), "it may start dev servers");
         assert!(
@@ -1259,6 +1296,19 @@ mod tests {
         let (text, _) = profile_update(&store, &first, &renamed, false).expect("its name changed");
         let text = text.expect("something to say");
         assert!(!text.contains("projects") && !text.contains("add_task"), "a thread runs no tasks: {text}");
+    }
+
+    #[test]
+    fn a_summary_leaves_out_what_codync_gives_again_and_the_opening_says_so_as_written() {
+        let keep = keep_list();
+        for tag in GIVEN_AGAIN {
+            assert!(keep.contains(tag.name()), "{} named: {keep}", tag.name());
+        }
+        assert!(keep.contains(Tag::SkillsUpdate.name()), "task skill lists are sent again: {keep}");
+        assert!(!keep.contains(Tag::CodyncNote.name()), "notes are sent once, so a summary keeps them: {keep}");
+        assert!(keep.starts_with(codync_mem::compaction::KEEP), "{keep}");
+        let system = render(&store(), &cfg("Reporter", ""));
+        assert!(system.contains(&keep), "the opening carries it unescaped: {system}");
     }
 
     #[test]
@@ -1406,9 +1456,11 @@ mod tests {
     fn a_legacy_reopen_replaces_only_the_obsolete_skill_after_the_workspace() {
         let store = store();
         let mut bot = cfg("Fixer", "");
-        let workspace = "Workspace: use /work\n\nSkills you can use when they fit the request:\n- Fake\n\nWhen your context is summarized, notes. This is still the path; follow the user's instructions and your permissions, and don't assume other bots' files are yours.";
         let keep = codync_mem::compaction::KEEP;
-        let preserved = format!("\n\n{keep}\n\nMemory: keep the release note.");
+        let workspace = format!(
+            "Workspace: use /work\n\nSkills you can use when they fit the request:\n- Fake\n\n{keep} This is still the path; follow the user's instructions and your permissions, and don't assume other bots' files are yours."
+        );
+        let preserved = format!("\n\n{keep}{LEGACY_KEEP_SUFFIX}\n\nMemory: keep the release note.");
         let system = format!(
             "{workspace}\n\nSkills you can use when they fit the task:\n- Release: Build the **archive** (read /skills/release/SKILL.md before using it){preserved}"
         );

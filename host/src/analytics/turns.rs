@@ -161,6 +161,12 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
     capture(hub, Event::TurnFinished, p.as_object().cloned().unwrap_or_default());
 }
 
+/// An agent that sends keep-warm pings of its own started: `agent`, `state` (`on`, `off`, `unknown`) and `from` (`bot`:
+/// the bot's *Keep the cache warm*, `agent`: the user's own agent config or the agent's own).
+pub fn cache_warming_applied(hub: &Hub, p: &Value) {
+    capture(hub, Event::CacheWarmingApplied, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `turbo_launch`: whether an Antigravity Turbo launch started after handshake, failed to start, or was refused
 /// before sending a prompt; never paths or raw errors.
 pub fn turbo_launch(hub: &Hub, outcome: TurboLaunch<'_>) {

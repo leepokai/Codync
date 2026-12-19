@@ -163,6 +163,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_all_entries: Vec::new(),
         turn_call: None,
         turn_memory_revision: String::new(),
+        turn_told: Vec::new(),
         told: None,
         turn_reminders: 0,
         turn_context_bytes: 0,
@@ -200,6 +201,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         files: files::FileShares::default(),
         perms: HashMap::new(),
         action_cards: HashSet::new(),
+        loose_cards: HashSet::new(),
         kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
@@ -505,6 +507,10 @@ struct Actor {
     /// The memory change this turn's notice told the agent about (see `memory::change_notice`).
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     turn_memory_revision: String,
+    /// What this turn's notes tell of the other computers and a remote folder's instructions (`remote_work::notice`):
+    /// each kept as told under its key once its prompt went out.
+    #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
+    turn_told: Vec<(String, String)>,
     /// The paragraphs its instructions predate that this turn's prompt told, recorded once the turn went through.
     #[handoff(derived = "recorded once the prompt went out, before a hand-over can happen")]
     told: Option<(Snapshot, Vec<crate::chat::context::Missing>)>,
@@ -629,6 +635,9 @@ struct Actor {
     /// The cards of Codync's own actions this turn asked (`crate::actions`), answered on their rows.
     #[handoff(derived = "the pending stored actions of the bot (`actions::pending_of`)")]
     action_cards: HashSet<String>,
+    /// Cards that wait on no turn: other computers' grant requests (`remote_work::requests`).
+    #[handoff(derived = "the pending grant requests of this computer (`remote_work::requests`), which outlive turns")]
+    loose_cards: HashSet<String>,
     /// The cards the last host left waiting on the agent this actor took over (`kept_cards`).
     #[handoff(durable)]
     kept_cards: kept_cards::KeptCards,
@@ -1178,6 +1187,7 @@ for line in sys.stdin:
             turn_all_entries: Vec::new(),
             turn_call: None,
             turn_memory_revision: String::new(),
+            turn_told: Vec::new(),
             told: None,
             turn_reminders: 0,
             turn_context_bytes: 0,
@@ -1215,6 +1225,7 @@ for line in sys.stdin:
             files: super::files::FileShares::default(),
             perms: std::collections::HashMap::new(),
             action_cards: std::collections::HashSet::new(),
+            loose_cards: std::collections::HashSet::new(),
             kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,

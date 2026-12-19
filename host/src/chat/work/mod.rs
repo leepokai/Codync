@@ -78,7 +78,9 @@ pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as se
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
-pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
+pub use worktree::{
+    Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
+};
 
 use crate::LockExt;
 use crate::agent::bot::Cmd;
@@ -310,9 +312,10 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 
 /// What `thread`, one of bot `cfg`'s, takes from it as it is now: the chain behind its head (what it was started on or
 /// switched to, else the bot's own; `fallback::chain`), with Thread settings on the threads' own; computer use and
-/// Manage the team, only while the bot has them, and its memory switches; and, unless the thread keeps its own
-/// (`tasks::own_of`), its threads' mode, Fast mode (on the agent they run on only) and when its chats are summarized
-/// (`fallback::threads`: Thread settings' where set, else the bot's; `tasks`: the bot's box).
+/// Manage the team, only while the bot has them, its memory switches, Compact while idle and Keep the cache warm; and,
+/// unless the thread keeps its own (`tasks::own_of`), its threads' mode, Fast mode (on the agent they run on only) and
+/// when its chats are summarized (`fallback::threads`: Thread settings' where set, else the bot's; `tasks`: the bot's
+/// box).
 fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
@@ -320,6 +323,8 @@ fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig
     thread.harness_memory = cfg.harness_memory;
     thread.codync_memory = cfg.codync_memory;
     thread.remember_person = cfg.remember_person;
+    thread.idle_compaction = cfg.idle_compaction;
+    thread.cache_warming = cfg.cache_warming;
     let chain = crate::agent::fallback::threads(cfg);
     let own = tasks::own_of(tasks, &thread.id);
     crate::agent::fallback::chain::follow(thread, &chain);
@@ -446,7 +451,7 @@ fn align_threads(hub: &Hub) {
             if moved && !was.plan {
                 analytics::thread_fallbacks_stale(hub, &was.backend);
             }
-            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction);
+            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction, c.idle_compaction, c.cache_warming);
             (stale || moved || rest(&was) != rest(&aligned)).then_some(aligned)
         })
         .collect();
@@ -500,6 +505,20 @@ pub(crate) fn pending_report(
     let task = task_of(&hub.store, cfg)?;
     let carried = hub.ceilings.carried(&cfg.id);
     Some(PendingReport::new(&task, why, due, deferred_by_workflow, carried))
+}
+
+/// The task of thread `cfg` when it works in a folder on another computer: its id, its title and that folder.
+pub fn task_remote(
+    store: &Store,
+    cfg: &BotConfig,
+) -> Option<(String, String, crate::remote_work::folder::RemoteFolder)> {
+    let task = task_of(store, cfg)?;
+    Some((task.id, task.title, task.setup.remote?))
+}
+
+/// Keeps what became of thread `cfg`'s folder on another computer (the worktree made there).
+pub fn set_task_remote(hub: &Hub, cfg: &BotConfig, remote: crate::remote_work::folder::RemoteFolder) {
+    update(hub, cfg, "its remote folder", |task| task.setup.remote = Some(remote));
 }
 
 /// The project folder the task of thread `cfg` was set to work in, when it names one.
@@ -883,9 +902,15 @@ fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Ove
 /// `bot`'s task ended: its worktree is looked over if it has one to, it says so and its result goes where its
 /// source reads it ([`ended`]), and `then` follows.
 fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&Arc<Hub>) + Send + 'static) {
+    // A worktree on another computer is handed on to the work that follows this task, which looks it over at its end.
+    let followed =
+        tasks::load(&hub.store, bot).iter().any(|t| !t.status.ended() && t.after.as_deref() == Some(&task.id));
+    if !followed {
+        crate::remote_work::folder::leave(hub, bot, task.setup.remote.as_ref());
+    }
     let Some(worktree) = worktree else {
         // One its thread removed meanwhile (`end_claimed`) takes its dev servers along.
-        if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == worktree::Left::Gone) {
+        if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == Left::Gone) {
             worktree::end_servers_in(hub, gone);
         }
         ended(hub, bot, &task);
@@ -1012,9 +1037,9 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
         properties["error"] = if task.undispatched { "dispatch".into() } else { json!(failure) };
     }
     match task.worktree.as_ref().map(|w| w.left) {
-        Some(worktree::Left::Kept) => properties["kept"] = true.into(),
-        Some(worktree::Left::Gone) => properties["worktreeGone"] = true.into(),
-        Some(worktree::Left::InUse | worktree::Left::Settling | worktree::Left::Removed) | None => {}
+        Some(Left::Kept) => properties["kept"] = true.into(),
+        Some(Left::Gone) => properties["worktreeGone"] = true.into(),
+        Some(Left::InUse | Left::Settling | Left::Removed) | None => {}
     }
     if task.place == worktree::Place::NoWorktree {
         properties["worktreeFailed"] = true.into();
@@ -1562,6 +1587,29 @@ mod tests {
         hub.store.save_bot(&cfg).expect("saved");
         align_threads(&hub);
         assert_eq!(compaction(), Threshold::Tokens(300_000), "at host start too");
+    }
+
+    #[test]
+    fn a_threads_idle_compaction_and_cache_warming_follow_its_bots() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { cache_warming: true, idle_compaction: true, ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let switches = || {
+            let c = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+            (c.idle_compaction, c.cache_warming)
+        };
+
+        let off = BotConfig { cache_warming: false, idle_compaction: false, ..cfg.clone() };
+        hub.store.save_bot(&off).expect("saved");
+        bot_changed(&hub, &off);
+        assert_eq!(switches(), (false, false));
+
+        hub.store.save_bot(&cfg).expect("saved");
+        align_threads(&hub);
+        assert_eq!(switches(), (true, true), "at host start too");
     }
 
     fn working(id: &str, thread: &str) -> Task {

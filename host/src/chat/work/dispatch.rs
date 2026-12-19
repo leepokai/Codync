@@ -430,9 +430,20 @@ pub(super) fn run<'a>(hub: &Arc<Hub>, bot: &str, over: impl Fn() -> Option<&'a s
 /// panel), unless it was given its own: work that follows it keeps them too, the thread keeps what is its own once the
 /// task it started with leaves the box (`tasks::own_of`), and the task tried again in a thread of its own still runs its
 /// mode on the agent it is for.
+/// A task that follows one but starts a thread of its own still goes on in that one's folder on another computer.
+fn keep_remote(task: &mut Task, before: Option<&Setup>) {
+    if task.setup.cwd.is_none() && task.setup.remote.is_none() {
+        task.setup.remote = before.and_then(|b| b.remote.clone());
+    }
+}
+
 fn keep_setup(task: &mut Task, before: Option<&Setup>) {
     let Some(before) = before else { return };
     let setup = &mut task.setup;
+    // A folder on another computer, and the worktree made there, go on with it unless it names a folder of its own.
+    if setup.cwd.is_none() && setup.remote.is_none() {
+        setup.remote.clone_from(&before.remote);
+    }
     if setup.cwd.is_none() {
         setup.cwd.clone_from(&before.cwd);
     }
@@ -520,6 +531,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             }
             plan.join.push((thread, task.clone()));
         } else {
+            keep_remote(task, setup.as_ref());
             let mut thread = thread_bot(cfg, task);
             super::plan::prepare_thread(&hub.store, &mut thread, task);
             task.began = false;
@@ -1141,6 +1153,18 @@ mod tests {
         };
         keep_setup(&mut own, Some(&first.setup));
         assert_eq!(own.folder(&cfg), "/projects/web", "one it was given stays");
+        let remote: crate::remote_work::folder::RemoteFolder =
+            serde_json::from_value(json!({"computer": "vps", "path": "/srv/app", "worktree": true})).expect("a folder");
+        let there =
+            Task { setup: Setup { remote: Some(remote.clone()), ..Setup::default() }, ..task("e", Status::Done, 4) };
+        let mut next = task("f", Status::Waiting, 5);
+        keep_setup(&mut next, Some(&there.setup));
+        assert_eq!(next.setup.remote.as_ref(), Some(&remote), "work that follows goes on on the other computer");
+        let mut apart = task("g", Status::Waiting, 6);
+        keep_remote(&mut apart, Some(&there.setup));
+        assert_eq!(apart.setup.remote.as_ref(), Some(&remote), "in a thread of its own too");
+        keep_setup(&mut own, Some(&there.setup));
+        assert_eq!(own.setup.remote, None, "one given a folder here stays here");
     }
 
     #[test]

@@ -121,6 +121,16 @@ export interface Bot {
   compactionTokens: CompactionSizes | null
   /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
   agentCompactSize: number | null
+  /** *Compact while idle*: summarizes a long chat before its cache expires; null where it isn't shown (exactly when
+   *  `compaction` is null). */
+  idleCompaction: boolean | null
+  /** `agent` where the user's own agent config decides `idleCompaction`: shown, not changed here. */
+  idleCompactionFrom: SettingSource | null
+  /** *Keep the cache warm*: the agent's own keep-warm pings; null where the agent sends none, or (with
+   *  `cacheWarmingFrom` set) where its own config's state is unknown. */
+  cacheWarming: boolean | null
+  /** `agent` where the agent's own config decides `cacheWarming`: shown, not changed here. */
+  cacheWarmingFrom: SettingSource | null
   /** Moves whenever memory changes, so an open memory screen fetches it again. */
   memoryRev: number
   autoName: boolean
@@ -258,6 +268,10 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     compaction: raw.compaction ?? null,
     compactionTokens: raw.compactionTokens ?? null,
     agentCompactSize: raw.agentCompactSize ?? null,
+    idleCompaction: raw.idleCompaction ?? null,
+    idleCompactionFrom: raw.idleCompactionFrom === 'agent' ? 'agent' : null,
+    cacheWarming: raw.cacheWarming ?? null,
+    cacheWarmingFrom: raw.cacheWarmingFrom === 'agent' ? 'agent' : null,
     memoryRev: raw.memoryRev ?? 0,
     autoName: raw.autoName ?? false,
     createdAt,
@@ -522,6 +536,9 @@ export interface ThreadAsk {
   /** The level the chat's turn was lowered to for it (`ask`, `auto`); none when it wasn't. */
   held?: string
 }
+
+/** Where a setting's value comes from: `agent`, the user's own agent config (read-only in Codync). */
+export type SettingSource = 'agent'
 
 /** When Codync summarizes a bot's chat ahead of time: a preset, or at a size in tokens. */
 export type CompactionThreshold = 'early' | 'nearLimit' | 'off' | number
@@ -1220,6 +1237,10 @@ export interface BotDraft {
   dreamBatch?: number
   /** Left out where the bot has none: the host keeps what it has. */
   compaction?: CompactionThreshold
+  /** The bot's own switches; left out where the bot has none or the user's agent config decides them (`…From`), so
+   *  a value read from that config is never saved as the bot's. Left out, the host keeps what it has. */
+  idleCompaction?: boolean
+  cacheWarming?: boolean
   /** The most threads at once, 1 to 99 or null for no limit; left out for a host before the box. */
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
@@ -1274,6 +1295,8 @@ export function draftOf(bot: Bot): BotDraft {
     offeredToNetwork: bot.offeredToNetwork ?? undefined,
     reachableByAssistants: bot.reachableByAssistants ?? undefined,
     compaction: bot.compaction ?? undefined,
+    ...(bot.idleCompaction === null || bot.idleCompactionFrom ? {} : { idleCompaction: bot.idleCompaction }),
+    ...(bot.cacheWarming === null || bot.cacheWarmingFrom ? {} : { cacheWarming: bot.cacheWarming }),
     maxThreads: wireMaxThreads(bot.maxThreads),
     slowNearLimit: bot.slowNearLimit ?? undefined,
     slowNearLimitPercent: bot.slowNearLimitPercent ?? undefined,

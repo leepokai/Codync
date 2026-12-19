@@ -21,8 +21,14 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 /// Claude's `_meta`: the bot's instructions appended to Claude Code's own system prompt, and its options. The
 /// per-session parts of Claude Code's prompt (working directory, git status) move to the first message, so a
 /// bot's chat, groups and routines share one cached system prompt.
-pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
-    acp::claude::session_meta(system, &claude_options(cfg, sandboxed))
+/// `idle_own`: whether the user's own settings turn Claude Code's idle compaction on or off; where they don't, it is
+/// turned off, since Codync compacts the idle chat itself (`agent::idle_compaction`).
+pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str, idle_own: Option<bool>) -> Value {
+    let mut options = claude_options(cfg, sandboxed);
+    if idle_own.is_none() {
+        codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
+    }
+    acp::claude::session_meta(system, &options)
 }
 
 /// Claude Code's own memory and its auto-dream stay off, so Codync's is the bot's one memory, unless the user kept
@@ -57,7 +63,7 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
 /// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;
 /// and the size the user set, where Codex compacts on its own.
 pub(super) fn codex_config(cfg: &BotConfig) -> Value {
-    let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
+    let mut config = json!({"compact_prompt": crate::chat::context::keep_list()});
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         config["model_auto_compact_token_limit"] = tokens.into();
     }
@@ -761,7 +767,7 @@ mod tests {
         };
         let limit = |c: Value| codex_config(&bot(c))["model_auto_compact_token_limit"].clone();
         assert_eq!(limit(json!(300_000)), 300_000);
-        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], codync_mem::compaction::KEEP);
+        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], crate::chat::context::keep_list());
         for agents_own in [json!("off"), json!("early"), json!("nearLimit")] {
             assert_eq!(limit(agents_own.clone()), Value::Null, "{agents_own}: the user's Codex setting");
         }

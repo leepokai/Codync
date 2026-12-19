@@ -106,8 +106,9 @@ command errored) is not tried again on the same inputs: the attempt is recorded 
 a message) lets the check run it again. The unit tests cover that path.
 
 Memory alone never triggers it: a memory patch is a line pointing at the files, and the bot reads memory when it
-matters. *Compact while idle* switches the rebase ([settings](#compact-while-idle)); off, the session stays
-append-only, as before this plan.
+matters. *Compact while idle* switches this condition ([settings](#compact-while-idle)); off, nothing rebases on its own,
+and the session is rebased only when the user compacts by hand or the *Summarize long chats* threshold compacts it
+([every compaction](#every-compaction-is-a-rebase)).
 
 A warm reopen (the agent stopped by its idle stop while the cache still holds, which Claude does after 10 minutes)
 sends the server set the session opened with, not the current one: names, commands and arguments as recorded, with
@@ -172,7 +173,7 @@ carried as an appended note. *Prefix* names what the change touches in the cache
 | 21 | Model, folder, agent or another login | a new session (or a model switch, which has its own cache) | all | restart with a recap | unchanged: a new session is a fresh render. The cache is cold by definition, so a switch inside the session counts as cold for the rule |
 | 22 | Fast mode, effort (where they keep separate caches) | the live session | cache lost | set on the live session | unchanged; the next turn counts as cold for the rule |
 | 23 | An agent dropped Codync's servers (OpenCode, `ServersLost`) | MCP set | tools | restart, reopening with them | unchanged: a repair |
-| 24 | A compaction | the conversation layer | messages | patches sent again after it | the agent's own compaction at its limit: patches sent again after it, as today; a rebase is a compaction that also rebuilds the prompt ([decision 3](#decisions)) |
+| 24 | A compaction | the conversation layer | messages | patches sent again after it | every compaction Codync triggers (manual, threshold, idle) is a rebase ([every compaction](#every-compaction-is-a-rebase)); the agent's own mid-turn compaction at its limit can't be: patches sent again after it, as today, and the condition applies once the turn ends |
 | 25 | Rollover (a large conversation gone cold, or long away) | a new session from a handoff | all | handoff card | unchanged, and it goes before a rebase |
 | 26 | *New session*, `/new` | a new session | all | fresh render | unchanged |
 | 27 | A thread's or group chat's session, a workflow step's | each has its own snapshot | as above | as above | the same rule per session, with its own TTL clock ([live TTL](#live-ttl)) |
@@ -198,6 +199,23 @@ once, even at the price of a cache write.
 - `turn_finished` keeps `context_bytes` and `reminders`, and adds `patches` (how many warm patches the turn carried).
 
 ## The rebase
+
+### Every compaction is a rebase
+
+Compaction and rebase are one operation (maintainer, 2026-12-20). Every compaction Codync triggers runs the
+[sequence below](#the-rebase), whoever starts it:
+
+- the user's manual compaction (the button, or `/compact` typed in the chat);
+- the *Summarize long chats* threshold at a turn's end (`codync_mem::compaction::at_turn_end`);
+- the idle one, by [the rule](#the-rule).
+
+*Cost*: the extra over a plain compaction is writing tools and system once more (a few thousand tokens), small next
+to the compaction itself, and it folds every pending warm patch. The one compaction Codync can't make a rebase is the
+agent's own automatic one mid-turn at its context limit: it happens inside the agent, which can't be restarted
+mid-turn. After that turn ends, the normal [condition](#the-rule) applies; the warm patches are sent again after it
+as today, and they wait to be folded in.
+
+### The sequence
 
 One action, the same sequence for all 31 agents, every time: no step is skipped because nothing changed (no "restart
 only if the servers or instructions changed"). The order keeps the summary on the warm cache: compact with everything
@@ -369,11 +387,13 @@ Consumers:
 ## Analytics
 
 - `warm_patch`: `agent`, `kind`. Sent once per patch that went out.
-- `rebase`: `agent`, `cache` (`warm`: before expiry, `cold`: after it), `cause` (what made the condition hold:
+- `rebase`: `agent`, `cache` (`warm`: before expiry, `cold`: after it), `cause` (what started it: `manual` (the
+  button or `/compact`), `threshold` (*Summarize long chats* at a turn's end), or what made the condition hold:
   `idle_tick`, `turn_end`, `background_end`, `thread_end`, `patch`, `wake`, `message`), `via` (`compact`: the agent's own command, `fresh`: a new session with
   a summary), `reasons` (the patch kinds folded in, plus `size` when the context was past the idle-compaction size),
   `outcome` (`done`/`failed`/`skipped`), and with `skipped` `held` (`turn`/`queue`/`background`/`threads`/`adopted`).
-  It takes the place of `context_compacted` with `when: idle`: idle compaction is the rebase now.
+  It takes the place of `context_compacted` for every compaction Codync triggers; `context_compacted` stays for the
+  agent's own mid-turn compaction.
 - `turn_finished` adds `cache` (`read`: most of the input read from cache, `cold`: written in full, `none`: no cache
   figures), `patches`, and `rebased` (`idle`/`cold`) on the first turn after a rebase. The first turn after a rebase
   writes the new prefix in full; `cache: cold` rebases per agent show how often the moment before expiry was missed.
@@ -413,10 +433,14 @@ Consumers:
 
 One build, all of it, in pull requests into `dev`, each through [after-code-change](../guides/after-code-change.md):
 
-1. **The two settings** ([settings](#settings)): `idleCompaction` and `cacheWarming` on the bot, freed from the
+1. **Built: the two settings** ([settings](#settings)): `idleCompaction` and `cacheWarming` on the bot, freed from the
    threshold, each agent's pings turned off per process and the user's own config read (`codync-agent`), the switches
    on iOS, Android, desktop and the terminal UI next to *Summarize long chats*, the website's pictures of that panel,
-   the user manual, analytics.
+   the user manual, analytics. What stands is on [context and memory](../features/context-and-memory.md#compaction-and-rollover-hostsrcagentbotcompactionrs-rules-in-codync_memcompaction).
+   Until phase 5 the switch turns today's idle compaction on or off, not the rebase. Not built with it: the cloud CI
+   scenarios that check each agent's Off route (`tools/agent-upstream` has none), so pi's and oh-my-pi's Off and
+   OpenCode's On are read from their source, not seen in a run; OpenCode's `idle_compaction` running in ACP is
+   unverified by a run as well.
 2. **Live TTL**: Claude's adapter passes `cache_creation` on (`cacheWrites`), and Codex's keeps
    `cacheWriteInputTokens`. The overage signal, the per-session record with its two bounds and its sources per
    agent. Its consumers: idle stop, idle compaction, rollover. Analytics. `codync-mem` raised.
@@ -430,7 +454,7 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
    launch settings and resume by `session/resume` first, the next message's replacing `<bot_profile>`; or a fresh
    session with the summary), its one condition checked on every input (the idle tick, turn, background
    and thread ends, a patch added, a wake, and in `ensure_session` before a message's turn), replacing idle
-   compaction, `restart_before_turn` split into *now* (safety, repair, tools on deferring agents, what the
+   compaction; the manual compaction and the threshold's compaction run the same rebase, `restart_before_turn` split into *now* (safety, repair, tools on deferring agents, what the
    conversation is waiting on) and *at the rebase*. The `warm-patch` and `rebase` scenarios in `tools/agent-upstream`,
    the missing agents added there, and upstream rows for what stays open (Cline's and Cortex's MCP gaps, any agent a
    scenario refutes).
@@ -458,8 +482,9 @@ The maintainer decided on 2026-12-19:
    compact command, the same for every agent. It runs at the first moment one condition holds: the bot at rest,
    something to fold (a warm patch other than memory, or a large context), and the cache about to expire or already
    gone. No separate fallback: the same check, run on every change and every message, covers a missed moment.
-3. **A rebase always rebuilds the prompt**: it is one action. The agent's own compaction at its limit is not a rebase:
-   warm patches are sent again after it, as today.
+3. *(Dropped 2026-12-20.)* It said a rebase always rebuilds the prompt while the agent's own compaction at its limit
+   is not one. The maintainer then made **every compaction Codync triggers a rebase** ([below](#every-compaction-is-a-rebase)),
+   so there is no "compact without rebuilding" state left to decide.
 4. **Two new per-bot settings** ([settings](#settings)): *Compact while idle* switches the rebase, on by default; the
    agents' own keep-warm pings, off by default. The user's own agent config comes first.
 
@@ -473,8 +498,8 @@ UI), and are kept per bot (its threads follow the bot, as with `compaction`).
 - Bot field `idleCompaction` (bool, default `true`, labelled recommended): Codync rebases the bot's idle chat, at both
   [condition](#the-rule). It no longer depends on the threshold: under Auto the agent still compacts on its own at its
   limit, and the rebase also runs when the context is large (over Early's 100k, `Conversation::large`, or past a
-  size the user set) or a warm patch other than memory waits. Off: no rebase, so the session stays
-  append-only, and the agent doesn't wait past its idle stop for one.
+  size the user set) or a warm patch other than memory waits. Off: no idle rebase (the user's manual
+  compaction and the threshold's still rebase), and the agent doesn't wait past its idle stop for one.
 - **The compaction is always the agent's official one.** The rebase runs the agent's own compact command, so the row
   says what runs, truthfully: "On · Codync runs <agent>'s own /compact" (the command the agent lists), or "On · a new
   session with a summary" where the agent has none, or "Off". The bot carries it as `idleCompactionVia`: the command,
@@ -493,8 +518,8 @@ UI), and are kept per bot (its threads follow the bot, as with `compaction`).
 - Not idle compaction, so left alone: CodeBuddy's compaction before the next message after an hour idle, and Hermes'
   `idle_compact_after_seconds` in ACP. Both run only when a message arrives and need the context still large, which
   the rebase has already made small.
-- Analytics: `bot_updated` lists `idleCompaction` in `fields` and adds `idle_compaction` (its new value, as `turbo`
-  does); the rebase itself is the `rebase` event ([analytics](#analytics)).
+- Analytics: `bot_updated` lists `idleCompaction` in `fields` and adds `idleCompaction` (its new value, as
+  `slowNearLimit` does); the rebase itself is the `rebase` event ([analytics](#analytics)).
 
 ### Keep the cache warm
 
@@ -523,7 +548,8 @@ UI), and are kept per bot (its threads follow the bot, as with `compaction`).
   an idle behavior, Codync doesn't override it. The bot's JSON carries `cacheWarmingFrom: "agent"` with the value it
   read. The apps show the switch read-only with "From your <agent> settings", as they show the agent's own compaction
   size beside Auto.
-- Analytics: `bot_updated` lists `cacheWarming` in `fields` and adds `cache_warming` (its new value); a new
-  `cache_warming_applied` at each agent start for an agent that has pings: `agent`, `state` (`off`/`on`), `from`
-  (`bot`: the switch, `agent`: the user's own config).
+- Analytics: `bot_updated` lists `cacheWarming` in `fields` and adds `cacheWarming` (its new value); a new
+  `cache_warming_applied` at each agent start for an agent that has pings: `agent`, `state` (`off`/`on`, `unknown`:
+  Droid without the user's own value), `from` (`bot`: the switch, `agent`: the user's own config, or an agent that
+  keeps its own).
 

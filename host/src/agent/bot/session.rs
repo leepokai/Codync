@@ -151,11 +151,18 @@ impl Actor {
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
-        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory) && (!app || app_server(name));
+        // Mounted while this computer has another to work on, never by a grant: grants change mid-session, a session's
+        // servers don't (`remote_work::computers::any`).
+        let remote = crate::remote_work::computers::any(&self.hub);
+        let gets = |name: &str| {
+            gets_server(name, &self.cfg, bots_own, composio, memory)
+                && (name != "remote" || remote)
+                && (!app || app_server(name))
+        };
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
-            let mut args = vec![name, "--bot", &self.cfg.id];
+            let mut args = vec![crate::mcp::subcommand(name), "--bot", &self.cfg.id];
             // A plan thread's `chat` server lists its plan tools; the lead bot's lists `open_plan`.
             if name == "chat" && self.cfg.plan {
                 args.push("--plan");
@@ -229,6 +236,8 @@ impl Actor {
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
         crate::agent::session_messaging::apply(&self.cfg, &mut env).await?;
+        crate::agent::warming::apply(&self.hub, &self.cfg, &mut env).await;
+        crate::agent::idle_compaction::read(&self.hub, &self.cfg, &env).await;
         // The agent's own line, not the sandbox's helper in front of it: what Turbo and dev servers are read off.
         let agent_line = command[0].clone();
         if let Some(policy) = sandbox {
@@ -271,13 +280,16 @@ impl Actor {
     async fn ensure_turn_session_with_probe(&mut self, slot: Option<&str>, probe: ReopenServerProbe) -> Result<()> {
         // Updates can arrive during setup, before the turn has selected a session.
         self.turn_session = None;
-        let setup = if let Some(deadline) = self.routine_deadline {
-            tokio::time::timeout_at(deadline.into(), self.ensure_session(slot, probe))
+        let deadline = self.routine_deadline;
+        // Keep launch and reopen setup off the turn, queue and recovery future frames.
+        let setup = Box::pin(self.ensure_session(slot, probe));
+        let setup = if let Some(deadline) = deadline {
+            tokio::time::timeout_at(deadline.into(), setup)
                 .await
                 .map_err(|_| anyhow::Error::new(SetupTimedOut))
                 .flatten()
         } else {
-            self.ensure_session(slot, probe).await
+            setup.await
         };
         if setup.is_err() {
             self.drop_unanswered().await;
@@ -595,7 +607,9 @@ impl Actor {
     /// Puts the bot's instructions in a session request's `params`, for an agent that takes them there.
     fn instruct(&self, params: &mut Value, instructions: Instructions, system: &str) {
         match instructions {
-            Instructions::ClaudeMeta => params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system),
+            Instructions::ClaudeMeta => {
+                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system, self.idle_own());
+            }
             Instructions::SystemPrompt => params["systemPrompt"] = system_prompt(system),
             Instructions::FirstMessage => {}
         }

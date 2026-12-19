@@ -59,6 +59,8 @@ serde_json = { version = "1.0.151", features = ["preserve_order"] }
 sha2 = "0.11.0"
 hmac = "0.13.0"
 # Already built for reqwest's URL handling; the TUI folds accents out of section names to sort them.
+# Walks a remote folder for another computer's bot (`remote_work::files`), `.gitignore` respected, as ripgrep does.
+ignore = "0.4"
 icu_normalizer = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
 shlex = "2.0.1"
 tar = "0.4.46"

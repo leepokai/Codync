@@ -107,7 +107,7 @@ private struct ModelSheet: View {
             ModelPanel(backend: pick.login.backend, loginProfile: pick.login.loginProfile, model: $pick.model.id,
                        options: $pick.model.options,
                        fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }),
-                       bot: bot, mode: $draft.mode, compaction: compaction,
+                       bot: bot, mode: $draft.mode, compaction: compaction, botSettings: $draft,
                        seats: model.readySeats(on: pick.login), pickSeat: { pick.pick($0) },
                        notes: notes(pick.login), status: status, resting: bot.resting,
                        locked: bot.agentStep == nil ? nil : Self.locked)
@@ -115,7 +115,7 @@ private struct ModelSheet: View {
             // An older host: the panel saves the bot's own agent and model.
             ModelPanel(backend: draft.backend, loginProfile: draft.loginProfile, model: $draft.model, options: $draft.modelOptions,
                        fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }), bot: bot, mode: $draft.mode,
-                       compaction: compaction,
+                       compaction: compaction, botSettings: $draft,
                        seats: model.readySeats(on: draft.login), pickSeat: { draft.setAgent($0) },
                        notes: notes(draft.login), resting: bot.resting)
         }

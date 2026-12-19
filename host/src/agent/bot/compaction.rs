@@ -10,7 +10,7 @@ use crate::agent::fallback::login;
 use crate::analytics::{CompactBy, CompactionFailure};
 use crate::chat::{context, handoff, memory};
 use crate::store::{BotConfig, EntryKind, Lane, Store, now_ms};
-use codync_mem::compaction::{self as rules, CacheLife, Conversation, Decision, Threshold};
+use codync_mem::compaction::{self as rules, CacheLife, Conversation, Decision, IdleCompaction, Threshold};
 use serde_json::{Value, json};
 
 /// Context use below which a fall isn't read as a compaction: a short session has little to summarize.
@@ -155,7 +155,7 @@ impl Actor {
         let c = self.conversation(sid);
         c.last_turn != 0
             && self.compacts_here()
-            && rules::idle_compaction_ahead(&c, self.threshold(), self.cache_life(), now_ms())
+            && rules::idle_compaction_ahead(&c, self.threshold(), self.idle_compaction(), self.cache_life(), now_ms())
     }
 
     /// The bot's own chat, not a room or a workflow step: the conversation the user comes
@@ -177,7 +177,7 @@ impl Actor {
     /// lists for that, if any ([`codync_agent::compaction::command`]).
     fn compact_command(&self) -> Option<String> {
         match self.adapter() {
-            Adapter::Claude => Some(format!("/compact {}", rules::KEEP)),
+            Adapter::Claude => Some(format!("/compact {}", context::keep_list())),
             Adapter::Codex => Some("/compact".into()),
             Adapter::Other => commands::compaction_command(&self.hub.store, &self.cfg.id, &self.cfg.backend),
         }
@@ -185,6 +185,21 @@ impl Actor {
 
     fn threshold(&self) -> Threshold {
         threshold(&self.hub.store, &self.cfg, self.conn.as_ref().map(Conn::adapter))
+    }
+
+    /// What the user's own agent config sets for the agent's idle compaction (`agent::idle_compaction`).
+    pub(super) fn idle_own(&self) -> Option<bool> {
+        crate::agent::idle_compaction::own(&self.hub.store, &self.cfg)
+    }
+
+    /// The user's *Compact while idle*, read off the bot as saved: a fallback agent doesn't change it.
+    fn idle_compaction(&self) -> IdleCompaction {
+        // Off where the agent's own does it, or the user turned it off (`agent::idle_compaction`).
+        if crate::agent::idle_compaction::codync_compacts(&self.hub.store, &self.cfg) {
+            IdleCompaction::On
+        } else {
+            IdleCompaction::Off
+        }
     }
 
     /// Keeps `now` under `key` (none: drops it) and resyncs the bot, unless it already holds `was`, the same.
@@ -266,6 +281,7 @@ impl Actor {
         if let Err(error) = memory::compacted(&self.hub.store, self.cfg.owner(), &sid) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
         }
+        crate::remote_work::notice::compacted(&self.hub.store, &self.cfg.id, &sid);
         let mut c = self.conversation(&sid);
         c.compacted(self.compacting.is_some(), self.compacting == Some(true), now_ms());
         self.save_conversation(&sid, &c);
@@ -417,7 +433,7 @@ impl Actor {
         let now = now_ms();
         let life = self.cache_life();
         let at = self.threshold();
-        if self.compacts_here() && rules::while_idle(&c, at, life, now) == Decision::Compact {
+        if self.compacts_here() && rules::while_idle(&c, at, self.idle_compaction(), life, now) == Decision::Compact {
             self.queue.push_back(Queued::Compact { idle: true });
         } else if rules::rollover_due(&c, at, life, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
             let reason = if now - c.last_turn >= life.ms() { handoff::Reason::Cold } else { handoff::Reason::Away };
@@ -480,8 +496,11 @@ impl Actor {
         let (Some(sid), Some(command)) = (self.session_id.clone(), self.compact_command()) else { return };
         // Decided when it was queued; another turn or a change of the setting may have come first.
         let (mut c, at, now) = (self.conversation(&sid), self.threshold(), now_ms());
-        let due =
-            if idle { rules::while_idle(&c, at, self.cache_life(), now) } else { rules::at_turn_end(&c, at, now) };
+        let due = if idle {
+            rules::while_idle(&c, at, self.idle_compaction(), self.cache_life(), now)
+        } else {
+            rules::at_turn_end(&c, at, now)
+        };
         if due != Decision::Compact {
             return;
         }

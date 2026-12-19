@@ -57,7 +57,7 @@ fn state_for(hub: &Hub, computer_id: &str, bot: &str) -> Value {
     let grant = grants::of(hub, computer_id, bot);
     json!({
         "grant": grant.map(|g| json!({"files": g.files, "shell": g.shell, "screen": g.screen, "folders": g.folders})),
-        "computerUse": hub.screen.computer_use_ready(),
+        "computerUse": hub.screen.state()["computerUse"] == true,
         "os": std::env::consts::OS,
         "version": env!("CARGO_PKG_VERSION"),
         "ops": Op::ALL.map(Op::as_str),

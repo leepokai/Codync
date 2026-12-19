@@ -56,11 +56,6 @@ fn through_screen() -> bool {
 impl Screen {
     /// Whether bots can act on this computer now (`computerUse` in the screen state): where Codync
     /// Screen takes part, once it runs with Remote screen on and has both grants.
-    /// [`Screen::computer_use`], for another computer asking whether its bots can use this screen (`remote_work`).
-    pub fn computer_use_ready(&self) -> bool {
-        self.computer_use()
-    }
-
     pub(super) fn computer_use(&self) -> bool {
         if !through_screen() {
             return true;

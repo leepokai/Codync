@@ -77,6 +77,8 @@ internal val Entry.takesOwnWords: Boolean
 @Composable internal fun PermissionCard(entry: Entry, hostName: String, answering: Boolean, respond: (String?) -> Unit) {
     val d = entry.data
     val pending = d.text("status") == "pending"
+    // Another computer's bot asking to use this one: who asks for what, then Allow and Decline.
+    if (pending && d.isGrantRequest) return GrantRequestCard(d, answering, respond)
     var expanded by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
     val headline = when (d.text("toolKind")) {
@@ -114,7 +116,8 @@ internal val Entry.takesOwnWords: Boolean
             if (tool != null) {
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ToolMark(d, 15.dp, "terminal")
-                    Text(tr(tool.title), Modifier.weight(1f), style = Type.body.medium, color = Palette.text)
+                    Text(tr(tool.title), Modifier.weight(1f, fill = false), style = Type.body.medium, color = Palette.text)
+                    RemoteComputerTag(d, Type.body)
                 }
                 params?.let { ParamRows(if (expanded) it else it.take(4)) }
             } else Text(d.text("title").orEmpty(), Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedRectangle(10.dp))

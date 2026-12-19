@@ -1,7 +1,7 @@
 import type { HostClient } from '../client/host-client'
 import { errorText } from '../lib/error-text.ts'
 import { Observable } from '../lib/observable.ts'
-import { parseBotComputers, type BotComputers, type ComputerChange } from '../lib/bot-computers.ts'
+import { parseBotComputers, strings, type BotComputers, type ComputerChange } from '../lib/bot-computers.ts'
 
 /** Listing asks every computer now (10 s each at most, then their jobs). */
 const LIST_MS = 30_000
@@ -59,7 +59,7 @@ export class RemoteComputerCalls {
   /** The folders in `path` there (none: the folders the bot was granted), and where that is. */
   async browse(botId: string, computer: string, path: string | null): Promise<string[]> {
     const answer = await this.withLink((c) => c.call<{ folders?: unknown }>('remoteBrowse', { botId, computer, path }, LIST_MS))
-    return Array.isArray(answer.folders) ? answer.folders.filter((f): f is string => typeof f === 'string') : []
+    return strings(answer.folders)
   }
 }
 

@@ -235,15 +235,15 @@ impl App {
         let Some(i) = self.overlays.iter().position(|o| matches!(o, Overlay::Computer(p) if p.bot == bot)) else {
             return;
         };
-        let Overlay::Computer(mut page) = self.overlays.remove(i) else { return };
         match res {
-            Ok(()) => self.list_computers(&mut page),
+            Ok(()) => self.relist(i),
             Err(e) => {
-                page.busy = false;
-                page.error = Some(e);
+                if let Overlay::Computer(page) = &mut self.overlays[i] {
+                    page.busy = false;
+                    page.error = Some(e);
+                }
             }
         }
-        self.overlays.insert(i, Overlay::Computer(page));
     }
 
     /// The `botComputers` event: an open page for that bot lists again, unless its own listing set it off.
@@ -254,6 +254,11 @@ impl App {
         }) else {
             return;
         };
+        self.relist(i);
+    }
+
+    /// The Computer page at `overlays[i]` lists its computers again.
+    fn relist(&mut self, i: usize) {
         let Overlay::Computer(mut page) = self.overlays.remove(i) else { return };
         self.list_computers(&mut page);
         self.overlays.insert(i, Overlay::Computer(page));

@@ -67,6 +67,8 @@ export interface ComputerChange {
 const record = (raw: unknown): Record<string, unknown> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {})
 const text = (raw: unknown) => (typeof raw === 'string' ? raw : '')
 const number = (raw: unknown) => (typeof raw === 'number' && Number.isFinite(raw) ? raw : 0)
+/** The strings of a list from the host; anything else in it is left out. */
+export const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((f): f is string => typeof f === 'string') : [])
 
 function parseAllowed(raw: unknown): Allowed | null {
   if (!raw || typeof raw !== 'object') return null
@@ -75,7 +77,7 @@ function parseAllowed(raw: unknown): Allowed | null {
     files: a.files === true,
     shell: a.shell === true,
     screen: a.screen === true,
-    folders: Array.isArray(a.folders) ? a.folders.filter((f): f is string => typeof f === 'string') : [],
+    folders: strings(a.folders),
   }
 }
 

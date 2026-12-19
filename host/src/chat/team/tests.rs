@@ -1031,7 +1031,9 @@ async fn a_held_reply_to_the_private_chat_goes_to_its_side_session() {
     f.until(|| f.ended(&receipt, "completed")).await;
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("b replied to your message_bot request"))).await;
     f.until(|| f.idle("a")).await;
-    let in_chat = f.finals("a").len();
+    // Its turn on the side session's conclusion says "Noted".
+    let answers = |f: &Fixture| f.finals("a").into_iter().filter(|text| text != "Noted").count();
+    let in_chat = answers(&f);
     // Lowered between the two: the next answer is read held, in a's side session.
     access::set_local(&f.hub.store, access::Level::Auto).unwrap();
     f.sending("a");
@@ -1043,7 +1045,7 @@ async fn a_held_reply_to_the_private_chat_goes_to_its_side_session() {
         .await;
     assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
     f.until(|| f.hub.runtime(&side).status == BotStatus::Idle).await;
-    assert_eq!(f.finals("a").len(), in_chat, "no turn of the private chat read it");
+    assert_eq!(answers(&f), in_chat, "no turn of the private chat read it");
     f.shutdown().await;
 }
 

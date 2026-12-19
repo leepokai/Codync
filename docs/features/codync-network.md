@@ -159,7 +159,12 @@ that was off learns of a removal.
 - A computer that wakes from sleep drops the connections it kept (the others gave them up meanwhile) and opens new
   ones within seconds, so letters don't wait on a dead one.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
-  that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). A reply
+  that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). Letters
+  reach a computer in the order they were sent: a new one goes after those still waiting for it. One from a held turn waits only behind others from held turns and
+  holds up no free one, since a computer on an older version takes none of them until it updates. Stop on a request
+  whose letter still waits takes the letter back, so the other computer never starts work nobody waits for; only a
+  letter already on its way at that moment, as that computer answers again, may still arrive, and its answer then
+  shows in the chat as a note (`network_failed` `taken_back_answered`). A reply
   reaches its request even when the asking bot was renamed or hidden meanwhile. The chain's hop count travels
   across computers (replies carry it back, one more handoff each), never capped by the network: the bot a chain
   reaches holds its own **Limit conversation rounds** (off by default, `team::limit::rounds` in `remote::requested`,

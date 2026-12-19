@@ -662,6 +662,8 @@ pub enum Event {
     NetworkChanged,
     /// A network step failed (`NetworkStage`): starting a node, a letter, or a `network*` call.
     NetworkFailed,
+    /// Stop took back a request still waiting for a computer that is away, so it never went.
+    NetworkLetterTakenBack,
     /// A bot's tool called another of the user's computers (`network::calls::ask`): `op`, `outcome`, how long, how much.
     RemoteCall,
     /// Another computer's call was answered here (`remote_work`): `op`, `outcome`, `sandboxed`.
@@ -1017,6 +1019,7 @@ impl Event {
             Self::NetworkJoined => "network_joined",
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
+            Self::NetworkLetterTakenBack => "network_letter_taken_back",
             Self::RemoteCall => "remote_call",
             Self::RemoteCallServed => "remote_call_served",
             Self::RemoteGrantChanged => "remote_grant_changed",

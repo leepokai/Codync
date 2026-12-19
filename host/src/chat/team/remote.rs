@@ -34,6 +34,8 @@ pub struct Waiting {
     /// the request expired is refused, rather than either becoming a new request.
     /// The bot that asked and the address its letter was signed with, when it was answered.
     ended: Mutex<std::collections::VecDeque<Ended>>,
+    /// Requests whose letter Stop took back before it went, newest kept: an answer to one means it went after all.
+    taken_back: Mutex<std::collections::VecDeque<String>>,
 }
 
 /// A request to a session here that ended: `(session key, id, the names its answer may give if
@@ -79,6 +81,23 @@ impl Waiting {
 
     fn take(&self, id: &str) -> Option<Waiter> {
         self.all.locked().remove(id)
+    }
+
+    /// Whether request `id` still waits for its answer.
+    fn waits(&self, id: &str) -> bool {
+        self.all.locked().contains_key(id)
+    }
+
+    fn took_back(&self, id: &str) {
+        let mut taken_back = self.taken_back.locked();
+        taken_back.push_back(id.to_owned());
+        if taken_back.len() > ANSWERED_KEPT {
+            taken_back.pop_front();
+        }
+    }
+
+    fn was_taken_back(&self, id: &str) -> bool {
+        self.taken_back.locked().iter().any(|t| t == id)
     }
 
     /// The session `key` answers request `id`, naming a bot `named` (its id) or `to` (as typed):
@@ -238,6 +257,9 @@ fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
     match target {
         // A note, or a reply this computer no longer waits for (it restarted): the chat shows it.
         Ok((target, _)) if !m.wake || m.reply_to.is_some() => {
+            if m.reply_to.as_deref().is_some_and(|id| hub.waiting.was_taken_back(id)) {
+                crate::analytics::network_failed(hub, NetworkStage::TakenBackAnswered);
+            }
             note(hub, network, &target, m);
             Ok(())
         }
@@ -358,7 +380,13 @@ async fn send(
             super::conversation::started(hub, &entry);
             format!("Queued on {computer}.")
         }
-        Ok(Sent::Queued) => format!("{computer} is away; it gets this when it's back (within a day)."),
+        Ok(Sent::Queued) => {
+            // Stopped while this computer tried to reach that one: it doesn't go later either.
+            if !hub.waiting.waits(&id) {
+                take_back(hub, &id);
+            }
+            format!("{computer} is away; it gets this when it's back (within a day).")
+        }
         Err(error) => {
             crate::analytics::network_failed(hub, NetworkStage::Send);
             crate::chat::work::thread_reply::closed(hub, turn, &id);
@@ -446,9 +474,20 @@ pub(super) fn cancel_in(hub: &Hub, conversation: &str) {
     for (id, waiter) in gone {
         if let Some((key, ..)) = &waiter.session {
             hub.waiting.mark_ended(key, &id, None);
+        } else {
+            take_back(hub, &id);
         }
         let hops = waiter.hops;
         replied(hub, &id, waiter, "", Some(RequestStatus::Cancelled), hops, None);
+    }
+}
+
+/// A request that was stopped, while its letter may still wait for a computer that is away: it never goes, so no work
+/// starts there that nobody waits for.
+fn take_back(hub: &Hub, id: &str) {
+    if hub.network.take_back(id) {
+        hub.waiting.took_back(id);
+        crate::analytics::capture(hub, crate::analytics::Event::NetworkLetterTakenBack, serde_json::Map::new());
     }
 }
 

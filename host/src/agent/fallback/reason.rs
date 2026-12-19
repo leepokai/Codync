@@ -80,13 +80,24 @@ const USAGE_LIMIT_TEXT: [&str; 12] = [
 ];
 
 /// Whether `text` opens with a usage-limit or rate-limit notice streamed by an agent instead of a real reply
-/// ("You've hit your 5-hour limit…", "Usage Limit Reached…"): skipped when picking a failed turn's progress notes.
+/// ("You've hit your 5-hour limit…", "Usage Limit Reached…", "⚠ Individual quota reached…"): skipped when picking a
+/// failed turn's progress notes.
 pub fn is_limit_notice(text: &str) -> bool {
     let trimmed = text.trim_start();
     codync_agent::acp::refusal::is_limit_notice(trimmed)
         || USAGE_LIMIT_TEXT
             .iter()
             .any(|prefix| trimmed.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(prefix)))
+}
+
+/// When `error` itself carries a relative reset duration (`Resets in 3h50m12s.`, as Antigravity's quota notice does),
+/// the timestamp `now` plus that duration; `None` when none is named.
+pub fn resets_at(error: &anyhow::Error, now: i64) -> Option<i64> {
+    error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<RpcError>())
+        .and_then(|rpc| codync_agent::acp::refusal::resets_in_ms(&rpc.message))
+        .and_then(|ms| now.checked_add(ms))
 }
 
 /// Why `error` moves the bot on, or `None` when it shouldn't (a stop, a refusal, a bug in the request).
@@ -245,5 +256,26 @@ mod tests {
         assert_eq!(of(&error), Some(Reason::UsageLimit), "it goes through the same cooldown as Claude's limit");
         let error = codync_agent::acp::refusal::prompt_result(refusal, "Too many requests").expect_err("an RpcError");
         assert_eq!(of(&error), Some(Reason::RateLimited), "a rate limit rests it only briefly");
+    }
+
+    #[test]
+    fn antigravity_individual_quota_and_resets_in_are_recognized() {
+        let chunk = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n";
+        assert!(is_limit_notice(chunk));
+        let notice =
+            codync_agent::acp::refusal::antigravity_limit_chunk("antigravity", None, chunk).expect("limit notice");
+        let error =
+            codync_agent::acp::refusal::end_turn_limit_result(serde_json::json!({"stopReason": "end_turn"}), notice)
+                .expect_err("an RpcError");
+        assert_eq!(of(&error), Some(Reason::UsageLimit));
+        let now = 1_700_000_000_000_i64;
+        assert_eq!(resets_at(&error, now), Some(now + (3 * 3600 + 50 * 60 + 12) * 1000));
+        assert_eq!(
+            resets_at(
+                &rpc(-32603, "Internal error: You've hit your limit · resets 3pm (Asia/Taipei)", Some("rate_limit")),
+                now
+            ),
+            None
+        );
     }
 }

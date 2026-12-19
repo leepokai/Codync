@@ -234,6 +234,69 @@ async fn a_quota_notice_before_a_restart_still_ends_the_turn_as_a_usage_limit() 
     .await;
 }
 
+/// An Antigravity `"\n⚠ Individual quota reached...\n"` chunk held as the host restarts or crashes survives into the
+/// next host, so a trailing `end_turn` still moves the turn to the fallback instead of completing with `"Started."`.
+#[tokio::test]
+async fn an_antigravity_quota_chunk_held_through_a_restart_or_crash_still_falls_back_on_end_turn() {
+    if common::python_missing() {
+        return;
+    }
+    tokio::join!(held_quota_falls_back(false), held_quota_falls_back(true));
+}
+
+async fn held_quota_falls_back(crash: bool) {
+    let mut host = kept_host().await;
+    let standin = common::fixture_command("relay_agent.py", "standin");
+    let command = common::fixture_command("kept_agent.py", "");
+    let (bot, folder) = kept_bot_with(
+        &host,
+        json!({
+            "backend": "antigravity",
+            "command": command,
+            "fallbacks": [{"backend": "codex", "command": standin}],
+        }),
+    )
+    .await;
+    host.call("send", json!({"botId": bot, "text": "go on with it agy_quota"})).await;
+    wait_for(&host, &bot, "the plan update after the quota chunk", |e| e["kind"] == "plan").await;
+
+    if crash {
+        // Once the row holds the notice, the shim may be told of its line and never sends it again.
+        let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the host's database");
+        db.busy_timeout(Duration::from_secs(10)).expect("a busy timeout");
+        common::eventually("the actor row holds the notice", Duration::from_secs(10), async || {
+            let held = "SELECT count(*) FROM durable WHERE kind = 'actor' AND value LIKE '%Individual quota reached%'";
+            db.query_row(held, [], |row| row.get::<_, i64>(0)).expect("read the actor row") == 1
+        })
+        .await;
+        drop(db);
+        host.crash();
+    }
+    host.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").expect("let the agent end");
+    carried_on(&host, &bot, "usageLimit").await;
+    let history = entries(&host, &bot).await;
+    assert!(!history.iter().any(says("Individual quota reached")), "crash: {crash}: {history:#?}");
+    assert_eq!(history.iter().filter(|e| says("Started.")(e)).count(), 1, "crash: {crash}: {history:#?}");
+}
+
+/// A tool call right after a quota chunk shows the held chunk as text: one line makes both entries, and both are kept.
+#[tokio::test]
+async fn an_antigravity_quota_chunk_a_tool_call_follows_shows_with_the_call() {
+    if common::python_missing() {
+        return;
+    }
+    let host = kept_host().await;
+    let command = common::fixture_command("kept_agent.py", "");
+    let (bot, _) = kept_bot_with(&host, json!({"backend": "antigravity", "command": command})).await;
+    host.call("send", json!({"botId": bot, "text": "agy_quoted"})).await;
+    wait_for(&host, &bot, "the turn finishes", says("Finished.")).await;
+    let history = entries(&host, &bot).await;
+    let count = |pred: &dyn Fn(&Value) -> bool| history.iter().filter(|e| pred(e)).count();
+    let quoted = |e: &Value| e["data"]["text"].as_str().is_some_and(|t| t.contains("Individual quota reached"));
+    assert_eq!((count(&quoted), count(&|e| e["kind"] == "tool")), (1, 1), "{history:#?}");
+}
+
 /// The card the agent's permission request waits on stays the same through host restarts, crashes too: the request its shim sends
 /// again to each next host comes back to it, no second card shows, and the answer reaches the agent once.
 #[tokio::test]

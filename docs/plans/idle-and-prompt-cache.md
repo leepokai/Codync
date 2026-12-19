@@ -1,12 +1,13 @@
 # Idle stop and the prompt cache
 
 **Status: partly built** (2026-12-03): a bot's own agent stops by its prompt cache, counted from the last turn's end,
-and an agent with an idle compaction ahead waits for it ([recommendation](#recommendation) 1, 2 and 4, below).
+and the rebase runs before the cache expires, starting a stopped agent for it ([recommendation](#recommendation) 1,
+2 and 4, below).
 Threads' grace, a field for whether the first turn after a reopen read the cache, and the other agents'
 measurements are still proposed. The owner
 asked (2026-12-03) to redesign the fixed 30-minute idle stop around how long each model provider keeps a prompt
-cached. The TTL read per turn and per session, which this stop will key off, and the rebase that replaces idle
-compaction (run while idle, before the cache expires), are in [warm patch and rebase](cold-rebase.md).
+cached. The TTL read per turn and per session, which this stop keys off, and the rebase that replaced idle
+compaction (run at rest, before the cache expires), are in [warm patch and rebase](cold-rebase.md).
 
 ## What ran before
 
@@ -172,17 +173,14 @@ a warm one as a write the size of the new message.
   restarts the count, and a thread whose task still works at its stop, in no phase, is asked for its report instead
   ([phases](../features/work.md#phases-and-whose-move-it-is)). `CODYNC_IDLE_STOP_SECS` shortens the fixed 30
   minutes (and checks every second) for tests.
-- **Compact before stopping** (`codync_mem::compaction::idle_compaction_ahead`, `lifecycle.rs`): an agent whose chat
-  still has an idle compaction ahead (on a cache kept at least 30 minutes with *Compact while idle* on: over 100k under
-  Auto or Early, past the trigger under Near the limit or a set size) waits past its stop until
-  that compaction runs five minutes before the TTL's lower bound (at most an hour) ends, then stops. It is tried once per stretch of
-  idle (`idle_compacted` is set when it starts, so a failed one isn't queued again every minute) and only in the agent
-  still running (`tend_idle`): never in a stopped one, nor in an adopted one, which a new process replaces on its next
-  turn. The compaction turn doesn't reset the stop's clock (`turn.rs`; the session isn't loaded again for it), so the agent stops at its next check. Compacting at the 10-minute stop
-  instead was rejected: the cache still has 50 minutes and a reopen reads it, so the lossy summary would save
-  nothing.
-  Being replaced by the rebase ([warm patch and rebase](cold-rebase.md#the-rule)): the same moment, also for a
-  pending change, with the latest instructions and servers, and an agent already stopped is started for it.
+- **The rebase instead of compacting before stopping** (`agent/bot/rebase.rs`, [warm patch and rebase](cold-rebase.md#the-rule)):
+  the idle tick checks the rebase condition before the stop (the cache five minutes from its lower bound's end, at
+  most an hour, or past its upper bound; something to fold). The agent no longer waits past its stop for it: one
+  already stopped is started for the rebase, which stops it again itself, and the next message reopens the session
+  with the latest instructions and servers. *Built in phase 5 of that plan; it replaced "compact before stopping"
+  (`idle_compaction_ahead`), which held the agent past its stop for an idle compaction.* Compacting at the
+  10-minute stop instead was rejected: the cache still has 50 minutes and a reopen reads it, so the lossy summary
+  would save nothing.
 - **Adopted agents** (`agent/bot/adopt.rs`): an agent the next host takes over keeps its last turn's end as its last
   use and start, so a host restart doesn't give it a new wait.
 - **Analytics**: `agent_retired` with `reason: idle` carries `timer` and `idle_minutes`.
@@ -198,8 +196,8 @@ a warm one as a write the size of the new message.
 3. **Threads** get a grace of `min(cache_life, 10 minutes)` after done (option 6); routine runs keep stopping at done. Now part of
    [thread lifecycle and mailbox](thread-lifecycle-and-mailbox.md#idle-stop-detach-and-kill), which also limits the
    30-minute idle stop for working threads to those waiting on an answer (`awaiting`).
-4. **Built** as "don't stop an agent with an idle compaction coming inside the cache life" ([built](#built)), so
-   compaction never relaunches an agent.
+4. **Built**, then replaced by the rebase ([built](#built)): it first kept an agent with an idle compaction coming
+   inside the cache life; the rebase now starts a stopped agent for itself, since it stops the agent anyway.
 5. **No keep-warm pings.** A per-bot override (option 4) only if users ask for it.
 6. Analytics: `agent_retired` carries the `timer` and `idle_minutes` it stopped under (built). Still proposed: a
    field on the first turn after a reopen saying whether it read the cache, so a PostHog chart shows cold resumes per

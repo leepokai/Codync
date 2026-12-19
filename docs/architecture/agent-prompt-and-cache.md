@@ -48,8 +48,10 @@ session and frozen ([context and memory](../features/context-and-memory.md)). Wh
   ([prompt caching](https://code.claude.com/docs/en/prompt-caching)); that is why a new prompt reaches it only through
   a compaction, which the [rebase](#6-the-rebase) runs.
 - **Codex**: Codex's app-server takes `developerInstructions` when a thread starts or resumes, and on a resume sends
-  the model only what differs. Codync's Codex adapter doesn't pass them today, so Codex bots get the first-message
-  route below; the rebase moves them onto `developerInstructions`.
+  the model only what differs. Codync's Codex adapter doesn't pass them, so Codex bots get the first-message route
+  below. The rebase keeps it so: moving every live Codex session onto `developerInstructions` would change where
+  their instructions live mid-conversation, and the replacing `<bot_profile>` after each rebase already carries the
+  latest ones.
 - **An ACP agent advertising `sessionCapabilities.systemPrompt`**: `systemPrompt` on `session/new` and `session/load`.
 - **Every other ACP agent**: ACP has no standard system-prompt field (`session/new` takes only `cwd` and
   `mcpServers`), so the instructions go in as the first user message, inside `<bot_profile>`, and again after any
@@ -154,6 +156,12 @@ It is **one action, the same for every agent**, always the same sequence, with n
    out: the keep-list is guidance, not a guarantee.
 
 An agent with **no compact command** gets a new session seeded with Codync's summary instead (`agent::fallback::carry`).
+An agent that can **reopen no session** (neither `session/resume` nor `session/load`) keeps its process after the
+compaction: stopping it would lose the session, so its changes stay warm patches and the condition doesn't run for it.
+
+Built in `host/src/agent/bot/rebase.rs` (the sequence, the condition's inputs, analytics `rebase`), with the rules in
+`codync_mem::compaction` (`rebase_due`) and the re-render in `chat::context::rebase`. The agent stops right after the
+compaction; it starts again lazily, on the next turn, which is when its current servers and instructions are read.
 
 **Why the order matters.** Compacting first, with tools and system unchanged, means the summary request matches the
 cache and reads the whole history at 0.1×. Reloading first would change the front, and the summary would write the
@@ -166,7 +174,7 @@ writes its new front (tools + instructions + a ~5k summary) once. Reload first: 
 ### Every compaction is a rebase
 
 Compaction and rebase are one operation: every compaction Codync triggers runs the sequence above, whoever starts it:
-the user's manual one (the button or `/compact`), the *Summarize long chats* threshold at a turn's end, and the idle
+the user's manual one (`/compact`, typed or picked from the commands), the *Summarize long chats* threshold at a turn's end, and the idle
 one ([section 7](#7-when-the-rebase-runs-one-condition)). There is no "compact without rebuilding" state.
 
 *Why*: the extra over a plain compaction is writing tools and system once more, a few thousand tokens, small next to
@@ -191,7 +199,8 @@ idle tick passes `warm_for`). The rebase runs at the first moment all three hold
 a message is what made it hold:
 
 1. **At rest**: no turn running, nothing queued, no open approval or question card, no background work in the agent,
-   none of the bot's threads working.
+   none of the bot's threads working, no agent taken over from the last host still to replace. Held, it is reported
+   once (`rebase` with `outcome: skipped` and what `held` it). A stopped agent doesn't hold it: it is started for it.
 2. **Something to fold**: a warm patch other than memory, or a context past the idle-compaction size (100k by default).
 3. **The cache about to expire or already cold**: past `warm_for` minus five minutes when `warm_for` is at least 30
    minutes (read at most up to an hour), or past `cold_after` ([section 9](#9-live-ttl)). A five-minute cache uses

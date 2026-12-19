@@ -60,7 +60,7 @@ pub use commands::{
     remark_saved as remark_agent_skills,
 };
 pub use compaction::{agents_own_size, offers_threshold};
-pub(crate) use fallback::{context_window, kept_step, leave_fallback, on_fallback, owe_move, owe_switch};
+pub(crate) use fallback::{context_window, kept_step, leave_fallback, lost_step, on_fallback, owe_move, owe_switch};
 pub use handover::{Handed, Handover, hand_over};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};

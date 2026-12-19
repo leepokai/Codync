@@ -759,9 +759,9 @@ fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>
     Ok(hops)
 }
 
-/// The floor a request from `turn`'s running turn, on `source` or a thread of its (one `by` started, `app` its rule),
-/// opens its conversation with `target` at (`Conversation::floor`): what that turn carries, and what holds an app's
-/// thread below the app's own rule for `target` (its limits), which the conversation reads again at each turn.
+/// The floor a request from `turn`'s running turn, on `source` or a thread of its (one `by` started), opens its
+/// conversation with `target` at (`Conversation::floor`): what that turn carries, and what holds an app's thread whatever
+/// the app's rules become (`work::level::kept_limit`), since the conversation reads those again at each turn.
 /// Refused where the app's rules, or for this computer's own its row (`access::local_level`), don't let it message
 /// that bot, or its agent can't be held to the level its side session would run at.
 fn request_floor(
@@ -769,9 +769,8 @@ fn request_floor(
     source: &BotConfig,
     turn: &str,
     target: &BotConfig,
-    by: Option<(&StartedBy, &crate::store::PeerRule)>,
+    by: Option<&StartedBy>,
 ) -> Result<(Access, Access)> {
-    let (by, app) = by.unzip();
     let row = msg_level::own_row(hub, &[by]);
     if !row.sends() {
         bail!(
@@ -786,9 +785,8 @@ fn request_floor(
         refused(domain, "refused");
         bail!("this computer's access rules don't let this thread's app message {}", target.name);
     }
-    let rule = app.map_or(access::Level::Allow, |rule| conversation::peer_rule(hub, rule, &target.id));
-    let limited = if domain < rule { domain.access() } else { Access::Allow };
-    let floor = access::stricter(limited, hub.ceilings.carried(turn));
+    let kept = by.map_or(access::Level::Allow, |by| msg_level::kept_limit(hub, source, by, turn));
+    let floor = access::stricter(kept.ceiling(), hub.ceilings.carried(turn));
     let held = access::stricter(access::stricter(floor, row.ceiling()), domain.access());
     if !hub.ceilings.can_hold(&hub.store, target, held) {
         refused(access::Level::of(floor), "cant_hold");
@@ -808,8 +806,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     let target = recipient_bot(hub, to)?;
     // An outside app's thread asks in the app's own conversation with that bot: its words stay out of the two bots'.
     let app = by.as_ref().map(|by| assistant::party(hub, by)).transpose()?;
-    let party = by.as_ref().zip(app.as_ref().map(|(_, _, rule)| rule));
-    let (floor, row) = request_floor(hub, source, turn, &target, party)?;
+    let (floor, row) = request_floor(hub, source, turn, &target, by.as_ref())?;
     // A reply held by the row is read in the sender's side session, a fork of its chat on the same agent.
     if asker.is_none() && !hub.ceilings.can_hold(&hub.store, source, row) {
         bail!(

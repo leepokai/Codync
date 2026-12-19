@@ -1036,6 +1036,32 @@ async fn an_answer_from_a_held_turn_keeps_its_hold_past_a_freer_conversation() {
     f.shutdown().await;
 }
 
+/// An app held its thread to Ask, and the user's own words start a turn there, which carries no level: what that turn
+/// asks another bot opens the conversation floored at the app's limit, also while the app's rule for that bot is as
+/// strict, so raising the rule later doesn't undo it.
+#[tokio::test]
+async fn a_limit_an_app_set_floors_its_conversation_whatever_its_rule_is_now() {
+    let f = Fixture::new();
+    f.careful("b");
+    control::clients::let_in(&f.hub.store, &["x"], &[]);
+    let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+    let by: StartedBy =
+        serde_json::from_value(json!({"client": "x", "label": "X", "level": "ask", "from": "app:x", "limit": "ask"}))
+            .unwrap();
+    for (rule, limit, floor) in [
+        ("ask", Some(access::Level::Ask), Access::Ask),
+        ("allow", Some(access::Level::Ask), Access::Ask),
+        ("ask", None, Access::Allow),
+    ] {
+        let rows = json!([{"from": "app:x", "to": "*", "access": rule}]);
+        f.hub.store.kv_set(access::KV, &rows.to_string()).unwrap();
+        let by = StartedBy { limit, ..by.clone() };
+        let (found, _) = request_floor(&f.hub, &bot("a"), "thread-t", &bot("b"), Some(&by)).unwrap();
+        assert_eq!(found, floor, "rule {rule}, limit {limit:?}");
+    }
+    f.shutdown().await;
+}
+
 /// A thread of the recipient's, or its side session, answers by `replyTo` from a turn held to Ask (it read a reply from
 /// a computer under Ask): the answer goes on at that turn's level and stays marked so in the conversation.
 #[tokio::test]

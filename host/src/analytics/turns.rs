@@ -243,6 +243,17 @@ pub fn fallback_missed(hub: &Hub, agent: &str, cause: Missed) {
     capture(hub, Event::FallbackMissed, obj(json!({"agent": agent, "cause": cause})));
 }
 
+/// `fallback_reason_missing`: the chat's line of a move down the chain couldn't say why the bot left `agent`.
+pub fn fallback_reason_missing(hub: &Hub, agent: &str) {
+    capture(hub, Event::FallbackReasonMissing, obj(json!({"agent": agent})));
+}
+
+/// `thread_fallbacks_stale`: at host start a thread headed by `agent` still fell back along a chain its bot has since
+/// changed.
+pub fn thread_fallbacks_stale(hub: &Hub, agent: &str) {
+    capture(hub, Event::ThreadFallbacksStale, obj(json!({"agent": agent})));
+}
+
 /// `chat_model_picked`: the user picked `agent` in a bot chat's message box, while on a fallback or not; `on_command`:
 /// another agent, which runs on the command of the chain's step on it.
 pub fn chat_model_picked(hub: &Hub, agent: &str, on_fallback: bool, on_command: bool) {

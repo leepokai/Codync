@@ -433,7 +433,7 @@ whole (AGENTS.md). Stacked PRs, merged in order.
      the other bot's chat.
    - **`Cmd::TaskReport` is gone.** Every report of the bot's own work, a reopened routine run's too, is its (bot,
      thread) conversation's. One that no conversation takes (it couldn't be opened, the bot left the group, its side
-     session's turn there failed or never ran) is a conclusion of its own (`conclusion::report_home`: the pending row,
+     session's turn there failed, said nothing or never ran) is a conclusion of its own (`conclusion::report_home`: the pending row,
      the `Settled with …` notice and `Cmd::Conclusions`), at the level the report's turn was held to. A chat's turn
      on conclusions that carry a report of its own work alerts as a report (`AlertSource::Report`, which sounds at
      Important), others as a continuation; a Stop keeps queued conclusions. The unanswered-report notice goes: the

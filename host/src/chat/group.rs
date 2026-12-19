@@ -205,6 +205,9 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
     });
 }
 
+/// What an overdue member's turn comes to: dropped without a word when the turn never runs.
+type LateAnswer = oneshot::Receiver<Result<Option<String>>>;
+
 /// How a member's turn in a room went ([`ask_member`]).
 enum Answer {
     Spoke(String),
@@ -212,8 +215,8 @@ enum Answer {
     Silent,
     /// It couldn't be asked, or its turn failed, was cut off or never ran: it may not have seen what it was asked.
     Unheard,
-    /// The room stopped waiting; its answer lands late.
-    Overdue,
+    /// The room stopped waiting; its answer lands late, here as in the lane.
+    Overdue(LateAnswer),
 }
 
 /// Asks `member` in `lane` for its turn (`asked`) and waits for it, at most the member timeout. A failed or cancelled
@@ -249,7 +252,7 @@ async fn ask_member(
     let (prompt, shown, _) = ask(hub, group, &members, member, lane, (fresh, what.hold), what.lead.as_deref())?;
     asked.insert(member.id.clone(), shown);
     let (reply, answer) = oneshot::channel();
-    let (kind, question) = (what.kind, what.question.clone());
+    let kind = what.kind;
     let answers = if kind == TurnKind::Room { answers(&since_last_user_message(hub, lane)?) } else { Vec::new() };
     let group_turn = GroupTurn { lane: lane.clone(), asked: what, prompt, shown, epoch, fresh, reply, answers };
     if hub.send_cmd(&chat, Cmd::Group(group_turn)).is_err() {
@@ -261,24 +264,8 @@ async fn ask_member(
         Ok(Ok(Ok(None))) => Answer::Silent,
         // Its turn failed, or its group chat skipped or dropped it.
         Ok(_) => Answer::Unheard,
-        // Overdue: the room stops waiting, but the member's answer still lands in the lane. Only a room turn's
-        // follows up who it @-mentions: a member speaking up by itself pulls others in for one answer.
-        Err(_) if kind == TurnKind::Room => {
-            tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer));
-            Answer::Overdue
-        }
-        Err(_) => {
-            // Its thread waits on: the turn's end answers it, unless the turn is dropped before it runs.
-            if let Some(question) = question {
-                let hub = hub.clone();
-                tokio::spawn(async move {
-                    if answer.await.is_err() {
-                        crate::chat::work::ask_chat::unheard(&hub, &question);
-                    }
-                });
-            }
-            Answer::Overdue
-        }
+        // The room stops waiting, but the member's answer still lands in the lane.
+        Err(_) => Answer::Overdue(answer),
     })
 }
 
@@ -315,11 +302,18 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
                 capped = Some((LimitKey::GroupReplies, replies));
                 break 'rounds;
             }
-            if let Answer::Spoke(text) = ask_member(hub, &group, lane, turn.epoch, member, Asked::room(), asked).await?
-            {
-                spoke += 1;
-                replies += 1;
-                last_reply = Some(Reply::of(member, text));
+            match ask_member(hub, &group, lane, turn.epoch, member, Asked::room(), asked).await? {
+                Answer::Spoke(text) => {
+                    spoke += 1;
+                    replies += 1;
+                    last_reply = Some(Reply::of(member, text));
+                }
+                // Only a room turn's late answer follows up who it @-mentions: a member speaking up by itself pulls
+                // others in for one answer.
+                Answer::Overdue(answer) => {
+                    tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer));
+                }
+                Answer::Silent | Answer::Unheard => {}
             }
         }
         if spoke == 0 {
@@ -350,12 +344,7 @@ pub(super) fn limited(hub: &Hub, group_id: &str, lane: &Lane, limit: LimitKey, a
 
 /// An overdue member's answer, which the room turn stopped waiting for: who it @-mentions gets a late room turn
 /// ([`Rooms::late`]). The group's Stop, which drops the member's turn, ends this wait.
-async fn answered_late(
-    hub: Arc<Hub>,
-    lane: Lane,
-    member: BotConfig,
-    answer: oneshot::Receiver<Result<Option<String>>>,
-) {
+async fn answered_late(hub: Arc<Hub>, lane: Lane, member: BotConfig, answer: LateAnswer) {
     let Ok(Ok(Some(text))) = answer.await else { return };
     let Ok(group) = group(&hub, &lane.chat) else { return };
     if group.conversation.is_some() {

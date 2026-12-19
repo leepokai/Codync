@@ -54,9 +54,10 @@ fn pending_key(side: &str, newest: i64) -> String {
     format!("{PENDING}{side}#{newest}")
 }
 
-/// Where a report that came home without its conversation waits ([`report_home`]): `bot`'s chat itself, then the task.
-fn report_key(bot: &str, task: &str) -> String {
-    format!("{PENDING}{bot}#{task}")
+/// Where a report that came home without its conversation waits ([`report_home`]): `bot`'s chat itself, then the task
+/// and when (`at`), so the chat's turn on one never clears the next one of the same task.
+fn report_key(bot: &str, task: &str, at: i64) -> String {
+    format!("{PENDING}{bot}#{task}#{at}")
 }
 
 /// The home pending row `key` waits for (a bot, or a thread): its side session's id names it, or the home itself for
@@ -222,7 +223,7 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
 }
 
 /// `report` of `bot`'s own work comes home without its conversation (in `conversation`, when one was open): its side
-/// session's turn there failed or never ran, or the conversation couldn't be opened. It goes to the chat as a
+/// session's turn there failed, said nothing or never ran, or the conversation couldn't be opened. It goes to the chat as a
 /// conclusion of its own, the report's words at the level its turn was held to, so it reads as any conclusion does,
 /// and waits in the store until the chat's turn read it. False when it couldn't be kept: the report stays on its task
 /// for the next host start.
@@ -235,7 +236,7 @@ pub fn report_home(hub: &Hub, bot: &str, conversation: Option<&str>, report: &wo
         work: true,
         hops: report.hops,
     };
-    if let Err(error) = hub.store.kv_set_json(&report_key(bot, &report.task), &conclusion) {
+    if let Err(error) = hub.store.kv_set_json(&report_key(bot, &report.task, crate::store::now_ms()), &conclusion) {
         tracing::warn!(bot, task = report.task, error = format!("{error:#}"), "couldn't keep a task's report");
         return false;
     }
@@ -578,7 +579,14 @@ mod tests {
         assert!(read_as.contains(r#"from="Docs""#) && read_as.contains(r#"level="ask""#), "{read_as}");
         assert!(read_as.contains("that party's words"), "framed below Allow: {read_as}");
         assert!(take(&hub, "b1").is_some(), "kept until a turn read it");
+        // The same task's next report, while the chat still reads this one: it stays for a turn of its own.
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let next = work::Report { outcome: Ok("done after all".into()), ..report };
+        assert!(report_home(&hub, "b1", None, &next));
         read(&hub, "b1", &taken.keys);
+        let left = take(&hub, "b1").expect("the next report still waits");
+        assert!(left.prompt.contains("done after all") && !left.prompt.contains("it was cut off"), "{}", left.prompt);
+        read(&hub, "b1", &left.keys);
         assert!(take(&hub, "b1").is_none());
     }
 

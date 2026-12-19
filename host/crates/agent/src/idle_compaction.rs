@@ -109,6 +109,16 @@ mod tests {
         assert_eq!(config, json!({"model": "x", "experimental": {"idle_compaction": false}}));
         assert_eq!(users_own("opencode", &env, &dir, None), Some(false), "off for the process");
 
+        // Read as JSONC, as OpenCode and `users_own` read it, so a commented config is kept off too.
+        let commented = "{\n  // mine\n  \"experimental\": {\"idle_compaction\": true}\n}";
+        let mut env = vec![
+            ("XDG_CONFIG_HOME".to_owned(), dir.join("none").to_string_lossy().into_owned()),
+            (OPENCODE_CONFIG_CONTENT.to_owned(), commented.to_owned()),
+        ];
+        assert_eq!(users_own("opencode", &env, &dir, None), Some(true));
+        keep_off("opencode", &mut env);
+        assert_eq!(users_own("opencode", &env, &dir, None), Some(false));
+
         let mut untouched = Vec::new();
         keep_off("codex", &mut untouched);
         assert!(untouched.is_empty());

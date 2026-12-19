@@ -20,15 +20,15 @@ pub(crate) fn set(env: &mut Vec<(String, String)>, name: &str, value: String) {
 }
 
 /// Changes OpenCode's inline config for a process started with `env` by `change`, starting from what the process
-/// would have had (from `env`, else this one's), or an empty object. An inline config that isn't a JSON object is
-/// left as it is: OpenCode would reject it anyway.
+/// would have had (from `env`, else this one's, JSONC as OpenCode reads it), or an empty object. An inline config
+/// that isn't a JSON object is left as it is: OpenCode would reject it anyway.
 pub(crate) fn merge_opencode_config(env: &mut Vec<(String, String)>, change: impl FnOnce(&mut Value)) {
     let theirs = env.iter().find(|(k, _)| k == OPENCODE_CONFIG_CONTENT).map(|(_, v)| v.clone());
     let theirs = theirs.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).filter(|c| !c.trim().is_empty());
     let mut config = match theirs {
         None => Value::Object(serde_json::Map::new()),
-        Some(c) => match serde_json::from_str::<Value>(&c) {
-            Ok(config @ Value::Object(_)) => config,
+        Some(c) => match json_text(&c) {
+            Some(config @ Value::Object(_)) => config,
             _ => return,
         },
     };

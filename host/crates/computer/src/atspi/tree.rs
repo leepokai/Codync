@@ -1,8 +1,7 @@
-//! How `type_login` on Linux reads the focused field from the active window's accessibility tree,
-//! apart from AT-SPI itself (`focus_linux.rs` implements [`Node`] over it), so its refusals are
-//! tested against a fake tree.
+//! How the focused field is read from the active window's accessibility tree, apart from AT-SPI itself (`bus.rs`
+//! implements [`Node`] over it), so what it refuses is tested against a fake tree.
 
-use super::login::{Field, Outcome, Refused};
+use crate::FocusedField;
 use anyhow::{Context, Result, anyhow, bail};
 use std::future::Future;
 use std::time::Duration;
@@ -32,20 +31,20 @@ pub(super) trait Node: Sized {
 }
 
 /// The focused control of `window`, `app`'s active window: whether it's a password field, and the
-/// web page it sits in. No focused control, or a page that doesn't say its address, refuses.
-pub(super) async fn field_in<N: Node>(app: String, window: N) -> Result<Field> {
+/// web page it sits in. No focused control, or a page that doesn't say its address, fails.
+pub(super) async fn field_in<N: Node>(app: String, window: N) -> Result<FocusedField> {
     let mut budget = MAX_NODES;
     let control = Box::pin(find_focused(window, &mut budget)).await.context("no control has focus")?;
     let secure = control.kind().await == Some(Kind::Password);
     let pages = page_around(control).await?.into_iter().collect();
-    Ok(Field { app, pid: None, pages, secure })
+    Ok(FocusedField { app, pid: None, pages, secure })
 }
 
-/// `read`, refused as unreadable when it fails or the app doesn't answer within `limit`.
-pub(super) async fn within(limit: Duration, read: impl Future<Output = Result<Field>>) -> Result<Field, Refused> {
+/// `read`, failing too when the app doesn't answer within `limit`.
+pub(super) async fn within(limit: Duration, read: impl Future<Output = Result<FocusedField>>) -> Result<FocusedField> {
     let read =
         tokio::time::timeout(limit, read).await.unwrap_or_else(|_| Err(anyhow!("the focused app didn't answer")));
-    read.map_err(|e| Outcome::Unreadable.refused(e.context("Couldn't read the focused field")))
+    read.context("Couldn't read the focused field")
 }
 
 /// The address of the nearest web page around `control`, if it sits in one.
@@ -111,7 +110,7 @@ mod tests {
         }
     }
 
-    async fn read(tree: Vec<(Kind, bool, Option<&'static str>, Option<usize>)>) -> Result<Field> {
+    async fn read(tree: Vec<(Kind, bool, Option<&'static str>, Option<usize>)>) -> Result<FocusedField> {
         field_in("firefox".into(), Fake(Arc::new(Tree(tree)), 0)).await
     }
 
@@ -146,11 +145,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_app_that_doesnt_answer_is_refused_as_unreadable() {
+    async fn an_app_that_doesnt_answer_cant_be_read() {
         let refused = within(Duration::from_millis(20), std::future::pending()).await.unwrap_err();
-        assert_eq!(refused.outcome, Outcome::Unreadable);
-        assert!(format!("{:#}", refused.error).contains("didn't answer"));
+        assert!(format!("{refused:#}").contains("didn't answer"));
         let failed = within(Duration::from_secs(5), async { bail!("AT-SPI isn't running") }).await.unwrap_err();
-        assert_eq!(failed.outcome, Outcome::Unreadable);
+        assert_eq!(format!("{failed:#}"), "Couldn't read the focused field: AT-SPI isn't running");
     }
 }

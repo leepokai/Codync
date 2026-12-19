@@ -1,4 +1,4 @@
-// Writes host/src/screen/cua_tools.json: the driver tools bots get, as MCP tools. The host offers
+// Writes host/crates/computer/src/cua/tools.json: the driver tools bots get, as MCP tools. The host offers
 // exactly these names, reads which ones only look from them, and lists them when the driver can't
 // start. Run after changing driver.json or TOOLS: node packaging/cua-driver/tools.mjs <cua-driver>
 import { spawn } from 'node:child_process'
@@ -38,7 +38,7 @@ try {
       annotations: { readOnlyHint: t.read_only, destructiveHint: t.destructive, idempotentHint: t.idempotent, openWorldHint: t.open_world },
     }
   })
-  const out = join(dirname(fileURLToPath(import.meta.url)), '../../host/src/screen/cua_tools.json')
+  const out = join(dirname(fileURLToPath(import.meta.url)), '../../host/crates/computer/src/cua/tools.json')
   writeFileSync(out, `${JSON.stringify(tools, null, 1)}\n`)
   console.log(`${tools.length} tools → ${out}`)
 } finally {

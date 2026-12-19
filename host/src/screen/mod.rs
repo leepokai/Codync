@@ -12,8 +12,7 @@
 //!
 //! What the host and a helper say to each other is `codync-screen-protocol` (`host/crates/screen-protocol`), and only
 //! with the helper Codync ships: each side checks who the other is before a byte is read ([`peer`]). `type_login` reads
-//! the focused control through Codync Screen on macOS, and in the host on Linux and Windows (`focus_linux.rs`,
-//! `focus_windows.rs`).
+//! the focused control through Codync Screen on macOS, and in the host on Linux and Windows (`codync-computer`).
 //!
 //! The phone's input travels straight to the helper over WebRTC data channels
 //! (`input-fast` unordered for moves and scrolls, `input` reliable): `move`, `click`, `drag`, `scroll`,
@@ -21,12 +20,6 @@
 
 mod computer;
 mod cua;
-#[cfg(target_os = "linux")]
-mod focus_linux;
-#[cfg(any(target_os = "linux", test))]
-mod focus_tree;
-#[cfg(windows)]
-mod focus_windows;
 mod helper;
 #[cfg(target_os = "linux")]
 mod helper_tools;
@@ -212,7 +205,8 @@ pub struct Screen {
     sessions: Mutex<HashMap<String, Viewer>>,
     /// Sessions that ended, until `watch_viewer` reports them.
     ended: Mutex<HashMap<String, EndedViewer>>,
-    driver: cua::Driver,
+    #[cfg(not(target_os = "macos"))]
+    driver: codync_computer::cua::Daemon,
     #[cfg_attr(windows, expect(dead_code, reason = "Windows has no screen helper yet"))]
     next_link: AtomicU64,
     #[cfg_attr(windows, expect(dead_code, reason = "Windows has no screen helper yet"))]
@@ -239,7 +233,8 @@ impl Screen {
             control: Mutex::default(),
             sessions: Mutex::default(),
             ended: Mutex::default(),
-            driver: cua::Driver::default(),
+            #[cfg(not(target_os = "macos"))]
+            driver: cua::daemon(),
             next_link: AtomicU64::new(1),
             helper_generation,
             #[cfg(target_os = "linux")]

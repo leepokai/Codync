@@ -39,7 +39,11 @@ fn backend() -> Backend {
 
 #[cfg(target_os = "linux")]
 fn backend() -> Backend {
-    if cua::linux_session() && cua::executable().is_some() { Backend::Driver } else { Backend::Helper }
+    if codync_computer::session::driver_works() && codync_computer::cua::executable().is_some() {
+        Backend::Driver
+    } else {
+        Backend::Helper
+    }
 }
 
 /// Whether computer use here runs through Codync Screen, which runs while Remote screen is on: on
@@ -159,7 +163,7 @@ mod tests {
 
     #[test]
     fn computer_tool_arrays_declare_items() {
-        let tools = serde_json::from_str::<Value>(include_str!("cua_tools.json")).expect("valid driver tool JSON");
+        let tools = Value::from(codync_computer::cua::stored_tools());
         assert_tool_arrays_declare_items("computer/driver", &tools);
         assert_tool_arrays_declare_items("computer", &json!([login::tool()]));
         #[cfg(target_os = "linux")]

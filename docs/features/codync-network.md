@@ -141,7 +141,9 @@ that was off learns of a removal.
   nothing in Codync reports them yet; a computer that doesn't know a kind reads `other`); for the sessions the network
   knocks on, the crate takes it from their `Reach`, and the network view's `agents` carry it too. A listing
   past the limit adds `summary` (bots per computer). What other computers offer is cached for a minute and refreshed
-  in the background; the first listing waits up to 5 s for it.
+  in the background; the first listing waits up to 5 s for it. Each hello numbers its
+  offer (`edition`: the node's start and a count), so of two that cross on the way the older one never undoes the
+  newer; one without a number (an older version) is taken as it comes.
 - `message_bot` takes a bot id, an address name, or `name@computer`. A request to another computer is a letter; the
   recipient computer turns it into a bot request in that bot's conversation with the sender
   ([two bots' conversations](groups-and-replies.md#two-bots-conversations)), and its outcome goes back as a letter that

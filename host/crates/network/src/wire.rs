@@ -129,6 +129,24 @@ fn yes() -> bool {
     true
 }
 
+/// The agents a computer offers, as it says so in a hello.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Offer {
+    pub agents: Vec<Agent>,
+    /// Which of that computer's offers this is: two hellos at once can arrive the other way round, and the older one
+    /// must not undo the newer. None from a computer whose version doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edition: Option<Edition>,
+}
+
+/// The `count`th offer a node made since it started; `run` names that start, as a restarted node counts from the
+/// beginning again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edition {
+    pub run: String,
+    pub count: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Request {
@@ -141,7 +159,8 @@ pub enum Request {
     /// Swap copies of the roster and the agents on offer.
     Hello {
         roster: Roster,
-        agents: Vec<Agent>,
+        #[serde(flatten)]
+        offer: Offer,
     },
     Deliver {
         envelope: Envelope,
@@ -169,7 +188,8 @@ pub enum Response {
     },
     Hello {
         roster: Roster,
-        agents: Vec<Agent>,
+        #[serde(flatten)]
+        offer: Offer,
     },
     Stored,
     Refused {

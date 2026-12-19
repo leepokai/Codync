@@ -103,6 +103,10 @@ A new thread waits for any turn of the bot to end, a routine run's too (it share
 over the box again. A bot's chat in a group is no thread of the box: it neither waits for these nor counts toward
 `maxThreads` ([groups](groups-and-replies.md)).
 
+A turn's pass comes just before its actor's status changes, so each pass notes which turn ended (`dispatch::turn_ended`,
+by when that turn began): when the chat's turn and a thread's end at once, the second pass counts both as over and
+starts what waits.
+
 The decisions are one pure function (`dispatch::standings`), which the wire's `wait` reads too.
 
 ## Tools (on the `chat` MCP server)
@@ -1562,7 +1566,8 @@ When it fires, the host takes a dispatcher pass again, and a working task whose 
 gone or idle, and nothing is about to resume) follows the restart rule: back to waiting once, then failed with a
 report (`work_finished` `error: lost`). A turn that runs is never touched, however long and quiet (the
 [watchdog](#watchdog) asks the bot to look at one that seems stuck). The look is host code only: no agent is woken
-unless a task was lost.
+unless a task was lost. A task it finds ready to start was missed by the pass that should have started it, a bug:
+`work_started_late` counts them.
 
 ## Watchdog
 

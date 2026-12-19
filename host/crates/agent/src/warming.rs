@@ -154,6 +154,7 @@ fn write_whole(file: &Path, text: &str) -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::path::PathBuf;
 
     fn scratch() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("codync-agent-warming-{}", uuid::Uuid::new_v4()));

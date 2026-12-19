@@ -63,16 +63,17 @@ impl Inner {
         loop {
             let next = locked(&self.outbox).iter().find(|q| q.to == id).map(|q| q.envelope.clone());
             let Some(envelope) = next else { return };
-            match self.call(id, &Request::Deliver { envelope: envelope.clone() }).await {
+            let letter = envelope.id.clone();
+            match self.call(id, &Request::Deliver { envelope }).await {
                 Ok(Response::Refused { reason }) => {
                     // ponytail: dropped with a log line; a delivery-report channel when the host needs it.
-                    tracing::warn!(id = %envelope.id, reason, "a waiting letter was refused");
+                    tracing::warn!(id = %letter, reason, "a waiting letter was refused");
                 }
                 // Still starting there, or away again: it waits for the next answer.
                 Ok(Response::Later { .. }) | Err(_) => return,
                 Ok(_) => {}
             }
-            locked(&self.outbox).retain(|q| q.to != id || q.envelope.id != envelope.id);
+            locked(&self.outbox).retain(|q| q.to != id || q.envelope.id != letter);
         }
     }
 

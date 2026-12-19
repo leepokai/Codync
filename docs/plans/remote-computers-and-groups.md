@@ -393,6 +393,10 @@ where it was created, the **owning computer**: it holds the authoritative transc
 **Decided**: it needs only codync-network: two computers in the same network whose access rules let their bots
 message each other can share a group. Neither has to manage the other over SSH, be in the same account or be paired
 to the same phone.
+**Decided**: only the user's **own** computers. Proposed test: the member's computer is in the owner's Codync account
+(the account's computer list, [connections](../architecture/connections.md#headless-computers)); a network computer
+outside it isn't offered in the member picker and its group letters are refused. **Not planned**: other people's
+computers in a shared network.
 
 - **Members**: `members` keeps local bot ids; a new `remoteMembers: [{id: "reviewer@desk", name}]` holds the others
   (no new kind of bot row on the owner). `createBot` / `updateBot` take `name@computer` ids from `list_bots`'
@@ -485,8 +489,5 @@ Additive on the wire: older apps don't show remote folders or remote members (un
 10. **The remote's own view of its grants**: with the UI bot-centric, the remote's user sees what other computers' bots
    may do there only in the Allow cards and the activity list. Enough, or should the remote's Computer tab (for its
    own computer) list them too, read and revoke only?
-11. **Whose computers in a group**: only the user's own computers (the same account, or a network only they run),
-   or other people's computers in a shared network too (B.1)? Proposed: anyone the network and its access rules let
-   in, since a group letter is held to the receiving computer's rule like any request; the owner's user then sees
-   another person's bot's words and that person sees the room's lines on their copy, so the join card on their
-   computer says so.
+11. **Own computers without an account**: computers in no account can't show they belong to the same user. Leave them
+   out of cross-computer groups (proposed), or trust a network all of whose computers are in no account (B.1)?

@@ -826,6 +826,7 @@ async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
         hold: Hold::FREE,
         entry: None,
         elsewhere: false,
+        via: Via::MessageBot,
     };
     let read = |text: &str| f.prompts_of("a").iter().any(|prompt| prompt.contains(text));
     // The sender's turn there runs on, past the room's patience.
@@ -906,6 +907,7 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
         hold: Hold::FREE,
         entry: Some(notice.id.clone()),
         elsewhere: false,
+        via: Via::MessageBot,
     };
     send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -1009,6 +1011,7 @@ async fn a_held_reply_in_a_freer_side_session_keeps_its_hold() {
         hold: Hold::message(Access::Ask),
         entry: notice.map(|n| n.id),
         elsewhere: true,
+        via: Via::MessageBot,
     };
     send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("pong from elsewhere"))).await;
@@ -1300,6 +1303,7 @@ async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
         hold: Hold::FREE,
         entry: Some(notice.id.clone()),
         elsewhere: false,
+        via: Via::MessageBot,
     };
     // Another bot's mark, so a's own running turn doesn't overwrite it.
     relayed(&f.hub, &[reply], &[crate::agent::bot::running_row("other", 42)]);
@@ -1413,16 +1417,17 @@ fn a_chain_with_the_brake_off_goes_on_near_the_usage_limit() {
     assert!(sent.iter().all(|e| e["event"] != "chain_paused"), "{sent:?}");
 }
 
-/// A report's turn (its chain counted by work) brakes `message_bot` too, and carries its hops on.
+/// A turn whose chain work counts (a watchdog's look, a thread's task) brakes `message_bot` too, and carries its hops
+/// on.
 #[test]
-fn a_reports_turn_brakes_its_messages() {
+fn a_turn_on_work_brakes_its_messages() {
     let lead: BotConfig =
         serde_json::from_value(json!({"id": "b", "name": "b", "backend": "claude", "pauseNearLimit": true})).unwrap();
     analytics::tests::queued(|hub| {
         hub.store.save_bot(&lead).unwrap();
         hub.team.start_turn("b", 0);
         hub.work.answering("b", 3);
-        assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 4, "the report's hops go on");
+        assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 4, "the work's hops go on");
         hub.claude_usage_for_test(95.0);
         let refusal = reserve(hub, &lead, "b", None).unwrap_err().to_string();
         assert!(refusal.contains("near its usage limit"), "{refusal}");

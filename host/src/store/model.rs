@@ -66,6 +66,10 @@ pub struct Conversation {
     /// (docs/plans/conversations.md#sending-on-from-a-held-side-session).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor: Option<crate::access::Level>,
+    /// The task a bot handed its thread with `add_task`, which opened this conversation between them; later tasks of
+    /// that thread are messages in it (docs/plans/conversations.md#data-model).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 /// An agent elsewhere, as a conversation names it: its entries' `author` is `id`.
@@ -410,6 +414,16 @@ pub fn is_group_chat_id(id: &str) -> bool {
     id.starts_with(GROUP_CHAT_PREFIX)
 }
 
+/// The member a group chat's id names: the bot, or the thread, whose side of the group it is.
+pub fn group_chat_member(id: &str) -> Option<&str> {
+    id.strip_prefix(GROUP_CHAT_PREFIX)?.split_once('.').map(|(_, member)| member)
+}
+
+/// Whether `id` is a thread's side session in a conversation: a group chat whose member is a thread.
+pub fn is_thread_side_id(id: &str) -> bool {
+    group_chat_member(id).is_some_and(is_side_id)
+}
+
 impl BotConfig {
     pub fn is_group(&self) -> bool {
         self.kind == BotKind::Group
@@ -424,6 +438,12 @@ impl BotConfig {
     /// the box.
     pub fn is_group_chat(&self) -> bool {
         self.is_thread() && is_group_chat_id(&self.id)
+    }
+
+    /// A thread's side session in a conversation (`chat::group::chats`): a group chat whose member is a thread. Its
+    /// `thread_of` is the bot, as for every side row; the thread it speaks for is in its id.
+    pub fn is_thread_side(&self) -> bool {
+        self.is_group_chat() && is_thread_side_id(&self.id)
     }
 
     /// A thread whose cards go to its bot's chat, where only a press answers them (a message in the thread answers them

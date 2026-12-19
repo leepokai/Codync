@@ -125,7 +125,7 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
             let chat = ChatOf::of(&bot);
             let told = match chat {
                 ChatOf::Bot | ChatOf::Group => crate::chat::outbox::BOT_SERVER.to_owned(),
-                ChatOf::Thread => crate::chat::outbox::instructions(true),
+                ChatOf::Thread | ChatOf::ThreadSide => crate::chat::outbox::instructions(true),
                 ChatOf::Plan => crate::chat::work::plan::PROMPT.to_owned(),
             };
             let mut tools = chat_tools(chat);
@@ -243,6 +243,9 @@ pub(crate) enum ChatOf {
     Thread,
     /// The bot's chat in a group (`chat::group::chats`): another chat of the bot's, with its tools.
     Group,
+    /// A thread's side session in a conversation: a thread's tools, none of the box's, and none that talk as the
+    /// thread itself (its reply there is its answer).
+    ThreadSide,
     /// A plan thread (`chat::work::plan`): its plan tools and what reads, nothing else.
     Plan,
 }
@@ -269,6 +272,8 @@ impl ChatOf {
     pub(crate) fn of(bot: &str) -> Self {
         if PLAN_CHAT.get() == Some(&true) {
             Self::Plan
+        } else if crate::store::is_thread_side_id(bot) {
+            Self::ThreadSide
         } else if crate::store::is_group_chat_id(bot) {
             Self::Group
         } else if crate::store::is_side_id(bot) {
@@ -650,7 +655,7 @@ pub(crate) mod tests {
             assert!(thread.iter().any(|n| n == kept), "{kept} missing from {thread:?}");
         }
         let told = crate::chat::outbox::instructions(true);
-        for gone in ["send_message", "react", "save_skill", "add_task", "answer_thread", "set_name", "set_fallbacks"] {
+        for gone in ["send_message", "react", "save_skill", "add_task", "set_name", "set_fallbacks"] {
             assert!(chat.iter().any(|n| n == gone), "the chat has {gone}");
             assert!(!thread.iter().any(|n| n == gone), "{gone} offered to a thread");
             assert!(!told.contains(gone), "a thread is told of {gone}: {told}");
@@ -661,6 +666,13 @@ pub(crate) mod tests {
         // refused there by `work::acting_as`).
         assert_eq!(group, chat);
         assert_eq!(ChatOf::of("groupchat-g.b"), ChatOf::Group);
+        // A thread's side session in a conversation acts for no box: none of the bot's work tools, nor the thread's
+        // own talk (its reply there is its answer).
+        assert_eq!(ChatOf::of("groupchat-g.thread-1"), ChatOf::ThreadSide);
+        let side = names(ChatOf::ThreadSide);
+        for gone in ["add_task", "steer_task", "tell_thread", "send_message", "ask_chat", "work_status"] {
+            assert!(!side.iter().any(|n| n == gone), "{gone} offered to a thread's side session");
+        }
     }
 
     #[test]

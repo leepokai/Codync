@@ -41,7 +41,7 @@ down can't ask for an answer). Nothing is refused for being lower; it is handled
 
 | From → to | Delivered | The recipient's turn | Decided |
 |---|---|---|---|
-| A thread of this computer → a thread of the same bot (`tell_thread`) | always, `reply` allowed | its own mode | yes |
+| A thread of this computer → a thread of the same bot (`tell_thread`) | always; the answer goes back to the sender | the recipient's side session, `min` | yes |
 | A thread the chat handed out, the user opened or an app started → its bot's chat (`ask_chat`) | always; the answer goes back to that thread | `min` | yes |
 | A chat or thread → another bot's thread | never: it messages that bot, which decides whether to pass it on | — | yes |
 | A thread of this computer → another bot (`message_bot`) | when it needs that bot's knowledge to go on (prompt rule); the answer goes back to that thread | the other bot's own mode | yes |
@@ -184,7 +184,7 @@ Every way a held turn's words leave it carries its level, or is refused:
 
 | Way out | Under a held turn |
 |---|---|
-| `tell_thread`, a thread's `reply` answer | sent, carrying the turn's level (exempt from the tool list, as today) |
+| `tell_thread` | sent, carrying the turn's level (exempt from the tool list, as today) |
 | `ask_chat` | sent; the chat's turn is held to it |
 | `answer_thread` (the chat answering a thread's question) | sent, carrying the level, only to the thread whose question this turn answers |
 | `message_bot` | sent; the request carries the level for the recipient's turn only. Within this computer it holds that turn, not the conversation (unlike another computer's, which holds every later turn there) |
@@ -282,8 +282,8 @@ branch are gone). A request whose turn was running when the host restarted still
 - A turn on a message between this computer's own threads and bots resumes at the stricter of its mark and this computer's
   own row as it is now.
 - A waiting message goes to its thread or chat again, still at its level (`messages::hand_on_queued`). Only one whose
-  thread no longer works on its task fails; the thread that sent it hears so (`peer::undelivered`), as it does when a
-  Stop drops its message.
+  thread no longer works on its task fails. A message between two threads is a request of their conversation: a
+  restart ends it as interrupted, and the thread that sent it hears so as its answer.
 
 ## What stays open
 

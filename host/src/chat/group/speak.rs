@@ -14,7 +14,6 @@
 //! reply to one it sent from there, and a thread's question. Nobody else is pulled in after them.
 
 use super::{Answer, Asked, Reply, TurnKind, ask_member, members};
-use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::chat::team::{self, BotReply};
 use crate::chat::work::{self, FromGroup, Report};
@@ -160,9 +159,10 @@ pub(super) fn dropped(hub: &Hub, group: &str, speaks: Vec<Speak>) {
 
 /// `speak` won't be heard in `group` (`outcome`): its reports go to the member's own chat, and the group gets each
 /// task's line; its follow-up runs in the member's own chat when it left the group, else it is cancelled. A request
-/// is cancelled; a reply (unless it is held: `team::reply_home`) and a question go to the member's own chat.
+/// is cancelled; a reply goes to the member's own chat unless it is held (`team::reply_home`); a question closes
+/// unanswered, and its thread hears so.
 fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
-    let home = outcome == Outcome::Left || matches!(speak.why, Why::Reports(_) | Why::Reply(_) | Why::Question { .. });
+    let home = outcome == Outcome::Left || matches!(speak.why, Why::Reports(_) | Why::Reply(_));
     captured(hub, speak.kind(), outcome, home, 0);
     match speak.why {
         Why::Reports(reports) => hand_home(hub, &speak.member, group, reports),
@@ -171,25 +171,25 @@ fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
         // Dropped, it is cancelled.
         Why::Request(id) => drop(hub.team.take(&id)),
         Why::Reply(reply) => team::reply_home(hub, group, &speak.member, *reply),
-        Why::Question { prompt, hops, hold, asked } => {
-            home_cmd(hub, &speak.member, Cmd::TaskAnswer { prompt, hops, hold, question: Some(asked) });
+        Why::Question { asked, .. } => {
+            if let Some(hub) = hub.me() {
+                work::ask_chat::unheard(&hub, &asked);
+            } else {
+                tracing::warn!(group, "a thread's question found no host to close it");
+            }
         }
     }
 }
 
-fn home_cmd(hub: &Hub, bot: &str, cmd: Cmd) {
-    if let Err(error) = hub.send_cmd(bot, cmd) {
-        tracing::warn!(bot, error = format!("{error:#}"), "couldn't hand something back to a bot's chat");
-    }
-}
-
-/// `reports` go to `bot`'s own chat, and `group` gets each task's line.
+/// `reports` go to `bot`'s own chat, each as a conclusion of its own (`team::conclusion::report_home`), and `group`
+/// gets each task's line.
 fn hand_home(hub: &Hub, bot: &str, group: &str, reports: Vec<Report>) {
     for report in reports {
         ended_line(hub, bot, group, &report);
-        let (outcome, held) = (report.outcome.clone(), report.access());
-        home_cmd(hub, bot, Cmd::TaskReport(report));
-        team::conversation::work_over(hub, bot, group, &outcome, held);
+        if team::conclusion::report_home(hub, bot, Some(group), &report) {
+            work::reported(hub, bot, std::slice::from_ref(&report.task));
+        }
+        team::conversation::work_over(hub, bot, group, &report.outcome, report.access());
     }
 }
 
@@ -236,9 +236,10 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             asked.delivers = reply.entry().map(str::to_owned);
             Some(asked)
         }
-        Why::Question { prompt, hops, hold, .. } => {
+        Why::Question { prompt, hops, hold, asked: question } => {
             let mut asked = Asked::of(TurnKind::Question, Some(prompt.clone()), *hops);
             asked.hold = *hold;
+            asked.question = Some(question.clone());
             Some(asked)
         }
     })
@@ -287,9 +288,11 @@ pub(super) async fn run(
             }
         }
         Why::Reply(reply) if outcome == Outcome::Failed => team::reply_home(hub, group_id, &member.id, *reply),
-        Why::Question { prompt, hops, hold, asked } if outcome == Outcome::Failed => {
-            home_cmd(hub, &member.id, Cmd::TaskAnswer { prompt, hops, hold, question: Some(asked) });
-        }
+        // The side session's final message is the answer; without one, no answer comes.
+        Why::Question { hold, asked, .. } => match &answer {
+            Ok(Answer::Spoke(text)) => work::ask_chat::answered(hub, &asked, text, hold),
+            _ => work::ask_chat::unheard(hub, &asked),
+        },
         Why::Reports(reports) => match &answer {
             // Its turn failed or never ran: it may never have seen them, so its own chat gets them.
             _ if outcome == Outcome::Failed => hand_home(hub, &member.id, group_id, reports),
@@ -303,7 +306,7 @@ pub(super) async fn run(
             _ => work::reported(hub, &member.id, &task_ids(&reports)),
         },
         // A reply is marked delivered by the member, when its turn starts: the room may stop waiting first.
-        Why::Request(_) | Why::Reply(_) | Why::Question { .. } | Why::FollowUp(_) => {}
+        Why::Request(_) | Why::Reply(_) | Why::FollowUp(_) => {}
     }
     // A conversation's two sides don't pull each other in, and only the user's own messages there alert.
     if group.conversation.is_some() {

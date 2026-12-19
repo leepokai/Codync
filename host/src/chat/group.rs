@@ -85,11 +85,13 @@ pub struct Asked {
     pub request: Option<String>,
     /// A reply's turn: the request whose reply it delivers, kept to send again until the turn starts.
     pub delivers: Option<String>,
+    /// A thread's question's turn: the question, whose row follows the turn (`work::ask_chat::taken`).
+    pub question: Option<crate::chat::work::ask_chat::Question>,
 }
 
 impl Asked {
     const fn of(kind: TurnKind, lead: Option<String>, hops: u8) -> Self {
-        Self { kind, lead, hops, hold: Hold::FREE, fallback: None, request: None, delivers: None }
+        Self { kind, lead, hops, hold: Hold::FREE, fallback: None, request: None, delivers: None, question: None }
     }
 
     const fn room() -> Self {

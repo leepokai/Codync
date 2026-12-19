@@ -174,8 +174,6 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         own_row: false,
         reply_hops: None,
         host_turn: None,
-        question: None,
-        reports: Vec::new(),
         conclusions: Vec::new(),
         prompt_call: None,
         seg: Seg::None,
@@ -520,17 +518,6 @@ struct Actor {
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
     #[handoff(durable)]
     host_turn: Option<HostTurn>,
-    /// The thread's question the running turn is for (`HostTurn::TaskAnswer`), also while a fallback agent
-    /// takes it over: a turn cut short leaves no thread waiting for an answer (`ask_chat::unheard`).
-    #[handoff(
-        derived = "not handed over: the thread's question stays unheard and is asked of the next turn (`ask_chat::unheard`)"
-    )]
-    question: Option<crate::chat::work::ask_chat::Question>,
-    /// The reports the running turn answers (`HostTurn::TaskReport`), kept until it ends (`end_host_turn`).
-    #[handoff(
-        derived = "not handed over: the task box delivers a report again until it is answered (`work::pick_up`)"
-    )]
-    reports: Vec<crate::chat::work::Report>,
     /// The conclusions the running turn of them reads: cleared once it answered (`team::conclusion::read`).
     #[handoff(
         derived = "not handed over: their rows stay until a turn read them to its end (`team::conclusion::restore`)"
@@ -859,7 +846,13 @@ impl Actor {
 
     /// Who the entries it writes are by: the bot itself, also in its chat in a group (the room shows who spoke).
     fn author(&self) -> &str {
-        if self.cfg.is_group_chat() { self.cfg.owner() } else { &self.cfg.id }
+        if self.cfg.is_group_chat() { self.side() } else { &self.cfg.id }
+    }
+
+    /// Who this actor is to its group or chat: in a group, the member its chat is there (the bot, or for a thread's
+    /// side session in a conversation the thread); anywhere else, the bot it is to the user.
+    fn side(&self) -> &str {
+        crate::store::group_chat_member(&self.cfg.id).unwrap_or_else(|| self.cfg.owner())
     }
 
     fn set_activity(&self, a: &str) {
@@ -900,6 +893,9 @@ impl Actor {
     /// Signs an entry of this bot's in the current lane.
     fn sign(&self, kind: EntryKind, data: &mut Value) {
         data["author"] = self.author().into();
+        if self.cfg.is_thread_side() && matches!(kind, EntryKind::Agent | EntryKind::Permission) {
+            crate::chat::work::thread_reply::sign(&self.hub, self.side(), data);
+        }
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
         }
@@ -1142,8 +1138,6 @@ for line in sys.stdin:
             own_row: false,
             reply_hops: None,
             host_turn: None,
-            question: None,
-            reports: Vec::new(),
             conclusions: Vec::new(),
             prompt_call: None,
             seg: Seg::None,

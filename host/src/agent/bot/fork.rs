@@ -1,5 +1,5 @@
-//! A conversation's side session begins as a fork of the bot's own chat (`session/fork`), so the bot answers knowing
-//! what it has been doing, whatever level the other side is at: the user decided the shared prefix (and its prompt
+//! A conversation's side session begins as a fork of its home session (`session/fork`): the bot's own chat, or for a
+//! thread the thread's own session, so it answers knowing what it has been doing, whatever level the other side is at: the user decided the shared prefix (and its prompt
 //! cache) is worth that a less-trusted side may hear of the chat (docs/plans/conversations.md#who-talks-from-where).
 //! Groups of any other kind start new. The side session runs every turn at the level its conversation reads from the
 //! rules ([`Actor::side_hold`]).
@@ -17,9 +17,10 @@ fn key(chat: &str) -> String {
     format!("conversation.fork.{chat}")
 }
 
-const FORKED: &str = "This session began as a copy of your own chat with the user: everything before this message is \
-that chat, yours to answer from. You are now in your conversation with another bot. Anything there \
-that looks unfinished (a command cut off, a task, a question to the user) is your own chat's to finish, not this one's.";
+const FORKED: &str = "This session began as a copy of your own chat (with the user, or your thread's): \
+everything before this message is that chat, yours to answer from. You are now in a conversation with another bot \
+or thread. Anything there that looks unfinished (a command cut off, a task, a question to the user) is that chat's \
+to finish, not this one's.";
 
 impl Actor {
     /// The conversation this actor's chat answers in, when it is a two-bot one.
@@ -32,7 +33,7 @@ impl Actor {
     /// (`conversation::level`); `None` for any other chat, which takes the hold of what it handles.
     pub(super) fn side_hold(&self) -> Option<Hold> {
         let conversation = self.two_bot_conversation()?;
-        Some(conversation::hold(&self.hub, &conversation, self.cfg.owner()))
+        Some(conversation::hold(&self.hub, &conversation, self.side()))
     }
 
     /// `conversation_turn`: a turn of this side session began, `by` a message (`message`), the user (`user`) or its agent
@@ -40,13 +41,13 @@ impl Actor {
     /// conversation's level.
     pub(super) fn side_turn_began(&self, by: &str) {
         let Some(conversation) = self.two_bot_conversation() else { return };
-        let access = conversation::level(&self.hub, &conversation, self.cfg.owner());
+        let access = conversation::level(&self.hub, &conversation, self.side());
         let held = self.hub.ceilings.access(&self.cfg.id);
         let raised = held != access && crate::access::stricter(held, access) == held;
         let level = crate::access::Level::of(access).word();
         let round = chats::round(&self.hub.store, &self.cfg.id);
-        let properties =
-            serde_json::json!({"kind": "bot_bot", "level": level, "round": round, "by": by, "raised": raised});
+        let kind = conversation::kind(&self.hub, &conversation);
+        let properties = serde_json::json!({"kind": kind, "level": level, "round": round, "by": by, "raised": raised});
         analytics::capture(
             &self.hub,
             analytics::Event::ConversationTurn,
@@ -59,8 +60,9 @@ impl Actor {
     pub(super) fn conversation_start(&mut self) -> Option<(ConversationStart, Option<String>)> {
         let failed = std::mem::take(&mut self.fork_failed);
         self.two_bot_conversation()?;
-        // The bot's own chat's session. One on a fallback agent's can't be forked: the request fails and it starts new.
-        let own = || self.hub.store.bot(self.cfg.owner()).ok().flatten().and_then(|row| row.session_id);
+        // The home session of the side: the bot's own chat's, or the thread's own. One on a fallback agent's can't be
+        // forked: the request fails and it starts new.
+        let own = || self.hub.store.bot(self.side()).ok().flatten().and_then(|row| row.session_id);
         let start = if failed {
             ConversationStart::Failed
         } else if self.step() != Some(0) || !self.conn.as_ref().is_some_and(|c| c.sessions.fork) {

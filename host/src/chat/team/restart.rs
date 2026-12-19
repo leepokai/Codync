@@ -6,7 +6,7 @@
 
 use super::conversation::{self, End, Record};
 use super::{
-    Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, relayed, relaying_key,
+    Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, Via, relayed, relaying_key,
     request_prompt, send_reply, under_row, visible_bot,
 };
 use crate::analytics::errors::host_error;
@@ -85,9 +85,12 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     let mut lifetime = MessageLifetime::new(hub, &record.id, text, back, &name, record.hops);
     lifetime.entry = Some(entry.id.clone());
     lifetime.admitted = true;
+    lifetime.via = Via::to(hub, &record.to);
     let local = peer.is_none().then(|| crate::access::local_level(&hub.store));
     let started = record.status == RequestStatus::Sent;
     match recipient {
+        // A sibling's message isn't sent again: the thread it went to answered from a session the restart cut off.
+        _ if lifetime.via == Via::TellThread => lifetime.end(&End::Failed(INTERRUPTED), "failed"),
         // Its threads picked up where they were, or their reports are on their way again: it waits for them.
         Ok(cfg)
             if started
@@ -141,6 +144,7 @@ fn relay(hub: &Hub, entry: &Entry) {
         hops: record.hops,
         entry: Some(entry.id.clone()),
         elsewhere,
+        via: Via::to(hub, &record.to),
     };
     // A sender that was deleted has no turn to take it.
     if hub.store.bot(&sender).ok().flatten().is_none_or(|row| row.deleted) {

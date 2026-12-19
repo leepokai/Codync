@@ -1,7 +1,7 @@
 //! Commands from clients and the queue of turns waiting for the bot.
 
 use super::decisions::Picked;
-use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, Seg, StartedBy};
+use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_PROMPT, Seg, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::chat::group::TurnKind;
@@ -12,7 +12,6 @@ use crate::prompt::{self, NoteKind};
 use crate::store::{Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::StoppedPrompt;
-use codync_network::Access;
 use std::time::Instant;
 use tokio::sync::mpsc;
 
@@ -23,16 +22,12 @@ impl Actor {
             Cmd::FolderNotTrusted { name } => self.folder_not_trusted(&name),
             Cmd::KeeperRestarted => self.keeper_restarted().await,
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
-            Cmd::TaskReport(report) => self.enqueue(Queued::TaskReport(report), done_tx).await,
             Cmd::WorkflowStep { step_id } => self.enqueue(Queued::WorkflowStep(step_id), done_tx).await,
             Cmd::WorkflowStop { step_id } => self.stop_workflow(&step_id).await,
             Cmd::Watchdog(stuck) => {
                 // A newer look at the thread stands for one still waiting.
                 self.queue.retain(|q| !matches!(q, Queued::Watchdog(s) if s.thread() == stuck.thread()));
                 self.enqueue(Queued::Watchdog(stuck), done_tx).await;
-            }
-            Cmd::TaskAnswer { prompt, hops, hold, question } => {
-                self.enqueue(Queued::TaskAnswer { prompt, hops, hold, question }, done_tx).await;
             }
             Cmd::Send { lane, entry_id, mut text } => {
                 // What the user writes where a card waits answers it (a thread's too): the agent reads it.
@@ -41,7 +36,6 @@ impl Actor {
                 }
             }
             Cmd::Steer { entry_id } => self.steer(entry_id).await,
-            Cmd::PeerGone { thread, data } => work::peer::told_gone(&self.hub, &self.cfg, &thread, data),
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
             Cmd::Unqueue { entry_id } => self.unqueue(&entry_id),
             Cmd::Recall { entry_id, ask, reply } => {
@@ -96,9 +90,6 @@ impl Actor {
                             .unwrap_or_else(|| self.decided(&entry_id, &choice, None, by.as_ref()))
                     }
                 });
-            }
-            Cmd::AnswerForUser { answer, message, reply } => {
-                reply.answer(|| self.answer_for_user(&answer, &message));
             }
             Cmd::React { emoji, to, reply } => {
                 reply.answer(|| self.react(&emoji, to.as_deref()));
@@ -305,28 +296,24 @@ impl Actor {
             tracing::error!(error = format!("{error:#}"), "couldn't drop queued follow-ups");
         }
         // Queued messages are dropped too: Stop means "stop everything".
-        let mut dropped = Vec::new();
         for queued in std::mem::take(&mut self.queue) {
             match queued {
                 Queued::WorkflowStep(step) => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
-                // A task's report, and a thread's answer to the bot's question, are news the user still wants.
-                Queued::TaskReport(_) | Queued::TaskAnswer { .. } => self.queue.push_back(queued),
+                // Conclusions are news the user still wants (a task's report among them): they wait in the store.
+                Queued::Conclusions => self.queue.push_back(queued),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
                 Queued::User { entry_id, .. } => {
                     if let Some(mut e) = self.hub.store.entry(&entry_id) {
                         e.data["status"] = "cancelled".into();
                         self.hub.set_entry(&entry_id, &e.data);
-                        work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
-                        dropped.push(e.data);
                     }
                 }
                 _ => {}
             }
         }
-        work::peer::undelivered(&self.hub, &self.cfg.id, &dropped, work::peer::Undelivered::Stop);
         self.cancel_turn().await;
         // A thread whose task waited for a sign-in has no turn to cancel: it no longer needs the user, and its box is
         // looked over again (its task stopped or gave way, so the thread ends).
@@ -410,7 +397,7 @@ impl Actor {
         while self.turn.is_none() && !self.queue.is_empty() {
             // What the rest of the queue works on is the user's, or this computer's own: only bot replies, held
             // reports/answers or restricted messages carry a ceiling. Don't retire a process here before the item's
-            // own access is known (a restricted Group, BotReply, TaskReport, TaskAnswer or thread sets it below).
+            // own access is known (a restricted Group, BotReply or thread sets it below).
             self.turn_carried = None;
             self.own_row = false;
             self.hold_turn();
@@ -469,40 +456,18 @@ impl Actor {
                     crate::chat::team::relayed(&self.hub, &replies, running.as_slice());
                     continue;
                 }
-                Some(Queued::TaskReport(_)) => {
-                    // Reports that came in while the bot worked are one turn, as replies are: those at the same
-                    // carried level only, so a restricted report never lowers or mixes with an unheld one.
-                    let mut reports: Vec<work::Report> = Vec::new();
-                    while let Some(Queued::TaskReport(next)) = self.queue.front()
-                        && reports.first().is_none_or(|first| first.access() == next.access())
-                    {
-                        if let Some(Queued::TaskReport(report)) = self.queue.pop_front() {
-                            reports.push(report);
-                        }
-                    }
-                    let access = reports.first().map_or(Access::Allow, work::Report::access);
-                    self.turn_carried = Some(crate::chat::team::Hold::message(access));
-                    self.host_turn = Some(HostTurn::TaskReport);
-                    let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
-                    let prompt = work::report_prompt(&reports);
-                    self.reports = reports;
-                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
-                        // A task this turn adds carries the chain on.
-                        Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
-                        Err(e) => self.start_error(e, done_tx).await,
-                    }
-                    continue;
-                }
                 Some(Queued::Conclusions) => {
                     self.queue.pop_front();
                     // Another turn took them, or none are left: nothing to read.
-                    let Some((prompt, keys)) = crate::chat::team::conclusion::take(&self.hub, &self.cfg.id) else {
+                    let Some(taken) = crate::chat::team::conclusion::take(&self.hub, &self.cfg.id) else {
                         continue;
                     };
-                    self.conclusions = keys;
-                    self.host_turn = Some(HostTurn::Conclusions);
-                    if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
-                        self.start_error(e, done_tx).await;
+                    self.conclusions = taken.keys;
+                    self.host_turn = Some(HostTurn::Conclusions { work: taken.work });
+                    match self.start_turn(main.clone(), &[], &taken.prompt, false, done_tx).await {
+                        // A task this turn adds carries the chain on, as a report's did.
+                        Ok(()) => self.hub.work.answering(&self.cfg.id, taken.hops),
+                        Err(e) => self.start_error(e, done_tx).await,
                     }
                     continue;
                 }
@@ -517,24 +482,6 @@ impl Actor {
                         // A task this turn adds carries the chain on, as a report's turn does.
                         Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
                         Err(e) => self.start_error(e, done_tx).await,
-                    }
-                    continue;
-                }
-                Some(Queued::TaskAnswer { .. }) => {
-                    let Some(Queued::TaskAnswer { prompt, hops, hold, question }) = self.queue.pop_front() else {
-                        unreachable!("front is a thread's answer")
-                    };
-                    self.turn_carried = Some(hold);
-                    self.host_turn = Some(HostTurn::TaskAnswer);
-                    self.question = question;
-                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
-                        // A task this turn adds carries the chain on, as a report's turn does.
-                        Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
-                        Err(e) => self.start_error(e, done_tx).await,
-                    }
-                    // Started by this agent or a fallback one; one that never started closed the question already.
-                    if let Some(question) = self.question.as_ref().filter(|_| self.turn.is_some()) {
-                        work::ask_chat::taken(&self.hub, question, self.lowered_to());
                     }
                     continue;
                 }
@@ -591,7 +538,7 @@ impl Actor {
                         );
                         continue;
                     }
-                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner()) {
+                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.side()) {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;
                     }
@@ -600,6 +547,7 @@ impl Actor {
                         matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
+                    let question = turn.asked.question.clone();
                     // What it brings (a reply from a stricter side) or reads there (`group::raised`) holds the turn.
                     self.active_group = Some(turn);
                     self.hold_turn();
@@ -612,6 +560,9 @@ impl Actor {
                             }
                             if let Some(hops) = carries {
                                 self.hub.work.answering(&self.cfg.id, hops);
+                            }
+                            if let Some(question) = &question {
+                                work::ask_chat::taken(&self.hub, question, self.lowered_to());
                             }
                         }
                         Err(e) => self.start_error(e, done_tx).await,
@@ -711,45 +662,25 @@ impl Actor {
     /// with a reply of its own.
     pub(super) fn end_host_turn(&mut self, answered: bool) -> Option<HostTurn> {
         let ended = self.host_turn.take();
-        let question = self.question.take();
         match ended {
             Some(HostTurn::FollowUp) => self.hub.routines.end_follow_up(&self.cfg.id),
-            Some(HostTurn::TaskReport) => self.reports_over(answered),
-            // One that ended by itself may still answer in a later turn (it asked the user first).
-            Some(HostTurn::TaskAnswer) if !answered => {
-                if let Some(question) = question {
-                    work::ask_chat::unheard(&self.hub, &question);
-                }
-            }
             // Read to its end, they are handed on; else they wait for the chat's next turn of conclusions, or a restart.
-            Some(HostTurn::Conclusions) => {
+            Some(HostTurn::Conclusions { .. }) => {
                 let keys = std::mem::take(&mut self.conclusions);
                 if answered {
                     crate::chat::team::conclusion::read(&self.hub, &self.cfg.id, &keys);
                 }
             }
-            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::TaskAnswer) | None => {}
+            Some(HostTurn::Opening | HostTurn::Watchdog) | None => {}
         }
         ended
-    }
-
-    /// The turn for the tasks' reports is over. Unanswered (stopped, failed, never started), they show in the chat
-    /// as they came, so what a thread found isn't lost with the turn.
-    fn reports_over(&mut self, answered: bool) {
-        let reports = std::mem::take(&mut self.reports);
-        if !answered {
-            for report in &reports {
-                self.notice(&work::report_notice(report), NoticeStyle::Info);
-            }
-        }
-        let tasks: Vec<String> = reports.into_iter().map(|report| report.task).collect();
-        work::reported(&self.hub, &self.cfg.id, &tasks);
     }
 
     /// The turn is over, however it ended (or never began): a thread's task says how and its bot gets the report;
     /// the tasks a bot added in the turn may start. Whether the thread's task goes on with what the turn left running
     /// instead, which then stays as it is ([`work::finished`]).
     pub(super) fn turn_over(&mut self, outcome: Outcome) -> bool {
+        self.hub.mark_turn_ended(&self.cfg.id);
         if self.cfg.is_thread() {
             let goes_on = work::finished(&self.hub, &self.cfg, outcome);
             if !goes_on {
@@ -765,6 +696,8 @@ impl Actor {
 
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
+            // How far into its chain the turn was, for its conclusion to carry on.
+            let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
             self.hub.mark_turn_ended(&self.cfg.id);
             self.hub.work.answered(&self.cfg.id);
             let card_open = self.open_card.is_some();
@@ -777,11 +710,12 @@ impl Actor {
                     _ => None,
                 })
                 .collect();
-            let owner = self.cfg.owner();
-            crate::chat::team::conversation::turn_ended(&self.hub, owner, &turn, &result, card_open, &waiting);
+            let side = self.side();
+            crate::chat::team::conversation::turn_ended(&self.hub, side, &turn, &result, card_open, &waiting);
             let said = result.as_ref().ok().and_then(Option::as_deref);
             let group = &turn.lane.chat;
-            crate::chat::team::conclusion::turn_ended(&self.hub, owner, group, said, card_open, &waiting);
+            let ended = crate::chat::team::conclusion::Ended { said, hops, card_open, waiting: &waiting };
+            crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
             let _ = turn.reply.send(result);
         }
     }
@@ -954,6 +888,7 @@ mod turbo_tests {
                 fallback: None,
                 request: None,
                 delivers: None,
+                question: None,
                 lead: None,
                 hops: 0,
             },
@@ -1023,7 +958,7 @@ mod turbo_tests {
         let old = pid(&fixture);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture.actor.queue.push_back(Queued::BotReply(reply(access)));
-        fixture.actor.next_in_queue(&done_tx).await;
+        Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
         wait_for_exit(old).await;
         let log = wait_for_prompts(&fixture.log, 1, "restricted reply").await;
         assert_restricted(&log, "a restricted bot reply");
@@ -1048,7 +983,7 @@ mod turbo_tests {
         let turn = group_turn(&fixture, access);
         fixture.actor.queue.push_back(Queued::Group(turn));
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.next_in_queue(&done_tx).await;
+        Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
         wait_for_exit(old).await;
         let log = wait_for_prompts(&fixture.log, 1, "restricted group").await;
         assert_restricted(&log, "a restricted group request");
@@ -1075,7 +1010,7 @@ mod turbo_tests {
         let turn = group_turn(&fixture, Access::Allow);
         let (store, me) = (&fixture.actor.hub.store, fixture.actor.cfg.id.clone());
         let mut talk = store.bot(&turn.lane.chat).expect("read").expect("the group").config;
-        talk.conversation = Some(crate::store::Conversation { peer: None, floor: None });
+        talk.conversation = Some(crate::store::Conversation { peer: None, floor: None, origin: None });
         store.save_bot(&talk).expect("a conversation");
         let held = json!({"text": "HELD WORDS", "final": true, "author": "other", "level": "ask"});
         let answered = json!({"text": "heard", "final": true, "author": me});
@@ -1294,6 +1229,31 @@ mod turbo_tests {
         assert!(fixture.actor.conn.as_ref().is_none_or(|c| !c.turbo), "a stale Turbo process is still held");
     }
 
+    /// A bot's own chat is never held: a turn of it that starts held is counted (`main_chat_held`); a free one, or a
+    /// held thread's, isn't.
+    #[tokio::test]
+    async fn only_a_held_turn_of_a_bots_own_chat_counts_as_main_chat_held() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("main-held");
+        let cfg = turbo_cfg("main-held", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        fixture.actor.start_turn(fixture.actor.lane.clone(), &[], "free", false, &done_tx).await.expect("starts");
+        fixture.actor.turn = None;
+        fixture.actor.turn_carried = Some(crate::chat::team::Hold::message(Access::Ask));
+        fixture.actor.start_turn(fixture.actor.lane.clone(), &[], "held", false, &done_tx).await.expect("starts");
+        fixture.actor.turn = None;
+        let thread = external_thread(&mut fixture, "main-held-thread", Level::Ask);
+        fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
+        fixture.actor.start_turn(thread, &[], "a held thread", false, &done_tx).await.expect("starts");
+        // The free turn and the held thread's count nothing: only the chat's held turn does.
+        let events: Vec<Value> =
+            fixture.actor.hub.analytics.take_events().into_iter().filter(|e| e["event"] == "main_chat_held").collect();
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert_eq!(events[0]["properties"]["level"], "ask");
+        assert_eq!(events[0]["properties"]["source"], "user");
+    }
+
     fn drain_turn_finished(hub: &crate::hub::Hub) -> Vec<Value> {
         hub.analytics.take_events().into_iter().filter(|event| event["event"] == "turn_finished").collect()
     }
@@ -1380,6 +1340,7 @@ mod late_tests {
         use super::super::*;
         use crate::agent::bot::test_support::{TurboFixture, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::hub;
+        use codync_network::Access;
         use serde_json::{Value, json};
         use std::time::Duration;
 

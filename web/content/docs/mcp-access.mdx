@@ -26,7 +26,7 @@ Threads you start yourself aren't held to a level: they work in the mode you pic
 
 A thread keeps the level it was started at. An app can't act on a thread that works more freely than the app is allowed to.
 
-A thread an app starts stays at the level you gave that app, even on a bot set to ask nothing: if you gave the app Ask, every request its thread makes comes to you as an approval. When an app (or its thread) sends a message into another thread, that turn runs at the lower of the app's level and the thread's own mode, and permission cards in that turn never offer Always allow; once that turn finishes, the thread goes back to its own mode.
+A thread an app starts stays at the level you gave that app, even on a bot set to ask nothing: if you gave the app Ask, every request its thread makes comes to you as an approval. When an app sends a message into another thread, that turn runs at the lower of the app's level and the thread's own mode, and permission cards in that turn never offer Always allow; once that turn finishes, the thread goes back to its own mode. When an app's thread messages another thread, that thread answers from a copy of itself held to the app's level, and the thread itself keeps its own mode.
 
 ## Set it up on the desktop
 

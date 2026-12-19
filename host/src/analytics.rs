@@ -56,7 +56,7 @@ pub use turns::{
     context_compacted, context_compaction_failed, context_rolled_over, conversation_session_started, fallback_flapped,
     fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered, model_fell_back,
     network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend, skill_command_sent,
-    stop_forced, thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished,
+    stop_forced, thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

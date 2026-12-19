@@ -805,14 +805,7 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
     let tasks = load(&hub.store, &cfg.id);
     let mut waits: HashMap<String, Wait> = HashMap::new();
     if tasks.iter().any(|i| i.status == Status::Waiting) {
-        let capacity = dispatch::capacity(hub, cfg, &tasks, None);
-        let standings = dispatch::standings(
-            &tasks,
-            &capacity,
-            |thread| dispatch::thread_state(hub, thread, None),
-            |task| dispatch::held(hub, task),
-        );
-        waits.extend(standings.into_iter().map(|(id, standing)| {
+        waits.extend(dispatch::standings_now(hub, cfg, &tasks).into_iter().map(|(id, standing)| {
             let wait = match standing {
                 Standing::Wait(wait) => wait,
                 // About to start, or to be taken.

@@ -411,8 +411,10 @@ Each phase is its own PR into `dev`, through after-code-change.
      crash (`local_rule_e2e`); a row of another agent, unreadable or from a newer host stops its agent after a crash
      too; and an older host's `kv` records are taken over on the first start after the update (one from before the
      session's modes were kept stops its agent first, then the turn resumes).
-   - A known window: a tool call's entry and the actor row are separate writes. A host killed between them (no await
-     in between, so microseconds) leaves the line unacked; the next host replays it and the tool call shows twice.
+   - An entry and the actor row are separate writes. A host killed between them leaves the line unacked and the next
+     host reads it again, so the entry a line makes (reply text, a thought, a tool call, a plan) has an id made of its
+     shim and line number (`Acp::line`, `Actor::add_said`): the line finds it instead of adding a second. An approval
+     card in that window is still shown again: the first one expires as the host starts, beside the new one.
    - Write volume, measured on one host: a 5 s turn streaming 118 chunks with 5 tool calls writes 23 actor rows (and
      the 2 turn rows it wrote before); a quiet 5 s turn writes 3. Every write is one row by key; nothing scans a table.
    - Windows has no shim: its agents stop with the host and their turns resume, as before.

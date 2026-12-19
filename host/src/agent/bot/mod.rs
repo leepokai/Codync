@@ -834,6 +834,28 @@ impl Actor {
     /// Adds an entry to the current lane, signed by this bot (a group shows who said it; a group chat signs as
     /// its bot).
     fn add(&self, kind: EntryKind, turn: i64, mut data: Value) -> Option<Entry> {
+        self.sign(kind, &mut data);
+        self.hub.add_entry(&self.lane, kind, turn, &data)
+    }
+
+    /// [`Self::add`] for what the agent's line being handled makes (one entry at most). A host killed before the actor
+    /// row recorded the line has the next one read it again: it finds the entry instead of adding a second.
+    fn add_said(&self, kind: EntryKind, turn: i64, mut data: Value) -> Option<Entry> {
+        let Some(line) = self.conn.as_ref().and_then(|conn| conn.acp.line(&conn.rx)) else {
+            return self.add(kind, turn, data);
+        };
+        self.sign(kind, &mut data);
+        match self.hub.add_entry_once(&line, &self.lane, kind, turn, &data) {
+            Ok((entry, _)) => Some(entry),
+            Err(error) => {
+                tracing::error!(bot = %self.cfg.id, error = format!("{error:#}"), kind = kind.as_str(), "couldn't save what the agent said");
+                None
+            }
+        }
+    }
+
+    /// Signs an entry of this bot's in the current lane.
+    fn sign(&self, kind: EntryKind, data: &mut Value) {
         data["author"] = self.author().into();
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
@@ -841,12 +863,11 @@ impl Actor {
         // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld.
         let held = self.hub.ceilings.held(&self.cfg.id);
         if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.access().is_ceiling() {
-            crate::chat::work::level::stamp(&mut data, held.access());
+            crate::chat::work::level::stamp(data, held.access());
             if held.away {
                 data[crate::chat::work::level::ELSEWHERE] = true.into();
             }
         }
-        self.hub.add_entry(&self.lane, kind, turn, &data)
     }
 
     /// A notice in the running turn's lane (or the bot's own chat between turns).

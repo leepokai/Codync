@@ -121,8 +121,11 @@ only as it stops, so the next host takes the agent over however this one ended:
 
 - at every flush point (each 300 ms tick, when something changed), when a prompt is sent or a turn finishes (before the
   bot reads as idle, via `sync_row`), and at once when an incoming line or command changes its shape (tie, a tool call,
-  a new text segment, a plan, a permission request or question, a sent message: `row_shape`), so a line replayed after
-  a crash finds what it made rather than making it again;
+  a new text segment, a plan, a permission request or question, a sent message: `row_shape`), so few lines are replayed
+  after a crash;
+- an entry a line makes (reply text, a thought, a tool call, a plan) has an id made of its shim's socket name and line
+  number (`Acp::line`), so a line replayed because the host died before the row recorded it finds its entry rather than
+  adding a second;
 - the shim is told a line was handled only after the row holding its effect is written. Lines are numbered under the
   lock they reach the inbox under, so the row's `ack` is exact;
 - a prompt's answer that arrived before the turn's end went through holds back only its own line: earlier updates are

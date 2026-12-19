@@ -110,6 +110,12 @@ impl Numbers {
         }
     }
 
+    /// The line of the message taken from the inbox last, with `unread` still in it; none for one sent again.
+    fn taken(&self, unread: usize) -> Option<u64> {
+        let last = self.queued.len().checked_sub(unread + 1)?;
+        self.queued.get(last).copied().flatten()
+    }
+
     /// `handled`, when it moved past what the shim was last told.
     fn advance(&mut self, handled: u64) -> Option<u64> {
         (handled > self.acked).then(|| {
@@ -300,6 +306,16 @@ impl Acp {
         Some(numbers.handled(inbox.len(), hold))
     }
 
+    /// What names the line of the message taken from `inbox` last, the same for every app the shim sends it to: a
+    /// crash may have an app read a line again whose effect is there already. `None` without a shim, or for a request
+    /// sent again.
+    pub fn line(&self, inbox: &mpsc::UnboundedReceiver<Incoming>) -> Option<String> {
+        let Owner::Shim(link) = &self.owner else { return None };
+        let seq = link.numbers.locked().taken(inbox.len())?;
+        // The socket's name is the agent process's own: each is started on a new one.
+        Some(format!("{}-{seq}", link.socket.file_stem()?.to_str()?))
+    }
+
     /// Tells the shim every line up to `handled` was handled (from [`handled`](Self::handled)), so it lets go of what
     /// it holds for a later app; while it's attached, it holds every line until then. Never further than the app
     /// recorded: after a crash, the next app starts from its record.
@@ -391,6 +407,21 @@ mod tests {
         numbers.read(6, Dispatched::None);
         assert_eq!(numbers.handled(1, None), 4);
         assert_eq!(numbers.handled(0, None), 6);
+    }
+
+    #[test]
+    fn the_message_taken_last_has_its_own_line_whatever_was_read_since() {
+        let mut numbers = Numbers::default();
+        assert_eq!(numbers.taken(0), None, "nothing was read");
+        numbers.read(0, Dispatched::Queued);
+        numbers.read(5, Dispatched::Queued);
+        numbers.read(6, Dispatched::Queued);
+        // Read, but nothing for the inbox.
+        numbers.read(7, Dispatched::None);
+        assert_eq!(numbers.taken(3), None, "nothing was taken");
+        assert_eq!(numbers.taken(2), None, "a request sent again");
+        assert_eq!(numbers.taken(1), Some(5));
+        assert_eq!(numbers.taken(0), Some(6));
     }
 
     /// Consumed updates before a prompt's answer still advance `handled`, while the answer line itself stays unacked

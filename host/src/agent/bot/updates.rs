@@ -132,7 +132,7 @@ impl Actor {
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
                 let working = activity(&data).to_owned();
-                if let Some(e) = self.add(EntryKind::Tool, turn, data) {
+                if let Some(e) = self.add_said(EntryKind::Tool, turn, data) {
                     self.tools.insert(tool_id, e.id);
                 }
                 self.set_activity(&working);
@@ -185,7 +185,7 @@ impl Actor {
                         self.hub.set_entry(id, &data);
                     }
                     None => {
-                        if let Some(e) = self.add(EntryKind::Plan, turn, data) {
+                        if let Some(e) = self.add_said(EntryKind::Plan, turn, data) {
                             self.plan_entry = Some(e.id);
                         }
                     }
@@ -444,7 +444,7 @@ impl Actor {
                 SegKind::Text => (EntryKind::Agent, json!({"text": text, "final": false})),
                 SegKind::Thought => (EntryKind::Thought, json!({"text": text})),
             };
-            if let Some(e) = self.add(k, self.turn.unwrap_or(0), data) {
+            if let Some(e) = self.add_said(k, self.turn.unwrap_or(0), data) {
                 if kind == SegKind::Text {
                     self.last_text = Some(e.id.clone());
                     self.turn_notes.push(e.id.clone());

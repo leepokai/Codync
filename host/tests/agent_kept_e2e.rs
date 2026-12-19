@@ -810,12 +810,45 @@ async fn a_reply_streaming_as_the_host_crashes_shows_every_chunk_once() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     host.restart(|_| {}).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
-    std::fs::write(folder.join("release"), "").unwrap();
-    wait_for(&host, &bot, "the reply ends", says("Done.")).await;
-    idle(&host, &bot).await;
+    counted_once(&host, &bot, &folder).await;
+}
 
-    let counted: usize = std::fs::read_to_string(folder.join("counted")).unwrap().parse().unwrap();
-    let history = entries(&host, &bot).await;
+/// A host killed between writing an entry and the actor row that records it, here with the row refused for two tool
+/// calls' worth of lines: the next host reads those lines again and finds the entries they made.
+#[tokio::test]
+async fn lines_read_again_after_a_crash_find_the_entries_they_made() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "count"})).await;
+    wait_for(&host, &bot, "a tool call in", |e| e["kind"] == "tool" && e["data"]["title"] == "Count 20").await;
+    let database = |home: &Path| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's database");
+        db.busy_timeout(Duration::from_secs(10)).expect("a busy timeout");
+        db
+    };
+    let refuse = "CREATE TRIGGER refuse_actor BEFORE INSERT ON durable WHEN NEW.kind = 'actor'
+                  BEGIN SELECT RAISE(ABORT, 'refused'); END";
+    database(&host.home).execute_batch(refuse).expect("refuse the actor row");
+    wait_for(&host, &bot, "two more tool calls", |e| e["kind"] == "tool" && e["data"]["title"] == "Count 60").await;
+    wait_for(&host, &bot, "text after them", says("61 ")).await;
+
+    host.crash();
+    host.restart(|home| database(home).execute_batch("DROP TRIGGER refuse_actor").expect("take the row again")).await;
+    counted_once(&host, &bot, &folder).await;
+}
+
+/// Ends the "count" reply: every chunk and tool call shows once, in order, all from one agent.
+async fn counted_once(host: &Host, bot: &str, folder: &Path) {
+    std::fs::write(folder.join("release"), "").expect("let the agent end");
+    wait_for(host, bot, "the reply ends", says("Done.")).await;
+    idle(host, bot).await;
+
+    let counted: usize =
+        std::fs::read_to_string(folder.join("counted")).expect("how many it sent").parse().expect("a number");
+    let history = entries(host, bot).await;
     let text: String =
         history.iter().filter(|e| e["kind"] == "agent").filter_map(|e| e["data"]["text"].as_str()).collect();
     let numbers: Vec<usize> = text.split_whitespace().filter_map(|word| word.parse().ok()).collect();
@@ -824,5 +857,5 @@ async fn a_reply_streaming_as_the_host_crashes_shows_every_chunk_once() {
         history.iter().filter(|e| e["kind"] == "tool").filter_map(|e| e["data"]["title"].as_str()).collect();
     let want: Vec<String> = (1..=counted / 20).map(|n| format!("Count {}", n * 20)).collect();
     assert_eq!(tools, want, "every tool call once");
-    assert_eq!(starts(&folder).len(), 1, "no second agent started");
+    assert_eq!(starts(folder).len(), 1, "no second agent started");
 }

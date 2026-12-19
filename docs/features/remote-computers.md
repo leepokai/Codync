@@ -60,7 +60,8 @@ for all its bots, and what it gives:
 Methods (any device that reaches this computer, a paired phone included; never a bot's sandboxed token):
 `remoteGrants` (every grant, with its computer's name now and whether it is online), `setRemoteGrants {network?,
 computer, bot, files, shell, screen, folders}` (all off revokes), `remoteActivity {computerId?, bot?, limit?}`;
-and on the home side `remoteGrantsThere {computer, bot}`, which asks that computer now.
+and on the home side `remoteGrantsThere {network?, computer, bot}`, which asks that computer now (`computer` may also
+be `name.network`).
 
 The terminal: `codync-host network grants` lists them, `grants set <computer> <bot> --files --shell --screen --folder
 <path>` sets one (no flags revokes), `grants ask <computer> <bot>` asks another computer what it lets this one's bot

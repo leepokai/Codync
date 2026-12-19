@@ -56,8 +56,18 @@ impl Grant {
 /// One change to the grants at a time.
 static CHANGING: Mutex<()> = Mutex::new(());
 
+/// Every grant here; none while the saved ones can't be read (no bot gets more than the user set).
 pub fn all(hub: &Hub) -> Vec<Grant> {
-    hub.store.kv_get_json(KV).unwrap_or_default()
+    saved(hub).unwrap_or_else(|error| {
+        tracing::warn!(error = format!("{error:#}"), "couldn't read the grants");
+        Vec::new()
+    })
+}
+
+/// The saved grants, or why they can't be read: a change never writes over grants it couldn't read.
+fn saved(hub: &Hub) -> Result<Vec<Grant>> {
+    let Some(text) = hub.store.kv_get(KV) else { return Ok(Vec::new()) };
+    serde_json::from_str(&text).context("the saved grants don't read")
 }
 
 /// The grant `bot` of computer `computer_id` works under: its own, else its computer's `*`.
@@ -86,7 +96,7 @@ pub fn set(hub: &Hub, mut grant: Grant) -> Result<Changed> {
     }
     grant.at = crate::store::now_ms();
     let _one = CHANGING.locked();
-    let mut grants = all(hub);
+    let mut grants = saved(hub)?;
     let before = grants.iter().position(|g| g.is_for(&grant.computer_id, &grant.bot)).map(|i| grants.remove(i));
     let after = (!grant.is_empty()).then_some(grant);
     grants.extend(after.clone());
@@ -99,7 +109,14 @@ pub fn set(hub: &Hub, mut grant: Grant) -> Result<Changed> {
 /// starting has no members to read yet. Answers the grants that went.
 pub fn prune(hub: &Hub, network: &str, members: Option<&[String]>) -> Vec<Grant> {
     let _one = CHANGING.locked();
-    let (kept, gone): (Vec<Grant>, Vec<Grant>) = all(hub)
+    let grants = match saved(hub) {
+        Ok(grants) => grants,
+        Err(error) => {
+            tracing::warn!(error = format!("{error:#}"), "couldn't drop the grants of computers that left");
+            return Vec::new();
+        }
+    };
+    let (kept, gone): (Vec<Grant>, Vec<Grant>) = grants
         .into_iter()
         .partition(|g| g.network != network || members.is_some_and(|keys| keys.contains(&g.computer_id)));
     if !gone.is_empty()
@@ -186,6 +203,16 @@ mod tests {
         let twice = vec![temp.to_string_lossy().into_owned(), format!("{}/.", temp.display())];
         let kept = set(&hub, Grant { folders: twice, ..grant("k1", "lead") }).expect("set").after.expect("kept");
         assert_eq!(kept.folders, [temp.to_string_lossy().into_owned()]);
+    }
+
+    #[test]
+    fn grants_saved_unreadable_are_never_written_over() {
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.store.kv_set(KV, "[{\"network\": 1}]").expect("saved");
+        assert!(set(&hub, grant("k1", "lead")).is_err(), "a change refuses what it can't read");
+        assert_eq!(prune(&hub, "home", None), []);
+        assert_eq!(hub.store.kv_get(KV).as_deref(), Some("[{\"network\": 1}]"), "what was saved stays");
+        assert!(of(&hub, "k1", "lead").is_none(), "and grants nothing meanwhile");
     }
 
     #[test]

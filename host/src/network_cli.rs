@@ -186,7 +186,7 @@ async fn grants(port: u16, network: Option<String>, action: GrantsAction) -> Res
             local_call(port, "setRemoteGrants", body).await?
         }
         GrantsAction::Ask { computer, bot } => {
-            let body = json!({"computer": computer, "bot": bot});
+            let body = json!({"network": network, "computer": computer, "bot": bot});
             local_call_for(port, "remoteGrantsThere", body, crate::remote_work::ASK_GRANTS_FOR + Duration::from_secs(5))
                 .await?
         }

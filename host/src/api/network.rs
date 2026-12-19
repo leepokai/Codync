@@ -32,10 +32,14 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
         "setAccessRules" => crate::access::api::set(hub, &b["rows"], &b["local"]).await?,
         // What other computers' bots may do here: set by any device that reaches this computer (a paired phone too).
         "remoteGrants" => crate::remote_work::list(hub),
-        "setRemoteGrants" => crate::remote_work::set(hub, &b)?,
+        // Its folders are checked on disk.
+        "setRemoteGrants" => {
+            let (hub, b) = (hub.clone(), b.clone());
+            tokio::task::spawn_blocking(move || crate::remote_work::set(&hub, &b)).await??
+        }
         "remoteActivity" => crate::remote_work::activity(hub, &b)?,
         "remoteGrantsThere" => {
-            crate::remote_work::grants_there(hub, str_arg(&b, "computer")?, str_arg(&b, "bot")?).await?
+            crate::remote_work::grants_there(hub, which, str_arg(&b, "computer")?, str_arg(&b, "bot")?).await?
         }
         // A brake, not access: phones set it too.
         "setSessionWakes" => {

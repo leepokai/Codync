@@ -13,6 +13,7 @@ use iroh::EndpointId;
 use iroh::endpoint::{RecvStream, SendStream};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::hash_map::Entry;
 use std::fmt;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -366,8 +367,8 @@ impl Inner {
         mut send: SendStream,
     ) -> Result<()> {
         let Request::Call { id, caller, op, args } = request else { bail!("not a call") };
-        let calls = match self.call_taker(peer, &id, &caller, &op, &args) {
-            Ok(calls) => calls,
+        let (calls, cancel) = match self.call_taker(peer, &id, &caller, &op, &args) {
+            Ok(taken) => taken,
             Err(reason) => {
                 wire::write_frame(&mut send, &Response::Refused { reason }).await?;
                 send.finish()?;
@@ -377,8 +378,6 @@ impl Inner {
         // It answers, so letters that waited for it can go.
         self.clone().flush(peer);
         let key = (peer, id.clone());
-        let (cancel_tx, cancel) = watch::channel(false);
-        locked(&self.running).insert(key.clone(), cancel_tx);
         let computer = self.roster().map(|r| r.name(&peer)).unwrap_or_default();
         // Made before anything can fail, so its drop always lets the id go.
         let mut call = IncomingCall {
@@ -404,7 +403,9 @@ impl Inner {
         Ok(())
     }
 
-    /// Where a call from `peer` goes, or why it isn't taken.
+    /// Where a call from `peer` goes and its cancel switch, its id kept as running (checked and kept under one lock,
+    /// so two calls with one id can't both be taken), or why it isn't taken. Nothing after it may fail before the
+    /// [`IncomingCall`] that lets the id go is made.
     fn call_taker(
         &self,
         peer: EndpointId,
@@ -412,7 +413,7 @@ impl Inner {
         caller: &Caller,
         op: &str,
         args: &Value,
-    ) -> Result<mpsc::Sender<IncomingCall>, String> {
+    ) -> Result<(mpsc::Sender<IncomingCall>, watch::Receiver<bool>), String> {
         let roster = self.roster().map_err(|_| "this computer isn't in a network".to_owned())?;
         if roster.is_removed(&peer) {
             return Err("this computer was removed from the network".into());
@@ -422,10 +423,13 @@ impl Inner {
         }
         wire::check_call(id, caller, op, args).map_err(|e| e.to_string())?;
         let calls = locked(&self.calls).clone().ok_or_else(|| "this computer doesn't take calls".to_owned())?;
-        if locked(&self.running).contains_key(&(peer, id.to_owned())) {
+        let mut running = locked(&self.running);
+        let Entry::Vacant(free) = running.entry((peer, id.to_owned())) else {
             return Err("a call with this id is already running".into());
-        }
-        Ok(calls)
+        };
+        let (cancel_tx, cancel) = watch::channel(false);
+        free.insert(cancel_tx);
+        Ok((calls, cancel))
     }
 
     /// Stops `peer`'s call `id`, if it runs.

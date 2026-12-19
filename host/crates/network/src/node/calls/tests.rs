@@ -108,6 +108,16 @@ async fn the_called_computer_hears_when_a_call_is_cancelled() {
 }
 
 #[tokio::test]
+async fn two_calls_with_one_id_from_one_computer_cant_both_be_taken() {
+    let (root, desk, laptop) = pair("same-id").await;
+    let _calls = laptop.calls().expect("the first taker");
+    let take = || laptop.inner.call_taker(desk.id(), "same", &caller(), "read", &json!({}));
+    assert!(take().is_ok(), "the first is taken");
+    assert!(take().is_err(), "the second is refused before the first goes on to run");
+    end(root, [desk, laptop]).await;
+}
+
+#[tokio::test]
 async fn a_connection_a_letter_finds_stale_stays_open_for_a_call_running_on_it() {
     let (root, desk, laptop) = pair("stale").await;
     let mut calls = laptop.calls().expect("the first taker");

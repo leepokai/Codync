@@ -174,13 +174,23 @@ pub fn set(hub: &Hub, b: &Value) -> Result<Value> {
 /// longer, so the host's own answer, "away" included, reaches it).
 pub const ASK_GRANTS_FOR: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// `remoteGrantsThere`: what `computer` lets this computer's bot `bot` (an id or its address name) do there, asked now.
-pub async fn grants_there(hub: &Hub, computer: &str, bot: &str) -> Result<Value> {
+/// `remoteGrantsThere`: what `computer` (in `network`, when it names one) lets this computer's bot `bot` (an id or its
+/// address name) do there, asked now.
+pub async fn grants_there(hub: &Hub, network: Option<&str>, computer: &str, bot: &str) -> Result<Value> {
     let handle = hub.network.handle_of(bot).unwrap_or_else(|| bot.to_owned());
     let caller = codync_network::Caller { agent: handle, session: String::new() };
+    let computer = in_network(computer, network);
     let (answer, _) =
-        crate::network::calls::ask(hub, computer, caller, Op::Grants, json!({}), 0, ASK_GRANTS_FOR).await?;
+        crate::network::calls::ask(hub, &computer, caller, Op::Grants, json!({}), 0, ASK_GRANTS_FOR).await?;
     Ok(answer)
+}
+
+/// `computer` as `name.network` when `network` is given and it doesn't name one itself.
+fn in_network(computer: &str, network: Option<&str>) -> String {
+    match (crate::network::split_computer(computer), network) {
+        ((_, None), Some(network)) => format!("{computer}.{network}"),
+        _ => computer.to_owned(),
+    }
 }
 
 /// `remoteActivity`: what other computers' bots did here, newest first; of one computer's bot when `computerId` and
@@ -189,4 +199,14 @@ pub fn activity(hub: &Hub, b: &Value) -> Result<Value> {
     let of = b["computerId"].as_str().zip(b["bot"].as_str());
     let limit = b["limit"].as_u64().map_or(200, |l| u32::try_from(l.min(1000)).unwrap_or(1000));
     Ok(json!({"activity": hub.store.remote_activity(of, limit)?}))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn asking_in_a_network_names_the_computer_there_unless_it_names_its_own() {
+        assert_eq!(super::in_network("vps", Some("home")), "vps.home");
+        assert_eq!(super::in_network("vps.work", Some("home")), "vps.work");
+        assert_eq!(super::in_network("vps", None), "vps");
+    }
 }

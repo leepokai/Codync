@@ -465,7 +465,8 @@ conclusion is a turn of the chat (`Cmd::Conclusions`; conclusions that wait toge
 [conversations](../plans/conversations.md#conclusions)). A routine's run reopened by a message reports the same way.
 A task added from the bot's chat in a group reports back there instead, where the bot speaks up in the room
 ([groups](groups-and-replies.md#speaking-up-by-itself)). A report with no conversation to take it (the conversation
-couldn't be opened, the bot left the group, or its side session's turn there failed or never ran) comes home as a
+couldn't be opened, the bot left the group, or its side session's turn there failed, said nothing or
+never ran) comes home as a
 conclusion of its own (`team::conclusion::report_home`): the chat shows `Settled with <title>: …`, and its turn reads
 the report's words (`"<title>" finished in the background: …` or `"<title>" did not finish: …`) at the level its
 thread's turn was held to, framed and never held, as any conclusion. The bot's reply is an ordinary message; a turn

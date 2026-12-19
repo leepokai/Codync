@@ -47,7 +47,9 @@ the bill (the 2026-10-17 incident).
 2. **Through an iroh relay** when no direct path works. Traffic stays end-to-end encrypted between the two
    computers; iroh can start on the relay and move to a direct path once one opens.
 3. **Later**: a letter for a computer that's off waits in the sender's outbox for up to 24 hours, retried every
-   30 seconds; a computer that comes back says hello and gets it. Rosters are compared every 6 hours.
+   30 seconds; a computer that comes back says hello and gets it, in the order they were sent (a new letter goes after
+   the ones still waiting for that computer). The app can take a waiting letter back (`Node::forget`). Rosters are
+   compared every 6 hours.
 
 Two computers keep one connection open (iroh's 5 s keep-alive) and use it both ways, whichever opened it
 (`node/conns.rs`). A computer keeps a connection another one opened once that one is a member, checked when it
@@ -145,8 +147,16 @@ A computer in several networks runs one node per network, each with its own key,
 
 ## Letters, quiet by design
 
-- Letters, not calls: the sender goes on at once and the reply arrives as a new turn. Nothing waits on another
-  agent, so an idle or busy agent costs nothing.
+- Letters, not calls, between agents: the sender goes on at once and the reply arrives as a new turn. Nothing waits
+  on another agent, so an idle or busy agent costs nothing. **Calls** are for a computer's own code, never an agent:
+  one host asks another to do something and waits for the answer (a bot's tool working on another computer,
+  [remote computers](../features/remote-computers.md)). A call opens its own stream on the connection the two computers
+  keep: the request, then length-prefixed frames (`Started`, `Chunk`s of at most 512 KiB, then `Done` with the SHA-256
+  of every chunk, or `Failed`), so an answer of any size goes in pieces within the 1 MiB frame. No outbox: a call to a
+  computer that is away fails after one try (within 24 s, `AWAY_WITHIN`), never waits for it. `Cancel {id}` stops one, as does the caller stopping to read. The network
+  only checks the caller is a member and hands the call to the app with the caller's key; the app decides what each
+  `op` does and who may. A computer from before calls can't read one and closes the stream with no answer, which
+  the caller reads as "too old". A connection a letter finds stale stays open while calls run on it.
 - The receiving computer enforces the budget: 8 handoffs per chain, a burst of 5 letters per pair of agents then
   one every 2 minutes, the same words twice within 10 minutes refused. Notices don't wake anyone. Letter ids make
   retries arrive once.

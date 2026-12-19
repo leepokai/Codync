@@ -1,5 +1,5 @@
-//! Input events (see `codync-screen-protocol`, and `host/src/screen/mod.rs` for the viewer's), parsed once for every backend, and the X
-//! keysyms both backends type with.
+//! Input events, parsed once for every backend, and the X keysyms both backends type with. A bot's are
+//! `codync-screen-protocol`'s `InputEvent`; the viewer's are described in `host/src/screen/mod.rs`.
 
 use crate::backend::{Backend, Display};
 use anyhow::{Result, anyhow, bail};

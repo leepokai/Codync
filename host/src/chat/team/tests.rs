@@ -967,7 +967,7 @@ async fn a_report_the_side_session_says_nothing_to_comes_home() {
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("SPEAK_SILENT"))).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(kept(), "its turn still runs: the report isn't delivered yet");
-    assert!(f.conclusions_of("a").is_empty());
+    assert_eq!(f.conclusions_of("a"), Vec::<String>::new());
     std::fs::write(f.dir.join("a/release"), "").unwrap();
     f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("SPEAK_SILENT"))).await;
     f.until(|| !kept()).await;

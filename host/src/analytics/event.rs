@@ -293,6 +293,11 @@ pub enum Event {
     /// A bot's session in a two-bot conversation opened (`start`: [`ConversationStart`](super::ConversationStart),
     /// `agent`).
     ConversationSessionStarted,
+    /// A conversation between two sides opened (`kind`: `bot_bot`; `other`: `local`, `computer`, `app`, `session`,
+    /// `cloud`; `level`: what its first side session runs at) (`team::conversation::between`).
+    ConversationStarted,
+    /// A side session's turn began (`kind`, `level`, `round`: 1, 2, 3, `4-9`, `10+`; `by`: `message`, `user`, `self`).
+    ConversationTurn,
     /// `message_bot` was refused because too many requests already waited to start (`queue`:
     /// `chat::team::requests::Full`, `agent`).
     BotMessageQueueFull,
@@ -488,12 +493,9 @@ pub enum Event {
     /// (`spoke`, `silent`, `failed`, `dropped`, `left`), `fellBack` (a report that went to the bot's own chat
     /// instead), `asked` (the members its words @-mentioned, each asked once).
     GroupSpoke,
-    /// A turn in a room was shown that messages held further than it are there, not their words (`count`,
-    /// `conversation`: two bots' conversation) (`group::member_prompt`).
+    /// A turn in a room was shown that messages held further than it are there, not their words (`count`)
+    /// (`group::member_prompt`).
     RoomWordsWithheld,
-    /// A request from elsewhere kept no level, so a host restart held its turn as Ask (`step`: `request`, `answer`)
-    /// (`team::restart`).
-    HeldLevelLost,
     /// A bot called `message_bot` in a group chat, which refused it (it @-mentions there instead).
     GroupMessageBotRefused,
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
@@ -842,6 +844,8 @@ impl Event {
             Self::BotRoundsLimited => "bot_rounds_limited",
             Self::ConversationMessaged => "conversation_messaged",
             Self::ConversationSessionStarted => "conversation_session_started",
+            Self::ConversationStarted => "conversation_started",
+            Self::ConversationTurn => "conversation_turn",
             Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
@@ -921,7 +925,6 @@ impl Event {
             Self::GroupTurnLimited => "group_turn_limited",
             Self::GroupSpoke => "group_spoke",
             Self::RoomWordsWithheld => "room_words_withheld",
-            Self::HeldLevelLost => "held_level_lost",
             Self::GroupMessageBotRefused => "group_message_bot_refused",
             Self::BackgroundWaited => "background_waited",
             Self::DevServerStarted => "dev_server_started",

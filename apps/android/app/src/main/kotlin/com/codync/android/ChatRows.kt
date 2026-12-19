@@ -170,7 +170,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
         }
         "permission" -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (group) AuthorLabel(entry.data.text("author"), state)
+            if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, openAsker = openAsker)
             PermissionCard(entry, state.hostName, answering = "permission:" + entry.id in state.busy) {
                 store.respond(entry, it)
             }
@@ -247,13 +247,13 @@ internal fun AppState.authorName(id: String?, fallback: String? = null): String 
 }
 
 /** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer; then, in a
- *  conversation between bots, the thread of theirs that asked ([from]). */
+ *  conversation, the thread of theirs that wrote it ([from]), which isn't a bot of its own. */
 @Composable internal fun AuthorLabel(botId: String?, state: AppState, name: String? = null, from: AskingThread? = null,
     openAsker: ((String, String) -> Unit)? = null) {
-    val bot = state.bots.firstOrNull { it.id == botId }
+    val bot = state.bots.firstOrNull { it.id == botId } ?: state.bots.firstOrNull { it.id == from?.botId }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (bot != null) CharacterAvatar(bot.avatarShape, bot.avatarColor, 26.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
-        Text(state.authorName(botId, name), style = Type.subheadline.medium, color = bot?.let { AvatarPalette.tint(it.avatarColor) } ?: Palette.secondary, maxLines = 1)
+        Text(state.authorName(bot?.id ?: botId, name), style = Type.subheadline.medium, color = bot?.let { AvatarPalette.tint(it.avatarColor) } ?: Palette.secondary, maxLines = 1)
         if (from != null) AskingThreadLine(from, state, openAsker)
     }
 }

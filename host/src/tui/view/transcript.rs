@@ -201,7 +201,10 @@ pub(super) fn shared_entry_lines(app: &App, b: &Bot, e: &Entry, width: usize) ->
 fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i64, TurnInfo>, width: usize) {
     let t = theme();
     // In a group each reply is its author's; elsewhere the bot's own.
-    let author = if b.group { app.bots.get(e.data["author"].as_str().unwrap_or_default()) } else { Some(b) };
+    let listed = |id: &serde_json::Value| app.bots.get(id.as_str().unwrap_or_default());
+    // A thread isn't listed: its bot, then the thread itself (`asking_thread`).
+    let author =
+        if b.group { listed(&e.data["author"]).or_else(|| listed(&e.data["fromThread"]["botId"])) } else { Some(b) };
     match e.kind {
         Kind::User => {
             gap(out);

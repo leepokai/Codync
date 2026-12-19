@@ -225,6 +225,14 @@ fn a_conversation_names_the_thread_that_asked_and_opens_it() {
     let (line, buttons) = render(hidden);
     assert!(line.ends_with(" ↪ From another thread") && buttons.is_empty(), "{line}");
     assert!(!render(serde_json::Value::Null).0.contains('↪'), "the chat's own question says nothing");
+    // A thread that is a side of the conversation writes as itself: its bot's name, never a deleted bot's.
+    let mut said = link_entry("completed");
+    said.kind = Kind::Agent;
+    said.data = serde_json::json!({"text": "Yes.", "final": true, "author": "thread-1",
+        "fromThread": {"taskId": "t1", "title": "Fix login", "botId": "a"}});
+    let mut out = Built::default();
+    entry_lines(&mut out, &app, &talk, &said, &HashMap::new(), 80);
+    assert!(out.lines[0].to_string().starts_with(" Egan "), "{}", out.lines[0]);
 }
 
 #[test]

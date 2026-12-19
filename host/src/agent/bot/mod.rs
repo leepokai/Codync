@@ -893,6 +893,9 @@ impl Actor {
     /// Signs an entry of this bot's in the current lane.
     fn sign(&self, kind: EntryKind, data: &mut Value) {
         data["author"] = self.author().into();
+        if self.cfg.is_thread_side() && matches!(kind, EntryKind::Agent | EntryKind::Permission) {
+            crate::chat::work::thread_reply::sign(&self.hub, self.side(), data);
+        }
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
         }

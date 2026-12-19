@@ -1079,7 +1079,7 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
     const pause = usage.getByRole('switch').filter({ hasText: 'Pause bot-to-bot work near usage limit' })
     await expect(guard).toHaveAttribute('aria-checked', 'false')
     await expect(pause).toHaveAttribute('aria-checked', 'false')
-    await expect(usage.getByRole('switch').filter({ hasText: 'Limit bot-to-bot rounds' })).toHaveAttribute('aria-checked', 'false')
+    await expect(usage.getByRole('switch').filter({ hasText: 'Limit conversation rounds' })).toHaveAttribute('aria-checked', 'false')
     await expect(usage.locator('.value-row', { hasText: 'Starts at' })).toHaveCount(0)
     await expect.poll(async () => (await botState(page, botId!)).slowNearLimit).toBe(false)
     await guard.click()

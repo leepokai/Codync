@@ -135,7 +135,8 @@ async fn add(hub: &Hub, owner: &Owner, folder: &str, args: &Value) -> Result<Val
 
 async fn settle(hub: &Hub, owner: &Owner, path: &str) -> Result<Value> {
     let found = all(hub).into_iter().find(|m| m.is_of(owner) && m.worktree.path == path);
-    let made = found.context("no worktree made here for this bot at that path")?;
+    // Already looked over (a retry whose first answer was lost): nothing is left of it here.
+    let Some(made) = found else { return Ok(json!({"left": work::Left::Gone})) };
     let left = work::settle_worktree(Some(hub), &made.worktree).await;
     let _one = CHANGING.locked();
     let mut made = all(hub);
@@ -151,6 +152,14 @@ async fn settle(hub: &Hub, owner: &Owner, path: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn looking_over_a_worktree_already_gone_answers_gone() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let owner = Owner { computer_id: uuid::Uuid::new_v4().to_string(), bot: "lead".into() };
+        let answer = op(&hub, &owner, None, &json!({"action": "settle", "path": "/nowhere"})).await.expect("answered");
+        assert_eq!(answer["left"], json!(work::Left::Gone), "a retry after a lost answer finds nothing to do");
+    }
 
     #[test]
     fn the_broadest_granted_folder_holding_the_source_decides() {

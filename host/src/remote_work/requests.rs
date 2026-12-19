@@ -5,6 +5,7 @@
 
 use super::computers::Allowed;
 use super::grants::{self, Grant};
+use crate::LockExt;
 use crate::actions::{self, Gate, Kind};
 use crate::hub::Hub;
 use crate::store::ActionState;
@@ -23,6 +24,10 @@ pub fn is_request(kind: &str) -> bool {
     kind == Kind::RemoteGrant.as_str()
 }
 
+/// One request at a time, from reading what waits to saving its row: two quick ones never both miss each other,
+/// nor pass the limit together.
+static ASKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// `request {files, shell, screen, folders}` from `computer`'s bot `bot`: puts up the card, answers at once.
 pub fn request(
     hub: &Arc<Hub>,
@@ -38,35 +43,42 @@ pub fn request(
     if wanted.named().is_empty() {
         bail!("a request asks for at least one of files, shell, screen");
     }
-    let waiting = waiting(hub);
-    // A new request from the same bot replaces the one it had waiting.
-    for row in waiting.iter().filter(|r| r.payload["computerId"] == computer_id && r.payload["bot"] == bot) {
-        actions::withdraw(hub, row, "asked again");
-    }
-    let payload = json!({"network": network, "computerId": computer_id, "computer": computer, "bot": bot,
-        "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen, "folders": wanted.folders});
-    // Asking for no more than it has (a toggle lowered, a folder dropped) needs nobody's Allow: it only takes away.
-    if grants::of(hub, computer_id, bot).is_some_and(|g| within(&wanted, &g)) {
-        execute(hub, &payload)?;
-        return Ok(json!({"granted": true}));
-    }
-    if waiting.len() >= MAX_WAITING {
-        bail!("this computer has {MAX_WAITING} grant requests waiting already: allow or decline them there first");
-    }
-    let lead = crate::chat::lead::id(&hub.store)?.context(
-        "this computer has no lead bot to show the request to: allow it here with `codync-host network grants set`",
-    )?;
-    let ask = actions::Ask {
-        kind: Kind::RemoteGrant,
-        payload,
-        title: format!("{bot} on {computer} asks to use this computer: {}", wanted.named().join(", ")),
-        detail: detail(&wanted, computer),
-        gate: Gate::Always,
-        deadline: tokio::time::Instant::now() + WAITS,
+    let posted = {
+        let _one = ASKING.locked();
+        let waiting = waiting(hub);
+        // A new request from the same bot replaces the one it had waiting.
+        let (theirs, others): (Vec<_>, Vec<_>) =
+            waiting.into_iter().partition(|r| r.payload["computerId"] == computer_id && r.payload["bot"] == bot);
+        for row in &theirs {
+            actions::withdraw(hub, row, "asked again");
+        }
+        let payload = json!({"network": network, "computerId": computer_id, "computer": computer, "bot": bot,
+            "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen, "folders": wanted.folders});
+        // Asking for no more than it has (a toggle lowered, a folder dropped) needs nobody's Allow: it only takes away.
+        if grants::of(hub, computer_id, bot).is_some_and(|g| within(&wanted, &g)) {
+            execute(hub, &payload)?;
+            return Ok(json!({"granted": true}));
+        }
+        if others.len() >= MAX_WAITING {
+            bail!("this computer has {MAX_WAITING} grant requests waiting already: allow or decline them there first");
+        }
+        let lead = crate::chat::lead::id(&hub.store)?.context(
+            "this computer has no lead bot to show the request to: allow it here with `codync-host network grants set`",
+        )?;
+        let ask = actions::Ask {
+            kind: Kind::RemoteGrant,
+            payload,
+            title: format!("{bot} on {computer} asks to use this computer: {}", wanted.named().join(", ")),
+            detail: detail(&wanted, computer),
+            gate: Gate::Always,
+            deadline: tokio::time::Instant::now() + WAITS,
+        };
+        (actions::post(hub, &lead, None, ask)?, lead)
     };
     let hub = hub.clone();
     tokio::spawn(async move {
-        if let Err(error) = actions::ask(&hub, &lead, ask).await {
+        let (posted, lead) = posted;
+        if let Err(error) = actions::shown(&hub, &lead, posted).await {
             tracing::info!(error = format!("{error:#}"), "a grant request ended without a grant");
         }
     });
@@ -138,6 +150,31 @@ pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_second_quick_request_replaces_the_first_before_either_card_is_up() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let lead: crate::store::BotConfig = serde_json::from_value(json!({
+            "id": "5f0c7a52-0000-4000-8000-0000000000aa", "name": "Lead", "backend": "claude", "cwd": "/tmp", "lead": true,
+        }))
+        .expect("a bot");
+        hub.store.save_bot(&lead).expect("saved");
+        let ask = |shell: bool| {
+            request(
+                &hub,
+                "n",
+                "k1",
+                "laptop",
+                "coder",
+                &json!({"files": true, "shell": shell, "screen": false, "folders": []}),
+            )
+        };
+        assert_eq!(ask(false).expect("asked"), json!({"pending": true}));
+        assert_eq!(ask(true).expect("asked"), json!({"pending": true}));
+        let waiting = waiting(&hub);
+        assert_eq!(waiting.len(), 1, "the first was withdrawn though its card wasn't up yet");
+        assert_eq!(waiting[0].payload["shell"], true, "the newer one waits");
+    }
 
     #[test]
     fn a_card_says_what_each_grant_gives() {

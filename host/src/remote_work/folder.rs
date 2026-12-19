@@ -140,17 +140,78 @@ fn brief(remote: &RemoteFolder, failed: Option<&str>) -> String {
 /// The task of `bot` ended: the worktree made for it on another computer is looked over there (gone when untouched,
 /// kept with its branch otherwise). An away computer keeps it until it is back and its own sweep looks it over.
 pub fn leave(hub: &std::sync::Arc<Hub>, bot: &str, remote: Option<&RemoteFolder>) {
-    let Some((remote, made)) = remote.and_then(|r| Some((r.clone(), r.made.clone()?))) else { return };
+    let Some(made) = remote.and_then(|r| r.made.as_ref()) else { return };
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
-    let (hub, bot) = (hub.clone(), bot.to_owned());
-    runtime.spawn(async move {
-        let args = json!({"action": "settle", "path": made.path});
-        match ask(&hub, &bot, &remote.computer, Op::Worktree, args, WORKTREE_FOR).await {
-            Ok(left) => {
-                tracing::info!(computer = remote.computer, left = %left["left"], "looked over a remote worktree");
-            }
-            Err(error) => tracing::info!(error = format!("{error:#}"), "left a remote worktree as it is"),
+    let unsettled = Unsettled {
+        bot: bot.to_owned(),
+        computer: remote.map(|r| r.computer.clone()).unwrap_or_default(),
+        path: made.path.clone(),
+        at: crate::store::now_ms(),
+    };
+    change_unsettled(hub, |all| all.push(unsettled.clone()));
+    retry_now_and_then(hub);
+    let hub = hub.clone();
+    runtime.spawn(async move { settle(&hub, &unsettled).await });
+}
+
+/// A worktree on another computer whose task ended, kept until that computer looked it over: an away computer
+/// gets asked again later ([`retry_now_and_then`]), so it isn't left in use there for good.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+struct Unsettled {
+    bot: String,
+    computer: String,
+    path: String,
+    at: i64,
+}
+
+const UNSETTLED: &str = "remote_unsettled";
+/// How often the worktrees left unsettled are asked about again, for how long, and how many are kept at most.
+const RETRY_EVERY: Duration = Duration::from_mins(30);
+const RETRY_FOR_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+const MOST_UNSETTLED: usize = 200;
+
+fn change_unsettled(hub: &Hub, change: impl FnOnce(&mut Vec<Unsettled>)) {
+    static CHANGING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = crate::LockExt::locked(&CHANGING);
+    let mut all: Vec<Unsettled> = hub.store.kv_get_json(UNSETTLED).unwrap_or_default();
+    change(&mut all);
+    let now = crate::store::now_ms();
+    all.retain(|u| now - u.at < RETRY_FOR_MS);
+    let over = all.len().saturating_sub(MOST_UNSETTLED);
+    all.drain(..over);
+    if let Err(error) = hub.store.kv_set_json(UNSETTLED, &all) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't keep the remote worktrees left to look over");
+    }
+}
+
+/// Asks `unsettled`'s computer to look its worktree over, and forgets it once that computer answered.
+async fn settle(hub: &Hub, unsettled: &Unsettled) {
+    let args = json!({"action": "settle", "path": unsettled.path});
+    match ask(hub, &unsettled.bot, &unsettled.computer, Op::Worktree, args, WORKTREE_FOR).await {
+        Ok(left) => {
+            tracing::info!(computer = unsettled.computer, left = %left["left"], "looked over a remote worktree");
+            change_unsettled(hub, |all| all.retain(|u| u != unsettled));
         }
+        Err(error) => tracing::info!(error = format!("{error:#}"), "a remote worktree waits to be looked over"),
+    }
+}
+
+/// Asks again, every [`RETRY_EVERY`], about the worktrees whose computer didn't answer when their task ended.
+pub fn retry_now_and_then(hub: &std::sync::Arc<Hub>) {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    let hub = std::sync::Arc::downgrade(hub);
+    STARTED.call_once(|| {
+        runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(RETRY_EVERY).await;
+                let Some(hub) = hub.upgrade() else { return };
+                let all: Vec<Unsettled> = hub.store.kv_get_json(UNSETTLED).unwrap_or_default();
+                for unsettled in &all {
+                    settle(&hub, unsettled).await;
+                }
+            }
+        });
     });
 }
 
@@ -227,6 +288,23 @@ fn block(remote: &RemoteFolder, answer: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_worktree_its_computer_didnt_look_over_waits_to_be_asked_again() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let remote: RemoteFolder = serde_json::from_value(json!({
+            "computer": "nowhere", "path": "/srv/app", "worktree": true,
+            "made": {"path": "/data/worktrees/s/t", "cwd": "/data/worktrees/s/t", "branch": "codync/x"},
+        }))
+        .expect("a folder");
+        leave(&hub, "bot", Some(&remote));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let kept: Vec<Unsettled> = hub.store.kv_get_json(UNSETTLED).unwrap_or_default();
+        assert_eq!(kept.iter().map(|u| u.path.as_str()).collect::<Vec<_>>(), ["/data/worktrees/s/t"]);
+        change_unsettled(&hub, |all| all.iter_mut().for_each(|u| u.at -= RETRY_FOR_MS));
+        let kept: Vec<Unsettled> = hub.store.kv_get_json(UNSETTLED).unwrap_or_default();
+        assert!(kept.is_empty(), "asked about for a month at most");
+    }
 
     #[test]
     fn a_folder_named_with_its_computer_is_remote_and_a_drive_is_not() {

@@ -14,7 +14,7 @@ fn grant(dir: &std::path::Path) -> Grant {
 
 /// The grant a call from `who` is served under, as `serve` reads it.
 #[cfg(unix)]
-fn as_served(hub: &crate::hub::Hub, who: &Owner) -> Grant {
+fn as_served(hub: &Hub, who: &Owner) -> Grant {
     super::super::grant_of(hub, who).expect("granted")
 }
 

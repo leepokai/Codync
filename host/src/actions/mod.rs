@@ -96,6 +96,21 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
             return exec::run(hub, ask.kind, &ask.payload, false).await;
         }
     }
+    let posted = post(hub, caller, call, ask)?;
+    shown(hub, caller, posted).await
+}
+
+/// An action saved as pending, its card not up yet ([`shown`] puts it up and waits for it).
+pub struct Posted {
+    row: ActionRow,
+    kind: Kind,
+    title: String,
+    detail: String,
+}
+
+/// Saves `caller`'s `ask` as a pending action (`call`: the call's key, when it has one), with no gate: what makes
+/// the card ([`shown`]) can follow later, while the row already counts as waiting.
+pub fn post(hub: &Hub, caller: &str, call: Option<String>, ask: Ask<'_>) -> Result<Posted> {
     if ask.detail.encode_utf16().count() > MAX_CARD_DETAIL {
         return Err(Refused::error(
             "too_long",
@@ -124,9 +139,15 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
         deadline: now + i64::try_from(left.as_millis()).unwrap_or(i64::MAX),
     };
     hub.store.insert_action(&row)?;
+    Ok(Posted { row, kind: ask.kind, title: ask.title, detail: ask.detail })
+}
+
+/// Puts up the card of a [`post`]ed action in `caller`'s chat and answers what it did once it ended.
+pub async fn shown(hub: &Arc<Hub>, caller: &str, posted: Posted) -> Result<Value> {
+    let Posted { row, kind, title, detail } = posted;
     // From here a call dropped (even before its card is up) takes its row with it.
     let mut abandoned = Abandoned { hub, row: Some(&row) };
-    let (kind, title, detail, action) = (ask.kind.as_str(), ask.title, ask.detail, row.id.clone());
+    let (kind, action) = (kind.as_str(), row.id.clone());
     let posted = hand_over(hub, caller, Handed::Approval, POSTED, |reply| Cmd::ShowAction {
         kind,
         title,

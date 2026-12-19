@@ -824,7 +824,12 @@ fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Ove
 /// `bot`'s task ended: its worktree is looked over if it has one to, it says so and its result goes where its
 /// source reads it ([`ended`]), and `then` follows.
 fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&Arc<Hub>) + Send + 'static) {
-    crate::remote_work::folder::leave(hub, bot, task.setup.remote.as_ref());
+    // A worktree on another computer is handed on to the work that follows this task, which looks it over at its end.
+    let followed =
+        tasks::load(&hub.store, bot).iter().any(|t| !t.status.ended() && t.after.as_deref() == Some(&task.id));
+    if !followed {
+        crate::remote_work::folder::leave(hub, bot, task.setup.remote.as_ref());
+    }
     let Some(worktree) = worktree else {
         // One its thread removed meanwhile (`end_claimed`) takes its dev servers along.
         if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == Left::Gone) {

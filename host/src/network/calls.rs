@@ -147,6 +147,7 @@ pub fn serve(hub: &Arc<Hub>, slot: &Slot) {
         tracing::warn!(network = slot.name, "a network's calls were already taken");
         return;
     };
+    crate::remote_work::folder::retry_now_and_then(hub);
     let (hub, network) = (hub.clone(), slot.id.clone());
     tokio::spawn(async move {
         while let Some(call) = calls.recv().await {

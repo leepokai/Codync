@@ -129,7 +129,8 @@ it with a `request` call. Asking for no more than the bot has (a toggle lowered,
 anything more becomes an **Allow card** in the chat of that computer's lead bot (a stored action of kind
 `remoteGrant`, so every client shows it and it survives a restart): "lead on laptop asks to use this computer: files,
 shell", with what each grant gives. It waits up to a day; a new request from the same bot replaces the old one; at
-most 20 wait at once. Nothing is granted until someone allows it there: a computer never grants itself.
+most 20 wait at once (a request is saved before it answers, so two quick ones never both wait). Nothing is granted
+until someone allows it there: a computer never grants itself.
 
 ## The bot's other computers
 
@@ -148,7 +149,9 @@ changed.
 its work is (`<codync_note kind="remote_folder">`). With `place: worktree`, **that computer** makes the worktree (the
 `worktree` op, the same code as a local thread's, under its own worktrees folder), the bot's grant covers it while it
 covers the folder it was made from, and when the task ends it is looked over there: gone when untouched, kept with its
-branch otherwise (an away computer keeps it until its own sweep). At each turn's start the folder's `AGENTS.md` /
+branch otherwise. An away computer is asked again every 30 minutes for up to a month (kv `remote_unsettled`), so
+the worktree isn't left in use there; work that follows the task (`after`) goes on in the same folder and worktree
+on the other computer, and looks it over when it ends. At each turn's start the folder's `AGENTS.md` /
 `CLAUDE.md` (up to the granted folder, 32 KiB in all; longer ones named to read with `remote_read`) and its skills
 reach the agent as `<remote_project_instructions computer path>`, only when they changed (5 s at most; an away
 computer is skipped). A `.mcp.json` there is never run.

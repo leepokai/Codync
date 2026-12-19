@@ -8,14 +8,14 @@ use codync_mem::cache_ttl::{CacheTtl, Source};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// One session's TTL, and what its last turn was sent with: a turn whose prefix was the same (no compaction since,
-/// the same agent process) is the only one whose cold read says the cache expired.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+/// One session's TTL, and a fingerprint of what its last turn sent ahead of the conversation (its instructions, model
+/// and options, the settings that pick its tools, its compactions): a turn whose prefix was the same is the only one whose cold read
+/// says the cache expired.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Record {
     ttl: CacheTtl,
-    compactions: u32,
-    process: Option<u32>,
+    prefix: String,
 }
 
 /// Claude Code's TTL from its settings, in the order it applies them (code.claude.com/docs/en/prompt-caching#choose-the-ttl-yourself):
@@ -32,6 +32,19 @@ fn claude_setting(value: impl Fn(&str) -> Option<String>) -> Option<CacheTtl> {
         _ => {}
     }
     set("ENABLE_PROMPT_CACHING_1H").then(|| CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Setting))
+}
+
+/// What a turn's `usage` says of the TTL the session had (`before`), `gap_ms` after its last call: what it wrote by
+/// TTL where the usage says (Claude), else what its cache reads show, where it reports them at all (no figure is no
+/// cold read).
+fn learned(before: CacheTtl, usage: &Value, gap_ms: i64, same_prefix: bool) -> CacheTtl {
+    let writes = &usage["_meta"]["cacheWrites"];
+    if let Some(written) = CacheTtl::written(writes["5m"].as_u64().unwrap_or(0), writes["1h"].as_u64().unwrap_or(0)) {
+        return written;
+    }
+    let Some(read) = usage["cachedReadTokens"].as_u64() else { return before };
+    let input = read + usage["cachedWriteTokens"].as_u64().unwrap_or(0) + usage["inputTokens"].as_u64().unwrap_or(0);
+    before.learn(gap_ms, read, input, same_prefix)
 }
 
 /// The provider's documented TTL for agent `backend`'s fixed provider; unknown where it depends on the model the user
@@ -51,6 +64,30 @@ impl Actor {
         format!("cache.{}.{session}", self.cfg.id)
     }
 
+    /// What the session sends ahead of its conversation, and how often it compacted the conversation since it started
+    /// (`compactions`), as a fingerprint (never the text itself).
+    fn prefix(&self, session: &str, compactions: u32) -> String {
+        use sha2::{Digest, Sha256};
+        use std::fmt::Write as _;
+        let (store, cfg) = (&self.hub.store, &self.cfg);
+        let system = crate::chat::context::load(store, cfg.owner(), session).map(|s| s.system).unwrap_or_default();
+        let picked = serde_json::json!([
+            cfg.model,
+            cfg.model_options,
+            cfg.fast_mode,
+            cfg.connectors,
+            cfg.computer,
+            cfg.manage_team,
+            crate::chat::context::epoch(store, cfg.owner(), session),
+            compactions
+        ]);
+        let digest = Sha256::digest(format!("{system}\n{picked}"));
+        digest.iter().take(12).fold(String::new(), |mut hex, b| {
+            let _ = write!(hex, "{b:02x}");
+            hex
+        })
+    }
+
     fn ttl_record(&self, session: &str) -> Option<Record> {
         self.hub.store.kv_get(&self.ttl_key(session)).and_then(|v| serde_json::from_str(&v).ok())
     }
@@ -59,6 +96,13 @@ impl Actor {
     pub(super) fn cache_ttl(&self) -> CacheTtl {
         let recorded = self.session_id.as_deref().and_then(|sid| self.ttl_record(sid)).map(|r| r.ttl);
         recorded.unwrap_or_else(|| self.starting_ttl())
+    }
+
+    /// The TTL the idle stop and idle compaction time themselves by: a bound past an hour (up to a day for Codex) holds no
+    /// agent process and puts off no compaction that long.
+    pub(super) fn held_ttl(&self) -> CacheTtl {
+        let ttl = self.cache_ttl();
+        CacheTtl { warm_for: ttl.warm_for.min(CacheTtl::ONE_HOUR), ..ttl }
     }
 
     /// What a session starts with before its turns say: Claude Code's setting, else its sign-in (an hour on a
@@ -92,34 +136,25 @@ impl Actor {
         if info["isUsingOverage"] != true || self.starting_ttl().source == Source::Setting {
             return;
         }
-        let limits = CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Limits);
-        let record = self.ttl_record(&sid);
-        let ttl = record.map_or(limits, |r| r.ttl.or_better(limits));
-        self.save_ttl(&sid, Record { ttl, ..record.unwrap_or(Record { ttl, compactions: 0, process: None }) });
+        // On credits now: what any earlier turn wrote no longer holds for the next one.
+        let prefix = self.ttl_record(&sid).map(|r| r.prefix).unwrap_or_default();
+        self.save_ttl(&sid, &Record { ttl: CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Limits), prefix });
     }
 
     /// After a turn of `session`, `gap_ms` after its last call: its usage's TTL where it says one, else what its
     /// cache reads show. `compactions`: the session's count now. Returns the TTL it keeps.
     pub(super) fn learn_ttl(&self, session: &str, answer: &Value, gap_ms: i64, compactions: u32) -> CacheTtl {
-        let usage = &answer["usage"];
-        let process = self.conn.as_ref().and_then(|c| c.acp.pid());
+        let prefix = self.prefix(session, compactions);
         let record = self.ttl_record(session);
-        let before = record.map_or_else(|| self.starting_ttl(), |r| r.ttl);
-        let writes = &usage["_meta"]["cacheWrites"];
-        let written = CacheTtl::written(writes["5m"].as_u64().unwrap_or(0), writes["1h"].as_u64().unwrap_or(0));
-        let ttl = written.unwrap_or_else(|| {
-            let read = usage["cachedReadTokens"].as_u64().unwrap_or(0);
-            let input =
-                read + usage["cachedWriteTokens"].as_u64().unwrap_or(0) + usage["inputTokens"].as_u64().unwrap_or(0);
-            let same_prefix = record.is_some_and(|r| r.compactions == compactions && r.process == process);
-            before.learn(gap_ms, read, input, same_prefix)
-        });
-        self.save_ttl(session, Record { ttl, compactions, process });
+        let before = record.as_ref().map_or_else(|| self.starting_ttl(), |r| r.ttl);
+        let same_prefix = record.is_some_and(|r| r.prefix == prefix);
+        let ttl = learned(before, &answer["usage"], gap_ms, same_prefix);
+        self.save_ttl(session, &Record { ttl, prefix });
         ttl
     }
 
-    fn save_ttl(&self, session: &str, record: Record) {
-        let saved = serde_json::to_string(&record)
+    fn save_ttl(&self, session: &str, record: &Record) {
+        let saved = serde_json::to_string(record)
             .map_err(anyhow::Error::from)
             .and_then(|v| self.hub.store.kv_set(&self.ttl_key(session), &v));
         if let Err(error) = saved {
@@ -147,6 +182,19 @@ mod tests {
         let both = [("FORCE_PROMPT_CACHING_5M", "1"), ("CLAUDE_CODE_PROMPT_CACHE_TTL", "1h")];
         assert_eq!(claude_setting(vars(&both)), five, "forcing five minutes comes first");
         assert_eq!(claude_setting(vars(&[("CLAUDE_CODE_PROMPT_CACHE_TTL", "2h")])), None, "ignored");
+    }
+
+    #[test]
+    fn a_turn_without_cache_figures_says_nothing_and_usage_says_it_exactly() {
+        let unknown = CacheTtl::unknown();
+        let hours = 3 * CacheTtl::ONE_HOUR;
+        let silent = serde_json::json!({"inputTokens": 80_000});
+        assert_eq!(learned(unknown, &silent, hours, true), unknown, "no figure is no cold read");
+        let cold = serde_json::json!({"inputTokens": 2, "cachedReadTokens": 0, "cachedWriteTokens": 80_000});
+        assert_eq!(learned(unknown, &cold, hours, true).cold_after, Some(hours));
+        assert_eq!(learned(unknown, &cold, hours, false), unknown, "another prefix proves nothing");
+        let claude = serde_json::json!({"cachedReadTokens": 0, "_meta": {"cacheWrites": {"5m": 0, "1h": 900}}});
+        assert_eq!(learned(unknown, &claude, 60_000, false), CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage));
     }
 
     #[test]

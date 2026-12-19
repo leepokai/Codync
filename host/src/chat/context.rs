@@ -125,7 +125,7 @@ pub fn bump_epoch(store: &Store, bot_id: &str, session: &str, compaction_id: &st
     Ok(true)
 }
 
-fn load(store: &Store, bot_id: &str, session: &str) -> Option<Snapshot> {
+pub fn load(store: &Store, bot_id: &str, session: &str) -> Option<Snapshot> {
     store.kv_get(&key(bot_id, session)).and_then(|v| parse(&v))
 }
 

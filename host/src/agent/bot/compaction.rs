@@ -128,7 +128,7 @@ impl Actor {
         let c = self.conversation(sid);
         c.last_turn != 0
             && self.compacts_here()
-            && rules::idle_compaction_ahead(&c, self.threshold(), self.idle_compaction(), self.cache_ttl(), now_ms())
+            && rules::idle_compaction_ahead(&c, self.threshold(), self.idle_compaction(), self.held_ttl(), now_ms())
     }
 
     /// The bot's own chat, not a room or a workflow step: the conversation the user comes
@@ -411,7 +411,9 @@ impl Actor {
         let now = now_ms();
         let life = self.cache_ttl();
         let at = self.threshold();
-        if self.compacts_here() && rules::while_idle(&c, at, self.idle_compaction(), life, now) == Decision::Compact {
+        if self.compacts_here()
+            && rules::while_idle(&c, at, self.idle_compaction(), self.held_ttl(), now) == Decision::Compact
+        {
             self.queue.push_back(Queued::Compact { idle: true });
         } else if rules::rollover_due(&c, at, life, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
             let reason = if life.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
@@ -475,7 +477,7 @@ impl Actor {
         // Decided when it was queued; another turn or a change of the setting may have come first.
         let (mut c, at, now) = (self.conversation(&sid), self.threshold(), now_ms());
         let due = if idle {
-            rules::while_idle(&c, at, self.idle_compaction(), self.cache_ttl(), now)
+            rules::while_idle(&c, at, self.idle_compaction(), self.held_ttl(), now)
         } else {
             rules::at_turn_end(&c, at, now)
         };

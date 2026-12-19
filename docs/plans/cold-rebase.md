@@ -16,8 +16,8 @@ Both terms go into the shared names table ([file structure](../architecture/file
 
 ## Sources this plan relies on
 
-- [Idle stop and the prompt cache](idle-and-prompt-cache.md): `CacheLife` (`host/crates/memory/src/compaction.rs`),
-  `Actor::known_cache_life` (`host/src/agent/bot/compaction.rs`), the idle stop (`host/src/agent/bot/lifecycle.rs`),
+- [Idle stop and the prompt cache](idle-and-prompt-cache.md): `CacheTtl` (`host/crates/memory/src/cache_ttl.rs`, which
+  replaced `CacheLife`), `Actor::cache_ttl` (`host/src/agent/bot/cache_ttl.rs`), the idle stop (`host/src/agent/bot/lifecycle.rs`),
   the background-work hold (`host/src/agent/bot/background_work.rs`).
 - [Context and memory](../features/context-and-memory.md): the per-session snapshot (`context.<bot>.<session>`,
   `host/src/chat/context.rs`: `resolve`, `invalidate`, `mark_applied`, `mark_told`, `mark_announced`), the memory
@@ -328,7 +328,8 @@ Consumers:
   bound: `warm_for + 5 minutes` where `warm_for` is exact or learned, else today's fixed 30 minutes. A 24-hour bound
   never holds a process: that would keep an agent running a day for a cache the host can't see. An agent with idle
   compaction ahead still waits for it, as today.
-- **Idle compaction** reads `warm_for` (it must run before the cache could expire). **Rollover** reads `cold_after` (it
+- **Idle compaction** reads `warm_for`, at most an hour (it must run before the cache could expire, and a longer
+  bound such as Codex's 30 minutes to a day never puts it off past an hour). **Rollover** reads `cold_after` (it
   starts over only once the cache is surely gone), falling back to today's five minutes where nothing is known, as
   now. Both move from the per-bot `cache.life.<bot>` to the per-session record, and the old key goes (no legacy key
   kept).

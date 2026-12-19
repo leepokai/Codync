@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 18;
+pub const SCHEMA: i64 = 19;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -29,6 +29,7 @@ pub const SCHEMA: i64 = 18;
 /// 16: a bot's Approvals (`permission`) give way to its agent's mode alone (see [`approvals_to_modes`]).
 /// 17: a bot saved without `maxThreads` keeps the 3 it had before no ceiling became the default (see [`pin_threads`]).
 /// 18: no rows change; shared files are read with a `preview` (`chat::files::stamp_previews`), so clients fetch again.
+/// 19: a bot's guessed cache lifetime (`cache.life.<bot>`) goes; each session keeps its own TTL (`cache.<bot>.<session>`).
 fn migrate(c: &Connection) -> Result<()> {
     let version: i64 =
         c.query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0)).optional()?.unwrap_or(0);
@@ -77,6 +78,9 @@ fn migrate(c: &Connection) -> Result<()> {
     }
     if version < 17 {
         pin_threads(c)?;
+    }
+    if version < 19 {
+        c.execute("DELETE FROM kv WHERE k GLOB 'cache.life.*'", [])?;
     }
     c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [SCHEMA.to_string()])?;
     Ok(())
@@ -484,6 +488,20 @@ mod tests {
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty(), "reopening keeps the new table");
+    }
+
+    #[test]
+    fn the_guessed_cache_lifetime_goes_and_each_sessions_ttl_stays() {
+        let db = temp_db();
+        {
+            let s = Store::open(&db).unwrap();
+            s.kv_set("cache.life.b", "oneHour").unwrap();
+            s.kv_set("cache.b.s1", "{}").unwrap();
+            s.kv_set("schema", "18").unwrap();
+        }
+        let s = Store::open(&db).unwrap();
+        assert_eq!(s.kv_get("cache.life.b"), None);
+        assert_eq!(s.kv_get("cache.b.s1").as_deref(), Some("{}"));
     }
 
     #[test]

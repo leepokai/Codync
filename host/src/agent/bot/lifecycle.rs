@@ -117,7 +117,7 @@ fn plan(
 impl Actor {
     /// How long this bot's agent waits unused before it stops ([`idle_stop`]).
     fn idle_stop(&self) -> IdleStop {
-        let ttl = Some(self.cache_ttl()).filter(|t| t.known());
+        let ttl = Some(self.held_ttl()).filter(|t| t.known());
         idle_stop(!self.cfg.is_thread(), self.adapter().resume_reads_cache(), ttl)
     }
 

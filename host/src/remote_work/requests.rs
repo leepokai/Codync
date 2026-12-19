@@ -43,14 +43,19 @@ pub fn request(
     for row in waiting.iter().filter(|r| r.payload["computerId"] == computer_id && r.payload["bot"] == bot) {
         actions::withdraw(hub, row, "asked again");
     }
+    let payload = json!({"network": network, "computerId": computer_id, "computer": computer, "bot": bot,
+        "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen, "folders": wanted.folders});
+    // Asking for no more than it has (a toggle lowered, a folder dropped) needs nobody's Allow: it only takes away.
+    if grants::of(hub, computer_id, bot).is_some_and(|g| within(&wanted, &g)) {
+        execute(hub, &payload)?;
+        return Ok(json!({"granted": true}));
+    }
     if waiting.len() >= MAX_WAITING {
         bail!("this computer has {MAX_WAITING} grant requests waiting already: allow or decline them there first");
     }
     let lead = crate::chat::lead::id(&hub.store)?.context(
         "this computer has no lead bot to show the request to: allow it here with `codync-host network grants set`",
     )?;
-    let payload = json!({"network": network, "computerId": computer_id, "computer": computer, "bot": bot,
-        "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen, "folders": wanted.folders});
     let ask = actions::Ask {
         kind: Kind::RemoteGrant,
         payload,
@@ -66,6 +71,18 @@ pub fn request(
         }
     });
     Ok(json!({"pending": true}))
+}
+
+/// Whether `wanted` gives nothing `grant` doesn't: no toggle it lacks, every folder inside one of its folders.
+fn within(wanted: &Allowed, grant: &Grant) -> bool {
+    let inside = |folder: &String| {
+        let real = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.into());
+        grant.folders.iter().any(|g| real.starts_with(g))
+    };
+    (!wanted.files || grant.files)
+        && (!wanted.shell || grant.shell)
+        && (!wanted.screen || grant.screen)
+        && wanted.folders.iter().all(inside)
 }
 
 /// What the card explains: what each grant gives, in the folders asked for.
@@ -127,5 +144,17 @@ mod tests {
         let wanted = Allowed { files: true, shell: true, screen: false, folders: vec!["/srv/app".into()] };
         let text = detail(&wanted, "laptop");
         assert!(text.contains("/srv/app") && text.contains("runs commands") && !text.contains("controls this screen"));
+    }
+
+    #[test]
+    fn asking_for_less_than_the_grant_is_within_it() {
+        let dir = std::env::temp_dir().join(format!("codync-req-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(dir.join("sub")).expect("made");
+        let root = std::fs::canonicalize(&dir).expect("real").to_string_lossy().into_owned();
+        let grant = Grant { files: true, shell: true, folders: vec![root.clone()], ..Grant::default() };
+        let less = Allowed { files: true, folders: vec![format!("{root}/sub")], ..Allowed::default() };
+        assert!(within(&less, &grant));
+        assert!(!within(&Allowed { screen: true, ..less.clone() }, &grant), "a toggle it lacks");
+        assert!(!within(&Allowed { folders: vec!["/".into()], ..less }, &grant), "a folder outside it");
     }
 }

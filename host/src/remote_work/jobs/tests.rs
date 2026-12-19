@@ -122,3 +122,24 @@ async fn losing_shell_stops_only_that_computers_jobs() {
     assert_eq!(jobs(&elsewhere)["jobs"][0]["running"], true, "another computer's job isn't its business");
     job(&elsewhere, &json!({"id": kept_id, "action": "stop"})).await.expect("stopped");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_job_stops_when_its_folder_leaves_the_grant() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let (dir, other) = (folder(), folder());
+    let here = owner();
+    let granted = |folder: &std::path::Path| Grant {
+        network: "n".into(),
+        computer_id: here.computer_id.clone(),
+        computer: "laptop".into(),
+        bot: here.bot.clone(),
+        ..grant(folder)
+    };
+    grants::set(&hub, granted(&dir)).expect("granted");
+    let args = json!({"command": "sleep 30", "cwd": dir, "background": true});
+    answered(bash(&grant(&dir), here.clone(), &id(), &args, std::future::pending()).await);
+    grants::set(&hub, granted(&other)).expect("moved");
+    recheck(&hub, &here.computer_id);
+    assert_eq!(jobs(&here)["jobs"], json!([]));
+}

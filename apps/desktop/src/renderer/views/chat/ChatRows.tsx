@@ -81,7 +81,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
     case 'permission':
       return (
         <VStack gap={4} className="chat-row group-start">
-          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} /> : null}
+          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
           <LivePermission entry={entry} />
         </VStack>
       )
@@ -123,14 +123,14 @@ function LiveDecision({ entry }: { entry: Entry }) {
 }
 
 /** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer; then, in a
- * conversation between bots, the thread of theirs that asked (`from`). */
+ * conversation, the thread of theirs that wrote it (`from`), which isn't a bot of its own. */
 export function AuthorLabel({ botId, name, from }: { botId?: string | null; name?: string; from?: Entry['data']['fromThread'] }) {
   const store = useStore()
-  const bot = botId ? store.bots.get(botId) : undefined
+  const bot = store.bots.get(botId ?? '') ?? store.bots.get(from?.botId ?? '')
   return (
     <HStack gap={8} className="author-label">
       {bot ? <BotAvatar bot={bot} size={26} animated={false} /> : null}
-      <Text size="subheadline" weight="medium" tone="secondary" truncate style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(botId, name)}</Text>
+      <Text size="subheadline" weight="medium" tone="secondary" truncate style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(bot?.id ?? botId, name)}</Text>
       {from ? <AskingThread from={from} /> : null}
     </HStack>
   )

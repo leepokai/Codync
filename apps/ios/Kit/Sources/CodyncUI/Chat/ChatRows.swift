@@ -61,7 +61,7 @@ struct ChatRow: View {
             .padding(.top, groupStart ? 12 : 4)
         case "permission":
             VStack(alignment: .leading, spacing: 4) {
-                if chat?.isGroup == true { AuthorLabel(botId: entry.data.author) }
+                if chat?.isGroup == true { AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, openAsker: openAsker) }
                 PermissionCard(entry: entry, hostName: model.hostName, answering: model.answering[entry.id]) { option in
                     model.respond(entry, option: option)
                 }
@@ -145,19 +145,20 @@ struct TimeSeparator: View {
     }
 }
 
-/// Who wrote a message in a group: their avatar and name in their color.
+/// Who wrote a message in a group: their avatar and name in their color. A thread isn't a bot of its own: its bot's,
+/// then the thread (`from`).
 struct AuthorLabel: View {
     let botId: String?
-    /// The author's thread that asked, in a conversation between bots.
+    /// The author's thread that wrote it, in a conversation.
     var from: ThreadSender?
     var openAsker: ((_ bot: String, _ task: String) -> Void)?
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        let bot = botId.flatMap { model.bots[$0] }
+        let bot = botId.flatMap { model.bots[$0] } ?? from?.botId.flatMap { model.bots[$0] }
         HStack(spacing: 8) {
             if let bot { CharacterAvatar(bot: bot, size: 26, animated: false) }
-            Text(model.authorName(botId))
+            Text(model.authorName(bot?.id ?? botId))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary)
                 .lineLimit(1)

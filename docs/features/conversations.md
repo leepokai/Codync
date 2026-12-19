@@ -333,16 +333,19 @@ the conversation line, the thread's question row and the quoted line a thread sh
   name, where it is (`on laptop`) or the outside app's name, how it stands, the held level, a chevron.
 - **Lead word**: **Handed out** (the bot gave a thread a task), **N messages with**, **Asked by** / **Asked** (a
   thread's `ask_chat`), **From** / **Messaged**.
-- **How it stands**, the first that holds: **Waiting for you** (a card waits in the conversation), **Working**,
+- **How it stands**, the first that holds: **Waiting for you** with the amber orb (a card waits in the conversation),
+  working (the thinking orb, no word; the terminal writes **Working**),
   **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question). Work that was handed out
   stands as its task does: a message that failed on the way doesn't make it failed.
 - **Level, always drawn** (decided 「都要」): a symbol and a word in `secondary`: Allow `lock.open`, Auto
   `checkmark.shield`, Ask `hand.raised`. The terminal writes the word.
-- **Conclusion**: what the conversation settled on, under the capsule in `secondary`.
+- **Conclusion**: what the conversation settled on, under the capsule in `secondary`; below Allow, a line under it says
+  whose words they are and their level ("From Lead on laptop, at Ask").
 - **Opens** the conversation: the details panel on the desktop, a pushed page on the phones, ↵ in the terminal.
   Conversations stay out of the bot lists.
 - **In the conversation**: a larger capsule in the header (both sides, the name, the level), and under the message box
-  "You type at Ask here too" while it is held below Allow.
+  "You type at Ask here too · Private chat ›" while it is held below Allow: the link leads to the private chat of the bot
+  that is the side here (`p` in the terminal). A conversation opened from a thread's page has no link: Back leads there.
 
 **Wire.** A row is a notice with `data.conversation`: `{id, name, status, incoming, lead?, app?: {label}}`, `status`
 `queued`, `sent`, `completed`, `failed` or `cancelled`, `lead` `handedOut` or `asked`

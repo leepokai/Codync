@@ -119,7 +119,7 @@ two cards next to each other read as one family:
 
 A pill 28 tall, `field` fill, no line, centred in the transcript: the one row that stands for what two sides said to each
 other ([contents](../features/conversations.md#capsule)). Words in `footnote`, `secondary`; the other side's name
-semibold in `text`. Working is said in words, waiting on the user in `attention`, failed in `danger` with a warning mark.
+semibold in `text`. Working is the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
 The level is always there, a symbol and a word in `secondary`: `lock.open` Allow, `checkmark.shield` Auto, `hand.raised`
 Ask. What it settled on is a `footnote` line under it. In the conversation's header the same capsule is larger. It is
 not the [command capsule](#slash-commands), which is smaller and stands in text.

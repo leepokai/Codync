@@ -3068,5 +3068,7 @@
   "Handed out": "Übergeben:",
   "Settled": "Abgeschlossen",
   "on {computer}": "auf {computer}",
-  "You type at {level} here too": "Auch deine Nachrichten laufen hier mit „{level}“"
+  "You type at {level} here too": "Auch deine Nachrichten laufen hier mit „{level}“",
+  "Private chat": "Privater Chat",
+  "From {name}, at {level}": "Von {name}, auf Stufe „{level}“"
 }

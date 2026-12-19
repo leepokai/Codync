@@ -43,9 +43,10 @@ enum class ConversationLevel(val label: String, val symbol: String) {
 }
 
 /** What the capsule of a run of notices says (iOS `ConversationCapsule`): who, the level and how it stands, never what
- *  was said; and what it settled on. [lead] (filled with [count]) and [state] are phrases to look up. */
+ *  was said; and what it settled on. [lead] (filled with [count]) and [state] are phrases to look up; a [working] one is
+ *  drawn as the orb. */
 data class ConversationCapsule(val lead: String, val count: Int, val name: String, val app: String?, val state: String?,
-    val attention: Boolean, val failed: Boolean, val level: ConversationLevel?, val conclusion: Conclusion?)
+    val attention: Boolean, val working: Boolean, val failed: Boolean, val level: ConversationLevel?, val conclusion: Conclusion?)
 
 /** [entries]: oldest first. [conversation]: the conversation itself, for its level and a card waiting on the user. */
 fun conversationCapsule(entries: List<Entry>, conversation: Bot?): ConversationCapsule {
@@ -75,7 +76,7 @@ fun conversationCapsule(entries: List<Entry>, conversation: Bot?): ConversationC
             asked && !incoming && one?.status == "completed" -> "Answered"
             else -> null
         },
-        attention = attention, failed = failed,
+        attention = attention, working = open && !attention, failed = failed,
         level = ConversationLevel.of(conclusion?.level ?: conversation?.conversation?.level), conclusion = conclusion,
     )
 }

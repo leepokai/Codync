@@ -36,6 +36,18 @@ impl App {
         true
     }
 
+    /// From a conversation to the chat of a bot that is one of its sides: the one it was opened from, else the first.
+    pub(super) fn leave_to_chat(&mut self) {
+        let Some(talk) = self.bot() else { return };
+        let mut here = talk.members.iter().filter(|m| self.bots.contains_key(*m));
+        let from = self.came_from.as_ref();
+        let home = here.clone().find(|m| Some(*m) == from).or_else(|| here.next()).cloned();
+        if let Some(home) = home {
+            self.came_from = None;
+            self.show_chat(&home, None);
+        }
+    }
+
     /// `I` installs and starts the host here: offered while this computer's host can't be reached, not when one
     /// answers but refuses this user's token (another user's host on the port, which a new install can't take).
     pub(in crate::tui) fn offers_install(&self) -> bool {

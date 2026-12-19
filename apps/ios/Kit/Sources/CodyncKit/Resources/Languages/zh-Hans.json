@@ -3068,5 +3068,7 @@
   "Handed out": "已派出",
   "Settled": "已谈妥",
   "on {computer}": "（{computer}）",
-  "You type at {level} here too": "你在这里输入的内容也以“{level}”处理"
+  "You type at {level} here too": "你在这里输入的内容也以“{level}”处理",
+  "Private chat": "私聊",
+  "From {name}, at {level}": "来自 {name}，以“{level}”处理"
 }

@@ -561,7 +561,9 @@
   padding: 8px 14px;
 }
 .conversation-held {
-  display: block;
   padding: 4px 0 6px;
-  text-align: center;
+}
+.conversation-orb {
+  display: flex;
+  flex: none;
 }

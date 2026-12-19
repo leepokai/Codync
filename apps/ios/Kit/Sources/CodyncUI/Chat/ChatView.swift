@@ -11,6 +11,8 @@ public struct ChatView: View {
     public init(botId: String) { self.botId = botId }
     @Environment(BotStore.self) var model
     @State var showTrace = false
+    /// From a conversation pushed over the bot's own chat back to it.
+    var goHome: (() -> Void)?
     @AppStorage(RoutineRuns.storageKey) var routineRuns = true
     /// What the composer's next send quotes: a message, or the part of it the user selected.
     @State var replyingTo: ReplyQuote?
@@ -75,7 +77,7 @@ public struct ChatView: View {
                              queued: model.chat(botId).hidingCalls().queue(working: busy),
                              onCall: !calling && bot != nil ? { calling = true } : nil,
                              onInterrupt: callSpeaking ? interruptCall : nil)
-                    ConversationHeldCaption(conversation: bot)
+                    ConversationHeldCaption(conversation: bot, home: goHome ?? ownChat)
                 }
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
@@ -184,7 +186,7 @@ public struct ChatView: View {
             .codyncSheet(isPresented: $editingGroup) {
                 if let bot { GroupEditorView(group: bot) }
             }
-            .conversationDestination($pushedChat, model: model)
+            .conversationDestination($pushedChat, model: model, overChat: bot?.isGroup != true)
             // The stack's root carries no store: the pushed thread gets this chat's.
             .navigationDestination(item: $pushedThread) {
                 ThreadChatView(botId: $0.botId, task: $0.task)
@@ -404,7 +406,14 @@ public struct ChatView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
+            if let level = bot?.conversation?.level.flatMap(ConversationLevel.init) { ConversationLevelMark(level: level).font(.caption) }
         }
+    }
+
+    /// From a conversation opened on its own (a notification) to the bot's own chat; nil when another page opened it.
+    private var ownChat: (() -> Void)? {
+        guard model.selection == botId, let home = bot?.members.first(where: { model.bots[$0] != nil }) else { return nil }
+        return { model.selection = home }
     }
 
     func openRoutine(_ id: String) {
@@ -420,11 +429,12 @@ struct PushedChat: Hashable, Identifiable {
 }
 
 extension View {
-    /// The conversation a row opened, as the same page a group has; Back returns here.
-    func conversationDestination(_ chat: Binding<PushedChat?>, model: BotStore) -> some View {
+    /// The conversation a row opened, as the same page a group has; Back returns here. `overChat`: here is the bot's own
+    /// chat, which the conversation's caption leads back to.
+    func conversationDestination(_ chat: Binding<PushedChat?>, model: BotStore, overChat: Bool) -> some View {
         navigationDestination(item: chat) {
             // A pushed destination doesn't inherit this view's environment objects.
-            ChatView(botId: $0.id)
+            ChatView(botId: $0.id, goHome: overChat ? { chat.wrappedValue = nil } : nil)
                 .environment(model)
                 .toolbar(.hidden, for: .tabBar)
         }

@@ -122,6 +122,9 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const group = !!bot && isGroup(bot)
   const openConversation = useCallback((id: string) => (group ? store.setSelection(id) : showDetails(conversationTab(id))), [group, store, showDetails])
 
+  // Which chat a conversation that takes the window belongs to: the bot's own.
+  const homeChat = bot?.conversation ? bot.members.find((id) => store.bots.has(id)) : undefined
+
   const presentRoutine = useCallback((id: string | null) => {
     setRoutineId(id)
     setRoutineRequest((r) => r + 1)
@@ -207,7 +210,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
                 onCall={!calling && bot ? () => setCalling(true) : null}
                 onInterrupt={callSpeaking ? () => interruptCall.current?.() : null}
               />
-              {bot?.conversation ? <HeldCaption conversation={bot} /> : null}
+              {bot?.conversation ? <HeldCaption conversation={bot} home={homeChat ? () => store.setSelection(homeChat) : undefined} /> : null}
             </>
           )}
         </div>
@@ -274,9 +277,10 @@ function ConnectionSubtitle() {
 /**
  * A chat in the panel: the bot's own beside one of its threads, or a conversation between two bots. Its messages and
  * its message box, with its sheets (Full conversation, a call's conversation) and its artifacts. What opens elsewhere
- * (a routine, an agent's settings) waits for the chat itself. `openArtifact`: the chat outside shows the artifact.
+ * (a routine, an agent's settings) waits for the chat itself. `openArtifact`: the chat outside shows the artifact. `home`: from a
+ * conversation back to the bot's own chat.
  */
-export function SideChat({ botId, openArtifact }: { botId: string; openArtifact?: (artifactId: string) => void }) {
+export function SideChat({ botId, openArtifact, home }: { botId: string; openArtifact?: (artifactId: string) => void; home?: () => void }) {
   const store = useStore()
   const root = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLDivElement>(null)
@@ -305,7 +309,7 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact?
             <>
               <QueuedMessages botId={botId} restoreReply={setReplyTo} />
               <Composer botId={botId} reply={replyTo} cancelReply={() => setReplyTo(null)} />
-              {talk ? <HeldCaption conversation={talk} /> : null}
+              {talk ? <HeldCaption conversation={talk} home={home} /> : null}
             </>
           )}
         </div>

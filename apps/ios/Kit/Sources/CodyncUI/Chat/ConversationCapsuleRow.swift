@@ -25,6 +25,11 @@ struct ConversationCapsuleRow: View {
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
                     .multilineTextAlignment(.center)
+                if let level = ConversationLevel(rawValue: conclusion.level), level != .allow {
+                    Text(L10n.fill(L10n.tr("From {name}, at {level}"), ["name": conclusion.from, "level": L10n.tr(level.label)]))
+                        .font(.caption)
+                        .foregroundStyle(Palette.tertiary)
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -42,7 +47,12 @@ struct ConversationCapsuleRow: View {
             // Never cut off: the name gives way to what follows it.
             HStack(spacing: 6) {
                 if let app = capsule.app { Text("· \(app)") }
-                if let state = capsule.state { Text("· \(L10n.tr(state))").foregroundStyle(capsule.attention ? Palette.attention : quiet) }
+                if capsule.working {
+                    ThinkingOrb(size: 13, color: Palette.secondary).accessibilityElement().accessibilityLabel(L10n.tr("Working"))
+                } else if let state = capsule.state {
+                    Text("· \(L10n.tr(state))").foregroundStyle(capsule.attention ? Palette.attention : quiet)
+                }
+                if capsule.attention { ThinkingOrb(state: .listening, size: 14, color: Palette.warning).accessibilityHidden(true) }
                 if let level = capsule.level { ConversationLevelMark(level: level) }
                 if conversation != nil { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Palette.tertiary) }
             }
@@ -86,16 +96,25 @@ struct ConversationLevelMark: View {
     }
 }
 
-/// Under the box in a conversation held below Allow: what the user types there is held too.
+/// Under the box in a conversation held below Allow: what the user types there is held too. `home`: to the bot's own
+/// chat, which never is.
 struct ConversationHeldCaption: View {
     let conversation: Bot?
+    var home: (() -> Void)?
 
     var body: some View {
         if let level = conversation?.conversation?.level.flatMap(ConversationLevel.init), level != .allow {
-            Text(L10n.fill(L10n.tr("You type at {level} here too"), ["level": L10n.tr(level.label)]))
-                .font(.caption)
-                .foregroundStyle(Palette.tertiary)
-                .padding(.bottom, 4)
+            HStack(spacing: 4) {
+                Text(L10n.fill(L10n.tr("You type at {level} here too"), ["level": L10n.tr(level.label)]))
+                    .foregroundStyle(Palette.tertiary)
+                if let home {
+                    Button(action: home) { Text("· \(L10n.tr("Private chat")) ›").foregroundStyle(Palette.secondary).contentShape(.rect) }
+                        .buttonStyle(PressScale())
+                        .accessibilityLabel(L10n.tr("Private chat"))
+                }
+            }
+            .font(.caption)
+            .padding(.bottom, 4)
         }
     }
 }

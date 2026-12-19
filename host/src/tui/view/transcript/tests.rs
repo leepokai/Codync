@@ -202,8 +202,11 @@ fn a_capsule_says_what_was_asked_handed_out_and_settled_on() {
     let mut settled = link_entry("completed");
     settled.data = serde_json::json!({"text": "Settled with Fix login: Done.",
         "conclusion": {"conversation": "c", "from": name, "text": "Done.", "level": "ask"}});
-    assert_eq!(draw(&[&handed, &settled], 80), [" · Handed out Fix login · Settled  Ask ›", "   Done."]);
-    assert_eq!(draw(&[&settled], 80), [" · From Fix login · Settled  Ask ›", "   Done."]);
+    assert_eq!(
+        draw(&[&handed, &settled], 80),
+        [" · Handed out Fix login · Settled  Ask ›", "   Done.", "   From Fix login, at Ask"]
+    );
+    assert_eq!(draw(&[&settled], 80), [" · From Fix login · Settled  Ask ›", "   Done.", "   From Fix login, at Ask"]);
     settled.data["conclusion"]["conversation"] = "".into();
     assert_eq!(draw(&[&settled], 80)[0], " · From Fix login · Settled  Ask", "it leads nowhere");
 }

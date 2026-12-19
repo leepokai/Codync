@@ -3068,5 +3068,7 @@
   "Handed out": "Delegou",
   "Settled": "Concluído",
   "on {computer}": "em {computer}",
-  "You type at {level} here too": "O que você escreve aqui também vai em “{level}”"
+  "You type at {level} here too": "O que você escreve aqui também vai em “{level}”",
+  "Private chat": "Chat privado",
+  "From {name}, at {level}": "De {name}, em “{level}”"
 }

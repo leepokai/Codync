@@ -83,7 +83,7 @@ test("a question from a thread the user started leaves a row in the bot's chat t
     await page.locator('.roster-row', { hasText: name }).click()
     const row = page.locator('.transcript .conversation-capsule', { hasText: 'Asked by' })
     await expect(row).toContainText(`CHATQ:Keep redirect ${stamp}?`)
-    await expect(row).not.toContainText('Working')
+    await expect(row.getByRole('img', { name: 'Working' })).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('asked.png') })
     await row.click()
     await expect(page.locator('.work-thread-source', { hasText: 'From the chat' })).toBeVisible()

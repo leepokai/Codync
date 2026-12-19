@@ -179,7 +179,12 @@ import kotlinx.coroutines.delay
                 replyTo = replyTo, cancelReply = { replyId = null; replyPart = null },
                 queued = queuedMessages(state.chatEntries(bot), bot.isWorking),
                 restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } })
-            if (mismatch == null && viewing == null) ConversationHeldCaption(bot)
+            if (mismatch == null && viewing == null && bot.conversation != null) {
+                // The side it was opened over, else the first that is a bot here.
+                val here = bot.members.filter { id -> state.bots.any { it.id == id } }
+                val home = here.firstOrNull { it == state.backTo } ?: here.firstOrNull()
+                ConversationHeldCaption(bot, home?.let { { store.openBot(it) } })
+            }
         }
     }) {
         Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
@@ -223,6 +228,7 @@ import kotlinx.coroutines.delay
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     BotAvatar(bot, state.bots, 22.dp)
                     Text(bot.name, style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ConversationLevel.of(bot.conversation?.level)?.let { ConversationLevelMark(it) }
                 }
                 ConnectionSubtitle(state, devServerSummary(bot.devServers))
             }

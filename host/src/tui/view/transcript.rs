@@ -579,12 +579,18 @@ fn conversation_line(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width:
     if let Some(text) = conclusion.and_then(|c| c["text"].as_str()) {
         let indent = [Span::raw("   ")];
         out.lines.extend(md::wrap(&[Span::styled(text.to_owned(), t.secondary)], width, &indent, &indent));
+        // Below Allow: whose words they are, and how far they were held.
+        let held = conclusion.and_then(|c| level_word(c["level"].as_str()?)).filter(|level| *level != "Allow");
+        if let (Some(level), Some(who)) = (held, conclusion.and_then(|c| c["from"].as_str())) {
+            let words = fill(&tr("From {name}, at {level}"), &[("name", who), ("level", &tr(level))]);
+            out.lines.extend(md::wrap(&[Span::styled(words, t.dim)], width, &indent, &indent));
+        }
     }
     out.messages.push((first.id.clone(), from, out.lines.len()));
 }
 
 /// A level as the apps name it; none for a word this app doesn't know.
-fn level_word(level: &str) -> Option<&'static str> {
+pub(super) fn level_word(level: &str) -> Option<&'static str> {
     match level {
         "allow" => Some("Allow"),
         "auto" => Some("Auto"),

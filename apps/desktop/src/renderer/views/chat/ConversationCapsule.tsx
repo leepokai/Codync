@@ -6,6 +6,7 @@ import { BotAvatar } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
@@ -20,7 +21,7 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
   const open = useContext(OpenConversation)
   const id = entries.findLast((e) => e.data.conversation)?.data.conversation!.id ?? entries.at(-1)!.data.conclusion?.conversation
   const conversation = id ? store.bots.get(id) : undefined
-  const { lead, count, name, app, state, attention, failed, level, conclusion } = capsule(entries, conversation)
+  const { lead, count, name, app, state, attention, failed, working, level, conclusion } = capsule(entries, conversation)
   const other = conversation?.members.find((member) => member !== botId)
   const { label, place } = conversation?.conversation?.peer ?? {}
   return (
@@ -40,11 +41,15 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
         <Text size="footnote" weight="semibold" tone={failed ? 'danger' : 'text'} truncate>{label ?? name}</Text>
         {place ? <Text size="footnote" tone="secondary">{fill(tr('on {computer}'), { computer: place })}</Text> : null}
         {app ? <Text size="footnote" tone="secondary">· {app}</Text> : null}
-        {state ? <Text size="footnote" tone={attention ? 'attention' : failed ? 'danger' : 'secondary'}>· {tr(state)}</Text> : null}
+        {working ? (
+          <span className="conversation-orb" role="img" aria-label={tr('Working')} title={tr('Working')}><ThinkingOrb size={13} color="var(--secondary)" /></span>
+        ) : state ? <Text size="footnote" tone={attention ? 'attention' : failed ? 'danger' : 'secondary'}>· {tr(state)}</Text> : null}
+        {attention ? <span className="conversation-orb"><ThinkingOrb state="listening" size={14} color="var(--warning)" /></span> : null}
         <LevelMark level={level} />
         {conversation ? <Icon name="chevron.right" size={10} color="var(--tertiary)" /> : null}
       </button>
       {conclusion ? <Text size="footnote" tone="secondary" className="conversation-conclusion">{conclusion.text}</Text> : null}
+      {conclusion && heldLevel(conclusion.level) ? <Text size="caption" tone="tertiary">{fill(tr('From {name}, at {level}'), { name: conclusion.from, level: tr(heldLevel(conclusion.level)!.label) })}</Text> : null}
     </VStack>
   )
 }
@@ -61,12 +66,24 @@ export function ConversationHeader({ conversation }: { conversation: Bot }) {
   )
 }
 
-/** Under the box in a conversation held below Allow: what the user types there is held too. */
-export function HeldCaption({ conversation }: { conversation: Bot }): ReactNode {
+/** A level below Allow; nothing for Allow or one this app doesn't know. */
+const heldLevel = (level: string | null | undefined) => {
+  const shown = levelOf(level)
+  return shown?.label === 'Allow' ? null : shown
+}
+
+/** Under the box in a conversation held below Allow: what the user types there is held too. `home`: to the bot's own
+ * chat, which never is. */
+export function HeldCaption({ conversation, home }: { conversation: Bot; home?: () => void }): ReactNode {
   const tr = useTr()
-  const level = levelOf(conversation.conversation?.level)
-  if (!level || level.label === 'Allow') return null
-  return <Text size="caption" tone="tertiary" className="conversation-held">{fill(tr('You type at {level} here too'), { level: tr(level.label) })}</Text>
+  const level = heldLevel(conversation.conversation?.level)
+  if (!level) return null
+  return (
+    <HStack justify="center" gap={4} className="conversation-held">
+      <Text size="caption" tone="tertiary">{fill(tr('You type at {level} here too'), { level: tr(level.label) })}</Text>
+      {home ? <button className="press" onClick={home}><Text size="caption" tone="secondary">· {tr('Private chat')} ›</Text></button> : null}
+    </HStack>
+  )
 }
 
 /** The other side's face: a bot's avatar, a thread's mark, nothing for one that isn't on this computer. */

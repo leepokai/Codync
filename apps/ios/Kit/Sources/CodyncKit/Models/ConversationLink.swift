@@ -86,6 +86,8 @@ public struct ConversationCapsule: Equatable, Sendable {
     /// How it stands, a phrase to look up; nil when there is nothing to say.
     public let state: String?
     public let attention: Bool
+    /// A side works, with nothing waiting on the user: drawn as the orb, `state` its name.
+    public let working: Bool
     public let failed: Bool
     public let level: ConversationLevel?
     public let conclusion: Conclusion?
@@ -103,6 +105,7 @@ public struct ConversationCapsule: Equatable, Sendable {
         name = links.last?.name ?? conclusion?.from ?? ""
         app = links.last?.app?.label
         attention = open && (conversation?.waiting ?? 0) > 0
+        working = open && !attention
         // Handed out work stands as its task does; else one message that failed is worth a look.
         failed = handed?.failed ?? links.contains(where: \.failed)
         lead = if handed != nil { "Handed out" } else if links.count > 1 { "{count} messages with" } else if asked {

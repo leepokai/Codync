@@ -3068,5 +3068,7 @@
   "Handed out": "Поручено:",
   "Settled": "Завершено",
   "on {computer}": "на {computer}",
-  "You type at {level} here too": "Ваши сообщения здесь тоже идут на уровне «{level}»"
+  "You type at {level} here too": "Ваши сообщения здесь тоже идут на уровне «{level}»",
+  "Private chat": "Личный чат",
+  "From {name}, at {level}": "От {name}, уровень «{level}»"
 }

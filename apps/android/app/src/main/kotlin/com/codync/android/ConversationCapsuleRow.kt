@@ -47,11 +47,18 @@ import com.codync.android.design.*
             Text(name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold,
                 color = if (capsule.failed) Palette.danger else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             capsule.app?.let { Text("· $it", style = Type.footnote, color = Palette.secondary, maxLines = 1) }
-            capsule.state?.let { Text("· ${tr(it)}", style = Type.footnote, color = if (capsule.attention) Palette.attention else quiet, maxLines = 1) }
+            if (capsule.working) ThinkingOrb(size = 13.dp, color = Palette.secondary)
+            else capsule.state?.let { Text("· ${tr(it)}", style = Type.footnote, color = if (capsule.attention) Palette.attention else quiet, maxLines = 1) }
+            if (capsule.attention) ThinkingOrb(ThinkingOrbState.Listening, 14.dp, Palette.warning)
             capsule.level?.let { ConversationLevelMark(it) }
             if (conversation != null) Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
         }
-        capsule.conclusion?.let { Text(it.text, style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center) }
+        capsule.conclusion?.let {
+            Text(it.text, style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
+            val held = ConversationLevel.of(it.level)?.takeIf { level -> level != ConversationLevel.Allow }
+            if (held != null) Text(fill(tr("From {name}, at {level}"), "name" to it.from, "level" to tr(held.label)),
+                style = Type.caption, color = Palette.tertiary, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -63,16 +70,19 @@ import com.codync.android.design.*
 }
 
 /** A level as a symbol and one word, in quiet ink. */
-@Composable private fun ConversationLevelMark(level: ConversationLevel) {
+@Composable internal fun ConversationLevelMark(level: ConversationLevel) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         Symbol(level.symbol, size = 11.dp, tint = Palette.secondary)
         Text(tr(level.label), style = Type.footnote.medium, color = Palette.secondary, maxLines = 1)
     }
 }
 
-/** Under the box in a conversation held below Allow: what the user types there is held too. */
-@Composable internal fun ConversationHeldCaption(conversation: Bot) {
+/** Under the box in a conversation held below Allow: what the user types there is held too. [home]: to the bot's own
+ *  chat, which never is. */
+@Composable internal fun ConversationHeldCaption(conversation: Bot, home: (() -> Unit)?) {
     val level = ConversationLevel.of(conversation.conversation?.level)?.takeIf { it != ConversationLevel.Allow } ?: return
-    Text(fill(tr("You type at {level} here too"), "level" to tr(level.label)), Modifier.fillMaxWidth().padding(bottom = 4.dp),
-        style = Type.caption, color = Palette.tertiary, textAlign = TextAlign.Center)
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+        Text(fill(tr("You type at {level} here too"), "level" to tr(level.label)), style = Type.caption, color = Palette.tertiary)
+        if (home != null) Text("· ${tr("Private chat")} ›", Modifier.plainButton(action = home), style = Type.caption, color = Palette.secondary)
+    }
 }

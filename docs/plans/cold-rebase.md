@@ -99,7 +99,10 @@ expires before it pays off; there the cold side does it) and reads at most an ho
 process). An agent stopped by its idle stop is started for it, since the rebase starts a new process anyway, and
 stops again at its next idle stop. A rollover due (`rollover_due`: a large conversation long gone cold, its handoff
 card) goes first, since its new session is rendered fresh. Once a rebase ran, its session is new: nothing waits, so
-the condition can't hold again until something changes.
+the condition can't hold again until something changes. A rebase that failed (the agent didn't start, its compact
+command errored) is not tried again on the same inputs: the attempt is recorded before it starts with what it saw
+(the pending patches and the last turn), as `idle_compacted` does today, and only a new input (another patch, a turn,
+a message) lets the check run it again. The unit tests cover that path.
 
 Memory alone never triggers it: a memory patch is a line pointing at the files, and the bot reads memory when it
 matters. *Compact while idle* switches the rebase ([settings](#compact-while-idle)); off, the session stays

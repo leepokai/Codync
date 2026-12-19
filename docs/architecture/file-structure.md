@@ -219,8 +219,10 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | connector | An MCP server added to Codync; skills and connectors come from Extensions | MCP server (outside the paste-a-config screen), plugin |
 | routine / run | Work a bot does on a schedule or a webhook / one time it does it. A run is a task in the event box | scheduled task |
 | follow-up | A later turn a bot sets for itself, once | reminder |
-| warm patch | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory, profile, computers, connectors, settings) goes in front of the next message as a `<warm_patch>`, never by rewriting the system prompt or tool list ([cold rebase](../plans/cold-rebase.md)) | update note, reminder |
-| cold rebase | Once that cache has expired and nothing of the bot's runs, the host rebuilds the session's instructions and MCP servers from the current state before the next turn, folding the warm patches in | refresh, re-render |
+| warm patch | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory, profile, computers, connectors, settings) goes in front of the next message as a `<warm_patch>`, never by rewriting the system prompt or tool list ([warm patch and rebase](../plans/cold-rebase.md)) | update note, reminder |
+| rebase | The one action that rebuilds what a session opened with: the agent's own compact command run in a process started with the latest instructions and MCP servers, or a new session seeded with a summary where the agent has no compact command; the warm patches are folded in | refresh, re-render, route |
+| idle rebase | The rebase while the bot is at rest and its cache is about to expire, when a warm patch other than memory waits or the context is large; it replaces idle compaction | idle compaction (as a separate thing) |
+| cold rebase | The same rebase before the next turn, where the idle one was missed: the cache is cold, a warm patch other than memory waits, and the bot is at rest | |
 | login profile / account | One sign-in or API key of an agent / the user's Codync account | |
 
 Use lowercase repository folders; PascalCase folders inside Swift targets. Swift files follow their main type (`UpperCamelCase.swift`), Rust uses `snake_case.rs` (a folder module is `name/mod.rs`), TypeScript uses `kebab-case.ts`, and React components use `PascalCase.tsx`. Prefer one main type per file; small related view siblings can share a plural file such as `ChatRows.swift`.

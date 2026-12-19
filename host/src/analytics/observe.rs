@@ -414,6 +414,12 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     let picked = Threshold::deserialize(&b["compaction"]).unwrap_or_default();
                     p.insert("compaction".into(), picked.kind().into());
                 }
+                // The cache switches beside it, as their new values.
+                for (field, key) in [("idleCompaction", "idle_compaction"), ("cacheWarming", "cache_warming")] {
+                    if let Some(on) = b[field].as_bool().filter(|_| fields.iter().any(|f| f == field)) {
+                        p.insert(key.into(), on.into());
+                    }
+                }
                 // Thread settings turned on or off, and the agent its threads run on.
                 if fields.iter().any(|f| f == "threadAgent") {
                     let agent = b["threadAgent"]["backend"].as_str();

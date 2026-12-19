@@ -427,7 +427,7 @@ fn ask(
     let shown = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
     let lines = unread(hub, lane, &me.id, fresh)?;
     let hold = if group.conversation.is_some() { raised(hub, &lines, hold) } else { hold };
-    Ok((member_prompt(hub, group, members, me, lane, (&lines, hold), lead), shown, hold))
+    Ok((member_prompt(hub, group, members, me, (&lines, hold), lead), shown, hold))
 }
 
 /// The skills any of the group's members has on: what a `/<id>` in the room can ask for.
@@ -567,7 +567,6 @@ fn member_prompt(
     group: &BotConfig,
     members: &[BotConfig],
     me: &BotConfig,
-    lane: &Lane,
     (lines, hold): (&[Entry], Hold),
     lead: Option<&str>,
 ) -> String {

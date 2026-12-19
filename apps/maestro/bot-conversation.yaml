@@ -68,7 +68,7 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.receiver}
 - extendedWaitUntil:
-    visible: ".*Message from.*${output.sender}.*"
+    visible: ".*From.*${output.sender}.*"
     timeout: 15000
 - runFlow: subflows/bot-list.yaml
 # Searching the list finds the receiver, not the conversation (named "<sender> ⇄ <receiver>").

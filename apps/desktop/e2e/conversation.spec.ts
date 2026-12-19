@@ -30,7 +30,7 @@ test("a request between bots is a row in the sender's chat that opens their conv
 
     await page.locator('.roster-row', { hasText: sender }).click()
     await typeMessage(page, `MESSAGE ${receiverId}|review the login branch`)
-    const link = page.locator('.transcript .conversation-link')
+    const link = page.locator('.transcript .conversation-capsule')
     await expect(link).toContainText(receiver, { timeout: 30_000 })
     await expect(link).toContainText('Messaged')
     const history = (await api<{ entries: Entry[] }>(page, 'history', { botId: senderId, limit: 50 })).entries
@@ -38,8 +38,8 @@ test("a request between bots is a row in the sender's chat that opens their conv
     expect(conversation).toBeDefined()
     // The receiver's chat has the row too, named for the sender.
     await page.locator('.roster-row', { hasText: receiver }).click()
-    await expect(page.locator('.transcript .conversation-link')).toContainText(sender)
-    await expect(page.locator('.transcript .conversation-link')).toContainText('Message from')
+    await expect(page.locator('.transcript .conversation-capsule')).toContainText(sender)
+    await expect(page.locator('.transcript .conversation-capsule')).toContainText('From')
     await page.locator('.roster-row', { hasText: sender }).click()
     // Not a bot of the list.
     await expect(page.locator('.roster-row', { hasText: '⇄' })).toHaveCount(0)

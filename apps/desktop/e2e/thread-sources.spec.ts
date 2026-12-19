@@ -81,7 +81,7 @@ test("a question from a thread the user started leaves a row in the bot's chat t
 
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: name }).click()
-    const row = page.locator('.transcript .conversation-link', { hasText: 'Message from' })
+    const row = page.locator('.transcript .conversation-capsule', { hasText: 'Asked by' })
     await expect(row).toContainText(`CHATQ:Keep redirect ${stamp}?`)
     await expect(row).not.toContainText('Working')
     await page.screenshot({ path: test.info().outputPath('asked.png') })
@@ -104,7 +104,7 @@ test("a thread that asks another bot is named over its question in the bots' con
     const title = `Fix login ${stamp}`
     const taskId = await openThread(page, bots[0]!, title)
     await api(page, 'send', { botId: bots[0], taskId, text: `BOTQ:${bots[1]} is the redirect safe?;`, clientNonce: `n${stamp}` })
-    const asked = page.locator('.conversation-link', { hasText: 'Messaged' })
+    const asked = page.locator('.conversation-capsule', { hasText: 'Messaged' })
     await expect(asked).toContainText(reviewer)
     await asked.click()
     const thread = page.locator('.author-label', { hasText: asker }).locator('button.asking-thread')
@@ -114,7 +114,7 @@ test("a thread that asks another bot is named over its question in the bots' con
     // From the other bot's chat too, where the thread isn't beside it.
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: reviewer }).click()
-    await page.locator('.transcript .conversation-link', { hasText: 'Message from' }).click()
+    await page.locator('.transcript .conversation-capsule', { hasText: 'From' }).click()
     await thread.last().click()
     await expect(page.locator('.message.user', { hasText: title })).toBeVisible()
     await expect(page.locator('.work-thread-source', { hasText: 'From another bot' })).toBeVisible()

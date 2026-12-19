@@ -19,10 +19,10 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:
-    visible: ".*Message from.*Keep it ${output.run}.*"
+    visible: ".*Asked by.*Keep it ${output.run}.*"
     timeout: 30000
 - takeScreenshot: thread-sources-chat
-- tapOn: ".*Message from.*Keep it ${output.run}.*"
+- tapOn: ".*Asked by.*Keep it ${output.run}.*"
 - extendedWaitUntil:
     visible: ".*From the chat.*"
     timeout: 20000

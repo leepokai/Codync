@@ -555,6 +555,8 @@ mod tests {
         let floors = ["free", "asked", "mixed", "brought", "odd", "ruled"].map(floor);
         let words = [None, Some("auto"), Some("ask"), Some("ask"), Some("ask"), None];
         assert_eq!(floors, words.map(|w| w.map(str::to_owned)));
+        // Windows deletes no file that is still open.
+        drop(s);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

@@ -61,7 +61,8 @@ pub struct Conversation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<Peer>,
     /// The level a held side session carried when it opened this conversation: every turn of its other side is held
-    /// at least this strictly. Written once at the open (or, for one an older host opened, by `store::schema`), never raised; a conversation with a floor is its own row
+    /// at least this strictly. Written once at the open (or by `store::schema`, for one an older host opened), never
+    /// raised; a conversation with a floor is its own row
     /// (docs/plans/conversations.md#sending-on-from-a-held-side-session).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor: Option<crate::access::Level>,

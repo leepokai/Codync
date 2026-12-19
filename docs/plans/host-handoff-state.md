@@ -391,7 +391,7 @@ Each phase is its own PR into `dev`, through after-code-change.
    - The shim keeps its agent on any disconnect, not only `Detach`, for 10 minutes ([decision 1](#decisions)); only a
      `Kill` frame stops it. A host's link dropped without letting the agent go sends `Kill` (else a host's own drop
      would leave the agent running 10 minutes).
-   - The actor row (`actor` version 2; version 1 upgrades with `running: false`) is written as it changes: at the 300
+   - The actor row (`actor` version 3; version 1 upgrades with `running: false`, version 2 with no limit notice held back) is written as it changes: at the 300
      ms tick, after a line or command that changes its shape (tie, tools, segment, plan, cards, sent messages, last
      text), before and after a prompt goes out, as a turn ends (before the bot reads as idle), and when a turn is
      cancelled. Only after the write does the host `ack` the shim, so the row always covers every line acked. While a
@@ -420,6 +420,12 @@ Each phase is its own PR into `dev`, through after-code-change.
      with 7 tool calls writes 30 actor rows (and 2 turn rows); a quiet 5 s turn writes 6. Every write is one row by key;
      nothing scans a table.
    - Windows has no shim: its agents stop with the host and their turns resume, as before.
+   **(c) Not built yet**: it waits for [unified conversations](conversations.md) (#1247 and the PRs after it), whose
+   level model it is built on. A turn of a bot-to-bot request is never taken over until then (`Tie::NotResumable`: no
+   row, so the agent is stopped and the request handled as today). What (c) does: take over a conversation session's
+   turn after a crash, working its level out again from the rule and the conversation's `floor`, and stop the agent
+   when that level is freer than the turn ran under. #1247 removes `Inflight.hold`, which `adopt_turn`'s `RowLowered`
+   check reads; until (c) lands, a held turn is stopped and resumed rather than taken over.
 4. **Everything else**, kind by kind: ceilings, remote waits, assistant replies, memory write credit, the network
    outbox and dedupe, sign-ins in progress (short-lived, with expiry), the remaining kv families onto `Durable`. The
    repo lint for hub service state turns on once the table of registered types is complete.

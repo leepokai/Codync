@@ -185,7 +185,10 @@ impl Hub {
             if crate::chat::memory::on(&cfg) != crate::chat::memory::on(&before) {
                 crate::chat::memory::codync_switched(self, &cfg);
             }
-            if cfg.fallbacks != before.fallbacks
+            // Its own agent, login, command and model are a step of its threads' chain too.
+            let own_step = crate::agent::fallback::chain::own_step;
+            if own_step(&cfg) != own_step(&before)
+                || cfg.fallbacks != before.fallbacks
                 || cfg.thread_agent != before.thread_agent
                 || cfg.thread_fallbacks != before.thread_fallbacks
                 || cfg.thread_mode != before.thread_mode
@@ -200,7 +203,6 @@ impl Hub {
                 || cfg.codync_memory != before.codync_memory
                 || cfg.remember_person != before.remember_person
                 || cfg.mode != before.mode
-                || cfg.backend != before.backend
             {
                 crate::chat::work::bot_changed(self, &cfg);
             }

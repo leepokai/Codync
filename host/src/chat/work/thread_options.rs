@@ -99,7 +99,7 @@ pub fn set_options(hub: &Arc<Hub>, bot: &str, id: &str, options: &Options) -> Re
         // the bot is read under it too, so a change saved since (this one's `update_bot` or another's) isn't undone.
         let _g = hub.emit_lock.locked();
         let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).map_or_else(|| owner.clone(), |row| row.config);
-        follow(&owner, tasks, &mut row.config);
+        follow(&hub.store, &owner, tasks, &mut row.config);
         hub.store.save_bot(&row.config)?;
         if hub.has_actor(&thread) {
             hub.send_cmd(&thread, Cmd::Reconfigure(Box::new(row.config)))?;

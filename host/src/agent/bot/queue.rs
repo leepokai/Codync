@@ -956,7 +956,7 @@ mod turbo_tests {
         let old = pid(&fixture);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture.actor.queue.push_back(Queued::BotReply(reply(access)));
-        fixture.actor.next_in_queue(&done_tx).await;
+        Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
         wait_for_exit(old).await;
         let log = wait_for_prompts(&fixture.log, 1, "restricted reply").await;
         assert_restricted(&log, "a restricted bot reply");
@@ -981,7 +981,7 @@ mod turbo_tests {
         let turn = group_turn(&fixture, access);
         fixture.actor.queue.push_back(Queued::Group(turn));
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.next_in_queue(&done_tx).await;
+        Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
         wait_for_exit(old).await;
         let log = wait_for_prompts(&fixture.log, 1, "restricted group").await;
         assert_restricted(&log, "a restricted group request");
@@ -1008,7 +1008,7 @@ mod turbo_tests {
         let turn = group_turn(&fixture, Access::Allow);
         let (store, me) = (&fixture.actor.hub.store, fixture.actor.cfg.id.clone());
         let mut talk = store.bot(&turn.lane.chat).expect("read").expect("the group").config;
-        talk.conversation = Some(crate::store::Conversation { peer: None, floor: None });
+        talk.conversation = Some(crate::store::Conversation { peer: None, floor: None, origin: None });
         store.save_bot(&talk).expect("a conversation");
         let held = json!({"text": "HELD WORDS", "final": true, "author": "other", "level": "ask"});
         let answered = json!({"text": "heard", "final": true, "author": me});
@@ -1238,7 +1238,7 @@ mod turbo_tests {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture.actor.start_turn(fixture.actor.lane.clone(), &[], "free", false, &done_tx).await.expect("starts");
         fixture.actor.turn = None;
-        fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
+        fixture.actor.turn_carried = Some(crate::chat::team::Hold::message(Access::Ask));
         fixture.actor.start_turn(fixture.actor.lane.clone(), &[], "held", false, &done_tx).await.expect("starts");
         fixture.actor.turn = None;
         let thread = external_thread(&mut fixture, "main-held-thread", Level::Ask);

@@ -325,6 +325,8 @@ pub enum Event {
     ThreadToolRefused,
     /// A task was moved, cut in, replaced, stopped, dropped or tried again (`how`), by the bot or the user (`by`).
     WorkSteered,
+    /// Tasks that could start waited for the hourly look (`count`): the pass that should have started them missed them.
+    WorkStartedLate,
     /// More of a bot's work took seats than its `maxThreads` (`cause`: `reopened`, the user wrote to a thread that had
     /// ended; `dispatch`, a dispatcher pass seated work past it, the bug fixed in 2.55.0), with how many past it (`over`).
     WorkOverCeiling,
@@ -846,6 +848,7 @@ impl Event {
             Self::WorkFinished => "work_finished",
             Self::ThreadToolRefused => "thread_tool_refused",
             Self::WorkSteered => "work_steered",
+            Self::WorkStartedLate => "work_started_late",
             Self::WorkOverCeiling => "work_over_ceiling",
             Self::UsageGuard => "usage_guard",
             Self::WorktreesTidied => "worktrees_tidied",

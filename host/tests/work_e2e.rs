@@ -55,10 +55,15 @@ async fn work(host: &Host, bot: &str) -> Vec<Value> {
 
 /// The bot's task called `title`, once it reads `status`.
 async fn task(host: &Host, bot: &str, title: &str, status: &str) -> Value {
-    wait(&format!("{title} to be {status}"), async || {
-        work(host, bot).await.into_iter().find(|i| i["title"] == title && i["status"] == status)
-    })
-    .await
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let rows = work(host, bot).await;
+        if let Some(row) = rows.iter().find(|i| i["title"] == title && i["status"] == status) {
+            return row.clone();
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {title} to be {status}: {rows:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 /// `bot`'s task `title` once `found` picks its row.

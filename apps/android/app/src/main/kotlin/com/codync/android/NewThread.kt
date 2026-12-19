@@ -42,19 +42,22 @@ import com.codync.android.core.AgentMode
 import com.codync.android.core.Bot
 import com.codync.android.core.LinkState
 import com.codync.android.core.Login
+import com.codync.android.core.RemoteFolder
 import com.codync.android.core.ThreadPick
 import com.codync.android.core.ThreadSetup
 import com.codync.android.core.fill
 import com.codync.android.core.folderName
 import com.codync.android.core.threadsAgent
 import com.codync.android.design.*
+import kotlinx.coroutines.CancellationException
 
 // A thread the user starts from the Threads tab (the desktop's `ThreadStart`): a chat nothing was said in yet, pushed
 // over the list, with who it's with in the middle and the chat's box under it, the bot, folder and model chips in its
 // row (scrolled sideways where the row is too narrow for them). It opens on no bot, on the first computer the tab shows
 // that starts one so, else on the lead bot. The folder chip lists the bot's projects (its default first) and its own
 // folder, or without a bot a folder of its own (an older host: the computer's home folder), then Browse other folders:
-// the folder picker, with the computer's recent folders and its folders to browse. With a bot the model chip picks the
+// the folder picker, with the computer's recent folders and its folders to browse (with a bot, its computer row also lists
+// the other computers it may read files on: a folder there is the thread's `setup.remote`). With a bot the model chip picks the
 // thread's model and its settings on the agent the bot's threads start on (with Thread settings on its threads' agent); the
 // bot's own setup (permissions…) stays. Without a bot it runs on the agent and model its chip picks (the model panel,
 // with its permission control), at first in the last such thread's mode, else in the agent's Auto mode. Text only: the
@@ -105,6 +108,8 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     // The folder it works in, a full path; null for the default (the bot's default project, or a folder of its own).
     // Another bot (or none), or another computer, starts from its own.
     var folder by remember(pick, plain?.computer?.id) { mutableStateOf<String?>(null) }
+    // With a bot, a folder on another computer it may read files on, in place of [folder].
+    var remote by remember(pick) { mutableStateOf<RemoteFolder?>(null) }
     var browsing by remember { mutableStateOf(false) }
     // With a bot, the model it runs on in place of the one its threads start on; null for that one.
     var botModel by remember(pick) { mutableStateOf<ThreadSetup.Model?>(null) }
@@ -144,7 +149,8 @@ private const val NEW_THREAD_DRAFT = "thread/new"
                             Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 BotChip(bots, bot, pick == null, plain != null, Modifier) { pick = it }
-                                if (target != null) FolderChip(bot?.bot, fallback, folder, { folder = it.takeUnless { path -> path == fallback } }) { browsing = true }
+                                if (target != null) FolderChip(bot?.bot, fallback, folder, remote,
+                                    { folder = it.takeUnless { path -> path == fallback }; remote = null }) { browsing = true }
                                 if (pick == null && plain != null)
                                     ModelChipLabel(agentRegistry(plain, login.backend), model) { choosingModel = true }
                                 else if (bot != null && botAgent != null && shownBotModel != null)
@@ -154,7 +160,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
                         val starting = store ?: return@ThreadComposer
                         failure = null
                         val setup = if (pick == null && plain != null) ThreadSetup.plain(login, folder ?: fallback, model, options, approval).body()
-                            else ThreadSetup.withBot(cwd = folder, model = botModel?.takeUnless { it == botDefault })?.body()
+                            else ThreadSetup.withBot(cwd = folder, model = botModel?.takeUnless { it == botDefault }, remote = remote)?.body()
                         starting.startThread(bot?.bot?.id, message, setup, failed = { failure = it }) { ref ->
                             // Left meanwhile: a draft written since on a page opened again stays, and nothing opens.
                             if (starting.state.value.drafts[NEW_THREAD_DRAFT]?.text == message) starting.editDraft(NEW_THREAD_DRAFT, "")
@@ -185,32 +191,62 @@ private const val NEW_THREAD_DRAFT = "thread/new"
         }
     }
     if (target != null && store != null) CodyncSheet(browsing, { browsing = false }) {
-        FolderPicker((folder ?: fallback) ?: target.home.ifEmpty { null }, target.actualConnection is LinkState.Ready, target.computerName,
-            store::listDirs, store::selectWorkspace) { path -> folder = path.takeUnless { it == fallback }; browsing = false }
+        ThreadFolderPicker(target, store, bot?.bot?.id, (folder ?: fallback) ?: target.home.ifEmpty { null }, remote?.computer,
+            pickHere = { path -> folder = path.takeUnless { it == fallback }; remote = null; browsing = false }) { picked ->
+            remote = picked; folder = null; browsing = false
+        }
     }
 }
 
 /**
  * Where the thread works, in the box's row: [bot]'s projects and its own folder (without a bot, the default [fallback]),
- * the one picked ([folder], null for [fallback]) when it isn't among them, then Browse other folders ([browse]). [choose]
- * takes a listed folder.
+ * the one picked ([folder], null for [fallback]; or [remote], on another computer) when it isn't among them, then Browse
+ * other folders ([browse]). [choose] takes a listed folder.
  */
-@Composable private fun FolderChip(bot: Bot?, fallback: String?, folder: String?, choose: (String?) -> Unit, browse: () -> Unit) {
+@Composable private fun FolderChip(bot: Bot?, fallback: String?, folder: String?, remote: RemoteFolder?, choose: (String?) -> Unit, browse: () -> Unit) {
     val own = tr("Own folder")
     // The folder's name as the chip and its rows show it.
     fun title(path: String?): String = if (path == null || bot != null && path == bot.cwd && bot.managedWorkspace) own else folderName(path)
     val picked = folder ?: fallback
     val listed: List<String?> = if (bot != null) (bot.projects + listOfNotNull(bot.cwd.ifEmpty { null })).distinct() else listOf(fallback)
+    // A folder on another computer reads `vps:app`, its computer before it.
+    val shown = remote?.let { it.computer + ":" + folderName(it.path) } ?: title(picked)
     DropdownMenu({
-        listed.map { path -> MenuItem(title(path), icon = "folder", selected = picked == path, verbatim = true) { choose(path) } } +
-            listOfNotNull(picked?.takeIf { it !in listed }?.let { MenuItem(folderName(it), icon = "folder", selected = true, verbatim = true) }) +
+        listed.map { path -> MenuItem(title(path), icon = "folder", selected = remote == null && picked == path, verbatim = true) { choose(path) } } +
+            listOfNotNull(picked?.takeIf { remote == null && it !in listed }?.let { MenuItem(folderName(it), icon = "folder", selected = true, verbatim = true) }) +
+            listOfNotNull(remote?.let { MenuItem(shown, icon = "network", selected = true, verbatim = true) }) +
             MenuItem("Browse other folders", icon = "folder", divider = true, action = browse)
-    }, Modifier.semantics { testTagsAsResourceId = true }.testTag("thread-folder").semantics { stateDescription = title(picked) }, label = tr("Workspace")) {
+    }, Modifier.semantics { testTagsAsResourceId = true }.testTag("thread-folder").semantics { stateDescription = shown }, label = tr("Workspace")) {
         ChipLabel {
-            Symbol("folder", size = 14.dp, tint = Palette.secondary)
-            Text(title(picked), Modifier.widthIn(max = 120.dp), style = Type.subheadline, color = Palette.secondary, maxLines = 1,
+            Symbol(if (remote != null) "network" else "folder", size = 14.dp, tint = Palette.secondary)
+            Text(shown, Modifier.widthIn(max = 120.dp), style = Type.subheadline, color = Palette.secondary, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/**
+ * Browse other folders for a new thread: with a bot, its computers on top (its own, then the other computers that let it
+ * work in their files, which its `botComputers` lists), then the folders of the one picked. [pickHere] takes a folder
+ * on [target], [pickRemote] one on another computer.
+ */
+@Composable private fun ThreadFolderPicker(target: AppState, store: AppStore, botId: String?, start: String?, pickedComputer: String?,
+    pickHere: (String) -> Unit, pickRemote: (RemoteFolder) -> Unit) {
+    var others by remember(botId) { mutableStateOf(emptyList<String>()) }
+    var on by remember(botId) { mutableStateOf(pickedComputer) }
+    val online = target.actualConnection is LinkState.Ready
+    // None without a bot, on a host without them, or when they can't be read: then only this computer's folders show.
+    LaunchedEffect(botId, online) {
+        if (botId == null || !online) return@LaunchedEffect
+        try { others = store.botComputers(botId).folderComputers.map { it.computer } }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { android.util.Log.i("Codync", "Other computers failed: ${failure.message}") }
+    }
+    val row: (@Composable () -> Unit)? = if (others.isEmpty()) null else ({ ComputerChooser(target.computerName, others, on) { on = it } })
+    val remoteOn = on?.takeIf { it in others }
+    if (remoteOn == null || botId == null || row == null) FolderPicker(start, online, target.computerName, store::listDirs, store::selectWorkspace, row, pickHere)
+    else RemoteFolderPicker(remoteOn, online, { path -> store.remoteBrowse(botId, remoteOn, path) }, row) { path ->
+        pickRemote(RemoteFolder(remoteOn, path))
     }
 }
 

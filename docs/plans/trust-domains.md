@@ -91,7 +91,7 @@ An outside app X:
 - **Two apps.** X's thread tells Y's thread something. No card: it is delivered, and Y's thread handles it at the lower
   of X's level for that bot and its own. The user wants X kept away from Y and adds the row `app:X → app:Y` at Deny: from
   then on it is refused. A row at Ask would let it through and hold the turn to Ask. The other direction, Y to X, has
-  its own row, and X can't ask Y for a `reply` while Y → X is denied.
+  its own row: while Y → X is denied, X can still tell Y something, and hears only that no answer comes.
 
 ## Domains
 
@@ -246,10 +246,11 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 - **No row: it goes through**, at the one rule's `min`. No card is ever raised for it.
 - **A row `app:X → app:Y`** in the access rules, one direction each, takes the same levels as an app's row. It only
   makes things stricter: its level joins the `min`. At Read or Deny that direction is closed, answers included.
-- **Where it applies**: X's thread to Y's thread (`tell_thread`, `reply` answers), and X's own `thread_send` to Y's
+- **Where it applies**: X's thread to Y's thread (`tell_thread`, and the answers to it), and X's own `thread_send` to Y's
   thread through its `allThreads` scope.
-- **`reply` is checked when asked**: X can't ask Y for an answer while Y → X is closed; it is refused at once, rather
-  than leaving X's thread waiting for an answer that can't come.
+- **An answer is checked when it goes back**: the row that way, as it is then, holds it, and at Read or Deny X's thread
+  hears only Codync's own word that no answer comes (`team::heard`), also after a restart. X can still tell Y something
+  while Y → X is closed, and neither side's session reads the lines of a side closed to it (`conversation::closed_to`).
 - An `app:` target never matches a bot, and a row to a bot never matches an app.
 
 ### Agents that can't hold the ceiling

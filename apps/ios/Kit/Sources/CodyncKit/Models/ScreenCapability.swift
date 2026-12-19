@@ -2,8 +2,23 @@ import Foundation
 
 /// Whether bots can use a computer, or people view its screen, and why not (`capabilities` in the screen state).
 public struct ScreenCapability: Codable, Equatable, Sendable {
-    public enum Feature: String, Codable, Sendable { case computerUse, remoteScreen }
-    public enum Level: String, Codable, Sendable { case full, partial, unsupported }
+    /// `unknown`: one of a newer host's, which no row shows.
+    public enum Feature: String, Codable, Sendable {
+        case computerUse, remoteScreen, unknown
+
+        public init(from decoder: Decoder) throws {
+            self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+        }
+    }
+
+    /// `unknown`: one of a newer host's, shown as not available.
+    public enum Level: String, Codable, Sendable {
+        case full, partial, unsupported, unknown
+
+        public init(from decoder: Decoder) throws {
+            self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+        }
+    }
 
     public var feature: Feature
     public var level: Level
@@ -60,7 +75,7 @@ extension ScreenState {
         return switch capability.level {
         case .full: ("Ready", nil)
         case .partial: ("Partial", capability.why(platform: platform))
-        case .unsupported: ("Not available", capability.why(platform: platform))
+        case .unsupported, .unknown: ("Not available", capability.why(platform: platform))
         }
     }
 
@@ -79,7 +94,7 @@ extension ScreenState {
             return [L10n.tr(use), capability.why(platform: platform).map(ScreenCapability.sentence)].compactMap(\.self).joined(separator: " ")
         case .unsupported where capability.reason == "remoteScreenOff" && platform == "macos":
             return L10n.tr("Turn on Remote screen on that Mac first.")
-        case .unsupported:
+        case .unsupported, .unknown:
             return capability.why(platform: platform).map(ScreenCapability.sentence) ?? L10n.tr("Not available")
         }
     }

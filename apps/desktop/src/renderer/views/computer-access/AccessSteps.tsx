@@ -53,13 +53,16 @@ function LinuxSteps({ access, selection }: { access: ComputerAccess; selection?:
   const missing = remote?.reason === 'gstreamerMissing' ? remote.detail : undefined
   const viewing = missing ? fill(tr('To view this computer from your phone, install {name}, then check again.'), { name: missing })
     : (screen && viewingImpossible(screen, tr)) ?? (step === 'portal' ? 'Ready once the screen is shared.' : 'See and control this computer from your phone.')
+  const share = step === 'portal' ? <RequestButton access={access} permission="portal" title="Choose screen and allow control" /> : null
   return <>
     {!selection || selection === 'portal' ? <AccessRow large={large} title="Screen sharing & control" icon="cursorarrow.motionlines" done={controlled} active={step === 'portal'}
       detail={!controlled ? 'Choose a screen and allow mouse and keyboard access. You can stop sharing at any time.'
         : (screen && use && whySentence(screen, use, tr)) ?? 'Bots can use this computer.'}>
-      {step === 'portal' ? <RequestButton access={access} permission="portal" title="Choose screen and allow control" /> : null}
+      {share}
     </AccessRow> : null}
-    {!selection || selection === 'helper' ? <AccessRow large={large} title="Remote screen" icon="display" detail={viewing} done={viewable} active={step === 'enable' || step === 'helper'}>
+    {!selection || selection === 'helper' ? <AccessRow large={large} title="Remote screen" icon="display" detail={viewing} done={viewable} active={step === 'enable' || step === 'helper' || (step === 'portal' && controlled)}>
+      {/* Where bots act without sharing (X11), the row above is done and only viewing needs it. */}
+      {controlled ? share : null}
       {step === 'enable' || (step === 'helper' && !missing) ? <EnableButton access={access} /> : null}
     </AccessRow> : null}
   </>

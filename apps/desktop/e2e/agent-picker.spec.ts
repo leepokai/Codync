@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { agents, api, attach, dropLoginProfile, keyedLogin, openDetails, steerBot } from './sandbox.ts'
+import { agents, api, appPage, attach, dropLoginProfile, keyedLogin, openDetails, openPage, steerBot } from './sandbox.ts'
 
 test("the bot's settings pick its agent and login in the model panel's rail, each login once", async () => {
   const { browser, page } = await attach()
@@ -72,6 +72,55 @@ test('in a short window the model panel stays inside it, and its last agent can 
     await expect(page.locator('.details-panel .model-picker-field')).toContainText('Custom command')
   } finally {
     await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    if (login) await dropLoginProfile(page, login).catch(() => {})
+    await browser.close()
+  }
+})
+
+// The other pickers hold to the same list; Extensions, where a login is added, still has every agent.
+test("an agent without a login is in no fallback menu, chat box or new thread, and Extensions lists it", async () => {
+  const { browser, page } = await attach()
+  const name = `Picker places e2e ${Date.now()}`
+  let botId: string | undefined
+  let login: string | undefined
+  try {
+    // One the registry can start without installing it first: + offers only agents that can answer.
+    const keyed = (await agents(page)).find((b) => b.available && b.defaultLogin === false && !b.loginProfiles?.length)!
+    login = await keyedLogin(page, keyed.id, 'E2E key')
+    botId = (await steerBot(page, name, 1)).id
+    const out = (await agents(page)).filter((b) => b.defaultLogin === false && !b.loginProfiles?.some((p) => p.signedIn)).map((b) => b.name)
+    expect(out.length, 'the registry lists agents this computer has no login of').toBeGreaterThan(0)
+    const labels = async (entries: ReturnType<typeof page.locator>) =>
+      entries.evaluateAll((all) => all.map((e) => e.getAttribute('aria-label') ?? e.textContent ?? ''))
+    const none = (listed: string[]) => expect(listed.filter((l) => out.some((n) => l === n || l.startsWith(`${n} (`) || l.startsWith(`${n} \u00b7`)))).toEqual([])
+    const seats = page.locator('.model-picker .model-picker-agent:not(.model-picker-add)')
+
+    await page.locator('.roster-row', { hasText: name }).click()
+    await page.locator('.thread-option[title="Model"]').first().click()
+    await expect(seats.first()).toBeVisible()
+    none(await labels(seats))
+    await page.keyboard.press('Escape')
+
+    const panel = await openDetails(page, 'Settings')
+    await panel.getByRole('button', { name: 'Add fallback' }).click()
+    const menu = page.getByRole('menuitem')
+    await expect(menu.filter({ hasText: keyed.name })).toBeVisible()
+    none(await labels(menu))
+    await page.keyboard.press('Escape')
+
+    await openPage(page, 'Threads')
+    await page.locator('aside.sidebar .sidebar-header-action[aria-label="New thread"]').click()
+    await page.locator('.new-thread .thread-option[title="Model"]').click()
+    await expect(seats.first()).toBeVisible()
+    none(await labels(seats))
+    await page.keyboard.press('Escape')
+
+    await openPage(page, 'Extensions')
+    await page.getByRole('tab', { name: 'Agents' }).click()
+    for (const agent of out) await expect(appPage(page).locator(`.agent-card[title="${agent}"]`), agent).toHaveCount(1)
+  } finally {
+    await openPage(page, 'Bots').catch(() => {})
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     if (login) await dropLoginProfile(page, login).catch(() => {})
     await browser.close()

@@ -500,7 +500,7 @@ struct Actor {
     #[handoff(derived = "the thread's task (`work::source_of`), read as the turn is taken over")]
     task_source: crate::chat::work::Source,
     /// The hold from the messages this turn handles (or restored across a restart from `Inflight`), combined with
-    /// the thread's own ceiling in `hold_to_ceiling`.
+    /// the thread's own ceiling in `hold_turn`.
     #[handoff(durable)]
     turn_carried: Option<crate::chat::team::Hold>,
     /// The running turn handles a message between this computer's own bots and threads (`Inflight::own_row`).
@@ -728,7 +728,7 @@ impl Actor {
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
         // A side session is held from the start, between its turns too (what its agent asks outside a turn).
-        self.hold_side();
+        self.hold_turn();
         self.reopen_card();
         if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
@@ -825,10 +825,12 @@ impl Actor {
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
         }
-        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld.
+        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. In a
+        // conversation this computer's own row holds each turn by itself, so what it says doesn't carry it.
         let held = self.hub.ceilings.held(&self.cfg.id);
-        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.access().is_ceiling() {
-            crate::chat::work::level::stamp(&mut data, held.access());
+        let held = if self.side_hold().is_some() { held.without_row() } else { held.access() };
+        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
+            crate::chat::work::level::stamp(&mut data, held);
         }
         self.hub.add_entry(&self.lane, kind, turn, &data)
     }

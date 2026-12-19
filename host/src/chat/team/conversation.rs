@@ -132,6 +132,18 @@ fn all(store: &Store) -> Vec<BotConfig> {
     rows.into_iter().filter(|row| !row.deleted && row.config.conversation.is_some()).map(|row| row.config).collect()
 }
 
+/// Whether a conversation kept with a peer under `kept` is with the one `rule` names, their ids being the same: another
+/// network's computer, or another client of the cloud assistant there, goes by rules of its own.
+fn same_party(kept: Option<&PeerRule>, rule: &PeerRule) -> bool {
+    let PeerRule::Computer { network, cloud, .. } = rule else { return true };
+    match kept {
+        Some(PeerRule::Computer { network: n, cloud: c, .. }) => (n, c) == (network, cloud),
+        Some(PeerRule::Sender { .. }) => false,
+        // An older host kept no rule, so it doesn't say which client wrote what is there.
+        None => cloud.is_none(),
+    }
+}
+
 /// The conversation of `bot` and `other` at `floor`, made when there is none yet: one per pair and floor, whoever asks
 /// first. `floor`: the level a held side session carried as it opened it ([`Conversation::floor`]); Allow keeps none.
 pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Result<BotConfig> {
@@ -146,8 +158,9 @@ pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Re
                         && c.members.len() == 2
                         && [&bot.id, &o.id].iter().all(|id| c.members.contains(id))
                 }
-                Side::Peer { id, .. } => {
-                    c.members == [bot.id.as_str()] && talk.peer.as_ref().is_some_and(|p| p.id == id)
+                Side::Peer { id, rule, .. } => {
+                    let same = |p: &Peer| p.id == id && same_party(p.rule.as_ref(), rule);
+                    c.members == [bot.id.as_str()] && talk.peer.as_ref().is_some_and(same)
                 }
             }
     });
@@ -632,6 +645,33 @@ mod tests {
 
         hub.update_bot(&json!({"id": "b", "name": "Bea"})).expect("renamed");
         assert_eq!(get(&hub.store, &first.id).expect("there").name, "Ada ⇄ Bea");
+    }
+
+    /// Two clients of the cloud assistant write through one computer, under one address: each has its own conversation,
+    /// so neither's level is ever read for the other's words.
+    #[tokio::test]
+    async fn two_cloud_clients_behind_one_address_get_a_conversation_each() {
+        let hub = hub();
+        let a = bot("a", "Ada", "/tmp");
+        hub.store.save_bot(&a).expect("saved");
+        let rule = |network: &str, cloud: Option<&str>| PeerRule::Computer {
+            network: network.into(),
+            computer: "laptop".into(),
+            agent: "cloud-assistant".into(),
+            cloud: cloud.map(str::to_owned),
+        };
+        let with = |rule: &PeerRule| {
+            let peer = Side::Peer { id: "cloud-assistant@laptop", name: "Assistant", rule };
+            between(&hub, &a, peer, Access::Allow).expect("a conversation")
+        };
+        let (one, two, elsewhere) = (rule("n", Some("one")), rule("n", Some("two")), rule("m", Some("one")));
+        let first = with(&one);
+        let others = [with(&two).id, with(&elsewhere).id, with(&rule("n", None)).id];
+        assert!(!others.contains(&first.id) && others[0] != others[1], "{others:?}");
+        let again = with(&one);
+        assert_eq!(again.id, first.id);
+        let kept = again.conversation.and_then(|c| c.peer).and_then(|p| p.rule);
+        assert_eq!(kept, Some(one), "another client's letter never changed whose rules hold it");
     }
 
     #[tokio::test]

@@ -716,7 +716,8 @@ impl Actor {
             crate::chat::team::conversation::turn_ended(&self.hub, side, &turn, &result, card_open, &waiting);
             let said = result.as_ref().ok().and_then(Option::as_deref);
             let group = &turn.lane.chat;
-            let ended = crate::chat::team::conclusion::Ended { said, hops, card_open, waiting: &waiting };
+            let report = turn.asked.kind == TurnKind::Report;
+            let ended = crate::chat::team::conclusion::Ended { said, hops, report, card_open, waiting: &waiting };
             crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
             // The answer goes back at what held this turn, which may have read stricter words than the question's, and
             // however long the turn took: the room stops waiting for a long one.

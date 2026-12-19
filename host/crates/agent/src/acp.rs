@@ -566,19 +566,31 @@ pub struct Attached {
     pub answer: Option<Answer>,
 }
 
+/// What [`dispatch`] did with a line from the agent's stdout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Dispatched {
+    /// Queued in the inbox.
+    Queued,
+    /// Answered pending request `id`.
+    Answered(i64),
+    /// Ignored or dropped.
+    None,
+}
+
 /// Hands one line the agent wrote to whoever waits for it: a response to its request's waiter, anything else to
-/// `inbox`. Whether it went to `inbox`.
+/// `inbox`.
 fn dispatch(
     line: &str,
     calls: &mut calls::Calls,
     inbox: &mpsc::UnboundedSender<Incoming>,
     pending: &Pending,
     requests_writer: &Weak<Writer>,
-) -> bool {
+) -> Dispatched {
     let Ok(mut msg) = serde_json::from_str::<Value>(line) else {
         tracing::debug!(target: "agent", stdout = %line, "ignoring non-JSON output");
-        return false;
+        return Dispatched::None;
     };
+    let queued = |ok: bool| if ok { Dispatched::Queued } else { Dispatched::None };
     let method = msg["method"].as_str().map(str::to_owned);
     match (method, msg.get("id").cloned()) {
         (Some(method), Some(id)) if !id.is_null() => {
@@ -586,13 +598,15 @@ fn dispatch(
                 calls.permission(&mut msg["params"]);
             }
             let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
-            inbox.send(Incoming::Request(request)).is_ok()
+            queued(inbox.send(Incoming::Request(request)).is_ok())
         }
         (Some(method), _) if method == "session/update" => {
             calls.update(&mut msg["params"]);
-            inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok()
+            queued(inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok())
         }
-        (Some(method), _) => inbox.send(Incoming::Notification { method, params: msg["params"].clone() }).is_ok(),
+        (Some(method), _) => {
+            queued(inbox.send(Incoming::Notification { method, params: msg["params"].clone() }).is_ok())
+        }
         (None, Some(id)) => {
             if let Some(id) = id.as_i64()
                 && let Some(waiter) = pending.locked().remove(&id)
@@ -602,10 +616,11 @@ fn dispatch(
                     None => Ok(msg["result"].clone()),
                 };
                 let _ = waiter.send(res);
+                return Dispatched::Answered(id);
             }
-            false
+            Dispatched::None
         }
-        _ => false,
+        _ => Dispatched::None,
     }
 }
 

@@ -131,6 +131,8 @@ impl Actor {
         self.close_seg();
         self.steers_in_flight.insert(entry_id.clone(), InFlight { taken_back: false });
         self.mark_steering(&entry_id, true);
+        // A steer the agent hasn't answered ties it to this host: the row goes before the steer does.
+        self.forget_row();
         tokio::spawn(async move {
             let answer = tokio::time::timeout(STEER_ANSWER, acp.session(&sid).steer(prompt)).await;
             let outcome = answer.unwrap_or_else(|_| Err(anyhow!("the agent didn't answer the steer")));

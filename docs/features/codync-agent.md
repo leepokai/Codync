@@ -46,7 +46,8 @@ to the app) and `test-support` (what an app's own tests use: `backends::TestSear
 
 ## Supported agents
 
-Two lists make up what a bot can run on (`backends::list`, which every agent picker shows):
+Two lists make up what a bot can run on (`backends::list`, which Extensions shows; an agent picker
+lists those with a [login](login-profiles.md) to run on):
 
 1. **The catalog** (`backends/catalog.rs` `HARNESSES`): 30 agents Codync knows by name, each with its CLI names, its
    own ACP mode, its ACP registry entry, an install command, a sign-in command and, for some, a sign-in check.

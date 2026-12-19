@@ -11,10 +11,17 @@ const api = (method, body) => {
   if (res.status !== 200) throw new Error(`${method}: ${res.status} ${res.body}`)
   return json(res.body)
 }
+// A login for `backend` (an API key on a made-up variable), so the agent lists have it on a computer without that agent.
+const keyed = (backend) => {
+  const { id } = api('addLoginProfile', { backend, kind: 'apiKey' }).loginProfile
+  api('setLoginProfileKeys', { loginProfile: id, vars: { MAESTRO_MADE_UP: 'made-up-maestro-value' } })
+  return id
+}
 const chain = (steps) => (steps || []).map((f) => f.backend).join(',')
 
 if (typeof CLEANUP !== 'undefined') {
   if (output.bot) api('deleteBot', { botId: output.bot.id })
+  for (const id of output.logins || []) try { api('removeLoginProfile', { loginProfile: id }) } catch (e) {}
 } else if (typeof STEP !== 'undefined') {
   const expected = {
     on: /^threads on kimi \[gemini\], chat \[gemini\]$/,
@@ -38,6 +45,7 @@ if (typeof CLEANUP !== 'undefined') {
   const used = ['claude', 'gemini']
   const add = api('hello', {}).backends.find((b) => b.available && b.id !== 'custom' && used.indexOf(b.id) === -1)
   if (!add) throw new Error('no available agent outside the threads chain for + to offer')
+  output.logins = ['claude', add.id].map(keyed)
   const name = `Threads check ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {
     name, backend: 'kimi', connectors: [], skills: [], notify: false,

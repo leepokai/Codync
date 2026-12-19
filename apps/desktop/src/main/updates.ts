@@ -47,7 +47,7 @@ function reopenAfterInstall() {
   spawn('/bin/sh', ['-c', script, shipIt, bundlePath()], { detached: true, stdio: 'ignore' }).unref()
 }
 
-export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoCheck: [on: boolean]; setAutoDownload: [on: boolean] }> {
+export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCanceled: []; setAutoCheck: [on: boolean]; setAutoDownload: [on: boolean] }> {
   state: UpdateState = {
     supported: enabled,
     checking: false,
@@ -119,11 +119,11 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     autoUpdater.on('error', (error: Error & { code?: string }) =>
       error.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' ? this.upToDate() : this.failed(error))
 
-    // A staged update installs on Quit, once the host has actually stopped.
+    // A staged update installs on Quit, once the host has actually stopped; if it can't, the app keeps running.
     app.on('before-quit', (event) => {
       if (!this.state.staged || this.prepared) return
       event.preventDefault()
-      void this.prepare().then((ready) => ready && app.quit())
+      void this.prepare().then((ready) => (ready ? app.quit() : this.emit('quitCanceled')))
     })
 
     setTimeout(() => this.scheduled(), 30_000)

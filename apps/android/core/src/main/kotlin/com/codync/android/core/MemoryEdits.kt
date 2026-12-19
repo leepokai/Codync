@@ -23,6 +23,7 @@ fun memoryWarningNotice(warnings: List<String>): String? = warnings.firstNotNull
         "full" -> "Saved. MEMORY.md is over its size; dreaming will move detail into notes."
         "too_long" -> "Saved. This line is long for MEMORY.md."
         "file_too_long" -> "Saved. This note is over 2,000 tokens."
+        "no_description" -> "Saved. This note has no description: add one saying when to read it."
         else -> null
     }
 }
@@ -38,7 +39,7 @@ fun memoryTokens(text: String): Int {
 private fun isCjk(c: Int): Boolean = c in 0x1100..0x11FF || c in 0x2E80..0x2FDF || c in 0x3000..0x31FF || c in 0x3400..0x4DBF ||
     c in 0x4E00..0x9FFF || c in 0xAC00..0xD7AF || c in 0xF900..0xFAFF || c in 0xFF00..0xFFEF || c in 0x20000..0x3FFFF
 
-/** The cap a note's editor counts against. */
+/** The size a note's editor counts against: recommended, as the host only warns past it. */
 const val MEMORY_NOTE_CAP = 2000
 
 /** `memoryImportSources`: the bot's folders that Claude Code keeps notes for. */

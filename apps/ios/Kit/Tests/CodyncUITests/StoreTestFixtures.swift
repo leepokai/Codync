@@ -139,6 +139,8 @@ actor FakeRemote: RemoteTransport {
         switch method {
         case "agentModels":
             return Data(agentModelsAnswer.utf8)
+        case "agentSetup":
+            return Data(#"{"term":"t1"}"#.utf8)
         case "hello":
             return Data(hello.utf8)
         case "markRead":
@@ -196,7 +198,31 @@ actor FakeRemote: RemoteTransport {
     private func addMailbox(_ c: AsyncStream<MailboxEvent>.Continuation) { mailboxSinks.append(c) }
 
     nonisolated func stream(_ request: HostStreamRequest) -> AsyncThrowingStream<Data, Error> {
-        AsyncThrowingStream { c in Task { await self.addEvents(c) } }
+        if case .term = request { return AsyncThrowingStream { c in Task { await self.playTerm(c) } } }
+        return AsyncThrowingStream { c in Task { await self.addEvents(c) } }
+    }
+
+    /// How each setup terminal subscription goes, in order; once they are used up, a subscription stays open and quiet.
+    enum TermRun: Sendable { case end, fail, exit(Int), outputThenFail(after: Duration) }
+    private var termRuns: [TermRun] = []
+    private(set) var termSubscriptions = 0
+    func scriptTerm(_ runs: [TermRun]) { termRuns = runs }
+    private func playTerm(_ c: AsyncThrowingStream<Data, Error>.Continuation) {
+        termSubscriptions += 1
+        guard !termRuns.isEmpty else { return }
+        switch termRuns.removeFirst() {
+        case .end: c.finish()
+        case .fail: c.finish(throwing: HostError.unreachable)
+        case let .outputThenFail(after):
+            c.yield(Data(#"{"type":"output","data":"T3BlbiB0aGlzIGxpbms="}"#.utf8))
+            Task {
+                try? await Task.sleep(for: after)
+                c.finish(throwing: HostError.unreachable)
+            }
+        case let .exit(code):
+            c.yield(Data(#"{"type":"exit","code":\#(code)}"#.utf8))
+            c.finish()
+        }
     }
 
     nonisolated func states() -> AsyncStream<LinkState> {

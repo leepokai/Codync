@@ -466,7 +466,7 @@ fn write(hub: &Hub, cfg: &BotConfig, edits: &Edits) -> Result<bool> {
         let expected = edit.before.as_deref().map(mf::hash);
         let version = match super::files::write(hub, layer, &edit.name, Some(&edit.after), expected.as_deref(), writer)
         {
-            Ok(version) => version,
+            Ok(saved) => saved.version,
             Err(error) => {
                 tracing::info!(bot = %cfg.id, file = %edit.name, error = format!("{error:#}"), "dreaming's change wasn't written");
                 whole = false;

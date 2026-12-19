@@ -99,6 +99,66 @@ The host rejects messages to the bot itself, to hidden or deleted bots, and empt
 
 Bot request chains have no hop limit by default (#617). With **Limit conversation rounds** on for the bot a chain reaches (`limits.conversationRounds`, off by default, 8 unless moved, 2 to 50), a message that would reach it (or one of its threads) past that many rounds without you is refused (`limit::rounds`, analytics `conversation_rounds_limited`): one brake for every conversation, bot ⇄ bot here and with other computers (the receiving computer checks its own bot's setting and answers the sender with the reason), bot ⇄ thread (`add_task`, an ended thread told to go on) and thread ⇄ thread. How often bots talk is otherwise guidance in the side session's prompt: ask only what it can't go on without, answer in one message, no thanks or progress notes, stop once it has what it needs. Each reply carries the hop count into the sender's reply turn (the highest of the replies it takes); in a thread it stays until a turn on a message the user or an app wrote there, or until the bot's own chat (not a group's), answering the user, passes words on to it (`tell_thread`; a task that hasn't started keeps the new count for its start), and a thread of the bot's own work starts as far in as the turn that added it (`work::thread_turn_starts`). `message_bot` reports it in `bot_message_sent.hops`. What can stop a lead that keeps handing work on is the **usage brake** (`limit::brake`), the bot's **Pause bot-to-bot work near usage limit** in its Limits section (`pauseNearLimit`, off unless the user turns it on, at `pauseNearLimitPercent`, 90% unless moved: [usage brakes](usage-limits.md#usage-brakes)): a turn the user didn't start (hops ≥ 1, `limit::hops`: the higher of its reply chain's count and its report's work count) that would message a bot here, while its own agent or the recipient's is past that bot's percent of its plan where that bot has the brake on (any window of the login its next turn starts on, past a resting one (`fallback::starting`), read as `usage::above` reads it), is refused without queuing more work (`limit::PAUSED` tells the bot to say where things stand and end its turn). A request to another computer or a session checks the sender's agent only. The user's own turn (hop 0) always goes. With the brake off on both bots, or when usage isn't known (an agent the host reads no plan for, a stale reading), nothing pauses: such a chain is bounded only by the queue limits above when the user turned them on, a known ceiling accepted since the chains seen run one answer per question. Requests to another computer have no cap of their own since 2.65.0 (the network's 8 handoffs, `guard::MAX_HOPS`, are gone); the receiving bot's **Limit conversation rounds** is the brake there ([codync-network](codync-network.md)). A paused turn leaves one info notice in the bot's chat (`continueChain: true`, its text the whole story for an older client). Its **Continue** button (TUI: `F`, or `F` on the picked notice) calls `continueChain {entryId}`, which first clears the flag (the button goes) and then sends the bot "Continue" as the user's own message, so it works once. A bot that isn't running is refused before any of this, and a notice that can't be updated refuses the press and sends nothing; a message that can't be saved puts the button back to press again, while one that was saved keeps it off even if the bot's actor didn't take it, so presses never stack undelivered messages. "Continue", like any message of the user's, starts a new chain at hop 0, so while usage stays past the percent it buys one more round, then pauses again. `add_task` and `tell_thread` from a turn the user didn't start ([work](work.md)) brake the same way, on the bot's agent and the one its threads start on, with the same notice. Further refusals in the same turn add no second notice; a Continue pressed while the turn still runs waits behind it like any message (`host/src/chat/team/limit.rs`, analytics `chain_paused`).
 
+## The agent's own session messaging
+
+Bots, threads and groups talk only through Codync: `message_bot` and their [conversation](#how-a-message-runs),
+`tell_thread` between a bot's threads ([work](work.md#threads-talking-to-each-other)), and the rooms of
+[groups](groups-and-replies.md). That is the one channel the user can read, that follows
+[access levels](../architecture/conversation-runtime.md) and the limits above, and that reaches any agent. Some agents
+also have a channel of their own between separate sessions of the computer, which goes around all of that: the user
+sees nothing in Codync, and it reaches only sessions of the same agent. Codync closes it in every session it runs for
+a bot (its chat, its threads, its group chats, its conversations), unless the user allows it with **Allow the agent's
+own session messaging** in the bot's Limits card (`agentMessaging`, off by default, `null` for an agent with no
+channel to close; [the Limits section](usage-limits.md#the-limits-section)). The switch holds for all of a bot's sessions at once, never one open and
+another closed: its threads and group chats take it from the bot (`work::follow`, `group::chats::follow`), and a
+change restarts each one's agent before its next turn (the setting is read when the agent starts). Moving the bot to another agent turns
+the switch off again unless the same edit allows it (`session_messaging::settle`). That is also for
+the prompt cache: Claude Code reads a session's cache only with the very same tool list as the session it was cached
+from (a fork too), and the `ListAgents` deny rule changes that list, so a chat and a thread that differed here would
+share no cache. `host/src/agent/session_messaging.rs`; how each
+agent's is closed is the agent crate's `session_messaging`.
+
+- **Claude Code** (cross-session messaging, on by default, also in `-p` sessions,
+  <https://code.claude.com/docs/en/cross-session-messaging#turn-off-cross-session-messaging>): the session's settings
+  get `crossSessionInbound: "refuse"` (what other sessions send is dropped) and a `ListAgents` deny rule (it can't list
+  them), in any folder. `SendMessage` stays allowed, since denying it also stops messaging the session's own subagents
+  and teammates (the page above says so): a closed session can still write to a session whose name it already knows (one
+  the user named with `/rename` or `--name`), and that session drops it too when it refuses; every Codync session
+  refuses. Codync's own background jobs (dreaming, naming) and side questions always refuse, with no switch.
+- **Qwen Code** (`list_agents` / `send_message` to another running session, on by default,
+  <https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/commands.md>): it has no flag or variable for
+  this one setting, so `QWEN_CODE_SYSTEM_SETTINGS_PATH`
+  (<https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/settings.md>) points the launch at a
+  system settings file of Codync's (`<data>/agents/qwen-system-settings-<hash>.json`, one per source file, so login profiles with their own never read each other's): the computer's own system settings
+  (the variable's file when the user set one) with `agents.crossSessionMessaging: false` added. System settings come
+  over the user's and the project's, so it closes in any folder without touching either; an allowed bot launches
+  without the variable. When Codync can't build that file (the computer's system settings aren't valid JSON or can't
+  be read, or the file can't be written), the agent doesn't start (`agent::session_messaging::apply` fails the launch)
+  rather than run with the channel open against the switch; fixing the settings file or allowing the bot's messaging
+  lets it start.
+- **No channel Codync can close**, checked in the official docs on 2026-12-19:
+  - Kilo's `agent_manager` (<https://github.com/Kilo-Org/kilocode/blob/main/packages/kilo-docs/pages/automate/agent-manager.md>)
+    is in its VS Code extension only, not the CLI Codync runs.
+  - Mistral Vibe's peer session tools (<https://github.com/mistralai/mistral-vibe/blob/main/docs/reference/app-server-protocol.md>)
+    exist only when the client advertises `capabilities.sessionPeers`, which Codync doesn't.
+  - Amp's agent to agent (<https://ampcode.com/docs/orbs/agent-to-agent>) starts new threads elsewhere, with no
+    setting to turn it off.
+  - OpenCode's Code Mode can reach its own server's session API
+    (<https://github.com/sst/opencode/blob/dev/services/site/src/docs/content/tools.mdx>), and Codex has
+    `codex queue --thread` (<https://learn.chatgpt.com/docs/developer-commands.md?surface=cli>). Both go through a
+    tool the agent needs for other work, so Codync leaves them alone.
+  - Gemini CLI (remote A2A agents are the user's own configuration,
+    <https://github.com/google-gemini/gemini-cli/blob/main/docs/core/remote-agents.md>), Copilot CLI (`write_agent`
+    reaches its own session tree only,
+    <https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference>), Grok Build and
+    Cursor (agent messaging within one session, <https://docs.grok.com/build/features/agent-messaging.md>), Kimi
+    Code, Cline, Goose and pi have none.
+
+A thread without a bot ([work](work.md#threads-without-a-bot)) keeps the channel: it runs the agent on its own, as
+outside Codync, with none of Codync's tools to talk through (no `tell_thread`, no `message_bot`), as it keeps the
+agent's own memory. The agent's own subagents (Claude Code's `Agent` and its `SendMessage` to them, Codex's
+`multi_agent`) work within one session and are never touched. Analytics: `bot_updated` with `agentMessaging`.
+
 ## Team management
 
 A bot whose settings have **Manage the team** on (off by default; only the user turns it on, on any client; a client hides the switch for a host that sends no `manageTeam`) also gets the built-in `manage` MCP server, so a lead bot can hire and set up the specialists it needs:
@@ -109,7 +169,7 @@ A bot whose settings have **Manage the team** on (off by default; only the user 
 
 A manager doesn't run other bots' routines. To test a teammate's, it asks that bot with `message_bot` to run it with its own `run_routine` (by id), so the run is the owner's: its routine session, timeout, retries, run history and result in the owner's chat. The `manage` instructions say so, the `routines` instructions let a bot do it when another bot asks for one of its own routines, and `run_routine` with an id that isn't the caller's fails with that hint ([routines](routines.md#conversational-setup-and-tools)). A hidden bot can't be messaged, so for its routine the manager asks the user to run it from that bot.
 
-Unless the manager's mode asks nothing (Bypass permissions, Full access, YOLO, Approve automatically: `modes::asks_nothing`; Auto asks), each call first posts an approval card in the manager's chat (Allow once / Deny: its options carry no names, so each client labels them in its own language) whose details list everything it will set: a line per field, then the routines, then the instructions. Every client shows a card's details up to 2,000 characters (the terminal UI wrapped, not cut to a few lines), so a change whose details would run longer is refused before its card goes up. The call waits up to four and a half minutes, under Codex's five-minute MCP tool timeout, which drops a call without telling the server; in a mode that asks nothing it goes ahead (`own_action_approval`, `action: team`, reports which). A turn a network rule holds to a [ceiling](codync-network.md#ceilings-auto-and-ask) can't call `manage` at all, only its read (`list_team`). A card whose call stops waiting (that timeout, the agent's `notifications/cancelled`, which the `manage` process passes on by dropping the call) expires, and the bot goes back to working. Either way a notice ("Created bot Security Analyst", "Updated Reviewer: model, routines") records what changed. The card is the agent's kind of permission card, answered with `respondPermission`; Claude Code's own permission rules allow `mcp__manage` so it doesn't ask a second time. Routines are checked as `save_routine` checks them (lengths, triggers, timeout, and an `id` must be one of the target bot's), and fields too, before the card goes up.
+Unless the manager's mode asks nothing (Bypass permissions, Full access, YOLO, Approve automatically: `modes::asks_nothing`; Auto asks), each call first posts an approval card in the manager's chat (Allow once / Deny: its options carry no names, so each client labels them in its own language) whose details list everything it will set: a line per field, then the routines, then the instructions. Every client shows a card's details up to 2,000 characters (the terminal UI wrapped, not cut to a few lines), so a change whose details would run longer is refused before its card goes up. The call waits up to four and a half minutes, under Codex's five-minute MCP tool timeout, which drops a call without telling the server; in a mode that asks nothing it goes ahead (`own_action_approval`, `action: team`, reports which). A turn a network rule holds to a [ceiling](codync-network.md#ceilings-auto-and-ask) can't call `manage` at all, only its read (`list_team`). A card whose call stops waiting (that timeout, the agent's `notifications/cancelled`, which the `manage` process passes on by dropping the call) expires, and the bot goes back to working. The card is a stored action (`host/src/actions/`): it outlives a host restart while the agent's call waits on it, its payload carries what the change was built on, and an approval whose bot changed meanwhile fails saying so. Either way a notice ("Created bot Security Analyst", "Updated Reviewer: model, routines") records what changed. The card is the agent's kind of permission card, answered with `respondPermission`; Claude Code's own permission rules allow `mcp__manage` so it doesn't ask a second time. Routines are checked as `save_routine` checks them (lengths, triggers, timeout, and an `id` must be one of the target bot's), and fields too, before the card goes up.
 
 A bot's [threads](work.md) manage the team as it does when it has Manage the team on: they get the `manage` server, they are their bot in `list_team` (`you`, which lists no threads) and what they create is their bot's (`createdBy`, its mode, connectors and skills), while the approval card, a network ceiling and the notice are the thread's own turn's. Turning the switch off takes it from the bot's threads too.
 
@@ -129,6 +189,6 @@ A bot made this way records its creator (`createdBy`, next to `createdAt`); clie
 - `host/src/agent/bot/` (`queue.rs`, `turn.rs`): queue boundaries, recipient execution, completion and the sender's reply turn.
 - `host/src/mcp.rs`: the authenticated local MCP → HTTP bridge.
 - `host/tests/team_e2e.rs`: a real host and MCP subprocess, with scripted ACP agents, covering discovery → message → recipient approval → reply turn in the sender's chat → client sync, and a chain past 8 handoffs pausing at the usage brake. No paid provider calls.
-- `host/src/chat/manage.rs` (+ `Cmd::Approve` in `agent/bot/updates.rs`): team management; `host/tests/manage_e2e.rs` walks an allowed `create_bot`, a denied `update_bot`, and cards that end when the turn stops or the agent cancels the call, through the real `manage` MCP process.
+- `host/src/chat/manage.rs` (+ its stored action in `host/src/actions/`, its card `Cmd::ShowAction` in `agent/bot/updates.rs`): team management; `host/tests/manage_e2e.rs` walks an allowed `create_bot`, a denied `update_bot`, and cards that end when the turn stops or the agent cancels the call, through the real `manage` MCP process.
 
 Run `cargo test` and `cargo clippy --all-targets -- -D warnings` in `host/`.

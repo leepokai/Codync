@@ -130,6 +130,8 @@ async function runAgent(backend, mode, scenarios, server, real) {
   let env;
   const send = (args, done) => execFile(hostBin, ["send", "--port", port, ...args], { env }, (_, stdout) => done(stdout));
   const t = driver({ request, send, asked, backend, mode, home, model: real?.model });
+  // The host's output so far, for a scenario that reads what the host logged.
+  t.log = () => log;
   const startHost = async () => {
     host = spawn(hostBin, ["serve", "--bind", "127.0.0.1", "--port", port], { env, stdio: ["ignore", "pipe", "pipe"] });
     host.stdout.on("data", (d) => (log += d));

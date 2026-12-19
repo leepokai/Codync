@@ -958,8 +958,8 @@ mod tests {
             let notice = notice.expect("a notice");
             let wait = json!({"at": now_ms() + 3_600_000, "entries": ["e1"], "notices": [notice.id]});
             hub.store.kv_set_json("fallback.resend.b", &wait).expect("it waits");
-            let started = (notice.created_at + started_after).to_string();
-            hub.store.kv_set("turn.inflight.b", &started).expect("a turn runs");
+            let started = crate::agent::bot::running_row("b", notice.created_at + started_after);
+            hub.store.update_entries_kv(&[], &[], &[], &[started]).expect("a turn runs");
 
             crate::agent::bot::spawn(hub.clone(), cfg).task.abort();
             let events = hub.analytics.take_events();

@@ -1180,6 +1180,20 @@ pub fn thread_works(store: &Store, bot: &str, thread: &str) -> bool {
     of_thread(&load(store, bot), thread).is_some()
 }
 
+/// How the last task thread `thread` (of bot `bot`) worked on ended, for analytics: `done`, `stopped`, or `failed`
+/// with what kept it from finishing (`failed_restart`). None while it still works on one, or never did.
+pub fn thread_ended_by(store: &Store, bot: &str, thread: &str) -> Option<String> {
+    let tasks = load(store, bot);
+    let last = tasks.iter().filter(|t| t.thread.as_deref() == Some(thread)).max_by_key(|t| t.ended_at.unwrap_or(0))?;
+    match (last.status, last.failure) {
+        (Status::Done, _) => Some("done".into()),
+        (Status::Stopped, _) => Some("stopped".into()),
+        (Status::Failed, Some(failure)) => Some(format!("failed_{}", serde_json::to_value(failure).ok()?.as_str()?)),
+        (Status::Failed, None) => Some("failed".into()),
+        (Status::Waiting | Status::Working | Status::NeedsYou, _) => None,
+    }
+}
+
 /// The thread bots that work on a task now, on the whole computer.
 pub fn working_threads(store: &Store) -> Vec<BotConfig> {
     let threads = store.thread_bots().unwrap_or_default().into_iter().map(|row| row.config);

@@ -166,6 +166,28 @@ pub fn is_card(card: &Entry) -> bool {
     card.kind == "notice" && card.data["decision"] == true
 }
 
+/// Whether choice card `card` stays open across a host restart: `request_decision`'s (no call waits on it: its answer
+/// is its asker's next message) and a plan's start, which the host answers alone. An agent's question waits on its
+/// request, which the next host gets again only from an agent it takes over (`Kept::cards`).
+pub fn outlives_host(card: &Entry) -> bool {
+    is_card(card)
+        && (card.data["asker"] == "tool" || !card.data["planStart"].is_null() || card.data["planOpen"].is_object())
+}
+
+/// `request_decision`'s cards thread `thread` of `bot` left open (in the bot's chat, or a plan thread's in its own),
+/// when the thread's actor doesn't start with this host (its task was cut off or had ended): no one would take their
+/// press, so they expire as every card did before these outlived the host.
+pub fn expire_idle(hub: &Hub, bot: &str, thread: &str) {
+    let in_chat = hub.store.open_cards(bot, thread).unwrap_or_default();
+    let own = hub.store.waiting_cards(thread).unwrap_or_default();
+    let asked = |card: &Entry| is_card(card) && card.data["asker"] == "tool" && card.data["status"] == "pending";
+    for mut card in in_chat.into_iter().chain(own).filter(asked) {
+        mark_expired(&mut card.data, Expiry::Restart.text());
+        hub.set_entry(&card.id, &card.data);
+        Expiry::Restart.capture(hub);
+    }
+}
+
 /// The choice card `id` while a press or reply can still answer it.
 pub fn pending_card(store: &Store, id: &str) -> Result<Entry> {
     let card = store.entry(id).filter(is_card).ok_or_else(|| anyhow!("unknown decision card"))?;

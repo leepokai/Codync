@@ -544,10 +544,14 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **The task waits.** A turn that ends while something in the list runs ends `Outcome::Waiting`
   (`Actor::left_running`, `Left::Reported`): its last message is kept, no report goes out, the task stays working
   (its thread counts as busy, `dispatch::thread_state`, so the hourly look doesn't take it for lost) and the thread
-  isn't ended. `work_status` names what runs (`inBackground`). Commands alone don't hold it while the agent runs a
-  server left listening ([dev servers](dev-servers.md), `DevServers::agent_serves`): that is meant to stay, as a
-  detached one is, so the task ends with the turn's last message; a command can't be told from the server, so a
-  build beside one doesn't hold it either. A thread whose task ended doesn't stay for what still runs.
+  isn't ended. `work_status` names what runs (`inBackground`). A server left listening doesn't hold it
+  ([dev servers](dev-servers.md), `DevServers::agent_serving_commands`): that is meant to stay, as a detached one is.
+  Its servers count once per command that started them (one `npm run dev` listening on two ports is one), and only
+  commands beyond those hold the task (`background_tasks::awaited`): a build or a test run beside a dev server does,
+  and a dev server alone lets the task end with the turn's last message; once only servers are left, the work counts as
+  ended (`Actor::awaits_background`). What listens is read again at each such decision (a turn's end, a command's
+  end), never kept: a server starts listening after the turn or stops before the command beside it.
+  A thread whose task ended doesn't stay for what still runs.
 - **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
@@ -566,8 +570,11 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   said. Before this, the host took that line as the report and stopped the agent as its own turn began.
 - **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::at_rest`), and once the last of
   it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be hours
-  past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_background`), the
-  host asks for the report (`settling`, `background_ended`). A thread that still reaches its idle stop with its task
+  past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_own_turn`), the
+  host asks for the report (`settling`, `background_ended`); while the thread still seems to wait on its work then,
+  the minute starts again. Limit: when the agent's processes or listening ports can't be read
+  (`detected::serving_commands` counts that as no server), a command that left a server listening counts as one
+  still at work, so the task stays working until a later read succeeds or that command ends. A thread that still reaches its idle stop with its task
   working and in no phase is a bug (`thread_phase_invalid` `found_by: idle`): it is asked for its report
   (`settling`, `invalid`) rather than stopped; one that waits on something else (a usage limit's reset, the network,
   a sign-in) stops as before.
@@ -594,7 +601,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
   (listed work met a `session/load`; should stay at zero); `other` for
   what a turn left running detached) and `thread_agent_turn` (`agent`, `afterEnd`: its task had already ended, a
-  progress line taken as the report).
+  progress line taken as the report; `endedBy`: how that task ended, `done`, `stopped` or `failed_<failure>`).
 
 ### Phases and whose move it is
 
@@ -845,9 +852,11 @@ guidance in the side session's prompt. Analytics: `thread_messaged` (`fromApp`, 
 
 When to talk is in the prompts: the chat queues two tasks that will change the same code (`after`), or says in each
 brief what the other is doing; a thread tells the others only when it changed something they must follow. Claude
-Code's own messaging between sessions is closed to threads (they drop what other sessions send and have no
-`ListAgents`; `SendMessage` stays for their own subagents), so talk between threads goes through `tell_thread`,
-which the user sees. Why, and the sources: [thread communication](../design/thread-communication.md).
+Code's and Qwen Code's own messaging between sessions is closed to threads, as to every session of the bot's, unless
+the user allows it in the bot's Limits (Claude Code's threads drop what other sessions send and have no `ListAgents`;
+`SendMessage` stays for their own subagents), so talk between threads goes through `tell_thread`, which the user
+sees. Threads without a bot keep it. Why, and the sources: [thread communication](../design/thread-communication.md),
+[the agent's own session messaging](bot-collaboration.md#the-agents-own-session-messaging).
 
 ### Overlap notice
 
@@ -873,8 +882,10 @@ the opposite way to the other's, not merely through the same lines (one splits a
 it `tell_thread` once, with what it does and why; otherwise the one that merges second resolves the conflict
 ([one round at most](#threads-talking-to-each-other)). It never stops a running
 turn. Always on. New files git doesn't track yet are not seen: adding them to the snapshot would hash every untracked
-file on each beat. Analytics: `thread_overlap_noticed` (`crossLevel`), `thread_overlap_failed` (once per thread and stage a host run), and
-`thread_messaged`'s `afterOverlap`.
+file on each beat. A thread in a repository with no commit yet is left out (nothing to merge), and one whose worktree's
+base commit is gone (the history rewritten, the commit collected) counts only its uncommitted changes as its own.
+Analytics: `thread_overlap_noticed` (`crossLevel`), `thread_overlap_failed` (`stage`, `reason`; once per thread and
+stage a host run), and `thread_messaged`'s `afterOverlap`.
 
 ### Asking another bot
 
@@ -1602,7 +1613,9 @@ that waits there, and a newer one for the same thread takes the place of one sti
 over an hour).
 
 **The host itself** (`host/src/watchdog.rs`). Under the service (`service::started_by_service`), a beat goes through
-the runtime and the hub's emit lock every 10 seconds, and an OS thread outside the runtime looks every 30. No beat for
+the runtime and the hub's emit lock every 10 seconds, and an OS thread outside the runtime looks every 30. The beat
+tries the lock on the runtime itself and needs no thread of its own: one that asked the blocking pool for a thread
+panicked when the OS couldn't start one (Windows), and the beat it took with it had the host restarted. No beat for
 5 minutes (every worker blocked, a lock never freed) logs, writes `watchdog.restart` in the data folder and aborts
 the process; the service starts it again (launchd `KeepAlive`, systemd `Restart=always`, `codync-hostw` on Windows),
 whose start reports `host_restarted_stuck` and keeps the time as `watchdog.last`. A stall within 30 minutes of that

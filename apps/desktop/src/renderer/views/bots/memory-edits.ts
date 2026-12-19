@@ -46,7 +46,7 @@ export function noteTree<T extends { name: string }>(notes: T[]): NoteFolder<T> 
 /** A note's file name, without its folders. */
 export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
-/** The most tokens a note should hold (`codync_mem::files::FILE_CAP`). */
+/** The most tokens a note should hold (`codync_mem::files::FILE_CAP`): recommended, the host only warns past it. */
 export const NOTE_CAP = 2000
 
 /** Estimated tokens (`codync_mem::tokens::estimate`): one per CJK character, one per four others. */
@@ -74,6 +74,7 @@ const WARNINGS: Record<string, string> = {
   full: 'Saved. MEMORY.md is over its size; dreaming will move detail into notes.',
   too_long: 'Saved. This line is long for MEMORY.md.',
   file_too_long: 'Saved. This note is over 2,000 tokens.',
+  no_description: 'Saved. This note has no description: add one saying when to read it.',
 }
 
 /** What a save's `warnings` tell the user, one sentence each. */

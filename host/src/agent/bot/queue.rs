@@ -85,7 +85,9 @@ impl Actor {
                     if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
                         self.answer_open_card(&entry_id, &choice, by.as_ref().map_or(Picked::User, Picked::App))
                     } else {
-                        self.decided(&entry_id, &choice, None, by.as_ref())
+                        // A kept card its question hasn't come back to yet keeps the press for it (`kept_cards`).
+                        self.hold_kept_question(&entry_id, &choice, by.as_ref())
+                            .unwrap_or_else(|| self.decided(&entry_id, &choice, None, by.as_ref()))
                     }
                 });
             }
@@ -111,7 +113,10 @@ impl Actor {
             }
             Cmd::TaskOver => {}
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
-            Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
+            Cmd::ShowAction { title, detail, action, reply } => {
+                reply.answer(|| self.show_action(&title, &detail, &action));
+            }
+            Cmd::CardSettled { entry_id } => self.card_settled(&entry_id),
             Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
                 // workflow steps still run, each in its own.
@@ -188,6 +193,8 @@ impl Actor {
                     || cfg.connectors != self.cfg.connectors
                     || cfg.computer != self.cfg.computer
                     || cfg.manage_team != self.cfg.manage_team
+                    // Claude Code reads its session settings when it starts (`agent::session_messaging`).
+                    || cfg.agent_messaging != self.cfg.agent_messaging
                     // The project's agent config is read when the agent starts (`agent::project_settings`).
                     || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
                     || memory_changed
@@ -350,6 +357,8 @@ impl Actor {
         for id in ids {
             self.answer_permission(&id, None).await;
         }
+        crate::actions::turn_stopped(&self.hub, &self.cfg.id);
+        self.action_cards.clear();
         if let (Some(c), Some(sid)) = (&self.conn, &self.turn_session) {
             let _ = c.acp.session(sid).cancel().await;
             let unspoken = self.agent_text.is_empty() && self.tools.is_empty() && matches!(self.seg, Seg::None);
@@ -537,9 +546,9 @@ impl Actor {
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
                     let question = turn.asked.question.clone();
-                    // What the message itself brings (a reply from a stricter side) holds the turn too.
+                    // What it brings (a reply from a stricter side) or reads there (`group::raised`) holds the turn too.
                     let hold = self.side_hold().map_or(turn.asked.hold, |side| side.joined(turn.asked.hold));
-                    self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });
+                    self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" }, hold);
                     self.hub.ceilings.hold(&self.cfg.id, hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);
@@ -763,14 +772,13 @@ impl Actor {
     /// Marks a turn in the bot's own chat as running across host restarts (see [`Self::resume_interrupted`]); a
     /// follow-up's turn is marked as one, with its place in its chain, and a held turn keeps its hold.
     pub(super) fn set_inflight(&self, on: bool) {
-        let (key, mark) = self.inflight_row(on);
-        if let Err(error) = self.hub.store.kv_set(&key, &mark) {
+        if let Err(error) = self.hub.store.update_entries_kv(&[], &[], &[], &[self.inflight_row(on)]) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the running turn");
         }
     }
 
-    /// The kv row [`Self::set_inflight`] saves, for a write that saves it with others.
-    pub(super) fn inflight_row(&self, on: bool) -> (String, String) {
+    /// The row [`Self::set_inflight`] saves, for a write that saves it with others.
+    pub(super) fn inflight_row(&self, on: bool) -> crate::store::Put {
         let turn = on.then(|| {
             let follow_up = (self.host_turn == Some(HostTurn::FollowUp))
                 .then(|| self.hub.routines.follow_up_chain(&self.cfg.id).unwrap_or(0));
@@ -778,7 +786,7 @@ impl Actor {
             let hold = held.access().is_ceiling().then_some(held);
             Inflight { started: now_ms(), follow_up, hold, own_row: self.own_row }
         });
-        Inflight::row(&self.cfg.id, turn)
+        Inflight::put(&self.cfg.id, turn)
     }
 }
 

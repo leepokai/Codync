@@ -114,10 +114,10 @@ fn index_line(file: &File) -> String {
             Ok(()) => text.clone(),
             Err(refusal) => format!("(description withheld: {refusal})"),
         },
-        None => "(no description)".into(),
+        None => "(no description: give it one saying when to read it)".into(),
     };
     let size = if file.tokens > FILE_CAP {
-        format!("{} tokens, over the {FILE_CAP} cap: shorten it", file.tokens)
+        format!("{} tokens, past the recommended {FILE_CAP}: condense or split it", file.tokens)
     } else {
         format!("{} tokens", file.tokens)
     };

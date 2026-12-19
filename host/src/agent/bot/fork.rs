@@ -65,13 +65,16 @@ impl Actor {
     }
 
     /// `conversation_turn`: a turn of this side session began, `by` a message (`message`), the user (`user`) or its agent
-    /// by itself (`self`); `round`: its turns in this session so far, bucketed.
-    pub(super) fn side_turn_began(&self, by: &str) {
+    /// by itself (`self`); `round`: its turns in this session so far, bucketed; `raised`: what it reads holds it (`hold`)
+    /// below its conversation's level.
+    pub(super) fn side_turn_began(&self, by: &str, hold: Hold) {
         let Some(conversation) = self.two_bot_conversation() else { return };
-        let level = crate::access::Level::of(conversation::level(&self.hub, &conversation, self.side())).word();
+        let access = conversation::level(&self.hub, &conversation, self.side());
+        let raised = hold.access() != access && crate::access::stricter(hold.access(), access) == hold.access();
+        let level = crate::access::Level::of(access).word();
         let round = chats::round(&self.hub.store, &self.cfg.id);
         let kind = conversation::kind(&self.hub, &conversation);
-        let properties = serde_json::json!({"kind": kind, "level": level, "round": round, "by": by});
+        let properties = serde_json::json!({"kind": kind, "level": level, "round": round, "by": by, "raised": raised});
         analytics::capture(
             &self.hub,
             analytics::Event::ConversationTurn,

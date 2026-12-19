@@ -65,7 +65,7 @@ pub use tasks::{
     Approval, FromGroup, Kind, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads,
     wire, working_threads,
 };
-pub use tasks::{rewrite_approvals, task_title, thread_of_task, thread_works};
+pub use tasks::{rewrite_approvals, task_title, thread_ended_by, thread_of_task, thread_works};
 pub use tell::{Passed, conclude, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, users_words, wake, went_on,
@@ -320,6 +320,7 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
+    thread.agent_messaging = cfg.agent_messaging;
     thread.harness_memory = cfg.harness_memory;
     thread.codync_memory = cfg.codync_memory;
     thread.remember_person = cfg.remember_person;
@@ -330,7 +331,7 @@ fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.mode = tasks::approval_of(cfg, tasks, thread).mode;
 }
 
-/// `cfg`'s fallbacks, computer use, Manage the team, compaction, memory switches or mode changed: its threads fall back the same way
+/// `cfg`'s fallbacks, computer use, Manage the team, the agent's own session messaging, compaction, memory switches or mode changed: its threads fall back the same way
 /// from their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
 /// away where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
 /// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves
@@ -419,6 +420,7 @@ fn align_threads(hub: &Hub) {
         .collect();
     if let Err(error) = hub.store.save_bots(&aligned) {
         tracing::warn!(error = format!("{error:#}"), "couldn't give threads their bots' settings");
+        analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Save);
     }
 }
 
@@ -646,7 +648,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
             next(hub);
         }
         Err(error) => {
-            host_error!(hub, "couldn't save a task's end", thread = %cfg.id, error = format!("{error:#}"));
+            host_error!(hub, "couldn't save a task's end", error: &error, thread = %cfg.id);
             next(hub);
         }
     }
@@ -671,8 +673,7 @@ pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) {
     match asked {
         Ok(true) => settled_event(hub, cfg, why, "asked"),
         Ok(false) => {}
-        Err(error) => host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id,
-            error = format!("{error:#}")),
+        Err(error) => host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id),
     }
 }
 
@@ -699,7 +700,7 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
         }
         Ok(None) => {}
         Err(error) => {
-            host_error!(hub, "couldn't end a task whose report never came", thread, error = format!("{error:#}"));
+            host_error!(hub, "couldn't end a task whose report never came", error: &error, thread);
         }
     }
 }
@@ -732,7 +733,7 @@ fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
         data[level::CARRIED] = true.into();
     }
     if let Err(error) = thread::post_to(hub, cfg, data) {
-        host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
+        host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id);
         return false;
     }
     true
@@ -1009,7 +1010,7 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
         let result = task.result.as_deref();
         crate::chat::group::work::ended(hub, bot, group, &task.id, &task.title, line, result);
         let stopped = Err(format!("its thread \"{}\" was stopped", task.title));
-        crate::chat::team::conversation::work_over(hub, bot, &group.id, &stopped);
+        crate::chat::team::conversation::work_over(hub, bot, &group.id, &stopped, codync_network::Access::Allow);
     }
 }
 
@@ -1040,7 +1041,7 @@ fn age(hub: &Hub, bot: &str) {
         Ok(())
     });
     if let Err(error) = aged {
-        host_error!(hub, "couldn't archive a bot's old threads", bot, error = format!("{error:#}"));
+        host_error!(hub, "couldn't archive a bot's old threads", error: &error, bot);
     }
 }
 
@@ -1082,7 +1083,7 @@ pub fn restore(hub: &Arc<Hub>) {
         if !lives(bot) {
             forget(hub, bot);
         } else if let Err(error) = pick_up(hub, bot, &asked) {
-            host_error!(hub, "couldn't pick up a bot's work", bot, error = format!("{error:#}"));
+            host_error!(hub, "couldn't pick up a bot's work", error: &error, bot);
         }
     }
     sources::settle_runs(hub);
@@ -1095,7 +1096,7 @@ pub fn restore(hub: &Arc<Hub>) {
 /// and the reports that never arrived are sent again. `asked`: the tasks whose thread waits for another bot's answer.
 fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
     age(hub, bot);
-    let (resumed, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
+    let (resumed, idle, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
         let recheck = worktree::recheck(tasks);
         // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
         // the background, which the task waits on), or waits on for another bot's answer (`team::restart`); when it
@@ -1109,14 +1110,24 @@ fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
         });
         let threads = |of: Vec<&Task>| of.into_iter().filter_map(|i| i.thread.clone()).collect::<Vec<_>>();
         let (resumed, cut_off) = (threads(resumed), threads(cut_off));
+        // Every thread no actor starts for here: cut off, or its task ended (a plan thread left open); read
+        // before a cut-off task that starts again is set aside, which takes its thread off it.
+        let mut idle: Vec<String> =
+            tasks.iter().filter_map(|i| i.thread.clone()).filter(|thread| !resumed.contains(thread)).collect();
+        idle.sort();
+        idle.dedup();
         // The reports that never arrived, before this start's own are added.
         let undelivered: Vec<Task> = tasks.iter().filter(|i| i.report.is_some()).cloned().collect();
         let failed: Vec<Over> = cut_off
             .iter()
             .filter_map(|thread| end_claimed(tasks, thread, Outcome::Failed(Failure::Restart, CUT_OFF.into())))
             .collect();
-        Ok((resumed, failed, undelivered, recheck))
+        Ok((resumed, idle, failed, undelivered, recheck))
     })?;
+    // No actor of theirs starts here to take a press on the card they left open (`Actor::reopen_card`).
+    for thread in &idle {
+        crate::chat::decision::expire_idle(hub, bot, thread);
+    }
     for (task, kept) in recheck {
         let owner = bot.to_owned();
         worktree::settle_then(hub, bot, &task, kept, None, move |hub| dispatch(hub, &owner));
@@ -1152,7 +1163,7 @@ fn ask_again(hub: &Arc<Hub>, bot: &str, cfg: &BotConfig) {
         Ok(ask_for_report(hub, cfg, why))
     });
     if let Err(error) = asked {
-        host_error!(hub, "couldn't ask a thread for its report again", thread = %cfg.id, error = format!("{error:#}"));
+        host_error!(hub, "couldn't ask a thread for its report again", error: &error, thread = %cfg.id);
     }
 }
 
@@ -1179,6 +1190,31 @@ pub fn entries(hub: &Hub, bot: &str, id: &str, limit: i64) -> Result<Value> {
 mod tests {
     use super::*;
 
+    /// A box that won't save says what SQLite ran into, never only that it failed (`HostError` `cause`).
+    #[test]
+    fn a_task_end_that_wont_save_is_reported_with_its_cause() {
+        let dir = std::env::temp_dir().join(format!("codync-work-cause-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let db = dir.join("t.db");
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("an identity");
+        let hub = Hub::new(Store::open(&db).expect("a store"), "cause-test".into(), identity, "test".into(), 0);
+        let cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        rusqlite::Connection::open(&db)
+            .expect("open")
+            .execute_batch("ALTER TABLE kv RENAME TO kv_gone")
+            .expect("broken");
+
+        finished(&hub, &thread, Outcome::Done(Some("All green.".into())));
+
+        let reports = hub.analytics.take_reports();
+        let report =
+            reports.iter().find(|r| r.value == "couldn't save a task's end").expect("the failure was reported");
+        assert_eq!(report.cause, Some("sqlite:error"));
+    }
+
     #[test]
     fn at_host_start_a_task_ended_over_a_week_ago_leaves_the_box_for_the_archive() {
         use crate::chat::calls::context::tests::{bot, hub};
@@ -1197,6 +1233,28 @@ mod tests {
         let ids = |tasks: Vec<Task>| tasks.into_iter().map(|i| i.id).collect::<Vec<_>>();
         assert_eq!(ids(tasks::load(&hub.store, "b1")), ["new"]);
         assert_eq!(ids(archive::recent(&hub.store, "b1", 0, 10)), ["old"]);
+    }
+
+    /// A plan thread whose task ended left its `request_decision` card open: no actor of it starts with the next host
+    /// to take a press, so the card expires instead of refusing every press.
+    #[test]
+    fn at_host_start_a_card_of_a_thread_whose_task_ended_expires() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), plan: true, ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        let tasks = json!([{"id": "a", "title": "a", "brief": "x", "status": "done", "order": 0, "createdAt": 0,
+            "endedAt": now_ms(), "thread": "thread-1"}]);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+        let card = json!({"decision": true, "text": "Pick?", "choices": ["A", "B"], "status": "pending",
+            "asker": "tool"});
+        let lane = crate::store::Lane { chat: "thread-1".into() };
+        let card = hub.add_entry(&lane, crate::store::EntryKind::Notice, 1, &card).expect("card");
+
+        pick_up(&hub, "b1", &HashSet::new()).expect("picked up");
+        assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired");
     }
 
     /// A thread's Codync worktree counts as the project the host made it of for folder trust (`agent::folder_trust`),
@@ -1259,6 +1317,32 @@ mod tests {
         assert_eq!(approvals().as_deref(), Some("plan"));
     }
 
+    /// A thread left with another mode than its bot's is put right once at host start, and the next start finds
+    /// nothing to put right: before 2.65.0 its turn stored a stand-in mode again, so every start counted it
+    /// (`approvals_sync_failed` `stale`; the thread's turn is `fallback_e2e::a_threads_stand_in_mode_is_not_stored_on_it`).
+    #[test]
+    fn a_thread_put_right_at_one_host_start_is_not_put_right_again_at_the_next() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig {
+            id: "thread-1".into(),
+            thread_of: Some("b1".into()),
+            mode: Some("agent-full-access".into()),
+            ..cfg.clone()
+        };
+        hub.store.save_bot(&thread).expect("saved");
+
+        align_threads(&hub);
+        align_threads(&hub);
+
+        let stale = hub.analytics.take_events().into_iter().filter(|e| e["event"] == "approvals_sync_failed").count();
+        assert_eq!(stale, 1, "put right once");
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        assert_eq!(row.mode.as_deref(), Some("bypassPermissions"));
+    }
+
     /// A group chat follows its member as `group::chats::sync` gives it, not Thread settings: at host start it kept
     /// being set to the threads' mode, which its next room turn set back (`approvals_sync_failed` `stale` each start).
     #[test]
@@ -1297,6 +1381,22 @@ mod tests {
         let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
         assert!(!crate::chat::memory::on(&row), "Codync's memory went off for the thread too");
         assert!(!row.remember_person);
+    }
+
+    #[test]
+    fn a_threads_agent_messaging_follows_its_bots() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let allowed = BotConfig { agent_messaging: true, ..cfg };
+        hub.store.save_bot(&allowed).expect("saved");
+        bot_changed(&hub, &allowed);
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        // One switch for every session of the bot's, so they keep one tool list and share Claude's prompt cache.
+        assert!(row.agent_messaging);
     }
 
     #[test]

@@ -170,6 +170,8 @@ pub struct Bot {
     pub slow_near_limit: Option<Brake>,
     /// Bot-to-bot work without the user pauses near the usage limit (`pauseNearLimit`); `None` from a host without it.
     pub pause_near_limit: Option<Brake>,
+    /// The agent's own session messaging allowed (`agentMessaging`); `None` for an agent with none Codync can close.
+    pub agent_messaging: Option<bool>,
     /// Its limits on runaway work (`limits`): those the host has (a group's too); empty from a host before them.
     pub limits: BTreeMap<LimitKey, Limit>,
     /// Its folder is in a git repository: where `thread_worktrees` matters.
@@ -442,6 +444,7 @@ impl Bot {
             thread_worktrees: v["threadWorktrees"].as_bool(),
             slow_near_limit: Brake::parse(v, "slowNearLimit"),
             pause_near_limit: Brake::parse(v, "pauseNearLimit"),
+            agent_messaging: v["agentMessaging"].as_bool(),
             limits: parse_limits(&v["limits"]),
             git_repo: v["gitRepo"] == true,
             git_installed: v["gitInstalled"] != false,

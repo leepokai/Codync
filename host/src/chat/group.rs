@@ -234,9 +234,9 @@ async fn ask_member(
             crate::analytics::errors::host_error!(
                 hub,
                 "couldn't ready a group chat",
+                error: &error,
                 group = group.id,
-                member = member.id,
-                error = format!("{error:#}")
+                member = member.id
             );
             let text = format!("{} couldn't answer here: {error:#}", member.name);
             let data = serde_json::json!({"text": text, "style": NoticeStyle::Error});
@@ -385,12 +385,30 @@ pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
     let group = group(hub, &turn.lane.chat)?;
     let members = members(hub, &group);
     let me = members.iter().find(|m| m.id == me).ok_or_else(|| anyhow!("no longer in the group"))?;
+    if group.conversation.is_some() {
+        turn.asked.hold = raised(hub, &turn.lane, &me.id, turn.fresh, turn.asked.hold)?;
+    }
     (turn.prompt, turn.shown) =
         ask(hub, &group, &members, me, &turn.lane, (turn.fresh, turn.asked.hold), turn.asked.lead.as_deref())?;
     if turn.asked.kind == TurnKind::Room {
         turn.answers = answers(&since_last_user_message(hub, &turn.lane)?);
     }
     Ok(())
+}
+
+/// `hold` made as strict as every message `me`'s side session is about to read in its conversation, quoted ones
+/// included: it reads all their words, so the turn is held as each one is.
+fn raised(hub: &Hub, lane: &Lane, me: &str, fresh: bool, hold: Hold) -> Result<Hold> {
+    let lines = unread(hub, lane, me, fresh)?;
+    let quotes = lines.iter().filter_map(|e| hub.store.entry(e.data["replyTo"]["id"].as_str()?));
+    Ok(lines.iter().map(held_at).chain(quotes.map(|e| held_at(&e))).fold(hold, |h, at| h.joined(Hold::message(at))))
+}
+
+/// The messages in `lane` a turn of `me`'s shows: those since it last spoke; a `fresh` session, which knows nothing of
+/// the room yet, reads the recent ones, said by it or not.
+fn unread(hub: &Hub, lane: &Lane, me: &str, fresh: bool) -> Result<Vec<Entry>> {
+    let seen = if fresh { 0 } else { hub.store.last_spoke(lane, me) };
+    hub.store.messages_after(lane, seen, HISTORY_LINES)
 }
 
 pub(super) fn group(hub: &Hub, id: &str) -> Result<BotConfig> {
@@ -607,18 +625,16 @@ fn member_prompt(
         out.push(work);
         out.push(String::new());
     }
-    // A new session knows nothing of the room yet: it reads the recent lines, said by it or not.
-    let seen = if fresh { 0 } else { spoke };
-    let lines = hub.store.messages_after(lane, seen, HISTORY_LINES)?;
+    let lines = unread(hub, lane, &me.id, fresh)?;
     let room = Element::new(Tag::GroupChat).attr("name", &group.name).attr("with", &peer_names);
     let room = if lines.is_empty() {
         room.ours("No new messages in the room since your last turn.")
     } else {
-        // A side session reads every word of its conversation: it is held to that conversation's level itself.
+        // A side session reads every word of its conversation: its turn is held as strictly as each ([`raised`]).
         let reading = group.conversation.is_none().then_some(hold);
         let withheld = lines.iter().filter(|e| !covers(reading, e)).count();
         if withheld > 0 {
-            let properties = serde_json::json!({"count": withheld, "conversation": group.conversation.is_some()});
+            let properties = serde_json::json!({"count": withheld});
             let properties = properties.as_object().cloned().unwrap_or_default();
             crate::analytics::capture(hub, crate::analytics::Event::RoomWordsWithheld, properties);
         }
@@ -656,16 +672,19 @@ fn member_prompt(
 const WITHHELD: &str = "(A message held to a lower level by the user's access rules: it gets a turn of its own.)";
 
 /// Whether a room turn held by `reading` (none: a side session, which reads all of its conversation) may read the
-/// words of room message `e`: held as strictly as the turn that wrote it (`work::level::FIELD`; a word this host
-/// doesn't know holds as Ask).
+/// words of room message `e`: held as strictly as the turn that wrote it ([`held_at`]).
 fn covers(reading: Option<Hold>, e: &Entry) -> bool {
+    let Some(hold) = reading else { return true };
+    let access = hold.access();
+    crate::access::stricter(held_at(e), access) == access
+}
+
+/// The level room message `e` is held to: that of the turn that wrote it; a word this host doesn't know is Ask.
+fn held_at(e: &Entry) -> codync_network::Access {
     use crate::access::Level;
     use codync_network::Access;
-    let Some(hold) = reading else { return true };
     let word = e.data[crate::chat::work::level::FIELD].as_str();
-    let held = word.map_or(Access::Allow, |w| Level::parse(w).map_or(Access::Ask, Level::ceiling));
-    let access = hold.access();
-    crate::access::stricter(held, access) == access
+    word.map_or(Access::Allow, |w| Level::parse(w).map_or(Access::Ask, Level::ceiling))
 }
 
 /// What the user's message `e` quotes (`replyTo`), as a turn held by `hold` reads it: of a message held further,

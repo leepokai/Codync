@@ -149,3 +149,28 @@ async fn an_agent_that_cant_start_says_why() {
     let error = serve::start(&spec, &dir.join("b.sock")).err().expect("no such folder");
     assert!(format!("{error:#}").contains("starting `true`"), "{error:#}");
 }
+
+/// Like an adapter in the OS sandbox: it runs its CLI in a session of its own and can't note it. It never exits by
+/// itself, so its time runs out.
+#[tokio::test]
+async fn what_an_adapter_runs_in_another_session_stops_with_it() {
+    let dir = shim_dir();
+    let socket = dir.join("s.sock");
+    let script = dir.join("adapter.py");
+    let adapter = "import subprocess, time\n\
+        cli = subprocess.Popen(['sleep', '120'], start_new_session=True)\n\
+        open('cli.pid', 'w').write(str(cli.pid))\n\
+        time.sleep(120)\n";
+    std::fs::write(&script, adapter).expect("adapter script");
+    let spec = Spec { command: format!("python3 {}", script.display()), cwd: dir.display().to_string(), env: vec![] };
+    let (agent, listener) = serve::start(&spec, &socket).expect("shim starts");
+    tokio::spawn(agent.run(listener));
+    let noted = || std::fs::read_to_string(dir.join("cli.pid")).unwrap_or_default().parse::<u32>().ok();
+    assert!(until(|| noted().is_some()).await, "the adapter runs its CLI");
+    let cli = noted().expect("a pid");
+    assert!(alive(cli));
+    super::kill(&socket).await;
+    // Ended by then; whoever adopted it may still have to reap it.
+    assert!(until(|| !alive(cli)).await, "it stops with its adapter");
+    assert!(sockets(&dir).is_empty(), "neither a socket nor a record is left");
+}

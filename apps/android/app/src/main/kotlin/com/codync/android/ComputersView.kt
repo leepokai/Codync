@@ -150,7 +150,7 @@ private fun CardRows.computerRows(state: AppState, store: AppStore, inAccount: B
     }
     if (state.connection !is LinkState.Ready && state.offersWorkflows) row { WorkflowsComputerRow(state, online = false, action = {}) }
     if (BuildConfig.PUSH_CONFIGURED) row {
-        ComputerNotificationsRow(state.computer.notificationLevel, state.notificationLevels, store::notificationLevel)
+        ComputerNotificationsRow(state.computer.notificationLevel, state.hello?.let { state.notificationLevels }, store::notificationLevel)
     }
     row { ConnectionRow(state.computer, store) }
     if (canAddToAccount(signedIn, state)) row { AddToAccount(store) }

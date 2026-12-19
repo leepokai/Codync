@@ -48,7 +48,11 @@ impl Grant {
     /// calls `teamCall` as its app (`chat::team::app_call`).
     pub(crate) fn allows(&self, method: &str) -> bool {
         // `mcpListing`: what the bot's chat got from a connector or project server, which its session lists in its place.
-        let servers = matches!(method, "chatCall" | "memoryCall" | "computerCall" | "computerTools" | "mcpListing");
+        // `awaitAction`: what one of its own calls did, after the host restarted under it.
+        let servers = matches!(
+            method,
+            "chatCall" | "memoryCall" | "computerCall" | "computerTools" | "mcpListing" | "awaitAction"
+        );
         match self.kind {
             Kind::Plan => servers,
             Kind::App => servers || matches!(method, "workflowCall" | "teamCall"),

@@ -395,7 +395,7 @@ fn a_bot_edit_names_the_settings_it_changes() {
     let stored: BotConfig =
         serde_json::from_value(json!({"id": "b1", "name": "Ada", "backend": "codex", "cwd": "/tmp", "model": "gpt-5"}))
             .unwrap();
-    let patch = json!({"id": "b1", "name": "Ada", "model": "gpt-6", "pinned": true, "harnessMemory": null,
+    let patch = json!({"id": "b1", "name": "Ada", "model": "gpt-6", "pinned": true, "harnessMemory": null, "agentMessaging": null,
         "sharedMemory": true, "secret": "x", "createdAt": 5});
     assert_eq!(changed_fields(&stored, &patch), ["model", "pinned", "sharedMemory"]);
     assert_eq!(changed_fields(&stored, &json!({"id": "b1", "name": "Ada"})), Vec::<String>::new());

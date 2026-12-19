@@ -255,9 +255,9 @@ async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart() {
             if shims == "on" {
                 let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
                 let hours_ago = chrono::Utc::now().timestamp_millis() - 2 * 60 * 60 * 1000;
-                let aged =
-                    "UPDATE kv SET v = ?1 || substr(v, instr(v, ' ')) WHERE k LIKE 'turn.inflight.%' AND v LIKE '% %'";
-                assert_eq!(db.execute(aged, [hours_ago.to_string()]).unwrap(), 1);
+                let aged = "UPDATE durable SET value = json_set(value, '$.started', ?1)
+                    WHERE kind = 'turn' AND (json_extract(value, '$.own_row') OR json_extract(value, '$.hold') IS NOT NULL)";
+                assert_eq!(db.execute(aged, [hours_ago]).unwrap(), 1);
             }
         })
         .await;

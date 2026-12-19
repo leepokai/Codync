@@ -45,6 +45,8 @@ test('picking Browser or Terminal again opens another tab', async () => {
     // Closing a terminal's tab ends its shell.
     const [, second] = (await page.evaluate(() => JSON.parse(localStorage.getItem('panelLayout') ?? '[]')) as { tabs: string[] }[])[0]!.tabs
     const { term } = await api<{ term: string }>(page, 'botTerminal', { botId, tab: second })
+    // A narrow tab (a small window: Windows CI's) shows its close button only while hovered, as a user's pointer does.
+    await tabs.nth(1).hover()
     await panel.getByRole('button', { name: 'Close Terminal 2', exact: true }).click()
     await expect(tabs).toHaveText(['Terminal', 'Browser', 'Browser 2'])
     await expect.poll(() => api(page, 'termInput', { term, data: btoa('x') }).then(() => 'open', () => 'gone')).toBe('gone')

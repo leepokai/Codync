@@ -129,6 +129,55 @@ fn recheck<'a>(hub: &Hub, bot: &str, call: super::lock::Call<'a>) -> Result<supe
     Ok(call)
 }
 
+/// A bot of another computer using this one's screen under its grant (`remote_work`): `session` is
+/// `<bot>@<its computer's network key>`, `name` how this computer's users see it ("lead on laptop").
+pub struct Elsewhere<'a> {
+    pub session: &'a str,
+    pub name: &'a str,
+    /// It may only look (a plan thread there).
+    pub looks_only: bool,
+}
+
+/// The computer tools another computer's bot gets here: never `type_login` (saved logins stay on their own computer).
+pub async fn computer_tools_elsewhere(hub: &Arc<Hub>, looks_only: bool) -> Value {
+    let backend = backend();
+    let mut tools = match backend {
+        Backend::Driver => cua::tools(&hub.screen).await,
+        #[cfg(target_os = "linux")]
+        Backend::Helper => helper_tools::tools(),
+    };
+    if looks_only {
+        tools.retain(|tool| tool["name"].as_str().is_some_and(|name| reads(backend, name)));
+    }
+    json!({"tools": tools})
+}
+
+/// Runs one computer tool for another computer's bot, whose grant `remote_work` checked: the same tools, lock and
+/// driver as a local bot's, with its own driver session.
+pub async fn computer_elsewhere(hub: &Arc<Hub>, who: &Elsewhere<'_>, name: &str, args: Value) -> Result<Value> {
+    let backend = backend();
+    if name == TYPE_LOGIN {
+        bail!("`{TYPE_LOGIN}` isn't offered on another computer: saved logins stay on the bot's own computer.");
+    }
+    if matches!(backend, Backend::Driver) && !cua::offered(name) {
+        bail!("unknown computer tool `{name}`");
+    }
+    let read_only = reads(backend, name);
+    if !read_only && who.looks_only {
+        bail!("A plan thread may only look at the computer: `{name}` would change something.");
+    }
+    if !hub.screen.computer_use() {
+        crate::analytics::computer_refused(hub, "screen_off", backend.name());
+        bail!("Computer access isn't set up on this computer: someone at it turns it on in Codync there.");
+    }
+    let _call = super::lock::take_from_elsewhere(hub, who.session, who.name, read_only).await?;
+    match backend {
+        Backend::Driver => cua::call(&hub.screen, who.session, name, args).await,
+        #[cfg(target_os = "linux")]
+        Backend::Helper => helper_tools::run(&hub.screen, name, args).await,
+    }
+}
+
 /// Runs one `computer` tool for `bot`: `{content, isError?}` for the agent.
 pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Result<Value> {
     let backend = backend();

@@ -393,6 +393,7 @@ impl Hub {
     pub fn end_turn(&self, bot_id: &str) {
         self.team.end_turn(bot_id);
         self.screen.release(bot_id);
+        crate::remote_work::screen::turn_ended(self, bot_id);
     }
 
     /// Whether `bot_id`'s actor runs.

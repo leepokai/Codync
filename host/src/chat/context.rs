@@ -345,7 +345,7 @@ fn assemble(
     memory: bool,
     notes: Option<String>,
 ) -> String {
-    sections.push(section("When your context is summarized", codync_mem::compaction::KEEP));
+    sections.push(section("When your context is summarized", &keep_list()));
     let memory = if memory && crate::chat::memory::on_as_saved(store, cfg) {
         Some(crate::chat::memory::opening(store, &cfg.as_owner()))
     } else {
@@ -365,6 +365,33 @@ fn assemble(
         memory.filter(|m| !m.is_empty()).map(|m| tagged(Tag::BotMemory, m)),
     ];
     parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n")
+}
+
+/// The tags whose content Codync gives the agent again after a compaction: its instructions, who the bot is, its
+/// skills and memory, their updates and Codync's own notes. A summary leaves them out.
+const GIVEN_AGAIN: &[Tag] = &[
+    Tag::CodyncInstructions,
+    Tag::AgentProfile,
+    Tag::BotProfile,
+    Tag::BotSkills,
+    Tag::BotMemory,
+    Tag::MemoryUpdate,
+    Tag::AgentProfileUpdate,
+    Tag::CodyncNote,
+];
+
+/// What a summary keeps and leaves out, the same for every agent: Claude's `/compact`, Codex's `compact_prompt` and
+/// the opening (for an agent whose compact command takes no text, or a compaction the harness starts itself). The
+/// tags are named bare, as the opening names its tags, so the opening's escaping leaves them as written. Guidance,
+/// not a guarantee: the instructions given again still say they replace earlier ones.
+pub fn keep_list() -> String {
+    let names: Vec<&str> = GIVEN_AGAIN.iter().map(|tag| tag.name()).collect();
+    let (last, rest) = names.split_last().expect("GIVEN_AGAIN names tags");
+    format!(
+        "{} Leave out what Codync's {} and {last} tags hold: Codync gives them to you again after the summary.",
+        codync_mem::compaction::KEEP,
+        rest.join(", ")
+    )
 }
 
 /// What the bot's own chat is told of its other conversations.
@@ -748,6 +775,17 @@ mod tests {
         let (text, _) = profile_update(&store, &first, &renamed).expect("its name changed");
         let text = text.expect("something to say");
         assert!(!text.contains("projects") && !text.contains("add_task"), "a thread runs no tasks: {text}");
+    }
+
+    #[test]
+    fn a_summary_leaves_out_what_codync_gives_again_and_the_opening_says_so_as_written() {
+        let keep = keep_list();
+        for tag in GIVEN_AGAIN {
+            assert!(keep.contains(tag.name()), "{} named: {keep}", tag.name());
+        }
+        assert!(keep.starts_with(codync_mem::compaction::KEEP), "{keep}");
+        let system = render(&store(), &cfg("Reporter", ""));
+        assert!(system.contains(&keep), "the opening carries it unescaped: {system}");
     }
 
     #[test]

@@ -57,7 +57,7 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
 /// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;
 /// and the size the user set, where Codex compacts on its own.
 pub(super) fn codex_config(cfg: &BotConfig) -> Value {
-    let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
+    let mut config = json!({"compact_prompt": crate::chat::context::keep_list()});
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         config["model_auto_compact_token_limit"] = tokens.into();
     }
@@ -757,7 +757,7 @@ mod tests {
         };
         let limit = |c: Value| codex_config(&bot(c))["model_auto_compact_token_limit"].clone();
         assert_eq!(limit(json!(300_000)), 300_000);
-        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], codync_mem::compaction::KEEP);
+        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], crate::chat::context::keep_list());
         for agents_own in [json!("off"), json!("early"), json!("nearLimit")] {
             assert_eq!(limit(agents_own.clone()), Value::Null, "{agents_own}: the user's Codex setting");
         }

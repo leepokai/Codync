@@ -177,7 +177,7 @@ impl Actor {
     /// lists for that, if any ([`codync_agent::compaction::command`]).
     fn compact_command(&self) -> Option<String> {
         match self.adapter() {
-            Adapter::Claude => Some(format!("/compact {}", rules::KEEP)),
+            Adapter::Claude => Some(format!("/compact {}", context::keep_list())),
             Adapter::Codex => Some("/compact".into()),
             Adapter::Other => {
                 let listed = super::commands::listed(&self.hub.store, &self.cfg, &self.cfg.backend);

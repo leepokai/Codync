@@ -413,10 +413,12 @@ Each phase is its own PR into `dev`, through after-code-change.
      session's modes were kept stops its agent first, then the turn resumes).
    - An entry and the actor row are separate writes. A host killed between them leaves the line unacked and the next
      host reads it again, so the entry a line makes (reply text, a thought, a tool call, a plan) has an id made of its
-     shim and line number (`Acp::line`, `Actor::add_said`): the line finds it instead of adding a second. An approval
-     card in that window is still shown again: the first one expires as the host starts, beside the new one.
-   - Write volume, measured on one host: a 5 s turn streaming 118 chunks with 5 tool calls writes 23 actor rows (and
-     the 2 turn rows it wrote before); a quiet 5 s turn writes 3. Every write is one row by key; nothing scans a table.
+     shim, line number and kind (`Acp::line`, `Actor::add_said`): the line finds it instead of adding a second. An approval
+     card in that window would still be shown again, the first expiring as the host starts (read from the code, not
+     shown by a test).
+   - Write volume, measured on one host (SQLite triggers counting `durable` writes): a 5 s turn streaming 155 chunks
+     with 7 tool calls writes 30 actor rows (and 2 turn rows); a quiet 5 s turn writes 6. Every write is one row by key;
+     nothing scans a table.
    - Windows has no shim: its agents stop with the host and their turns resume, as before.
 4. **Everything else**, kind by kind: ceilings, remote waits, assistant replies, memory write credit, the network
    outbox and dedupe, sign-ins in progress (short-lived, with expiry), the remaining kv families onto `Durable`. The
@@ -425,8 +427,8 @@ Each phase is its own PR into `dev`, through after-code-change.
 ## Risks
 
 - **Write volume.** Writing on change adds SQLite writes on hot paths (streaming, tool updates). Mitigation: the actor
-  row is written at the existing flush points, never per chunk, and only when it changed. Measured in 3(b): about 4
-  writes a second while a turn streams with tool calls, under 1 when it's quiet; WAL kept.
+  row is written at the existing flush points, never per chunk, and only when it changed. Measured in 3(b): about 6
+  writes a second while a turn streams with tool calls, about 1 when it's quiet; WAL kept.
 - **`synchronous=NORMAL` can lose the last commits on a power loss** (never on a process crash, with WAL). Accepted: a
   power loss also stops the agents, and the turn resumes the old way. The risk that matters is an external effect done
   while its `done` was lost; the `executing` check by idempotency key covers it.

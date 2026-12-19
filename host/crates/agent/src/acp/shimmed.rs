@@ -363,7 +363,13 @@ fn read_shim(
         // The agent is gone: its waiters fail as `FailureKind::Exited`.
         pending.locked().clear();
         let stderr_tail = tail.iter().cloned().collect::<Vec<_>>().join("\n");
-        let _ = inbox.send(Incoming::Closed { stderr_tail });
+        {
+            // Counted as a message no line made, so the inbox and the numbers still match message for message.
+            let mut numbers = numbers.locked();
+            if inbox.send(Incoming::Closed { stderr_tail }).is_ok() {
+                numbers.read(0, Dispatched::Queued);
+            }
+        }
         closed.send_replace(true);
     })
 }
@@ -422,6 +428,20 @@ mod tests {
         assert_eq!(numbers.taken(2), None, "a request sent again");
         assert_eq!(numbers.taken(1), Some(5));
         assert_eq!(numbers.taken(0), Some(6));
+    }
+
+    /// The agent ending puts a message no line made in the inbox: the lines before it keep their own numbers.
+    #[test]
+    fn a_close_behind_unread_lines_leaves_their_numbers_alone() {
+        let mut numbers = Numbers::default();
+        numbers.read(5, Dispatched::Queued);
+        numbers.read(6, Dispatched::Queued);
+        // `Closed`, as `read_shim` counts it.
+        numbers.read(0, Dispatched::Queued);
+        assert_eq!(numbers.taken(2), Some(5));
+        assert_eq!(numbers.taken(1), Some(6));
+        assert_eq!(numbers.taken(0), None, "the close is no line");
+        assert_eq!(numbers.handled(1, None), 6, "nothing after the last line holds it back");
     }
 
     /// Consumed updates before a prompt's answer still advance `handled`, while the answer line itself stays unacked

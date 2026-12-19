@@ -838,14 +838,15 @@ impl Actor {
         self.hub.add_entry(&self.lane, kind, turn, &data)
     }
 
-    /// [`Self::add`] for what the agent's line being handled makes (one entry at most). A host killed before the actor
-    /// row recorded the line has the next one read it again: it finds the entry instead of adding a second.
+    /// [`Self::add`] for what the agent's line being handled makes (one entry of each kind at most). A host killed
+    /// before the actor row recorded the line has the next one read it again: it finds the entry instead of adding a
+    /// second.
     fn add_said(&self, kind: EntryKind, turn: i64, mut data: Value) -> Option<Entry> {
         let Some(line) = self.conn.as_ref().and_then(|conn| conn.acp.line(&conn.rx)) else {
             return self.add(kind, turn, data);
         };
         self.sign(kind, &mut data);
-        match self.hub.add_entry_once(&line, &self.lane, kind, turn, &data) {
+        match self.hub.add_entry_once(&format!("{line}-{}", kind.as_str()), &self.lane, kind, turn, &data) {
             Ok((entry, _)) => Some(entry),
             Err(error) => {
                 tracing::error!(bot = %self.cfg.id, error = format!("{error:#}"), kind = kind.as_str(), "couldn't save what the agent said");

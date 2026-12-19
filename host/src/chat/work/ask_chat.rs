@@ -1,5 +1,5 @@
 //! A thread asks its bot a question (`ask_chat`): a message of their conversation
-//! (docs/plans/conversations.md#who-talks-from-where). Asynchronous, as all talk between agents is
+//! (docs/features/conversations.md#who-talks-from-where). Asynchronous, as all talk between agents is
 //! (docs/architecture/conversation-runtime.md): the call hands the question over and returns at once. It goes to the
 //! bot's side session in the conversation the task came from (one of two bots'), else in the (bot, thread)
 //! conversation, opened when the bot handed the task out or here for a thread the user or an outside app started
@@ -24,8 +24,9 @@ use crate::chat::team::conversation::{self, Lead, Link};
 use crate::chat::team::{Hold, RequestStatus};
 use crate::hub::Hub;
 use crate::prompt::Tag;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, EntryKind, Lane};
 use anyhow::Result;
+use codync_network::Access;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -71,6 +72,23 @@ fn add_rows(hub: &Hub, owner: &BotConfig, thread: &str, task: &Task, conversatio
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// Writes `question` into `conversation` as `thread`'s words, kept at the level they carry: whoever reads them there
+/// later is held as far. Between two bots the thread is no side, so the message names it (`data.fromThread`).
+fn say(hub: &Hub, conversation: &str, thread: &str, question: &str, carried: Access) {
+    let mut data = json!({"text": question, "final": true, "author": thread});
+    if carried.is_ceiling() {
+        msg_level::stamp(&mut data, carried);
+    }
+    let a_side = conversation::get(&hub.store, conversation).is_some_and(|c| c.members.iter().any(|m| m == thread));
+    if !a_side && let Some(asker) = super::thread_reply::asking(hub, thread) {
+        data[super::peer::FROM] = json!(asker);
+    }
+    let turn = hub.store.max_turn(conversation) + 1;
+    if hub.add_entry(&Lane::main(conversation), EntryKind::Agent, turn, &data).is_none() {
+        tracing::warn!(thread, "couldn't show a thread's question in its conversation");
+    }
 }
 
 /// Shows on its `rows` where a question stands; one that is over stays so.
@@ -213,6 +231,7 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
         show(hub, &asked.rows, RequestStatus::Failed);
         return Err(Refused::error("ended", "your task ended: nothing was asked".to_owned()));
     }
+    say(hub, &group, thread, question, hold.without_row());
     let prompt = prompts::question(&task, question);
     crate::chat::group::speak::question(hub, &group, &owner.id, prompt, task.hops, hold, asked);
     msg_level::record_cross_domain(hub, task.started_by.as_ref(), None, "ask_chat", Level::of(hold.carried), "sent");
@@ -324,7 +343,6 @@ mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::team::control::clients;
-    use codync_network::Access;
 
     fn boxed(hub: &Hub) {
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
@@ -396,6 +414,25 @@ mod tests {
         clients::let_in(&hub.store, &[], &[]);
         let refused = level(&hub, "thread-x", &owner, of("x")).expect_err("no longer let in");
         assert_eq!(refused.downcast_ref::<Refused>().map(|r| r.category), Some("denied"));
+    }
+
+    #[test]
+    fn a_question_is_a_message_of_the_conversation_at_the_level_it_carries() {
+        let hub = hub();
+        boxed(&hub);
+        let said = |conversation: &str| {
+            let said = hub.store.messages_after(&Lane::main(conversation), 0, 10).expect("read");
+            said.last().expect("the question").data.clone()
+        };
+        let own = conversation::handed(&hub, "b1", "thread-1", "i1").expect("opened").id;
+        say(&hub, &own, "thread-1", "Which folder?", Access::Allow);
+        assert_eq!(said(&own), json!({"text": "Which folder?", "final": true, "author": "thread-1"}));
+        say(&hub, &own, "thread-1", "And which file?", Access::Ask);
+        assert_eq!(said(&own)[msg_level::FIELD], "ask");
+        // Between two bots the thread is no side: the message says whose it is.
+        say(&hub, "pair", "thread-1", "Which folder?", Access::Allow);
+        let from = said("pair")[super::super::peer::FROM].clone();
+        assert_eq!((&from["taskId"], &from["title"], &from["botId"]), (&json!("i1"), &json!("Docs"), &json!("b1")));
     }
 
     #[tokio::test]

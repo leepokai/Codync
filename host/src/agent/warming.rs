@@ -75,7 +75,7 @@ pub async fn apply(hub: &Hub, cfg: &BotConfig, env: &mut Vec<(String, String)>) 
         "state": state.map_or("unknown", |(on, _)| if on { "on" } else { "off" }),
         "from": if state.is_none_or(|(_, agent)| agent) { "agent" } else { "bot" },
     });
-    crate::analytics::cache_warming_applied(hub, p);
+    crate::analytics::cache_warming_applied(hub, &p);
 }
 
 #[cfg(test)]

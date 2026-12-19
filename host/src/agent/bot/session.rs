@@ -537,7 +537,7 @@ impl Actor {
     fn instruct(&self, params: &mut Value, instructions: Instructions, system: &str) {
         match instructions {
             Instructions::ClaudeMeta => {
-                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system, self.idle_own())
+                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system, self.idle_own());
             }
             Instructions::SystemPrompt => params["systemPrompt"] = system_prompt(system),
             Instructions::FirstMessage => {}

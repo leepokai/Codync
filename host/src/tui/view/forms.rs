@@ -6,7 +6,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
 use super::super::app::{
-    App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Scope, Threads, tilde,
+    AgentSwitch, App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Scope, Threads, tilde,
 };
 use super::super::l10n::{fill, tr};
 use super::super::manage::Page;
@@ -44,6 +44,17 @@ fn folder_name(path: &str) -> String {
 /// A switch field's value.
 fn switch(on: bool) -> &'static str {
     if on { "◉ On   ○ Off" } else { "○ On   ◉ Off" }
+}
+
+/// A switch the user's agent settings may decide: the bot's own, or theirs read only with a note ("—" where they don't
+/// say).
+fn agent_switch_value(s: Option<AgentSwitch>) -> String {
+    match s {
+        Some(AgentSwitch::Agent(on)) => {
+            format!("{}  · {}", on.map_or("—", switch), tr("from your agent's settings"))
+        }
+        s => switch(s.and_then(AgentSwitch::on) == Some(true)).to_owned(),
+    }
 }
 
 /// A usage brake's value: the switch, then the percent it starts at while it's on.
@@ -200,6 +211,10 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             };
             [about.into_owned(), sizes].join(" ").trim_end().to_owned()
         }
+        Field::IdleCompaction => tr("Recommended. Summarizes a long chat before its cache expires.").into_owned(),
+        Field::CacheWarming => {
+            tr("Recommended off. The agent's own requests to keep its cache, which use your plan.").into_owned()
+        }
         Field::ThreadWorktrees => {
             tr("Threads that work at once in this repository each get their own branch.").into_owned()
         }
@@ -311,6 +326,8 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Permissions(Scope::Threads) => "Threads' permissions",
             Field::Compaction(Scope::Chat) => "Summarize",
             Field::Compaction(Scope::Threads) => "Threads' summarize",
+            Field::IdleCompaction => "Compact while idle",
+            Field::CacheWarming => "Keep the cache warm",
             Field::Notify => "Notify",
             Field::NotifyLevel => "Notification level",
             Field::Computer => "Use computer",
@@ -634,6 +651,9 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 };
                 put(buf, vx, y, vw, &value, style.patch(base));
             }
+            Field::IdleCompaction | Field::CacheWarming => {
+                put(buf, vx, y, vw, &agent_switch_value(f.agent_switch(*field)), t.text.patch(base));
+            }
             Field::Computer => {
                 let s = switch(f.computer);
                 let status = super::computer_access::status(&app.screen, app.online);
@@ -726,9 +746,17 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::MaxThreads if matches!(f.max_threads, Some(Threads::AtMost(_))) => {
             "←→ unlimited / a number · type digits · tab next"
         }
-        Field::SlowNearLimit | Field::PauseNearLimit | Field::Limit(_) | Field::AgentMessaging => {
-            "space on / off · tab next"
+        Field::IdleCompaction | Field::CacheWarming
+            if f.agent_switch(f.current()).is_some_and(|s| s.own().is_none()) =>
+        {
+            "tab next field"
         }
+        Field::SlowNearLimit
+        | Field::PauseNearLimit
+        | Field::Limit(_)
+        | Field::AgentMessaging
+        | Field::IdleCompaction
+        | Field::CacheWarming => "space on / off · tab next",
         Field::Skills => "←→ move · space toggle · i details · tab next",
         Field::Agent => "←→ change · ↵ install / sign in · tab next",
         Field::LoginProfile => "←→ change · ↵ add login profile · tab next",
@@ -894,6 +922,16 @@ mod tests {
         assert!(from > 0 && from <= 7, "{from}");
         let width: usize = items[from..].iter().map(|i| w(i) + 2).sum::<usize>() + 3;
         assert!(width < 60, "the last one fits");
+    }
+
+    #[test]
+    fn a_switch_from_the_agents_settings_says_so_and_an_unknown_one_shows_a_dash() {
+        assert_eq!(agent_switch_value(Some(AgentSwitch::Bot(true))), switch(true));
+        assert_eq!(
+            agent_switch_value(Some(AgentSwitch::Agent(Some(false)))),
+            format!("{}  · from your agent's settings", switch(false))
+        );
+        assert_eq!(agent_switch_value(Some(AgentSwitch::Agent(None))), "—  · from your agent's settings");
     }
 
     #[test]

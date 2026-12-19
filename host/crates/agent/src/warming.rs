@@ -136,8 +136,8 @@ fn opencode_pings(config: &Value) -> Option<bool> {
     };
     on(&config["warming"]).or_else(|| {
         let providers = config["provider"].as_object()?;
-        let models = providers.values().filter_map(|p| p["models"].as_object()).flat_map(|m| m.values());
-        models.filter_map(|m| on(&m["cache"]["warming"])).next()
+        let mut models = providers.values().filter_map(|p| p["models"].as_object()).flat_map(|m| m.values());
+        models.find_map(|m| on(&m["cache"]["warming"]))
     })
 }
 

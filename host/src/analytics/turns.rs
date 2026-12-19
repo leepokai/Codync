@@ -163,7 +163,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
 
 /// An agent that sends keep-warm pings of its own started: `agent`, `state` (`on`, `off`, `unknown`) and `from` (`bot`:
 /// the bot's *Keep the cache warm*, `agent`: the user's own agent config or the agent's own).
-pub fn cache_warming_applied(hub: &Hub, p: Value) {
+pub fn cache_warming_applied(hub: &Hub, p: &Value) {
     capture(hub, Event::CacheWarmingApplied, p.as_object().cloned().unwrap_or_default());
 }
 

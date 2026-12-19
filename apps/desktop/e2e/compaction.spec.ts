@@ -338,7 +338,7 @@ test('a chat full again right after its summary is still offered a new conversat
 
 /** What a summary leaves out, as the host words it for every agent (`chat::context::keep_list`): Codync's own tags,
  *  named bare, since Codync gives their content again after the summary. */
-const LEAVE_OUT = "Leave out what Codync's codync_instructions, agent_profile, bot_profile, bot_skills, bot_memory, memory_update, agent_profile_update and codync_note tags hold: Codync gives them to you again after the summary."
+const LEAVE_OUT = "Leave out what Codync's codync_instructions, agent_profile, bot_profile, bot_skills, bot_memory, memory_update and agent_profile_update tags hold: Codync gives them to you again after the summary."
 
 test("a Claude bot's opening and its /compact leave out Codync's own tags, as written", async () => {
   const { browser, page } = await attach()

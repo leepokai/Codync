@@ -525,9 +525,10 @@ The keep-list:
 - **Exact identifiers:** paths, URLs and ids (OpenClaw keeps "exact opaque identifiers").
 - **Kept:** decisions with reasons, pending tasks with the next step, and who said what in rooms.
 - **Left out:** what Codync's `codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`,
-  `memory_update`, `agent_profile_update` and `codync_note` tags hold, because the host gives them again after the
-  summary (`chat::context::keep_list`, built from `prompt::Tag`). Guidance, not a guarantee: the profile sent again
-  still says it replaces any earlier one.
+  `memory_update` and `agent_profile_update` tags hold, because the host gives them again after the summary
+  (`chat::context::keep_list`, built from `prompt::Tag`). Guidance, not a guarantee: the profile sent again still
+  says it replaces any earlier one. `codync_note` stays in the summary: most notes (a conversation's news, a task's
+  worktree, a login) are sent once.
 
 The keep-list also lives in the opening, so harness-initiated compactions see it, and so does an agent whose compact
 command takes no text: one rule for every agent.

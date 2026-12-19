@@ -368,7 +368,8 @@ fn assemble(
 }
 
 /// The tags whose content Codync gives the agent again after a compaction: its instructions, who the bot is, its
-/// skills and memory, their updates and Codync's own notes. A summary leaves them out.
+/// skills and memory, and their updates. A summary leaves them out. Not `codync_note`: most notes (a conversation's
+/// news, a task's worktree, a login) are sent once, so a summary keeps them.
 const GIVEN_AGAIN: &[Tag] = &[
     Tag::CodyncInstructions,
     Tag::AgentProfile,
@@ -377,7 +378,6 @@ const GIVEN_AGAIN: &[Tag] = &[
     Tag::BotMemory,
     Tag::MemoryUpdate,
     Tag::AgentProfileUpdate,
-    Tag::CodyncNote,
 ];
 
 /// What a summary keeps and leaves out, the same for every agent: Claude's `/compact`, Codex's `compact_prompt` and
@@ -783,6 +783,7 @@ mod tests {
         for tag in GIVEN_AGAIN {
             assert!(keep.contains(tag.name()), "{} named: {keep}", tag.name());
         }
+        assert!(!keep.contains(Tag::CodyncNote.name()), "notes are sent once, so a summary keeps them: {keep}");
         assert!(keep.starts_with(codync_mem::compaction::KEEP), "{keep}");
         let system = render(&store(), &cfg("Reporter", ""));
         assert!(system.contains(&keep), "the opening carries it unescaped: {system}");

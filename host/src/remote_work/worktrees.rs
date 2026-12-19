@@ -167,7 +167,8 @@ mod tests {
                 .expect("a worktree")
         };
         let sub = made("/data/worktrees/s/t/web");
-        assert_eq!(reach(&sub, "/repo/web", "/repo/web").as_deref(), Some("/data/worktrees/s/t/web"));
+        let web = Path::new("/data/worktrees/s/t").join("web").to_string_lossy().into_owned();
+        assert_eq!(reach(&sub, "/repo/web", "/repo/web"), Some(web));
         assert_eq!(reach(&sub, "/repo/web", "/repo").as_deref(), Some("/data/worktrees/s/t"), "the whole repo granted");
         assert_eq!(reach(&sub, "/repo/web", "/").as_deref(), Some("/data/worktrees/s/t"));
         let top = made("/data/worktrees/s/t");
@@ -184,7 +185,7 @@ mod tests {
         let repo = std::env::temp_dir().join(format!("codync-remote-wt-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&repo).expect("made");
         std::fs::write(repo.join("index.html"), "hi").expect("written");
-        let repo = repo.canonicalize().expect("real");
+        let repo = dunce::canonicalize(&repo).expect("real");
         let limit = Duration::from_secs(30);
         for args in
             [&["init", "-q"][..], &["add", "."], &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "1"]]
@@ -210,7 +211,7 @@ mod tests {
         super::super::grants::set(&hub, saved).expect("granted");
         let theirs = super::super::grant_of(&hub, &owner).expect("a grant");
         let fence = super::super::files::Fence::new(&theirs);
-        let file = format!("{path}/notes.md");
+        let file = Path::new(&path).join("notes.md").to_string_lossy().into_owned();
         super::super::files::write(&fence, &json!({"path": file, "content": "hi"})).expect("written in its worktree");
         let read = super::super::files::read(&fence, &json!({"path": file})).expect("read in its worktree");
         assert!(read.result.to_string().contains("hi"), "{}", read.result);

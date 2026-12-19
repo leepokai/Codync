@@ -13,8 +13,9 @@ impl Folder {
         Grant { files: true, folders: vec![shown(&self.0)], ..Grant::default() }
     }
 
+    /// `rel` (`src/a.rs`) under the folder, joined part by part as this OS writes paths.
     fn path(&self, rel: &str) -> String {
-        shown(&self.0.join(rel))
+        shown(&rel.split('/').fold(self.0.clone(), |path, part| path.join(part)))
     }
 
     fn put(&self, rel: &str, content: &str) {

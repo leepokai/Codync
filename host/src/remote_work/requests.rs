@@ -76,7 +76,7 @@ pub fn request(
 /// Whether `wanted` gives nothing `grant` doesn't: no toggle it lacks, every folder inside one of its folders.
 fn within(wanted: &Allowed, grant: &Grant) -> bool {
     let inside = |folder: &String| {
-        let real = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.into());
+        let real = super::paths::real(std::path::Path::new(folder));
         grant.folders.iter().any(|g| real.starts_with(g))
     };
     (!wanted.files || grant.files)
@@ -149,9 +149,11 @@ mod tests {
     fn asking_for_less_than_the_grant_is_within_it() {
         let dir = std::env::temp_dir().join(format!("codync-req-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(dir.join("sub")).expect("made");
-        let root = std::fs::canonicalize(&dir).expect("real").to_string_lossy().into_owned();
-        let grant = Grant { files: true, shell: true, folders: vec![root.clone()], ..Grant::default() };
-        let less = Allowed { files: true, folders: vec![format!("{root}/sub")], ..Allowed::default() };
+        let root = dunce::canonicalize(&dir).expect("real");
+        let grant =
+            Grant { files: true, shell: true, folders: vec![root.to_string_lossy().into_owned()], ..Grant::default() };
+        let sub = root.join("sub").to_string_lossy().into_owned();
+        let less = Allowed { files: true, folders: vec![sub], ..Allowed::default() };
         assert!(within(&less, &grant));
         assert!(!within(&Allowed { screen: true, ..less.clone() }, &grant), "a toggle it lacks");
         assert!(!within(&Allowed { folders: vec!["/".into()], ..less }, &grant), "a folder outside it");

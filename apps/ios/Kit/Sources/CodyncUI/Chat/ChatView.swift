@@ -7,12 +7,18 @@ import UIKit
 /// quoted in a reply.
 public struct ChatView: View {
     let botId: String
+    /// From a conversation pushed over the bot's own chat back to it.
+    let goHome: (() -> Void)?
 
-    public init(botId: String) { self.botId = botId }
+    public init(botId: String) { self.init(botId: botId, goHome: nil) }
+
+    init(botId: String, goHome: (() -> Void)?) {
+        self.botId = botId
+        self.goHome = goHome
+    }
+
     @Environment(BotStore.self) var model
     @State var showTrace = false
-    /// From a conversation pushed over the bot's own chat back to it.
-    var goHome: (() -> Void)?
     @AppStorage(RoutineRuns.storageKey) var routineRuns = true
     /// What the composer's next send quotes: a message, or the part of it the user selected.
     @State var replyingTo: ReplyQuote?

@@ -429,6 +429,18 @@ mod tests {
         assert!(s.state()["agentBot"].is_null(), "and it didn't take it");
     }
 
+    #[test]
+    fn a_new_call_after_its_last_turns_release_keeps_the_computer() {
+        let s = screen();
+        let dead = |_: &str| false;
+        assert_eq!(s.claim(Holder { calls: 1, ..me("a") }, false, dead).unwrap(), Claim::Fresh);
+        s.release("a");
+        assert_eq!(s.claim(Holder { calls: 1, ..me("a") }, false, dead).unwrap(), Claim::Held, "its next turn's call");
+        s.call_ended("a");
+        s.call_ended("a");
+        assert_eq!(s.claim(me("b"), false, dead).unwrap(), Claim::Busy("Bot a".into()), "the new hold stays");
+    }
+
     #[tokio::test]
     async fn turning_remote_screen_off_ends_the_takeover_but_keeps_a_running_bots_hold() {
         let s = screen();

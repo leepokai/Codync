@@ -10,6 +10,7 @@ use crate::LockExt;
 use crate::hub::Hub;
 use crate::network::calls::{Incoming, Op};
 use codync_network::IncomingCall;
+use futures::FutureExt as _;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -175,8 +176,9 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
         }
         Op::ScreenTools => Outcome::Done(super::screen::tools(hub, &args).await),
         Op::Screen => {
-            // A call its caller cancelled (or stopped waiting for) while it waited for the screen never acts.
-            let gone = Arc::new(AtomicBool::new(false));
+            // A call its caller cancelled (or stopped waiting for) before or while it waited for the screen never acts:
+            // one already gone is seen here, as the watcher may not have run before the screen is taken.
+            let gone = Arc::new(AtomicBool::new(call.cancelled().now_or_never().is_some()));
             let watch = tokio::spawn({
                 let (cancelled, gone) = (call.cancelled(), Arc::clone(&gone));
                 async move {
@@ -184,7 +186,7 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
                     gone.store(true, Ordering::SeqCst);
                 }
             });
-            let still = || !gone.load(Ordering::SeqCst);
+            let still = || !gone.load(Ordering::SeqCst) && !call.cancel_asked();
             let ran = super::screen::run(hub, owner, &call.computer, &args, &still).await;
             watch.abort();
             match ran {

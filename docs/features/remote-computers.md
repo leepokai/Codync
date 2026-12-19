@@ -169,8 +169,10 @@ bot's own computer). It works only while that computer reports `computerUse` (it
 - **The lock** is that computer's, as for its own bots: one session at a time, each chat of the caller (the bot's
   own or a thread's, its id sent as `chat`) held as `<bot>/<chat>@<its computer's network key>` and shown to that computer's users as "lead on laptop is using this computer"
   (the screen state's `agentName`). Its turn runs elsewhere, so its hold lapses 20 s after its last call, and its home
-  computer gives it back at once when the turn ends (`screen_release`, from `Hub::end_turn`). A call waits up to 2
-  minutes for another session there, and never acts once its caller cancelled it or its grant lost `screen`
+  computer gives it back at once when the turn ends (`screen_release`, from `Hub::end_turn`, to each computer whose
+  screen the turn called, failed calls included); that chat's next screen call waits for those releases to be
+  answered, so a late one never frees its new hold. A call waits up to 2
+  minutes for another session there, and never acts once its caller cancelled it (before it arrived too) or its grant lost `screen`
   meanwhile (checked while it waits and again once it has the screen). A phone taking over that screen leaves it the tools that only look.
 - **A grant that loses `screen`** gives the screen back if that bot held it (`remote_work::recheck`, with its jobs).
 - **Screenshots** travel as the call's data (an answer frame holds at most 1 MiB), the images put back in place at

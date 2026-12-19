@@ -74,14 +74,15 @@ pub async fn tool_call(hub: &Hub, bot: &str, name: &str, args: &Value, session: 
             }
             // That computer's screen is held per chat here, so two threads wait for each other there too.
             args["chat"] = bot.into();
-            let answer = on_computer(hub, &owner, session, id, name, &args).await;
-            if name == tools::SCREEN
-                && answer["isError"] != true
-                && let Some(computer) = args["computer"].as_str()
-            {
-                super::screen::used(bot, computer);
+            if name == tools::SCREEN {
+                // A release its last turn's end sent goes first, so it never gives back the hold this call takes.
+                super::screen::released(bot).await;
+                // Before the call: one that fails there may still have taken the screen, which this turn's end gives back.
+                if let Some(computer) = args["computer"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+                    super::screen::used(bot, computer);
+                }
             }
-            answer
+            on_computer(hub, &owner, session, id, name, &args).await
         }
         _ => on_computer(hub, &owner, session, id, name, args).await,
     }

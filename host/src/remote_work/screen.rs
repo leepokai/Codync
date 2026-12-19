@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::watch;
 
 /// The lock's name for a chat of another computer's bot (`chat`, its id there: the bot's own or a thread's), so two of
 /// its threads wait for each other as two local sessions do; without one, one session for the whole bot.
@@ -114,12 +115,16 @@ pub fn used(session: &str, computer: &str) {
     USED.locked().get_or_insert_default().entry(session.to_owned()).or_default().insert(computer.to_owned());
 }
 
+/// The releases each home session's ended turns still have on their way (done once `true`).
+static RELEASING: Mutex<Option<HashMap<String, watch::Receiver<bool>>>> = Mutex::new(None);
+
 /// Home side: `session`'s turn ended or stopped; each screen it used is given back there now (`Hub::end_turn`).
 pub fn turn_ended(hub: &Hub, session: &str) {
     let Some(computers) = USED.locked().as_mut().and_then(|used| used.remove(session)) else { return };
     let (Some(hub), Ok(runtime)) = (hub.me(), tokio::runtime::Handle::try_current()) else { return };
     let caller = super::computers::caller(&hub, session, "");
     let chat = session.to_owned();
+    let done = releasing(&chat);
     runtime.spawn(async move {
         for computer in computers {
             let args = json!({"chat": chat});
@@ -131,7 +136,35 @@ pub fn turn_ended(hub: &Hub, session: &str) {
                 );
             }
         }
+        finished(&chat, &done);
     });
+}
+
+/// Home side: `session`'s turn ended with releases to send: its next call waits for them.
+fn releasing(session: &str) -> watch::Sender<bool> {
+    let (done, releasing) = watch::channel(false);
+    RELEASING.locked().get_or_insert_default().insert(session.to_owned(), releasing);
+    done
+}
+
+/// Home side: `session`'s releases of [`turn_ended`] were answered (or gave up).
+fn finished(session: &str, done: &watch::Sender<bool>) {
+    done.send_replace(true);
+    // A later turn's end may have put its own in its place meanwhile: that one stays.
+    let mine = done.subscribe();
+    if let Some(releasing) = RELEASING.locked().as_mut() {
+        releasing.retain(|s, r| s != session || !r.same_channel(&mine));
+    }
+}
+
+/// Home side: waits until the releases `session`'s ended turns sent were answered, so a late one never gives back the
+/// hold its next turn's call takes there (each at most its 10 s limit).
+pub async fn released(session: &str) {
+    let releasing = RELEASING.locked().as_ref().and_then(|r| r.get(session).cloned());
+    if let Some(mut releasing) = releasing {
+        // Its sender gone means the task ended without saying so: nothing more is on its way either.
+        let _ = releasing.wait_for(|done| *done).await;
+    }
 }
 
 #[cfg(test)]
@@ -167,5 +200,23 @@ mod tests {
         }
         assert_eq!(bot_of(&thread, "k2"), None);
         assert!(session(&owner, &json!("x@k2")).is_err() && session(&owner, &json!("a/b")).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_screen_call_waits_for_its_last_turns_release() {
+        released("idle-chat").await;
+        let done = releasing("ended-chat");
+        let waiting = tokio::spawn(released("ended-chat"));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!waiting.is_finished(), "the release is still on its way");
+        let later = releasing("ended-chat");
+        finished("ended-chat", &done);
+        waiting.await.expect("waited");
+        let next = tokio::spawn(released("ended-chat"));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!next.is_finished(), "a later turn's release stays in place");
+        finished("ended-chat", &later);
+        next.await.expect("waited");
+        assert!(RELEASING.locked().as_ref().is_some_and(|r| !r.contains_key("ended-chat")));
     }
 }

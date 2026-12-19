@@ -276,7 +276,7 @@ pub(super) async fn run(
     }
     let outcome = match &answer {
         Ok(Answer::Spoke(_)) => Outcome::Spoke,
-        Ok(Answer::Silent | Answer::Overdue) => Outcome::Silent,
+        Ok(Answer::Silent | Answer::Overdue(_)) => Outcome::Silent,
         Ok(Answer::Unheard) | Err(_) => Outcome::Failed,
     };
     let kind = speak.kind();
@@ -288,8 +288,40 @@ pub(super) async fn run(
             }
         }
         Why::Reply(reply) if outcome == Outcome::Failed => team::reply_home(hub, group_id, &member.id, *reply),
-        // The turn's end answered it (`agent::bot`), unless it never got to run.
-        Why::Question { asked, .. } if outcome == Outcome::Failed => work::ask_chat::unheard(hub, &asked),
+        // The turn's end answers it (`agent::bot`), however late, unless it never gets to run.
+        Why::Question { asked, .. } => match answer {
+            Ok(Answer::Overdue(late)) => {
+                let host = hub.clone();
+                tokio::spawn(async move {
+                    if late.await.is_err() {
+                        work::ask_chat::unheard(&host, &asked);
+                    }
+                });
+                captured(hub, kind, outcome, false, 0);
+                return Ok(());
+            }
+            _ if outcome == Outcome::Failed => work::ask_chat::unheard(hub, &asked),
+            _ => {}
+        },
+        Why::Reports(reports) if group.conversation.is_some() => {
+            // Its own chat hears of them by the conversation's conclusion, which a turn that said nothing has none of.
+            let (host, bot, group) = (hub.clone(), member.id.clone(), group_id.to_owned());
+            let settle = move |spoke: bool| {
+                if spoke {
+                    work::reported(&host, &bot, &task_ids(&reports));
+                } else {
+                    hand_home(&host, &bot, &group, reports);
+                }
+            };
+            match answer {
+                Ok(Answer::Overdue(late)) => {
+                    tokio::spawn(async move { settle(matches!(late.await, Ok(Ok(Some(_))))) });
+                    captured(hub, kind, outcome, false, 0);
+                    return Ok(());
+                }
+                _ => settle(outcome == Outcome::Spoke),
+            }
+        }
         Why::Reports(reports) => match &answer {
             // Its turn failed or never ran: it may never have seen them, so its own chat gets them.
             _ if outcome == Outcome::Failed => hand_home(hub, &member.id, group_id, reports),
@@ -303,7 +335,7 @@ pub(super) async fn run(
             _ => work::reported(hub, &member.id, &task_ids(&reports)),
         },
         // A reply is marked delivered by the member, when its turn starts: the room may stop waiting first.
-        Why::Request(_) | Why::Reply(_) | Why::FollowUp(_) | Why::Question { .. } => {}
+        Why::Request(_) | Why::Reply(_) | Why::FollowUp(_) => {}
     }
     // A conversation's two sides don't pull each other in, and only the user's own messages there alert.
     if group.conversation.is_some() {

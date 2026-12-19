@@ -16,7 +16,8 @@ struct CompactionPicker: View {
     /// The bot's settings, for its cache switches, and the saved bot that says which it has.
     var settings: Binding<BotDraft>?
     var bot: Bot?
-    @Environment(BotStore.self) private var store
+    /// The bot's agent's name, which *Compact while idle* says it runs the own command of.
+    var agent = ""
     @State private var typing = false
     @State private var typed = ""
 
@@ -44,7 +45,7 @@ struct CompactionPicker: View {
     private var switches: [MenuItem] {
         guard let settings, let bot else { return [] }
         return settings.wrappedValue.cacheSwitches(of: bot).enumerated().map { index, row in
-            MenuItem(row.title, selected: row.on, divider: index == 0, detail: row.detail(agent: store.backendName(bot.backend)),
+            MenuItem(row.title, selected: row.on, divider: index == 0, detail: row.detail(agent: agent),
                      enabled: !row.fromAgent) {
                 settings.wrappedValue.set(row.kind, !row.on)
             }

@@ -224,7 +224,11 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             };
             [about.into_owned(), sizes].join(" ").trim_end().to_owned()
         }
-        Field::IdleCompaction => idle_detail(f.idle_compaction, f.idle_compaction_via.as_deref(), agent_name),
+        Field::IdleCompaction => {
+            // What runs is the saved bot's agent's, as `idleCompactionVia` is, not one the form switches to.
+            let saved = app.bots.get(&f.bot_id).map_or_else(|| agent_name.to_owned(), |b| app.agent_name(&b.backend));
+            idle_detail(f.idle_compaction, f.idle_compaction_via.as_deref(), &saved)
+        }
         Field::CacheWarming => {
             tr("Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.").into_owned()
         }

@@ -11,6 +11,8 @@ struct PanelMenus: View {
     var bot: Bot?
     /// The bot's own settings, where this place changes its cache switches (`CacheSwitch`) in the summarizing menu.
     var botSettings: Binding<BotDraft>?
+    /// The bot's agent's name, for what *Compact while idle* runs.
+    var agent = ""
     var mode: Binding<String?>?
     /// A plan thread's: Read only in the menu's place.
     var readOnly = false
@@ -39,7 +41,7 @@ struct PanelMenus: View {
                 Spacer(minLength: 0)
                 if compaction != nil || switches {
                     CompactionPicker(selection: compaction, range: bot?.compactionTokens, own: bot?.agentCompactSize,
-                                     settings: botSettings, bot: bot)
+                                     settings: botSettings, bot: bot, agent: agent)
                         .fixedSize()
                     Spacer(minLength: 0)
                 }

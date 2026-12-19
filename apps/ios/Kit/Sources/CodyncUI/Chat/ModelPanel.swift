@@ -258,7 +258,7 @@ struct ModelPanel: View {
                     .frame(minHeight: 32)
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
-                PanelMenus(compaction: compaction, bot: bot, botSettings: botSettings, mode: mode, readOnly: readOnly, catalog: models.modeCatalog,
+                PanelMenus(compaction: compaction, bot: bot, botSettings: botSettings, agent: bot.map { store.backendName($0.backend) } ?? "", mode: mode, readOnly: readOnly, catalog: models.modeCatalog,
                            locked: locked, ownModes: ownModels)
             }
             .padding(14)

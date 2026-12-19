@@ -12,9 +12,13 @@ use codync_computer::portal;
 use codync_screen_protocol::{PROTOCOL, Placement, PortalGrant, Status};
 use portal_session::{Portal, Saved};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, MutexGuard};
+
+/// How long a desktop that remembers the approval takes to share again. Past it, its dialog waits for a person.
+const REMEMBERS_WITHIN: Duration = Duration::from_secs(10);
 
 /// A screen as the host sees it. `width`/`height` are the coordinate space of input events and of the host's
 /// `Display` points.
@@ -93,6 +97,8 @@ pub struct Control {
     asking: Mutex<()>,
     /// An earlier approval is still to be opened again.
     reopening: AtomicBool,
+    /// When the desktop was first asked for it.
+    reopened: OnceLock<Instant>,
 }
 
 impl Control {
@@ -102,6 +108,7 @@ impl Control {
             backend: Mutex::default(),
             portals: AtomicBool::default(),
             reopening: AtomicBool::new(saved.read().is_some()),
+            reopened: OnceLock::new(),
             saved,
             asking: Mutex::default(),
         }
@@ -134,7 +141,11 @@ impl Control {
             return backend.status();
         }
         let portal = if self.portals().await {
-            self.reopening().then_some(PortalGrant::Reopening)
+            let waits_for_a_person = self
+                .reopened
+                .get()
+                .is_some_and(|at| at.elapsed() > REMEMBERS_WITHIN);
+            (self.reopening() && !waits_for_a_person).then_some(PortalGrant::Reopening)
         } else {
             Some(PortalGrant::Missing)
         };
@@ -186,6 +197,7 @@ impl Control {
             self.reopening.store(false, Ordering::Relaxed);
             return;
         };
+        self.reopened.get_or_init(Instant::now);
         match Portal::start(&self.saved, Some(&token)).await {
             Ok(portal) => *self.backend.lock().await = Some(Backend::Portal(portal)),
             Err(error) if portal::dismissed(&error) => {

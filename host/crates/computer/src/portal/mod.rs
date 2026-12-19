@@ -41,19 +41,47 @@ impl Session {
     pub async fn start(token: Option<&str>) -> Result<Self> {
         let remote = RemoteDesktop::new().await.context("the RemoteDesktop portal isn't available")?;
         let screencast = Screencast::new().await.context("the ScreenCast portal isn't available")?;
-        let session = remote.create_session(Default::default()).await?;
+        let handle = remote.create_session(Default::default()).await?;
+        let started = match Self::ask(&remote, &screencast, &handle, token).await {
+            Ok(started) => started,
+            Err(error) => {
+                // It would stay for as long as this process runs.
+                if let Err(error) = handle.close().await {
+                    tracing::debug!(error = format!("{error:#}"), "the desktop already ended the session");
+                }
+                return Err(error);
+            }
+        };
+        let (monitors, input, token) = started;
+        if input {
+            // Without a mouse plugged in, GNOME adds a pointer at the first event and apps miss a click sent with it:
+            // a motion of nothing adds it now.
+            if let Err(error) = remote.notify_pointer_motion(&handle, 0.0, 0.0, Default::default()).await {
+                tracing::debug!(error = format!("{error:#}"), "the pointer couldn't be woken");
+            }
+        }
+        Ok(Self { remote, screencast, handle, monitors, input, token, held: Mutex::default() })
+    }
+
+    /// What was granted on `session`: the monitors, whether input too, and what asks for the same again.
+    async fn ask(
+        remote: &RemoteDesktop,
+        screencast: &Screencast,
+        session: &ashpd::desktop::Session<RemoteDesktop>,
+        token: Option<&str>,
+    ) -> Result<(Vec<Monitor>, bool, Option<String>)> {
         let devices = SelectDevicesOptions::default()
             .set_devices(DeviceType::Keyboard | DeviceType::Pointer)
             .set_persist_mode(PersistMode::ExplicitlyRevoked)
             .set_restore_token(token);
-        remote.select_devices(&session, devices).await?;
+        remote.select_devices(session, devices).await?;
         let sources = SelectSourcesOptions::default()
             .set_cursor_mode(CursorMode::Embedded)
             .set_sources(ashpd::enumflags2::BitFlags::from(SourceType::Monitor))
             .set_multiple(true);
-        screencast.select_sources(&session, sources).await?;
+        screencast.select_sources(session, sources).await?;
         let started = remote
-            .start(&session, None, Default::default())
+            .start(session, None, Default::default())
             .await?
             .response()
             .context("remote access to this screen was not allowed")?;
@@ -70,15 +98,7 @@ impl Session {
             bail!("the portal shared no screen");
         }
         let input = started.devices().contains(DeviceType::Pointer | DeviceType::Keyboard);
-        let token = started.restore_token().map(str::to_owned);
-        if input {
-            // Without a mouse plugged in, GNOME adds a pointer at the first event and apps miss a click sent with it:
-            // a motion of nothing adds it now.
-            if let Err(error) = remote.notify_pointer_motion(&session, 0.0, 0.0, Default::default()).await {
-                tracing::debug!(error = format!("{error:#}"), "the pointer couldn't be woken");
-            }
-        }
-        Ok(Self { remote, screencast, handle: session, monitors, input, token, held: Mutex::default() })
+        Ok((monitors, input, started.restore_token().map(str::to_owned)))
     }
 
     pub fn monitors(&self) -> &[Monitor] {

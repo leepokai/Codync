@@ -50,10 +50,26 @@ fn turn_off(hub: &Arc<Hub>) -> Result<usize> {
         crate::remote::managed::computer_name(&hub.store)
     );
     for bot in &on {
-        hub.update_bot(&json!({"id": bot, "computer": false}))?;
+        if let Err(error) = hub.update_bot(&json!({"id": bot, "computer": false})) {
+            // Its form has something else to fix, like a folder that is gone: that mustn't keep the switch on.
+            tracing::warn!(bot, error = format!("{error:#}"), "turning only its computer switch off");
+            switch_off(hub, bot)?;
+        }
         super::notice(hub, bot, &text);
     }
     Ok(on.len())
+}
+
+/// Saves `bot`'s switch alone. Each of its calls reads it there.
+fn switch_off(hub: &Arc<Hub>, bot: &str) -> Result<()> {
+    {
+        let _g = hub.emit_lock.locked();
+        let Some(mut row) = hub.store.bot(bot)? else { return Ok(()) };
+        row.config.computer = false;
+        hub.store.save_bot(&row.config)?;
+    }
+    hub.emit_bot(bot);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -63,8 +79,12 @@ mod tests {
     use crate::store::{BotConfig, EntryKind, Lane};
 
     fn bot(hub: &Arc<Hub>, id: &str, computer: bool) {
+        bot_in(hub, id, computer, &std::env::temp_dir());
+    }
+
+    fn bot_in(hub: &Arc<Hub>, id: &str, computer: bool, folder: &std::path::Path) {
         let cfg: BotConfig = serde_json::from_value(
-            json!({"id": id, "name": id, "backend": "claude", "cwd": "/tmp", "computer": computer}),
+            json!({"id": id, "name": id, "backend": "claude", "cwd": folder, "computer": computer}),
         )
         .unwrap();
         hub.store.save_bot(&cfg).unwrap();
@@ -89,6 +109,16 @@ mod tests {
         hub.update_bot(&json!({"id": "mika", "computer": true})).unwrap();
         assert!(run(&hub));
         assert!(stands(&hub, "mika").0, "someone turned it on again: that stands");
+    }
+
+    #[tokio::test]
+    async fn a_bot_whose_folder_is_gone_is_turned_off_too() {
+        let hub = hub();
+        bot_in(&hub, "mika", true, &std::env::temp_dir().join("codync-no-such-folder"));
+        bot(&hub, "ren", true);
+        hub.screen.set_enabled(&hub.store, false).await.unwrap();
+        assert!(run(&hub));
+        assert_eq!((stands(&hub, "mika"), stands(&hub, "ren")), ((false, true), (false, true)));
     }
 
     #[tokio::test]

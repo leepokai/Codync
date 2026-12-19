@@ -7,6 +7,7 @@ Needs gnome-shell, xdg-desktop-portal-gnome, PipeWire with WirePlumber, GTK 4 an
 """
 
 import base64
+import contextlib
 import json
 import os
 import queue
@@ -17,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -205,6 +207,22 @@ def inside(program, work):
         passed("clicks land where they were aimed")
 
         host.stop()
+        remembered = home / "screen-restore-token"
+        remembered.write_text(str(uuid.uuid4()))
+        host.start()
+        wait("restoring the approval", lambda: host.status.get("portal") == "reopening")
+        wait("word that a person has to approve", lambda: host.status.get("portal") is None, 20)
+        assert not host.granted(), "shared without an approval"
+        host.send("requestPermission", permission="portal")
+        time.sleep(1)
+        compositor.act(clicks=DIALOG[version])
+        host.answer()
+        wait("approval", host.granted)
+        passed("an approval the desktop forgot asks with one dialog, and says it waits for a person")
+
+        host.stop()
+        if version < 46:
+            remembered.unlink(missing_ok=True)
         host.start()
         if version < 46:
             time.sleep(5)
@@ -253,4 +271,6 @@ if __name__ == "__main__":
         try:
             sys.exit(subprocess.run(["dbus-run-session", "--", sys.executable, __file__, program, str(work)], env=env).returncode)
         finally:
-            shutil.rmtree(work, ignore_errors=True)
+            # The portal's document mount in there may be going away: rmtree raises that even so.
+            with contextlib.suppress(OSError):
+                shutil.rmtree(work, ignore_errors=True)

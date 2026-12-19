@@ -127,21 +127,22 @@ impl Store {
         turn: i64,
         data: &Value,
     ) -> Result<(Entry, bool)> {
-        let mut c = self.db.locked();
-        let tx = c.transaction()?;
-        if let Some(entry) =
-            tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?"), [id], row_entry).optional()?
-        {
-            return Ok((entry, false));
-        }
-        let rev = next_rev(&tx)?;
-        let now = now_ms();
-        let added = tx.execute(&format!("INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?7, ?5, ?6, ?6 {LIVE_CHAT}"),
-            params![id, lane.chat, rev, kind.as_str(), data.to_string(), now, turn])?;
-        ensure!(added == 1, "the chat was deleted");
-        let entry = tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?"), [id], row_entry)?;
-        tx.commit()?;
-        Ok((entry, true))
+        // Immediate, since it reads before it writes: SQLite refuses a read that turns into a write at once, without
+        // waiting, while another connection writes, and the entry would be lost.
+        self.with_immediate(|tx| {
+            if let Some(entry) =
+                tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?"), [id], row_entry).optional()?
+            {
+                return Ok((entry, false));
+            }
+            let rev = next_rev(tx)?;
+            let now = now_ms();
+            let added = tx.execute(&format!("INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?7, ?5, ?6, ?6 {LIVE_CHAT}"),
+                params![id, lane.chat, rev, kind.as_str(), data.to_string(), now, turn])?;
+            ensure!(added == 1, "the chat was deleted");
+            let entry = tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?"), [id], row_entry)?;
+            Ok((entry, true))
+        })
     }
 
     pub fn update_entry(&self, id: &str, data: &Value) -> Result<Option<Entry>> {
@@ -728,6 +729,28 @@ mod tests {
     use super::*;
     use crate::store::tests::temp_store;
     use serde_json::json;
+
+    /// What an agent said as another process writes the database waits for it, rather than being lost.
+    #[test]
+    fn an_entry_added_once_waits_for_another_connections_write() {
+        let dir = std::env::temp_dir().join(format!("codync-store-busy-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("codync.db");
+        let s = Store::open(&path).unwrap();
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE; INSERT INTO kv(k, v) VALUES ('other', '1')").unwrap();
+        let (entry, added) = std::thread::scope(|scope| {
+            let data = json!({"text": "21 "});
+            let adding =
+                scope.spawn(move || (s.insert_entry_once("line-21", &Lane::main("b"), EntryKind::Agent, 1, &data), s));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            other.execute_batch("COMMIT").unwrap();
+            adding.join().unwrap().0.expect("the entry is kept")
+        });
+        assert!(added);
+        assert_eq!(entry.data["text"], "21 ");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_rewind_takes_back_what_came_after_the_message_but_the_turn_before() {

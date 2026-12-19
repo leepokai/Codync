@@ -88,6 +88,9 @@ impl Row {
         });
         if self.reach == Reach::TooOld {
             row["note"] = format!("Codync on {} is too old for remote work", self.computer).into();
+        } else if self.allowed.as_ref().is_some_and(|a| a.screen) && !self.computer_use {
+            row["note"] =
+                format!("Computer access isn't set up on {} yet: its screen can't be used", self.computer).into();
         }
         row
     }

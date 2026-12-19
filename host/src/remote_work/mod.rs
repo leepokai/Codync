@@ -14,6 +14,7 @@ pub mod jobs;
 pub mod notice;
 pub mod paths;
 pub mod requests;
+pub mod screen;
 mod serve;
 pub mod tools;
 pub mod worktrees;
@@ -46,6 +47,12 @@ impl Served {
     }
 }
 
+/// What `computer_id`'s bots may no longer do here stops: their jobs, and their hold on this screen.
+pub fn recheck(hub: &Hub, computer_id: &str) {
+    jobs::recheck(hub, computer_id);
+    screen::recheck(hub, computer_id);
+}
+
 /// What the calling bot may do here: its grant, and whether this computer's screen can be used now.
 /// The grant `owner` works under here: its own or its computer's `*`, covering the worktrees made for it from the
 /// folders it holds too.
@@ -74,13 +81,13 @@ fn state_for(hub: &Hub, computer_id: &str, bot: &str) -> Value {
     })
 }
 
-/// What follows a change to one bot's grant here, set by the user: it is counted, the jobs it no longer allows stop,
-/// and that bot's computer is told, so its next turn starts with the change (an away or older computer hears of it
-/// the next time it asks).
+/// What follows a change to one bot's grant here, set by the user: it is counted, the jobs it no longer allows stop
+/// and a screen it may no longer use goes back, and that bot's computer is told, so its next turn starts with the
+/// change (an away or older computer hears of it the next time it asks).
 pub fn grant_changed(hub: &Hub, changed: &grants::Changed) {
     let Some(grant) = changed.after.as_ref().or(changed.before.as_ref()) else { return };
     crate::analytics::remote_grant_changed(hub, changed);
-    jobs::recheck(hub, &grant.computer_id);
+    recheck(hub, &grant.computer_id);
     tell_home(hub, grant);
 }
 
@@ -154,7 +161,7 @@ pub fn prune(hub: &Hub, network: &str, slot: Option<&crate::network::Slot>) {
         slot.map(|s| s.node.directory().iter().filter(|p| !p.me).map(|p| p.id.to_string()).collect());
     for gone in grants::prune(hub, network, members.as_deref()) {
         tracing::info!(computer = gone.computer, "a computer left its network: its grants here went");
-        jobs::recheck(hub, &gone.computer_id);
+        recheck(hub, &gone.computer_id);
         crate::analytics::remote_grant_changed(hub, &grants::Changed { before: Some(gone), after: None });
     }
 }

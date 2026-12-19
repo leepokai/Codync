@@ -496,13 +496,7 @@ impl MessageLifetime {
         match &self.back {
             Back::Local { sender, origin, asker } => {
                 let origin = origin.as_deref();
-                // The stricter of the conversation's level and the answering turn's own.
-                let hold = self
-                    .entry
-                    .as_deref()
-                    .map_or(Hold::message(Access::Ask), |e| answered_at(&self.hub, e, sender))
-                    .joined(held);
-                let (outcome, hold) = under_row(outcome, hold);
+                let (outcome, hold) = heard(&self.hub, self.entry.as_deref(), sender, outcome, held);
                 let reply = BotReply {
                     request_id: self.request_id.clone(),
                     quote: self.quote.clone(),
@@ -537,13 +531,37 @@ fn under_row(outcome: std::result::Result<String, String>, hold: Hold) -> (std::
     }
 }
 
-/// What this computer's rules let the other side of request `entry`'s conversation do with `sender` now: the level its
-/// answer is read at. An outside app's thread asked in the app's conversation with the bot, where only the bot is a side.
+/// The conversation request `entry` is in and the side of it that asked: `sender`, or its thread. An outside app's thread
+/// asked in the app's conversation with the bot, where only the bot is a side.
+fn asking_side(hub: &Hub, entry: &str, sender: &str) -> Option<(BotConfig, String)> {
+    let from = conversation::record(hub, entry)?.from;
+    let talk = conversation::get(&hub.store, &hub.store.entry(entry)?.bot_id)?;
+    let side = talk.members.iter().find(|m| **m == from || *m == sender).or_else(|| talk.members.first())?.clone();
+    Some((talk, side))
+}
+
+/// What this computer's rules let the other side of request `entry`'s conversation do with the side that asked now: the
+/// level its answer is read at.
 fn answered_at(hub: &Hub, entry: &str, sender: &str) -> Hold {
-    let talk = hub.store.entry(entry).and_then(|e| conversation::get(&hub.store, &e.bot_id));
-    let Some(talk) = talk else { return Hold::message(Access::Ask) };
-    let side = talk.members.iter().find(|m| *m == sender).or_else(|| talk.members.first());
-    side.map_or(Hold::message(Access::Ask), |side| conversation::hold(hub, &talk, side))
+    asking_side(hub, entry, sender)
+        .map_or(Hold::message(Access::Ask), |(talk, side)| conversation::hold(hub, &talk, &side))
+}
+
+/// `outcome` of request `entry` as whoever asked it hears it now, and what holds that turn: the stricter of
+/// [`answered_at`] and the answering turn's own, `held` ([`under_row`]). Where the user closed the way back, only that no
+/// answer comes.
+fn heard(
+    hub: &Hub,
+    entry: Option<&str>,
+    sender: &str,
+    outcome: std::result::Result<String, String>,
+    held: Hold,
+) -> (std::result::Result<String, String>, Hold) {
+    let Some(entry) = entry else { return under_row(outcome, Hold::message(Access::Ask).joined(held)) };
+    if asking_side(hub, entry, sender).is_some_and(|(talk, side)| conversation::closed_to(hub, &talk, &side)) {
+        return (Err(restart::NO_WAY_BACK.into()), Hold::FREE);
+    }
+    under_row(outcome, answered_at(hub, entry, sender).joined(held))
 }
 
 /// What taking a request up tells the others, run outside the open requests' lock (`MessageLifetime::mark_started`).

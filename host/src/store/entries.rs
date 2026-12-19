@@ -753,6 +753,8 @@ mod tests {
         });
         assert!(added);
         assert_eq!(entry.data["text"], "21 ");
+        // Windows deletes no file that is still open.
+        drop(other);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

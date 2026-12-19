@@ -122,9 +122,13 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, said: Option<&str>, card_op
 /// running, and no turn of another side session of this computer's running there.
 fn settled(hub: &Hub, talk: &BotConfig, bot: &str) -> bool {
     let open = |member: &str| hub.team.open_for(member).into_iter().any(|r| r.conversation == talk.id);
+    let runs = |id: &str| {
+        let runtime = hub.runtime(id);
+        runtime.turn_runs() && !runtime.turn_ended()
+    };
     !conversation::busy(hub, bot, &talk.id)
         && talk.members.iter().all(|m| !open(m))
-        && talk.members.iter().filter(|m| *m != bot).all(|m| !hub.runtime(&chats::id(&talk.id, m)).turn_runs())
+        && talk.members.iter().filter(|m| *m != bot).all(|m| !runs(&chats::id(&talk.id, m)))
 }
 
 /// The conclusion in `said`, when its turn wrote one, else all of it.
@@ -262,6 +266,32 @@ mod tests {
         assert!(read.contains("that party's words"), "{read}");
         let free = Conclusion { conversation: "c".into(), from: "Bo".into(), text: "done".into(), level: Level::Allow };
         assert!(!prompt(&[free]).contains("that party's words"));
+    }
+
+    /// What a turn came to reaches the other side before the turn's status changes: that side may be done by then, and
+    /// nothing looks again later, so its conclusion would never go home.
+    #[tokio::test]
+    async fn a_conversation_settles_while_the_turn_that_answered_still_reads_as_working() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).expect("made");
+        let side = chats::id(&talk.id, "b");
+        let works = |since: i64| {
+            hub.set_runtime(&side, |rt| {
+                rt.status = crate::hub::BotStatus::Working;
+                rt.started_at = Some(since);
+            });
+        };
+        works(1);
+        assert!(!settled(&hub, &talk, "a"), "b's turn runs");
+        hub.mark_turn_ended(&side);
+        assert!(settled(&hub, &talk, "a"), "b's turn ended, though its status shows it");
+        works(2);
+        assert!(!settled(&hub, &talk, "a"), "its next turn runs like any other");
     }
 
     #[tokio::test]

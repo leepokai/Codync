@@ -765,6 +765,7 @@ impl Actor {
 
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
+            self.hub.mark_turn_ended(&self.cfg.id);
             self.hub.work.answered(&self.cfg.id);
             let card_open = self.open_card.is_some();
             // A request whose turn still waits here is answered by that turn, not by this one's end.

@@ -195,7 +195,7 @@ impl Actor {
 
     /// What the user's own agent config sets for the agent's idle compaction (`agent::idle_compaction`).
     pub(super) fn idle_own(&self) -> Option<bool> {
-        crate::agent::idle_compaction::own(&self.hub.store, &self.cfg.id)
+        crate::agent::idle_compaction::own(&self.hub.store, &self.cfg)
     }
 
     /// The user's *Compact while idle*, read off the bot as saved: a fallback agent doesn't change it.

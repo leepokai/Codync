@@ -16,7 +16,7 @@
 //! - Hermes Agent and Devin: always on for ACP sessions, with no setting to turn them off (Hermes' developer guide:
 //!   "no config key"; Devin's comes from its server).
 
-use crate::user_config::{json_file, var, yaml_file};
+use crate::user_config::{OPENCODE_CONFIG_CONTENT, json_file, opencode_configs, var, yaml_file};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::path::Path;
@@ -49,7 +49,6 @@ pub fn default_on(id: &str) -> Option<bool> {
 }
 
 const OMP_OVERLAY: &str = "PI_CONFIG_FILES";
-const OPENCODE_CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
 
 /// Blocking: whether the user's own config for agent `id` sets its pings (on or off), for a process started with `env`
 /// in `cwd`; none where it doesn't, and an app may set them.
@@ -72,22 +71,7 @@ pub fn users_own(id: &str, env: &[(String, String)], cwd: &Path) -> Option<bool>
                 .chain([cwd.join(".omp").join("config.yml"), cwd.join(".omp").join("config.yaml")]);
             files.filter_map(|f| yaml_file(&f)).find_map(|c| omp_pings(&c))
         }
-        "opencode" => {
-            let content = env.iter().find(|(k, _)| k == OPENCODE_CONFIG).map(|(_, v)| v.clone());
-            let content = content.or_else(|| std::env::var(OPENCODE_CONFIG).ok());
-            if let Some(own) = content.and_then(|c| serde_json::from_str(&c).ok()).and_then(|c| opencode_pings(&c)) {
-                return Some(own);
-            }
-            let user = var(env, "XDG_CONFIG_HOME").or_else(|| Some(home?.join(".config")));
-            let files = user
-                .into_iter()
-                .flat_map(|d| [d.join("opencode").join("opencode.json"), d.join("opencode").join("opencode.jsonc")])
-                .chain(
-                    ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]
-                        .map(|f| cwd.join(f)),
-                );
-            files.filter_map(|f| json_file(&f)).find_map(|c| opencode_pings(&c))
-        }
+        "opencode" => opencode_configs(env, cwd).find_map(|c| opencode_pings(&c)),
         "droid" => {
             let user = home.map(|h| h.join(".factory"));
             let dirs = [cwd.join(".factory")].into_iter().chain(user);
@@ -115,8 +99,9 @@ pub fn apply(id: &str, on: bool, app: &str, env: &mut Vec<(String, String)>, dir
             set(env, OMP_OVERLAY.into(), files.to_string_lossy().into_owned());
         }
         ("opencode", true) => {
-            let theirs = env.iter().find(|(k, _)| k == OPENCODE_CONFIG).map(|(_, v)| v.clone());
-            let theirs = theirs.or_else(|| std::env::var(OPENCODE_CONFIG).ok()).filter(|c| !c.trim().is_empty());
+            let theirs = env.iter().find(|(k, _)| k == OPENCODE_CONFIG_CONTENT).map(|(_, v)| v.clone());
+            let theirs =
+                theirs.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).filter(|c| !c.trim().is_empty());
             let mut config = match theirs {
                 None => Value::Object(serde_json::Map::new()),
                 Some(c) => match serde_json::from_str::<Value>(&c) {
@@ -125,7 +110,7 @@ pub fn apply(id: &str, on: bool, app: &str, env: &mut Vec<(String, String)>, dir
                 },
             };
             config["warming"] = Value::Bool(true);
-            set(env, OPENCODE_CONFIG.into(), config.to_string());
+            set(env, OPENCODE_CONFIG_CONTENT.into(), config.to_string());
         }
         _ => {}
     }
@@ -256,7 +241,7 @@ mod tests {
         apply("opencode", false, "codync", &mut env, &dir).expect("applied");
         assert!(env.is_empty(), "off is OpenCode's own default");
         apply("opencode", true, "codync", &mut env, &dir).expect("applied");
-        assert_eq!(env[0], (OPENCODE_CONFIG.to_owned(), r#"{"warming":true}"#.to_owned()));
+        assert_eq!(env[0], (OPENCODE_CONFIG_CONTENT.to_owned(), r#"{"warming":true}"#.to_owned()));
         std::fs::remove_dir_all(dir).expect("cleanup");
     }
 
@@ -264,16 +249,16 @@ mod tests {
     fn turning_pings_on_or_off_keeps_the_rest_of_the_users_variable() {
         let dir = scratch();
         let provider = r#"{"provider":{"mine":{"npm":"x"}},"model":"mine/m"}"#;
-        let mut env = vec![(OPENCODE_CONFIG.to_owned(), provider.to_owned())];
+        let mut env = vec![(OPENCODE_CONFIG_CONTENT.to_owned(), provider.to_owned())];
         assert_eq!(users_own("opencode", &env, &dir), None);
         apply("opencode", true, "codync", &mut env, &dir).expect("applied");
         assert_eq!(env.len(), 1, "replaced, not added: {env:?}");
         let config: Value = serde_json::from_str(&env[0].1).expect("json");
         assert_eq!(config, json!({"provider": {"mine": {"npm": "x"}}, "model": "mine/m", "warming": true}));
 
-        let mut env = vec![(OPENCODE_CONFIG.to_owned(), "not json".to_owned())];
+        let mut env = vec![(OPENCODE_CONFIG_CONTENT.to_owned(), "not json".to_owned())];
         apply("opencode", true, "codync", &mut env, &dir).expect("applied");
-        assert_eq!(env, [(OPENCODE_CONFIG.to_owned(), "not json".to_owned())], "left as it is");
+        assert_eq!(env, [(OPENCODE_CONFIG_CONTENT.to_owned(), "not json".to_owned())], "left as it is");
 
         let theirs = dir.join("theirs.yml");
         std::fs::write(&theirs, "model: x\n").expect("write");

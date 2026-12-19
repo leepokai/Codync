@@ -16,7 +16,7 @@
 //!   session, so in ACP too (unverified by a run).
 
 use crate::project_mcp::ClaudeHome;
-use crate::user_config::{json_file, var, yaml_file};
+use crate::user_config::{json_file, opencode_configs, var, yaml_file};
 use serde_json::Value;
 use std::path::Path;
 
@@ -60,15 +60,7 @@ pub fn users_own(id: &str, env: &[(String, String)], cwd: &Path, claude: Option<
                     return Some(true);
                 }
             }
-            let user = var(env, "XDG_CONFIG_HOME").or_else(|| Some(dirs::home_dir()?.join(".config")));
-            let files = ["opencode.jsonc", "opencode.json", ".opencode/opencode.jsonc", ".opencode/opencode.json"]
-                .map(|f| cwd.join(f))
-                .into_iter()
-                .chain(
-                    user.into_iter()
-                        .flat_map(|d| [d.join("opencode/opencode.jsonc"), d.join("opencode/opencode.json")]),
-                );
-            files.filter_map(|f| json_file(&f)).find_map(|c| c["experimental"]["idle_compaction"].as_bool())
+            opencode_configs(env, cwd).find_map(|c| c["experimental"]["idle_compaction"].as_bool())
         }
         _ => None,
     }
@@ -136,6 +128,10 @@ mod tests {
         assert_eq!(users_own("opencode", &env, &dir, None), Some(true));
         let flagged = [("OPENCODE_FLAGS".to_owned(), "a,idle_compaction".to_owned())];
         assert_eq!(users_own("opencode", &flagged, &dir.join("none"), None), Some(true));
+        let inline =
+            [("OPENCODE_CONFIG_CONTENT".to_owned(), r#"{"experimental": {"idle_compaction": false}}"#.to_owned())];
+        let inline: Vec<_> = env.iter().cloned().chain(inline).collect();
+        assert_eq!(users_own("opencode", &inline, &dir, None), Some(false), "the inline config wins");
         std::fs::create_dir_all(dir.join(".omp")).expect("dir");
         std::fs::write(dir.join(".omp/config.yml"), "compaction:\n  idleEnabled: false\n").expect("write");
         assert_eq!(users_own("omp", &env, &dir, None), Some(false));

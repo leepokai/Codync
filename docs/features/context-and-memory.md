@@ -421,8 +421,11 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   compacted twice. Claude Code's runs only in its own apps (not `-p` or the SDK), so Codync compacts there and turns
   Claude Code's `idleCompaction` off in the session `settings`, unless the user set it in their own settings. A value
   the user set in the agent's own config (Claude Code's `idleCompaction`, oh-my-pi's `compaction.idleEnabled`,
-  OpenCode's `experimental.idle_compaction`) is the setting's value: read at each start (`agent::idle_compaction`,
-  `idle.own.<bot>`), shown read-only with `idleCompactionFrom: "agent"` ("From your agent's settings").
+  OpenCode's `experimental.idle_compaction`, its inline `OPENCODE_CONFIG_CONTENT` first) is the setting's value: read
+  at each start (`agent::idle_compaction`, kept per bot, agent and login as `idle.own.<bot>.<agent>.<login>`, so a
+  fallback's reading never shows as the bot's own), shown read-only with `idleCompactionFrom: "agent"` ("From your
+  agent's settings"). A client sending the bot back as it got it (a `null` switch, or one `…From: "agent"`) leaves
+  the bot's own switch as it is (`hub::patch`).
 - **Keep the cache warm** (bot field `cacheWarming`, off by default and labelled recommended off; beside it, only for
   agents that send keep-warm pings of their own: pi, oh-my-pi, OpenCode, Factory Droid, Hermes, Devin;
   `codync_agent::warming`, `agent::warming`): pings spend usage to keep a cache the bot may never read again, and

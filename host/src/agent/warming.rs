@@ -15,14 +15,14 @@ pub fn offered(cfg: &BotConfig) -> bool {
     !cfg.is_group() && warming::control(&cfg.backend).is_some()
 }
 
-fn own_key(bot: &str) -> String {
-    format!("warming.own.{bot}")
+fn own_key(cfg: &BotConfig) -> String {
+    crate::agent::idle_compaction::reading_key("warming", cfg)
 }
 
 /// Where the pings stand for the bot: whether they're on, and whether that is the agent's own (`true`: the user's
 /// agent config, or an agent that keeps its own); none where they are unknown (Droid's undocumented default).
 fn state(store: &Store, cfg: &BotConfig) -> Option<(bool, bool)> {
-    let own = store.kv_get(&own_key(&cfg.id)).and_then(|v| v.parse::<bool>().ok());
+    let own = store.kv_get(&own_key(cfg)).and_then(|v| v.parse::<bool>().ok());
     match (warming::control(&cfg.backend)?, own) {
         (_, Some(on)) => Some((on, true)),
         (Control::Agent, None) => warming::default_on(&cfg.backend).map(|on| (on, true)),
@@ -62,8 +62,8 @@ pub async fn apply(hub: &Hub, cfg: &BotConfig, env: &mut Vec<(String, String)>) 
     let Ok((owned, own, result)) = joined else { return };
     *env = owned;
     let saved = match own {
-        Some(on) => hub.store.kv_set(&own_key(&cfg.id), &on.to_string()),
-        None => hub.store.kv_delete(&own_key(&cfg.id)),
+        Some(on) => hub.store.kv_set(&own_key(cfg), &on.to_string()),
+        None => hub.store.kv_delete(&own_key(cfg)),
     };
     if let Err(error) = saved.and(result) {
         tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't set the agent's own pings");
@@ -106,10 +106,22 @@ mod tests {
     fn the_users_own_agent_config_wins_over_the_switch() {
         let store = store();
         let cfg = bot("pi", false);
-        store.kv_set(&own_key(&cfg.id), "true").expect("kv");
+        store.kv_set(&own_key(&cfg), "true").expect("kv");
         assert_eq!(wire(&store, &cfg), (json!(true), json!("agent")));
         let droid = bot("droid", false);
-        store.kv_set(&own_key(&droid.id), "false").expect("kv");
+        store.kv_set(&own_key(&droid), "false").expect("kv");
         assert_eq!(wire(&store, &droid), (json!(false), json!("agent")));
+    }
+
+    #[test]
+    fn a_fallback_agents_or_logins_reading_stays_its_own() {
+        let store = store();
+        let pi = bot("pi", false);
+        let omp = BotConfig { backend: "omp".into(), ..pi.clone() };
+        store.kv_set(&own_key(&omp), "true").expect("kv");
+        let work = BotConfig { login_profile: Some("work".into()), ..pi.clone() };
+        store.kv_set(&own_key(&work), "true").expect("kv");
+        assert_eq!(wire(&store, &pi), (json!(false), Value::Null), "the bot's own agent and login decide");
+        assert_eq!(wire(&store, &omp), (json!(true), json!("agent")));
     }
 }

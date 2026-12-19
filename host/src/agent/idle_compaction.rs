@@ -11,25 +11,31 @@ use crate::store::{BotConfig, Store};
 use codync_agent::idle_compaction;
 use serde_json::Value;
 
-fn own_key(bot: &str) -> String {
-    format!("idle.own.{bot}")
+/// The key a reading of `what` in the user's own agent config is kept under: per bot, agent and login, as a fallback
+/// agent (or login) reads its own config, and the apps show the bot's own agent's.
+pub(crate) fn reading_key(what: &str, cfg: &BotConfig) -> String {
+    format!("{what}.own.{}.{}.{}", cfg.id, cfg.backend, cfg.login_profile.as_deref().unwrap_or_default())
 }
 
-/// What the user's own agent config sets for the bot's agent's idle compaction, as its last start read it.
-pub fn own(store: &Store, bot: &str) -> Option<bool> {
-    store.kv_get(&own_key(bot)).and_then(|v| v.parse().ok())
+fn own_key(cfg: &BotConfig) -> String {
+    reading_key("idle", cfg)
+}
+
+/// What the user's own agent config sets for idle compaction of `cfg`'s agent and login, as its last start read it.
+pub fn own(store: &Store, cfg: &BotConfig) -> Option<bool> {
+    store.kv_get(&own_key(cfg)).and_then(|v| v.parse().ok())
 }
 
 /// Whether Codync compacts the bot's idle chats itself: on (the user's own agent config, else the bot's switch), and
 /// not left to the agent's own.
 pub fn codync_compacts(store: &Store, cfg: &BotConfig) -> bool {
-    let own = own(store, &cfg.id);
+    let own = own(store, cfg);
     own.unwrap_or(cfg.idle_compaction) && !idle_compaction::agents_own_runs(&cfg.backend, own)
 }
 
 /// The bot's `idleCompaction` and `idleCompactionFrom` (`agent` where the user's own agent config decides).
 pub fn wire(store: &Store, cfg: &BotConfig) -> (Value, Value) {
-    let own = own(store, &cfg.id);
+    let own = own(store, cfg);
     (own.unwrap_or(cfg.idle_compaction).into(), own.map_or(Value::Null, |_| "agent".into()))
 }
 
@@ -48,8 +54,8 @@ pub async fn read(hub: &Hub, cfg: &BotConfig, env: &[(String, String)]) {
         None
     };
     let saved = match own {
-        Some(on) => hub.store.kv_set(&own_key(&cfg.id), &on.to_string()),
-        None => hub.store.kv_delete(&own_key(&cfg.id)),
+        Some(on) => hub.store.kv_set(&own_key(cfg), &on.to_string()),
+        None => hub.store.kv_delete(&own_key(cfg)),
     };
     if let Err(error) = saved {
         tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't record the agent's own idle compaction");
@@ -79,15 +85,15 @@ mod tests {
         assert_eq!(wire(&store, &bot("claude", true)), (json!(true), Value::Null));
 
         let claude = bot("claude", false);
-        store.kv_set(&own_key(&claude.id), "true").expect("kv");
+        store.kv_set(&own_key(&claude), "true").expect("kv");
         assert!(codync_compacts(&store, &claude), "Claude Code's own doesn't run in stream-json");
         assert_eq!(wire(&store, &claude), (json!(true), json!("agent")));
 
         let opencode = bot("opencode", true);
         assert!(codync_compacts(&store, &opencode), "its own is off by default");
-        store.kv_set(&own_key(&opencode.id), "true").expect("kv");
+        store.kv_set(&own_key(&opencode), "true").expect("kv");
         assert!(!codync_compacts(&store, &opencode), "never both on one session");
-        store.kv_set(&own_key(&opencode.id), "false").expect("kv");
+        store.kv_set(&own_key(&opencode), "false").expect("kv");
         assert!(!codync_compacts(&store, &opencode), "the user's own off wins");
         assert_eq!(wire(&store, &opencode), (json!(false), json!("agent")));
     }
@@ -96,9 +102,9 @@ mod tests {
     async fn an_agent_without_its_own_clears_what_the_last_one_set() {
         let hub = crate::chat::calls::context::tests::hub();
         let codex = BotConfig { idle_compaction: true, ..bot("codex", true) };
-        hub.store.kv_set(&own_key(&codex.id), "false").expect("kv");
+        hub.store.kv_set(&own_key(&codex), "false").expect("kv");
         read(&hub, &codex, &[]).await;
-        assert_eq!(own(&hub.store, &codex.id), None);
+        assert_eq!(own(&hub.store, &codex), None);
         assert!(codync_compacts(&hub.store, &codex));
         assert_eq!(wire(&hub.store, &codex), (json!(true), Value::Null));
     }

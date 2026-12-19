@@ -25,7 +25,6 @@ import { useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
 import { SentText } from './CommandText'
 import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
-import { ThreadAskRow } from './ThreadAskRow'
 import { rewindable } from '@shared/rewind'
 import { REWIND_ACTION, rewindItem } from './rewind'
 import { answerLine, offerOf } from '../bots/project-settings'
@@ -88,7 +87,6 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
     default:
       if (entry.kind === 'notice' && entry.data.decision) return <div className="chat-row group-start"><LiveDecision entry={entry} /></div>
       if (entry.data.connectionRequest) return <div className="chat-row group-start"><ConnectionRequestCard entry={entry} /></div>
-      if (entry.kind === 'notice' && entry.data.threadAsk) return <div className="chat-row notice"><ThreadAskRow entry={entry} /></div>
       if (entry.data.newSession) return <div className="chat-row notice"><SessionDivider text={entry.data.text ?? 'New session'} /></div>
       if (entry.data.handoff) return <div className="chat-row notice"><HandoffNotice entry={entry} card={entry.data.handoff} /></div>
       if (entry.data.agentSwitch) {

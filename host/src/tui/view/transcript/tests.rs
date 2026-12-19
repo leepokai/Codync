@@ -150,7 +150,7 @@ fn a_request_between_bots_links_to_their_conversation_and_says_how_it_stands() {
     asked.data["conversation"]["incoming"] = true.into();
     let mut out = Built::default();
     entry_lines(&mut out, &app, &app.bots["a"], &asked, &HashMap::new(), 80);
-    assert_eq!(line(&out), " · Message from Owen ›");
+    assert_eq!(line(&out), " · From Owen ›");
     let first = link_entry("completed");
     let mut run = Built::default();
     conversation_line(&mut run, &app, &app.bots["a"], &[&first, &asked], 80);
@@ -203,9 +203,9 @@ fn a_capsule_says_what_was_asked_handed_out_and_settled_on() {
     settled.data = serde_json::json!({"text": "Settled with Fix login: Done.",
         "conclusion": {"conversation": "c", "from": name, "text": "Done.", "level": "ask"}});
     assert_eq!(draw(&[&handed, &settled], 80), [" · Handed out Fix login · Settled  Ask ›", "   Done."]);
-    assert_eq!(draw(&[&settled], 80), [" · Message from Fix login · Settled  Ask ›", "   Done."]);
+    assert_eq!(draw(&[&settled], 80), [" · From Fix login · Settled  Ask ›", "   Done."]);
     settled.data["conclusion"]["conversation"] = "".into();
-    assert_eq!(draw(&[&settled], 80)[0], " · Message from Fix login · Settled  Ask", "it leads nowhere");
+    assert_eq!(draw(&[&settled], 80)[0], " · From Fix login · Settled  Ask", "it leads nowhere");
 }
 
 #[test]

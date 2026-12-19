@@ -3062,5 +3062,11 @@
   "trusts": "considera attendibile",
   "The answer didn't reach the computer. Try again.": "La risposta non è arrivata al computer. Riprova.",
   "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Le notifiche di Windows sono disattivate per Codync, quindi non ne compare nessuna. Attivale nelle Impostazioni di Windows.",
-  "Open Windows Settings": "Apri Impostazioni di Windows"
+  "Open Windows Settings": "Apri Impostazioni di Windows",
+  "Asked by": "Domanda di",
+  "Asked": "Ha chiesto a",
+  "Handed out": "Ha affidato",
+  "Settled": "Concluso",
+  "on {computer}": "su {computer}",
+  "You type at {level} here too": "Anche ciò che scrivi qui è in «{level}»"
 }

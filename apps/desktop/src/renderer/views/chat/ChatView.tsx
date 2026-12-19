@@ -15,7 +15,7 @@ import { useStore } from '../../store/context'
 import { UpdateNeededCard } from '../UpdateNeededCard'
 import { buildChat, showingRoutineRuns, type ChatItem } from './chat-items'
 import { ChatLog, useDockHeight } from './ChatLog'
-import { ConversationLinkRow } from './ConversationLinkRow'
+import { ConversationCapsule, ConversationHeader, HeldCaption } from './ConversationCapsule'
 import { CallConversationView, CallLineRow } from '../call/CallRows'
 import { hidingCalls } from '@shared/calls'
 import { devServerSummary } from '@shared/dev-servers'
@@ -169,8 +169,8 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           {bar.title ? createPortal(<>
           <button className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
             <HStack as="span" gap={7}>
-              {bot ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
-              <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>
+              {bot && !bot.conversation ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
+              {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>}
               <DevServerTitle summary={devServers} />
               {/* Grok Bot's hint on hover: the pill opens the details. */}
               <span className="title-pill-chevron">
@@ -207,6 +207,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
                 onCall={!calling && bot ? () => setCalling(true) : null}
                 onInterrupt={callSpeaking ? () => interruptCall.current?.() : null}
               />
+              {bot?.conversation ? <HeldCaption conversation={bot} /> : null}
             </>
           )}
         </div>
@@ -281,6 +282,8 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact?
   const dock = useRef<HTMLDivElement>(null)
   useDockHeight(root, dock)
   useScreenViewed('side_chat')
+  const bot = store.bots.get(botId)
+  const talk = bot?.conversation ? bot : null
   useReading(store, botId, true)
   const [replyTo, setReplyTo] = useState<ReplyQuote | null>(null)
   const [trace, setTrace] = useState(false)
@@ -290,6 +293,7 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact?
   return (
     <div className="chat-view side-chat">
       <div className="conversation" ref={root}>
+        {talk ? <div className="conversation-title"><ConversationHeader conversation={talk} /></div> : null}
         <Transcript botId={botId} reveal={null} openTrace={() => setTrace(true)} onReply={store.mismatch ? undefined : setReplyTo} openRoutine={nothing} openAgent={nothing} openArtifact={openArtifact ?? setArtifactId} openCall={setLine} />
         <div className="composer-dock" ref={dock}>
           <div className="scroll-edge bottom composer-fade" />
@@ -301,6 +305,7 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact?
             <>
               <QueuedMessages botId={botId} restoreReply={setReplyTo} />
               <Composer botId={botId} reply={replyTo} cancelReply={() => setReplyTo(null)} />
+              {talk ? <HeldCaption conversation={talk} /> : null}
             </>
           )}
         </div>
@@ -362,7 +367,7 @@ function Row({ item, chat, openTrace, onReply, onRewind, openRoutine, openAgent,
     return <TimeSeparator date={item.date} />
   }
   if (item.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
-  if (item.kind === 'conversation') return <div className="chat-row notice"><ConversationLinkRow botId={item.entry.botId} entries={item.entries} /></div>
+  if (item.kind === 'conversation') return <div className="chat-row notice"><ConversationCapsule botId={item.entry.botId} entries={item.entries} /></div>
   const e = item.entry
   if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.count : 1} open={() => openRoutine(e.data.routineId!)} />
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>

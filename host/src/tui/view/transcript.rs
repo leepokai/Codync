@@ -531,7 +531,7 @@ fn conversation_line(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width:
         _ => tr(match (one.is_some_and(|l| l["lead"] == "asked"), incoming) {
             (true, true) => "Asked by",
             (true, false) => "Asked",
-            (false, true) => "Message from",
+            (false, true) => "From",
             (false, false) => "Messaged",
         })
         .into_owned(),

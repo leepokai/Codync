@@ -801,6 +801,15 @@ mod tests {
             "cache_creation": {"ephemeral_5m_input_tokens": 2, "ephemeral_1h_input_tokens": 5}}});
         let answer = super::answer(&end, &by_ttl, false).expect("a completed turn");
         assert_eq!(answer["usage"]["_meta"]["cacheWrites"], json!({"5m": 2, "1h": 5}), "what it wrote, by TTL");
+        // Claude Code 2.1.337's own result line (a scripted model writes nothing to a cache): the split is there.
+        let fixture = include_str!("../fixtures/claude-2.1.337-tool-permission.jsonl");
+        let recorded = fixture
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|l| l["type"] == "result")
+            .expect("the fixture's result");
+        let answer = super::answer(&end, &recorded, false).expect("a completed turn");
+        assert_eq!(answer["usage"]["_meta"]["cacheWrites"], json!({"5m": 0, "1h": 0}));
     }
 
     #[test]

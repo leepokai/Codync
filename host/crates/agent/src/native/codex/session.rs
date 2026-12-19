@@ -646,16 +646,19 @@ fn rpc_error(e: &anyhow::Error) -> RpcError {
     }
 }
 
-/// The tokens a turn used, from the thread's totals before it and after it, as ACP's `usage`.
+/// The tokens a turn used, from the thread's totals before it and after it, as ACP's `usage`. Codex counts what it
+/// read from and wrote to the cache within `inputTokens` (unverified for the writes by a run, as for the reads by its
+/// `TokenUsage` docs), so both come out of it.
 fn turn_usage(before: &Value, after: &Value) -> Option<Value> {
     if !after.is_object() {
         return None;
     }
     let used = |key: &str| after[key].as_u64().unwrap_or(0).saturating_sub(before[key].as_u64().unwrap_or(0));
-    let cached = used("cachedInputTokens");
+    let (cached, written) = (used("cachedInputTokens"), used("cacheWriteInputTokens"));
     Some(json!({
-        "inputTokens": used("inputTokens").saturating_sub(cached),
+        "inputTokens": used("inputTokens").saturating_sub(cached + written),
         "cachedReadTokens": cached,
+        "cachedWriteTokens": written,
         "outputTokens": used("outputTokens"),
         "thoughtTokens": used("reasoningOutputTokens"),
         "totalTokens": used("totalTokens"),
@@ -670,12 +673,12 @@ mod tests {
     fn a_turns_usage_is_what_the_threads_totals_grew_by() {
         let before = json!({"inputTokens": 100, "cachedInputTokens": 60, "outputTokens": 10,
             "reasoningOutputTokens": 4, "totalTokens": 110});
-        let after = json!({"inputTokens": 250, "cachedInputTokens": 160, "outputTokens": 30,
-            "reasoningOutputTokens": 9, "totalTokens": 280});
+        let after = json!({"inputTokens": 250, "cachedInputTokens": 160, "cacheWriteInputTokens": 30,
+            "outputTokens": 30, "reasoningOutputTokens": 9, "totalTokens": 280});
         assert_eq!(
             turn_usage(&before, &after),
-            Some(json!({"inputTokens": 50, "cachedReadTokens": 100, "outputTokens": 20, "thoughtTokens": 5,
-                "totalTokens": 170}))
+            Some(json!({"inputTokens": 20, "cachedReadTokens": 100, "cachedWriteTokens": 30, "outputTokens": 20,
+                "thoughtTokens": 5, "totalTokens": 170}))
         );
         assert_eq!(turn_usage(&Value::Null, &Value::Null), None);
     }

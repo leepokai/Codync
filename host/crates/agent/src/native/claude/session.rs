@@ -623,8 +623,15 @@ fn usage(usage: &Value) -> Option<Value> {
         count("cache_creation_input_tokens"),
         count("output_tokens"),
     );
-    Some(json!({"inputTokens": input, "cachedReadTokens": read, "cachedWriteTokens": write,
-        "outputTokens": output, "totalTokens": input + read + write + output}))
+    let mut acp = json!({"inputTokens": input, "cachedReadTokens": read, "cachedWriteTokens": write,
+        "outputTokens": output, "totalTokens": input + read + write + output});
+    // What it wrote, by TTL: the host's exact cache life (`codync_mem::cache_ttl`). ACP's `Usage` has no field for it.
+    let by_ttl = &usage["cache_creation"];
+    if by_ttl.is_object() {
+        let bucket = |key: &str| by_ttl[key].as_u64().unwrap_or(0);
+        acp["_meta"] = json!({"cacheWrites": {"5m": bucket("ephemeral_5m_input_tokens"), "1h": bucket("ephemeral_1h_input_tokens")}});
+    }
+    Some(acp)
 }
 
 /// The diff a `Write` waiting for permission would make: the file as it is now (none if it doesn't exist) against the
@@ -790,6 +797,10 @@ mod tests {
                 "totalTokens": 55})
         );
         assert_eq!(super::answer(&end, &result, true).expect("cancelled")["stopReason"], "cancelled");
+        let by_ttl = json!({"usage": {"input_tokens": 3, "cache_creation_input_tokens": 7,
+            "cache_creation": {"ephemeral_5m_input_tokens": 2, "ephemeral_1h_input_tokens": 5}}});
+        let answer = super::answer(&end, &by_ttl, false).expect("a completed turn");
+        assert_eq!(answer["usage"]["_meta"]["cacheWrites"], json!({"5m": 2, "1h": 5}), "what it wrote, by TTL");
     }
 
     #[test]

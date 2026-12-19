@@ -265,7 +265,7 @@ record is read once through an upgrade arm, then deleted.
 | `expire_pending` expiring every card and failing every queued message | Restore step 4–5; `expire_pending` keeps only cards whose asker is gone |
 | `Answer::Codync(oneshot)`, `Cmd::Approve`, workflows' `confirm` | Stored actions (`actions::ask`) |
 | `idle_tie` → `Tie::Card` for every card | Gone for the agent's own requests (phase 1); for Codync's own once they are stored actions (phase 2) |
-| Per-feature kv families (`fallback.*`, `context.*`, `compaction.*`, `cache.life.*`, `network_*`, …) | Moved kind by kind, each with a round-trip test (phase 4); the ones already behaving (routines, workflows, dev servers) only adopt the versioning |
+| Per-feature kv families (`fallback.*`, `context.*`, `compaction.*`, `cache.*`, `network_*`, …) | Moved kind by kind, each with a round-trip test (phase 4); the ones already behaving (routines, workflows, dev servers) only adopt the versioning |
 
 The shim's own protocol (`crates/agent/src/shim.rs`, `VERSION = 1`) is not part of this. It is a wire protocol
 between two processes of the same build, already versioned.

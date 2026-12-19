@@ -385,13 +385,22 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 ## Compaction and rollover (`host/src/agent/bot/compaction.rs`, rules in `codync_mem::compaction`)
 
 - **What the host records**, per session in `kv` (`compaction.<bot>.<session>`): context use and window size
-  from `usage_update` (a zero is skipped), compactions, and when turns end. How long the provider keeps prompts
-  cached is learned from turns that came after a pause (`cache.life.<bot>`); until then it is an hour for Claude
-  on a subscription and five minutes otherwise. Each turn's cached read and write tokens are logged (`turn usage`).
+  from `usage_update` (a zero is skipped), compactions, and when turns end. How long the provider keeps the session's
+  prompt cached is its live TTL (`cache.<bot>.<session>`, `codync_mem::cache_ttl`, [live TTL](../plans/cold-rebase.md#live-ttl)):
+  two bounds, certainly warm until `warmFor` past the last turn and certainly cold after `coldAfter` (none: unknown,
+  never cold). Best source first: the turn's own usage (Claude's `cache_creation` by TTL, passed on by Codync's
+  adapter as `usage._meta.cacheWrites`: an hour when anything went to the hour bucket), the account's state (Claude's
+  `isUsingOverage`: five minutes on credits, at once), Claude Code's own setting (`FORCE_PROMPT_CACHING_5M`,
+  `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`) or its sign-in (an hour on a subscription, five minutes
+  on an API key), the provider's documented range (Codex: 30 minutes to a day; Kimi: five minutes), and what turns
+  after a pause show (a read raises `warmFor` to the gap; a cold read with the same prefix, no compaction or new
+  process in between, lowers `coldAfter` to it). pi's `PI_CACHE_RETENTION`, Qwen Code's `cacheRetention` and
+  OpenCode's `cache.ttl` depend on the model the user picked, so those agents learn from turns. Each turn's cached
+  read and write tokens are logged (`turn usage`; Codex's writes too, `cacheWriteInputTokens`).
 - **Compacting ahead of time**, when the user's threshold asks for it (Early's rules here), in the bot's own chat
   only (never rooms, routines or bot requests):
   - at the end of a turn past three quarters of the window or 200k tokens, whichever is less;
-  - while idle, with a one-hour cache and over 100k in use, five minutes before the cache expires, once per stretch
+  - while idle, with a cache kept at least 30 minutes and over 100k in use, five minutes before its lower bound ends, once per stretch
     of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
     it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
     This one follows *Compact while idle* rather than the threshold: under Auto too, once the context is over

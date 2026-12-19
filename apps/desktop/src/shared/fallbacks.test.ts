@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clockTime } from './clock-time.ts'
-import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, fallbackShort, freeLogins, mixesAgents, modelFallbackPhrase, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, freeStep, type Login, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
+import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, fallbackShort, firstLogin, freeLogins, mixesAgents, modelFallbackPhrase, plainLogin, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, freeStep, type Login, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 import type { AgentModels } from './agent-models.ts'
@@ -32,6 +32,17 @@ test('a rest that ended no longer counts', () => {
   const bot = normalizeBot({ id: 'b', resting: [{ agent: 'claude', until: now - 1, reason: 'usageLimit' }] })
   assert.equal(restOf(bot, { backend: 'claude' }, now), null)
   assert.equal(restOf(bot, { backend: 'claude' }, now - 2)?.reason, 'usageLimit')
+})
+
+test('a thread without a bot starts on an agent with a login, and on one at all when none has', () => {
+  const agent = (id: string, more: Partial<Backend> = {}): Backend => ({ id, name: id, available: true, command: '', installHint: '', defaultLogin: false, ...more })
+  const keyed = { loginProfiles: [{ id: 'k', kind: 'apiKey' as const, name: 'Key', signedIn: true }] }
+  const [dirac, goose, codex, claude] = [agent('dirac'), agent('goose', keyed), agent('codex', { defaultLogin: true }), agent('claude', { defaultLogin: true })]
+  assert.deepEqual(plainLogin([dirac, goose, codex, claude], true), { backend: 'claude', loginProfile: null })
+  assert.deepEqual(plainLogin([dirac, goose, codex], true), { backend: 'goose', loginProfile: 'k' }, 'its login is the profile')
+  assert.deepEqual(plainLogin([dirac, goose, codex], false), { backend: 'codex', loginProfile: null }, 'a host without logins for threads')
+  assert.deepEqual(plainLogin([agent('kiro', { available: false }), dirac], true), { backend: 'dirac', loginProfile: null }, 'never an unknown agent')
+  assert.equal(firstLogin([dirac]), undefined)
 })
 
 test('an agent comes again in the chain only on another of its login profiles', () => {

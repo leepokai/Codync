@@ -326,7 +326,7 @@ export async function holdTask(page: Page, botId: string, title: string) {
 }
 
 type LoginProfile = { id: string; kind: 'account' | 'apiKey'; name: string | null; signedIn: boolean; vars: string[] }
-export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; available?: boolean; defaultLogin?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null; name?: string | null }; agentMcp?: boolean }
+export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; available?: boolean; curated?: boolean; defaultLogin?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null; name?: string | null }; agentMcp?: boolean }
 
 /** The agents the sandbox host knows, as its `hello` lists them. */
 export async function agents(page: Page) {

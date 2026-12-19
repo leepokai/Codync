@@ -118,7 +118,10 @@ test("an agent without a login is in no fallback menu, chat box or new thread, a
 
     await openPage(page, 'Extensions')
     await page.getByRole('tab', { name: 'Agents' }).click()
-    for (const agent of out) await expect(appPage(page).locator(`.agent-card[title="${agent}"]`), agent).toHaveCount(1)
+    // One that can't run here until something else is installed (fast-agent without uv) has no card there either.
+    const cards = (await agents(page)).filter((b) => out.includes(b.name) && (b.available || b.installed || b.curated)).map((b) => b.name)
+    expect(cards.length, 'Extensions has agents without a login').toBeGreaterThan(0)
+    for (const agent of cards) await expect(appPage(page).locator(`.agent-card[title="${agent}"]`), agent).toHaveCount(1)
   } finally {
     await openPage(page, 'Bots').catch(() => {})
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

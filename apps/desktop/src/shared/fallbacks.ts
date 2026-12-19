@@ -42,6 +42,22 @@ export function agentLogins(backend: Backend): (string | null)[] {
   return own.concat((backend.loginProfiles ?? []).filter((p) => p.signedIn).map((p) => p.id))
 }
 
+/** The first agent that can run here with a login, on its first one (none: no agent has a login). */
+export function firstLogin(backends: Backend[]): Login | undefined {
+  const first = backends.find((b) => b.available && agentLogins(b).length)
+  return first && { backend: first.id, loginProfile: agentLogins(first)[0] }
+}
+
+/** What a thread without a bot starts on until the user picks: Claude Code's default login where it's there, else the
+ *  first login here (the phones' `defaultLogin`). With no login at all still an agent, so the thread says what's missing;
+ *  `profiles` is false for a host that starts threads on default logins only. */
+export function plainLogin(backends: Backend[], profiles: boolean): Login {
+  const able = profiles ? backends : backends.filter(hasDefaultLogin)
+  const claude = able.find((b) => b.id === 'claude' && b.available && hasDefaultLogin(b))
+  const start = claude ? { backend: claude.id, loginProfile: null } : firstLogin(able)
+  return start ?? { backend: backends.find((b) => b.available)?.id ?? '', loginProfile: null }
+}
+
 /** The logins of agent `backend` the chain (`taken`) doesn't have yet. A login it has comes again only on another model. */
 export function freeLogins(backend: Backend, taken: Login[]): (string | null)[] {
   return agentLogins(backend).filter((loginProfile) => !taken.some((t) => sameLogin(t, { backend: backend.id, loginProfile })))

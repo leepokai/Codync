@@ -630,13 +630,14 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
 
     // Closed to X, Bo hears nothing; and its own bot is asked with ask_chat.
     rule(&host, "read").await;
-    let id = launch(&host, format!("BOTQ:{bo} secret;")).await;
+    // A word nothing else puts in Bo's prompts.
+    let id = launch(&host, format!("BOTQ:{bo} quokka-417;")).await;
     let refused = result(&host, &id, "Refused:").await;
     assert!(refused.contains("access rules don't let this thread's app message Bo"), "{refused}");
     let id = launch(&host, format!("BOTQ:{mika} hello;")).await;
     let own = result(&host, &id, "Refused:").await;
     assert!(own.contains("use ask_chat"), "{own}");
-    assert!(!std::fs::read_to_string(host.workspace(&bo).join("prompts.jsonl")).expect("read").contains("secret"));
+    assert!(!std::fs::read_to_string(host.workspace(&bo).join("prompts.jsonl")).expect("read").contains("quokka-417"));
 
     // A host restart cuts Bo's work off: the thread that waits for it hears so.
     rule(&host, "ask").await;

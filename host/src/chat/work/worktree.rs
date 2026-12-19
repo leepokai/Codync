@@ -508,8 +508,11 @@ pub(super) fn tidy(hub: &Arc<Hub>) {
         let mut removed = 0;
         let Ok(mut bots) = tokio::fs::read_dir(root()).await else { return };
         while let Ok(Some(bot)) = bots.next_entry().await {
-            let tasks = super::tasks::load(&hub.store, &bot.file_name().to_string_lossy());
-            removed += tidy_orphans(&hub, &bot.path(), &known(&tasks)).await;
+            let name = bot.file_name().to_string_lossy().into_owned();
+            let mut known = known(&super::tasks::load(&hub.store, &name));
+            // Another computer's threads work in the ones made for them here (`remote_work::worktrees`).
+            known.extend(crate::remote_work::worktrees::tasks_in(&hub, &name));
+            removed += tidy_orphans(&hub, &bot.path(), &known).await;
         }
         if removed > 0 {
             let properties = serde_json::json!({"removed": removed}).as_object().cloned().unwrap_or_default();

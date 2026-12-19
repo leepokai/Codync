@@ -17,7 +17,7 @@ use codync_sandbox::{Policy, Snapshot, Support};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub(crate) use policy::{build, runtime_dirs};
+pub(crate) use policy::{build, private_paths, remote_shell, runtime_dirs};
 pub(crate) use run::{RUN_ARG, run_args};
 pub(crate) use token::{ENV as TOKEN_ENV, Grant, Kind as GrantKind, check as check_token, token_for};
 

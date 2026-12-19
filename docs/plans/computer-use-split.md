@@ -18,26 +18,26 @@ Already in `dev`, so no phase does it again:
 | | macOS | Windows | Linux X11, Sway | Linux GNOME, KDE (Wayland) |
 | --- | --- | --- | --- | --- |
 | Bot tools come from | cua-driver, run by Codync Screen on pipes only it holds (`Driver.swift`, relayed as `driverTools`/`driverCall`) so macOS counts it under Codync Screen's grants | cua-driver, started by the host | cua-driver, started by the host | Codync Screen's portal session: `helper_tools.rs` pixel tools (`screenshot`, `click`, `type`…) over screen.sock |
-| type_login reads the field with | Codync Screen (`focusedField`, AX) | the host (UI Automation, `focus_windows.rs`) | the host over AT-SPI (`focus_linux.rs`, `focus_tree.rs`) | the host over AT-SPI |
+| type_login reads the field with | Codync Screen (`focusedField`, AX) | the host (UI Automation) | the host over AT-SPI | the host over AT-SPI |
 | Computer use needs Remote screen on | yes | no | no | yes |
 | Remote screen | Codync Screen (Swift) | none yet | X11: `codync-screen` (Rust + GStreamer). Sway: none with xdg-desktop-portal-wlr alone, which has no RemoteDesktop portal (`portal.rs` asks for it; read from the code, not run) | `codync-screen` |
 
 What ties A to B now:
 
 - `Backend::Helper` (`host/src/screen/computer.rs`): on GNOME and KDE every bot action is a screen.sock request to `codync-screen` (`screenshot`, `input`, `uiTree`, `openApp` in `apps/screen-linux/src/main.rs`), which holds the only portal session. No helper, no computer use.
-- `codync-screen` is built on Ubuntu 24.04 against the system GStreamer 1.22+ (`host.yml`), so it needs glibc 2.39. The host is static musl and runs anywhere; on 22.04 or Debian 12 the helper fails to start, and on GNOME that takes computer use down with it.
+- `codync-screen` was built on Ubuntu 24.04, so on 22.04 or Debian 12 it didn't start, and on GNOME that took computer use down with it. Fixed by phase 5a.
 - One switch on macOS, GNOME and KDE: where `through_screen()` is true, `computer_use()` needs the Remote screen switch (`screen_enabled`).
-- The screen.sock protocol is written down only in the doc comment at the top of `host/src/screen/mod.rs`, which is already behind the code (no `session` state `failed` with its `error`). On the Rust side it's `serde_json::Value` apart from `Display` and `HelperStatus` (`protocol.rs`); Linux matches strings in `main.rs`; Swift reads `[String: Any]` (`HostLink.swift`). Nothing checks that the three agree, and there is no protocol number (only the `trickle` flag in `status`; Linux also sends a `version` there that `HelperStatus` doesn't have and silently drops).
-- The OS code for A lives in several places: the cua-driver client and its spawning in `host/src/screen/cua.rs`, UI Automation in `focus_windows.rs`, AT-SPI in `focus_linux.rs` + `focus_tree.rs` and again in `apps/screen-linux/src/a11y.rs`, the portals in `apps/screen-linux/src/{portal,portal_input}.rs`.
+- The screen.sock protocol was written down only in a doc comment, with nothing checking that the host, Linux and Swift agree. Fixed by [phase 1](#the-screensock-protocol-defined-once).
+- The OS code for A lived in several places in the host; the crate has it now ([phase 2](#phases)), but for AT-SPI's tree in `apps/screen-linux/src/a11y.rs` and the portals in `apps/screen-linux/src/{portal,portal_input}.rs`.
 
 ## Target architecture
 
 ```
 host/
 ├── crates/computer/            codync-computer: OS only, no Codync logic
+├── crates/screen-protocol/     screen.sock's messages, used by the host and codync-screen, checked by the Swift tests (Built)
 └── src/screen/                 Codync policy: tools, plan threads, type_login, lock, capability, viewer sessions
 apps/
-├── screen-protocol/            screen.sock schema + fixtures, shared by host, Linux and Swift tests
 ├── screen-linux/               codync-screen: viewers everywhere; on GNOME/KDE also the portal session, bot stills and input
 └── screen-macos/               Codync Screen: unchanged behavior, still the TCC owner
 ```
@@ -71,10 +71,10 @@ The backends:
 | --- | --- | --- |
 | The tool list and its fallback (`cua_tools.json`, `offered`, `read_only`, `tools`, `listed_tool`) | The screen.sock connection and both peer checks (`helper.rs`, `peer.rs`) | Starting cua-driver and holding its pipes (`Driver.swift`) |
 | Result shaping (`agent_content`), the call timeout, putting a session id into a call | Which session a bot gets (`session(bot)`), **Use the computer**, plan threads, the lock, the Remote screen rule | The Screen Recording and Accessibility grants |
-| The relayed transport: `driverTools`/`driverCall` sent through a one-method trait the host's link implements | The implementation of that trait; `requestPermission` | Reading the focused field (AX), capture, WebRTC, input |
+| The trait a driver connection implements (`Driver`: list, call) | Its implementation over `driverTools`/`driverCall`; `requestPermission` | Reading the focused field (AX), capture, WebRTC, input |
 | The `FocusedField` type and reading one from `focusedField`'s reply | `type_login`'s checks (`login.rs`) | Checking that its host is ours (`PeerIdentity.swift`) |
 
-The trait exists because the crate can't depend on the host; it carries a method and its parameters and knows no policy.
+The trait exists because the crate can't depend on the host; it knows no policy.
 
 **Who calls what.** There is no common backend type: each side uses the modules it needs.
 
@@ -111,7 +111,7 @@ Decided 2026-12-13. On macOS, Codync Screen stays the only holder of Screen Reco
 - **The host decides, Codync Screen executes.** Which bot may use the computer, and with which tools, is always the host's policy (`host/src/screen/`); Codync Screen starts the driver and answers requests, and holds no policy of its own.
 - **Windows and X11 have no such gate.** Any process of the user can capture the screen and send input there, so the host's rules cover bots using the `computer` tools, not an agent's own shell. Only [codync-sandbox](../features/codync-sandbox.md) can limit that direct access.
 
-**Who can reach the grants (Built in 2.62.0).** Both sockets that once let any process of the user act with Codync Screen's grants are closed: Codync Screen runs cua-driver on pipes only it holds and relays the host's `driverTools`/`driverCall`, and both ends of screen.sock check the peer before the first message (macOS: the code signature from the audit token, Codync's team as `codync-host` or Codync Screen; Linux: `SO_PEERCRED`, the host's own child and the helper's own parent). How it works and what's left (a process that can write `~/.codync` itself, which codync-sandbox hides): [who can reach the driver](../features/computer-use.md#who-can-reach-the-driver), [who is on screen.sock](../features/remote-screen.md#who-is-on-screensock). Phase 1 keeps these checks when the protocol moves to `apps/screen-protocol/`; the table above shows the macOS relay.
+**Who can reach the grants (Built in 2.62.0).** Both sockets that once let any process of the user act with Codync Screen's grants are closed: Codync Screen runs cua-driver on pipes only it holds and relays the host's `driverTools`/`driverCall`, and both ends of screen.sock check the peer before the first message (macOS: the code signature from the audit token, Codync's team as `codync-host` or Codync Screen; Linux: `SO_PEERCRED`, the host's own child and the helper's own parent). How it works and what's left (a process that can write `~/.codync` itself, which codync-sandbox hides): [who can reach the driver](../features/computer-use.md#who-can-reach-the-driver), [who is on screen.sock](../features/remote-screen.md#who-is-on-screensock). Phase 1 kept these checks when the protocol moved to its crate; the table above shows the macOS relay.
 
 ### Nobody approves again
 
@@ -135,7 +135,7 @@ What would break it, so no phase does it:
 
 How it is checked:
 
-1. **In CI, every release build** (phase 1): `release-desktop.yml` already verifies the identifier and the team. It also compares the whole designated requirement, the bundle's path, the launchd label and `BundleProgram`, and cua-driver's signer with values kept in the repository, so a change to any of them is a deliberate edit.
+1. **In CI, every release build** (Built, phase 2): `release-desktop.yml` compares the whole designated requirement, the bundle's path, the launchd label and `BundleProgram`, and cua-driver's signer with the values written there, so a change to any of them is a deliberate edit.
 2. **By upgrading, before each release that has a phase of this plan**: on a Mac where the released app has both grants, note `capture` and `input` in `screenStatus`, update to the new build (same signing), and compare: both still true with no dialog and no visit to System Settings, and a bot reads a background window. Never after `tccutil reset`, which hides exactly this fault. Codync Dev is signed with an Apple Development certificate, so an upgrade of Dev shows the flow but not production's requirement: the last check is the signed release build.
 
 #### GNOME and KDE
@@ -174,20 +174,14 @@ Decided: 1, falling back to "unsupported, too old a system" below glibc 2.34 (wh
 
 ## The screen.sock protocol, defined once
 
-`apps/screen-protocol/`:
+**Built.** `host/crates/screen-protocol` (`codync-screen-protocol`, never published) holds every request, reply and notification as Rust types. The host and `codync-screen` both use it, so the two Rust sides can't disagree; there are no second types in `apps/screen-linux`.
 
-- `schema.json`: JSON Schema of every request, reply and notification, keyed by `method`. Today's set: helper to host `status`, `session` (`connected`, `closed`, `failed` with `error`: `capture`, `encode`, `pipeline`), `candidate`, `refused {reason, count}`, `stats`; host to helper `requestPermission`, `answer`, `candidate`, `tune`, `close`, `closeAll`; macOS `focusedField`, `driverTools`, `driverCall`; Linux `screenshot`, `input`, `uiTree`, `openApp`. Phase 4 takes the last two out.
-- `fixtures/<method>.<case>.json`: one file per message shape, the edge cases included (no `display`, `trickle` missing, an error reply).
-- A `protocol` integer in `status`, which the host checks against the range it speaks; a helper outside it gets an "update Codync Screen" status instead of half-working.
-
-Who tests against it:
-
-- Host (`cargo test`): typed serde enums for every message replace `serde_json::Value` in `helper.rs`/`viewer.rs`; a test round-trips every fixture and checks it against the schema (`jsonschema` crate, dev-dependency).
-- `codync-screen`: the same fixtures through its own types, in `screen-linux.yml`, whose `paths` gain `apps/screen-protocol/**` (and `host/crates/computer/**` once it links the crate).
-- Swift: `apps/screen-macos-tests` reads the fixtures from the repo (`#filePath`-relative) and decodes them with the Codable types that replace `[String: Any]` in `HostLink.swift`; `screen-macos.yml` runs it, today only on pull requests into `main`: a drift would surface at release, so it also runs on a pull request into `dev` that touches `apps/screen-protocol/**` or `apps/screen-macos*/**`. Swift never links Rust.
-- `tools/repo-lint.mjs`: every `method` in the schema has at least one fixture, and every fixture names a known `method`.
-
-Fixtures alone only prove that each side reads them, not that what it sends matches them: a field a sender adds without touching the fixtures would pass. So the senders' real output is checked too: the schema forbids unknown fields (`additionalProperties: false`), the Rust types use `deny_unknown_fields` and the Swift tests decode strictly, and each side's tests serialize the messages its own code builds (the host's requests through the same functions `helper.rs` and `viewer.rs` call, the helpers' `status`, replies and notifications through theirs) and validate them against the schema. A field one side adds without the schema then fails its own test, and one added to the schema without a fixture fails the repo lint, so a protocol drift fails CI. The desktop's stand-in helper (`apps/desktop/e2e/screen-helper-stand-in.mjs`) answers from the same fixtures where it can.
+- `src/`: a request is a struct with its method and reply type (`Call`), so the host can only ask for what exists and gets the typed answer; `Request` and `Notification` are what the other side reads. ICE candidates and their bounds are here once, for both directions and both programs.
+- `fixtures.json`: a message of every kind, with the edge cases. A test reads each through the types and writes it back unchanged, and fails for a method with no fixture.
+- `schema.json`: written from the types (`UPDATE_SCHEMA=1 cargo test -p codync-screen-protocol`), unknown fields refused; a test fails when it's old. Only the Swift tests read it.
+- `protocol` in `status` (1; a helper that names none, as Codync Screen does, speaks 1). The host treats a helper of another one as having no grants and says so in `host.log`; the [capability model](#capability-model) turns that into a reason people see.
+- At run time both sides ignore fields they don't know, so an installed helper with one more field keeps working; the strictness is in the tests.
+- Codync Screen's program is unchanged (macOS stays as it is), so it still reads `[String: Any]`. `apps/screen-macos-tests/Tests/ProtocolTests.swift` checks the candidates and refusals it sends against the schema and reads the host's requests from the fixtures. Its `status`, `session` and `stats` are built next to WebRTC and AppKit, outside that package: their fixtures are copies of what it sends, checked by walking the real app. The tests run in `screen-macos.yml`, which like every macOS job runs on release pull requests ([why](../guides/test-stack.md#macos-only-on-release-pull-requests)); a change to the crate triggers it there, and `screen-linux.yml` on every pull request.
 
 ## Capability model
 
@@ -223,7 +217,7 @@ Every client in the same change (iOS, Android, desktop on macOS/Linux/Windows, T
 - The pixel tool names for the portal backend (`screenshot`, `click`, `type`…) stay as they are today; bots see no change in the tool list.
 - [Nobody approves again](#nobody-approves-again): the portal session and its token stay with `codync-screen`, the macOS grants with Codync Screen.
 - macOS: no change in behavior or permissions; the code that talks to Codync Screen moves inside the host, and the protocol gets types and fixtures.
-- Docs: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) are rewritten around the split, [file structure](../architecture/file-structure.md) gains the crate and `apps/screen-protocol/`, [upstream agent bugs](../upstream-agents/README.md) is unaffected.
+- Docs: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) are rewritten around the split, [file structure](../architecture/file-structure.md) gains the crate, [upstream agent bugs](../upstream-agents/README.md) is unaffected.
 
 ## Phases
 
@@ -232,26 +226,20 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 | PR | Phase | Waits for | Risk |
 | --- | --- | --- | --- |
 | – | 0. Spike | done, below | – |
-| 1 | 1. Protocol fixtures | nothing | Low: no behavior change. A strict decoder refusing a field an installed helper sends (`version` on Linux) would cut Remote screen off |
-| 2 | 5a. Build `codync-screen` on 22.04 | nothing | Low to medium: the release binary changes for every Linux user; hardware encoders weren't covered by the spike |
-| 3 | 2. The crate | 1 | Medium: code moves on three systems; `type_login` is a security check and must refuse exactly what it refuses now |
+| 1 | 1. Protocol types and fixtures (Built) | nothing | Low: no behavior change |
+| 2 | 5a. Build `codync-screen` on 22.04 (Built) | nothing | Low to medium: the release binary changes for every Linux user; hardware encoders weren't covered by the spike |
+| 3 | 2. The crate (Built) | 1 | Medium: code moves on three systems; `type_login` is a security check and must refuse exactly what it refuses now |
 | 4 | 3. Capability model + UI | 2, the mockup agreed | Medium: every client plus the website; wrong words more likely than wrong behavior |
 | 5 | 4. Portal backend | 2, 5a | High: GNOME/KDE, few machines to test on |
 | 6 | 5b. `codync-screen` optional, 6. crate release | 4 | Low |
 
 **0. Spike (done 2026-12-19, no product code).** [What it found](#phase-0-what-the-spike-found).
 
-**1. Protocol fixtures.** `apps/screen-protocol/`, typed messages in the host, Linux and Swift, the `protocol` number. No behavior change.
+**1. Protocol types and fixtures (Built).** [The protocol, defined once](#the-screensock-protocol-defined-once).
 
-- Files: new `apps/screen-protocol/{schema.json,fixtures/}`; `host/src/screen/{mod,protocol,helper,viewer,signaling,quality,computer,helper_tools,login,peer}.rs`; `apps/screen-linux/src/{main,link,sessions,stream,stats,candidates,bus,backend}.rs`; `apps/screen-macos/HostLink.swift` and the files that build its messages; `apps/desktop/e2e/screen-helper-stand-in.mjs`; `tools/repo-lint.mjs`; `.github/workflows/{screen-linux,screen-macos,host}.yml` paths.
-- Tests: fixture round trips and sender checks on the three sides; `host/src/screen/helper/tests.rs`, `signaling/tests.rs`; `apps/screen-macos-tests`; `remote-screen.spec.ts`, `computer-use-ready.spec.ts`; Maestro tag `remote-screen`.
+**2. The crate (Built).** `host/crates/computer` has `session`, `cua`, `atspi` and `uia`; `input`, `portal` and `capability` come with the phases that need them. The host keeps `session(bot)`, the policy and, on macOS, the relay: its `Screen` implements the crate's `Driver` trait over screen.sock. The trait has the two calls a driver answers (`list`, `call`) instead of one method with free parameters, so the crate needs no protocol type and a daemon and a relay look the same to it. No file under `apps/screen-macos/` changed.
 
-**2. The crate.** `host/crates/computer` with `session`, `cua`, `atspi`, `uia`; the host's policy layer uses it. No behavior change; the tests move with the code. `codync-computer` 0.1.0.
-
-- Files: `host/Cargo.toml` (workspace member, dependency; `atspi`, `windows` and similar dependencies move), `host/crates/computer/{Cargo.toml,README.md,LICENSE,src/}` (edition, lints and license as in `host/crates/sandbox/Cargo.toml`); out of the host: `focus_linux.rs`, `focus_tree.rs`, `focus_windows.rs`, `cua.rs` but for `session(bot)`, `cua_tools.json`, `graphical_session` in `helper.rs`; `host/src/screen/{computer,login,mod,permissions}.rs` call it; `helper.rs` implements the relay trait. `packaging/cua-driver/tools.mjs` writes `cua_tools.json` to its new place. No file under `apps/screen-macos/` changes.
-- What names crates by path and has to learn this one: the `platform` rule in `tools/after-code-change/plan.mjs`, the `PATHS` of `.github/workflows/desktop-e2e.yml` (Windows on the PR), `SENSITIVE` in `tools/pr-gate.py` (with `host/src/screen/{peer,login}.rs`, which aren't listed today), [file structure](../architecture/file-structure.md), [Windows in CI](../guides/test-stack.md#windows-in-ci). The crate version rule in `AGENTS.md` and a `computer-crate.yml` come with the first publish (phase 6); until then `publish = false`.
-- Tests: the [upgrade check](#macos) on macOS; a relay stand-in (tool list, call, a helper that isn't connected); the moved unit tests (line protocol, `focus_tree`'s fake tree), a table of session environments, `login.rs`'s refusals; Clippy for Windows; `type_login` walked on macOS, Linux X11 (Lima) and Windows (the UTM VM).
-- Doc line references to move: `computer.rs`/`helper.rs`/`helper_tools.rs` in [remote computers and groups](remote-computers-and-groups.md), the file names in [computer use](../features/computer-use.md).
+- Security checks and their tests after the move: both ends of screen.sock (`screen/peer.rs`, `apps/screen-linux/src/peer.rs`, `apps/screen-macos-tests`); the driver's endpoint, only this user's (`cua/daemon.rs`); **Use the computer** and plan threads (`screen/computer.rs`); takeover and one bot at a time (`screen/lock.rs`); `type_login`'s site and password-field checks (`screen/login.rs`) and what makes a field unreadable (`atspi/tree.rs`).
 
 **3. Capability model.** Host computes and sends `capabilities`; all clients and the TUI show the two rows; user manual updated.
 
@@ -265,7 +253,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 
 **5. codync-screen wider (5a) and optional (5b).**
 
-- 5a files: `apps/screen-linux/Cargo.toml` (`gst-webrtc` `v1_22` → `v1_20`), `stream.rs` `send()` (`send_string_full` → `send_string`, which returns no error, so its debug line goes), `stats.rs`'s `a_connected_session_reports_its_selected_pair` (needs 1.22: skip below it, by runtime version), `.github/workflows/{host,screen-linux}.yml` (build on `ubuntu-22.04` and `ubuntu-22.04-arm`, installing `libunwind-dev` by name first: the runner's `libunwind-14-dev` otherwise blocks `libgstreamer1.0-dev`; run the tests on 22.04 and 24.04), [Linux servers](../guides/linux-servers.md) and the "glibc 2.39" lines in [computer use](../features/computer-use.md).
+- 5a (Built): releases build `codync-screen` on `ubuntu-22.04` and `ubuntu-22.04-arm` with gstreamer-webrtc's `v1_20`, and `screen-linux.yml` tests it on 22.04 and 24.04. `send_string` replaced the one 1.22 call, so a failed reply on the data channel is no longer logged; the test of the selected pair is skipped below 1.22.
 - 5b files: `packaging/install.sh`, `packaging/homebrew/codync-host.rb`, `host/src/update/{install,release}.rs` (`HELPERS`), skipping it with a reason; the archive still carries it. Tests: `host/src/update/tests.rs`, an install on 22.04 and in a container without GStreamer.
 
 **6. Crate release**, once the API has settled: `.github/workflows/computer-crate.yml` like `sandbox-crate.yml`, the mirror, [crate releases](../guides/development.md#crate-releases), `AGENTS.md`; and the last doc pass: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) take over what stands, this page stays as the record.

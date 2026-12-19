@@ -46,6 +46,10 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
             tokio::task::spawn_blocking(move || crate::remote_work::set(&hub, &b)).await??
         }
         "remoteActivity" => crate::remote_work::activity(hub, &b)?,
+        "botComputers" => crate::remote_work::bot_computers::list(hub, &b).await?,
+        "setBotComputer" => crate::remote_work::bot_computers::set(hub, &b).await?,
+        "stopRemoteWork" => crate::remote_work::bot_computers::stop(hub, &b).await?,
+        "remoteBrowse" => crate::remote_work::bot_computers::browse(hub, &b).await?,
         "remoteGrantsThere" => {
             crate::remote_work::grants_there(hub, which, str_arg(&b, "computer")?, str_arg(&b, "bot")?).await?
         }

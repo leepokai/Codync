@@ -8,6 +8,7 @@ use crate::video::{h264_format, h264_payload};
 use crate::{Helper, input};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine as _;
+use codync_screen_protocol::{Answer, Candidates};
 use gst::prelude::*;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -17,7 +18,7 @@ pub struct Session {
     pub(super) pipeline: gst::Pipeline,
     pub(super) webrtc: gst::Element,
     /// The phone's candidates so far; `None` for a complete-SDP session.
-    pub(super) incoming: Option<Mutex<crate::candidates::Candidates>>,
+    pub(super) incoming: Option<Mutex<Candidates>>,
     /// Applies the viewer's messages (`spawn_messages`); None in a bare session.
     pub(super) task: Option<tokio::task::JoinHandle<()>>,
     /// Into that task: the host's `tune`.
@@ -32,7 +33,7 @@ impl Session {
     pub(crate) fn bare(
         pipeline: gst::Pipeline,
         webrtc: gst::Element,
-        incoming: Option<Mutex<crate::candidates::Candidates>>,
+        incoming: Option<Mutex<Candidates>>,
     ) -> Self {
         Self {
             pipeline,
@@ -45,13 +46,13 @@ impl Session {
     }
 
     pub fn new(
-        id: String,
         display: &Display,
         src: &gst::Element,
         helper: &Arc<Helper>,
-        config: &Value,
+        config: &Answer,
     ) -> Result<Self> {
-        let payload = h264_payload(config["sdp"].as_str().context("missing offer")?)?;
+        let id = config.session.clone();
+        let payload = h264_payload(&config.sdp)?;
         let pipeline = gst::Pipeline::new();
         // Capture and keepalive timestamps use the system clock. pipewiresrc only gained a
         // switch for this (`provide-clock`) in PipeWire 1.6; Ubuntu 24.04 ships 1.0.
@@ -61,7 +62,7 @@ impl Session {
         let scale = make("videoscale")?;
         let size = make("capsfilter")?;
         let rate = make("videorate")?;
-        let encoding = Encoding::new(config);
+        let encoding = Encoding::new(config.encoding);
         rate.set_property("max-rate", encoding.fps);
         rate.set_property("drop-only", true);
         let convert2 = make("videoconvert")?;
@@ -87,20 +88,17 @@ impl Session {
         );
         let webrtc = make("webrtcbin")?;
         webrtc.set_property_from_str("bundle-policy", "max-bundle");
-        if let Some(servers) = config["iceServers"].as_array() {
-            for server in servers {
-                for url in server["urls"].as_array().context("missing ICE URLs")? {
-                    let url = url.as_str().context("invalid ICE URL")?;
-                    let uri = ice_uri(
-                        url,
-                        server["username"].as_str(),
-                        server["credential"].as_str(),
-                    )?;
-                    if url.starts_with("stun:") {
-                        webrtc.set_property("stun-server", &uri);
-                    } else if !webrtc.emit_by_name::<bool>("add-turn-server", &[&uri]) {
-                        bail!("couldn't configure screen relay");
-                    }
+        for server in &config.ice_servers {
+            for url in &server.urls {
+                let uri = ice_uri(
+                    url,
+                    server.username.as_deref(),
+                    server.credential.as_deref(),
+                )?;
+                if url.starts_with("stun:") {
+                    webrtc.set_property("stun-server", &uri);
+                } else if !webrtc.emit_by_name::<bool>("add-turn-server", &[&uri]) {
+                    bail!("couldn't configure screen relay");
                 }
             }
         }
@@ -154,8 +152,7 @@ impl Session {
                 None
             }
         });
-        let trickle = config["trickle"] == true;
-        if trickle {
+        if config.trickle {
             crate::candidates::observe(&webrtc, &id, helper);
         }
         watch_failures(&pipeline, &webrtc, &id, helper);
@@ -166,7 +163,7 @@ impl Session {
         Ok(Self {
             pipeline,
             webrtc,
-            incoming: trickle.then(Mutex::default),
+            incoming: config.trickle.then(Mutex::default),
             task: Some(task),
             messages,
             connected: std::sync::atomic::AtomicBool::default(),
@@ -305,9 +302,10 @@ impl View {
         if let (Some(long), Some(short)) = (msg["long"].as_f64(), msg["short"].as_f64()) {
             self.fit = Some((long, short));
         }
-        match msg["display"]
-            .as_u64()
-            .filter(|&id| id != u64::from(self.display.id))
+        let display = msg["display"].as_u64();
+        match display
+            .map(|id| u32::try_from(id).unwrap_or(u32::MAX))
+            .filter(|&id| id != self.display.id)
         {
             // Shown whole until the viewer crops the new display's picture.
             Some(id) => self.switch(helper, id).await?,
@@ -328,7 +326,7 @@ impl View {
     }
 
     /// Moves capture and input to display `id`, shown whole.
-    async fn switch(&mut self, helper: &Helper, id: u64) -> Result<()> {
+    async fn switch(&mut self, helper: &Helper, id: u32) -> Result<()> {
         let backend = helper.backend().await?;
         let display = backend.display(Some(id))?;
         let src = backend.source(&display).await?;
@@ -447,10 +445,9 @@ fn error_msg(e: &anyhow::Error) -> Value {
 
 fn send(channels: &Mutex<Vec<gst_webrtc::WebRTCDataChannel>>, msg: &Value) {
     let Ok(list) = channels.lock() else { return };
-    if let Some(ch) = list.iter().find(|c| c.label().as_deref() == Some("input"))
-        && let Err(error) = ch.send_string_full(Some(&msg.to_string()))
-    {
-        tracing::debug!(%error, "couldn't reply on the data channel");
+    if let Some(ch) = list.iter().find(|c| c.label().as_deref() == Some("input")) {
+        // `send_string_full`, which says when it fails, needs GStreamer 1.22.
+        ch.send_string(Some(&msg.to_string()));
     }
 }
 
@@ -517,7 +514,7 @@ pub async fn screenshot(src: gst::Element, width: u32, height: u32) -> Result<St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::candidates::Candidate;
+    use codync_screen_protocol::Candidate;
 
     #[test]
     fn the_long_edge_cap_bounds_the_picture_before_the_viewer_says_its_size() {
@@ -610,6 +607,7 @@ mod tests {
         let host = Candidate::Candidate {
             candidate: "candidate:1 1 UDP 1 192.0.2.1 5000 typ host".into(),
             sdp_m_line_index: 0,
+            sdp_mid: None,
         };
         session.candidate(&host).unwrap();
         session.candidate(&Candidate::Complete).unwrap();

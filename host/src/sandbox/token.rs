@@ -54,7 +54,9 @@ impl Grant {
             "chatCall" | "memoryCall" | "computerCall" | "computerTools" | "mcpListing" | "awaitAction"
         );
         match self.kind {
-            Kind::Plan => servers,
+            // It only reads on the user's other computers (`remote_work::home`); an app's thread, which lists those tools
+            // as its bot's chat does, reaches none of them.
+            Kind::Plan => servers || method == "remoteCall",
             Kind::App => servers || matches!(method, "workflowCall" | "teamCall"),
         }
     }
@@ -101,7 +103,7 @@ mod tests {
         assert_eq!(check("secret", "secret"), None);
         assert!(plan.allows("chatCall") && plan.allows("memoryCall"));
         assert!(!plan.allows("updateBot") && !plan.allows("teamCall") && !plan.allows("connectorCall"));
-        assert!(!plan.allows("workflowCall"));
+        assert!(!plan.allows("workflowCall") && plan.allows("remoteCall"));
         // A connector's keys and target are the host's to give, never a sandboxed session's to read; what it lists
         // (`mcp::listed`) it may.
         for kind in [Kind::Plan, Kind::App] {
@@ -121,7 +123,7 @@ mod tests {
         let as_plan = token.replacen(".app.", ".plan.", 1);
         assert_eq!(check("secret", &as_plan), None, "its kind is signed");
         assert!(app.allows("chatCall") && app.allows("workflowCall") && app.allows("teamCall"));
-        for method in ["agentCall", "networkHook", "manageCall", "updateBot", "setAccessRules"] {
+        for method in ["agentCall", "networkHook", "manageCall", "updateBot", "setAccessRules", "remoteCall"] {
             assert!(!app.allows(method), "{method}");
         }
     }

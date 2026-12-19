@@ -1,8 +1,8 @@
 //! WebRTC SDP and ICE negotiation.
 
-use crate::candidates::Candidate;
 use crate::stream::Session;
 use anyhow::{Context, Result, anyhow, bail};
+use codync_screen_protocol::Candidate;
 use gst::prelude::*;
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -69,7 +69,7 @@ impl Session {
             .context("screen session does not support trickle ICE")?
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        incoming.accept(candidate)?;
+        incoming.accept(candidate).map_err(anyhow::Error::msg)?;
         match candidate {
             // 1.22 supports end-of-candidates without add-ice-candidate-full.
             Candidate::Complete => self
@@ -78,6 +78,7 @@ impl Session {
             Candidate::Candidate {
                 candidate,
                 sdp_m_line_index,
+                sdp_mid: _,
             } => self
                 .webrtc
                 .emit_by_name::<()>("add-ice-candidate", &[sdp_m_line_index, candidate]),

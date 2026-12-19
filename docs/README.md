@@ -12,6 +12,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Find a module or decide where a file belongs | [File structure](architecture/file-structure.md) |
 | Understand clients, host, cloud and data ownership | [Architecture](architecture/overview.md), [conversation runtime](architecture/conversation-runtime.md) |
 | Add or change text the host puts in an agent's prompt (notes, briefs, reports, tags) | [Prompt format](architecture/prompt-format.md) |
+| Understand where Codync's instructions and tools reach the model, the prompt cache, warm patches and the rebase | [Agent prompt and cache](architecture/agent-prompt-and-cache.md) |
 | Change who may reach a computer (sign-in, accounts, pairing) | [Connections and accounts](architecture/connections.md) |
 | Change what an outside app, a thread or another bot may make a bot do, and at which level it runs | [Permissions](architecture/permissions.md) |
 | Change how a bot's agent process survives a host restart | [Agent shim](architecture/agent-shim.md) |
@@ -102,7 +103,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Personal agent: daily and project work](plans/personal-agent-experience.md) (the roadmap's first milestone; in progress) and [bots, projects and threads](plans/bots-projects-threads.md) (built; open questions left)
 - [Learning from DeepSeek's Super-agent](plans/superagent-lessons.md) (built except §2; §4 built, then reverted)
 - [Idle stop and the prompt cache](plans/idle-and-prompt-cache.md) (partly built)
-- [Warm patch and cold rebase](plans/cold-rebase.md) (changes reach a warm session as notes appended to its next message, and are folded into rebuilt instructions and MCP servers once its cache is cold and nothing runs; the cache's TTL read per turn; proposed)
+- [Warm patch and rebase](plans/cold-rebase.md) (changes reach a warm session as notes appended to its next message; one rebase, the agent's own compaction with the latest instructions and MCP servers, folds them in at the first moment the bot is at rest with something to fold and its cache about to expire or gone; the cache's TTL read per turn; being built)
 - [Host handoff state](plans/host-handoff-state.md) (the database as the source of truth for what a restarted host takes over: every in-memory field classified, approval cards as stored actions, a kill-and-restart harness; approved, phases 0, 1 and 2 built)
 - [Auto agent routing](plans/agent-auto-routing.md) (a decision model picks, per message, the first agent in the user's order that can handle it; a superset of fallbacks; decided, not built)
 - [Codync sandbox: plan](plans/codync-sandbox.md) (what isn't built: the per-bot Sandbox field, off by default, with Codync's or the agent's own sandbox; its writable folders (3a) and network allowlist proxy (3b); every decision, decided and open, in one list; spikes; parked items), with [how Codex, Gemini CLI and Antigravity sandbox their agents](plans/codync-sandbox-upstream.md) (per command or the whole agent, and what it means for the Bot Sandbox's network allowlist; research)

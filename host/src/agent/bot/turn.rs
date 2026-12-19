@@ -102,12 +102,6 @@ impl Actor {
         for reminder in reminders {
             prompt = format!("{prompt}\n\n{reminder}");
         }
-        if own_chat
-            && known
-            && let Some(news) = crate::chat::team::conversation::take_news(&self.hub.store, &self.cfg.id)
-        {
-            prompt = format!("{news}\n\n{prompt}");
-        }
         // Its box, so it can say what it is doing and place more work without asking. Where `EACH_TURN` goes: a
         // custom command gets the message as written.
         if own_chat
@@ -965,7 +959,7 @@ const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
         Some(HostTurn::TaskReport) => AlertSource::Report,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
         Some(HostTurn::Watchdog) => AlertSource::Watchdog,
-        Some(HostTurn::TaskAnswer) => AlertSource::Continuation,
+        Some(HostTurn::TaskAnswer | HostTurn::Conclusions) => AlertSource::Continuation,
     }
 }
 

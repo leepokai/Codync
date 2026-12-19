@@ -170,8 +170,18 @@ impl Fixture {
         self.prompts_of(bot).len() == n && self.idle(bot)
     }
 
-    /// What `bot`'s agent was prompted with, in order.
+    /// What `bot`'s agent was prompted with, in order, but the turns that read its conversations' conclusions
+    /// ([`Self::conclusions_of`]).
     fn prompts_of(&self, bot: &str) -> Vec<String> {
+        self.all_prompts_of(bot).into_iter().filter(|p| !p.starts_with("<conclusion")).collect()
+    }
+
+    /// The turns of `bot`'s chat that read its conversations' conclusions.
+    fn conclusions_of(&self, bot: &str) -> Vec<String> {
+        self.all_prompts_of(bot).into_iter().filter(|p| p.starts_with("<conclusion")).collect()
+    }
+
+    fn all_prompts_of(&self, bot: &str) -> Vec<String> {
         std::fs::read_to_string(self.dir.join(bot).join("prompts.jsonl"))
             .unwrap_or_default()
             .lines()
@@ -279,10 +289,14 @@ async fn an_answer_sent_with_message_bot_is_the_reply() {
     std::fs::write(f.dir.join("b/release"), "").unwrap();
     f.until(|| f.ended(&receipt, "completed") && f.took("a", 1)).await;
     assert_eq!(f.finals("a"), ["Relayed: two findings"]);
-    // The asked bot's own chat hears of it with its next message, once; the asker's doesn't.
-    let news = conversation::take_news(&f.hub.store, "b").expect("news for b");
-    assert!(news.contains("\"BLOCK review\" (completed)"), "{news}");
-    assert_eq!((conversation::take_news(&f.hub.store, "b"), conversation::take_news(&f.hub.store, "a")), (None, None));
+    // The asked bot's own chat hears its side's conclusion once the conversation settled; the asker's doesn't.
+    f.until(|| {
+        f.conclusions_of("b")
+            .iter()
+            .any(|p| p.contains(&format!("<{} from=\"a\" level=\"allow\">", Tag::Conclusion.name())))
+    })
+    .await;
+    assert!(f.conclusions_of("a").is_empty(), "the asker's chat read the reply instead");
     // What it said after answering stays in the conversation.
     let conversation = f.conversation(&receipt);
     f.until(|| f.finals(&conversation) == ["BLOCK review", "two findings", "reply: BLOCK review"]).await;
@@ -304,7 +318,8 @@ async fn message_returns_before_approval_and_survives_sender_stop() {
     for bot in ["a", "b"] {
         assert!(f.hub.store.history(bot, i64::MAX, 100).unwrap().iter().all(|e| e.kind != "user"));
     }
-    assert_eq!(f.finals("b"), Vec::<String>::new());
+    // b's side answered, so b's chat reads its conclusion: never the request itself.
+    f.until(|| f.finals("b") == ["Noted"]).await;
     assert_eq!(f.finals("a"), ["Relayed: reply: PERMISSION BLOCK independent work"]);
     f.shutdown().await;
 }
@@ -1013,7 +1028,9 @@ async fn a_held_reply_to_the_private_chat_goes_to_its_side_session() {
     f.until(|| f.ended(&receipt, "completed")).await;
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("b replied to your message_bot request"))).await;
     f.until(|| f.idle("a")).await;
-    let in_chat = f.finals("a").len();
+    // Its turn on the side session's conclusion says "Noted".
+    let answers = |f: &Fixture| f.finals("a").into_iter().filter(|text| text != "Noted").count();
+    let in_chat = answers(&f);
     // Lowered between the two: the next answer is read held, in a's side session.
     access::set_local(&f.hub.store, access::Level::Auto).unwrap();
     f.sending("a");
@@ -1025,7 +1042,7 @@ async fn a_held_reply_to_the_private_chat_goes_to_its_side_session() {
         .await;
     assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
     f.until(|| f.hub.runtime(&side).status == BotStatus::Idle).await;
-    assert_eq!(f.finals("a").len(), in_chat, "no turn of the private chat read it");
+    assert_eq!(answers(&f), in_chat, "no turn of the private chat read it");
     f.shutdown().await;
 }
 
@@ -1140,6 +1157,8 @@ async fn a_turn_that_reads_held_words_in_its_conversation_is_held_as_they_are() 
     let (level, prompt) = answered("@b go on", None).await;
     assert!(prompt.contains("HELD WORDS"), "read whole: {prompt}");
     assert_eq!(level, "ask");
+    // What it concludes from them reaches its chat at their level, not the conversation's.
+    f.until(|| f.conclusions_of("b").iter().any(|p| p.contains("level=\"ask\""))).await;
     let (level, _) = answered("@b and now", None).await;
     assert_eq!(level, Value::Null, "nothing it read holds it");
     // Its own words, which it reads again only as the quote.

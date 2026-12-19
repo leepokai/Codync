@@ -137,6 +137,22 @@ fn every_op_refuses_a_path_outside_the_grant() {
 }
 
 #[test]
+fn files_alone_never_change_gits_own_files() {
+    let f = Folder::new();
+    let grant = f.grant();
+    let fence = Fence::new(&grant);
+    f.put(".git/config", "[core]\n");
+    let config = json!({"path": f.path(".git/config"), "content": "[core]\n\tfsmonitor = touch /tmp/x\n",
+        "old": "[core]", "new": "[core]\n\tfsmonitor = touch /tmp/x"});
+    assert_eq!(refused(write(&fence, &config)), Refusal::Git);
+    assert_eq!(refused(edit(&fence, &config)), Refusal::Git);
+    let hook = json!({"path": f.path(".git/hooks/post-checkout"), "content": "#!/bin/sh\n"});
+    assert_eq!(refused(write(&fence, &hook)), Refusal::Git);
+    assert_eq!(std::fs::read_to_string(f.0.join(".git/config")).expect("read"), "[core]\n", "untouched");
+    assert!(read(&fence, &config).is_ok(), "reading them is fine");
+}
+
+#[test]
 fn a_copy_lists_a_folder_and_puts_a_file_back_together_in_pieces() {
     let f = Folder::new();
     let grant = f.grant();

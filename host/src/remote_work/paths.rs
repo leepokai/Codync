@@ -22,6 +22,8 @@ pub enum Refusal {
     Outside,
     /// Codync's data folder, or the user's credentials.
     Private,
+    /// A change inside git's own files (`.git`: hooks and config run commands), which files alone never allow.
+    Git,
 }
 
 impl Refusal {
@@ -30,6 +32,7 @@ impl Refusal {
             Self::NotFull => "not_full",
             Self::Outside => "outside_folder",
             Self::Private => "private",
+            Self::Git => "git_internals",
         }
     }
 }
@@ -69,6 +72,18 @@ pub fn inside(grant: &Grant, private: &Private, path: &str) -> Result<Inside, (R
         ));
     }
     Ok(Inside { path: real, folder })
+}
+
+/// Refuses changing git's own files: a hook or a `core.fsmonitor` line would run on this computer's next `git`, so a
+/// files grant would become a shell one (the shell's sandbox locks them too).
+pub fn changeable(at: &Inside) -> Result<(), (Refusal, String)> {
+    if at.path.components().any(|c| c.as_os_str().eq_ignore_ascii_case(".git")) {
+        return Err((
+            Refusal::Git,
+            format!("{} is in git's own files, which remote tools never change", at.path.display()),
+        ));
+    }
+    Ok(())
 }
 
 /// A path `walk` found (glob, grep, copy): inside the folder by name and by where it really is.

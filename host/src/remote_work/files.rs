@@ -101,6 +101,13 @@ impl<'a> Fence<'a> {
         Ok(paths::inside(self.grant, &self.private, paths::plain(&given)?)?)
     }
 
+    /// A place `args[key]` names that this op is about to change.
+    fn place_to_change(&self, args: &Value, key: &str) -> Result<Inside, OpError> {
+        let at = self.place(args, key)?;
+        paths::changeable(&at)?;
+        Ok(at)
+    }
+
     fn keeps(&self, folder: &Path, found: &Path) -> bool {
         paths::still_inside(folder, &self.private, found)
     }
@@ -206,7 +213,7 @@ fn scaled_image(path: &Path, mime: &'static str) -> Result<(Vec<u8>, &'static st
 
 /// `write {path, content}`: the whole file, written beside it and renamed over it.
 pub fn write(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
-    let at = fence.place(args, "path")?;
+    let at = fence.place_to_change(args, "path")?;
     let content = text(args, "content")?;
     if content.len() > WRITE_MAX {
         return Err(anyhow!("a write takes at most {WRITE_MAX} bytes; use remote_copy for larger files").into());
@@ -238,7 +245,7 @@ fn file_name(path: &Path) -> String {
 
 /// `edit {path, old, new, replaceAll?}`: replaces the one match of `old` (or every one), refusing an ambiguous one.
 pub fn edit(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
-    let at = fence.place(args, "path")?;
+    let at = fence.place_to_change(args, "path")?;
     let (old, new) = (text(args, "old")?, text(args, "new")?);
     if old.is_empty() || old == new {
         return Err(anyhow!("`old` must be nonempty and differ from `new`").into());
@@ -416,7 +423,7 @@ pub fn get(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
 /// `put {path, offset, data, last?, abort?}`: a piece (base64) of a file copied here, written beside it; the last
 /// piece renames it over the file, `abort` drops it.
 pub fn put(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
-    let at = fence.place(args, "path")?;
+    let at = fence.place_to_change(args, "path")?;
     let dir = at.path.parent().context("a file needs a folder")?;
     let partial = dir.join(format!(".{}.{PARTIAL}", file_name(&at.path)));
     let target = shown(&at.path);

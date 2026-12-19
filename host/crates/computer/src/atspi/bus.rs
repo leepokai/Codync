@@ -18,6 +18,18 @@ pub async fn focused_field() -> Result<FocusedField> {
     tree::within(TIMEOUT, read()).await
 }
 
+/// Whether this desktop has an accessibility service: running, or started when an app asks. Starts nothing.
+pub async fn available() -> bool {
+    const SERVICE: &str = "org.a11y.Bus";
+    let look = async {
+        let session = zbus::Connection::session().await?;
+        let bus = zbus::fdo::DBusProxy::new(&session).await?;
+        let known = bus.list_names().await?.into_iter().chain(bus.list_activatable_names().await?);
+        anyhow::Ok(known.into_iter().any(|name| name.as_str() == SERVICE))
+    };
+    matches!(tokio::time::timeout(TIMEOUT, look).await, Ok(Ok(true)))
+}
+
 async fn read() -> Result<FocusedField> {
     let a11y = AccessibilityConnection::new().await.context("AT-SPI (accessibility) isn't running")?;
     let conn = a11y.connection();

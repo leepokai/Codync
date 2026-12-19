@@ -95,7 +95,7 @@ impl Helper {
 
     /// Whether this session has screen sharing portals. Asked again until it does: they may come
     /// up with the desktop session after the helper started.
-    async fn portals(&self) -> bool {
+    pub async fn portals(&self) -> bool {
         if !self.portals.load(Ordering::Relaxed) && portal::available().await {
             self.portals.store(true, Ordering::Relaxed);
         }
@@ -145,5 +145,6 @@ pub fn status(displays: &[Display], capture: bool, input: bool) -> Status {
         capture,
         input,
         trickle: true,
+        portal: None,
     }
 }

@@ -55,6 +55,8 @@ On macOS, windows on another Space have no accessibility tree, so background act
 
 Computer use needs Remote screen on only where Codync Screen takes part (macOS, and Linux desktops the driver doesn't support); on Windows and on Linux X11 and Sway the host runs the driver itself, so it is always available there, Remote screen on or off, and on Linux it doesn't need Codync Screen at all. The host's screen state says whether bots can act now (`computerUse`: always on Windows and Linux X11/Sway; elsewhere once Codync Screen runs with Remote screen on and both grants), every client's `controlReady` is just that, and the bot editor's toggle explains it (mentioning watching and taking over only while the screen can be watched). A call refused because Remote screen is off, or the bot's switch, is counted as `computer_refused`.
 
+Beside `computerUse` the screen state has `capabilities`: for bots (`computerUse`) and for viewers (`remoteScreen`) a `level` (`full`, `partial`, `unsupported`), the `reason` when it isn't full, and as `detail` the package or version it is about (`screen/capability.rs`; [every reason](../plans/computer-use-split.md#capability-model)). On Linux the host asks `codync-screen --check` why it can't run while it isn't connected. Clients don't show them yet.
+
 ## Tools
 
 

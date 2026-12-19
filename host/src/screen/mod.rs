@@ -18,6 +18,7 @@
 //! (`input-fast` unordered for moves and scrolls, `input` reliable): `move`, `click`, `drag`, `scroll`,
 //! `text`, `key` in display points, plus `down`/`up` for touch drags and `clipboard {text}`.
 
+mod capability;
 mod computer;
 mod cua;
 mod helper;
@@ -33,6 +34,7 @@ mod quality;
 mod signaling;
 mod viewer;
 
+pub use capability::{Capability, watch as watch_capabilities};
 pub use computer::{computer, computer_tools};
 #[cfg(unix)]
 pub use helper::PeerSide;
@@ -214,6 +216,9 @@ pub struct Screen {
     /// Linux: the pid of the `codync-screen` this host started, the only helper it takes (0: none).
     #[cfg(target_os = "linux")]
     helper_pid: std::sync::atomic::AtomicU32,
+    /// Linux: whether the helper can run and the desktop has an accessibility service, looked at now and then.
+    #[cfg(target_os = "linux")]
+    health: Mutex<helper::Health>,
     /// Reports a refused peer (`screen_peer_refused`); set by [`serve_helpers`].
     #[cfg(unix)]
     on_refused: std::sync::OnceLock<RefusalReport>,
@@ -239,6 +244,8 @@ impl Screen {
             helper_generation,
             #[cfg(target_os = "linux")]
             helper_pid: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(target_os = "linux")]
+            health: Mutex::default(),
             #[cfg(unix)]
             on_refused: std::sync::OnceLock::new(),
             #[cfg(unix)]
@@ -267,6 +274,7 @@ impl Screen {
         let connected = self.link.locked().is_some();
         let viewers = self.sessions.locked().values().filter(|v| v.started()).count();
         let computer_use = self.computer_use();
+        let capabilities = self.capabilities();
         let c = self.control.locked();
         json!({
             "enabled": self.enabled(),
@@ -279,6 +287,7 @@ impl Screen {
             "userControl": c.user.is_some(),
             "agentBot": c.agent.as_ref().map(|h| h.bot.as_str()),
             "computerUse": computer_use,
+            "capabilities": capabilities,
             "viewers": viewers,
         })
     }

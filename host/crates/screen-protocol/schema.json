@@ -811,6 +811,26 @@
         }
       ]
     },
+    "PortalGrant": {
+      "description": "What became of asking the desktop for screen and control.",
+      "oneOf": [
+        {
+          "const": "missing",
+          "description": "This session has no such portals, and no X display either.",
+          "type": "string"
+        },
+        {
+          "const": "remembered",
+          "description": "Granted, and restored without a dialog next time.",
+          "type": "string"
+        },
+        {
+          "const": "forgotten",
+          "description": "Granted until the helper quits: the desktop asks again.",
+          "type": "string"
+        }
+      ]
+    },
     "PutCandidate": {
       "additionalProperties": false,
       "properties": {
@@ -1165,6 +1185,17 @@
         "platform": {
           "default": "",
           "type": "string"
+        },
+        "portal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PortalGrant"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Linux: how the desktop's screen-sharing portals stand, once the helper knows."
         },
         "protocol": {
           "default": 1,

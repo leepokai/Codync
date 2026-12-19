@@ -42,6 +42,7 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
     tokio::spawn(update::automatic_loop(hub.clone()));
     tokio::spawn(update::release_watch());
     tokio::spawn(screen::serve_helpers(hub.clone()));
+    tokio::spawn(screen::watch_capabilities(hub.clone()));
     tokio::spawn(relay::run(hub.clone()));
     tokio::spawn(claim::run_ticket(hub.clone()));
     tokio::spawn(managed::sleep_loop(hub.clone()));

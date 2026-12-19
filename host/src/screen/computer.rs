@@ -33,12 +33,12 @@ impl Backend {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn backend() -> Backend {
+pub(super) fn backend() -> Backend {
     Backend::Driver
 }
 
 #[cfg(target_os = "linux")]
-fn backend() -> Backend {
+pub(super) fn backend() -> Backend {
     if codync_computer::session::driver_works() && codync_computer::cua::executable().is_some() {
         Backend::Driver
     } else {

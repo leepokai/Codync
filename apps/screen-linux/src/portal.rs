@@ -8,7 +8,7 @@ use ashpd::desktop::PersistMode;
 use ashpd::desktop::Session;
 use ashpd::desktop::remote_desktop::{DeviceType, RemoteDesktop, SelectDevicesOptions};
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
-use codync_screen_protocol::Status;
+use codync_screen_protocol::{PortalGrant, Status};
 use futures_util::StreamExt;
 use gst::prelude::*;
 use std::os::fd::{IntoRawFd, OwnedFd};
@@ -26,6 +26,8 @@ struct Inner {
     /// Each monitor with its PipeWire node.
     displays: Vec<(Display, u32)>,
     input: bool,
+    /// The desktop gave a token: no dialog next time.
+    remembered: bool,
     active: AtomicBool,
 }
 
@@ -99,6 +101,7 @@ impl Portal {
             session,
             displays,
             input,
+            remembered: started.restore_token().is_some(),
             active: AtomicBool::new(true),
         }));
         // Ending sharing in the system UI must make setup available again.
@@ -125,7 +128,15 @@ impl Portal {
 
     pub fn status(&self) -> Status {
         let displays: Vec<Display> = self.0.displays.iter().map(|(d, _)| d.clone()).collect();
-        backend::status(&displays, self.is_active(), self.has_input())
+        let grant = if self.0.remembered {
+            PortalGrant::Remembered
+        } else {
+            PortalGrant::Forgotten
+        };
+        Status {
+            portal: self.is_active().then_some(grant),
+            ..backend::status(&displays, self.is_active(), self.has_input())
+        }
     }
 
     pub fn display(&self, id: Option<u32>) -> Result<Display> {

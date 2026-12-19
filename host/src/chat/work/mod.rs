@@ -454,7 +454,7 @@ pub fn card_actor(card: &Entry) -> String {
 }
 
 /// The task thread `cfg` works on.
-pub(crate) fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
+fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 

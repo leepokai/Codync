@@ -94,7 +94,9 @@ fn say(hub: &Hub, conversation: &str, thread: &str, question: &str, carried: Acc
 /// Shows on its `rows` where a question stands; one that is over stays so.
 fn show(hub: &Hub, rows: &[String], status: RequestStatus) {
     let over = |now| !matches!(now, RequestStatus::Queued | RequestStatus::Sent);
-    rows.iter().for_each(|row| conversation::mark(hub, row, status, over));
+    for row in rows {
+        conversation::mark(hub, row, status, over);
+    }
 }
 
 /// The side session's turn for `question` runs. A quick answer may be in already.

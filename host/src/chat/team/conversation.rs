@@ -48,8 +48,8 @@ pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
     v["level"] = Level::of(level(hub, conversation, side)).word().into();
     let threads = conversation.members.iter().filter_map(|id| {
         let cfg = hub.store.bot(id).ok().flatten()?.config;
-        let task = cfg.in_box().then(|| work::task_of(&hub.store, &cfg)).flatten()?;
-        Some(json!({"id": id, "taskId": task.id, "title": task.title, "botId": cfg.owner()}))
+        let (task, title) = cfg.in_box().then(|| work::card_task(&hub.store, &cfg)).flatten()?;
+        Some(json!({"id": id, "taskId": task, "title": title, "botId": cfg.owner()}))
     });
     v["threads"] = threads.collect();
     if let Some(Peer { name, rule: Some(PeerRule::Computer { computer, .. }), .. }) = &kept.peer {
@@ -61,7 +61,9 @@ pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
 
 /// The access rules changed: the clients draw each conversation's level as it is now.
 pub fn relevel(hub: &Hub) {
-    all(&hub.store).iter().for_each(|conversation| hub.emit_bot(&conversation.id));
+    for conversation in all(&hub.store) {
+        hub.emit_bot(&conversation.id);
+    }
 }
 
 /// Whether `conversation` is between a bot and its own thread: one bot's work, which the user's row for messages
@@ -193,7 +195,7 @@ fn seen_from(hub: &Hub, chat: &str, other: Side<'_>) -> (String, Option<String>)
     let Side::Bot(cfg) = other else { return (other_name(hub, other), None) };
     let viewer = hub.store.bot(chat).ok().flatten().map(|row| row.config);
     let seen = viewer.and_then(|viewer| work::peer::seen_title(hub, &viewer, cfg));
-    let app = work::task_of(&hub.store, cfg).and_then(|task| task.started_by).map(|by| by.label);
+    let app = work::external::of_thread(&hub.store, cfg).map(|by| by.label);
     (seen.unwrap_or_else(|| other_name(hub, other)), app)
 }
 

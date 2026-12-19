@@ -165,8 +165,9 @@ a message is what made it hold:
 1. **At rest**: no turn running, nothing queued, no open approval or question card, no background work in the agent,
    none of the bot's threads working.
 2. **Something to fold**: a warm patch other than memory, or a context past the idle-compaction size (100k by default).
-3. **The cache about to expire or already cold**: past `warm_for` minus five minutes, or past `cold_after`
-   ([section 9](#9-live-ttl)).
+3. **The cache about to expire or already cold**: past `warm_for` minus five minutes when `warm_for` is at least 30
+   minutes (read at most up to an hour), or past `cold_after` ([section 9](#9-live-ttl)). A five-minute cache uses
+   only the cold side: it expires before compacting ahead would pay off.
 
 **Why one condition covers every case:**
 

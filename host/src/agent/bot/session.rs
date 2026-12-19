@@ -227,6 +227,7 @@ impl Actor {
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
+        crate::agent::session_messaging::apply(&self.cfg, &mut env).await?;
         // The agent's own line, not the sandbox's helper in front of it: what Turbo and dev servers are read off.
         let agent_line = command[0].clone();
         if let Some(policy) = sandbox {

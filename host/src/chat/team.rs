@@ -263,10 +263,10 @@ fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, asker: Option<&Aske
 }
 
 /// `replies` reached their sender's turn, or the user stopped it before they did: they stop waiting for one, so a
-/// host restart doesn't send them again. `running`: the kv row (if any) marking that turn as running
-/// (`turn.inflight`), saved in the same write, so a crash leaves the replies either to be relayed again or in a turn
-/// that resumes, never neither nor both.
-pub fn relayed(hub: &Hub, replies: &[BotReply], running: &[(String, String)]) {
+/// host restart doesn't send them again. `running`: the row (if any) marking that turn as running (`Inflight`), saved in
+/// the same write, so a crash leaves the replies either to be relayed again or in a turn that resumes, never neither
+/// nor both.
+pub(crate) fn relayed(hub: &Hub, replies: &[BotReply], running: &[crate::store::Put]) {
     let taken: Vec<(String, Value)> = replies
         .iter()
         .filter_map(|reply| reply.entry.as_deref())

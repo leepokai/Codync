@@ -47,14 +47,14 @@ pub use reported::track;
 pub use sandbox::{app_thread_held_to_ask, sandbox_failed, sandbox_lock_restored, sandbox_started};
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
 pub use turns::{
-    Carried, CompactBy, CompactionFailure, ConversationStart, IdleStop, IdleTimer, Missed, NetworkWait, Recall, Resend,
-    Retired, Returned, Steer, StepKind, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_command_sent,
-    agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned, agent_server_started,
-    agent_skills_remarked, agent_skills_unread, agent_switched_by_user, chat_model_picked, context_compacted,
-    context_compaction_failed, context_rolled_over, conversation_session_started, fallback_flapped, fallback_missed,
-    handoff_carried, memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported,
-    plugin_skills_checked, queued_message_recalled, resend, skill_command_sent, stop_forced, thread_phase_invalid,
-    turbo_launch, turn_finished,
+    Carried, CompactBy, CompactionFailure, ConversationStart, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait,
+    Recall, Resend, Retired, Returned, Steer, StepKind, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource,
+    agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned,
+    agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user, chat_model_picked,
+    context_compacted, context_compaction_failed, context_rolled_over, conversation_session_started, fallback_flapped,
+    fallback_missed, handoff_carried, memory_notice, message_steered, model_fell_back, network_wait,
+    opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend, skill_command_sent, stop_forced,
+    thread_phase_invalid, turbo_launch, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -180,9 +180,6 @@ pub enum ApprovalsStage {
     /// A bot's stored mode was an agent's that its new agent lacks, and it was rewritten to the stand-in it runs in, so
     /// every client shows the mode in effect.
     StandIn,
-    /// A session taken over from the last host came without its modes (a host older than the fix that keeps them),
-    /// so the bot's mode was asked for as it is rather than refused.
-    Unread,
     /// The agent began a turn by itself on a side session its conversation holds, and its session didn't take the hold
     /// in time: the turn was stopped.
     OwnTurn,
@@ -196,6 +193,22 @@ pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool) {
     capture(hub, Event::BotModelDropped, p);
 }
 
+/// Reports handoff state that didn't read at start; never its key or value.
+pub(crate) fn handoff_restore_failed(hub: &Hub, failed: &crate::store::Unreadable) {
+    tracing::warn!(
+        kind = failed.kind,
+        version = failed.version,
+        reason = failed.reason.name(),
+        "handoff state didn't read"
+    );
+    let mut p =
+        Map::from_iter([("kind".to_owned(), failed.kind.into()), ("reason".to_owned(), failed.reason.name().into())]);
+    if let Some(version) = failed.version {
+        p.insert("version".to_owned(), version.into());
+    }
+    capture(hub, Event::HandoffRestoreFailed, p);
+}
+
 /// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
 pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
     let mut p = Map::new();
@@ -207,7 +220,6 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Save => "save",
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
-        ApprovalsStage::Unread => "unread",
         ApprovalsStage::OwnTurn => "own_turn",
     };
     p.insert("stage".into(), stage.into());

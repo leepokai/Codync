@@ -1068,10 +1068,10 @@ async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
         elsewhere: false,
     };
     // Another bot's mark, so a's own running turn doesn't overwrite it.
-    relayed(&f.hub, &[reply], &[("turn.inflight.other".into(), "42".into())]);
+    relayed(&f.hub, &[reply], &[crate::agent::bot::running_row("other", 42)]);
     assert!(f.hub.store.unrelayed_replies().unwrap().is_empty());
     assert!(f.hub.store.kv_get(&relaying_key(&notice.id)).is_none());
-    assert_eq!(f.hub.store.kv_get("turn.inflight.other").as_deref(), Some("42"));
+    assert_eq!(crate::agent::bot::running_since(&f.hub.store, "other"), Some(42));
     f.shutdown().await;
 }
 

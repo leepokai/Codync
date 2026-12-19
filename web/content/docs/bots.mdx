@@ -170,6 +170,8 @@ How approval cards work: [Conversations](/docs/conversations#approval-cards).
 | **Limit routines per change** | With Manage the team on, one change by the bot saves at most this many routines. | 20 | 5–50 |
 | **Space out watchdog wake-ups** | The bot is woken for one stuck task at most once in this long. Off, it can be woken each time Codync looks, every 5 minutes. | 60 min | 15–240 min |
 
+Last in the group, **Allow the agent's own session messaging** is a switch without a number, off unless you turn it on: on, the agent can message its other sessions on your computer with tools of its own, which you don't see in Codync; off, the bot's chat and threads talk only through Codync ([details](/docs/teamwork#only-through-codync)). It shows only for an agent that has such messaging (Claude Code, Qwen Code).
+
 Two limits belong to no single bot, so they sit with what they hold: a [group](/docs/groups#who-answers)'s **Limit rounds** (1–10, 3) and **Limit replies** (2–50, 10) in the group's settings, and **Limit session wake-ups** (2–60 an hour, 12) on the [Network](/docs/teamwork#agents-that-arent-codync-bots) page. In the terminal UI, limits are fields of the bot's form: space turns one on or off and ←/→ moves its number.
 
 ## Summarize long chats

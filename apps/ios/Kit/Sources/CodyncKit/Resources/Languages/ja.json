@@ -2768,6 +2768,8 @@
   "Hold background work near usage limit": "使用量の上限が近いときはバックグラウンド作業を保留",
   "Near the agent's usage limit, dreaming, the lead's scheduled check-ins and watchdog wake-ups wait. Off: they run at any usage.": "エージェントの使用量が上限に近いとき、ドリーミング、リードの定期チェックイン、ウォッチドッグによる起動を待たせます。オフ：使用量に関係なく実行。",
   "Limit waiting requests to bots": "ボットへの待機中の依頼を制限",
+  "Allow the agent's own session messaging": "エージェント自身のセッション間メッセージを許可",
+  "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.": "エージェントが自分のツールで、このコンピュータ上の別のセッションに Codync を通さずメッセージを送れます。その内容はあなたには見えません。オフ：ボットとスレッドは Codync を通してのみやり取りします。",
   "Refuse the bot's requests to other bots while this many wait to start.": "この数の依頼が開始待ちの間、他のボットへの依頼を断ります。",
   "From thread {name}": "スレッド「{name}」から",
   "From {app}": "{app} から",

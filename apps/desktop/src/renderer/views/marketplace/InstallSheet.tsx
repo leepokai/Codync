@@ -5,6 +5,7 @@ import { SheetPage } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { trackSetupTerminalFailure } from '../../store/analytics'
 import { useHostTerminal } from '../../components/use-host-terminal'
 import { useStore } from '../../store/context'
 import { useCopied } from '../../lib/use-copied'
@@ -55,6 +56,7 @@ export function InstallSheet({ backend, step, back }: {
     closeOnLeave: !runsOn,
     autoFocus: false,
     onExit: () => void store.refreshBackends(),
+    onFailure: trackSetupTerminalFailure,
   })
   const setup = store.agentSetups.find((s) => s.term === terminal.termId) ?? null
   // npm prints nothing readable until it ends: a few seconds in, it is installing all the same.

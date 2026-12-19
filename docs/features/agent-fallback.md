@@ -210,7 +210,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   agents it failed on) until it ends, so a turn the next host takes over, or resumes after a crash, moves on as before.
   What the agents before the restart had done is not kept: the takeover summary of a resumed turn covers what happened
   since. A turn that waits to go out again (for a limit's reset or the network) is not resumed too: the write that keeps
-  it also clears its running mark (`turn.inflight.<bot>`), before its notice shows, so a host killed there sends it once.
+  it also clears its running turn's row (`Inflight`), before its notice shows, so a host killed there sends it once.
 - **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it fails
   with a reason, the next agent is asked to check what was left and report. Codync's Claude adapter puts the reason on
   that turn's end (`error` on `async_task_state_update`, as a prompt's error answer).

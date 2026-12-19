@@ -234,6 +234,13 @@ pub struct BotConfig {
     /// (see `chat::manage`). The user turns it on; the bots such a bot creates have it too.
     #[serde(default)]
     pub manage_team: bool,
+    /// The agent's own messaging between separate sessions of this computer (Claude Code's `ListAgents` /
+    /// `SendMessage` to other sessions), outside Codync's conversations: off unless the user turns it on, so bots and
+    /// threads talk only through Codync ([bot collaboration](../../../docs/features/bot-collaboration.md#the-agents-own-session-messaging)).
+    /// Only where the agent has such a channel Codync can close (`agent::session_messaging::switchable`); the box of threads
+    /// without a bot keeps it, as the agent has it on its own.
+    #[serde(default, deserialize_with = "null_as_false")]
+    pub agent_messaging: bool,
     /// Other computers in the user's network list this bot and may message it (`network::publish`).
     #[serde(default = "yes")]
     pub offered_to_network: bool,

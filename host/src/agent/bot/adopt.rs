@@ -63,7 +63,7 @@ impl Actor {
         crate::actions::turn_ended(&self.hub, &self.cfg.id, true);
         super::kept_cards::expire_kept_cards(&self.hub, &kept.cards);
         self.conn = None;
-        shim::stop(kept).await;
+        shim::stop(&self.hub, kept).await;
     }
 
     async fn adopt_turn(
@@ -142,6 +142,10 @@ impl Actor {
         self.last_text.clone_from(&kept.last_text);
         self.turn_notes.clone_from(&kept.turn_notes);
         self.agent_text.clone_from(&kept.agent_text);
+        self.turn_text.clone_from(&kept.turn_text);
+        self.turn_entries.clone_from(&kept.turn_entries);
+        self.turn_all_entries.clone_from(&kept.turn_all_entries);
+        self.turn_call.clone_from(&kept.turn_call);
         if let Some(open) = kept.seg.clone() {
             self.seg = Seg::Open {
                 kind: open.kind,
@@ -301,6 +305,10 @@ impl Actor {
             agent_text: self.agent_text.clone(),
             seg,
             message: self.hub.runtime(&self.cfg.id).message,
+            turn_text: self.turn_text.clone(),
+            turn_entries: self.turn_entries.clone(),
+            turn_all_entries: self.turn_all_entries.clone(),
+            turn_call: self.turn_call.clone(),
             renamed: conn.renamed.get(&session).cloned(),
             background: self.hub.runtime(&self.cfg.id).background,
             modes: conn.modes.get(&session).cloned(),
@@ -314,7 +322,7 @@ impl Actor {
         if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept agent");
             self.conn = None;
-            shim::stop(&kept).await;
+            shim::stop(&self.hub, &kept).await;
             return Err(Unkept::NotSaved);
         }
         self.conn = None;
@@ -374,11 +382,8 @@ fn idle_tie(w: &IdleWaits) -> Option<Tie> {
 /// The bot's mode counts as set on it only while it is still `mode`, the one the bot works in now.
 fn hold_session_options(conn: &mut Conn, kept: &Kept, mode: Option<&str>) {
     let sid = &kept.session;
-    match &kept.modes {
-        Some(modes) => {
-            conn.modes.insert(sid.clone(), modes.clone());
-        }
-        None => conn.modes_unread = Some(sid.clone()),
+    if let Some(modes) = &kept.modes {
+        conn.modes.insert(sid.clone(), modes.clone());
     }
     if kept.mode_set && kept.bot_mode.as_deref() == mode {
         conn.mode_set.insert(sid.clone());
@@ -434,6 +439,98 @@ mod tests {
         assert_eq!(at(0), now, "no turn recorded");
         assert_eq!(now.duration_since(at(1_000_000 - 420_000)), Duration::from_mins(7));
         assert_eq!(at(1_000_000 + 60_000), now, "a turn in the future, from a clock that moved back");
+    }
+
+    /// Where each durable field of the actor and its connection is stored: a key of the actor row (`Kept`) or of the
+    /// turn row (`Inflight`).
+    const STORED: &[(&str, Row)] = &[
+        ("init", Row::Actor("init")),
+        ("command", Row::Actor("command")),
+        ("fast_options", Row::Actor("fast_option")),
+        ("modes", Row::Actor("modes")),
+        ("mode_set", Row::Actor("mode_set")),
+        ("renamed", Row::Actor("renamed")),
+        ("on_profile", Row::Actor("profile")),
+        ("turn_session", Row::Actor("session")),
+        ("turn_text", Row::Actor("turn_text")),
+        ("turn_entries", Row::Actor("turn_entries")),
+        ("turn_all_entries", Row::Actor("turn_all_entries")),
+        ("turn_call", Row::Actor("turn_call")),
+        ("turn", Row::Actor("turn")),
+        ("prompt_id", Row::Actor("prompt")),
+        ("seg", Row::Actor("seg")),
+        ("tools", Row::Actor("tools")),
+        ("plan_entry", Row::Actor("plan_entry")),
+        ("last_text", Row::Actor("last_text")),
+        ("turn_notes", Row::Actor("turn_notes")),
+        ("sent", Row::Actor("sent")),
+        ("agent_text", Row::Actor("agent_text")),
+        ("perms", Row::Actor("cards")),
+        ("asked", Row::Actor("cards")),
+        ("kept_cards", Row::Actor("cards")),
+        ("turn_carried", Row::Turn("hold")),
+        ("own_row", Row::Turn("own_row")),
+        ("host_turn", Row::Turn("follow_up")),
+    ];
+
+    /// What the actor row holds that isn't an actor's field: the shim's checkpoints, and what it reads from the bot's
+    /// row and its runtime as it is written.
+    const NOT_FIELDS: &[&str] = &["socket", "ack", "backend", "bot_mode", "message", "background"];
+
+    #[derive(Clone, Copy)]
+    enum Row {
+        Actor(&'static str),
+        Turn(&'static str),
+    }
+
+    fn keys(sample: &str) -> Vec<String> {
+        let sample: serde_json::Value = serde_json::from_str(sample).unwrap();
+        sample.as_object().unwrap().keys().cloned().collect()
+    }
+
+    /// A field marked `#[handoff(durable)]` that no row stores, or a row key nothing fills, fails here.
+    #[test]
+    fn every_durable_field_has_its_place_in_a_row() {
+        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v1.json"));
+        let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v2.json"));
+        let mut durable: Vec<&str> = Actor::HANDOFF_DURABLE.iter().chain(Conn::HANDOFF_DURABLE).copied().collect();
+        let mut mapped: Vec<&str> = STORED.iter().map(|(field, _)| *field).collect();
+        durable.sort_unstable();
+        mapped.sort_unstable();
+        assert_eq!(durable, mapped, "every durable field, and only those, says where it is stored");
+        for (field, row) in STORED {
+            let (keys, key) = match row {
+                Row::Actor(key) => (&actor, key),
+                Row::Turn(key) => (&turn, key),
+            };
+            assert!(keys.iter().any(|k| k == key), "{field}: the row has no {key}");
+        }
+        let filled = |key: &String| {
+            NOT_FIELDS.contains(&key.as_str()) || STORED.iter().any(|(_, row)| matches!(row, Row::Actor(k) if k == key))
+        };
+        assert!(actor.iter().all(filled), "every key of the actor row comes from somewhere");
+    }
+
+    /// What the turn was answering (its prompt's text, the messages, the call) goes on with the turn a host takes over.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_taken_over_turn_still_answers_what_it_was_answering() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-restore", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, None).await;
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v1.json")).unwrap();
+        let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
+        let actor = &fixture.actor;
+        assert_eq!(actor.turn_text.as_deref(), Some("Fix the tests"));
+        assert_eq!(actor.turn_entries, ["entry-user-1"]);
+        assert_eq!(actor.turn_all_entries, ["entry-user-1", "entry-run-1"]);
+        assert_eq!(actor.turn_call.as_deref(), Some("call-1"));
+        assert_eq!((actor.prompt_id, actor.turn), (Some(7), Some(3)));
     }
 
     #[test]

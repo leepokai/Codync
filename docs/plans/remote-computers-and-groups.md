@@ -3,8 +3,8 @@
 **Status: proposed, not built** (2026-12-19). The owner reads it and decides whether to build. Two features, each
 built whole or not at all ([AGENTS.md](../../AGENTS.md#clean-code)): **A. Remote computers** (a bot works in a folder,
 a shell and on the screen of another of the user's computers without moving there) and **B. Groups across
-computers**. They share nothing but codync-network (A adds calls to it, B uses its letters as they are), so either
-can be built without the other. Points the owner decided are marked **decided**; the rest is **proposed**, open to change.
+computers**. Both build on codync-network; B with one copy on the owner also needs A's calls (A.2) for member
+computers to read the group, so that part of A1 comes first; otherwise either can be built without the other. Points the owner decided are marked **decided**; the rest is **proposed**, open to change.
 [Decisions for the owner](#decisions-for-the-owner) lists what has to be settled before building starts.
 
 The owner's words (2026-12-19): 「D：遠端只裝 host」. Relayed from the owner the same day (paraphrased by the chat that
@@ -390,6 +390,7 @@ one-member group per computer with `conversation.peer` ([two bots' conversations
 
 **Decided**: bots on different computers can be in one group, and the group (its transcript) is kept on the computer
 where it was created, the **owning computer**: it holds the authoritative transcript and runs the turn order.
+**Decided**: computers are peers, with no fixed master: any of them can create a group and becomes that group's owner.
 **Decided**: it needs only codync-network: two computers in the same network whose access rules let their bots
 message each other can share a group. Neither has to manage the other over SSH, be in the same account or be paired
 to the same phone.
@@ -413,14 +414,28 @@ computers in a shared network.
   itself (its own chat snapshot, held to the remote's level for the owner), so a remote member's own chat never
   travels. Its reply goes back as a letter (`reply_to` the group letter), and the owner stores it as an entry authored
   `reviewer@desk` with the name it was offered under.
-- **Each member computer keeps its own copy** (**decided**), as each side of an A ⇄ B conversation keeps its record:
-  `kind: "group"` with `owner: {computer, group, name}`, so its apps list "Launch (on laptop)" beside its bots. The
-  owner is authoritative: after each line it sends every member computer the new room lines as a notice letter
-  (`wake: false`, `meta.group`), and the copy upserts them by the owner's entry ids, so a copy that missed some catches
-  up from the next one (the owner sends what each computer hasn't acknowledged, up to the last 200 lines; older ones
-  stay on the owner). A copy never runs turns. Its composer sends the user's message to the owner as a group letter,
-  posted there as the user's (from desk); while the owner is away the copy reads "Paused: laptop is away" and its
-  composer waits.
+- **Where the transcript lives: one copy, on the owner** (**proposed, awaiting the owner's pick**, decision 12). A
+  member computer keeps only its bot's own agent session for the group (the side session above); the owner sends it
+  only the lines that are new since that member's last turn. Its clients list the group as "Launch (on laptop)" and
+  read it from the owner through codync-network: the member's host forwards the client's `history` and the live lines
+  to the owner as a call ([A.2](#a2-transport-a-call-on-codync-network)) and relays the answer, so no transcript is
+  stored on the member. While the owner is away the group is shown offline and can't be read. Alternatives:
+
+  | Option | Member computers keep | Owner away | Cost |
+  |---|---|---|---|
+  | **One copy on the owner** (proposed) | their bot's session only | offline, unreadable | needs calls (A.2); nothing to keep in step |
+  | Full copies on members | every line, as each side of A ⇄ B keeps its record, upserted by the owner's entry ids | readable, paused | every line sent to every member; copies to repair after a gap |
+  | Read-only cache on members | the lines their apps last read, marked as a cache | the cache, read-only, "as of …" | a smaller copy, still kept in step |
+
+- **Writing from a member computer** (**decided**), while the owner is online: (1) the user writes in the group from a
+  member computer's client: its host forwards the message to the owner as a group letter, the owner stores it as the
+  user's ("from desk") and runs the turn order as for a message written there; (2) a member bot posts on its own (a
+  report or follow-up coming due, [speaking up by itself](../features/groups-and-replies.md#speaking-up-by-itself), or
+  after a routine run): its host forwards it the same way and the owner's room
+  takes it as that bot's line. **Proposed** for the owner away: the member host keeps the message in a queue of its
+  own (kept in its database, so a restart doesn't lose what the user typed) and delivers it when the owner is back;
+  its client shows it as pending ("Waiting for laptop") under the unreadable group, and the user can delete it before
+  it goes.
 - **@-mentions** of a remote member work as for a local one; the remote member's own @-mentions come back in its reply
   and the owner's room runs them.
 - **Permission cards** of the remote member's turn appear on the remote computer (its apps), where the agent runs; the
@@ -437,8 +452,9 @@ computers in a shared network.
   limits (`groupRounds`, `groupReplies`) and a per-group cap on the remote (60 per hour). **Decision 8**.
 - **Hops**: a group letter starts no chain (it is the owner's room turn, not a handoff), so the 8-handoff count doesn't
   apply; `message_bot` from within it does as today.
-- **The owner away**: the group **pauses** (**decided**): no turns run without the owner, and member copies say so.
-  It goes on when the owner is back, from its own transcript.
+- **The owner away**: the group **pauses** (**decided**): no turns run without the owner. Member computers show it
+  offline (with one copy, unreadable) and queue what is written there (B.1). It goes on when the owner is back, from
+  its own transcript, the queued messages first, in the order they were written.
 - **A member away**: the owner's room waits `MEMBER_TIMEOUT` (10 minutes, `group.rs:39`) for a member. A group letter is not
   left in the outbox for a day: if the remote is away when its turn comes, the member is skipped this round with a line
   "Reviewer on desk is away", and the next round sends it the lines it missed (up to the same 24). A late answer is
@@ -450,10 +466,14 @@ computers in a shared network.
 
 - Group editor on every client (desktop, iPhone, Android, terminal UI): the member picker adds a section per network
   computer from `list_bots`' directory, rows marked with their computer; a member waiting for its computer's Allow
-  or away shows so. A member computer's copy: the owner named in the header ("on laptop"), the composer sending to the owner, and while
-  the owner is away "Paused: laptop is away" with the composer waiting.
+  or away shows so. On a member computer the group is listed with its owner ("Launch · on laptop"), read through the
+  owner and written to it; while the owner is away it is shown offline ("laptop is away"), and messages written then
+  show as pending ("Waiting for laptop") with Delete. Creating a group works the same on every computer (it becomes the
+  owner).
 - Analytics: `group_remote_member` (`added`, `allowed`, `declined`, `removed`), `group_remote_turn` (`outcome`:
-  `answered`, `late`, `away`, `refused`, `limited`), on the owner; `group_remote_turn_served` on the remote.
+  `answered`, `late`, `away`, `refused`, `limited`), on the owner; `group_remote_turn_served` on the remote;
+  `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `dropped`, `refused`) and
+  `group_remote_read` (`outcome`: `ok`, `owner_away`, `failed`) on the member computer.
 
 # Phases
 
@@ -465,7 +485,7 @@ Each part is built whole: every phase of A, or none; every phase of B, or none.
 | A1 | crate: `Call` / `Chunk` / `Done` / `Cancel`; host: call dispatch, `remote_grants`, `setRemoteGrants`, activity, `grants` op | 0 |
 | A2 | `remote` MCP server with the file and shell tools, jobs, sandbox profile, `<computers>` and instruction-file prompt blocks, the bot's Other computers, project and thread folders on them, the grant request and its Allow card, the remote worktree op, every client's UI, manual | A1, decisions 3, 4, 6 |
 | A3 | remote screen: `screen` grant, lock holder from elsewhere, image sizing, every client's grant UI | A2, decision 5 |
-| B1 | `remoteMembers`, the remote's Allow, group letters and their budget, the remote's read-only view, every client | decision 8 (A1 not needed) |
+| B1 | `remoteMembers`, the remote's Allow, group letters and their budget, writing from member computers and its queue, reading through the owner, every client | decisions 8, 12; A1's calls with one copy on the owner |
 
 Releases: each phase a minor bump; the crate (`codync-network`) a minor bump in A1 (and B1 if the guard changes).
 Additive on the wire: older apps don't show remote folders or remote members (unknown fields), so no `minApp` raise.
@@ -483,7 +503,7 @@ Additive on the wire: older apps don't show remote folders or remote members (un
 7. **Remote dev server ports**: leave them on the remote, or forward one to the home computer over the call stream (A.9)?
 8. **Group budgets**: let allowed group letters skip the pair burst in favour of the room's limits and a per-group cap
    (B.2)?
-9. **Build order**: A only, B only, or both (they share nothing but the network)? And B on today's `group.rs` /
+9. **Build order**: A only, B only, or both (B with one copy needs A1's calls)? And B on today's `group.rs` /
    `team/remote.rs`, or after [conversations](conversations.md) (decided, not built), which rewrites both? Proposed:
    after it, so B's side sessions are its side sessions.
 10. **The remote's own view of its grants**: with the UI bot-centric, the remote's user sees what other computers' bots
@@ -491,3 +511,5 @@ Additive on the wire: older apps don't show remote folders or remote members (un
    own computer) list them too, read and revoke only?
 11. **Own computers without an account**: computers in no account can't show they belong to the same user. Leave them
    out of cross-computer groups (proposed), or trust a network all of whose computers are in no account (B.1)?
+12. **Where a group's transcript lives** (B.1): one copy on the owner, read through it (proposed), full copies on
+   every member computer, or a read-only cache on members?

@@ -1,6 +1,6 @@
 # Computer use and remote screen, split
 
-Proposed 2026-12-12; the maintainer asked for all of it on 2026-12-19. Phase 0 (the spike) ran that day: [what it found](#phase-0-what-the-spike-found) changed the portal part below. No product code is written yet, and the open decisions are at the end. Today one helper, Codync Screen, does two different jobs on Linux and macOS, and the host ties them together with one switch. This plan pulls them apart:
+Proposed 2026-12-12; the maintainer asked for all of it on 2026-12-19. Phase 0 (the spike) ran that day: [what it found](#phase-0-what-the-spike-found) changed the portal part below. No product code is written yet. [What was decided](#decisions) is at the end. Today one helper, Codync Screen, does two different jobs on Linux and macOS, and the host ties them together with one switch. This plan pulls them apart:
 
 - **A. Computer use**: bots control the computer. Light: one screenshot at a time, click and type, the focused field, a window or accessibility tree.
 - **B. Remote screen**: people view and control the computer from a phone or the desktop app. Heavy: live capture, H.264 encoding, WebRTC (GStreamer and PipeWire on Linux, ScreenCaptureKit and VideoToolbox on macOS).
@@ -62,7 +62,7 @@ The backends:
 | Backend | Where | Screenshot | Input | Focused field / tree |
 | --- | --- | --- | --- | --- |
 | `cua` | Windows, Linux X11, Sway | the driver | the driver | Windows: `uia`; Linux: `atspi` |
-| `portal` | GNOME, KDE and other Wayland desktops with the RemoteDesktop and ScreenCast portals | one frame of the session's stream, from whoever holds the session ([decision 2](#decisions-for-the-user)) | RemoteDesktop portal: absolute pointer on the session's ScreenCast stream, keysyms | `atspi` |
+| `portal` | GNOME, KDE and other Wayland desktops with the RemoteDesktop and ScreenCast portals | one frame of the session's stream, from `codync-screen`, which holds the session ([decision 2](#decisions)) | RemoteDesktop portal: absolute pointer on the session's ScreenCast stream, keysyms | `atspi` |
 
 **The macOS leg stays in the host.** There the driver is reached through Codync Screen's link (`driverTools`, `driverCall`, `focusedField`), which is Codync's own protocol and peer check, not an OS fact. The crate holds the driver's line protocol and spawning for Windows and Linux; on macOS the host's policy layer calls `helper.rs` as today. The tool list (`cua_tools.json`), the result shaping (`agent_content`) and the session name of a bot (`session(bot)`, `in_session`) stay in the host for every platform: the crate takes a session id and knows no bots.
 
@@ -70,25 +70,21 @@ The backends:
 
 **Screenshot and click coordinates match.** A still for a bot is **one frame of the same ScreenCast stream its clicks go to**, scaled to 1280 px on the long edge as today. `NotifyPointerMotionAbsolute` takes pixels of that frame on GNOME, so one scale factor maps a click back, at any monitor scale. The plan's first idea, cropping the Screenshot portal's whole-desktop image by each stream's `position` and `size`, doesn't hold: with fractional scaling on, GNOME 46 gives the stream's `size` in logical pixels, takes clicks in frame pixels, and draws the whole-desktop image at a third scale ([measured](#coordinates)); KDE 5.27 gives no `position` at all. The screenshot result names its monitor, and `click` takes it, so the bot never clicks on a monitor other than the one it saw.
 
-**One portal session, one dialog.** The RemoteDesktop + ScreenCast session is one approval for seeing and controlling; there is never a second one for stills. Who holds it is decision 2:
+**One portal session, one dialog, held by `codync-screen`** as today, so nobody approves again. The host starts it and asks it for bots whether or not Remote screen is on; that switch only refuses viewers. `codync-screen` links `codync-computer` for the session and input code, so the code exists once. A bot on GNOME or KDE needs `codync-screen` and GStreamer's PipeWire plugin, which phase 5's 22.04 build makes available from Ubuntu 22.04 and Debian 12 on.
 
-- **2a. `codync-screen` holds it** (as today), and the host starts and asks it for bots whether or not Remote screen is on. It links `codync-computer` for the session, input and AT-SPI code, so the code exists once. A bot on GNOME or KDE then needs `codync-screen` and GStreamer's PipeWire plugin, which phase 5's 22.04 build makes available from Ubuntu 22.04 and Debian 12 on.
-- **2b. The host holds it**, passes `OpenPipeWireRemote`'s fd to `codync-screen` for viewers, and takes viewer input back over screen.sock. Works without `codync-screen` only where the host can make a still by itself: the Screenshot portal, which costs a second approval on GNOME 46, asks for every shot on GNOME 42, and needs another source for its scale. Reading a frame in the host is out: a PipeWire client isn't pure Rust, and the host is a static musl binary.
-
-The spike points to 2a; before it, this plan recommended 2b. Phase 4 depends on the choice, the phases before it don't.
+Not chosen: the host holding the session and passing its PipeWire fd to `codync-screen`, which this plan first recommended. The fd does stream in another process, but the host can't read a frame itself (a PipeWire client isn't pure Rust, and the host is a static musl binary), so its stills would come from the Screenshot portal: a second approval on GNOME 46, a dialog for every shot on GNOME 42, and a scale it would have to learn elsewhere.
 
 ### Policy: `host/src/screen/`
 
 Stays in the host: the `computer` MCP tool list per backend, plan threads look-only, takeover look-only, `type_login`'s site and password-field checks (`login.rs`), the computer lock (`lock.rs`), when computer use is allowed, the capability report, viewer sessions, signaling and quality. The OS half of `cua.rs`, and `focus_windows.rs`, `focus_linux.rs` and `focus_tree.rs`, leave for the crate. `helper_tools.rs` stays as the portal backend's tool list (names, schemas, the 1280 px scale) and loses what `codync-computer` does.
 
-**Computer use no longer depends on Remote screen** on Windows, Linux X11 and Sway (built, #960), and with this plan on GNOME and KDE too: under 2a the helper may run for bots while viewing is off. Computer use is then allowed by the bot's **Use the computer** switch plus the computer-use capability being ready; Remote screen's switch only decides whether people can view. No new computer-wide switch: the per-bot switch is that decision, and a computer whose owner wants no bot on it simply has none switched on. macOS keeps today's rule (computer use needs Codync Screen running and Remote screen on, see the decisions).
+**Computer use no longer depends on Remote screen** on Windows, Linux X11 and Sway (built, #960), and with this plan on GNOME and KDE too, where the helper also runs for bots while viewing is off. Someone who switched Remote screen off there and left a bot's **Use the computer** on gets a bot that can act again after the update, so the release notes and the switch's note say so. Computer use is then allowed by the bot's **Use the computer** switch plus the computer-use capability being ready; Remote screen's switch only decides whether people can view. No new computer-wide switch: the per-bot switch is that decision, and a computer whose owner wants no bot on it simply has none switched on. macOS keeps today's rule (computer use needs Codync Screen running and Remote screen on).
 
 ### B: remote screen helpers
 
 - `apps/screen-linux` (`codync-screen`) keeps capture, encoding, WebRTC, signaling, stats, the X11 shared `ximagesrc`, viewer input parsing and letting go of a leaving viewer's held buttons (`Held`, `release_held` in `main.rs`). `uiTree`, `openApp` and `a11y.rs` leave for `codync-computer::atspi` in the host.
-  - Under 2a, `portal.rs` and `portal_input.rs` become calls into `codync-computer::portal`; `screenshot` (`stream::screenshot`, a frame) and `input` stay requests, typed by the protocol.
-  - Under 2b, `portal.rs`, `portal_input.rs`, `screenshot` and `input` leave; it gets the host's fd and sends viewer input to the host, which must then also do XTest (`x11/{input,keymap}.rs` move into the crate) and the held-button release.
-- It becomes optional everywhere but GNOME and KDE under 2a: the host runs fine without it, and the capability says "remote screen: unsupported, helper missing / GStreamer missing (plugin) / too old a system". `install.sh`, Homebrew and `codync-host update` install it when it can run, and skip it with a reason when it can't.
+  - `portal.rs` and `portal_input.rs` become calls into `codync-computer::portal`; `screenshot` (`stream::screenshot`, a frame) and `input` stay requests, typed by the protocol.
+- It becomes optional everywhere but on GNOME and KDE: the host runs fine without it, and the capability says "remote screen: unsupported, helper missing / GStreamer missing (plugin) / too old a system". `install.sh`, Homebrew and `codync-host update` install it when it can run, and skip it with a reason when it can't.
 - `apps/screen-macos` keeps its behavior: Screen Recording and Accessibility owner, cua-driver starter, AX focused field, capture and WebRTC. Only its protocol decoding gets a fixture test.
 
 ### Why Codync Screen holds the macOS grants
@@ -107,13 +103,13 @@ Decided 2026-12-13. On macOS, Codync Screen stays the only holder of Screen Reco
 1. **Build on Ubuntu 22.04** (glibc 2.35, GStreamer 1.20.3) with gstreamer-rs's `v1_20` features instead of `v1_22`. **Proven** for a plain X display with software encoding ([results](#codync-screen-built-on-ubuntu-2204)): one binary runs on 22.04, 24.04, 26.04 and Debian 12. The only 1.22 call in the helper is one data-channel send. Cost: on GStreamer 1.20 `webrtcbin`'s stats name no candidate pair, so on 22.04 itself the host never learns a session's real path and keeps its first guess (LAN, or remote when TURN was handed out).
 2. **Bundle GStreamer** (the plugin subset, AppImage-style beside the binary). Any glibc, but tens of megabytes per architecture, and a GStreamer and OpenSSL whose security updates we then ship ourselves. Not tried.
 
-Recommendation: 1, falling back to "unsupported, too old a system" below glibc 2.34 (what the 22.04 binary needs). The [Windows plan](windows-remote-screen.md) has to bundle GStreamer anyway; if that lands first, its packaging can be measured for Linux too.
+Decided: 1, falling back to "unsupported, too old a system" below glibc 2.34 (what the 22.04 binary needs). The [Windows plan](windows-remote-screen.md) has to bundle GStreamer anyway; if that lands first, its packaging can be measured for Linux too.
 
 ## The screen.sock protocol, defined once
 
 `apps/screen-protocol/`:
 
-- `schema.json`: JSON Schema of every request, reply and notification, keyed by `method`. Today's set: helper to host `status`, `session` (`connected`, `closed`, `failed` with `error`: `capture`, `encode`, `pipeline`), `candidate`, `refused {reason, count}`, `stats`; host to helper `requestPermission`, `answer`, `candidate`, `tune`, `close`, `closeAll`; macOS `focusedField`, `driverTools`, `driverCall`; Linux `screenshot`, `input`, `uiTree`, `openApp`. Phase 4 takes the last two out, and under 2b swaps `screenshot`/`input` for `pipewire` (the fd) and `viewerInput`.
+- `schema.json`: JSON Schema of every request, reply and notification, keyed by `method`. Today's set: helper to host `status`, `session` (`connected`, `closed`, `failed` with `error`: `capture`, `encode`, `pipeline`), `candidate`, `refused {reason, count}`, `stats`; host to helper `requestPermission`, `answer`, `candidate`, `tune`, `close`, `closeAll`; macOS `focusedField`, `driverTools`, `driverCall`; Linux `screenshot`, `input`, `uiTree`, `openApp`. Phase 4 takes the last two out.
 - `fixtures/<method>.<case>.json`: one file per message shape, the edge cases included (no `display`, `trickle` missing, an error reply).
 - A `protocol` integer in `status`, which the host checks against the range it speaks; a helper outside it gets an "update Codync Screen" status instead of half-working.
 
@@ -150,7 +146,7 @@ Every client in the same change (iOS, Android, desktop on macOS/Linux/Windows, T
 
 - **Computers page / Manage computers / TUI computer view**: two rows per computer, "Computer use" and "Remote screen", each Ready, Partial (reason) or Not available (reason), with the setup action where there is one. Same words everywhere.
 - **Bot editor's Use the computer switch**: its note reads the computer-use capability (not the Remote screen switch); off-limits only when computer use is `unsupported`.
-- **Computer access setup (desktop)**: on GNOME/KDE the **Choose screen and allow control** step opens the one portal session (`requestScreenPermission {portal}`, to its holder by decision 2). Remote screen gets its own row: ready, missing helper with the package to install, or not supported here.
+- **Computer access setup (desktop)**: on GNOME/KDE the **Choose screen and allow control** step opens the one portal session (`requestScreenPermission {portal}`, to `codync-screen` as today). Remote screen gets its own row: ready, missing helper with the package to install, or not supported here.
 - **Viewer**: an `unsupported` remote screen shows the reason instead of trying to connect.
 - **Website**: `web/content/docs/computer-use.mdx` (the "Both run through Codync Screen" intro is no longer true on Linux and Windows), `linux-servers.mdx`, and the rebuilt app views and screenshots that show the Computers page or Computer access.
 
@@ -158,8 +154,8 @@ Every client in the same change (iOS, Android, desktop on macOS/Linux/Windows, T
 
 - `Backend::Helper` is renamed to `Backend::Portal`, the Linux `through_screen()` branch and `codync-screen`'s `uiTree`/`openApp` are deleted, not kept for old helpers: a host with this change and an older `codync-screen` gets the `protocol` mismatch and says to update (they ship in one archive, so this only happens with a hand-copied binary).
 - The pixel tool names for the portal backend (`screenshot`, `click`, `type`…) stay as they are today; bots see no change in the tool list.
-- The portal approval people already gave survives the update under 2a and 2b, with no new dialog (checked on GNOME 46; GNOME 42 asks after every restart anyway).
-- macOS: no behavior change; the code that talks to Codync Screen moves inside the host, and the protocol gets types and fixtures.
+- The portal approval people already gave survives the update: the session and its restore token stay with `codync-screen`. GNOME 42 asks after every restart, as it does now.
+- macOS: no change in behavior or permissions; the code that talks to Codync Screen moves inside the host, and the protocol gets types and fixtures.
 - Docs: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) are rewritten around the split, [file structure](../architecture/file-structure.md) gains the crate and `apps/screen-protocol/`, [upstream agent bugs](../upstream-agents/README.md) is unaffected.
 
 ## Phases
@@ -170,11 +166,11 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 | --- | --- | --- | --- |
 | – | 0. Spike | done, below | – |
 | 1 | 1. Protocol fixtures | nothing | Low: no behavior change. A strict decoder refusing a field an installed helper sends (`version` on Linux) would cut Remote screen off |
-| 2 | 5a. Build `codync-screen` on 22.04 | decision 3 | Low to medium: the release binary changes for every Linux user; hardware encoders weren't covered by the spike |
+| 2 | 5a. Build `codync-screen` on 22.04 | nothing | Low to medium: the release binary changes for every Linux user; hardware encoders weren't covered by the spike |
 | 3 | 2. The crate | 1 | Medium: code moves on three systems; `type_login` is a security check and must refuse exactly what it refuses now |
-| 4 | 3. Capability model + UI | 2, the mockup agreed, decision 1 | Medium: every client plus the website; wrong words more likely than wrong behavior |
-| 5 | 4. Portal backend | 2, 5a, decision 2 | High: GNOME/KDE, few machines to test on; 2b is the larger change |
-| 6 | 5b. `codync-screen` optional, 6. crate release | 4, decision 4 | Low |
+| 4 | 3. Capability model + UI | 2, the mockup agreed | Medium: every client plus the website; wrong words more likely than wrong behavior |
+| 5 | 4. Portal backend | 2, 5a | High: GNOME/KDE, few machines to test on |
+| 6 | 5b. `codync-screen` optional, 6. crate release | 4 | Low |
 
 **0. Spike (done 2026-12-19, no product code).** [What it found](#phase-0-what-the-spike-found).
 
@@ -186,7 +182,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 **2. The crate.** `host/crates/computer` with `session`, `cua`, `atspi`, `uia`; the host's policy layer uses it. No behavior change; the tests move with the code. `codync-computer` 0.1.0.
 
 - Files: `host/Cargo.toml` (workspace member, dependency; `atspi`, `windows` and similar dependencies move), `host/crates/computer/{Cargo.toml,README.md,LICENSE,src/}` (edition, lints and license as in `host/crates/sandbox/Cargo.toml`); out of the host: `focus_linux.rs`, `focus_tree.rs`, `focus_windows.rs`, the OS half of `cua.rs`, `graphical_session` in `helper.rs`; `host/src/screen/{computer,login,mod,permissions}.rs` call it.
-- What names crates by path and has to learn this one: the `platform` rule in `tools/after-code-change/plan.mjs`, the `PATHS` of `.github/workflows/desktop-e2e.yml` (Windows on the PR), `SENSITIVE` in `tools/pr-gate.py` (with `host/src/screen/{peer,login}.rs`, which aren't listed today), [file structure](../architecture/file-structure.md), [Windows in CI](../guides/test-stack.md#windows-in-ci). The crate version rule in `AGENTS.md` and a `computer-crate.yml` come with the first publish (decision 4).
+- What names crates by path and has to learn this one: the `platform` rule in `tools/after-code-change/plan.mjs`, the `PATHS` of `.github/workflows/desktop-e2e.yml` (Windows on the PR), `SENSITIVE` in `tools/pr-gate.py` (with `host/src/screen/{peer,login}.rs`, which aren't listed today), [file structure](../architecture/file-structure.md), [Windows in CI](../guides/test-stack.md#windows-in-ci). The crate version rule in `AGENTS.md` and a `computer-crate.yml` come with the first publish (phase 6); until then `publish = false`.
 - Tests: the moved unit tests (line protocol, `focus_tree`'s fake tree), a table of session environments, `login.rs`'s refusals; Clippy for Windows; `type_login` walked on macOS, Linux X11 (Lima) and Windows (the UTM VM).
 - Doc line references to move: `computer.rs`/`helper.rs`/`helper_tools.rs` in [remote computers and groups](remote-computers-and-groups.md), the file names in [computer use](../features/computer-use.md).
 
@@ -195,9 +191,9 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 - Files: `host/src/screen/{computer,mod,protocol,permissions}.rs`, `host/crates/computer/src/capability.rs`; iOS `ScreenState.swift`, `ComputersView.swift`, `BotComputerPage.swift`, the bot editor; Android `core/Screen.kt`, `ComputersView.kt`, `BotComputerTab.kt`, `BotSettingsForm.kt`; desktop `shared/{models,computer-access}.ts`, `renderer/lib/screen-state.ts`, `views/settings/ComputersView.tsx`, `views/computer-access/`, `views/chat/ComputerTab.tsx`, `renderer/demo/story.ts`; TUI `sheets/computer_view.rs`, `view/computer_access.rs`, `view/forms.rs`; translations on every client; `web/content/docs/{computer-use,linux-servers}.mdx` and the site's app views; both `WhatsNew.md`.
 - Tests: `ScreenAccessTests.swift`, `ScreenTest.kt`, `BotEditorTest.kt`, `screen-state.test.ts`, `computer-access.test.ts`, `access-onboarding.test.ts`, TUI snapshots; Playwright for each capability from a stand-in host state; Maestro `computer-tab.yaml` on both phones.
 
-**4. Portal backend.** `codync-computer::portal` as decision 2 settles it; GNOME/KDE computer use without Remote screen switched on; frame pixels for every click (which also fixes the [fractional scaling fault](#a-fault-in-the-current-helper)).
+**4. Portal backend.** `codync-computer::portal`, used by `codync-screen`; GNOME/KDE computer use without Remote screen switched on; frame pixels for every click (which also fixes the [fractional scaling fault](#a-fault-in-the-current-helper)).
 
-- Files: `host/crates/computer/src/portal/`; `host/src/screen/{computer,helper,helper_tools,permissions,viewer}.rs`; `apps/screen-linux/src/{portal,portal_input,backend,main,stream,input,a11y}.rs` and `Cargo.toml` (2a: depends on the crate by path), under 2b also `sessions.rs`, `x11/{input,keymap}.rs`; `views/computer-access/`.
+- Files: `host/crates/computer/src/portal/`; `host/src/screen/{computer,helper,helper_tools,permissions,viewer}.rs`; `apps/screen-linux/src/{portal,portal_input,backend,main,stream,input,a11y}.rs` and `Cargo.toml` (depends on the crate by path); `views/computer-access/`.
 - Tests: the portal code against a fake portal on a peer-to-peer zbus connection; a headless GNOME job in CI (below); `x11/capture.rs` stills still shared with viewers.
 
 **5. codync-screen wider (5a) and optional (5b).**
@@ -205,7 +201,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 - 5a files: `apps/screen-linux/Cargo.toml` (`gst-webrtc` `v1_22` → `v1_20`), `stream.rs` `send()` (`send_string_full` → `send_string`, which returns no error, so its debug line goes), `stats.rs`'s `a_connected_session_reports_its_selected_pair` (needs 1.22: skip below it, by runtime version), `.github/workflows/{host,screen-linux}.yml` (build on `ubuntu-22.04` and `ubuntu-22.04-arm`, installing `libunwind-dev` by name first: the runner's `libunwind-14-dev` otherwise blocks `libgstreamer1.0-dev`; run the tests on 22.04 and 24.04), [Linux servers](../guides/linux-servers.md) and the "glibc 2.39" lines in [computer use](../features/computer-use.md).
 - 5b files: `packaging/install.sh`, `packaging/homebrew/codync-host.rb`, `host/src/update/{install,release}.rs` (`HELPERS`), skipping it with a reason; the archive still carries it. Tests: `host/src/update/tests.rs`, an install on 22.04 and in a container without GStreamer.
 
-**6. Crate release** (decision 4): `.github/workflows/computer-crate.yml` like `sandbox-crate.yml`, the mirror, [crate releases](../guides/development.md#crate-releases), `AGENTS.md`; and the last doc pass: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) take over what stands, this page stays as the record.
+**6. Crate release**, once the API has settled: `.github/workflows/computer-crate.yml` like `sandbox-crate.yml`, the mirror, [crate releases](../guides/development.md#crate-releases), `AGENTS.md`; and the last doc pass: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) take over what stands, this page stays as the record.
 
 ## Phase 0: what the spike found
 
@@ -279,13 +275,15 @@ Clicks are in frame pixels in every row: (540, 330) on the 200 % monitor reached
 
 1. **GNOME 42 asks again after every host or helper restart**, since it gives no restore token. The capability says `asksAfterRestart`; setup reopens the dialog. An update restarts the host, so a bot there stops being able to act until someone is at the computer.
 2. **KDE is the least known.** 5.27 gives no `position`, so its streams can't be placed on one desktop image; stills from each stream's own frame don't need it. Persistence needs Plasma 6, untested.
-3. **Two processes, one session (2b only).** If the host restarts while a viewer is streaming, the portal session dies with it and the stream stops; the viewer must say why.
-4. **The helper runs for bots with viewing off (2a only).** Remote screen's switch then has to refuse viewers in the host while the helper stays connected, and the status must not read as "someone can watch".
-5. **Windows viewer input.** The [Windows plan](windows-remote-screen.md) has its helper call `SendInput` itself. Under 2a that matches Linux; under 2b it should send viewer input to the host as well.
+3. **The helper runs for bots with viewing off.** Remote screen's switch then has to refuse viewers in the host while the helper stays connected, and the status must not read as "someone can watch".
 
-## Decisions for the user
+## Decisions
 
-1. **macOS keeps "computer use needs Remote screen on"?** Recommended: yes for this plan, as agreed (Mac behavior unchanged). A follow-up can let Codync Screen run as the TCC owner with viewing off. Otherwise: decouple macOS too in phase 3.
-2. **Who holds the GNOME/KDE portal session.** The recommendation changed with the spike: `codync-screen` (2a above: one dialog, stills and clicks in the same pixels, one implementation in the crate), started for bots even with viewing off. Otherwise: the host (2b: no GStreamer needed for bots, but a second approval on GNOME 46, a dialog for every shot on GNOME 42, and the scale from a source still to be found).
-3. **How codync-screen reaches more distros.** Recommended, and now proven on a plain X display: build it on Ubuntu 22.04 (GStreamer 1.20). Otherwise: bundle GStreamer (any distro, much larger download, our own security updates).
-4. **Publish codync-computer to crates.io like codync-agent?** Recommended: not at first (`publish = false`) until the API settles after phase 4, then the same mirror and crate workflow as the other crates. Otherwise: publish from phase 2.
+Decided by the maintainer on 2026-12-19:
+
+1. **macOS stays as it is**, behavior and permissions both: computer use needs Remote screen on there. Every other system is split as far as it goes.
+2. **`codync-screen` keeps the GNOME/KDE portal session**, so nobody approves again, and Remote screen's switch no longer stops bots there. [Why not the host](#a-hostcratescomputer-codync-computer).
+3. **`codync-screen` is built on Ubuntu 22.04** (GStreamer 1.20), unsupported below that; GStreamer isn't bundled.
+4. **`codync-computer` isn't published at first** (`publish = false`); once the API settles after phase 4 it gets the same mirror and crate workflow as the other crates.
+
+Still open: how phase 3 looks, until its mockup is agreed.

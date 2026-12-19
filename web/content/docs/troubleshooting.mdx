@@ -56,7 +56,8 @@ On a minimal Linux system or container the host needs the system's certificates:
 
 - **"Codync Screen is not running"** in the desktop app: on that computer, open Codync → **Settings → Computer access** and set it up again. See [Set up computer access](/docs/computer-use#set-up-computer-access).
 - **A bot says "Waiting: … is using this computer"**: another bot's turn (or another thread's) is using the screen. The bot waits up to 2 minutes; if the computer is still taken, it does other work first or tells you. See [Let a bot use the computer](/docs/computer-use#let-a-bot-use-the-computer).
-- **Linux**: the screen needs a display and the GStreamer plugins listed in [Limits on a headless server](/docs/linux-servers#limits-on-a-headless-server).
+- **A bot's chat says the computer "needs screen approval"** (Linux with GNOME or KDE): on that computer, open Codync → **Settings → Computer access** and press **Choose screen and allow control**. Some desktops, such as GNOME 42, forget the approval at each restart.
+- **Remote screen is missing on Linux**: the **Computers** page says why under the computer. It needs a display and the GStreamer plugins listed in [Limits on a headless server](/docs/linux-servers#limits-on-a-headless-server). Bots on X11 and Sway work without it.
 
 ## A bot seems stuck
 

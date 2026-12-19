@@ -275,13 +275,43 @@ pub fn screen_peer_refused(
     capture(hub, Event::ScreenPeerRefused, p);
 }
 
-/// `computer_refused`: a bot's `computer` call refused before it ran, `reason` `bot_off` (its Use the computer is off)
-/// or `screen_off` (Remote screen is off where Codync Screen does the work), and the `backend` that would have run it
-/// (`driver`, `helper`). Linux X11 and Sway were refused with `screen_off` before 2.62.0.
+/// `computer_capability`: what this computer can do for bots (`computerUse`) or viewers (`remoteScreen`), at start and
+/// whenever it settled at something else. `detail` (a package or version) stays here.
+pub fn computer_capability(hub: &Hub, capability: &crate::screen::Capability) {
+    let mut p = Map::new();
+    p.insert("feature".into(), serde_json::json!(capability.feature));
+    p.insert("level".into(), serde_json::json!(capability.level));
+    p.insert("platform".into(), std::env::consts::OS.into());
+    if let Some(reason) = capability.reason {
+        p.insert("reason".into(), serde_json::json!(reason));
+    }
+    if let Some(backend) = capability.backend {
+        p.insert("backend".into(), backend.into());
+    }
+    capture(hub, Event::ComputerCapability, p);
+}
+
+/// `computer_use_turned_off`: Remote screen stopped keeping bots off a GNOME or KDE computer where it was turned off, so
+/// this many `bots` had Use the computer turned off, once.
+#[cfg(any(target_os = "linux", test))]
+pub fn computer_use_turned_off(hub: &Hub, bots: usize) {
+    let mut p = Map::new();
+    p.insert("bots".into(), bots.into());
+    capture(hub, Event::ComputerUseTurnedOff, p);
+}
+
+/// `computer_refused`: a bot's `computer` call refused before it ran, `reason` `bot_off` (its Use the computer is off),
+/// `screen_off` (macOS: Remote screen is off) or `not_granted` (GNOME, KDE: the desktop's approval is missing, or the
+/// helper isn't running), and the `backend` that would have run it (`driver`, `portal`), with what keeps bots from
+/// using this computer now as `capability`.
 pub fn computer_refused(hub: &Hub, reason: &'static str, backend: &'static str) {
+    let [capability, _] = hub.screen.capabilities();
     let mut p = Map::new();
     p.insert("reason".into(), reason.into());
     p.insert("backend".into(), backend.into());
+    if let Some(why) = capability.reason {
+        p.insert("capability".into(), serde_json::json!(why));
+    }
     capture(hub, Event::ComputerRefused, p);
 }
 

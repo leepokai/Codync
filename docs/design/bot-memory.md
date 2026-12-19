@@ -34,8 +34,10 @@ Built differently from the plan below, for now:
   `search_memory` returns a `MEMORY.md` line's source message, and `search_history` reads back from a message id.
 - A memory notice is one line naming the files that changed, never their content: the bot reads them when they
   matter, and after a compaction it names them again (`memory::compacted`).
-- The cache's lifetime is learned from turns that come after a pause (most of the input read from cache, or
-  not); until a bot has one, Claude on a subscription counts as an hour and everything else as five minutes.
+- The cache's lifetime is two bounds per session ([live TTL](../plans/cold-rebase.md#live-ttl),
+  `codync_mem::cache_ttl`): exact from Claude's usage (what it wrote, by TTL) or its overage state, else Claude Code's
+  own TTL setting or its sign-in, the provider's documented range (Codex: 30 minutes to a day), or learned from
+  turns after a pause; unknown otherwise, which never counts as cold.
 - The host compacts ahead of time any harness that reports its context use (ACP `usage_update`): Claude and Codex
   with `/compact`, another agent with the compaction command it lists (`codync_agent::compaction`), and one that
   lists none by rolling over into a fresh conversation instead. An agent that never reports its use keeps its own

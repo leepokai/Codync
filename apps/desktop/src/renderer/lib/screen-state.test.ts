@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ScreenState } from '@shared/models'
 import type { ScreenPhase } from '../store/screen-session.ts'
-import { SCREEN_IDLE_MS, controlReady, displayToShow, mainDisplay, untouchedTooLong, screenAvailable, screenGuidance, screenNotice } from './screen-state.ts'
+import { SCREEN_IDLE_MS, displayToShow, mainDisplay, untouchedTooLong, screenAvailable, screenGuidance, screenNotice } from './screen-state.ts'
 
 const ready: ScreenState = {
-  enabled: true, connected: true, platform: 'linux', capture: true, input: true, userControl: false, agentBot: null, computerUse: true, viewers: 0,
+  enabled: true, connected: true, platform: 'linux', capture: true, input: true, userControl: false, agentBot: null, computerUse: true, capabilities: [], viewers: 0,
   displays: [{ id: 0, name: 'Screen', width: 1280, height: 800, main: false }, { id: 1, name: 'Main', width: 1920, height: 1080, main: true }],
 }
 const same = (text: string) => text
@@ -18,13 +18,6 @@ test('a screen is available once it is on, running and allowed to record', () =>
   assert.equal(displayToShow(ready, 0)?.id, 0, 'the display picked before')
   assert.equal(displayToShow(ready, 7)?.id, 1, 'gone since: the main one')
   assert.equal(displayToShow(ready, null)?.id, 1)
-})
-
-test('bots can use the computer when the host says so, Remote screen or not', () => {
-  assert.equal(controlReady(ready), true)
-  assert.equal(controlReady({ ...ready, computerUse: false }), false, 'Codync Screen without its grants')
-  assert.equal(controlReady({ ...ready, enabled: false, connected: false, computerUse: true }), true, 'Linux X11 with Remote screen off')
-  assert.equal(controlReady({ ...ready, platform: 'windows', enabled: false, computerUse: true }), true)
 })
 
 test('guidance names what is missing, in the phrases the apps already translate', () => {

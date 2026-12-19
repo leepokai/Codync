@@ -163,6 +163,11 @@ impl Snapshot {
         self.announced_epoch.is_some_and(|announced| announced < self.epoch)
     }
 
+    /// Skill text sent in the opening, which a standard ACP reopen can replace without changing `system`.
+    pub(crate) fn opening_skills_for_cache(&self) -> Option<&str> {
+        self.pending_reopen_skills.as_deref().or(self.confirmed_opening_skills.as_deref())
+    }
+
     /// A summary can drop a withdrawal even when the current list matches the opening.
     pub fn recheck_compacted_profile_skills(&mut self) {
         self.skills_uncertain |=
@@ -233,6 +238,10 @@ fn write_snapshot(conn: &Connection, key: &str, snapshot: &Snapshot) -> Result<(
     write_kv(conn, key, &serde_json::to_string(snapshot)?)
 }
 
+pub fn load(store: &Store, bot_id: &str, session: &str) -> Option<Snapshot> {
+    store.kv_get(&key(bot_id, session)).as_deref().and_then(parse)
+}
+
 /// A stored snapshot. One from before the lead could move (2.33.0) told the agent its role in `system` alone.
 fn parse(raw: &str) -> Option<Snapshot> {
     let mut s: Snapshot = serde_json::from_str(raw).ok()?;
@@ -265,7 +274,7 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt:
     let owner = cfg.owner();
     let epoch = epoch(store, owner, session);
     let snapshot_key = key(owner, session);
-    if let Some(s) = store.kv_get(&snapshot_key).as_deref().and_then(parse)
+    if let Some(s) = load(store, owner, session)
         && s.session == session
         && !s.system.is_empty()
     {
@@ -1444,6 +1453,18 @@ mod tests {
         let saved = resolve(&store, &bot, "s1", false).expect("saved snapshot");
         assert_eq!(saved.system, snapshot.system);
         assert_eq!(&saved.announced.skills_brief, opening_skills);
+        assert_eq!(saved.opening_skills_for_cache(), Some(opening_skills.as_str()));
+
+        system_skills_reopened(&store, &bot.id, &snapshot, SystemSkillsDelivery::MayDefer(Some(&sent_skills)))
+            .expect("record the repaired opening");
+        let mut pending = load(&store, &bot.id, "s1").expect("pending snapshot");
+        assert_eq!(pending.opening_skills_for_cache(), Some(sent_skills.as_str()));
+        let (_, identity) = profile_update(&store, &pending, &bot, false).expect("confirm the skill list in a prompt");
+        mark_announcement_pending(&store, &bot.id, &mut pending, &identity, true, false).expect("send the update");
+        acknowledge_announcement(&store, &bot.id, &pending, identity).expect("confirm the update");
+        let saved = load(&store, &bot.id, "s1").expect("confirmed snapshot");
+        assert_eq!(saved.opening_skills_for_cache(), Some(sent_skills.as_str()));
+        assert_eq!(saved.system, snapshot.system, "the wire repair does not rewrite the frozen opening");
 
         bot.skills = vec!["release".into(), "review".into(), "test".into()];
         store.save_bot(&bot).expect("enable another skill");

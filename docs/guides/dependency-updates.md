@@ -32,6 +32,9 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
 - **Not covered**: the Swift packages pinned in `apps/project.yml` (Clerk, WebRTC; Dependabot can't read XcodeGen
   specs, so [a script of ours checks them](#swift-packages-in-appsprojectyml)), the Rust toolchain files, Node and Java versions in CI, and `host/vendor/`
   (a patched copy, not a dependency). `cloud/machines` and `apps/desktop/src` have no dependencies.
+- **`/apps/screen-linux`** builds on `host/crates/computer` and `host/crates/screen-protocol`, which Dependabot reads
+  without the host's workspace above them: both write their lints and dependencies out instead of inheriting them
+  (`screen-linux-crates-stand-alone` in `tools/repo-lint.mjs`).
 - **When it starts**: Dependabot reads `.github/dependabot.yml` only from the default branch, `main`, so a change to it
   takes effect with the next release. Its first run after that opens pull requests for every folder at once, not at
   the weekly time. The outside-files exception below waits for the same release: `pull_request_target` runs

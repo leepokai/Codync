@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// Reports while `peer` is still `id`'s live session.
-pub(super) fn watch(helper: Arc<Helper>, id: String, peer: gst::Element) {
+pub(crate) fn watch(helper: Arc<Helper>, id: String, peer: gst::Element) {
     tokio::spawn(async move {
         while helper.sessions.is_live(&id, &peer).await {
             if let Some(sample) = sample(&peer).await {
@@ -103,7 +103,7 @@ fn number(s: &gst::StructureRef, name: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stream::Session;
+    use crate::viewer::stream::Session;
     use std::sync::Mutex;
 
     fn wait_reply(promise_of: impl FnOnce(&gst::Promise)) -> gst::Structure {

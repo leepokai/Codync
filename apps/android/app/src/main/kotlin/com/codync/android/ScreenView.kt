@@ -288,20 +288,20 @@ private fun rotate(activity: android.app.Activity) {
 }
 
 @Composable internal fun BoxScope.Unavailable(state: AppState, compact: Boolean = false) {
-    val (icon, text) = unavailableNotice(state)
+    val (icon, text) = unavailableNotice(state, translator())
     Notice(icon, text, compact)
 }
 
 /** Why there's no screen to show, as an icon (null: a spinner) and a line, in the order iPhone and desktop check: a cloud
  * computer waking (connecting wakes it), still connecting, offline, too old, or not allowed. */
-internal fun unavailableNotice(state: AppState): Pair<String?, String> {
+internal fun unavailableNotice(state: AppState, tr: (String) -> String = { it }): Pair<String?, String> {
     val screen = state.screen
     return when {
         state.isAsleep -> null to "Waking the computer…"
         state.connection is LinkState.Connecting -> null to "Connecting to the screen…"
         state.connection !is LinkState.Ready -> "wifi.slash" to "This computer is offline."
         screen == null -> "arrow.down.circle" to "Update Codync on your computer to use its screen from here."
-        else -> "lock.display" to screen.accessGuidance
+        else -> "lock.display" to (screen.viewingImpossible(tr) ?: screen.accessGuidance)
     }
 }
 

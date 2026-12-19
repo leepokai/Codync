@@ -9,7 +9,7 @@
 #[cfg(not(windows))]
 use super::cua;
 #[cfg(target_os = "linux")]
-use super::helper_tools;
+use super::portal_tools;
 use super::{Screen, computer::Backend};
 use crate::hub::Hub;
 use crate::market::logins;
@@ -210,7 +210,7 @@ async fn type_text(screen: &Screen, bot: &str, backend: Backend, field: &Focused
             Ok(typed(app))
         }
         #[cfg(target_os = "linux")]
-        Backend::Helper => helper_tools::type_text(screen, text).await,
+        Backend::Portal => portal_tools::type_text(screen, text).await,
     }
 }
 

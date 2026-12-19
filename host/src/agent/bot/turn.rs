@@ -938,6 +938,7 @@ impl Actor {
             end_turn_mentions_limit,
             adapter,
             turbo,
+            cache: (!self.cfg.is_thread() && self.in_main_chat()).then(|| self.cache_ttl()),
         };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }
@@ -1066,6 +1067,32 @@ fn activity<'a>(tools: &'a [Value], seg: &Seg) -> (Option<&'a str>, Option<SegKi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_a_bots_own_chat_reports_the_cache_ttl() {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_network::Access;
+
+        let dir = std::env::temp_dir().join(format!("codync-turn-cache-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("turn-cache", &dir, None, false);
+        let mut fixture = Box::pin(turbo_test_actor(hub(), cfg, &dir, Access::Allow, None)).await;
+        let actor = &mut fixture.actor;
+        actor.session_id = Some(SID.into());
+        actor.turn_session = Some(SID.into());
+        actor.report_turn(false, None, "end_turn");
+        actor.cfg.thread_of = Some("owner".into());
+        assert!(actor.in_main_chat(), "a thread can still compact its own conversation");
+        actor.report_turn(false, None, "end_turn");
+
+        let events = actor.hub.analytics.take_events();
+        let mut cache = events.iter().filter(|event| event["event"] == "turn_finished");
+        assert_eq!(cache.next().unwrap()["properties"]["cache_ttl_source"], "unknown");
+        assert!(cache.next().unwrap()["properties"].get("cache_ttl_source").is_none());
+        assert!(cache.next().is_none());
+        drop(fixture);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_forced_stop_names_what_the_turn_was_doing() {

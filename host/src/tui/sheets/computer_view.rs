@@ -1,5 +1,5 @@
-//! A bot's Computer page: the computer's name and connection, then Use the computer (shown only when the
-//! computer reports a screen, with how to set it up while computer access isn't ready).
+//! A bot's Computer page: the computer's name and connection, then Use the computer and what the
+//! computer can do for bots and for people viewing it, and why not (shown only when it reports a screen).
 
 use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, rput, theme};
 use crate::tui::l10n::tr;
@@ -27,18 +27,20 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, bot: &str) {
         let y = inner.y + 2;
         let on = app.bots.get(bot).is_some_and(|b| b.computer);
         put(buf, inner.x, y, inner.width, &tr("Use the computer"), t.text.patch(t.panel));
-        let x = rput(buf, inner.right(), y, "  u switches", t.dim.patch(t.panel));
+        let hint = if on || !computer_access::impossible(&app.screen) { "  u switches" } else { "" };
+        let x = rput(buf, inner.right(), y, hint, t.dim.patch(t.panel));
         rput(buf, x, y, if on { "◉ On" } else { "○ Off" }, if on { t.text } else { t.secondary }.patch(t.panel));
-        if !computer_access::ready(&app.screen) {
-            let how = tr("On that computer, open Codync → Settings → Computer access to set it up first.");
-            put(
-                buf,
-                inner.x,
-                y + 1,
-                inner.width,
-                &truncate(&how, usize::from(inner.width)),
-                t.secondary.patch(t.panel),
-            );
+        let mut y = y + 2;
+        for (feature, title) in [("computerUse", "Computer use"), ("remoteScreen", "Remote screen")] {
+            let Some(line) = computer_access::line(&app.screen, feature) else { continue };
+            put(buf, inner.x, y, inner.width, &tr(title), t.text.patch(t.panel));
+            rput(buf, inner.right(), y, &line.value, t.secondary.patch(t.panel));
+            y += 1;
+            if let Some(why) = line.why {
+                let why = truncate(&why, usize::from(inner.width));
+                put(buf, inner.x, y, inner.width, &why, t.secondary.patch(t.panel));
+                y += 1;
+            }
         }
     }
     footer(buf, inner, None, "esc close");
@@ -66,14 +68,14 @@ mod tests {
         assert!(text.contains("studio") && text.contains("Connected"), "{text}");
         assert!(!text.contains("Use the computer"), "no screen reported: {text}");
 
-        app.screen = json!({"enabled": true, "connected": true, "capture": true, "input": false, "computerUse": false});
+        app.screen = json!({"platform": "linux", "enabled": true, "capabilities": [
+            {"feature": "computerUse", "level": "partial", "reason": "asksAfterRestart"},
+            {"feature": "remoteScreen", "level": "full"},
+        ]});
         let text = shown(&app);
         assert!(text.contains("Use the computer") && text.contains("◉ On"), "{text}");
-        assert!(text.contains("Computer access to set it up first"), "not ready yet: {text}");
-        app.screen["computerUse"] = true.into();
-        assert!(!shown(&app).contains("set it up first"), "ready");
-        app.screen = json!({"platform": "linux", "enabled": false, "computerUse": true});
-        assert!(!shown(&app).contains("set it up first"), "Linux X11: ready with Remote screen off");
+        assert!(text.contains("Partial") && text.contains("Asks for approval again after each restart"), "{text}");
+        assert!(text.contains("Remote screen") && text.contains("Ready"), "{text}");
 
         app.online = false;
         assert!(shown(&app).contains("Offline"));

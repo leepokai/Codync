@@ -132,6 +132,17 @@
     "Display": {
       "additionalProperties": false,
       "properties": {
+        "desktop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Placement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Linux: where the desktop places it, when its windows are measured in other units than its points."
+        },
         "height": {
           "format": "double",
           "type": "number"
@@ -150,7 +161,7 @@
           "type": "string"
         },
         "width": {
-          "description": "Size in points.",
+          "description": "Size in points: what input events count in.",
           "format": "double",
           "type": "number"
         }
@@ -780,18 +791,6 @@
         }
       ]
     },
-    "OpenApp": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
     "Permission": {
       "oneOf": [
         {
@@ -807,6 +806,56 @@
         {
           "const": "portal",
           "description": "Linux: the desktop's screen-sharing dialog, for both.",
+          "type": "string"
+        }
+      ]
+    },
+    "Placement": {
+      "additionalProperties": false,
+      "description": "A display on the whole desktop, in the desktop's logical pixels.",
+      "properties": {
+        "scale": {
+          "description": "Points to one logical pixel: 2 on a 200 % monitor whose points are its own pixels.",
+          "format": "double",
+          "type": "number"
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "scale"
+      ],
+      "type": "object"
+    },
+    "PortalGrant": {
+      "description": "What became of asking the desktop for screen and control.",
+      "oneOf": [
+        {
+          "const": "missing",
+          "description": "This session has no such portals, and no X display either.",
+          "type": "string"
+        },
+        {
+          "const": "reopening",
+          "description": "Asking the desktop for what it remembers, without anyone pressing a button.",
+          "type": "string"
+        },
+        {
+          "const": "remembered",
+          "description": "Granted, and restored without a dialog next time.",
+          "type": "string"
+        },
+        {
+          "const": "forgotten",
+          "description": "Granted until the helper quits: the desktop asks again.",
           "type": "string"
         }
       ]
@@ -1045,42 +1094,6 @@
             "params"
           ],
           "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Linux, as `screenshot`: the frontmost app's accessibility tree.",
-          "properties": {
-            "method": {
-              "const": "uiTree",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/$defs/UiTree"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Linux, as `screenshot`: opens an app or brings it to the front.",
-          "properties": {
-            "method": {
-              "const": "openApp",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/$defs/OpenApp"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "type": "object"
         }
       ]
     },
@@ -1152,6 +1165,13 @@
           },
           "type": "array"
         },
+        "gstreamer": {
+          "description": "Linux: the `GStreamer` it runs on, e.g. `1.24`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "input": {
           "default": false,
           "description": "Input injection (and the accessibility tree) is permitted.",
@@ -1165,6 +1185,17 @@
         "platform": {
           "default": "",
           "type": "string"
+        },
+        "portal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PortalGrant"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Linux: how the desktop's screen-sharing portals stand, once the helper knows."
         },
         "protocol": {
           "default": 1,
@@ -1245,41 +1276,6 @@
         "maxLongEdge"
       ],
       "type": "object"
-    },
-    "UiTree": {
-      "additionalProperties": false,
-      "properties": {
-        "display": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "display"
-      ],
-      "type": "object"
-    },
-    "UiTreeReply": {
-      "additionalProperties": false,
-      "properties": {
-        "app": {
-          "type": "string"
-        },
-        "tree": {
-          "description": "`{role, title?, description?, frame: [x, y, w, h], children?}`, frames in display points."
-        },
-        "truncated": {
-          "description": "It stopped at the most controls it reads.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "app",
-        "tree",
-        "truncated"
-      ],
-      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1307,9 +1303,6 @@
     "input": {
       "$ref": "#/$defs/Done"
     },
-    "openApp": {
-      "$ref": "#/$defs/Done"
-    },
     "requestPermission": {
       "$ref": "#/$defs/Done"
     },
@@ -1318,9 +1311,6 @@
     },
     "tune": {
       "$ref": "#/$defs/Done"
-    },
-    "uiTree": {
-      "$ref": "#/$defs/UiTreeReply"
     }
   }
 }

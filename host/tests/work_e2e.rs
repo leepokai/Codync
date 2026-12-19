@@ -3057,8 +3057,12 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     let chat = history(&host, &bot).await;
     assert!(!chat.iter().any(|e| e["data"]["text"] == "Chat: which branch?"), "{chat:?}");
 
-    // One the chat handed out shows no row of its own there.
-    assert!(!chat.iter().any(|e| e["data"]["threadAsk"].is_object()));
+    // The chat shows the task it handed out and that it was asked, each a capsule leading to their conversation.
+    let shown = |lead| capsules(&chat, lead);
+    let (handed, asked) = (shown("handedOut"), shown("asked"));
+    assert_eq!((handed.len(), asked.len()), (1, 1), "{chat:?}");
+    assert_eq!(handed[0]["id"], asked[0]["id"]);
+    assert_eq!((&handed[0]["status"], &asked[0]["status"]), (&json!("completed"), &json!("completed")));
 
     // Refused from the chat itself.
     let ask = json!({"botId": bot, "name": "ask_chat", "arguments": {"question": "which?"}});
@@ -3106,13 +3110,18 @@ async fn a_thread_the_user_opened_asks_the_chat_and_gets_the_answer() {
     let question = prompts.iter().filter_map(|p| p["text"].as_str()).find(|t| t.contains("<thread_question"));
     let question = question.expect("the chat's turn");
     assert!(question.contains("which the user opened to work with you directly"), "{question}");
-    let rows: Vec<Value> = history(&host, &bot)
-        .await
-        .into_iter()
-        .map(|e| e["data"]["threadAsk"].clone())
-        .filter(Value::is_object)
-        .collect();
-    assert_eq!(rows, [json!({"taskId": done["id"], "title": text, "status": "done"})]);
+    let talk = conversation_of(&host, &done).await;
+    let here = capsules(&history(&host, &bot).await, "asked");
+    let asked = |name: &str, incoming: bool| json!([{"id": talk, "name": name, "status": "completed", "incoming": incoming, "lead": "asked"}]);
+    assert_eq!(json!(here), asked(text, true));
+    let there = capsules(&history(&host, done["thread"].as_str().unwrap()).await, "asked");
+    assert_eq!(json!(there), asked("Mika", false), "and the thread shows whom it asked");
+    assert!(capsules(&history(&host, &bot).await, "handedOut").is_empty(), "the user opened it");
+}
+
+/// The capsules (`data.conversation`) among `entries` that say `lead`.
+fn capsules(entries: &[Value], lead: &str) -> Vec<Value> {
+    entries.iter().map(|e| e["data"]["conversation"].clone()).filter(|c| c["lead"] == lead).collect()
 }
 
 /// Two of a bot's threads ask the same other bot: both go into the two bots' one conversation, each naming its thread,
@@ -3167,11 +3176,8 @@ async fn a_question_whose_turn_the_user_stopped_leaves_no_thread_waiting() {
     host.reply(&bot, "hello").await;
     let text = "CHATQ:PAUSE:never;";
     host.call("startThread", json!({"botId": bot, "text": text})).await;
-    let asked = async || {
-        let entries = history(&host, &bot).await;
-        entries.into_iter().map(|e| e["data"]["threadAsk"].clone()).find(Value::is_object)
-    };
-    wait("the side's turn on it", async || asked().await.filter(|ask| ask["status"] == "working")).await;
+    let asked = async || capsules(&history(&host, &bot).await, "asked").into_iter().next();
+    wait("the side's turn on it", async || asked().await.filter(|ask| ask["status"] == "sent")).await;
     let row = task(&host, &bot, text, "working").await;
     host.call("stop", json!({"botId": conversation_of(&host, &row).await})).await;
     wait("the thread to go on", async || {
@@ -3179,9 +3185,9 @@ async fn a_question_whose_turn_the_user_stopped_leaves_no_thread_waiting() {
         row["result"].as_str().is_some_and(|r| r.contains("no answer comes")).then_some(())
     })
     .await;
-    assert_eq!(asked().await.expect("its row")["status"], "failed");
+    assert_eq!(asked().await.expect("its capsule")["status"], "failed");
 
-    // Work the chat handed out has no row there, and goes on all the same.
+    // Work the chat handed out goes on all the same.
     host.reply(&bot, "ADD Own|CHATQ:PAUSE:own;").await;
     let own = wait_for_row(&host, &bot, "Own", |row| row["awaiting"] == "chat").await;
     wait("the question's turn", async || question_session(&host, &bot, "PAUSE:own")).await;
@@ -3232,8 +3238,14 @@ async fn a_thread_asks_another_thread_waits_and_goes_on_with_its_answer() {
     let forks = logged(&host.workspace(&bot), "forks.jsonl");
     let fork = forks.iter().find(|f| f["to"] == side["session"]).expect("the side session is a fork");
     assert_eq!(fork["from"], brief["session"], "of Refactor's own session: {forks:?}");
-    let got = history(&host, &thread).await.into_iter().find(|e| e["data"]["fromThread"].is_object());
-    assert_eq!(got.expect("the message in its thread")["data"]["fromThread"]["title"], "OAuth");
+    let capsule = |entries: Vec<Value>, name: &str| {
+        let found = entries.into_iter().map(|e| e["data"]["conversation"].clone()).find(|c| c["name"] == name);
+        found.unwrap_or_else(|| panic!("no capsule of {name}"))
+    };
+    let told = capsule(history(&host, &thread).await, "OAuth");
+    let teller = capsule(history(&host, asked["thread"].as_str().unwrap()).await, "Refactor");
+    assert_eq!((&told["incoming"], &teller["incoming"]), (&json!(true), &json!(false)));
+    assert_eq!(told["id"], teller["id"], "both lead to one conversation");
 
     // Refactor's own session reads the conclusion once its turn ends, and that is its report.
     release(&host, &bot, "refactor");

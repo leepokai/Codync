@@ -45,7 +45,7 @@ pub fn stamp_hold(data: &mut Value, hold: Hold) {
 }
 
 /// Keeps what this computer's own row holds the message `data` to on it.
-pub fn stamp_row(data: &mut Value, row: Access) {
+fn stamp_row(data: &mut Value, row: Access) {
     if row.is_ceiling() {
         data[ROW] = Level::of(row).word().into();
     }

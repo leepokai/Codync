@@ -121,14 +121,18 @@ impl Job {
 
     async fn stop(&self) {
         self.stop.send_replace(true);
-        let mut ended = self.ended.clone();
-        let _ = tokio::time::timeout(STOP_GRACE * 2, ended.wait_for(Option::is_some)).await;
+        let _ = tokio::time::timeout(STOP_GRACE * 2, until_ended(self.ended.clone())).await;
     }
 
     fn listed(&self) -> Value {
         json!({"job": self.id, "command": self.command, "cwd": self.cwd, "started": self.started,
             "running": self.exit().is_none(), "sandboxed": self.sandboxed})
     }
+}
+
+/// Resolves once a job ended (or its supervisor is gone).
+async fn until_ended(mut ended: watch::Receiver<Option<Option<i32>>>) {
+    let _ = ended.wait_for(Option::is_some).await.is_ok();
 }
 
 /// How a `bash` call ended here.
@@ -164,9 +168,8 @@ pub async fn bash(
         return Ok(Ran::Answered(shown(json!({"job": job.id, "running": true}))));
     }
     let wait = args["timeout"].as_u64().map_or(WAIT, |s| Duration::from_secs(s).min(WAIT_MAX));
-    let mut ended = job.ended.clone();
     tokio::select! {
-        _ = ended.wait_for(Option::is_some) => {
+        () = until_ended(job.ended.clone()) => {
             let state = job.read();
             forget(&job.id);
             Ok(Ran::Answered(shown(state)))

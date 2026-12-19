@@ -6,9 +6,12 @@ pub mod files;
 pub mod grants;
 pub mod jobs;
 pub mod paths;
+mod serve;
+
+pub use serve::serve;
 
 use crate::hub::Hub;
-use crate::network::calls::{Incoming, Op};
+use crate::network::calls::Op;
 use crate::store::RemoteActivity;
 use anyhow::{Context, Result};
 use grants::Grant;
@@ -18,6 +21,8 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Served {
     Ok,
+    /// Its grant didn't allow it.
+    Refused,
     Failed,
 }
 
@@ -25,33 +30,9 @@ impl Served {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Ok => "ok",
+            Self::Refused => "refused",
             Self::Failed => "failed",
         }
-    }
-}
-
-/// Answers one of this module's ops.
-pub async fn serve(hub: &Hub, op: Op, incoming: Incoming) {
-    let Incoming { network, call } = incoming;
-    let computer_id = call.peer.to_string();
-    let bot = call.caller.agent.clone();
-    let answer = match op {
-        Op::Grants => Ok(state_for(hub, &computer_id, &bot)),
-        Op::Revoke => revoke_own(hub, &network, &computer_id, &call.computer, &bot)
-            .map(|()| json!({}))
-            .map_err(|error| format!("{error:#}")),
-    };
-    let served = if answer.is_ok() { Served::Ok } else { Served::Failed };
-    if op != Op::Grants {
-        record(hub, &network, &call.computer, &computer_id, &bot, op.as_str(), "", served);
-    }
-    crate::analytics::remote_call_served(hub, op, served, false);
-    let sent = match answer {
-        Ok(result) => call.done(result).await,
-        Err(reason) => call.fail(reason).await,
-    };
-    if let Err(error) = sent {
-        tracing::debug!(error = format!("{error:#}"), "the caller stopped listening");
     }
 }
 

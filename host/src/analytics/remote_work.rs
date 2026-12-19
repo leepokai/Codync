@@ -17,9 +17,10 @@ pub fn remote_call(hub: &Hub, op: Op, outcome: Result<(), CallOutcome>, took: Du
     capture(hub, Event::RemoteCall, p.as_object().cloned().unwrap_or_default());
 }
 
-/// Another computer's call answered here.
-pub fn remote_call_served(hub: &Hub, op: Op, served: Served, sandboxed: bool) {
-    let p = json!({"op": op.as_str(), "outcome": served.as_str(), "sandboxed": sandboxed});
+/// Another computer's call answered here; `failure` says why one was refused (`no_grant`, `outside_folder`,
+/// `private`, `not_full`).
+pub fn remote_call_served(hub: &Hub, op: Op, served: Served, failure: Option<&str>, sandboxed: bool) {
+    let p = json!({"op": op.as_str(), "outcome": served.as_str(), "failure": failure, "sandboxed": sandboxed});
     capture(hub, Event::RemoteCallServed, p.as_object().cloned().unwrap_or_default());
 }
 

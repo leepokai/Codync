@@ -13,26 +13,69 @@ use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// What another computer may ask this one to do, as the wire names it.
+/// What another computer may ask this one to do, as the wire names it. Every op but `grants` answers a bot of the
+/// calling computer only as far as this computer's grant for it allows (`remote_work`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
-    /// What this computer lets the calling bot do here, and whether its screen can be used (`remote_work`).
+    /// What this computer lets the calling bot do here, and whether its screen can be used.
     Grants,
-    /// The calling bot gives up its grant here (`remote_work`).
+    /// The calling bot gives up its grant here.
     Revoke,
+    Read,
+    Write,
+    Edit,
+    Glob,
+    Grep,
+    /// The folders in a granted folder, to pick one.
+    Browse,
+    /// The pieces of a copy: what a folder holds, a file sent, a piece of one received.
+    List,
+    Get,
+    Put,
+    /// A command, and the background jobs it left.
+    Bash,
+    Job,
+    Jobs,
 }
 
 impl Op {
-    pub const ALL: [Self; 2] = [Self::Grants, Self::Revoke];
+    pub const ALL: [Self; 14] = [
+        Self::Grants,
+        Self::Revoke,
+        Self::Read,
+        Self::Write,
+        Self::Edit,
+        Self::Glob,
+        Self::Grep,
+        Self::Browse,
+        Self::List,
+        Self::Get,
+        Self::Put,
+        Self::Bash,
+        Self::Job,
+        Self::Jobs,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Grants => "grants",
             Self::Revoke => "revoke",
+            Self::Read => "read",
+            Self::Write => "write",
+            Self::Edit => "edit",
+            Self::Glob => "glob",
+            Self::Grep => "grep",
+            Self::Browse => "browse",
+            Self::List => "list",
+            Self::Get => "get",
+            Self::Put => "put",
+            Self::Bash => "bash",
+            Self::Job => "job",
+            Self::Jobs => "jobs",
         }
     }
 
-    fn parse(op: &str) -> Option<Self> {
+    pub(crate) fn parse(op: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|o| o.as_str() == op)
     }
 }
@@ -104,9 +147,7 @@ async fn route(hub: Arc<Hub>, incoming: Incoming) {
         }
         return;
     };
-    match op {
-        Op::Grants | Op::Revoke => crate::remote_work::serve(&hub, op, incoming).await,
-    }
+    crate::remote_work::serve(&hub, op, incoming).await;
 }
 
 /// The other computer called `name` (any case) in `slot`'s network.

@@ -73,7 +73,7 @@ fun conversationCapsule(entries: List<Entry>, conversation: Bot?): ConversationC
             open -> "Working"
             failed -> "Failed"
             conclusion != null -> "Settled"
-            asked && !incoming && one?.status == "completed" -> "Answered"
+            asked && !incoming && one.status == "completed" -> "Answered"
             else -> null
         },
         attention = attention, working = open && !attention, failed = failed,

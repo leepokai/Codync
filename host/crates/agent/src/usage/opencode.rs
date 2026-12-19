@@ -95,8 +95,8 @@ mod tests {
 
     #[test]
     fn a_go_message_fills_the_three_windows() {
-        let path = std::env::temp_dir().join(format!("codync-opencode-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
+        let dir = crate::TempDir::new("codync-opencode");
+        let path = dir.join("opencode.db");
         let conn = Connection::open(&path).unwrap();
         conn.execute("CREATE TABLE session_message (id TEXT, data TEXT, type TEXT, time_created INTEGER)", []).unwrap();
         let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
@@ -109,7 +109,6 @@ mod tests {
         .unwrap();
         drop(conn);
         let windows = from_db(&path).unwrap();
-        let _ = std::fs::remove_file(&path);
         assert!((windows[0].percent - 50.0).abs() < 0.01, "5-hour {}", windows[0].percent);
         assert!((windows[1].percent - 20.0).abs() < 0.01, "week {}", windows[1].percent);
         assert!((windows[2].percent - 10.0).abs() < 0.01, "month {}", windows[2].percent);
@@ -118,8 +117,8 @@ mod tests {
 
     #[test]
     fn another_providers_messages_are_not_a_go_plan() {
-        let path = std::env::temp_dir().join(format!("codync-opencode-other-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
+        let dir = crate::TempDir::new("codync-opencode-other");
+        let path = dir.join("opencode.db");
         let conn = Connection::open(&path).unwrap();
         conn.execute("CREATE TABLE session_message (id TEXT, data TEXT, type TEXT, time_created INTEGER)", []).unwrap();
         let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
@@ -132,7 +131,6 @@ mod tests {
         .unwrap();
         drop(conn);
         let windows = from_db(&path);
-        let _ = std::fs::remove_file(&path);
         assert!(windows.is_none());
     }
 }

@@ -262,7 +262,8 @@ mod tests {
 
     #[test]
     fn a_database_value_is_the_saved_token() {
-        let path = std::env::temp_dir().join(format!("codync-cursor-{}.db", uuid::Uuid::new_v4()));
+        let dir = crate::TempDir::new("codync-cursor");
+        let path = dir.join("state.db");
         let conn = Connection::open(&path).unwrap();
         conn.execute("CREATE TABLE ItemTable (key TEXT, value BLOB)", []).unwrap();
         let app_token = test_token("user_app");
@@ -293,13 +294,13 @@ mod tests {
 
     #[test]
     fn a_cli_only_login_supplies_usage_credentials_without_changing_them() {
-        let path = std::env::temp_dir().join(format!("codync-cursor-{}.json", uuid::Uuid::new_v4()));
+        let dir = crate::TempDir::new("codync-cursor");
+        let path = dir.join("auth.json");
         let token = test_token("user_cli");
         let raw = json!({"accessToken": token, "refreshToken": "leave-this-alone"}).to_string();
         std::fs::write(&path, &raw).unwrap();
         let saved = read_saved_token(Some(&path), None);
         let after = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_file(&path).unwrap();
         assert_eq!(saved, Some(token));
         assert_eq!(after, raw);
     }

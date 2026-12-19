@@ -71,7 +71,8 @@ async fn actor_unwinding_releases_its_process_tree() {
 #[tokio::test]
 async fn a_stopped_onefile_agent_leaves_no_unpacked_folder() {
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/onefile_agent.py");
-    let unpacked = std::env::temp_dir().join(format!("codync-_MEI-{}", uuid::Uuid::new_v4()));
+    let dir = crate::TempDir::new("codync-_MEI");
+    let unpacked = dir.join("unpacked");
     let python = if cfg!(windows) { "python" } else { "python3" };
     let quote = |path: &std::path::Path| crate::shell::quote(&path.display().to_string());
     let command = format!("{python} -u {} {}", quote(&script), quote(&unpacked));
@@ -86,9 +87,7 @@ async fn a_stopped_onefile_agent_leaves_no_unpacked_folder() {
     while unpacked.exists() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let left = unpacked.exists();
-    let _ = std::fs::remove_dir_all(&unpacked);
-    assert!(!left, "stopping the agent left its unpacked folder behind");
+    assert!(!unpacked.exists(), "stopping the agent left its unpacked folder behind");
 }
 
 #[tokio::test]

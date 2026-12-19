@@ -196,13 +196,12 @@ mod tests {
 
     #[test]
     fn the_launcher_is_written_once() {
-        let dir = std::env::temp_dir().join(format!("codync-agent-pi-{}", uuid::Uuid::new_v4()));
+        let dir = crate::TempDir::new("codync-agent-pi");
         let launcher = write_launcher(&dir, "app").expect("written");
         let written = std::fs::metadata(&launcher).and_then(|m| m.modified()).expect("written");
         assert_eq!(write_launcher(&dir, "app").expect("written"), launcher);
         assert_eq!(std::fs::metadata(&launcher).and_then(|m| m.modified()).expect("written"), written);
         assert_eq!(std::fs::read_to_string(dir.join("app.js")).expect("written"), extension("app"));
         assert_eq!(std::fs::read_dir(&dir).expect("dir").count(), 2, "no temporary file is left");
-        std::fs::remove_dir_all(dir).expect("cleanup");
     }
 }

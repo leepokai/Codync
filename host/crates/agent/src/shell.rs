@@ -310,15 +310,13 @@ mod tests {
     #[test]
     fn reads_a_login_shell_with_noclobber() {
         use std::os::unix::fs::PermissionsExt as _;
-        let dir = std::env::temp_dir().join(format!("codync-shell-test-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::TempDir::new("codync-shell-test");
         let shell = dir.join("shell");
         std::fs::write(&shell, "#!/bin/sh\nset -C\nexport CODYNC_SHELL_TEST=yes\neval \"$2\"\n").unwrap();
         std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
         let run = |script| login_shell_output(&shell.to_string_lossy(), script).expect("the shell's output");
         assert!(parse_env(&run("env -0")).contains(&("CODYNC_SHELL_TEST".to_owned(), "yes".to_owned())));
         assert_eq!(run("printf '%s' \"$CODYNC_SHELL_TEST\""), b"yes");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[cfg(windows)]

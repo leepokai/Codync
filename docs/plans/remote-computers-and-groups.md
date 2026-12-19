@@ -3,13 +3,15 @@
 **Status: proposed, not built** (2026-12-19). The owner reads it and decides whether to build. Two features, each
 built whole or not at all ([AGENTS.md](../../AGENTS.md#clean-code)): **A. Remote computers** (a bot works in a folder,
 a shell and on the screen of another of the user's computers without moving there) and **B. Groups across
-computers**. They share the transport work of [A.2](#a2-transport-a-call-on-codync-network), but either can be built
-without the other. Points the owner decided are marked **decided**; the rest is **proposed**, open to change.
+computers**. They share nothing but codync-network (A adds calls to it, B uses its letters as they are), so either
+can be built without the other. Points the owner decided are marked **decided**; the rest is **proposed**, open to change.
 [Decisions for the owner](#decisions-for-the-owner) lists what has to be settled before building starts.
 
-The owner's words (2026-12-19): 「D：遠端只裝 host」; remote computer use "when the remote host has granted it"; "do
-NOT turn off the agent's official built-in tools … one bot can work on both computers"; "the whole remote-computer
-feature is just ONE unified set of new Codync MCP tools, added the same way for every agent".
+The owner's words (2026-12-19): 「D：遠端只裝 host」. Relayed from the owner the same day (paraphrased by the chat that
+briefed this plan): remote computer use "when the remote host has granted it"; "do NOT turn off the agent's official
+built-in tools … one bot can work on both computers"; "the whole remote-computer feature is just ONE unified set of
+new Codync MCP tools, added the same way for every agent"; every remote tool takes an explicit computer; the UI is
+bot-centric, in the bot's Computer tab.
 
 Sources of truth this relies on (read them first; this page says only what changes):
 [connections](../architecture/connections.md) (Manage over SSH is app ↔ host; the network is the only host-to-host
@@ -36,7 +38,8 @@ relationship), [overview](../architecture/overview.md#host-owns-the-logic), [per
 - **Remote folder**: `{computer, path}` on a remote computer, written `vps:/srv/app` wherever a person or the model
   reads it (`computer` is the name the
   network shows, `vps.home` when the name is in several networks, as for bots).
-- **Remote grant**: what a remote computer lets another computer do on it (files, shell, screen), set on the remote.
+- **Remote grant**: what a remote computer lets one bot of another computer do on it (files, shell, screen), kept on
+  the remote.
 
 # A. Remote computers
 
@@ -55,7 +58,7 @@ Rejected, briefly:
 | A. The agent on the home computer runs `ssh host -- cmd` in its own shell | its file tools still read the home disk; every agent edits files with them |
 | B. Move or copy the bot (bot import) | the copy's instructions, memory and skills diverge; this is the pain the feature removes |
 | C. Start the agent on the remote (`ssh … launcher claude`) | the agent has to be installed and signed in on every remote; keys live there |
-| D′. D with the agent's built-in tools turned off | superseded by the owner (2026-12-19): agents differ in what they can turn off, it bends their official launch, and the bot loses its home computer |
+| D′. D with the agent's built-in tools turned off | superseded by the owner (2026-12-19): agents differ in whether and how they can turn them off, so it needs per-agent handling, and the bot loses its home computer |
 
 **Decided** (2026-12-19): one bot may be granted several computers, so **every remote tool takes an explicit
 `computer`** naming which one, and `remote_computers` lists the computers it may use. The server is offered when the
@@ -77,7 +80,12 @@ bot has at least one granted computer; one server covers all of them.
 A missing or unknown `computer` is refused with the list `remote_computers` would give.
 
 Tool annotations say which tools only read (`readOnlyHint`) and which destroy (`destructiveHint`), so an agent that
-uses them asks accordingly.
+uses them asks accordingly (which agents read the hints is unverified; nothing depends on it).
+
+**Unverified, checked in phase 0**: that every agent Codync runs as a bot takes Codync's built-in MCP servers (the
+host offers them to every bot's session, `Actor::mcp_servers`, `host/src/agent/bot/session.rs:121`, but whether each
+agent loads them was not re-checked for this plan). An agent that doesn't simply gets no Other computers, with the
+reason, as it gets no computer use today.
 
 ## A.2 Transport: a call on codync-network
 
@@ -99,8 +107,8 @@ screenshot or a file is bigger than a letter.
   a 3 MB screenshot travels as chunks with a running SHA-256 checked at the end. `Request::Cancel {id}` stops one.
 - The crate only carries them: it checks the caller is a roster member (as `Deliver` does, `node/inbound.rs:69-75`)
   and hands the call to the host with the caller's **authenticated** computer (its endpoint's roster entry, never a
-  field of the body). `caller.agent` and `caller.session` are what the home host says; the remote can't check them
-  and the grant is to the computer ([A.3](#a3-the-grant-on-the-remote-computer)).
+  field of the body). `caller.agent` and `caller.session` are what the home host says; the remote can't check them,
+  so a grant to one bot is only as strict as that computer is honest ([A.3](#a3-the-grant-on-the-remote-computer)).
 - No outbox, no hop count, no budget of letters: a call to a computer that is away fails at once with "vps is away",
   and the agent decides what to do.
 - A call doesn't start a turn on the remote: nothing runs there but the host's own code for that op.
@@ -111,8 +119,8 @@ This reverses a recorded design decision for one purpose (tools, not agents), so
 [decision 1](#decisions-for-the-owner). The crate's version gets a minor bump.
 
 On the home host, the `remote` MCP server is a stdio process like the others (`codync-host mcp remote --bot <id>`),
-forwarding to a new local method `remoteCall` (loopback only, `devices::permit`), which checks the bot's remote
-folders and the computer's last known grant, then makes the call. Its timeout is the op's (`remote_bash`'s
+forwarding to a new local method `remoteCall` (loopback only, `devices::permit`), which checks that the computer is
+on for this bot (its last known grant), then makes the call; the remote checks the grant again. Its timeout is the op's (`remote_bash`'s
 `timeout`, at most 10 minutes) plus a margin, set per op in `mcp.rs` beside `computerCall`'s.
 
 ## A.3 The grant on the remote computer
@@ -207,6 +215,12 @@ screen?, folders?}` (sends the grant request when the device can't set it on the
 | Android | `BotComputerTab.kt`, with the `design` module's controls |
 | Terminal UI | the bot's Computer page (`host/src/tui/sheets/computer_view.rs`): the rows as a list, Space toggles the selected switch, `f` / `s` / `u` toggle Files, Shell, Use the computer, `a` adds a folder |
 
+**The Allow card on the remote** (a grant request from a device that doesn't reach it): "Lead on laptop asks to use
+vps: Files, Shell in /srv/app", with Allow and Decline, and what each toggle gives in a line under it. It is a card in
+the chat of the remote's lead bot, like a pairing request on each client: the iPhone and Android's system
+confirmation (`.confirmation` / `ConfirmationDialog`) from the card, the desktop's `Dialog`, the terminal UI's notice
+(`a` allow, `d` decline); with no device open it waits up to a day, then the home row reads "Not allowed".
+
 A tool row in a chat that ran on another computer shows the computer (`vps`) beside its name on every client. The
 website's pictures of the Computer tab (`web/app/components/`, `web/public/screens/`) and the manual (the computer
 use page and a new section on other computers) change with them.
@@ -218,7 +232,9 @@ use page and a new section on other computers) change with them.
 - **Where it runs**: the remote's own computer use, unchanged: its `screen::computer_tools` / `screen::computer`
   (`host/src/screen/computer.rs:72,133`), its driver and, on a Mac, its Codync Screen. The home host forwards
   `remote_screen` as a `screen` call; the remote host runs it as it runs `computerCall` today, with the caller as the
-  session.
+  session. Today those functions take a local bot id (its Use the computer switch, the lock's holder, the driver
+  session `codync-<bot>`), so they grow a caller from elsewhere: the grant in place of the switch, `<bot>@<computer>`
+  as holder and driver session.
 - **Tools**: `remote_screen_tools {computer}` lists that computer's tools (they differ per platform; today 16 driver
   tools plus `type_login`, `computer-use.md` § Tools), and `remote_screen {computer, tool, args}` calls one. One
   `remote` server stays the only addition; the agent picks the computer per call.
@@ -312,7 +328,8 @@ this is handled by guidance and by names, not by blocking the agent's own tools:
 
 - A `remote_*` call is a tool of the agent's own, as `computer` and connector calls are today ("The computer and
   connector servers are the agent's own tools, which its mode holds", `host/src/api/bots.rs:74-76`): the agent's own
-  permission mode decides whether it asks the user first. Codync answers no permission request on its behalf
+  permission mode decides whether it asks the user first (how each agent's modes treat an MCP tool call is unverified
+  here: as for `computer` today, nothing new). Codync answers no permission request on its behalf
   ([official launch and permissions](../architecture/permissions.md)).
 - A turn held to a ceiling (a request from an app, a session or another computer under `ask` or `auto`) gets only the
   read tools (`remote_computers`, `remote_read`, `remote_glob`, `remote_grep`), in line with package 5 of
@@ -325,8 +342,8 @@ this is handled by guidance and by names, not by blocking the agent's own tools:
 New attack surface, in plain words:
 
 - **A computer with a `shell` grant runs code on the remote as its user.** Anyone who controls the home computer, or a
-  bot on it that a prompt injection steers, has that too. Hence: off by default, granted only at the remote, per
-  computer and folder, sandboxed where possible, every use in the remote's activity list, revoked in one step.
+  bot on it that a prompt injection steers, has that too. Hence: off by default, granted on the remote, per
+  bot and folder, sandboxed where possible, every use in the remote's activity list, revoked in one step.
 - **The bot bridges two computers**: text read on one side can make it act on the other (a poisoned README on the VPS
   asking it to `remote_copy ~/.ssh` from home). The home computer's files are not protected from this by the remote's
   grant; the agent's own mode and the user's approvals are what stand between. The prompt says it; the Computer tab
@@ -424,7 +441,7 @@ Each part is built whole: every phase of A, or none; every phase of B, or none.
 |---|---|---|
 | 0 | Spikes: an older host's answer to an unknown request; call stream throughput and latency over a public relay and directly (a 3 MB screenshot, a 100 MB copy); sandbox wrapping a single command on the three OSes | decisions 1–2 |
 | A1 | crate: `Call` / `Chunk` / `Done` / `Cancel`; host: call dispatch, `remote_grants`, `setRemoteGrants`, activity, `grants` op | 0 |
-| A2 | `remote` MCP server with the file and shell tools, jobs, sandbox profile, `<computers>` and instruction-file prompt blocks, bot / project / thread remote folders, the remote worktree op, every client's UI, manual | A1, decisions 3, 4, 6 |
+| A2 | `remote` MCP server with the file and shell tools, jobs, sandbox profile, `<computers>` and instruction-file prompt blocks, the bot's Other computers, project and thread folders on them, the grant request and its Allow card, the remote worktree op, every client's UI, manual | A1, decisions 3, 4, 6 |
 | A3 | remote screen: `screen` grant, lock holder from elsewhere, image sizing, every client's grant UI | A2, decision 5 |
 | B1 | `remoteMembers`, the remote's Allow, group letters and their budget, the remote's read-only view, every client | decision 8 (A1 not needed) |
 
@@ -444,4 +461,9 @@ Additive on the wire: older apps don't show remote folders or remote members (un
 7. **Remote dev server ports**: leave them on the remote, or forward one to the home computer over the call stream (A.9)?
 8. **Group budgets**: let allowed group letters skip the pair burst in favour of the room's limits and a per-group cap
    (B.2)?
-9. **Build order**: A only, B only, or both (they share nothing but the network)?
+9. **Build order**: A only, B only, or both (they share nothing but the network)? And B on today's `group.rs` /
+   `team/remote.rs`, or after [conversations](conversations.md) (decided, not built), which rewrites both? Proposed:
+   after it, so B's side sessions are its side sessions.
+10. **The remote's own view of its grants**: with the UI bot-centric, the remote's user sees what other computers' bots
+   may do there only in the Allow cards and the activity list. Enough, or should the remote's Computer tab (for its
+   own computer) list them too, read and revoke only?

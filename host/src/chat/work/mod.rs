@@ -303,11 +303,12 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
     threads
 }
 
-/// What `thread`, one of bot `cfg`'s, takes from it as it is now: computer use and Manage the team, only while the
-/// bot has them, and its memory switches; and, unless the thread keeps its own (`tasks::own_of`), its threads' mode,
-/// Fast mode (on the agent they run on only) and when its chats are summarized (`fallback::threads`: Thread settings'
-/// where set, else the bot's; `tasks`: the bot's box).
-fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
+/// What `thread`, one of bot `cfg`'s, takes from it as it is now: the chain behind its head (what it was started on or
+/// switched to, else the bot's own; `fallback::chain`), with Thread settings on the threads' own; computer use and
+/// Manage the team, only while the bot has them, and its memory switches; and, unless the thread keeps its own
+/// (`tasks::own_of`), its threads' mode, Fast mode (on the agent they run on only) and when its chats are summarized
+/// (`fallback::threads`: Thread settings' where set, else the bot's; `tasks`: the bot's box).
+fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
     thread.agent_messaging = cfg.agent_messaging;
@@ -316,13 +317,15 @@ fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.remember_person = cfg.remember_person;
     let chain = crate::agent::fallback::threads(cfg);
     let own = tasks::own_of(tasks, &thread.id);
+    crate::agent::fallback::chain::follow(thread, &chain);
+    plan::hold_fallbacks(store, thread);
     thread.compaction = own.compaction.unwrap_or(chain.compaction);
     thread.fast_mode = own.fast_mode.unwrap_or(chain.fast_mode && thread.backend == chain.backend);
     thread.mode = tasks::approval_of(cfg, tasks, thread).mode;
 }
 
-/// `cfg`'s fallbacks, computer use, Manage the team, the agent's own session messaging, compaction, memory switches or mode changed: its threads fall back the same way
-/// from their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
+/// `cfg`'s own agent, login, command or model, fallbacks, computer use, Manage the team, the agent's own session
+/// messaging, compaction, memory switches or mode changed: its threads fall back the same way from their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
 /// away where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
 /// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves
 /// meanwhile is lost and a later change reaches it after this one.
@@ -335,13 +338,8 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     let cfg = saved.as_ref().unwrap_or(cfg);
     let mut threads = of(&hub.store, &cfg.id);
     let tasks = tasks::load(&hub.store, &cfg.id);
-    // Each thread's chain is its head (what it was started on or switched to, else the bot's own) with the bot's
-    // chain behind it (`fallback::chain`): with Thread settings on the threads' own.
-    let chain = crate::agent::fallback::threads(cfg);
     for thread in &mut threads {
-        crate::agent::fallback::chain::follow(thread, &chain);
-        plan::hold_fallbacks(&hub.store, thread);
-        follow(cfg, &tasks, thread);
+        follow(&hub.store, cfg, &tasks, thread);
     }
     if let Err(error) = hub.store.save_bots(&threads) {
         tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't give its threads the bot's settings");
@@ -361,7 +359,7 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
 fn follow_now(hub: &Hub, bot: &str, tasks: &[Task], thread: &str) {
     let _g = hub.emit_lock.locked();
     let (Ok(Some(cfg)), Ok(Some(mut row))) = (hub.store.bot(bot), hub.store.bot(thread)) else { return };
-    follow(&cfg.config, tasks, &mut row.config);
+    follow(&hub.store, &cfg.config, tasks, &mut row.config);
     if let Err(error) = hub.store.save_bot(&row.config) {
         tracing::warn!(thread, error = format!("{error:#}"), "couldn't give a thread its bot's settings");
         analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Save);
@@ -395,15 +393,20 @@ fn align_threads(hub: &Hub) {
                 return (serde_json::to_value(&synced).ok() != serde_json::to_value(&was).ok()).then_some(synced);
             }
             let mut aligned = was.clone();
-            follow(cfg, tasks, &mut aligned);
+            follow(&hub.store, cfg, tasks, &mut aligned);
             let stale = was.mode != aligned.mode;
             if stale {
                 let asks_nothing = |c: &BotConfig| codync_agent::modes::asks_nothing(c.mode.as_deref());
                 let freer = asks_nothing(&was) && !asks_nothing(&aligned);
                 analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Stale { freer });
             }
+            let moved = was.fallbacks != aligned.fallbacks;
+            // A plan's chain also changes with what this computer's sandbox holds (`plan::hold_fallbacks`).
+            if moved && !was.plan {
+                analytics::thread_fallbacks_stale(hub, &was.backend);
+            }
             let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction);
-            (stale || rest(&was) != rest(&aligned)).then_some(aligned)
+            (stale || moved || rest(&was) != rest(&aligned)).then_some(aligned)
         })
         .collect();
     if let Err(error) = hub.store.save_bots(&aligned) {
@@ -1291,6 +1294,41 @@ mod tests {
         assert_eq!(stale, 1, "put right once");
         let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
         assert_eq!(row.mode.as_deref(), Some("bypassPermissions"));
+    }
+
+    /// A thread left with fallbacks of its bot's old login (a host before 2.65.0 saved the bot alone) is put right and
+    /// reported once at host start, its head kept.
+    #[test]
+    fn a_thread_left_on_its_bots_old_fallbacks_is_put_right_once_at_host_start() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { login_profile: Some("new".into()), ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let old = crate::store::Fallback {
+            backend: cfg.backend.clone(),
+            login_profile: Some("old".into()),
+            ..Default::default()
+        };
+        let thread = BotConfig {
+            id: "thread-1".into(),
+            thread_of: Some("b1".into()),
+            backend: "codex".into(),
+            model: Some("o4".into()),
+            login_profile: None,
+            fallbacks: vec![old],
+            ..cfg
+        };
+        hub.store.save_bot(&thread).expect("saved");
+
+        align_threads(&hub);
+        align_threads(&hub);
+
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        let logins: Vec<_> = row.fallbacks.iter().map(|f| f.login_profile.as_deref()).collect();
+        assert_eq!(logins, [Some("new")]);
+        assert_eq!((row.backend.as_str(), row.model.as_deref()), ("codex", Some("o4")), "its head stays");
+        let stale = hub.analytics.take_events().into_iter().filter(|e| e["event"] == "thread_fallbacks_stale").count();
+        assert_eq!(stale, 1, "put right once");
     }
 
     /// A group chat follows its member as `group::chats::sync` gives it, not Thread settings: at host start it kept

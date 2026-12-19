@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clockTime } from './clock-time.ts'
-import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, fallbackShort, firstLogin, freeLogins, mixesAgents, modelFallbackPhrase, plainLogin, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, freeStep, type Login, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
+import { addChoices, chatFallback, chatRun, dreamLogin, familyName, fallbackPhrase, fallbackShort, firstLogin, freeLogins, mixesAgents, modelFallbackPhrase, plainLogin, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, freeStep, type Login, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 import type { AgentModels } from './agent-models.ts'
@@ -43,6 +43,14 @@ test('a thread without a bot starts on an agent with a login, and on one at all 
   assert.deepEqual(plainLogin([dirac, goose, codex], false), { backend: 'codex', loginProfile: null }, 'a host without logins for threads')
   assert.deepEqual(plainLogin([agent('kiro', { available: false }), dirac], true), { backend: 'dirac', loginProfile: null }, 'never an unknown agent')
   assert.equal(firstLogin([dirac]), undefined)
+})
+
+test("dreaming's own agent starts on the bot's, a custom command's on the first login, and on none without one", () => {
+  const agent = (id: string, defaultLogin: boolean): Backend => ({ id, name: id, available: true, command: '', installHint: '', defaultLogin })
+  const [dirac, codex] = [agent('dirac', false), agent('codex', true)]
+  assert.deepEqual(dreamLogin({ backend: 'dirac', loginProfile: 'k' }, [codex, dirac]), { backend: 'dirac', loginProfile: 'k' })
+  assert.deepEqual(dreamLogin({ backend: 'custom' }, [dirac, codex]), { backend: 'codex', loginProfile: null })
+  assert.equal(dreamLogin({ backend: 'custom' }, [dirac]), undefined, 'the host refuses a custom command without its command')
 })
 
 test('an agent comes again in the chain only on another of its login profiles', () => {

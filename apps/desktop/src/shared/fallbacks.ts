@@ -48,6 +48,13 @@ export function firstLogin(backends: Backend[]): Login | undefined {
   return first && { backend: first.id, loginProfile: agentLogins(first)[0] }
 }
 
+/** Where dreaming starts when the user picks its agent: the bot's own agent and login, else (a custom command, which the
+ *  apps can't pick) the first login here. None: no agent to pick, so dreaming stays on the bot's. */
+export function dreamLogin(bot: Login, backends: Backend[]): Login | undefined {
+  if (backends.some((b) => b.id === bot.backend)) return { backend: bot.backend, loginProfile: bot.loginProfile ?? null }
+  return firstLogin(backends)
+}
+
 /** What a thread without a bot starts on until the user picks: Claude Code's default login where it's there, else the
  *  first login here (the phones' `defaultLogin`). With no login at all still an agent, so the thread says what's missing;
  *  `profiles` is false for a host that starts threads on default logins only. */

@@ -72,6 +72,36 @@ fn state_for(hub: &Hub, computer_id: &str, bot: &str) -> Value {
     })
 }
 
+/// What follows a change to one bot's grant here, set by the user: it is counted, the jobs it no longer allows stop,
+/// and that bot's computer is told, so its next turn starts with the change (an away or older computer hears of it
+/// the next time it asks).
+pub fn grant_changed(hub: &Hub, changed: &grants::Changed) {
+    let Some(grant) = changed.after.as_ref().or(changed.before.as_ref()) else { return };
+    crate::analytics::remote_grant_changed(hub, changed);
+    jobs::recheck(hub, &grant.computer_id);
+    tell_home(hub, grant);
+}
+
+/// Tells `grant`'s computer that what it lets the grant's bot do here changed (`granted`), without waiting.
+fn tell_home(hub: &Hub, grant: &Grant) {
+    let (Some(hub), Ok(runtime)) = (hub.me(), tokio::runtime::Handle::try_current()) else { return };
+    let Some(computer) = named_in(&hub, &grant.network, &grant.computer_id) else { return };
+    let caller = codync_network::Caller { agent: grant.bot.clone(), session: String::new() };
+    let ask = Ask::new(caller, Op::Granted, json!({"bot": grant.bot}));
+    runtime.spawn(async move {
+        if let Err(error) = crate::network::calls::ask(&hub, &computer, ask).await {
+            tracing::debug!(error = format!("{error:#}"), computer, "couldn't tell a computer its bot's grant changed");
+        }
+    });
+}
+
+/// How a call reaches the computer with key `computer_id` in network `network` (`name.network`), while it is in it.
+fn named_in(hub: &Hub, network: &str, computer_id: &str) -> Option<String> {
+    let slot = hub.network.slots().into_iter().find(|s| s.id == network)?;
+    let peer = slot.node.directory().into_iter().find(|p| !p.me && p.id.to_string() == computer_id)?;
+    Some(format!("{}.{}", peer.name, slot.id))
+}
+
 /// A bot gives up its own grant here (only its own: a computer's `*` grant stays for its other bots).
 fn revoke_own(hub: &Hub, network: &str, computer_id: &str, computer: &str, bot: &str) -> Result<()> {
     let none = Grant {
@@ -175,10 +205,8 @@ pub fn set(hub: &Hub, b: &Value) -> Result<Value> {
         made: Vec::new(),
         at: 0,
     };
-    let computer_id = grant.computer_id.clone();
     let changed = grants::set(hub, grant)?;
-    crate::analytics::remote_grant_changed(hub, &changed);
-    jobs::recheck(hub, &computer_id);
+    grant_changed(hub, &changed);
     Ok(list(hub))
 }
 

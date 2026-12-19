@@ -129,10 +129,8 @@ pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
         made: Vec::new(),
         at: 0,
     };
-    let computer_id = grant.computer_id.clone();
     let changed = grants::set(hub, grant)?;
-    crate::analytics::remote_grant_changed(hub, &changed);
-    super::jobs::recheck(hub, &computer_id);
+    super::grant_changed(hub, &changed);
     Ok(json!({"granted": true}))
 }
 

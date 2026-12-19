@@ -31,7 +31,7 @@ enum Needs {
 
 fn needs(op: Op) -> Needs {
     match op {
-        Op::Grants | Op::Revoke | Op::Request => Needs::Nothing,
+        Op::Grants | Op::Revoke | Op::Request | Op::Granted => Needs::Nothing,
         Op::Jobs => Needs::Some,
         Op::Read
         | Op::Write
@@ -98,6 +98,7 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
         None => run(hub, op, &network, &owner, grant.unwrap_or_default(), &mut call).await,
     };
     let quiet = op == Op::Grants
+        || op == Op::Granted
         || op == Op::Jobs
         || (op == Op::Job && call.args["action"] != "stop")
         || (op == Op::Put && call.args["last"] != true && call.args["abort"] != true);
@@ -160,6 +161,12 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
             answered(super::requests::request(hub, network, &owner.computer_id, &call.computer, &owner.bot, &args))
         }
         Op::Jobs => Outcome::Done(Answer::of(jobs::jobs(owner), "")),
+        Op::Granted => {
+            let (hub, computer_id) = (Arc::clone(hub), owner.computer_id.clone());
+            let bot = args["bot"].as_str().unwrap_or_default().to_owned();
+            tokio::spawn(async move { super::computers::asked_again(&hub, &computer_id, &bot).await });
+            Outcome::Done(Answer::of(json!({}), ""))
+        }
         Op::Worktree => {
             let inside = if args["action"] == "add" {
                 match Fence::new(&grant).place(&args, "path") {

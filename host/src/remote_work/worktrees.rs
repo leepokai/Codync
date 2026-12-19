@@ -50,17 +50,26 @@ fn save(hub: &Hub, made: &[Made]) -> Result<()> {
 }
 
 /// The worktrees made for `owner` from a folder `grant` still holds: its grant covers them too, each as far as the
-/// granted folder reaches in the repository (a grant of `/repo/web` covers `<worktree>/web`, not the whole checkout).
+/// broadest granted folder holding its source reaches in the repository (a grant of `/repo/web` covers
+/// `<worktree>/web`, not the whole checkout; with `/repo` granted too, the whole of it).
 pub fn covered(hub: &Hub, owner: &Owner, grant: &Grant) -> Vec<String> {
     all(hub)
         .into_iter()
         .filter(|m| m.is_of(owner) && m.is_here())
         .filter_map(|m| {
             let source = m.worktree.source.as_deref()?;
-            let folder = grant.folders.iter().find(|f| Path::new(source).starts_with(f))?;
-            reach(&m.worktree, source, folder)
+            reach(&m.worktree, source, broadest(&grant.folders, source)?)
         })
         .collect()
+}
+
+/// The broadest of `folders` that holds `source` (granted `/repo/web` and `/repo`, the whole repository counts).
+fn broadest<'a>(folders: &'a [String], source: &str) -> Option<&'a str> {
+    folders
+        .iter()
+        .filter(|f| Path::new(source).starts_with(f))
+        .min_by_key(|f| Path::new(f).components().count())
+        .map(String::as_str)
 }
 
 /// The part of `worktree` (made of `source`) that granted `folder` stands for: the whole of it when the folder holds
@@ -142,6 +151,14 @@ async fn settle(hub: &Hub, owner: &Owner, path: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_broadest_granted_folder_holding_the_source_decides() {
+        let folders = ["/repo/web".to_owned(), "/repo".to_owned(), "/other".to_owned()];
+        assert_eq!(broadest(&folders, "/repo/web"), Some("/repo"), "listed narrow first, the whole repo still wins");
+        assert_eq!(broadest(&folders[..1], "/repo/web"), Some("/repo/web"));
+        assert_eq!(broadest(&folders, "/elsewhere"), None);
+    }
 
     #[test]
     fn a_worktree_of_a_granted_subfolder_is_covered_only_there() {

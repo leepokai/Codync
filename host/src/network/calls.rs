@@ -42,10 +42,13 @@ pub enum Op {
     Worktree,
     /// A granted folder's instruction files and skills, for the caller's prompt.
     Instructions,
+    /// The calling computer changed what it lets one of this computer's bots do (`bot`: its address name, or `*`):
+    /// this computer asks it again, so the bot hears of it at its next turn.
+    Granted,
 }
 
 impl Op {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Grants,
         Self::Revoke,
         Self::Read,
@@ -63,6 +66,7 @@ impl Op {
         Self::Request,
         Self::Worktree,
         Self::Instructions,
+        Self::Granted,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -84,6 +88,7 @@ impl Op {
             Self::Request => "request",
             Self::Worktree => "worktree",
             Self::Instructions => "instructions",
+            Self::Granted => "granted",
         }
     }
 
@@ -284,6 +289,44 @@ mod tests {
         crate::LockExt::locked(&hub.network.slots).push(slot.clone());
         serve(&hub, &slot);
         hub
+    }
+
+    #[tokio::test]
+    async fn a_grant_set_on_another_computer_reaches_its_bots_home_without_asking() {
+        let root = std::env::temp_dir().join(format!("codync-calls-{}", uuid::Uuid::new_v4()));
+        let start = async |folder: &str| Node::start(&root.join(folder), &Connector::Private).await.expect("starts").0;
+        let (desk, laptop) = (start("desk").await, start("laptop").await);
+        desk.create("desk").expect("a network");
+        let lead = Agent { id: "lead".into(), name: "Lead".into(), about: String::new(), kind: AgentKind::Codync };
+        desk.set_agents([(lead, Reach::App)]);
+        laptop.set_agents([]);
+        laptop.join(&desk.invite().expect("invite"), "laptop").await.expect("joined");
+        desk.peers().await.expect("desk hears laptop");
+        laptop.peers().await.expect("laptop hears desk");
+        let (home, vps) = (host_on(desk), host_on(laptop));
+        *crate::LockExt::locked(&home.network.handles) = super::super::handles::Handles::of(
+            [("lead-id".to_owned(), "Lead".to_owned())],
+            &mut std::collections::HashMap::default(),
+        );
+        crate::remote_work::computers::refresh(&home, "lead-id").await;
+        let allowed = || crate::remote_work::computers::cached(&home, "lead-id").into_iter().find_map(|r| r.allowed);
+        assert!(allowed().is_none(), "nothing granted yet");
+
+        let folder = std::env::temp_dir().to_string_lossy().into_owned();
+        let set = json!({"computer": "desk", "bot": "lead", "files": true, "folders": [folder]});
+        crate::remote_work::set(&vps, &set).expect("the laptop's user grants it");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while allowed().is_none() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(allowed().is_some_and(|a| a.files), "the laptop told the desk, which asked again");
+
+        for hub in [home, vps] {
+            for slot in hub.network.slots() {
+                slot.node.shutdown().await;
+            }
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[tokio::test]

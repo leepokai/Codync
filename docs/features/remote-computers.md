@@ -38,8 +38,9 @@ adds its ops there and answers them in its own module. `network::calls::ask` mak
 | `bash`, `job`, `jobs` | `remote_work::jobs` | a command, and the background jobs it left |
 | `worktree` | `remote_work::worktrees` | a git worktree for one of the caller's threads, and looking it over when the thread ends |
 | `instructions` | `remote_work::instructions` | a granted folder's `AGENTS.md` / `CLAUDE.md` up to the granted folder, and its skills |
+| `granted` | `remote_work::computers` | the calling computer changed what it lets one of this computer's bots (or `*`) do: this computer asks it again |
 
-Every op checks the caller's grant first (`serve.rs`: `grants`, `revoke`, `request` need none; `jobs` any; the file
+Every op checks the caller's grant first (`serve.rs`: `grants`, `revoke`, `request`, `granted` need none; `jobs` any; the file
 ops, `worktree` and `instructions` files; `bash` and `job` shell). An op that changes something keeps its answer 10
 minutes by call id, so a retry after a lost connection gets the same answer instead of doing it twice.
 
@@ -112,7 +113,10 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
 Every session's instructions carry the same paragraph naming the remote tools (`remote_work::notice::brief`). What
 the computers let this bot do reaches it only as a note at the start of the next turn after it changed: a
 `<warm_patch kind="computers">` listing each computer, its grants and folders, and what changed (`notice::due`, kept
-per session as told; told again after a compaction). Nothing is said until some computer grants something. Each
+per session as told; told again after a compaction). Nothing is said until some computer grants something. The home computer
+keeps what each computer allows (asked by `remote_computers`, `botComputers` and every tool call), and a computer
+whose user changes a grant tells the bot's home at once (`granted`, from `remote_work::grant_changed`), which asks it
+again; turn start itself asks no computer. Each
 such note is a `notice::Due` (its text, and what to keep as told under which key, once its prompt went out), the shape
 the shared warm patch takes (the cold rebase plan, [#1299](https://github.com/leepokai/Codync/pull/1299)): a thread's
 `<remote_project_instructions>` goes the same way. When the cache is cold and nothing runs, a **cold rebase** may later

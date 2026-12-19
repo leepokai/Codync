@@ -218,6 +218,22 @@ pub fn heard_from(hub: &Hub, bot: &str, computer_id: &str, answer: Result<Value,
     keep(hub, bot, &before, &rows);
 }
 
+/// Computer `computer_id` said it changed what it lets this computer's bot `handle` do (`*`: every bot): asks it again
+/// for each bot that has it listed, so the bot's next turn starts with the change ([`super::notice::due`]).
+pub async fn asked_again(hub: &Hub, computer_id: &str, handle: &str) {
+    let bots: Vec<String> = if handle == super::grants::ANY_BOT {
+        hub.store.bots().map(|rows| rows.into_iter().map(|row| row.config.id).collect()).unwrap_or_default()
+    } else {
+        hub.network.bot_for(handle).into_iter().collect()
+    };
+    for bot in bots {
+        let Some(row) = cached(hub, &bot).into_iter().find(|r| r.computer_id == computer_id) else { continue };
+        let ask = Ask { limit: ASK_FOR, ..Ask::new(caller(hub, &bot, ""), Op::Grants, json!({})) };
+        let answer = crate::network::calls::ask(hub, &row.computer, ask).await;
+        heard_from(hub, &bot, computer_id, answer.map(|(v, _)| v));
+    }
+}
+
 /// The row of the computer a tool names, refused with the list `remote_computers` would give when it names none.
 pub fn named(hub: &Hub, bot: &str, computer: &str) -> Result<Row, String> {
     let rows = cached(hub, bot);

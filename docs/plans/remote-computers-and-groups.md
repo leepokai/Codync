@@ -184,7 +184,8 @@ Other computers
   screen. Turning on, or raising a toggle, sets the grant on the remote (A.3): at once when this device reaches that
   computer, otherwise it reads "Waiting for Allow on vps" until someone allows it there.
 - **The toggles** are the grant: Files, Shell (turns Files on; its help says "runs commands on vps as its user"),
-  Use the computer (shown only where the remote reports `computerUse`; "sees and controls vps's screen"). Each
+  Use the computer ("sees and controls vps's screen"; enabled only while the remote reports `computerUse`, else
+  disabled with "Set up Computer access on vps first", A.5). Each
   explains what it gives in a line under it, as the local Use the computer switch does.
 - **Now** lists what this bot is running there (background jobs, "using the screen"), each with Stop, read from the
   remote with a `jobs` op; **Activity** opens the remote's activity list for this bot (A.3).
@@ -241,11 +242,18 @@ use page and a new section on other computers) change with them.
 - **Grant**: `screen`, separate from files and shell and shown as the strongest ("sees and controls everything on this
   screen, signed-in apps included"). It also needs the remote's own computer access set up: the macOS grants on the
   remote Mac (someone at it, once), the portal on GNOME/KDE.
-- **Offered only when it can work**: the remote reports its `computerUse` capability (`Screen::computer_use`,
-  `computer.rs:59`) in its `grants` answer, and the option is hidden where it is false. Not the "graphical session"
-  check (`helper.rs:152`), which is false on Windows where computer use works. A VPS with no display has no screen to
-  offer; a Codync cloud computer's Xvfb desktop does ([cloud computers](../features/remote-screen.md#cloud-computers)).
-- **The computer lock** (`screen/lock.rs`) is the remote's: one session at a time there, the caller's session named
+- **The remote must be ready itself** ([computer use](../features/computer-use.md#computer-access-setup)): on a Mac,
+  Codync Screen's Screen Recording and Accessibility granted at that computer's desktop app, with Remote screen on;
+  on Windows and Linux X11 / Sway it is always available; GNOME/KDE need their portal set up. The remote reports this
+  as its `computerUse` (`Screen::computer_use`, `computer.rs:59`) in its `grants` answer. **Decided**: the bot's
+  Use the computer toggle for that computer is enabled only while it is true, otherwise disabled with "Set up Computer
+  access on vps first" (not hidden, so the user knows what's missing); `remote_computers` says the same to the agent.
+  Not the "graphical session" check (`helper.rs:152`), which is false on Windows where computer use works. A VPS with
+  no display reports false; a Codync cloud computer's Xvfb desktop reports true
+  ([cloud computers](../features/remote-screen.md#cloud-computers)).
+- **The computer lock** (`screen/lock.rs`) is the remote's, reused as it is: it already holds sessions working on
+  requests from other computers over codync-network ([computer use](../features/computer-use.md)). One session at a
+  time there, the caller's session named
   `<bot>@<home computer>` (its turn or thread), waiting up to 2 minutes like any other and shown to the remote's users
   as "Lead on laptop is using this computer". A call from elsewhere has no live turn on the remote, so the hold lapses
   20 s after its last call (`AGENT_HOLD`), and the home host releases it when the turn ends (a `release` op). A phone

@@ -30,6 +30,11 @@ export class ComputerWatch {
   tell(botId: string) {
     for (const listener of [...(this.listeners.get(botId) ?? [])]) listener()
   }
+
+  /** The link came back (`hello`): a change while it was down sent no event, so every open page reads again. */
+  tellAll() {
+    for (const botId of [...this.listeners.keys()]) this.tell(botId)
+  }
 }
 
 /** The host calls behind the Other computers section and a new thread's remote folders. */

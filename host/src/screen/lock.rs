@@ -228,6 +228,7 @@ pub(super) async fn take_from_elsewhere<'a>(
     session: &str,
     name: &str,
     read_only: bool,
+    still: &(dyn Fn() -> bool + Sync),
 ) -> Result<Call<'a>> {
     let me = Holder {
         session: session.to_owned(),
@@ -237,17 +238,24 @@ pub(super) async fn take_from_elsewhere<'a>(
         calls: 1,
         released: false,
     };
-    match wait_for(&hub.screen, &me, read_only, |s| live(hub, s), || true, |_| {}).await? {
-        Claim::Busy(name) => {
-            bail!("{name} is using that computer until its turn ends. Try again later, or tell the user.")
-        }
-        Claim::Held => {}
-        Claim::Fresh => {
-            hub.screen.emit();
-            watch_holder(hub.clone(), session.to_owned());
-        }
+    let claim = wait_for(&hub.screen, &me, read_only, |s| live(hub, s), still, |_| {}).await?;
+    if let Claim::Busy(name) = claim {
+        bail!("{name} is using that computer until its turn ends. Try again later, or tell the user.");
     }
-    Ok(Call { screen: &hub.screen, session: session.to_owned() })
+    let call = Call { screen: &hub.screen, session: session.to_owned() };
+    // Cancelled, or its grant lost `screen`, while it waited: nothing runs, and a hold it just took goes back.
+    if !still() {
+        drop(call);
+        if claim == Claim::Fresh {
+            hub.screen.release(session);
+        }
+        bail!("This call was stopped, or its access to the screen was taken away, while it waited: it wasn't made.");
+    }
+    if claim == Claim::Fresh {
+        hub.screen.emit();
+        watch_holder(hub.clone(), session.to_owned());
+    }
+    Ok(call)
 }
 
 /// Claims the computer for `me`, again every [`RECHECK`] while another session holds it, for up to [`WAIT`] and
@@ -487,7 +495,7 @@ mod tests {
     #[tokio::test]
     async fn another_computers_bot_holds_the_screen_under_its_name_until_released_or_lapsed() {
         let hub = crate::chat::calls::context::tests::hub();
-        let call = take_from_elsewhere(&hub, "lead@k1", "lead on laptop", false).await.expect("taken");
+        let call = take_from_elsewhere(&hub, "lead@k1", "lead on laptop", false, &|| true).await.expect("taken");
         drop(call);
         assert_eq!(hub.screen.holding().as_deref(), Some("lead@k1"));
         assert_eq!(hub.screen.state()["agentName"], "lead on laptop", "the user there sees who");
@@ -497,8 +505,38 @@ mod tests {
         hub.screen.control.locked().agent.as_mut().expect("held").at -= AGENT_HOLD;
         assert_eq!(hub.screen.claim(me("chat"), false, |s| s == "chat").unwrap(), Claim::Fresh);
         hub.screen.release("chat");
-        drop(take_from_elsewhere(&hub, "lead@k1", "lead on laptop", true).await.expect("taken"));
+        drop(take_from_elsewhere(&hub, "lead@k1", "lead on laptop", true, &|| true).await.expect("taken"));
         hub.screen.release("lead@k1");
         assert_eq!(hub.screen.holding(), None, "its home computer said its turn ended");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_call_from_another_computer_stopped_meanwhile_never_takes_the_screen() {
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.screen.claim(Holder { calls: 1, ..me("chat") }, false, |_| true).unwrap();
+        let still = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let waiting = {
+            let (hub, still) = (Arc::clone(&hub), Arc::clone(&still));
+            tokio::spawn(async move {
+                let still = move || still.load(std::sync::atomic::Ordering::SeqCst);
+                take_from_elsewhere(&hub, "lead@k1", "lead on laptop", false, &still).await.map(drop)
+            })
+        };
+        tokio::time::sleep(RECHECK / 2).await;
+        // Its caller cancels it (or its grant loses `screen`), then the screen comes free.
+        still.store(false, std::sync::atomic::Ordering::SeqCst);
+        hub.screen.call_ended("chat");
+        hub.screen.release("chat");
+        let refused = waiting.await.expect("ran").expect_err("refused").to_string();
+        assert!(refused.contains("wasn't made"), "{refused}");
+        assert_eq!(hub.screen.holding(), None, "it never took the screen");
+    }
+
+    #[tokio::test]
+    async fn a_call_stopped_just_as_it_takes_the_screen_gives_it_back() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let refused = take_from_elsewhere(&hub, "lead@k1", "lead on laptop", false, &|| false).await;
+        assert!(refused.err().expect("refused").to_string().contains("wasn't made"));
+        assert_eq!(hub.screen.holding(), None);
     }
 }

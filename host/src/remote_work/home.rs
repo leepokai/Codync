@@ -72,6 +72,8 @@ pub async fn tool_call(hub: &Hub, bot: &str, name: &str, args: &Value, session: 
             if read_only {
                 args["looksOnly"] = true.into();
             }
+            // That computer's screen is held per chat here, so two threads wait for each other there too.
+            args["chat"] = bot.into();
             let answer = on_computer(hub, &owner, session, id, name, &args).await;
             if name == tools::SCREEN
                 && answer["isError"] != true

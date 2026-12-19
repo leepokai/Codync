@@ -28,7 +28,7 @@ pub(super) struct Holder {
     /// The bot that is to the user (a thread's bot): the one clients show using the computer.
     pub(super) bot: String,
     /// What the others waiting are told is using the computer.
-    name: String,
+    pub(super) name: String,
     /// Its last computer call.
     at: Instant,
     /// Its computer calls still running, which keep the computer its until they end (an approval card or a stop
@@ -76,6 +76,11 @@ impl Screen {
         let (fresh, calls) = (mine.is_none(), mine.map_or(0, |h| h.calls) + me.calls);
         c.agent = Some(Holder { calls, ..me });
         Ok(if fresh { Claim::Fresh } else { Claim::Held })
+    }
+
+    /// The session holding the computer now, if any.
+    pub fn holding(&self) -> Option<String> {
+        self.control.locked().agent.as_ref().map(|h| h.session.clone())
     }
 
     /// `session`'s turn ended or stopped: it gives the computer back, now or, while its calls still run, when the last
@@ -213,6 +218,36 @@ pub(super) async fn take<'a>(hub: &'a Arc<Hub>, cfg: &BotConfig, read_only: bool
         }
     }
     Ok(Call { screen: &hub.screen, session: cfg.id.clone() })
+}
+
+/// Takes the computer for a bot of another computer (`session`, `<bot>@<its network key>`, shown as `name`), as
+/// [`take`] does for a local turn. Its turn runs elsewhere, so here it is never live: its hold lapses
+/// [`AGENT_HOLD`] after its last call, or ends sooner when its home computer says its turn ended (`release`).
+pub(super) async fn take_from_elsewhere<'a>(
+    hub: &'a Arc<Hub>,
+    session: &str,
+    name: &str,
+    read_only: bool,
+) -> Result<Call<'a>> {
+    let me = Holder {
+        session: session.to_owned(),
+        bot: session.to_owned(),
+        name: name.to_owned(),
+        at: Instant::now(),
+        calls: 1,
+        released: false,
+    };
+    match wait_for(&hub.screen, &me, read_only, |s| live(hub, s), || true, |_| {}).await? {
+        Claim::Busy(name) => {
+            bail!("{name} is using that computer until its turn ends. Try again later, or tell the user.")
+        }
+        Claim::Held => {}
+        Claim::Fresh => {
+            hub.screen.emit();
+            watch_holder(hub.clone(), session.to_owned());
+        }
+    }
+    Ok(Call { screen: &hub.screen, session: session.to_owned() })
 }
 
 /// Claims the computer for `me`, again every [`RECHECK`] while another session holds it, for up to [`WAIT`] and
@@ -447,5 +482,23 @@ mod tests {
         let refused = take(&hub, &mika, false).await.err().expect("refused").to_string();
         assert!(refused.starts_with("A thread of Mika is using this computer"), "{refused}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn another_computers_bot_holds_the_screen_under_its_name_until_released_or_lapsed() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let call = take_from_elsewhere(&hub, "lead@k1", "lead on laptop", false).await.expect("taken");
+        drop(call);
+        assert_eq!(hub.screen.holding().as_deref(), Some("lead@k1"));
+        assert_eq!(hub.screen.state()["agentName"], "lead on laptop", "the user there sees who");
+        let local = |_: &str| true;
+        assert_eq!(hub.screen.claim(me("chat"), false, local).unwrap(), Claim::Busy("lead on laptop".into()));
+        // Its turn runs elsewhere: here it is never live, so its hold lapses after its last call.
+        hub.screen.control.locked().agent.as_mut().expect("held").at -= AGENT_HOLD;
+        assert_eq!(hub.screen.claim(me("chat"), false, |s| s == "chat").unwrap(), Claim::Fresh);
+        hub.screen.release("chat");
+        drop(take_from_elsewhere(&hub, "lead@k1", "lead on laptop", true).await.expect("taken"));
+        hub.screen.release("lead@k1");
+        assert_eq!(hub.screen.holding(), None, "its home computer said its turn ended");
     }
 }

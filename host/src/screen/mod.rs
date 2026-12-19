@@ -35,7 +35,7 @@ mod signaling;
 mod viewer;
 
 pub use capability::{Capability, watch as watch_capabilities};
-pub use computer::{computer, computer_tools};
+pub use computer::{Elsewhere, computer, computer_elsewhere, computer_tools, computer_tools_elsewhere};
 #[cfg(unix)]
 pub use helper::PeerSide;
 pub use helper::serve_helpers;
@@ -286,6 +286,8 @@ impl Screen {
             "displays": st.displays,
             "userControl": c.user.is_some(),
             "agentBot": c.agent.as_ref().map(|h| h.bot.as_str()),
+            // Who that is, for one that isn't a bot here (another computer's: "lead on laptop").
+            "agentName": c.agent.as_ref().map(|h| h.name.as_str()),
             "computerUse": computer_use,
             "capabilities": capabilities,
             "viewers": viewers,

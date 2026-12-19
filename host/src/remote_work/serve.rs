@@ -27,11 +27,13 @@ enum Needs {
     Some,
     Files,
     Shell,
+    Screen,
 }
 
 fn needs(op: Op) -> Needs {
     match op {
-        Op::Grants | Op::Revoke | Op::Request | Op::Granted => Needs::Nothing,
+        Op::Grants | Op::Revoke | Op::Request | Op::Granted | Op::ScreenRelease => Needs::Nothing,
+        Op::ScreenTools | Op::Screen => Needs::Screen,
         Op::Jobs => Needs::Some,
         Op::Read
         | Op::Write
@@ -100,6 +102,8 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
     let quiet = op == Op::Grants
         || op == Op::Granted
         || op == Op::Jobs
+        || op == Op::ScreenTools
+        || op == Op::ScreenRelease
         || (op == Op::Job && call.args["action"] != "stop")
         || (op == Op::Put && call.args["last"] != true && call.args["abort"] != true);
     let (served, failure, target) = match &outcome {
@@ -131,6 +135,7 @@ fn refusal(op: Op, grant: Option<&Grant>, bot: &str) -> Option<Outcome> {
         (_, None) => "any grant",
         (Needs::Files, Some(g)) if !g.files => "the files grant",
         (Needs::Shell, Some(g)) if !g.shell => "the shell grant",
+        (Needs::Screen, Some(g)) if !g.screen => "the screen grant",
         _ => return None,
     };
     let why = format!(
@@ -145,7 +150,7 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
     match op {
         Op::Grants => Outcome::Done(Answer::of(state_for(hub, &owner.computer_id, &owner.bot), "")),
         Op::Revoke => answered(revoke_own(hub, network, &owner.computer_id, &call.computer, &owner.bot).map(|()| {
-            jobs::recheck(hub, &owner.computer_id);
+            super::recheck(hub, &owner.computer_id);
             json!({})
         })),
         Op::Bash => {
@@ -165,6 +170,15 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
             let (hub, computer_id) = (Arc::clone(hub), owner.computer_id.clone());
             let bot = args["bot"].as_str().unwrap_or_default().to_owned();
             tokio::spawn(async move { super::computers::asked_again(&hub, &computer_id, &bot).await });
+            Outcome::Done(Answer::of(json!({}), ""))
+        }
+        Op::ScreenTools => Outcome::Done(super::screen::tools(hub, &args).await),
+        Op::Screen => match super::screen::run(hub, owner, &call.computer, &args).await {
+            Ok(answer) => Outcome::Done(answer),
+            Err(error) => Outcome::Failed(format!("{error:#}")),
+        },
+        Op::ScreenRelease => {
+            super::screen::release(hub, owner);
             Outcome::Done(Answer::of(json!({}), ""))
         }
         Op::Worktree => {

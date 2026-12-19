@@ -368,13 +368,19 @@ impl Node {
                 _ => bail!("{} gave an unexpected answer", name(&id)),
             };
         }
-        // After the letters still waiting for that computer, never before them: it waits with them, and they go now
-        // if that computer answers.
-        if self.inner.waits_for(id) {
-            self.inner.queue(id, envelope)?;
-            self.inner.clone().flush(id);
-            return Ok(Sent::Queued);
-        }
+        // After the letters still waiting for that computer, never before them: they go first, and while one still
+        // can't, this one waits with them. Once they went, it goes like any other, so a refusal still comes back here.
+        let _in_order = if self.inner.waits_for(id) {
+            let lane = self.inner.lane(id).lock_owned().await;
+            self.inner.drain(id).await;
+            if self.inner.waits_for(id) {
+                self.inner.queue(id, envelope)?;
+                return Ok(Sent::Queued);
+            }
+            Some(lane)
+        } else {
+            None
+        };
         match self.inner.call(id, &Request::Deliver { envelope: envelope.clone() }).await {
             Ok(Response::Stored) => Ok(Sent::Delivered),
             Ok(Response::Refused { reason }) => bail!("{} refused it: {reason}", name(&id)),

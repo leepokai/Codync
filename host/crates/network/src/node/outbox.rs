@@ -47,7 +47,7 @@ impl Inner {
     }
 
     /// The lock held while the letters waiting for `id` go, so two flushes never send them at once.
-    fn lane(&self, id: EndpointId) -> Arc<tokio::sync::Mutex<()>> {
+    pub(super) fn lane(&self, id: EndpointId) -> Arc<tokio::sync::Mutex<()>> {
         locked(&self.lanes).entry(id).or_default().clone()
     }
 
@@ -59,7 +59,7 @@ impl Inner {
     /// Sends the letters waiting for `id`, oldest first, each kept until it went (a newer one queues behind it);
     /// called with its [`Inner::lane`] held. Stops at one that can't go yet (that computer is away again, or still
     /// starting).
-    async fn drain(self: &Arc<Self>, id: EndpointId) {
+    pub(super) async fn drain(self: &Arc<Self>, id: EndpointId) {
         loop {
             let next = locked(&self.outbox).iter().find(|q| q.to == id).map(|q| q.envelope.clone());
             let Some(envelope) = next else { return };
@@ -181,6 +181,29 @@ mod tests {
             bodies.push(taken.expect("a letter in time").expect("the inbox is open").body);
         }
         assert_eq!(bodies, ["first", "second"]);
+        for node in [&desk, &laptop] {
+            node.shutdown().await;
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A letter that waited behind others for a computer that answers again is still refused to its sender, not dropped.
+    #[tokio::test]
+    async fn a_letter_behind_waiting_ones_still_hears_its_refusal() {
+        let root = std::env::temp_dir().join(format!("codync-network-refused-{}", wire::random_hex(8)));
+        let (desk, _inbox) = Node::start(&root.join("desk"), &Connector::Private).await.expect("desk starts");
+        desk.create("desk").expect("a network");
+        let (laptop, _) = Node::start(&root.join("laptop"), &Connector::Private).await.expect("laptop starts");
+        laptop.set_agents([agent("lead")]);
+        laptop.join(&desk.invite().expect("an invite"), "laptop").await.expect("joined");
+        let to = |agent: &str| Address { agent: agent.into(), computer: "desk".into() };
+        assert_eq!(laptop.send(Letter::new("lead", to("reviewer"), "first")).await.expect("kept"), Sent::Queued);
+        *locked(&desk.inner.agents) = vec![agent("reviewer")];
+        desk.inner.ready.store(true, Ordering::Release);
+        let refused = laptop.send(Letter::new("lead", to("nobody"), "second")).await;
+        let error = format!("{:#}", refused.expect_err("the desk has no agent called nobody"));
+        assert!(error.contains("refused"), "{error}");
+        assert!(!laptop.inner.waits_for(desk.id()), "the first one went");
         for node in [&desk, &laptop] {
             node.shutdown().await;
         }

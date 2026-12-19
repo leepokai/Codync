@@ -76,12 +76,12 @@ impl Inner {
         // It answers, so letters that waited for it can go.
         self.clone().flush(peer);
         match request {
-            Request::Hello { roster: theirs, agents } => {
+            Request::Hello { roster: theirs, offer } => {
                 if let Err(e) = self.merge(&theirs) {
                     tracing::warn!(error = format!("{e:#}"), "couldn't save the roster");
                 }
-                self.saw(peer, Some(agents));
-                Response::Hello { roster: self.roster().unwrap_or(roster), agents: self.offered() }
+                self.saw(peer, Some(offer));
+                Response::Hello { roster: self.roster().unwrap_or(roster), offer: self.offer() }
             }
             Request::Deliver { envelope } | Request::DeliverHeld { envelope } => self.take(peer, envelope).await,
             Request::Join { .. } => unreachable!("handled above"),
@@ -214,7 +214,7 @@ impl Inner {
         let welcome = Response::Welcome { roster: roster.clone() };
         self.save(roster)?;
         drop(guard);
-        self.saw(peer, Some(Vec::new()));
+        self.saw(peer, Some(wire::Offer { agents: Vec::new(), edition: None }));
         tracing::info!(peer = %peer.fmt_short(), "a computer joined the network");
         self.clone().hello_all();
         Ok(welcome)

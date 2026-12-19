@@ -530,6 +530,12 @@ pub fn thread_phase_invalid(hub: &Hub, agent: &str, found_by: &str) {
     capture(hub, Event::ThreadPhaseInvalid, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `work_started_late`: `count` waiting tasks of a bot could start, and only the hourly look found them.
+pub fn work_started_late(hub: &Hub, count: usize) {
+    let p = json!({"count": count});
+    capture(hub, Event::WorkStartedLate, p.as_object().cloned().unwrap_or_default());
+}
+
 /// How Codync summarizes a bot's chat (`context_compacted`'s `how`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

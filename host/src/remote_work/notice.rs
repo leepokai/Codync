@@ -94,12 +94,16 @@ fn patch(before: &[Value], now: &[Value]) -> String {
     el.to_string()
 }
 
+fn strings(row: &Value, key: &str) -> Vec<String> {
+    row[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
 fn grants(row: &Value) -> Vec<String> {
-    row["grants"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+    strings(row, "grants")
 }
 
 fn folders(row: &Value) -> Vec<String> {
-    row["folders"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+    strings(row, "folders")
 }
 
 fn line(row: &Value) -> String {

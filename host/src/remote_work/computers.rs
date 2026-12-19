@@ -48,7 +48,7 @@ pub enum Reach {
 }
 
 /// One of the bot's computers.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     /// The name a tool's `computer` takes: `vps`, or `vps.home` where two networks have a `vps`.
@@ -129,13 +129,7 @@ fn peers(hub: &Hub) -> Vec<Row> {
                 computer_id: peer.id.to_string(),
                 network: network.clone(),
                 online: peer.online,
-                reach: Reach::Ready,
-                allowed: None,
-                pending: None,
-                computer_use: false,
-                os: String::new(),
-                version: String::new(),
-                answered_at: 0,
+                ..Row::default()
             }
         })
         .collect()
@@ -230,11 +224,16 @@ pub fn named(hub: &Hub, bot: &str, computer: &str) -> Result<Row, String> {
     if let Some(row) = rows.iter().find(|r| r.computer.eq_ignore_ascii_case(computer.trim())) {
         return Ok(row.clone());
     }
-    let names: Vec<&str> = rows.iter().map(|r| r.computer.as_str()).collect();
-    let listed = if names.is_empty() { "none".to_owned() } else { names.join(", ") };
+    let listed = names(&rows);
     Err(format!(
         "no computer called `{computer}`: the user's other computers are {listed} (remote_computers says what each allows)"
     ))
+}
+
+/// The computers' names as the agent reads them, `none` when there are none.
+pub fn names(rows: &[Row]) -> String {
+    let names: Vec<&str> = rows.iter().map(|r| r.computer.as_str()).collect();
+    if names.is_empty() { "none".to_owned() } else { names.join(", ") }
 }
 
 #[cfg(test)]
@@ -280,19 +279,7 @@ mod tests {
     }
 
     fn peers_free_row() -> Row {
-        Row {
-            computer: "vps".into(),
-            computer_id: "k".into(),
-            network: "n".into(),
-            online: true,
-            reach: Reach::Ready,
-            allowed: None,
-            pending: None,
-            computer_use: false,
-            os: String::new(),
-            version: String::new(),
-            answered_at: 0,
-        }
+        Row { computer: "vps".into(), computer_id: "k".into(), network: "n".into(), online: true, ..Row::default() }
     }
 
     #[test]
@@ -302,13 +289,10 @@ mod tests {
             computer_id: "k".into(),
             network: "n".into(),
             online,
-            reach: Reach::Ready,
-            allowed: None,
-            pending: None,
-            computer_use: false,
             os: "linux".into(),
             version: "2.65.0".into(),
             answered_at,
+            ..Row::default()
         };
         assert!(!changed(&[row(true, 1)], &[row(true, 2)]), "answered again, nothing new");
         assert!(changed(&[row(true, 1)], &[row(false, 2)]));

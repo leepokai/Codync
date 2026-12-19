@@ -142,37 +142,24 @@ fn refusal(op: Op, grant: Option<&Grant>, bot: &str) -> Option<Outcome> {
 async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant, call: &mut IncomingCall) -> Outcome {
     let args = call.args.clone();
     match op {
-        Op::Grants => Outcome::Done(Answer {
-            result: state_for(hub, &owner.computer_id, &owner.bot),
-            data: Data::None,
-            target: String::new(),
-        }),
-        Op::Revoke => match revoke_own(hub, network, &owner.computer_id, &call.computer, &owner.bot) {
-            Ok(()) => {
-                jobs::recheck(hub, &owner.computer_id);
-                Outcome::Done(Answer { result: json!({}), data: Data::None, target: String::new() })
-            }
-            Err(error) => Outcome::Failed(format!("{error:#}")),
-        },
+        Op::Grants => Outcome::Done(Answer::of(state_for(hub, &owner.computer_id, &owner.bot), "")),
+        Op::Revoke => answered(revoke_own(hub, network, &owner.computer_id, &call.computer, &owner.bot).map(|()| {
+            jobs::recheck(hub, &owner.computer_id);
+            json!({})
+        })),
         Op::Bash => {
             let command = args["command"].as_str().unwrap_or_default().to_owned();
             match jobs::bash(&grant, owner.clone(), &call.id, &args, jobs::caller_gone(call)).await {
-                Ok(Ran::Answered(result)) => Outcome::Done(Answer { result, data: Data::None, target: command }),
+                Ok(Ran::Answered(result)) => Outcome::Done(Answer::of(result, command)),
                 Ok(Ran::Gone) => Outcome::Gone,
                 Err(error) => error.into(),
             }
         }
-        Op::Job => match jobs::job(owner, &args).await {
-            Ok(result) => Outcome::Done(Answer { result, data: Data::None, target: String::new() }),
-            Err(error) => Outcome::Failed(format!("{error:#}")),
-        },
+        Op::Job => answered(jobs::job(owner, &args).await),
         Op::Request => {
-            match super::requests::request(hub, network, &owner.computer_id, &call.computer, &owner.bot, &args) {
-                Ok(result) => Outcome::Done(Answer { result, data: Data::None, target: String::new() }),
-                Err(error) => Outcome::Failed(format!("{error:#}")),
-            }
+            answered(super::requests::request(hub, network, &owner.computer_id, &call.computer, &owner.bot, &args))
         }
-        Op::Jobs => Outcome::Done(Answer { result: jobs::jobs(owner), data: Data::None, target: String::new() }),
+        Op::Jobs => Outcome::Done(Answer::of(jobs::jobs(owner), "")),
         Op::Worktree => {
             let inside = if args["action"] == "add" {
                 match Fence::new(&grant).place(&args, "path") {
@@ -182,10 +169,7 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
             } else {
                 None
             };
-            match super::worktrees::op(hub, owner, inside, &args).await {
-                Ok(result) => Outcome::Done(Answer { result, data: Data::None, target: String::new() }),
-                Err(error) => Outcome::Failed(format!("{error:#}")),
-            }
+            answered(super::worktrees::op(hub, owner, inside, &args).await)
         }
         Op::Read
         | Op::Write
@@ -216,6 +200,14 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
                 Err(error) => Outcome::Failed(format!("the op stopped: {error}")),
             }
         }
+    }
+}
+
+/// An op's result with no data or target, or why it failed.
+fn answered(result: anyhow::Result<Value>) -> Outcome {
+    match result {
+        Ok(result) => Outcome::Done(Answer::of(result, "")),
+        Err(error) => Outcome::Failed(format!("{error:#}")),
     }
 }
 

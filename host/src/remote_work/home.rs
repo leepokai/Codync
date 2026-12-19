@@ -99,11 +99,9 @@ fn op_of(name: &str, args: &Value) -> Option<(Op, Value)> {
 pub fn computer_of(hub: &Hub, owner: &str, args: &Value) -> Result<computers::Row, Value> {
     let Some(computer) = args["computer"].as_str().map(str::trim).filter(|c| !c.is_empty()) else {
         crate::analytics::remote_path_mixed(hub, Mixed::NoComputer);
-        let rows = computers::cached(hub, owner);
-        let names: Vec<&str> = rows.iter().map(|r| r.computer.as_str()).collect();
+        let names = computers::names(&computers::cached(hub, owner));
         return Err(error(format!(
-            "name the computer in `computer` (one of: {}); your own tools work on this computer",
-            if names.is_empty() { "none".to_owned() } else { names.join(", ") }
+            "name the computer in `computer` (one of: {names}); your own tools work on this computer"
         )));
     };
     computers::named(hub, owner, computer).map_err(|why| {

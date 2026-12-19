@@ -40,6 +40,8 @@ export interface Env {
   DEVICE_CERT_KEY?: string;
   /** "1": the relay and public webhooks are only for computers in an account (`relayNeedsAccount`). */
   RELAY_NEEDS_ACCOUNT?: string;
+  /** "1": a deleted account's row keeps no email (`forgetsDeletedEmail`). */
+  FORGET_DELETED_EMAIL?: string;
   /** GitHub token (Actions: write) that wakes the release gate; unset outside production. */
   RELEASE_GATE_TOKEN?: string;
   /** Codync Cloud, on each user's own provider account: the keys that seal the API keys users give it (`secrets.ts`;

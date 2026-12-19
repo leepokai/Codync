@@ -163,7 +163,7 @@ describe("the daily cron", () => {
 
   it("deletes only when switched on and once the set time has come, and leaves each run's report in the database", async () => {
     const c = clerk([account("user_idle", 60)]);
-    await cron(env.IDLE_ACCOUNTS, "2026-01-01T00:00Z");
+    await cron("report", "2026-01-01T00:00Z");
     await cron("delete", "2999-01-01T00:00Z");
     await cron("delete", "");
     expect(c.deletes()).toEqual([]);

@@ -20,20 +20,17 @@ pub fn own(store: &Store, bot: &str) -> Option<bool> {
     store.kv_get(&own_key(bot)).and_then(|v| v.parse().ok())
 }
 
-/// Whether the bot's idle chats get compacted at all: the user's own agent config, else the bot's switch.
-fn on(store: &Store, cfg: &BotConfig) -> bool {
-    own(store, &cfg.id).unwrap_or(cfg.idle_compaction)
-}
-
-/// Whether Codync compacts the bot's idle chats itself: on, and not left to the agent's own.
+/// Whether Codync compacts the bot's idle chats itself: on (the user's own agent config, else the bot's switch), and
+/// not left to the agent's own.
 pub fn codync_compacts(store: &Store, cfg: &BotConfig) -> bool {
-    on(store, cfg) && !idle_compaction::agents_own_runs(&cfg.backend, own(store, &cfg.id))
+    let own = own(store, &cfg.id);
+    own.unwrap_or(cfg.idle_compaction) && !idle_compaction::agents_own_runs(&cfg.backend, own)
 }
 
 /// The bot's `idleCompaction` and `idleCompactionFrom` (`agent` where the user's own agent config decides).
 pub fn wire(store: &Store, cfg: &BotConfig) -> (Value, Value) {
-    let from = own(store, &cfg.id).map_or(Value::Null, |_| "agent".into());
-    (on(store, cfg).into(), from)
+    let own = own(store, &cfg.id);
+    (own.unwrap_or(cfg.idle_compaction).into(), own.map_or(Value::Null, |_| "agent".into()))
 }
 
 /// Reads what the user's own agent config sets, before a launch, for [`own`] and the agent's options.

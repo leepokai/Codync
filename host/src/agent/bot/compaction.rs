@@ -193,12 +193,12 @@ impl Actor {
         threshold(&self.hub.store, &self.cfg, self.conn.as_ref().map(Conn::adapter))
     }
 
-    /// The user's *Compact while idle*, read off the bot as saved: a fallback agent doesn't change it.
     /// What the user's own agent config sets for the agent's idle compaction (`agent::idle_compaction`).
     pub(super) fn idle_own(&self) -> Option<bool> {
         crate::agent::idle_compaction::own(&self.hub.store, &self.cfg.id)
     }
 
+    /// The user's *Compact while idle*, read off the bot as saved: a fallback agent doesn't change it.
     fn idle_compaction(&self) -> IdleCompaction {
         // Off where the agent's own does it, or the user turned it off (`agent::idle_compaction`).
         if crate::agent::idle_compaction::codync_compacts(&self.hub.store, &self.cfg) {

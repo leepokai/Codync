@@ -223,10 +223,7 @@ struct ModelPanel: View {
     }
 
     /// The bot has cache switches this place changes (`CacheSwitch`): the card's bottom row shows for them alone too.
-    private var showsSwitches: Bool {
-        guard locked == nil, let botSettings, let bot else { return false }
-        return !botSettings.wrappedValue.cacheSwitches(of: bot).isEmpty
-    }
+    private var showsSwitches: Bool { PanelMenus.showsSwitches(locked: locked, botSettings: botSettings, bot: bot) }
 
     /// The model's effort as a slider and its other settings as menus, then Fast mode, then at the bottom when the chat
     /// is summarized (middle) and the permission control (right): one card.

@@ -1093,6 +1093,8 @@ async fn a_turn_that_reads_held_words_in_its_conversation_is_held_as_they_are() 
     let (level, prompt) = answered("@b go on", None).await;
     assert!(prompt.contains("HELD WORDS"), "read whole: {prompt}");
     assert_eq!(level, "ask");
+    // What it concludes from them reaches its chat at their level, not the conversation's.
+    f.until(|| f.conclusions_of("b").iter().any(|p| p.contains("level=\"ask\""))).await;
     let (level, _) = answered("@b and now", None).await;
     assert_eq!(level, Value::Null, "nothing it read holds it");
     // Its own words, which it reads again only as the quote.

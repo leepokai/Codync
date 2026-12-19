@@ -524,6 +524,9 @@ struct Actor {
     )]
     reports: Vec<crate::chat::work::Report>,
     /// The conclusions the running turn of them reads: cleared once it answered (`team::conclusion::read`).
+    #[handoff(
+        derived = "not handed over: their rows stay until a turn read them to its end (`team::conclusion::restore`)"
+    )]
     conclusions: Vec<String>,
     /// The call the next host-started turn opens (`Cmd::Prompt`), whose replies are that call's.
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]

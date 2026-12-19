@@ -59,6 +59,7 @@
 		7E5F670CFFA0E4373F44DB41 /* AccountSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31BFDAD6DCCE1CC98642ACDD /* AccountSession.swift */; };
 		8157F3E9CFB390CBCB1A9F9A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4815867922559696EDCA47FD /* Assets.xcassets */; };
 		82FED28ACB16CB014F5AEB8B /* Encoding.swift in Sources */ = {isa = PBXBuildFile; fileRef = E447E36F16C5CD5BDC933EA1 /* Encoding.swift */; };
+		8410451A0F0DFCAD6722E0D0 /* CapabilityRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF8D14F8B6D68D944F94ACD8 /* CapabilityRow.swift */; };
 		8517F8FC5AFAFF1527369829 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6932F782C1B87C9608359A6 /* NotificationService.swift */; };
 		864E7C2DC7600E9DA58E2BD6 /* RosterSectionHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36C62636FD789C49762696A3 /* RosterSectionHeader.swift */; };
 		8673CA603A158ED5655D6F96 /* WorkflowsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4067D99D0A47DAC5B08147CE /* WorkflowsTab.swift */; };
@@ -219,6 +220,7 @@
 		B97102DEC6029268332DF901 /* AccessRequestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessRequestView.swift; sourceTree = "<group>"; };
 		BB1B021A5F4CCAA3D180C2CB /* ReviewInvitationModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewInvitationModifier.swift; sourceTree = "<group>"; };
 		BB2472E8CA26E5A91FE94411 /* CloudStartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudStartView.swift; sourceTree = "<group>"; };
+		BF8D14F8B6D68D944F94ACD8 /* CapabilityRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapabilityRow.swift; sourceTree = "<group>"; };
 		C3BB9F034194450254CE14EC /* CodyncBot-wedge-Tint.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncBot-wedge-Tint.ttf"; sourceTree = "<group>"; };
 		C484135603CEF437C27BE67B /* CodyncBot-blob-Ink.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncBot-blob-Ink.ttf"; sourceTree = "<group>"; };
 		C518FF3FFD22C3A114B6D1B8 /* AppStore+Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+Shortcuts.swift"; sourceTree = "<group>"; };
@@ -384,6 +386,7 @@
 				0814BD0C30F01A163FBDF896 /* AppearanceSettings.swift */,
 				0582B6169BFC36E4BCD51C0D /* BotListView.swift */,
 				70093609851E57B883D23DB9 /* BotRosterLine.swift */,
+				BF8D14F8B6D68D944F94ACD8 /* CapabilityRow.swift */,
 				A185663BBFC511BF4B4863D3 /* ChooseComputerView.swift */,
 				BB2472E8CA26E5A91FE94411 /* CloudStartView.swift */,
 				C9BD05E0DC8A3F0F9EF3CF19 /* ComputerConnectionRows.swift */,
@@ -851,6 +854,7 @@
 				518BD325D0FE6D7AAE973588 /* BotRosterLine.swift in Sources */,
 				E0D116BF893B81AEC0D2135A /* BotShortcuts.swift in Sources */,
 				AF04355DFF3452C3ED0CA641 /* CallControlIntents.swift in Sources */,
+				8410451A0F0DFCAD6722E0D0 /* CapabilityRow.swift in Sources */,
 				B526FFD824131DC9A8BF1499 /* ChooseComputerView.swift in Sources */,
 				47995F452CCBDEC8C46ADAD9 /* CloudStartView.swift in Sources */,
 				7C20764DC05D499075BC5E8C /* CodyncApp.swift in Sources */,

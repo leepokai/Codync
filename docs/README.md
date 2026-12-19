@@ -91,6 +91,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Custom bot icons](features/custom-icons.md)
 - [Rating invitations](features/review-invitation.md) (the phone asks its store for a review after the fifth prompt)
 - [What's new](features/whats-new.md) (an important release's highlights, once after updating to it)
+- [Release history](features/release-history.md) (every published desktop release and its notes, in Settings → Updates)
 - [Widgets, Live Activities and onboarding](design/mobile-widgets.md)
 - [Notifications and background Live Activity updates](design/push-and-live-activity.md)
 

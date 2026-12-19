@@ -65,7 +65,10 @@ place() {
 
 # Says what this system lacks for Remote screen, which is optional.
 screen_note() {
-  if missing=$("$1" --check 2>"$TMP/screen-check"); then return 0; fi
+  code=0
+  # A helper from before --check starts for good instead of answering: nothing is known then (124).
+  missing=$(timeout 10 "$1" --check 2>"$TMP/screen-check") || code=$?
+  case $code in 0 | 124) return 0 ;; esac
   if grep -q 'version `GLIBC_' "$TMP/screen-check"; then
     say "Remote screen won't run here: it needs Ubuntu 22.04, Debian 12 or newer (glibc 2.34). Everything else works."
   else

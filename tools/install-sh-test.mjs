@@ -44,6 +44,12 @@ test('the host installs without the screen helper, and with one that runs', () =
   assert.ok(helper)
 })
 
+test('an older helper that never answers the check does not hold the install', () => {
+  const { output, helper } = install('exec sleep 60')
+  assert.doesNotMatch(output, REMOTE_SCREEN)
+  assert.ok(helper)
+})
+
 test('a helper that cannot run is said to be optional, with what it lacks', () => {
   const missing = install('echo gstreamer1.0-nice; echo a log line >&2; exit 1')
   assert.match(missing.output, /Optional: .* install gstreamer1\.0-nice\./)

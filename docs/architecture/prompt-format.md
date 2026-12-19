@@ -89,6 +89,8 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `letter from id` (guarded) | A letter in a network session's mailbox | data |
 | `handoff`, `ledger`, `catch_up` | What a new or returning session needs from the chat ([agent fallbacks](../features/agent-fallback.md)) | quotes and paths, data |
 | `memory_update`, `agent_profile_update` | The bot's memory files or profile changed ([context and memory](../features/context-and-memory.md)) | heading and role, ours; names, descriptions, skills, projects, file names and notes, data |
+| `warm_patch` | What changed since the session's instructions, at a turn's start, its `kind` saying about what: `computers` (what the user's other computers let the bot do now, [remote computers](../features/remote-computers.md#what-the-agent-is-told)); appended, never a rewrite of the instructions | the change, ours; computer names and folders, data |
+| `remote_project_instructions` | A thread's folder on another computer: its `AGENTS.md` / `CLAUDE.md` and skills as that computer has them (`computer`, `path`), at a turn's start, again only when they changed | the framing line, ours; the files' text and the skills, data |
 | `chat_snapshot` | The chat's recent messages a `/side` question is asked about, or a new bot is named from | data |
 | `call_transcript` | A voice call's lines, for the job that titles it | data |
 | `call_background` | What the voice of a call knows before it speaks, one `##` section each, after its rules | data |
@@ -100,7 +102,8 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 
 The `codync_note` kinds are `NoteKind` in `host/src/prompt/note.rs`: `each_turn`, `event_box`, `instructions` (a
 paragraph an older session's instructions lack, `context::Missing`), `skill`, `artifact`, `voice_call`, `login`,
-`connection`, `task_rules`, `cut_in`, `report_due`, `picked_up`, `in_thread`, `worktree`, `task_reports`,
+`connection`, `task_rules`, `cut_in`, `report_due`, `picked_up`, `in_thread`, `worktree`, `remote_folder` (where a
+thread works on another computer), `task_reports`,
 `bot_replies`, `network`, `overlap`, `restart`.
 
 Names the harnesses read themselves are never used, and `host/src/prompt/tests.rs` checks the list against them:

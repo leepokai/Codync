@@ -9,7 +9,7 @@ is below; the rest, and every decision, is in the plan.
 |---|---|
 | 0 spikes | **Done**: calls (below), and which agents load Codync's MCP servers ([plan](../plans/remote-computers-and-groups.md#a1-what-the-bot-gets)); the sandbox around one command with A2 |
 | A1 calls and grants | **Built** |
-| A2 the `remote` tools, the bot's Other computers, every client | planned |
+| A2 the `remote` tools, the bot's Other computers, every client | **Built in the host** (below); the clients follow in their own change |
 | A3 the remote's screen | planned |
 
 Sources of truth: [codync-network design](../design/codync-network.md#letters-quiet-by-design) (calls beside letters),
@@ -32,6 +32,16 @@ adds its ops there and answers them in its own module. `network::calls::ask` mak
 |---|---|---|
 | `grants` | `remote_work` | what this computer lets the calling bot do here, its OS, its Codync version, its ops, and whether its screen can be used now (`computerUse`) |
 | `revoke` | `remote_work` | the calling bot gives up its own grant here |
+| `request` | `remote_work::requests` | the calling bot asks for a grant: an Allow card here ([below](#asking-for-a-grant)) |
+| `read`, `write`, `edit`, `glob`, `grep`, `browse` | `remote_work::files` | the file tools, inside the granted folders |
+| `list`, `get`, `put` | `remote_work::files` | the pieces of `remote_copy` |
+| `bash`, `job`, `jobs` | `remote_work::jobs` | a command, and the background jobs it left |
+| `worktree` | `remote_work::worktrees` | a git worktree for one of the caller's threads, and looking it over when the thread ends |
+| `instructions` | `remote_work::instructions` | a granted folder's `AGENTS.md` / `CLAUDE.md` up to the granted folder, and its skills |
+
+Every op checks the caller's grant first (`serve.rs`: `grants`, `revoke`, `request` need none; `jobs` any; the file
+ops, `worktree` and `instructions` files; `bash` and `job` shell). An op that changes something keeps its answer 10
+minutes by call id, so a retry after a lost connection gets the same answer instead of doing it twice.
 
 Measured (phase 0, this Mac mini, two nodes direct over loopback, release build): a 100 MB answer in 1.4 s (74 MB/s);
 a 3 MB one well under a second. A request a computer can't read (an older host's view of a call) ends its stream with
@@ -68,12 +78,77 @@ The terminal: `codync-host network grants` lists them, `grants set <computer> <b
 <path>` sets one (no flags revokes), `grants ask <computer> <bot>` asks another computer what it lets this one's bot
 do, `grants activity` shows what other computers' bots did here.
 
-## Limits (A1)
+## The `remote` tools
 
-- **Nothing uses a grant yet.** The `remote` tools come with A2; until then a grant is only stored, listed and asked
-  for, and no app shows grants (the methods and `codync-host network grants` only).
-- **The activity list stays empty for now.** Only a `revoke` call writes a row (an asked `grants` isn't recorded), and
-  nothing in the apps or the CLI sends `revoke` yet; the host test `network::calls` covers the row.
+A bot's agent gets the `remote` MCP server (`codync-host mcp remote-work`, `host/src/remote_work/tools.rs`) while
+this computer is in a network with at least one other computer. Its tools, the same for every bot and fixed whatever
+is granted (grants are checked when a tool is called, so a grant changing never changes the tool list or the
+instructions, and the prompt cache holds): `remote_computers` (the computers and what each lets this bot do),
+`remote_read`, `remote_write`, `remote_edit`, `remote_glob`, `remote_grep`, `remote_bash`, `remote_job`,
+`remote_copy`. Each takes `computer` as its own argument; none is loaded up front (agents search for them). The agent's
+own tools stay on; a plan thread, and a bot under an access ceiling, get the read tools only.
+
+- **Paths** are full paths on that computer, written back as `computer:/path` in every result and error. A path with
+  `vps:` inside it is refused with how to call it; a missing or unknown computer too (`remote_path_mixed`).
+- **Files**: inside a granted folder by name and by where it really is (links followed), never Codync's data folder,
+  the user's credentials (the sandbox's private paths) or a change under `.git` (a hook or `core.fsmonitor` would run
+  on that computer's next `git`). `remote_read` numbers lines (2,000 from an offset, 256 KiB), sends images (scaled to
+  1,568 px), describes binaries; `remote_write` at most 1 MiB, keeping the file's mode; `remote_glob` and
+  `remote_grep` follow `.gitignore` and skip `.git`.
+- **Commands** (`remote_bash`): run on that computer in a granted folder, as its user, **always in the sandbox** where
+  that computer has one (`sandbox::remote_shell`: the system read-only, the granted folders writable, git's hooks and
+  config locked, secrets in the environment dropped, Codync's data and the credentials hidden, network on). Output
+  over 30 000 characters keeps its first and last 15 000. Past its `timeout` (2 min by default, at most 10) or with
+  `background`, the command goes on as a **job** the bot reads and stops with `remote_job`; a job nobody read for a day
+  stops, and every job of a bot stops when its grant loses shell or the job's folder. Cancelling the tool stops the
+  command; a lost connection leaves it running as a job.
+- **Copy** (`remote_copy`): a file or folder between this computer and another, or two others, in 160 KiB pieces (at
+  most 2 GiB and 20 000 files a copy, 30 minutes); written beside the target and renamed into place when whole.
+
+### What the agent is told
+
+Every session's instructions carry the same paragraph naming the remote tools (`remote_work::notice::brief`). What
+the computers let this bot do reaches it only as a note at the start of the next turn after it changed: a
+`<warm_patch kind="computers">` listing each computer, its grants and folders, and what changed (`notice::due`, kept
+per session as told; told again after a compaction). Nothing is said until some computer grants something. Each
+such note is a `notice::Due` (its text, and what to keep as told under which key, once its prompt went out), the shape
+the shared warm patch takes (the cold rebase plan, [#1299](https://github.com/leepokai/Codync/pull/1299)): a thread's
+`<remote_project_instructions>` goes the same way. When the cache is cold and nothing runs, a **cold rebase** may later
+fold what the warm patches said into the instructions; until it is built, they stay appended.
+
+## Asking for a grant
+
+A device that doesn't reach the remote computer (the bot's Computer tab on the home computer, `setBotComputer`) asks
+it with a `request` call. Asking for no more than the bot has (a toggle lowered, a folder dropped) applies at once;
+anything more becomes an **Allow card** in the chat of that computer's lead bot (a stored action of kind
+`remoteGrant`, so every client shows it and it survives a restart): "lead on laptop asks to use this computer: files,
+shell", with what each grant gives. It waits up to a day; a new request from the same bot replaces the old one; at
+most 20 wait at once. Nothing is granted until someone allows it there: a computer never grants itself.
+
+## The bot's other computers
+
+Methods on the home computer, for the bot's Computer tab on every client (`remote_work/bot_computers.rs`):
+`botComputers {botId}` (`{inNetwork, computers: [{computer, online, reach, allowed, pending, computerUse, os, version,
+jobs}]}`, asked of each computer now, `reach` `ready` / `tooOld` / `away`), `setBotComputer {botId, computer, on,
+files?, shell?, screen?, folders?}` (keeps what it doesn't name; off, or every toggle off, revokes), `stopRemoteWork
+{botId, computer, id}`, `remoteBrowse {botId, computer, path?}`. The answers are kept per bot (kv
+`bot_computers.<bot>`) to list a computer that's away, and a `botComputers` event tells open clients when a row
+changed.
+
+## Threads in a folder on another computer
+
+`add_task`'s `folder` and `startThread`'s `setup.remote {computer, path}` may name a folder on another computer
+(`vps:/srv/app`) the bot may use there. The thread still runs here, in the bot's folder; its first prompt says where
+its work is (`<codync_note kind="remote_folder">`). With `place: worktree`, **that computer** makes the worktree (the
+`worktree` op, the same code as a local thread's, under its own worktrees folder), the bot's grant covers it while it
+covers the folder it was made from, and when the task ends it is looked over there: gone when untouched, kept with its
+branch otherwise (an away computer keeps it until its own sweep). At each turn's start the folder's `AGENTS.md` /
+`CLAUDE.md` (up to the granted folder, 32 KiB in all; longer ones named to read with `remote_read`) and its skills
+reach the agent as `<remote_project_instructions computer path>`, only when they changed (5 s at most; an away
+computer is skipped). A `.mcp.json` there is never run.
+
+## Limits
+
 - **An away computer takes up to `AWAY_WITHIN` (24 s) to show as away**, not an instant failure: a kept connection
   gets 4 s to answer `Started` (else it is stale and dropped), then one new dial of up to 10 s and 10 s to open the
   stream. Measured on two hosts on one Mac: 10 s with no kept connection, 14 s right after a call kept one.
@@ -81,10 +156,11 @@ do, `grants activity` shows what other computers' bots did here.
 - **Saved grants that can't be read grant nothing and block changes**: every bot reads no grant, and every
   `setRemoteGrants`, a bot's revoke and pruning are refused, so what was saved is never written over. Nothing
   in the apps or the CLI clears it; the kv value `remote_grants` has to be fixed or removed by hand.
-- **A retry with the id of a call still running is refused** ("a call with this id is already running"); finished
-  answers aren't kept yet (A.9 of the plan).
+- **A retry with the id of a call still running is refused** ("a call with this id is already running"); once it
+  finished, the answer of a call that changed something (write, edit, put, bash, revoke, worktree) is kept 10 minutes
+  (`KEEP_ANSWER`) and a retry gets it back without doing it again.
 
 ## Analytics
 
-`remote_call`, `remote_call_served`, `remote_grant_changed`: [analytics events](../reference/analytics-events.md).
-Never a path, a command or a name.
+`remote_call`, `remote_call_served`, `remote_grant_changed`, `remote_path_mixed`, `bot_computer_changed`,
+`remote_folder_used`: [analytics events](../reference/analytics-events.md). Never a path, a command or a name.

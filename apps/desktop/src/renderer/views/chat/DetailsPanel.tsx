@@ -103,7 +103,9 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
   const threads = panelThreads(bot, thread?.id)
   // A plan thread's plan opens as a tab too, named by its task with the plan's symbol.
   const plans = threads.filter((t) => t.planDoc)
-  const conversations = bot && !group ? store.conversations.filter((c) => c.members.includes(bot.id)) : []
+  // Its threads' conversations too, which a thread's own page opens in this panel.
+  const sides = new Set([bot?.id, ...panelThreads(bot).map((t) => t.thread)])
+  const conversations = bot && !group ? store.conversations.filter((c) => c.members.some((id) => sides.has(id))) : []
   const fixed: PaneView[] = [
     ...own, ...(sideChat ? [SIDE_CHAT] : []), ...(plan ? [PLAN_VIEW] : []),
     ...threads.map((t) => ({ id: threadTab(t.id), label: t.title, icon: 'arrow.triangle.branch', verbatim: true })),

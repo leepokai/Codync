@@ -3253,6 +3253,10 @@ async fn a_thread_asks_another_thread_waits_and_goes_on_with_its_answer() {
     let teller = capsule(history(&host, asked["thread"].as_str().unwrap()).await, "Refactor");
     assert_eq!((&told["incoming"], &teller["incoming"]), (&json!(true), &json!(false)));
     assert_eq!(told["id"], teller["id"], "both lead to one conversation");
+    // Each message there names the thread that wrote it, the answer too: the clients list no thread as a bot.
+    let talk = history(&host, &conversation_of(&host, &asked).await).await;
+    let wrote = talk.iter().filter(|e| e["kind"] == "agent").map(|e| e["data"]["fromThread"]["title"].as_str());
+    assert_eq!(wrote.collect::<Vec<_>>(), [Some("OAuth"), Some("Refactor")], "{talk:?}");
 
     // Refactor's own session reads the conclusion once its turn ends, and that is its report.
     release(&host, &bot, "refactor");

@@ -68,7 +68,7 @@ test("an outside app's message is a quote that names the app, and says when its 
   }
 })
 
-test("a question from a thread the user started leaves a row in the bot's chat that opens the thread", async () => {
+test("a question from a thread the user started leaves a row in the bot's chat that opens their conversation", async () => {
   test.setTimeout(90_000)
   const { browser, page } = await attach()
   const stamp = Date.now()
@@ -86,6 +86,10 @@ test("a question from a thread the user started leaves a row in the bot's chat t
     await expect(row.getByRole('img', { name: 'Working' })).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('asked.png') })
     await row.click()
+    // There the question is the thread's, named by its bot and itself; that leads on to the thread.
+    const asker = page.locator('.details-panel .side-chat .author-label', { hasText: name }).locator('button.asking-thread')
+    await expect(asker).toContainText('From thread CHATQ:Keep redirect')
+    await asker.click()
     await expect(page.locator('.work-thread-source', { hasText: 'From the chat' })).toBeVisible()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

@@ -83,10 +83,21 @@ pub fn may_ask(cfg: &BotConfig) -> bool {
 /// The thread `turn` is, to ask another bot from. None for a bot's chat or a group chat.
 pub fn asking(hub: &Hub, turn: &str) -> Option<Asker> {
     let cfg = hub.store.bot(turn).ok()??.config;
-    if !may_ask(&cfg) {
-        return None;
+    may_ask(&cfg).then(|| named(hub, &cfg)).flatten()
+}
+
+/// Names the thread `author` on the message `data` it wrote in a conversation (`data.fromThread`): no client lists a
+/// thread among the bots. Nothing for a bot.
+pub fn sign(hub: &Hub, author: &str, data: &mut Value) {
+    let cfg = hub.store.bot(author).ok().flatten().map(|row| row.config);
+    if let Some(thread) = cfg.filter(|cfg| cfg.is_thread() && !cfg.is_group_chat()).and_then(|cfg| named(hub, &cfg)) {
+        data[super::peer::FROM] = serde_json::json!(thread);
     }
-    let task = super::task_of(&hub.store, &cfg)?;
+}
+
+/// The thread `cfg` as a message names it.
+fn named(hub: &Hub, cfg: &BotConfig) -> Option<Asker> {
+    let task = super::task_of(&hub.store, cfg)?;
     Some(Asker {
         to_chat: !task.source.is_user(),
         app: task.started_by.as_ref().map(super::peer::app),

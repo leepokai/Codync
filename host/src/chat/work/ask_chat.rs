@@ -75,16 +75,13 @@ fn add_rows(hub: &Hub, owner: &BotConfig, thread: &str, task: &Task, conversatio
 }
 
 /// Writes `question` into `conversation` as `thread`'s words, kept at the level they carry: whoever reads them there
-/// later is held as far. Between two bots the thread is no side, so the message names it (`data.fromThread`).
+/// later is held as far.
 fn say(hub: &Hub, conversation: &str, thread: &str, question: &str, carried: Access) {
     let mut data = json!({"text": question, "final": true, "author": thread});
     if carried.is_ceiling() {
         msg_level::stamp(&mut data, carried);
     }
-    let a_side = conversation::get(&hub.store, conversation).is_some_and(|c| c.members.iter().any(|m| m == thread));
-    if !a_side && let Some(asker) = super::thread_reply::asking(hub, thread) {
-        data[super::peer::FROM] = json!(asker);
-    }
+    super::thread_reply::sign(hub, thread, &mut data);
     let turn = hub.store.max_turn(conversation) + 1;
     if hub.add_entry(&Lane::main(conversation), EntryKind::Agent, turn, &data).is_none() {
         tracing::warn!(thread, "couldn't show a thread's question in its conversation");
@@ -428,12 +425,13 @@ mod tests {
         };
         let own = conversation::handed(&hub, "b1", "thread-1", "i1").expect("opened").id;
         say(&hub, &own, "thread-1", "Which folder?", Access::Allow);
-        assert_eq!(said(&own), json!({"text": "Which folder?", "final": true, "author": "thread-1"}));
+        let first = said(&own);
+        assert_eq!((&first["text"], &first["author"]), (&json!("Which folder?"), &json!("thread-1")));
+        assert_eq!(first.get(msg_level::FIELD), None, "held by nothing");
         say(&hub, &own, "thread-1", "And which file?", Access::Ask);
         assert_eq!(said(&own)[msg_level::FIELD], "ask");
-        // Between two bots the thread is no side: the message says whose it is.
-        say(&hub, "pair", "thread-1", "Which folder?", Access::Allow);
-        let from = said("pair")[super::super::peer::FROM].clone();
+        // No client lists a thread among the bots: the message says whose it is.
+        let from = &first[super::super::peer::FROM];
         assert_eq!((&from["taskId"], &from["title"], &from["botId"]), (&json!("i1"), &json!("Docs"), &json!("b1")));
     }
 

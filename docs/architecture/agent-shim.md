@@ -121,10 +121,11 @@ Windows the agent's job ends with the host, so there is no record.
 
 ## The actor row, written as it changes
 
-`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`) is written while the host runs, not
-only as it stops, so the next host takes the agent over however this one ended. Version 2 adds `running` to distinguish
-crash checkpoints from clean stops, plus independent replies and pending reports. Version 1 upgrades with
-`running: false`, no independent replies, and no pending report.
+`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 3) is written while the host
+runs, not only as it stops, so the next host takes the agent over however this one ended. Version 1 upgrades with
+`running: false` because it only recorded clean stops. Independent replies and pending reports are kept when present
+and default to none on rows without them. Version 2 upgrades with no held Antigravity limit notice or unrecognized
+limit flag.
 
 - at every flush point (each 300 ms tick, when something changed), when a prompt is sent or a turn finishes (before the
   bot reads as idle, via `sync_row`), and at once when an incoming line or command changes its shape (tie, a tool call,

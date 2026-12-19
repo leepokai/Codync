@@ -55,6 +55,12 @@ pub(crate) struct Kept {
     /// The opening of what the agent streamed this turn (`Actor::agent_text`): a limit notice there makes the turn's
     /// refusal a usage limit, also once this turn is taken over.
     pub agent_text: String,
+    /// An Antigravity `"\n⚠ <limit>\n"` chunk held until the turn ends (`Actor::pending_limit_notice`), preserved
+    /// across a host handover so a trailing `end_turn` still triggers fallback (or more content flushes it).
+    pub pending_limit_notice: Option<codync_agent::acp::refusal::LimitNotice>,
+    /// Whether the latest content chunk was an unrecognized Antigravity `"\n⚠ <quota/limit>\n"` notice
+    /// (`Actor::last_chunk_unrecognized_limit`), preserved across a host handover for `turn_finished` analytics.
+    pub last_chunk_unrecognized_limit: bool,
     pub seg: Option<OpenSeg>,
     pub message: Option<String>,
     /// The user's words the turn answers, for its memory notes (`Actor::turn_text`); the messages it answers, all the
@@ -67,6 +73,8 @@ pub(crate) struct Kept {
     pub renamed: Option<codync_agent::mcp_names::Renamed>,
     /// What the agent reported running in the background (a command, a monitor), which it still runs.
     pub background: Vec<crate::hub::TrackedBackgroundTask>,
+    // An upstream v3 row can predate independent reply tracking.
+    #[serde(default)]
     pub independent_turns: HashSet<(Option<String>, String)>,
     pub pending_report: Option<crate::chat::work::PendingReport>,
     /// The session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast mode option:
@@ -84,7 +92,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match (from, value) {
@@ -101,6 +109,14 @@ impl Durable for Kept {
                 row.insert("running".into(), json!(false));
                 row.entry("independent_turns").or_insert_with(|| json!([]));
                 row.entry("pending_report").or_insert(Value::Null);
+                Ok(Value::Object(row))
+            }
+            // Version 2 held no limit notice back: it was in the reply already.
+            (2, Value::Object(mut row)) => {
+                row.entry("independent_turns").or_insert_with(|| json!([]));
+                row.entry("pending_report").or_insert(Value::Null);
+                row.insert("pending_limit_notice".into(), Value::Null);
+                row.insert("last_chunk_unrecognized_limit".into(), json!(false));
                 Ok(Value::Object(row))
             }
             (from, _) => crate::store::no_upgrade(Self::KIND, from),
@@ -419,6 +435,8 @@ mod tests {
             last_text: None,
             turn_notes: Vec::new(),
             agent_text: String::new(),
+            pending_limit_notice: None,
+            last_chunk_unrecognized_limit: false,
             seg: None,
             message: None,
             turn_text: None,
@@ -445,35 +463,79 @@ mod tests {
         assert_eq!(read.cards, ["card-1"], "the cards that stay open");
     }
 
+    #[test]
+    fn pending_limit_notice_and_unrecognized_flag_survive_the_record() {
+        let mut row = kept(None);
+        row.pending_limit_notice = codync_agent::acp::refusal::antigravity_limit_chunk(
+            "antigravity",
+            None,
+            "\n⚠ Individual quota reached. Resets in 3h50m12s.\n",
+        );
+        row.last_chunk_unrecognized_limit = true;
+        let saved = serde_json::to_string(&row).unwrap();
+        let read: Kept = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.pending_limit_notice, row.pending_limit_notice);
+        assert!(read.last_chunk_unrecognized_limit);
+    }
+
     /// A row as each released version wrote it, every field set: it reads (upgraded where older), and the current
     /// version writes back the same.
     #[test]
     fn the_stored_sample_of_every_version_reads_back_whole() {
-        let mut v1: Value =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v1.json")).unwrap();
-        let read: Kept = serde_json::from_value(Kept::upgrade(1, v1.clone()).unwrap()).unwrap();
+        let stored = |sample| serde_json::from_str::<Value>(sample).unwrap();
+        let mut v1 = stored(include_str!("../../../tests/fixtures/durable/actor/v1.json"));
+        let upgraded = Kept::upgrade(2, Kept::upgrade(1, v1.clone()).unwrap()).unwrap();
+        let read: Kept = serde_json::from_value(upgraded).unwrap();
         assert!(!read.running, "v1 rows came from a clean stop");
         assert!(read.independent_turns.is_empty());
         assert!(read.pending_report.is_none());
         v1["running"] = json!(false);
         v1["independent_turns"] = json!([]);
         v1["pending_report"] = Value::Null;
+        v1["pending_limit_notice"] = Value::Null;
+        v1["last_chunk_unrecognized_limit"] = json!(false);
         assert_eq!(serde_json::to_value(&read).unwrap(), v1);
 
-        let mut v2: Value =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
-        let unset = v2.as_object().unwrap().values().filter(|v| v.is_null() || *v == &json!([])).count();
-        assert_eq!(unset, 0, "the sample sets every field");
-        // The deadline uses this process's monotonic clock after reading and can round to a nearby millisecond.
-        v2["pending_report"]["due"].as_i64().expect("a Unix millisecond deadline");
+        let v2 = stored(include_str!("../../../tests/fixtures/durable/actor/v2.json"));
+        let mut sample = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
+        let unset = sample.as_object().unwrap().values().filter(|v| v.is_null() || *v == &json!([])).count();
+        assert_eq!(unset, 0, "the current sample sets every field");
+
+        // The report's deadline uses this process's monotonic clock and can round to a nearby millisecond.
         let due = crate::store::now_ms() + 60_000;
-        v2["pending_report"]["due"] = due.into();
-        let read: Kept = serde_json::from_value(v2.clone()).unwrap();
-        let mut written = serde_json::to_value(&read).unwrap();
-        let written_due = written["pending_report"]["due"].as_i64().unwrap();
-        assert!(written_due.abs_diff(due) <= 1_000, "the report still has its deadline");
-        written["pending_report"]["due"] = due.into();
-        assert_eq!(written, v2);
+        let mut upgraded = Kept::upgrade(2, v2).unwrap();
+        assert!(upgraded["pending_limit_notice"].is_null());
+        assert_eq!(upgraded["last_chunk_unrecognized_limit"], false);
+        for sample in [&mut upgraded, &mut sample] {
+            sample["pending_report"]["due"].as_i64().expect("a Unix millisecond deadline");
+            sample["pending_report"]["due"] = due.into();
+            let read: Kept = serde_json::from_value(sample.clone()).unwrap();
+            let mut written = serde_json::to_value(&read).unwrap();
+            let written_due = written["pending_report"]["due"].as_i64().unwrap();
+            assert!(written_due.abs_diff(due) <= 1_000, "the report still has its deadline");
+            written["pending_report"]["due"] = due.into();
+            assert_eq!(written, *sample);
+        }
+    }
+
+    #[test]
+    fn upstream_rows_without_reply_tracking_still_read() {
+        for (version, sample) in [
+            (2, include_str!("../../../tests/fixtures/durable/actor/v2.json")),
+            (3, include_str!("../../../tests/fixtures/durable/actor/v3.json")),
+        ] {
+            let mut row: Value = serde_json::from_str(sample).unwrap();
+            let fields = row.as_object_mut().unwrap();
+            fields.remove("independent_turns");
+            fields.remove("pending_report");
+            let row = if version == 2 { Kept::upgrade(version, row).unwrap() } else { row };
+            let read: Kept = serde_json::from_value(row).unwrap();
+            assert!(read.running);
+            assert!(read.independent_turns.is_empty());
+            assert!(read.pending_report.is_none());
+            assert_eq!(read.pending_limit_notice.is_some(), version == 3);
+            assert_eq!(read.last_chunk_unrecognized_limit, version == 3);
+        }
     }
 
     #[test]
@@ -489,6 +551,8 @@ mod tests {
             "background",
             "independent_turns",
             "pending_report",
+            "pending_limit_notice",
+            "last_chunk_unrecognized_limit",
         ] {
             old.as_object_mut().unwrap().remove(added);
         }

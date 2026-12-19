@@ -19,7 +19,7 @@ relationship), [overview](../architecture/overview.md#host-owns-the-logic), [per
 [codync-network feature](../features/codync-network.md) and [design](../design/codync-network.md),
 [requests from other computers](network-request-trust.md), [conversations](conversations.md) (decided, not built),
 [groups and replies](../features/groups-and-replies.md), [bot collaboration](../features/bot-collaboration.md),
-[computer use](../features/computer-use.md), [computer use split](computer-use-split.md) (proposed),
+[computer use](../features/computer-use.md), [computer use split](computer-use-split.md) (spike done, not built),
 [remote screen](../features/remote-screen.md), [Codync sandbox](../features/codync-sandbox.md),
 [MCP access](../features/mcp-access.md), [prompt format](../architecture/prompt-format.md),
 [analytics](../features/analytics.md), [compatibility](../reference/compatibility.md). Code read on `dev` at

@@ -418,6 +418,8 @@ impl Actor {
         self.last_text.clone_from(&kept.last_text);
         self.turn_notes.clone_from(&kept.turn_notes);
         self.agent_text.clone_from(&kept.agent_text);
+        self.pending_limit_notice.clone_from(&kept.pending_limit_notice);
+        self.last_chunk_unrecognized_limit = kept.last_chunk_unrecognized_limit;
         self.turn_text.clone_from(&kept.turn_text);
         self.turn_entries.clone_from(&kept.turn_entries);
         self.turn_all_entries.clone_from(&kept.turn_all_entries);
@@ -620,6 +622,8 @@ impl Actor {
             last_text: self.last_text.clone(),
             turn_notes: self.turn_notes.clone(),
             agent_text: self.agent_text.clone(),
+            pending_limit_notice: self.pending_limit_notice.clone(),
+            last_chunk_unrecognized_limit: self.last_chunk_unrecognized_limit,
             seg,
             message: runtime.message,
             turn_text: self.turn_text.clone(),
@@ -830,6 +834,7 @@ mod tests {
         let mut record = json!({
             "turn_notes": [], "agent_text": "", "turn_entries": [], "turn_all_entries": [],
             "background": [], "independent_turns": [], "running": false, "mode_set": false, "cards": [],
+            "last_chunk_unrecognized_limit": false,
         });
         record.as_object_mut().unwrap().append(&mut fields);
         serde_json::from_value(record).unwrap()
@@ -2118,6 +2123,8 @@ mod tests {
         ("turn_notes", Row::Actor("turn_notes")),
         ("sent", Row::Actor("sent")),
         ("agent_text", Row::Actor("agent_text")),
+        ("pending_limit_notice", Row::Actor("pending_limit_notice")),
+        ("last_chunk_unrecognized_limit", Row::Actor("last_chunk_unrecognized_limit")),
         ("perms", Row::Actor("cards")),
         ("asked", Row::Actor("cards")),
         ("kept_cards", Row::Actor("cards")),
@@ -2145,7 +2152,7 @@ mod tests {
     /// A field marked `#[handoff(durable)]` that no row stores, or a row key nothing fills, fails here.
     #[test]
     fn every_durable_field_has_its_place_in_a_row() {
-        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v2.json"));
+        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
         let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v1.json"));
         let mut durable: Vec<&str> = Actor::HANDOFF_DURABLE.iter().chain(Conn::HANDOFF_DURABLE).copied().collect();
         let mut mapped: Vec<&str> = STORED.iter().map(|(field, _)| *field).collect();
@@ -2175,7 +2182,7 @@ mod tests {
         let cfg = turbo_cfg("adopt-restore", &dir, None, false);
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, None).await;
-        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v3.json")).unwrap();
         let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
         let lane = fixture.actor.lane.clone();
         fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
@@ -2204,7 +2211,7 @@ mod tests {
         let cfg = turbo_cfg("adopt-forget", &dir, None, false);
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, Some(false)).await;
-        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v3.json")).unwrap();
         shim::save(&hub.store, &fixture.actor.cfg.id, &kept).expect("saved");
         assert!(shim::left_running(&hub.store, &fixture.actor.cfg.id));
         let conn = fixture.actor.conn.take().expect("connected");
@@ -2231,7 +2238,7 @@ mod tests {
             .add_entry(&lane, EntryKind::Agent, 3, &json!({"text": "Half", "final": false, "author": "bot"}))
             .expect("entry created");
         let mut kept: Kept =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v3.json")).unwrap();
         kept.seg = Some(OpenSeg { kind: SegKind::Text, entry: entry.id.clone(), text: "Half a sentence".into() });
         let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
         fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);

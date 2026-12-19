@@ -1,10 +1,10 @@
-//! *Compact while idle*, per bot: who summarizes an idle chat before its prompt cache goes cold
-//! ([cold rebase](../../../docs/plans/cold-rebase.md#compact-while-idle)). On unless the user turns it off. Where the
-//! agent's own idle compaction runs in the mode Codync drives it in and the user turned it on in the agent's own
-//! config, the agent does it and Codync doesn't; everywhere else Codync does (`agent::bot::compaction`), and the
-//! agent's own is turned off for the process where it is on by default (Claude Code), so no session is compacted
-//! twice. What the user set in the agent's own config wins, and the apps show it as coming from their agent config.
-//! Which agents have one, where it runs and how it's read are the agent crate's (`codync_agent::idle_compaction`).
+//! *Compact while idle*, per bot: whether Codync compacts an idle chat before its prompt cache goes cold
+//! ([cold rebase](../../../docs/plans/cold-rebase.md#compact-while-idle)), always through the agent's own compact
+//! command (`agent::bot::compaction`), or into a new session with a summary where it has none. On unless the user
+//! turns it off. The agents' self-triggered idle compaction stays off in Codync's launch (Claude Code's in its session
+//! settings, OpenCode's for its process), so no session is compacted twice; what the user set for it in the agent's
+//! own config is the switch's value, and the apps show it as coming from their agent config. Which agents have one and
+//! how it's read and kept off are the agent crate's (`codync_agent::idle_compaction`).
 
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
@@ -22,31 +22,42 @@ fn own_key(cfg: &BotConfig) -> String {
 }
 
 /// What the user's own agent config sets for idle compaction of `cfg`'s agent and login, as its last start read it.
-pub fn own(store: &Store, cfg: &BotConfig) -> Option<bool> {
+fn own(store: &Store, cfg: &BotConfig) -> Option<bool> {
     store.kv_get(&own_key(cfg)).and_then(|v| v.parse().ok())
 }
 
-/// Whether Codync compacts the bot's idle chats itself: on (the user's own agent config, else the bot's switch), and
-/// not left to the agent's own.
-pub fn codync_compacts(store: &Store, cfg: &BotConfig) -> bool {
-    let own = own(store, cfg);
-    own.unwrap_or(cfg.idle_compaction) && !idle_compaction::agents_own_runs(&cfg.backend, own)
+/// Whether Codync compacts the bot's idle chats: the user's own agent config, else the bot's switch.
+pub fn on(store: &Store, cfg: &BotConfig) -> bool {
+    own(store, cfg).unwrap_or(cfg.idle_compaction)
 }
 
-/// The bot's `idleCompaction` and `idleCompactionFrom` (`agent` where the user's own agent config decides).
-pub fn wire(store: &Store, cfg: &BotConfig) -> (Value, Value) {
+/// What the apps show of it: `idleCompaction` (on or off), `idleCompactionFrom` (`agent` where the user's own agent
+/// config decides) and `idleCompactionVia` (the agent's own command Codync runs, or null where it lists none and
+/// Codync starts a new session with a summary).
+pub fn wire(store: &Store, cfg: &BotConfig) -> [(&'static str, Value); 3] {
     let own = own(store, cfg);
-    (own.unwrap_or(cfg.idle_compaction).into(), own.map_or(Value::Null, |_| "agent".into()))
+    let via = crate::agent::bot::compact_command(store, cfg);
+    [
+        ("idleCompaction", own.unwrap_or(cfg.idle_compaction).into()),
+        ("idleCompactionFrom", own.map_or(Value::Null, |_| "agent".into())),
+        ("idleCompactionVia", via.into()),
+    ]
 }
 
-/// Reads what the user's own agent config sets, before a launch, for [`own`] and the agent's options.
-/// An agent with no idle compaction of its own clears what an earlier agent of the bot's had set.
-pub async fn read(hub: &Hub, cfg: &BotConfig, env: &[(String, String)]) {
-    let own = if idle_compaction::native(&cfg.backend).is_some() {
+/// [`wire`]'s fields where the bot shows no switch: all null.
+pub fn hidden() -> [(&'static str, Value); 3] {
+    ["idleCompaction", "idleCompactionFrom", "idleCompactionVia"].map(|key| (key, Value::Null))
+}
+
+/// Before a launch: reads what the user's own agent config sets, for [`own`], then keeps the agent's self-triggered
+/// idle compaction off for the process (`env`). An agent with no idle compaction of its own clears what an earlier
+/// agent of the bot's had set.
+pub async fn apply(hub: &Hub, cfg: &BotConfig, env: &mut Vec<(String, String)>) {
+    let own = if idle_compaction::has_own(&cfg.backend) {
         let claude = crate::agent::project_settings::claude_home(&hub.store, cfg);
-        let (backend, cwd, env) = (cfg.backend.clone(), cfg.cwd.clone(), env.to_vec());
+        let (backend, cwd, read_env) = (cfg.backend.clone(), cfg.cwd.clone(), env.clone());
         let read = tokio::task::spawn_blocking(move || {
-            idle_compaction::users_own(&backend, &env, std::path::Path::new(&cwd), claude.as_ref())
+            idle_compaction::users_own(&backend, &read_env, std::path::Path::new(&cwd), claude.as_ref())
         })
         .await;
         read.ok().flatten()
@@ -60,6 +71,7 @@ pub async fn read(hub: &Hub, cfg: &BotConfig, env: &[(String, String)]) {
     if let Err(error) = saved {
         tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't record the agent's own idle compaction");
     }
+    idle_compaction::keep_off(&cfg.backend, env);
 }
 
 #[cfg(test)]
@@ -78,34 +90,47 @@ mod tests {
     }
 
     #[test]
-    fn codync_compacts_unless_the_agents_own_does_or_the_user_turned_it_off() {
+    fn the_switch_or_the_users_own_config_decides_and_codync_runs_the_agents_own_command() {
         let store = store();
-        assert!(codync_compacts(&store, &bot("claude", true)));
-        assert!(!codync_compacts(&store, &bot("claude", false)));
-        assert_eq!(wire(&store, &bot("claude", true)), (json!(true), Value::Null));
+        let shown = |cfg: &BotConfig| wire(&store, cfg).map(|(_, v)| v);
+        assert_eq!(shown(&bot("claude", true)), [json!(true), Value::Null, json!("/compact")]);
+        assert_eq!(shown(&bot("codex", false)), [json!(false), Value::Null, json!("/compact")], "said while off too");
+        assert_eq!(shown(&bot("gemini", true)), [json!(true), Value::Null, Value::Null], "a new session instead");
 
         let claude = bot("claude", false);
         store.kv_set(&own_key(&claude), "true").expect("kv");
-        assert!(codync_compacts(&store, &claude), "Claude Code's own doesn't run in stream-json");
-        assert_eq!(wire(&store, &claude), (json!(true), json!("agent")));
+        assert!(on(&store, &claude), "the user's own config wins, and Codync runs it");
+        assert_eq!(shown(&claude), [json!(true), json!("agent"), json!("/compact")]);
 
         let opencode = bot("opencode", true);
-        assert!(codync_compacts(&store, &opencode), "its own is off by default");
         store.kv_set(&own_key(&opencode), "true").expect("kv");
-        assert!(!codync_compacts(&store, &opencode), "never both on one session");
+        assert!(on(&store, &opencode), "on through Codync's run, never the agent's own");
         store.kv_set(&own_key(&opencode), "false").expect("kv");
-        assert!(!codync_compacts(&store, &opencode), "the user's own off wins");
-        assert_eq!(wire(&store, &opencode), (json!(false), json!("agent")));
+        assert!(!on(&store, &opencode), "the user's own off wins");
+        assert_eq!(shown(&opencode)[..2], [json!(false), json!("agent")]);
     }
 
     #[tokio::test]
     async fn an_agent_without_its_own_clears_what_the_last_one_set() {
         let hub = crate::chat::calls::context::tests::hub();
-        let codex = BotConfig { idle_compaction: true, ..bot("codex", true) };
+        let codex = bot("codex", true);
         hub.store.kv_set(&own_key(&codex), "false").expect("kv");
-        read(&hub, &codex, &[]).await;
+        apply(&hub, &codex, &mut Vec::new()).await;
         assert_eq!(own(&hub.store, &codex), None);
-        assert!(codync_compacts(&hub.store, &codex));
-        assert_eq!(wire(&hub.store, &codex), (json!(true), Value::Null));
+        assert!(on(&hub.store, &codex));
+    }
+
+    #[tokio::test]
+    async fn opencodes_own_is_read_as_the_users_and_kept_off_for_the_process() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let opencode = bot("opencode", false);
+        let mut env = vec![("OPENCODE_FLAGS".to_owned(), "idle_compaction".to_owned())];
+        apply(&hub, &opencode, &mut env).await;
+        assert_eq!(own(&hub.store, &opencode), Some(true), "the user's value, read before it's kept off");
+        assert!(on(&hub.store, &opencode));
+        let value = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        assert_eq!(value("OPENCODE_FLAGS").as_deref(), Some(""));
+        let config: Value = serde_json::from_str(&value("OPENCODE_CONFIG_CONTENT").expect("config")).expect("json");
+        assert_eq!(config["experimental"]["idle_compaction"], json!(false));
     }
 }

@@ -35,7 +35,7 @@ export function CompactionMenu({ selection, sizes, own, pick, idle = null, warm 
   const tooltip = compactionTooltip(choice, selection !== null, switches, tr)
   return (
     <DropdownMenu title={tooltip} className={className}
-      items={() => compactionMenu(selection, sizes, pick, () => onCustom(typeof selection === 'number' ? String(selection / 1000) : ''), switches)}>
+      items={() => compactionMenu(selection, sizes, pick, () => onCustom(typeof selection === 'number' ? String(selection / 1000) : ''), switches, tr)}>
       {children(compactionShown({ selection, own }, tr))}
     </DropdownMenu>
   )

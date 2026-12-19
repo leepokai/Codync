@@ -99,10 +99,11 @@ onFlowComplete:
     file: compaction.js
     env:
       STORED: "off"
-# Below a divider, the bot's cache switches: Compact while idle, on by default, and no Keep the cache warm for an agent
-# that sends no keep-warm pings; a tap turns it off and the host keeps that.
+# Below a divider, the bot's cache switches: Compact while idle, on by default and saying what runs, and no Keep the
+# cache warm for an agent that sends no keep-warm pings; a tap turns it off and the host keeps that.
 - tapOn: "Summarize long chats.*"
 - assertVisible: "Compact while idle.*"
+- assertVisible: "On · .*"
 - assertNotVisible: "Keep the cache warm.*"
 - takeScreenshot: compaction-switches
 - tapOn: "Compact while idle.*"

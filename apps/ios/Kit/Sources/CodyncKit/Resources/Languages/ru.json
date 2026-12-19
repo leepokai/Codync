@@ -3091,7 +3091,8 @@
   "Computer offline": "Компьютер не в сети",
   "Checking computer access": "Проверка доступа к компьютеру",
   "Compact while idle": "Сжимать в простое",
-  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Рекомендуется. Сжимает длинный чат до истечения его кэша, чтобы следующее сообщение стоило меньше.",
+  "On · Codync runs {agent}'s own {command}": "Включено · Codync запускает {command} агента {agent}",
+  "On · a new session with a summary": "Включено · новый сеанс с кратким содержанием",
   "Keep the cache warm": "Держать кэш активным",
   "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Рекомендуется выключить. Агент сам отправляет запросы, чтобы кэш не истёк, и расходует ваш тариф.",
   "From your agent's settings": "Из настроек вашего агента"

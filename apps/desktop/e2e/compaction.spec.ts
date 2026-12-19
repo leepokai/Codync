@@ -239,31 +239,33 @@ test("the chat's model panel switches Compact while idle, and a Claude bot has n
   const { browser, page } = await attach()
   const name = `Summarize idle e2e ${Date.now()}`
   let botId: string | undefined
-  type Switches = { idleCompaction: boolean | null; cacheWarming: boolean | null; cacheWarmingFrom: string | null }
+  type Switches = { idleCompaction: boolean | null; idleCompactionVia: string | null; cacheWarming: boolean | null; cacheWarmingFrom: string | null }
   const switches = async () => (await api<{ bot: Switches }>(page, 'updateBot', { id: botId })).bot
   try {
     const bot = (await api<{ bot: Bot & Switches }>(page, 'createBot', { name, backend: 'claude', connectors: [], skills: [], notify: false })).bot
     botId = bot.id
     expect(bot.idleCompaction, 'on by default').toBe(true)
+    expect(bot.idleCompactionVia, "Claude Code's own command").toBe('/compact')
     expect(bot.cacheWarming, 'Claude Code sends no keep-warm pings').toBeNull()
     expect(bot.cacheWarmingFrom).toBeNull()
     await page.locator('.roster-row', { hasText: name }).click()
     await page.locator('.thread-option[title="Model"]').click()
     const menu = page.locator('.model-picker[data-open] .model-picker-compaction')
-    await expect(menu).toHaveAttribute('title', /\nCompact while idle: On$/)
+    await expect(menu).toHaveAttribute('title', /\nCompact while idle: On · Codync runs .+'s own \/compact$/)
     await menu.click()
     const idle = menuRow(page, 'Compact while idle')
     await expect(idle).toHaveAttribute('aria-checked', 'true')
-    await expect(idle).toContainText('Recommended.')
+    await expect(idle).toContainText(/On · Codync runs .+'s own \/compact/)
     await expect(menuRow(page, 'Keep the cache warm')).toHaveCount(0)
     await idle.click()
     await expect.poll(async () => (await switches()).idleCompaction).toBe(false)
     await expect(menu).toHaveAttribute('title', /\nCompact while idle: Off$/)
     await menu.click()
     await expect(idle).toHaveAttribute('aria-checked', 'false')
+    await expect(idle).toContainText('Off')
     await idle.click()
     await expect.poll(async () => (await switches()).idleCompaction).toBe(true)
-    await expect(menu).toHaveAttribute('title', /\nCompact while idle: On$/)
+    await expect(menu).toHaveAttribute('title', /\nCompact while idle: On · Codync runs .+'s own \/compact$/)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

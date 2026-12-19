@@ -157,7 +157,11 @@ that was off learns of a removal.
 - A computer that wakes from sleep drops the connections it kept (the others gave them up meanwhile) and opens new
   ones within seconds, so letters don't wait on a dead one.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
-  that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). A reply
+  that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). Letters
+  reach a computer in the order they were sent: a new one goes after those still waiting for it. Stop on a request
+  whose letter still waits takes the letter back, so the other computer never starts work nobody waits for; only a
+  letter already on its way at that moment, as that computer answers again, may still arrive, and its answer then
+  shows in the chat as a note (`network_failed` `taken_back_answered`). A reply
   reaches its request even when the asking bot was renamed or hidden meanwhile. The chain's hop count travels
   across computers (replies carry it back, one more handoff each), and the receiving computer enforces its own budgets:
   8 handoffs per chain (unlike a chain between one computer's bots, which has no hop limit, only the
@@ -447,28 +451,19 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 
 ### Ceilings: `auto` and `ask`
 
-A letter that came in under a ceiling carries it (`Message::access`), and the turn that works on its text runs
-under it (`chat::team::Ceilings`, the one place that says which ceiling a bot works under, keyed by whoever's turn
-runs): the request's turn, and for an answer to one of this computer's own requests, the turn that reads it (answers
-waiting together share a turn only at the same level, so one that can't start takes no other bot's answer with it).
-A request is a turn of the recipient's chat in its conversation with the sender, held to the request's ceiling from
-the turn's start. An answer is a turn where the sender asked: its own chat or a conversation. An answer that gets past
-a `deny` rule comes in at `ask`. The ceiling stands until the next thing in that chat's queue, past the turn's end.
-
-**Only the turn that handles its text is held** (`Hold::away`), as for a message on this computer: the user's own
-messages in that conversation start free turns, and a freer turn there reads that a held message is in the room,
-never its words ([message levels](../architecture/permissions.md#message-levels)). The level is kept with the
-message: a request's record keeps it, and an answer's level is kept on the request it answers, so a host restart
-relays a waiting answer at the level it came in at, and a turn held this way that resumes goes on held (a request
-whose turn was running ends failed, as every request does over a restart). A record from elsewhere that
-keeps no level, or a word this host doesn't know, is held as `ask`. A turn held this way can't call `message_bot`,
-`ask_chat` or `answer_thread`, so what a less trusted computer asked stops there. The conversation begins as a copy of
-the user's chat only while the newest request or answer heard from that computer came in at `allow`
-(`team::conversation::limited`), and the line the recipient's own chat gets about a held request doesn't quote it.
-Work such a turn left running in the background stays held until the next thing in the bot's queue, which a message
-from the user also is (holding it until it ends is the next stage). What that computer said stays in the
-conversation's session, so a later free turn there can act on it, as with an outside app's words: set a computer
-other people can run code on to `ask` or `deny`, or give the bots it reaches a mode that asks first.
+A letter that came in under a ceiling carries it (`Message::access`). It is a message of the bot's
+[conversation](../plans/conversations.md) with the sender, and the bot answers it from its **side session** there: a
+fork of its chat (at every level, the user's decision: the shared prefix keeps the prompt cache warm, and a less-trusted
+computer may hear of the chat). **Every turn of that side session is held** to the level this computer's rules give
+the sender, read again at each turn (`team::conversation::level`, `Actor::side_hold`): requests, answers, the user's own
+words there and the turns its agent starts by itself after background work alike. A rule raised or lowered applies from
+the side session's next turn; nothing about the level is stored, so a restart reads the rules again. A rule that can't
+be read (a network left, a row an older host kept without the sender's name) holds as `ask`, and so does `deny` for an
+answer that gets past it. The bot's private chat is never held: an answer below `allow` to what the chat asked goes to
+the bot's side session in that conversation, never into the chat (`team::send_reply`), and the line the chat gets about
+a held request doesn't quote it. A held side session may message this computer's bots and threads: the conversation it
+opens keeps its level as a floor (`Conversation::floor`), so the words never reach a freer session. A letter to another
+computer from a held turn is still refused, since the level doesn't travel with it yet.
 
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|

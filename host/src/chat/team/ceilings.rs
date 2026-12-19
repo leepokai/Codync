@@ -12,11 +12,15 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// The only host tools a bot under a ceiling may call: each reads, or speaks to the user in this turn. Anything else
-/// (a routine, background work, a follow-up, a message to another bot, the bot's instructions, skills, fallbacks or
-/// memory, a dev server, the team) could act later or elsewhere without the ceiling, so it is refused, and so is any
-/// tool added after this list: a new tool is held until it is listed here.
-const UNDER_CEILING: [&str; 22] = [
+/// The only host tools a bot under a ceiling may call: each reads, speaks to the user in this turn, or messages another
+/// bot or thread, which carries the turn's level on (docs/plans/conversations.md#sending-on-from-a-held-side-session).
+/// Anything else (a routine, background work, a follow-up, the bot's instructions, skills, fallbacks or memory, a dev
+/// server, the team) could act later or elsewhere without the ceiling, so it is refused, and so is any tool added
+/// after this list: a new tool is held until it is listed here.
+const UNDER_CEILING: [&str; 25] = [
+    "ask_chat",
+    "answer_thread",
+    "message_bot",
     "send_message",
     "send_file",
     "request_decision",
@@ -42,11 +46,6 @@ const UNDER_CEILING: [&str; 22] = [
     "remote_grep",
 ];
 
-/// Messaging tools allowed in a turn held by its thread's own level or a message's level (not by words from elsewhere,
-/// [`Hold::away`]): each carries the turn's level on (`docs/plans/trust-domains.md`), `message_bot`
-/// only to this computer's bots.
-const MESSAGING_UNDER_CEILING: [&str; 3] = ["ask_chat", "answer_thread", "message_bot"];
-
 /// Whether a network rule leaves a bot free to use a mode that asks nothing, including Antigravity's Turbo.
 pub fn access_allows_automatic_approval(access: Access) -> bool {
     access == Access::Allow
@@ -67,21 +66,10 @@ pub struct Hold {
     /// This computer's own row (`access::local_level`), for a message from another of its bots or threads: it holds the
     /// turn that handles the message and nothing that turn sends on, which the row holds again where it applies.
     pub row: Access,
-    /// Held by another party's words from elsewhere (another computer, an app ⇄ bot conversation, a session or a cloud
-    /// assistant): [`MESSAGING_UNDER_CEILING`] stay refused, so what is asked there stops there. It holds this turn
-    /// alone, as every hold does, and a restart resumes it held (`Inflight`).
-    pub away: bool,
 }
 
 impl Hold {
-    pub const FREE: Self =
-        Self { own: Access::Allow, said: Access::Allow, carried: Access::Allow, row: Access::Allow, away: false };
-
-    /// Held to `access` by another party's words from elsewhere ([`Self::away`]): what the turn sends on carries it.
-    pub const fn away(access: Access) -> Self {
-        let carried = Self::clamp_ceiling(access);
-        Self { carried, away: !matches!(carried, Access::Allow), ..Self::FREE }
-    }
+    pub const FREE: Self = Self { own: Access::Allow, said: Access::Allow, carried: Access::Allow, row: Access::Allow };
 
     /// Clamps `Access::Deny` to `Access::Ask` so a message/thread hold never fails open as unheld.
     const fn clamp_ceiling(access: Access) -> Access {
@@ -120,7 +108,6 @@ impl Hold {
             said: stricter(self.said, other.said),
             carried: stricter(self.carried, other.carried),
             row: stricter(self.row, other.row),
-            away: self.away || other.away,
         }
     }
 
@@ -133,10 +120,9 @@ impl Hold {
         crate::access::stricter(self.own, self.carried)
     }
 
-    /// What holds the turn another bot's answer held to `self` is read in: its level as a message's, and the row; an
-    /// answer from elsewhere stays one ([`Self::away`]).
+    /// What holds the turn another bot's answer held to `self` is read in: its level as a message's, and the row.
     pub fn of_answer(self) -> Self {
-        Self { away: self.away, ..Self::message(self.without_row()).with_row(self.row) }
+        Self::message(self.without_row()).with_row(self.row)
     }
 
     /// Whether `self` is already at least as strict as `other` in every part: then a message requiring `other` may
@@ -149,9 +135,9 @@ impl Hold {
             && stricter(self.access(), other.row) == self.access()
     }
 
-    /// Whether this hold came from a message (or report/question), not a conversation rule.
+    /// Whether this hold came from a message (or report/question).
     pub fn is_from_message(self) -> bool {
-        !self.away && crate::access::stricter(self.carried, self.row).is_ceiling()
+        crate::access::stricter(self.carried, self.row).is_ceiling()
     }
 }
 
@@ -166,10 +152,10 @@ pub struct Ceilings {
 }
 
 impl Ceilings {
-    /// Holds `bot` to `access` as another computer's words do ([`Hold::away`]).
+    /// Holds `bot` to `access`, as a side session held by its conversation is.
     #[cfg(test)]
     pub fn set(&self, bot: &str, access: Access) {
-        self.hold(bot, Hold::away(access));
+        self.hold(bot, Hold::message(access));
     }
 
     /// [`Self::set`], its two parts apart. `Allow` and `Deny` hold no turn ceiling and clear any entry.
@@ -247,15 +233,12 @@ impl Ceilings {
         access_allows_automatic_approval(self.access(bot))
     }
 
-    /// Refuses `tool` to a bot under a ceiling unless it is one of [`UNDER_CEILING`] (or, unless words from elsewhere
-    /// hold it, one of [`MESSAGING_UNDER_CEILING`]).
+    /// Refuses `tool` to a bot under a ceiling unless it is one of [`UNDER_CEILING`].
     pub fn check_tool(&self, bot: &str, tool: &str) -> Result<()> {
-        let hold = self.held(bot);
-        if !hold.access().is_ceiling() {
+        if !self.holds(bot) {
             return Ok(());
         }
-        let allowed = UNDER_CEILING.contains(&tool) || (!hold.away && MESSAGING_UNDER_CEILING.contains(&tool));
-        if !allowed {
+        if !UNDER_CEILING.contains(&tool) {
             bail!(
                 "{tool} isn't available in this turn: the user's access rules hold it to a lower level because of where the \
                  message it handles came from, and only reading and answering the user are. Tell the user what you would \
@@ -349,6 +332,7 @@ mod tests {
     fn the_tools_allowed_under_a_ceiling_exist() {
         let offered: Vec<String> = [
             crate::mcp::chat_tools(crate::mcp::ChatOf::Bot),
+            crate::mcp::chat_tools(crate::mcp::ChatOf::Thread),
             crate::routines::tools(),
             crate::chat::team::tools(),
             crate::chat::manage::tools(),
@@ -390,9 +374,9 @@ mod tests {
     fn a_ceiling_holds_every_tool_but_reading_and_answering_until_it_is_lifted() {
         let ceilings = Ceilings::default();
         ceilings.set("a", Access::Ask);
-        let refused = ceilings.check_tool("a", "message_bot").expect_err("its text would travel on");
+        assert!(ceilings.check_tool("a", "message_bot").is_ok(), "what it sends carries the level on");
+        let refused = ceilings.check_tool("a", "a_tool_added_later").expect_err("held until it is listed");
         assert!(refused.to_string().contains("the user's access rules hold it"), "{refused}");
-        assert!(ceilings.check_tool("a", "a_tool_added_later").is_err(), "held until it is listed");
         let refused = ceilings.check_tool("a", "save_routine").expect_err("it would run without the ceiling");
         assert!(refused.to_string().contains("save_routine isn't available"), "{refused}");
         assert!(ceilings.check_tool("a", "list_routines").is_ok(), "reading changes nothing");
@@ -409,8 +393,8 @@ mod tests {
         ceilings.hold("t", Hold::thread(Access::Ask, Access::Allow));
         assert_eq!((ceilings.access("t"), ceilings.carried("t")), (Access::Ask, Access::Allow));
         assert!(!ceilings.held("t").is_from_message());
-        // Messaging tools are allowed under a thread/message hold, refused under words from elsewhere.
-        for tool in MESSAGING_UNDER_CEILING {
+        // Messaging tools are allowed under every hold: what they send carries its level on.
+        for tool in ["ask_chat", "answer_thread", "message_bot"] {
             assert!(ceilings.check_tool("t", tool).is_ok(), "{tool}");
         }
         assert!(ceilings.check_tool("t", "save_routine").is_err());
@@ -419,15 +403,11 @@ mod tests {
         assert_eq!((ceilings.access("t"), ceilings.carried("t")), (Access::Auto, Access::Auto));
         assert!(ceilings.held("t").is_from_message());
         assert!(ceilings.check_tool("t", "ask_chat").is_ok());
-        // Another computer's words hold it and block messaging tools.
+        // A side session held by its conversation: what it answers or tells others goes at that level, one bot further.
         ceilings.set("t", Access::Ask);
         assert_eq!(ceilings.carried("t"), Access::Ask);
-        // What it answers or tells others goes at that level too, one bot further.
         assert_eq!((ceilings.answers_at("t"), ceilings.passes_on("t")), (Access::Ask, Access::Ask));
-        assert!(!ceilings.held("t").is_from_message());
-        for tool in MESSAGING_UNDER_CEILING {
-            assert!(ceilings.check_tool("t", tool).is_err(), "{tool}");
-        }
+        assert!(ceilings.check_tool("t", "message_bot").is_ok());
         // `covers`: a freer turn never covers a stricter hold; a stricter turn covers a freer one.
         assert!(!Hold::FREE.covers(Hold::message(Access::Ask)));
         assert!(Hold::message(Access::Ask).covers(Hold::FREE));

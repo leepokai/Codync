@@ -19,9 +19,10 @@ These go into the shared names table ([file structure](../architecture/file-stru
 
 ## Sources this plan relies on
 
-- [Idle stop and the prompt cache](idle-and-prompt-cache.md): the idle stop (`host/src/agent/bot/lifecycle.rs`), the
-  background-work hold (`host/src/agent/bot/background_work.rs`), and idle compaction (`host/src/agent/bot/compaction.rs`,
-  `codync_mem::compaction::while_idle`), which the rebase replaces.
+- [Idle stop and the prompt cache](idle-and-prompt-cache.md): `CacheTtl` (`host/crates/memory/src/cache_ttl.rs`, which
+  replaced `CacheLife`), `Actor::cache_ttl` (`host/src/agent/bot/cache_ttl.rs`), the idle stop
+  (`host/src/agent/bot/lifecycle.rs`), the background-work hold (`host/src/agent/bot/background_work.rs`), and idle
+  compaction (`host/src/agent/bot/compaction.rs`, `codync_mem::compaction::while_idle`), which the rebase replaces.
 - `codync_agent::compaction::command` (the agent's compact command: `/compact`, `/compress` or `/summarize` from the
   commands it lists, Kilo's unlisted `/compact`; Claude Code's and Codex's through their native adapters) and
   `agent::fallback::carry` (the summary a new session is seeded with).
@@ -322,11 +323,12 @@ The rule, the idle stop, idle compaction and rollover all key off one per-sessio
   that gap. One that wrote its context in full lowers `cold_after` to it only when its prefix was the one the last
   turn sent (no rebase, tool, server, model or compaction change in between, by the session's prefix fingerprint):
   a changed prefix writes in full whatever the TTL;
-- `source`: `usage` (the turn's own usage says what it wrote), `limits` (the account's state says), `setting` (what
-  the agent was started with: `CLAUDE_CODE_PROMPT_CACHE_TTL`, `PI_CACHE_RETENTION`, Qwen's `cacheRetention`,
-  OpenCode's `cache.ttl`, Codex's `prompt_cache_ttl`), `default` (the provider's documented default for the model),
-  `observed` (`CacheLife::observed`, as today), `bound` (the longest the provider documents keeping anything, where it
-  documents one: 24 hours for OpenAI's extended retention and Gemini's implicit cache), or unknown;
+- `source` (**built**, `codync_mem::cache_ttl::Source`): `usage` (the turn's own usage says what it wrote), `limits`
+  (the account's state says), `setting` (Claude Code's `FORCE_PROMPT_CACHING_5M`, `CLAUDE_CODE_PROMPT_CACHE_TTL`,
+  `ENABLE_PROMPT_CACHING_1H`; pi's `PI_CACHE_RETENTION`, Qwen's `cacheRetention` and OpenCode's `cache.ttl` depend on
+  the model the user picked, and Codex's `prompt_cache_ttl` is internal, set by nothing, so those are learned from
+  turns instead), `default` (the provider's documented range, its longest as `cold_after`: Codex 30 minutes to a
+  day, Kimi five minutes, Claude Code by its sign-in), `observed` (learned from turns), or `unknown`;
 - `last_call`: the end of the session's last model call (its last turn's end), which a hit or write refreshes.
 
 The expiry the [words](#words) name is `last_call + cold_after`: past it, the cache is gone. Per session, not per bot, since a thread, a group chat and the chat each have their own
@@ -347,13 +349,17 @@ prefix. Each signal, best first:
    ([Claude Code prompt caching](https://code.claude.com/docs/en/prompt-caching)). It moves `life` to `FiveMinutes`
    as soon as it arrives, before the turn's usage confirms it (unverified: that `isUsingOverage` lines up exactly
    with the five-minute TTL). No other agent's account state was found to say this.
-3. **The agent's setting**, read from what Codync starts it with (its environment and config), where the agent lets
-   the TTL be set. Codync sets none of them ([idle and prompt cache, open question 7](idle-and-prompt-cache.md#open-questions)).
+3. **The agent's setting**, read from what Codync starts it with (its environment), where the agent lets the TTL be
+   set and it doesn't depend on the model (Claude Code's, above). Codync sets none of them ([idle and prompt cache, open question 7](idle-and-prompt-cache.md#open-questions)).
 4. **The provider's default for the model**: OpenAI GPT-5.6+ at least 30 minutes (Codex sends no TTL), Anthropic's
    ephemeral marker without a `ttl` five minutes (OpenCode, Kilo, goose, Cline, pi, Vibe on Claude), CodeBuddy's own
-   models an hour, Junie's default OpenAI model 24 h, Kimi five minutes ([every agent](#every-agent)).
+   models an hour, Junie's default OpenAI model 24 h, Kimi five minutes ([every agent](#every-agent)). Built where the agent's provider is fixed (Codex, Kimi; Claude Code by its sign-in): where it follows the model the user picks (the Anthropic-marker agents, CodeBuddy, Junie), the session learns it from its turns.
 5. **Observed** (today's rule, from turns 6–55 minutes apart): for agents that report cache reads, where nothing
-   above applies (Copilot, Amp, Droid, Mistral Vibe, Qoder, MiniMax, Cortex, Poolside, Devin).
+   above applies (Copilot, Amp, Droid, Mistral Vibe, Qoder, MiniMax, Cortex, Poolside, Devin). The gap is the pause
+   before the turn (the last turn's end to this one's start); a session's first turn has none and teaches only what
+   its usage says. Limit: a turn's usage sums its model calls, so a turn whose first call found the cache gone and
+   whose later calls read what it rewrote can still count as mostly read, raising `warm_for` to that pause; only
+   per-call usage would settle it, and no agent reports that over ACP.
 6. **Bound**, where the provider documents a longest life (24 hours: OpenAI's extended retention, Gemini's implicit
    cache). Otherwise `cold_after` stays unknown: Cursor, Auggie, Kiro, Doubao and Grok report no cache figures and
    document no TTL, and DeepSeek's disk cache can last days. An unknown `cold_after` is never a guess: the rebase
@@ -382,7 +388,8 @@ Consumers:
   starts over only once the cache is surely gone), falling back to today's five minutes where nothing is known, as
   now. Both move from the per-bot `cache.life.<bot>` to the per-session record, and the old key goes (no legacy key
   kept).
-- **Turn usage log** (`turn usage` in `host.log`) adds `life` and `source`.
+- **Turn usage log** (**built**: `turn usage` in `host.log`) adds `life_min` (the session's `warm_for` after the
+  turn, in minutes) and `source`, in the bot's own chat.
 
 ## Analytics
 

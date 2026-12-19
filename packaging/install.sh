@@ -63,13 +63,27 @@ place() {
   cp "$1" "$2.new" && chmod 755 "$2.new" && mv -f "$2.new" "$2"
 }
 
+# Says what this system lacks for Remote screen, which is optional.
+screen_note() {
+  if missing=$("$1" --check 2>"$TMP/screen-check"); then return 0; fi
+  if grep -q 'version `GLIBC_' "$TMP/screen-check"; then
+    say "Remote screen won't run here: it needs Ubuntu 22.04, Debian 12 or newer (glibc 2.34). Everything else works."
+  else
+    say "Optional: to see this computer's screen from your phone, install ${missing:-GStreamer 1.20 or newer}."
+  fi
+}
+
 install_host() {
   name=codync-host-$OS-$ARCH
   fetch "$name.tar.gz"
   tar xzf "$TMP/$name.tar.gz" -C "$TMP"
   place "$TMP/$name/codync-host" "$BIN_DIR/codync-host"
-  # Linux: the Remote screen helper, which the host starts from beside itself.
-  if [ -f "$TMP/$name/codync-screen" ]; then place "$TMP/$name/codync-screen" "$BIN_DIR/codync-screen"; fi
+  # Linux: the Remote screen helper, which the host starts from beside itself. It may not run here: the host does
+  # without it, and asks it why to tell the apps, so it is installed either way.
+  if [ -f "$TMP/$name/codync-screen" ]; then
+    place "$TMP/$name/codync-screen" "$BIN_DIR/codync-screen"
+    screen_note "$BIN_DIR/codync-screen"
+  fi
   # Linux: the computer-use driver bots act through, also started from beside the host.
   if [ -f "$TMP/$name/cua-driver" ]; then place "$TMP/$name/cua-driver" "$BIN_DIR/cua-driver"; fi
   say "Installed $("$BIN_DIR/codync-host" --version) to $BIN_DIR"

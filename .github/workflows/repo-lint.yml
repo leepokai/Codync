@@ -36,6 +36,7 @@ jobs:
       - run: |
           node tools/repo-lint-test.mjs
           node tools/commit-msg-test.mjs
+          node tools/install-sh-test.mjs
           node tools/hooks/bash-guard-test.mjs
           node tools/hooks/edit-guard-test.mjs
           node tools/issue-triage-clean-test.mjs

@@ -1,6 +1,6 @@
 # Computer use and remote screen, split
 
-Proposed 2026-12-12; the maintainer asked for all of it on 2026-12-19. Phase 0 (the spike) ran that day: [what it found](#phase-0-what-the-spike-found) changed the portal part below. No product code is written yet. [What was decided](#decisions) is at the end. Today one helper, Codync Screen, does two different jobs on Linux and macOS, and the host ties them together with one switch. This plan pulls them apart:
+Proposed 2026-12-12; the maintainer asked for all of it on 2026-12-19. Phase 0 (the spike) ran that day: [what it found](#phase-0-what-the-spike-found) changed the portal part below. **Built**, all phases but publishing the crate ([decision 4](#decisions)); how it works now is in [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md), and this page stays as the record of why. Before it, one helper, Codync Screen, did two different jobs on Linux and macOS, and the host tied them together with one switch. This plan pulled them apart:
 
 - **A. Computer use**: bots control the computer. Light: one screenshot at a time, click and type, the focused field, a window or accessibility tree.
 - **B. Remote screen**: people view and control the computer from a phone or the desktop app. Heavy: live capture, H.264 encoding, WebRTC (GStreamer and PipeWire on Linux, ScreenCaptureKit and VideoToolbox on macOS).
@@ -98,7 +98,7 @@ Stays in the host: the `computer` MCP tool list per backend, plan threads look-o
 
 - `apps/screen-linux` (`codync-screen`) keeps capture, encoding, WebRTC, signaling, stats, the X11 shared `ximagesrc`, viewer input parsing and letting go of a leaving viewer's held buttons (`Held`, `release_held` in `main.rs`). `uiTree`, `openApp` and `a11y.rs` leave for `codync-computer::atspi` in the host.
   - Its modules split the same way: `control/` (the portal session, a bot's still, input; calls into `codync-computer::{portal,input}`) and `viewer/` (capture pipelines, encoding, WebRTC, signaling, stats). `control/` doesn't use `viewer/`; both take frames from one small `source` module. `screenshot` and `input` stay requests, typed by the protocol.
-- It becomes optional everywhere but on GNOME and KDE: the host runs fine without it, and the capability says "remote screen: unsupported, helper missing / GStreamer missing (plugin) / too old a system". `install.sh`, Homebrew and `codync-host update` install it when it can run, and skip it with a reason when it can't.
+- It becomes optional everywhere but on GNOME and KDE: the host runs fine without it, and the capability says "remote screen: unsupported, helper missing / GStreamer missing (plugin) / too old a system". `install.sh`, Homebrew and `codync-host update` put it beside the host all the same (Built): it is what says why it can't run, and a GStreamer installed later makes it work without installing Codync again. `install.sh` says what is missing, and that it is optional.
 - `apps/screen-macos` keeps its behavior: Screen Recording and Accessibility owner, cua-driver starter, AX focused field, capture and WebRTC. Only its protocol decoding gets a fixture test.
 
 ### Why Codync Screen holds the macOS grants
@@ -232,7 +232,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 | 3 | 2. The crate (Built) | 1 | Medium: code moves on three systems; `type_login` is a security check and must refuse exactly what it refuses now |
 | 4 | 3. Capability model + UI (Built) | 2, the mockup agreed | Medium: every client plus the website; wrong words more likely than wrong behavior |
 | 5 | 4. Portal backend (Built) | 2, 5a | High: GNOME/KDE, few machines to test on |
-| 6 | 5b. `codync-screen` optional, 6. crate release | 4 | Low |
+| 6 | 5b. `codync-screen` optional (Built); 6. crate release: not now ([decision 4](#decisions)) | 4 | Low |
 
 **0. Spike (done 2026-12-19, no product code).** [What it found](#phase-0-what-the-spike-found).
 
@@ -256,7 +256,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 **5. codync-screen wider (5a) and optional (5b).**
 
 - 5a (Built): releases build `codync-screen` on `ubuntu-22.04` and `ubuntu-22.04-arm` with gstreamer-webrtc's `v1_20`, and `screen-linux.yml` tests it on 22.04 and 24.04. `send_string` replaced the one 1.22 call, so a failed reply on the data channel is no longer logged; the test of the selected pair is skipped below 1.22.
-- 5b files: `packaging/install.sh`, `packaging/homebrew/codync-host.rb`, `host/src/update/{install,release}.rs` (`HELPERS`), skipping it with a reason; the archive still carries it. Tests: `host/src/update/tests.rs`, an install on 22.04 and in a container without GStreamer.
+- 5b (Built): `install.sh` runs the installed helper's `--check` and says what Remote screen lacks here (the package, GStreamer itself, or a newer system) without failing (`tools/install-sh-test.mjs`); Homebrew says it in its caveats; an update already went on without a helper in the archive or one it couldn't replace. Skipping the install where it can't run, the first idea, would have hidden the reason from the apps and needed a second install once GStreamer is there.
 
 **6. Crate release**, once the API has settled: `.github/workflows/computer-crate.yml` like `sandbox-crate.yml`, the mirror, [crate releases](../guides/development.md#crate-releases), `AGENTS.md`; and the last doc pass: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) take over what stands, this page stays as the record.
 

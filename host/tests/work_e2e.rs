@@ -87,7 +87,9 @@ async fn bot_with(host: &Host, agents: u8) -> String {
 
 /// The chat-visible `Relayed:` replies, oldest first.
 async fn relayed(host: &Host, bot: &str) -> Vec<String> {
-    let texts = history(host, bot).await.into_iter().filter_map(|e| e["data"]["text"].as_str().map(str::to_owned));
+    // What the bot said: a settled conversation's line quotes the other side's conclusion, which isn't the bot's.
+    let said = history(host, bot).await.into_iter().filter(|e| e["kind"] != "notice");
+    let texts = said.filter_map(|e| e["data"]["text"].as_str().map(str::to_owned));
     texts.filter(|t| t.starts_with("Relayed:")).collect()
 }
 
@@ -1608,7 +1610,9 @@ async fn a_task_added_while_answering_another_bot_reports_to_their_conversation_
     assert!(prompt.contains("Relayed:"), "{prompt}");
     assert_eq!(said(&host, &conversation, "agent", "Relayed:").await.len(), 1);
     // The asked bot's own chat holds one row linking there, and none of the work.
-    let links = said(&host, &bot, "notice", "Review the diff").await;
+    let mut links = said(&host, &bot, "notice", "Review the diff").await;
+    // Its side's conclusion has a row of its own, under the conversation's line.
+    links.retain(|l| l["data"]["conclusion"].is_null());
     assert_eq!(links.len(), 1, "{links:?}");
     assert_eq!(links[0]["data"]["conversation"]["id"], conversation.as_str());
     assert_eq!(links[0]["data"]["conversation"]["status"], "completed");
@@ -2989,7 +2993,9 @@ async fn a_question_without_now_is_answered_once_the_running_turn_ends() {
 
 /// The first message in `bot`'s chat that starts with `prefix`.
 async fn text_starting(host: &Host, bot: &str, prefix: &str) -> Option<String> {
-    let texts = history(host, bot).await.into_iter().filter_map(|e| e["data"]["text"].as_str().map(str::to_owned));
+    // What the bot said: a settled conversation's line quotes the other side's conclusion, which isn't the bot's.
+    let said = history(host, bot).await.into_iter().filter(|e| e["kind"] != "notice");
+    let texts = said.filter_map(|e| e["data"]["text"].as_str().map(str::to_owned));
     texts.into_iter().find(|t| t.starts_with(prefix))
 }
 

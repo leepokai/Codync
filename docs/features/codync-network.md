@@ -463,7 +463,9 @@ answer that gets past it. The bot's private chat is never held: an answer below 
 the bot's side session in that conversation, never into the chat (`team::send_reply`), and the line the chat gets about
 a held request doesn't quote it. A held side session may message this computer's bots and threads: the conversation it
 opens keeps its level as a floor (`Conversation::floor`), so the words never reach a freer session. A letter to another
-computer from a held turn is still refused, since the level doesn't travel with it yet.
+computer from a held turn is still refused, since the level doesn't travel with it yet. When the conversation settles,
+the side session's conclusion wakes the chat at the chat's own mode, marked as the sender's words
+([conclusions](bot-collaboration.md#how-a-message-runs)).
 
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|

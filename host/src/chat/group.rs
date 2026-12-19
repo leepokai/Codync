@@ -589,7 +589,8 @@ fn member_prompt(
     let calls = if group.conversation.is_some() {
         format!(
             "This is your conversation with {peer_names}: its requests to you arrive here, and anything you send it \
-             with message_bot answers the open one. @-mentions call no one here."
+             with message_bot answers the open one. @-mentions call no one here. {}",
+            crate::chat::team::conclusion::ask()
         )
     } else {
         "After this round, only the participants someone @-mentions answer again: @-mention another participant when \

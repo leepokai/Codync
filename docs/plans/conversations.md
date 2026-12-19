@@ -397,7 +397,7 @@ whole (AGENTS.md). Stacked PRs, merged in order.
    `team_e2e`, `mcp_access_e2e`): a held side's self-woken turn stays held, the chat is never held, a rule raised or
    lowered mid-conversation applies at the next turn, a held side session messaging a Bypass bot holds that bot's
    side session. Deletes the background branch.
-2. **Host: conclusions.** Settling, the conclusion turn and its fallback, delivery home at Allow, the below-Allow rules
+2. **Host: conclusions** (built). Settling, the conclusion turn and its fallback, delivery home at Allow, the below-Allow rules
    (it wakes its home, framed and shown, never held), `settled` across restarts. Host e2e with the
    force-push example.
 3. **Host: threads are sides.** `Conversation { sides, origin }` and its migration (moved here from PR 1: a side is

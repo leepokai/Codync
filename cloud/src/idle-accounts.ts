@@ -8,7 +8,7 @@ import type { Env } from "./index";
 
 const CLERK = "https://api.clerk.com/v1";
 const DAY = 86_400_000;
-export const IDLE_DAYS = 30;
+const IDLE_DAYS = 30;
 const PAGE = 100;
 /** Deletions in one run; the rest wait for the next. Keeps a wrong run small, and a run under 50 outgoing requests
  * (a Worker's limit on the free plan): two a deletion, and a few to list. */
@@ -76,8 +76,8 @@ export interface IdleReport {
 }
 
 /** Lists the idle accounts and, only with `mode: "delete"` and once `IDLE_ACCOUNTS_DELETE_FROM` has come, deletes them
- * (the report's `mode` says which it did). Throws before any deletion when the key isn't
- * the development instance's or the accounts or their activity can't be read in full. */
+ * (the report's `mode` says which it did). Throws before any deletion when the key isn't the development instance's or
+ * the accounts or their activity can't be read in full. */
 export async function idleAccounts(
   env: { DB: Pick<D1Database, "prepare">; CLERK_SECRET_KEY?: string; IDLE_ACCOUNTS_DELETE_FROM?: string },
   requested: IdleReport["mode"],
@@ -103,10 +103,11 @@ export async function idleAccounts(
   const instance = await get<{ environment_type?: string }>("/instance");
   if (instance.environment_type !== "development") throw new Error("idle accounts: not Clerk's development instance");
   const users: ClerkAccount[] = [];
-  for (let page: ClerkAccount[] = [], offset = 0; offset === 0 || page.length === PAGE; offset += PAGE) {
-    page = await get(`/users?limit=${PAGE}&offset=${offset}&order_by=created_at`);
+  let page: ClerkAccount[];
+  do {
+    page = await get(`/users?limit=${PAGE}&offset=${users.length}&order_by=created_at`);
     users.push(...page);
-  }
+  } while (page.length === PAGE);
   const cloud = await activity();
 
   const report: IdleReport = {

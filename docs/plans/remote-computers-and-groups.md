@@ -75,7 +75,7 @@ tool set is large): **everything about remote computers is append-only for the a
   for **every bot while this computer is in a codync-network with at least one other computer**, so turning a
   computer on or off never changes a session's servers.
 - Grant and online changes reach the agent only as a note appended at the **start of its next turn**
-  (`<computers_update>`, [A.8](#a8-keeping-the-two-computers-apart)), never by rewriting the system prompt or an
+  (a warm patch, [A.8](#a8-keeping-the-two-computers-apart)), never by rewriting the system prompt or an
   earlier block; the session-start `<computers>` block stays as it was.
 - The tools stay **deferrable**: no `_meta {"anthropic/alwaysLoad": true}`, so Claude Code keeps them behind its tool
   search; the `<computers>` blocks name the tools, so a deferring agent knows to search for them. `remote_screen_tools`
@@ -100,10 +100,13 @@ A missing or unknown `computer` is refused with the list `remote_computers` woul
 Tool annotations say which tools only read (`readOnlyHint`) and which destroy (`destructiveHint`), so an agent that
 uses them asks accordingly (which agents read the hints is unverified; nothing depends on it).
 
-**Unverified, checked in phase 0**: that every agent Codync runs as a bot takes Codync's built-in MCP servers (the
-host offers them to every bot's session, `Actor::mcp_servers`, `host/src/agent/bot/session.rs:121`, but whether each
-agent loads them was not re-checked for this plan). An agent that doesn't simply gets no Other computers, with the
-reason, as it gets no computer use today.
+**Checked in phase 0** (2026-12-19, from the code and [upstream agents](../upstream-agents/README.md)): every agent
+is handed the servers the same way (ACP `mcpServers`, stdio). Claude Code (`--mcp-config`), Codex (`mcp_servers`) and
+Pi (0.99+, through its launcher) load them by name; Grok Build, Hermes and OpenCode only through their own tool search
+or Code Mode; Antigravity through its `call_mcp_tool`; Gemini CLI not in an untrusted folder; Cline never; Cursor,
+Copilot and Amp unknown. An agent that doesn't load them simply gets no remote tools, as it gets no computer use
+today. The mid-session note is the cold-rebase plan's **warm patch** (`Tag::WarmPatch`, `kind="computers"`,
+[cold rebase](cold-rebase.md)).
 
 ## A.2 Transport: a call on codync-network
 
@@ -325,8 +328,9 @@ this is handled by guidance and by names, not by blocking the agent's own tools:
 - **The prompt says where it is**: a `<computers>` block (built by `host/src/prompt`) at session start: "Your folder
   and your own tools (Read, Edit, Bash…) are on laptop. vps:/srv/app is on another computer: use the `remote_*` tools
   there (search for them if they aren't loaded); your own tools can't see it." When a computer is turned on or off, a
-  grant changes or a computer comes or goes, the next turn starts with an appended `<computers_update>` saying what
-  changed, never a rewrite of the first block. Each thread's brief names its remote folder the same way.
+  grant changes or a computer comes or goes, the next turn starts with an appended note saying what
+  changed (`<warm_patch kind="computers">`, the [cold rebase](cold-rebase.md) plan's warm patch), never a rewrite of the
+  first block. Each thread's brief names its remote folder the same way.
 - **Tool descriptions** start with the side, the same for every bot: "On another computer named by `computer`: …".
 - **Results carry the computer**: `remote_bash` returns `vps:/srv/app $ <command>` before its output, so a later local
   command isn't mistaken for one that ran there.

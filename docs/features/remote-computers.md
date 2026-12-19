@@ -7,7 +7,7 @@ is below; the rest, and every decision, is in the plan.
 
 | Phase | State |
 |---|---|
-| 0 spikes | **Done** for calls (below); the rest with each phase |
+| 0 spikes | **Done**: calls (below), and which agents load Codync's MCP servers ([plan](../plans/remote-computers-and-groups.md#a1-what-the-bot-gets)); the sandbox around one command with A2 |
 | A1 calls and grants | **Built** |
 | A2 the `remote` tools, the bot's Other computers, every client | planned |
 | A3 the remote's screen | planned |

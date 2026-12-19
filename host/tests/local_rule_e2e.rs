@@ -110,8 +110,12 @@ async fn at_allow_messages_between_this_computers_bots_and_threads_run_as_before
         let lowered: Vec<_> = host.log(bot, "modes.jsonl").into_iter().filter(|m| m["mode"] != BYPASS).collect();
         assert!(lowered.is_empty(), "no turn was lowered: {lowered:?}");
         let heard = host.log(bot, "prompts.jsonl");
-        let held = |p: &&Value| p["text"].as_str().is_some_and(|t| t.contains("lower level") || t.contains("level=\""));
-        assert!(heard.iter().find(held).is_none(), "no prompt says a level");
+        // A conclusion always says its level, here Allow.
+        let held = |p: &&Value| {
+            let text = p["text"].as_str().unwrap_or_default().replace("level=\"allow\"", "");
+            text.contains("lower level") || text.contains("level=\"")
+        };
+        assert!(heard.iter().find(held).is_none(), "no prompt says a lower level");
     }
 }
 

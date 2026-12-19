@@ -344,6 +344,8 @@ export class BotSync extends BotMirror {
         else this.workflows = []
         if (event.rev < this.rev) this.rev = 0
         this.floors = snapshotFloors(this.entries, this.rev === 0 ? 0 : this.requestedSince)
+        // botComputers events aren't replayed: a change while the link was down sent none, so open pages read again.
+        this.computerWatch.tellAll()
         break
       case 'bot':
         this.putHostBot(event.bot)

@@ -88,3 +88,13 @@ test('the botComputers event reaches the views of that bot only, until they stop
   watch.tell('b2')
   assert.deepEqual(heard, ['b1', 'b2'])
 })
+
+test('a link that came back makes every open Computer page read its rows again', () => {
+  const watch = new ComputerWatch()
+  const heard: string[] = []
+  watch.watch('a', () => heard.push('a'))
+  const stop = watch.watch('b', () => heard.push('b'))
+  stop()
+  watch.tellAll()
+  assert.deepEqual(heard, ['a'])
+})

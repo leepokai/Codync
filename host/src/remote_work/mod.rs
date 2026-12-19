@@ -174,8 +174,9 @@ pub fn set(hub: &Hub, b: &Value) -> Result<Value> {
     Ok(list(hub))
 }
 
-/// How long asking another computer for its grants may take.
-const ASK_GRANTS_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long asking another computer for its grants may take (`codync-host network grants ask` waits a little
+/// longer, so the host's own answer, "away" included, reaches it).
+pub const ASK_GRANTS_FOR: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// `remoteGrantsThere`: what `computer` lets this computer's bot `bot` (an id or its address name) do there, asked now.
 pub async fn grants_there(hub: &Hub, computer: &str, bot: &str) -> Result<Value> {

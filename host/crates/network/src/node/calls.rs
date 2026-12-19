@@ -285,9 +285,11 @@ impl Node {
         wire::check_call(&call.id, &call.caller, &call.op, &call.args)
             .map_err(|e| CallError::Refused(e.to_string()))?;
         let request = Request::Call { id: call.id.clone(), caller: call.caller, op: call.op, args: call.args };
+        let kept = self.inner.open(peer).is_some();
         let (recv, first, conn) = match self.inner.open_call(peer, computer, &request, true).await {
-            // A kept connection that no longer answers (the other computer restarted): once more on a new one.
-            Err(CallError::Away(_)) => self.inner.open_call(peer, computer, &request, false).await,
+            // A kept connection that no longer answers (the other computer restarted): once more on a new one. A
+            // new connection that found no one isn't dialed twice, so an away computer fails within one dial.
+            Err(CallError::Away(_)) if kept => self.inner.open_call(peer, computer, &request, false).await,
             other => other,
         }?;
         match first {

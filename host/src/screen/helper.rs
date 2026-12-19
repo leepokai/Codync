@@ -167,10 +167,27 @@ pub(super) fn graphical_session() -> bool {
 #[cfg(target_os = "linux")]
 pub(super) use codync_computer::session::graphical as graphical_session;
 
-/// Linux: the host runs `codync-screen` itself while Remote screen is on (on macOS
-/// launchd runs Codync Screen for the app). Restarts it if it exits; stops it when turned off.
+/// Whether the Linux helper has a reason to run ([`Screen::wanted`](super::Screen)). A bot is one only once
+/// [`once_off`](super::once_off) is done (`told`), however often that fails first.
 #[cfg(target_os = "linux")]
-pub async fn supervise_linux_helper(screen: Arc<Screen>) {
+fn wanted(hub: &crate::hub::Hub, told: bool) -> bool {
+    let screen = &hub.screen;
+    let setting_up = || screen.setting_up.locked().is_some_and(|until| Instant::now() < until);
+    screen.enabled() || setting_up() || (told && graphical_session() && super::computer::holds_portal() && any_bot(hub))
+}
+
+/// Whether some bot may use this computer. A thread may only while its bot does.
+#[cfg(target_os = "linux")]
+fn any_bot(hub: &crate::hub::Hub) -> bool {
+    hub.store.bots().is_ok_and(|rows| rows.iter().any(|row| !row.deleted && row.config.computer))
+}
+
+/// Linux: the host runs `codync-screen` itself while something needs it (on macOS launchd runs Codync Screen for the
+/// app). Restarts it if it exits; stops it when nothing does.
+#[cfg(target_os = "linux")]
+pub async fn supervise_linux_helper(hub: Arc<crate::hub::Hub>) {
+    let screen = hub.screen.clone();
+    let mut told = false;
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("codync-screen")));
     let program = exe.filter(|p| p.is_file()).unwrap_or_else(|| "codync-screen".into());
     let mut child: Option<(tokio::process::Child, Instant)> = None;
@@ -202,7 +219,15 @@ pub async fn supervise_linux_helper(screen: Arc<Screen>) {
             child = None;
             screen.helper_pid.store(0, Ordering::Relaxed);
         }
-        if !screen.enabled() {
+        // Before the helper may start for a bot alone.
+        if !told && graphical_session() && super::computer::holds_portal() {
+            told = super::once_off::run(&hub);
+        }
+        let wanted = wanted(&hub, told);
+        if screen.wanted.swap(wanted, Ordering::Relaxed) != wanted {
+            screen.emit();
+        }
+        if !wanted {
             if let Some((mut c, _)) = child.take() {
                 let _ = c.kill().await;
                 screen.helper_pid.store(0, Ordering::Relaxed);
@@ -420,7 +445,7 @@ fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
 fn handle_notification(screen: &Arc<Screen>, link: &Arc<Link>, notification: Notification) -> bool {
     match notification {
         Notification::Status(status) => {
-            *screen.status.locked() = spoken(status);
+            screen.take_status(spoken(status));
             true
         }
         Notification::Candidate { session, candidate } => {
@@ -492,6 +517,14 @@ fn tune(screen: Arc<Screen>, link: Arc<Link>, session: String, previous: Profile
 
 #[cfg(unix)]
 impl Screen {
+    pub(super) fn take_status(&self, status: Status) {
+        #[cfg(target_os = "linux")]
+        if status.capture && status.input {
+            self.asked.locked().clear();
+        }
+        *self.status.locked() = status;
+    }
+
     /// A peer this host refused: logged and reported, the first right away and then the count since,
     /// at most once per [`REFUSAL_REPORT_EVERY`] for each reason (refusals after the last report of a
     /// burst go uncounted).

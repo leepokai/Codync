@@ -28,6 +28,16 @@ test('macOS setup advances only with observed permissions, and recovers after re
   assert.equal(computerAccessStep('darwin', true, { ...screen, input: true }, agent), 'capture')
 })
 
+test('on GNOME and KDE the approval can be given with Remote screen off', () => {
+  const use = (level: 'full' | 'unsupported', reason?: string) => [{ feature: 'computerUse' as const, level, backend: 'portal' as const, reason }]
+  const gnome = { ...screen, platform: 'linux', enabled: false, computerUse: false }
+  assert.equal(computerAccessStep('linux', true, { ...gnome, capabilities: use('unsupported', 'needsSetup') }, null), 'portal')
+  assert.equal(computerAccessStep('linux', true, { ...gnome, connected: false, capabilities: use('full') }, null), 'portal', 'no bot has asked for it yet')
+  assert.equal(computerAccessStep('linux', true, { ...gnome, capabilities: use('unsupported', 'noPortal') }, null), 'enable')
+  assert.equal(computerAccessStep('linux', true, { ...gnome, computerUse: true, capture: true, input: true, capabilities: use('full') }, null), 'enable', 'only viewing is left')
+  assert.equal(computerAccessStep('linux', true, { ...gnome, enabled: true, connected: false, capabilities: use('unsupported', 'helperNotRunning') }, null), 'helper')
+})
+
 test('Linux requests a portal session and Windows never asks for macOS grants', () => {
   assert.equal(computerAccessStep('linux', true, screen, null), 'portal')
   assert.equal(computerAccessStep('linux', true, { ...screen, capture: true }, null), 'portal')

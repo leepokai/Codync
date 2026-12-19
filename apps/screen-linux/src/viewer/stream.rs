@@ -1,13 +1,13 @@
-//! Video: a display's capture source (PipeWire or X11, see `backend.rs`) encoded as H.264
-//! and sent over GStreamer `webrtcbin` with negotiated trickle ICE, plus one-off JPEG stills.
+//! Video: a display's capture source (PipeWire or X11, see `control/`) encoded as H.264
+//! and sent over GStreamer `webrtcbin` with negotiated trickle ICE.
 
-use crate::backend::{Backend, Display};
-use crate::encoding::{Encoding, encoder, set_bitrate};
-use crate::negotiation::ice_uri;
-use crate::video::{h264_format, h264_payload};
-use crate::{Helper, input};
+use super::encoding::{Encoding, encoder, set_bitrate};
+use super::negotiation::ice_uri;
+use super::video::{h264_format, h264_payload};
+use crate::Helper;
+use crate::control::{Backend, Display};
 use anyhow::{Context, Result, anyhow, bail};
-use base64::Engine as _;
+use codync_computer::input;
 use codync_screen_protocol::{Answer, Candidates};
 use gst::prelude::*;
 use serde_json::{Value, json};
@@ -15,16 +15,16 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
 pub struct Session {
-    pub(super) pipeline: gst::Pipeline,
-    pub(super) webrtc: gst::Element,
+    pub(crate) pipeline: gst::Pipeline,
+    pub(crate) webrtc: gst::Element,
     /// The phone's candidates so far; `None` for a complete-SDP session.
-    pub(super) incoming: Option<Mutex<Candidates>>,
+    pub(crate) incoming: Option<Mutex<Candidates>>,
     /// Applies the viewer's messages (`spawn_messages`); None in a bare session.
-    pub(super) task: Option<tokio::task::JoinHandle<()>>,
+    pub(crate) task: Option<tokio::task::JoinHandle<()>>,
     /// Into that task: the host's `tune`.
     messages: mpsc::UnboundedSender<Incoming>,
     /// ICE connected once already (`Sessions::connected`).
-    pub(super) connected: std::sync::atomic::AtomicBool,
+    pub(crate) connected: std::sync::atomic::AtomicBool,
 }
 
 impl Session {
@@ -153,10 +153,10 @@ impl Session {
             }
         });
         if config.trickle {
-            crate::candidates::observe(&webrtc, &id, helper);
+            super::candidates::observe(&webrtc, &id, helper);
         }
         watch_failures(&pipeline, &webrtc, &id, helper);
-        crate::connection::observe(&webrtc, id, helper);
+        super::connection::observe(&webrtc, id, helper);
         pipeline
             .set_state(gst::State::Ready)
             .context("preparing the video pipeline")?;
@@ -482,33 +482,6 @@ pub(crate) fn make(name: &str) -> Result<gst::Element> {
     gst::ElementFactory::make(name)
         .build()
         .with_context(|| format!("GStreamer element {name} is missing"))
-}
-
-/// One still for agents: `width`×`height` JPEG, base64.
-pub async fn screenshot(src: gst::Element, width: u32, height: u32) -> Result<String> {
-    let still = gst::parse::bin_from_description(
-        &format!(
-            "videoconvert ! videoscale ! video/x-raw,width={width},height={height} ! jpegenc quality=80 ! appsink name=sink max-buffers=1"
-        ),
-        true,
-    )?;
-    let pipeline = gst::Pipeline::new();
-    pipeline.add_many([&src, still.upcast_ref()])?;
-    src.link(&still)?;
-    let sink = still
-        .by_name("sink")
-        .ok_or_else(|| anyhow!("no sink"))?
-        .downcast::<gst_app::AppSink>()
-        .map_err(|_| anyhow!("no sink"))?;
-    pipeline.set_state(gst::State::Playing)?;
-    let sample =
-        tokio::task::spawn_blocking(move || sink.try_pull_sample(gst::ClockTime::from_seconds(3)))
-            .await?;
-    let _ = pipeline.set_state(gst::State::Null);
-    let sample = sample.ok_or_else(|| anyhow!("the screen sent no frame"))?;
-    let buffer = sample.buffer().ok_or_else(|| anyhow!("empty frame"))?;
-    let map = buffer.map_readable()?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(map.as_slice()))
 }
 
 #[cfg(test)]

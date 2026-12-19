@@ -1,6 +1,6 @@
 //! The H.264 encoder and the encoding the host picks for a session's path.
 
-use crate::stream::make;
+use super::stream::make;
 use anyhow::{Result, anyhow};
 use gst::prelude::*;
 

@@ -1,24 +1,30 @@
 //! Bots operating the computer: the `computer` MCP tools and signing in; who is in control is the computer lock
 //! (`lock.rs`).
-//! Tools run on the computer-use driver (`cua.rs`); on Linux desktops it doesn't support, on
-//! Codync Screen's portal input (`helper_tools.rs`). Only those, and macOS, need Remote screen on.
+//! Tools run on the computer-use driver (`cua.rs`); on Linux desktops it doesn't support, through the portal session
+//! Codync Screen holds (`portal_tools.rs`). Only macOS needs Remote screen on.
 
-#[cfg(target_os = "linux")]
-use super::helper_tools;
 use super::login::{self, TYPE_LOGIN};
+#[cfg(target_os = "linux")]
+use super::portal_tools;
 use super::{Screen, cua};
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use {
+    super::capability::Reason,
+    codync_screen_protocol::{PortalGrant, Status},
+    std::time::Duration,
+};
 
 /// What runs the tools on this computer.
 #[derive(Clone, Copy)]
 pub(super) enum Backend {
     Driver,
     #[cfg(target_os = "linux")]
-    Helper,
+    Portal,
 }
 
 impl Backend {
@@ -27,7 +33,7 @@ impl Backend {
         match self {
             Self::Driver => "driver",
             #[cfg(target_os = "linux")]
-            Self::Helper => "helper",
+            Self::Portal => "portal",
         }
     }
 }
@@ -42,24 +48,33 @@ pub(super) fn backend() -> Backend {
     if codync_computer::session::driver_works() && codync_computer::cua::executable().is_some() {
         Backend::Driver
     } else {
-        Backend::Helper
+        Backend::Portal
     }
 }
 
-/// Whether computer use here runs through Codync Screen, which runs while Remote screen is on: on
-/// macOS it starts the driver under its own grants, on Linux desktops the driver doesn't support its
-/// portal input does the work. Windows, and Linux X11 and Sway, run the driver from the host.
+/// macOS: bots act only while Remote screen is on. Everywhere else the two are apart.
+const NEEDS_REMOTE_SCREEN: bool = cfg!(target_os = "macos");
+
+/// Whether computer use here runs through Codync Screen: on macOS it starts the driver under its own grants, on Linux
+/// desktops the driver doesn't support it holds the portal session. Windows, and Linux X11 and Sway, run the driver
+/// from the host.
 fn through_screen() -> bool {
     match backend() {
         Backend::Driver => cfg!(target_os = "macos"),
         #[cfg(target_os = "linux")]
-        Backend::Helper => true,
+        Backend::Portal => true,
     }
+}
+
+/// Whether bots act through the desktop's portal here, in the session Codync Screen holds.
+#[cfg(target_os = "linux")]
+pub(super) fn holds_portal() -> bool {
+    matches!(backend(), Backend::Portal)
 }
 
 impl Screen {
     /// Whether bots can act on this computer now (`computerUse` in the screen state): where Codync
-    /// Screen takes part, once it runs with Remote screen on and has both grants.
+    /// Screen takes part, once it runs and has both grants, on macOS with Remote screen on.
     pub(super) fn computer_use(&self) -> bool {
         if !through_screen() {
             return true;
@@ -68,7 +83,7 @@ impl Screen {
             let status = self.status.locked();
             status.capture && status.input
         };
-        granted && self.enabled() && self.link.locked().is_some()
+        granted && (self.enabled() || !NEEDS_REMOTE_SCREEN) && self.link.locked().is_some()
     }
 }
 
@@ -78,7 +93,7 @@ pub async fn computer_tools(hub: &Arc<Hub>, bot: &str) -> Value {
     let mut tools = match backend() {
         Backend::Driver => cua::tools(screen).await,
         #[cfg(target_os = "linux")]
-        Backend::Helper => helper_tools::tools(),
+        Backend::Portal => portal_tools::tools(),
     };
     if looks_only(hub, bot) {
         let backend = backend();
@@ -101,7 +116,7 @@ fn reads(backend: Backend, name: &str) -> bool {
         _ if name == TYPE_LOGIN => false,
         Backend::Driver => cua::offered(name) && cua::read_only(name),
         #[cfg(target_os = "linux")]
-        Backend::Helper => helper_tools::read_only(name),
+        Backend::Portal => portal_tools::read_only(name),
     }
 }
 
@@ -115,7 +130,7 @@ fn allowed(hub: &Hub, bot: &str) -> Result<crate::store::BotConfig> {
         crate::analytics::computer_refused(hub, "bot_off", backend().name());
         bail!("Computer use is turned off for this bot.");
     }
-    if through_screen() && !hub.screen.enabled() {
+    if NEEDS_REMOTE_SCREEN && !hub.screen.enabled() {
         crate::analytics::computer_refused(hub, "screen_off", backend().name());
         bail!("Remote screen is turned off on this computer. Turn it on in Codync's menu there.");
     }
@@ -152,7 +167,7 @@ pub async fn computer_tools_elsewhere(hub: &Arc<Hub>, looks_only: bool) -> Value
     let mut tools = match backend {
         Backend::Driver => cua::tools(&hub.screen).await,
         #[cfg(target_os = "linux")]
-        Backend::Helper => helper_tools::tools(),
+        Backend::Portal => portal_tools::tools(),
     };
     if looks_only {
         tools.retain(|tool| tool["name"].as_str().is_some_and(|name| reads(backend, name)));
@@ -182,8 +197,52 @@ pub async fn computer_elsewhere(hub: &Arc<Hub>, who: &Elsewhere<'_>, name: &str,
     match backend {
         Backend::Driver => cua::call(&hub.screen, who.session, name, args).await,
         #[cfg(target_os = "linux")]
-        Backend::Helper => helper_tools::run(&hub.screen, name, args).await,
+        Backend::Portal => portal_tools::run(&hub.screen, name, args).await,
     }
+}
+
+/// How long a call waits for Codync Screen to start, and to open what the desktop remembers, after a restart.
+#[cfg(target_os = "linux")]
+const REOPENING: Duration = Duration::from_secs(15);
+
+/// Waits out a restart of Codync Screen, then refuses `bot` while the desktop hasn't granted the screen and control.
+/// Someone at the computer has to approve that, so the bot's chat says so once for each time it is needed.
+#[cfg(target_os = "linux")]
+async fn granted(hub: &Hub, bot: &str) -> Result<()> {
+    let screen = &hub.screen;
+    let restarting = || {
+        // Not connected: it may still start. A missing streaming package doesn't keep it from that.
+        if screen.link.locked().is_none() {
+            let broken = screen.health.locked().problem.as_ref().map(|problem| problem.reason);
+            return super::helper::graphical_session()
+                && !matches!(broken, Some(Reason::HelperMissing | Reason::SystemTooOld));
+        }
+        let status = screen.status.locked().clone();
+        // Just connected, it still looks at the desktop before its first status.
+        status == Status::default() || status.portal == Some(PortalGrant::Reopening)
+    };
+    let until = tokio::time::Instant::now() + REOPENING;
+    while !screen.computer_use() && restarting() && tokio::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    if screen.computer_use() {
+        return Ok(());
+    }
+    crate::analytics::computer_refused(hub, "not_granted", backend().name());
+    let [capability, _] = screen.capabilities();
+    if capability.reason != Some(Reason::NeedsSetup) {
+        bail!(
+            "This computer can't be used right now: the screen helper isn't ready. Computer access in Codync's settings on that computer says why."
+        );
+    }
+    let text = format!(
+        "{} needs screen approval. On that computer, open Codync → Settings → Computer access.",
+        crate::remote::managed::computer_name(&hub.store)
+    );
+    if screen.asked.locked().insert(bot.to_owned()) {
+        super::notice(hub, bot, &text);
+    }
+    bail!(text)
 }
 
 /// Runs one `computer` tool for `bot`: `{content, isError?}` for the agent.
@@ -197,6 +256,10 @@ pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Res
         bail!("A plan thread may only look at the computer: `{name}` would change something.");
     }
     let cfg = allowed(hub, bot)?;
+    #[cfg(target_os = "linux")]
+    if matches!(backend, Backend::Portal) {
+        granted(hub, bot).await?;
+    }
     let screen = &hub.screen;
     let _call = recheck(hub, bot, super::lock::take(hub, &cfg, read_only).await?)?;
     if name == TYPE_LOGIN {
@@ -205,7 +268,7 @@ pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Res
     match backend {
         Backend::Driver => cua::call(screen, bot, name, args).await,
         #[cfg(target_os = "linux")]
-        Backend::Helper => helper_tools::run(screen, name, args).await,
+        Backend::Portal => portal_tools::run(screen, name, args).await,
     }
 }
 
@@ -220,7 +283,7 @@ mod tests {
         assert_tool_arrays_declare_items("computer/driver", &tools);
         assert_tool_arrays_declare_items("computer", &json!([login::tool()]));
         #[cfg(target_os = "linux")]
-        assert_tool_arrays_declare_items("computer/helper", &json!(helper_tools::tools()));
+        assert_tool_arrays_declare_items("computer/portal", &json!(portal_tools::tools()));
     }
 
     #[tokio::test]
@@ -257,19 +320,87 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn remote_screen_off_refuses_a_bot_only_where_codync_screen_does_the_work() {
+    async fn remote_screen_off_refuses_a_bot_only_on_macos() {
         let (hub, dir) = hub_with_mika(false);
         hub.screen.set_enabled(&hub.store, false).await.unwrap();
         assert_eq!(hub.screen.state()["computerUse"], !through_screen());
-        // Where the host runs the driver itself the call would go on to start it, so only the refusal is called.
-        if through_screen() {
+        // Elsewhere the call would go on to the driver or wait for the helper, so only the refusal is called.
+        let allowed = allowed(&hub, "mika").map(|_| ()).map_err(|e| e.to_string());
+        if NEEDS_REMOTE_SCREEN {
             let refused = computer(&hub, "mika", "list_windows", json!({})).await.expect_err("refused").to_string();
             assert!(refused.starts_with("Remote screen is turned off on this computer."), "{refused}");
+            assert_eq!(allowed, Err(refused));
             assert!(hub.screen.state()["agentBot"].is_null(), "it never took the computer");
             hub.screen.set_enabled(&hub.store, true).await.unwrap();
             assert_eq!(hub.screen.state()["computerUse"], false, "on, but Codync Screen isn't running");
+        } else {
+            assert_eq!(allowed, Ok(()));
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Mika's computer, with Remote screen off and a helper connected that has said nothing yet.
+    #[cfg(target_os = "linux")]
+    async fn hub_with_a_helper() -> (Arc<Hub>, std::path::PathBuf) {
+        let (hub, dir) = hub_with_mika(false);
+        hub.screen.set_enabled(&hub.store, false).await.unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let link = super::super::helper::Link { id: 1, tx, pending: std::sync::Mutex::default(), next_id: 1.into() };
+        *hub.screen.link.locked() = Some(Arc::new(link));
+        (hub, dir)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn reporting(portal: Option<PortalGrant>) -> Status {
+        let on = matches!(portal, Some(PortalGrant::Remembered | PortalGrant::Forgotten));
+        Status { protocol: codync_screen_protocol::PROTOCOL, capture: on, input: on, portal, ..Status::default() }
+    }
+
+    /// Mika's calls while the helper reports `portals` in turn, and the notices its chat got.
+    #[cfg(target_os = "linux")]
+    async fn granted_while(portals: &[Option<PortalGrant>]) -> (Vec<bool>, Vec<String>) {
+        let (hub, dir) = hub_with_a_helper().await;
+        let mut answers = vec![];
+        for &portal in portals {
+            hub.screen.take_status(reporting(portal));
+            answers.push(granted(&hub, "mika").await.is_ok());
+        }
+        let lane = crate::store::Lane::main("mika");
+        let notices = hub.store.last_of_kind(&lane, crate::store::EntryKind::Notice, 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+        (answers, notices.into_iter().filter_map(|n| Some(n.data["text"].as_str()?.to_owned())).collect())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn with_remote_screen_off_a_bot_works_while_the_desktop_grants_it() {
+        assert_eq!(granted_while(&[Some(PortalGrant::Remembered)]).await, (vec![true], vec![]));
+        assert_eq!(granted_while(&[Some(PortalGrant::Forgotten)]).await, (vec![true], vec![]));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_call_waits_for_a_connected_helpers_first_status() {
+        let (hub, dir) = hub_with_a_helper().await;
+        let reports = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            hub.screen.take_status(reporting(Some(PortalGrant::Remembered)));
+        };
+        let (answer, ()) = tokio::join!(granted(&hub, "mika"), reports);
+        assert!(answer.is_ok(), "{answer:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test(start_paused = true)]
+    async fn without_a_grant_a_bots_chat_says_once_what_to_do() {
+        if super::super::helper::graphical_session() {
+            let (answers, notices) = granted_while(&[None, None]).await;
+            assert_eq!((answers, notices.len()), (vec![false, false], 1));
+            assert!(notices[0].contains("needs screen approval"), "{notices:?}");
+        }
+        let (answers, _) = granted_while(&[Some(PortalGrant::Reopening)]).await;
+        assert_eq!(answers, [false], "it waits for what the desktop remembers, then gives up");
     }
 
     #[tokio::test]

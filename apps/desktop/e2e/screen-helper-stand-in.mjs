@@ -3,7 +3,7 @@
 // viewer's WebRTC offer with werift and sends an ffmpeg test pattern (H.264) as the picture. Input is ignored.
 // Needs ffmpeg on PATH. Ctrl-C disconnects it; the host then shows the screen as unavailable again.
 //   cd apps/desktop && node e2e/screen-helper-stand-in.mjs ~/.codync-dev-<sandbox name>/screen.sock
-// Protocol: host/src/screen/mod.rs.
+// Protocol: host/crates/screen-protocol.
 import { spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import { createConnection } from 'node:net'

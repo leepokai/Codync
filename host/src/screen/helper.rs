@@ -5,11 +5,12 @@ use super::HELPER_TIMEOUT;
 #[cfg(unix)]
 use super::Screen;
 #[cfg(unix)]
-use super::protocol::HelperStatus;
-#[cfg(unix)]
 use super::quality::Profile;
 use crate::LockExt;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
+use codync_screen_protocol::Call;
+#[cfg(unix)]
+use codync_screen_protocol::{Notification, PROTOCOL, Refusal, SessionState, Status, Tune};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -34,14 +35,17 @@ pub(super) struct Link {
 }
 
 impl Link {
-    pub(super) async fn request(&self, method: &str, params: Value) -> Result<Value> {
-        // Permission dialogs wait for a person; normal helper calls should still fail quickly.
-        let timeout = if method == "requestPermission" { Duration::from_mins(2) } else { HELPER_TIMEOUT };
-        self.request_within(method, params, timeout).await
+    pub(super) async fn call<C: Call>(&self, call: &C) -> Result<C::Reply> {
+        self.call_within(call, HELPER_TIMEOUT).await
     }
 
-    /// A request that may take up to `timeout` (a computer-use driver call).
-    pub(super) async fn request_within(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
+    /// A request that may take up to `timeout` (a permission dialog, a computer-use driver call).
+    pub(super) async fn call_within<C: Call>(&self, call: &C, timeout: Duration) -> Result<C::Reply> {
+        let reply = self.request(C::METHOD, serde_json::to_value(call)?, timeout).await?;
+        serde_json::from_value(reply).with_context(|| format!("the screen helper's answer to `{}`", C::METHOD))
+    }
+
+    async fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.locked().insert(id, tx);
@@ -329,81 +333,78 @@ async fn run_link(screen: Arc<Screen>, stream: UnixStream) {
 /// Applies one message from the helper; true when clients should hear about the change.
 #[cfg(unix)]
 fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
-    match (msg["method"].as_str(), msg["id"].as_i64()) {
-        (None, Some(id)) => {
-            if let Some(waiter) = link.pending.locked().remove(&id) {
-                let res = match msg.get("error") {
-                    Some(e) => Err(e["message"].as_str().map_or_else(|| e.to_string(), str::to_owned)),
-                    None => Ok(msg["result"].clone()),
-                };
-                let _ = waiter.send(res);
+    let Some(method) = msg["method"].as_str() else {
+        if let Some(waiter) = msg["id"].as_i64().and_then(|id| link.pending.locked().remove(&id)) {
+            let res = match msg.get("error") {
+                Some(e) => Err(e["message"].as_str().map_or_else(|| e.to_string(), str::to_owned)),
+                None => Ok(msg["result"].clone()),
+            };
+            let _ = waiter.send(res);
+        }
+        return false;
+    };
+    match serde_json::from_value(msg.clone()) {
+        Ok(notification) => handle_notification(screen, link, notification),
+        Err(error) => {
+            tracing::warn!(method, error = format!("{error:#}"), "can't read the screen helper's notification");
+            false
+        }
+    }
+}
+
+#[cfg(unix)]
+fn handle_notification(screen: &Arc<Screen>, link: &Arc<Link>, notification: Notification) -> bool {
+    match notification {
+        Notification::Status(status) => {
+            *screen.status.locked() = spoken(status);
+            true
+        }
+        Notification::Candidate { session, candidate } => {
+            screen.helper_candidate(&session, &candidate);
+            false
+        }
+        Notification::Refused { reason, count } => {
+            tracing::warn!(
+                ?reason,
+                count,
+                "the screen helper refused processes posing as codync-host before reaching this one"
+            );
+            screen.report_refusal(PeerSide::Helper, reason, count);
+            false
+        }
+        Notification::Stats { session, sample } => {
+            if let Some((previous, profile)) = screen.session_stats(&session, &sample) {
+                tune(screen.clone(), link.clone(), session, previous, profile);
             }
             false
         }
-        (Some("status"), _) => match serde_json::from_value::<HelperStatus>(msg["params"].clone()) {
-            Ok(st) => {
-                *screen.status.locked() = st;
-                true
+        Notification::Session { session, state } => match state {
+            SessionState::Closed => screen.remove_session(&session),
+            SessionState::Failed { error } => {
+                tracing::warn!(session, kind = ?error, "the screen helper ended a session whose stream failed");
+                screen.session_failed(&session, error.into())
             }
-            Err(error) => {
-                tracing::warn!(error = format!("{error:#}"), "bad status from the screen helper");
+            SessionState::Connected => {
+                screen.session_connected(&session);
                 false
             }
         },
-        (Some("candidate"), _) => {
-            if let Some(session) = msg["params"]["session"].as_str() {
-                screen.helper_candidate(session, msg["params"]["candidate"].clone());
-            }
-            false
-        }
-        (Some("refused"), _) => {
-            let params = &msg["params"];
-            if let Some(reason) = params["reason"].as_str().and_then(super::peer::Refusal::parse) {
-                let count = params["count"].as_u64().unwrap_or(1);
-                tracing::warn!(
-                    ?reason,
-                    count,
-                    "the screen helper refused processes posing as codync-host before reaching this one"
-                );
-                screen.report_refusal(PeerSide::Helper, reason, count);
-            }
-            false
-        }
-        (Some("stats"), _) => {
-            let Some(session) = msg["params"]["session"].as_str() else { return false };
-            let sample = match serde_json::from_value(msg["params"].clone()) {
-                Ok(sample) => sample,
-                Err(error) => {
-                    tracing::warn!(session, error = format!("{error:#}"), "bad stats from the screen helper");
-                    return false;
-                }
-            };
-            if let Some((previous, profile)) = screen.session_stats(session, &sample) {
-                tune(screen.clone(), link.clone(), session.to_owned(), previous, profile);
-            }
-            false
-        }
-        (Some("session"), _) => {
-            let Some(session) = msg["params"]["session"].as_str() else { return false };
-            match msg["params"]["state"].as_str() {
-                Some("closed") => screen.remove_session(session),
-                Some("failed") => {
-                    let error = super::ScreenError::from_helper(msg["params"]["error"].as_str());
-                    tracing::warn!(session, kind = ?error, "the screen helper ended a session whose stream failed");
-                    screen.session_failed(session, error)
-                }
-                Some("connected") => {
-                    screen.session_connected(session);
-                    false
-                }
-                _ => false,
-            }
-        }
-        (Some(method), _) => {
-            tracing::debug!(method, "unknown screen helper notification");
-            false
-        }
-        _ => false,
+    }
+}
+
+/// What a helper's status counts for: one that speaks another protocol can't be asked for anything, so it has no
+/// grants or displays.
+#[cfg(unix)]
+fn spoken(status: Status) -> Status {
+    if status.protocol == PROTOCOL {
+        return status;
+    }
+    tracing::warn!(protocol = status.protocol, expected = PROTOCOL, "the screen helper is of another Codync version");
+    Status {
+        protocol: status.protocol,
+        platform: status.platform,
+        permission_app: status.permission_app,
+        ..Status::default()
     }
 }
 
@@ -411,9 +412,7 @@ fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
 #[cfg(unix)]
 fn tune(screen: Arc<Screen>, link: Arc<Link>, session: String, previous: Profile, profile: Profile) {
     tokio::spawn(async move {
-        let mut params = profile.params();
-        params["session"] = json!(session);
-        match link.request("tune", params).await {
+        match link.call(&Tune { session: session.clone(), encoding: profile.encoding() }).await {
             Ok(_) => tracing::info!(session, ?profile, "screen session tuned to its path"),
             Err(error) => {
                 let error = format!("{error:#}");
@@ -432,7 +431,7 @@ impl Screen {
     /// A peer this host refused: logged and reported, the first right away and then the count since,
     /// at most once per [`REFUSAL_REPORT_EVERY`] for each reason (refusals after the last report of a
     /// burst go uncounted).
-    fn refused(&self, reason: super::peer::Refusal) {
+    fn refused(&self, reason: Refusal) {
         let count = {
             let mut tallies = self.refusals.locked();
             let tally = tallies.entry(reason).or_default();
@@ -447,7 +446,7 @@ impl Screen {
         self.report_refusal(PeerSide::Host, reason, count);
     }
 
-    fn report_refusal(&self, side: PeerSide, reason: super::peer::Refusal, count: u64) {
+    fn report_refusal(&self, side: PeerSide, reason: Refusal, count: u64) {
         if let Some(report) = self.on_refused.get() {
             report(side, reason, count);
         }
@@ -456,7 +455,7 @@ impl Screen {
     /// Nothing from a previous helper carries over to the next one.
     fn reset_helper_state(&self) {
         self.end_viewers(&mut self.sessions.locked(), |_, _| true);
-        *self.status.locked() = HelperStatus::default();
+        *self.status.locked() = Status::default();
         self.control.locked().user = None;
     }
 }

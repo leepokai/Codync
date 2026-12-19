@@ -14,6 +14,8 @@ use super::{Screen, computer::Backend};
 use crate::hub::Hub;
 use crate::market::logins;
 use anyhow::{Result, anyhow};
+#[cfg(target_os = "macos")]
+use codync_screen_protocol::{FocusedField, FocusedFieldReply};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -156,8 +158,8 @@ fn typed(app: &str) -> Value {
 
 #[cfg(target_os = "macos")]
 async fn focused_field(screen: &Screen, pid: Option<i64>) -> Result<Field, Refused> {
-    let read = async { screen.link()?.request("focusedField", json!({"pid": pid})).await };
-    Ok(from_helper(&read.await.map_err(|e| Outcome::Unreadable.refused(e))?))
+    let read = async { screen.link()?.call(&FocusedField { pid }).await };
+    Ok(from_helper(read.await.map_err(|e| Outcome::Unreadable.refused(e))?))
 }
 
 /// Linux has one focus, in the active window, so `pid` can't pick another app.
@@ -167,13 +169,8 @@ async fn focused_field(_screen: &Screen, _pid: Option<i64>) -> Result<Field, Ref
 }
 
 #[cfg(target_os = "macos")]
-fn from_helper(focus: &Value) -> Field {
-    Field {
-        app: focus["app"].as_str().unwrap_or_default().to_owned(),
-        pid: focus["pid"].as_i64(),
-        pages: focus["url"].as_str().map(str::to_owned).into_iter().collect(),
-        secure: focus["secure"] == true,
-    }
+fn from_helper(focus: FocusedFieldReply) -> Field {
+    Field { app: focus.app, pid: focus.pid, pages: focus.url.into_iter().collect(), secure: focus.secure }
 }
 
 /// Whether `field` may get `site`'s username, or its password: every page it sits in is the

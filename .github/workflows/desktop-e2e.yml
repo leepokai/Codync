@@ -58,7 +58,7 @@ jobs:
       - id: scope
         env:
           INTO_DEV: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' }}
-          PATHS: '^(apps/desktop/src/(main|preload)/|apps/desktop/src/shared/host-|apps/desktop/(electron-builder[^/]*|package(-lock)?\.json|native/|resources/)|apps/desktop/tools/(dev|native-host)\.mjs$|apps/desktop/e2e/(sandbox\.ts$|own-host/|playwright)|host/src/(service|screen|bin)/|host/crates/agent/src/shell\.rs$|\.github/workflows/desktop-e2e|tools/ci-desktop-host|packaging/cua-driver/)|^(apps/desktop|host)/.*windows'
+          PATHS: '^(apps/desktop/src/(main|preload)/|apps/desktop/src/shared/host-|apps/desktop/(electron-builder[^/]*|package(-lock)?\.json|native/|resources/)|apps/desktop/tools/(dev|native-host)\.mjs$|apps/desktop/e2e/(sandbox\.ts$|own-host/|playwright)|host/src/(service|screen|bin)/|host/crates/screen-protocol/|host/crates/agent/src/shell\.rs$|\.github/workflows/desktop-e2e|tools/ci-desktop-host|packaging/cua-driver/)|^(apps/desktop|host)/.*windows'
           CODE: '^[+-].*(cfg\(windows\)|target_os = "windows"|win32|isWindows)'
         run: |
           windows=true

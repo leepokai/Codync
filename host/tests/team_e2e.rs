@@ -231,22 +231,13 @@ async fn a_routines_run_gets_its_answer_and_writes_its_result_from_it() {
     assert_eq!(result["data"]["text"], "Result: two findings", "the run's result is written from the answer");
     let lead_history = host.call("history", json!({"botId": lead})).await;
     assert_eq!(finals(&lead_history), ["Result: two findings"], "no reply turn in the lead's chat");
-    // The run's record is closed right after its result is written.
-    let run = tokio::time::timeout(FLOW, async {
-        loop {
-            let runs = host.call("routines", json!({"botId": lead})).await;
-            let run = runs["runs"].as_array().expect("runs").iter().find(|r| r["routineId"] == id.as_str()).cloned();
-            if let Some(run) =
-                run.filter(|r| !["pending", "starting", "running"].contains(&r["status"].as_str().unwrap_or_default()))
-            {
-                return run;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("the run ended");
-    assert_eq!((&run["status"], &run["result"]), (&json!("succeeded"), &json!("Result: two findings")), "{run}");
+    // Its result is only kept until the user is told of it (`Routines::publish`): the chat's line above is the result.
+    let succeeded = async || {
+        let runs = host.call("routines", json!({"botId": lead})).await;
+        let run = runs["runs"].as_array().expect("runs").iter().find(|r| r["routineId"] == id.as_str()).cloned();
+        run.is_some_and(|r| r["status"] == "succeeded")
+    };
+    common::eventually("the run succeeded", Duration::from_secs(10), succeeded).await;
 }
 
 /// A routine run's request a restart cut off still answers the run, not the bot's chat: the request keeps which run

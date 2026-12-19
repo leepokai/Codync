@@ -64,10 +64,6 @@ impl Working {
     }
 }
 
-fn signal(name: &str, pid: &str) {
-    assert!(Command::new("kill").args([name, pid]).status().expect("kill runs").success());
-}
-
 fn parent(pid: &str) -> String {
     let out = Command::new("ps").args(["-o", "ppid=", "-p", pid]).output().expect("ps runs");
     String::from_utf8(out.stdout).expect("a number").trim().to_owned()
@@ -80,7 +76,7 @@ async fn a_killed_adapters_agent_stops() {
     }
     for harness in ["claude", "codex"] {
         let working = Working::start(harness).await;
-        signal("-KILL", &working.adapter());
+        common::signal("-KILL", &working.adapter());
         working.agent_stops().await;
     }
 }
@@ -92,9 +88,11 @@ async fn an_adapter_too_slow_to_stop_its_agent_leaves_none_behind() {
     }
     for harness in ["claude", "codex"] {
         let mut working = Working::start(harness).await;
-        // It never gets to stopping its agent, as on a computer too busy to run it in time.
-        signal("-STOP", &working.adapter());
+        // It never gets to stopping its agent, as on a computer too busy to run it in time. The host crashed, and its
+        // agent's shim is told to stop it (as the next host does with one it doesn't take over).
+        common::signal("-STOP", &working.adapter());
         working.host.crash();
+        common::host::stop_shims(&working.host.home);
         working.agent_stops().await;
         working.resumes_alone().await;
     }
@@ -107,6 +105,7 @@ async fn a_crashed_hosts_turn_resumes_once_its_agent_is_gone() {
     }
     let mut working = Working::start("claude").await;
     working.host.crash();
+    common::host::stop_shims(&working.host.home);
     working.resumes_alone().await;
 }
 
@@ -120,8 +119,8 @@ async fn an_agent_that_outlived_its_host_shim_and_adapter_stops_before_its_turn_
         let adapter = working.adapter();
         let shim = parent(&adapter);
         working.host.crash();
-        signal("-KILL", &shim);
-        signal("-KILL", &adapter);
+        common::signal("-KILL", &shim);
+        common::signal("-KILL", &adapter);
         assert!(working.agent().iter().all(|pid| common::alive(pid)), "nothing above it is left to stop it");
         working.resumes_alone().await;
     }

@@ -1,7 +1,7 @@
 # Host handoff state: the database as the source of truth
 
 **Status: approved** (2026-12-12; the owner approved the design and every recommendation, see
-[decisions](#decisions)). Phases 0, 1 and 2 are **Built**; phase 3 is being built (its part (a) is **Built**); phase 4 is not built yet. The owner asked for the host's in-memory working state to be recorded through one
+[decisions](#decisions)). Phases 0, 1 and 2 are **Built**; phase 3 is being built (its parts (a) and (b) are **Built**); phase 4 is not built yet. The owner asked for the host's in-memory working state to be recorded through one
 database mechanism, so that whatever a new host needs from the old one goes through a single consistent design and
 fewer things are forgotten ("盡量把在 RAM 裡面的工作狀態都 DUMP 出來透過統一 DB 架構紀錄，未來 host 有新的需要交接的資料也可以透過一致化的架構減少錯誤").
 
@@ -236,10 +236,11 @@ actions(id TEXT PRIMARY KEY, bot TEXT, call TEXT UNIQUE, kind TEXT, version INTE
 
 ### What a restart does to each card
 
-Until phase 3 a SIGKILL also stops the agent and its bridge (the shim keeps an agent only through a clean stop), so a
-card whose asker was that agent has nobody waiting after a crash.
+Since phase 3(b) the shim keeps an agent through a crash too, and the next host takes it over from its actor row, so a
+SIGKILL whose take-over works does what the first column says. The last column is a crash whose take-over fails (no
+row, an unreadable one, or no host back within 10 minutes): the agent is stopped and its card has nobody waiting.
 
-| Card or action state | Clean restart, agent kept | Clean restart, take-over fails | SIGKILL |
+| Card or action state | Restart or crash, agent kept | Clean restart, take-over fails | Crash, take-over fails |
 | --- | --- | --- | --- |
 | Codync approval `pending` | stays open; the bridge's `awaitAction` gets the answer | expires: "the host restarted and the call ended" | expires, same reason |
 | Codync approval `approved` (not run yet) | runs once; the bridge gets the result | runs once; the result stays in the row | runs once |
@@ -387,12 +388,45 @@ Each phase is its own PR into `dev`, through after-code-change.
    - The queue: only the user's queued messages needed persisting, and phase 0 did it (queued entries handed to the
      actor at start). The other queued kinds are queued again by their owners (follow-ups, `work::pick_up`,
      `workflows::recover`, team `restart`), so `Actor::queue` is derived.
-   Still to build in (b), from the code as it is now: the shim keeps the agent on any disconnect; the actor row is
-   written at the flush points (and before a prompt goes out), the `ack` with it and never past an answered prompt's
-   line until the turn's end is written; entries a replayed line makes are made once; a tie or a stop is written into
-   the row as it happens, so the next host stops a tied agent; the shim's `Hello` says how far the last host acked, and
-   a row behind it isn't adopted; dropping the link without detaching kills the agent (else a host's own drop would
-   leave it running 10 minutes).
+   **(b) Built**: a crashed host's agent is taken over like a cleanly stopped one's.
+   - The shim keeps its agent on any disconnect, not only `Detach`, for 10 minutes ([decision 1](#decisions)); only a
+     `Kill` frame stops it. A host's link dropped without letting the agent go sends `Kill` (else a host's own drop
+     would leave the agent running 10 minutes).
+   - The actor row (`actor` version 2; version 1 upgrades with `running: false`) is written as it changes: at the 300
+     ms tick, after a line or command that changes its shape (tie, tools, segment, plan, cards, sent messages, last
+     text), before and after a prompt goes out, as a turn ends (before the bot reads as idle), and when a turn is
+     cancelled. Only after the write does the host `ack` the shim, so the row always covers every line acked. While a
+     turn's prompt is answered but its end isn't written, earlier updates still checkpoint and ack while the prompt
+     answer line itself stays held in the shim until `finish_turn`.
+   - A tied agent has no row (not a tie stored in the row): the next host finds none and stops it the way #1189 does,
+     then resumes the turn. A steer deletes the row before it sends; a crash in that moment stops the agent and resumes.
+   - The shim's `Hello` carries `acked`, how far the last host acked; a row behind it isn't adopted (the agent is
+     stopped and the turn resumed).
+   - `turn_kept` `adopted` says `crash` when the agent came from a host that didn't stop cleanly.
+   - Tests (`agent_kept_e2e`, `handoff_e2e`, `orphan_agents_e2e`, run with a clean stop and a SIGKILL): a turn goes on
+     in the same agent, a watchdog abort (`CODYNC_WATCHDOG_TEST_HANG`), a reply streaming as the host is killed shows
+     every chunk once, a permission card and an idle agent's background command carry over, a queued message is
+     handed on, a stopped turn stays stopped, a usage limit still moves to the fallback, six bots taken over at once,
+     no host for longer than the shim waits (`CODYNC_SHIM_UNATTENDED_SECS`, debug builds) stops the agent and resumes
+     the turn, and a second host refuses to start while a hung one (SIGSTOP) still runs; a held turn stays held across a
+     crash (`local_rule_e2e`); a row of another agent, unreadable or from a newer host stops its agent after a crash
+     too; and an older host's `kv` records are taken over on the first start after the update (one from before the
+     session's modes were kept stops its agent first, then the turn resumes).
+   - An entry and the actor row are separate writes. A host killed between them leaves the line unacked and the next
+     host reads it again, so the entry a line makes (reply text, a thought, a tool call, a plan) has an id made of its
+     shim, line number and kind (`Acp::line`, `Actor::add_said`): the line finds it instead of adding a second. An approval
+     card in that window would still be shown again, the first expiring as the host starts (read from the code, not
+     shown by a test).
+   - Write volume, measured on one host (SQLite triggers counting `durable` writes): a 5 s turn streaming 155 chunks
+     with 7 tool calls writes 30 actor rows (and 2 turn rows); a quiet 5 s turn writes 6. Every write is one row by key;
+     nothing scans a table.
+   - Windows has no shim: its agents stop with the host and their turns resume, as before.
+   **(c) Not built yet**: it waits for [unified conversations](conversations.md) (#1247 and the PRs after it), whose
+   level model it is built on. A turn of a bot-to-bot request is never taken over until then (`Tie::NotResumable`: no
+   row, so the agent is stopped and the request handled as today). What (c) does: take over a conversation session's
+   turn after a crash, working its level out again from the rule and the conversation's `floor`, and stop the agent
+   when that level is freer than the turn ran under. `Inflight.hold`, which `adopt_turn`'s `RowLowered` check reads,
+   stays for the turns that are taken over (a bot's own chat, a thread): `Actor::hold_turn` puts it on them again.
 4. **Everything else**, kind by kind: ceilings, remote waits, assistant replies, memory write credit, the network
    outbox and dedupe, sign-ins in progress (short-lived, with expiry), the remaining kv families onto `Durable`. The
    repo lint for hub service state turns on once the table of registered types is complete.
@@ -400,8 +434,8 @@ Each phase is its own PR into `dev`, through after-code-change.
 ## Risks
 
 - **Write volume.** Writing on change adds SQLite writes on hot paths (streaming, tool updates). Mitigation: the actor
-  row is written at the existing flush points, never per chunk; measure the `turn usage`-sized turns before and after,
-  and keep WAL.
+  row is written at the existing flush points, never per chunk, and only when it changed. Measured in 3(b): about 6
+  writes a second while a turn streams with tool calls, about 1 when it's quiet; WAL kept.
 - **`synchronous=NORMAL` can lose the last commits on a power loss** (never on a process crash, with WAL). Accepted: a
   power loss also stops the agents, and the turn resumes the old way. The risk that matters is an external effect done
   while its `done` was lost; the `executing` check by idempotency key covers it.
@@ -411,7 +445,9 @@ Each phase is its own PR into `dev`, through after-code-change.
   does today.
 - **Two hosts.** A host that looks crashed but still runs (hung) and a new one could both act. The data folder's lock
   (`service/mod.rs`, "another codync-host is already running") keeps a second host from starting, and every action
-  transition is a compare-and-set, so even then an action can't run twice.
+  transition is a compare-and-set, so even then an action can't run twice. Tested in 3(b): a second host refuses to
+  start while a SIGSTOPped one holds the lock. A hung host stays hung only until the watchdog aborts it, which frees
+  the lock; the shim also takes only its newest connection.
 - **Downgrades.** A host older than the newest row it finds leaves it unread. Codync never ships a downgrade on
   purpose, but a user reinstalling an older build loses handoff state for that restart, as today.
 - **Scope creep.** "Everything in RAM" is about 70 actor fields and 30 services. The classification makes most of them

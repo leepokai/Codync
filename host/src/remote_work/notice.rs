@@ -32,9 +32,11 @@ fn key(bot: &str, session: &str) -> String {
     format!("{KV}{bot}.{session}")
 }
 
-/// A warm patch owed to a session, and what it tells (kept as told once the prompt carrying it went out).
+/// A note owed to a session at a turn's start, and what it tells, kept under `key` as told once the prompt carrying
+/// it went out ([`mark_told`]).
 pub struct Due {
     pub text: String,
+    pub key: String,
     pub told: String,
 }
 
@@ -42,12 +44,13 @@ pub struct Due {
 /// was told. A session that was never told hears nothing until a computer lets it do something.
 pub fn due(hub: &Hub, cfg: &BotConfig, session: &str) -> Option<Due> {
     let now: Vec<Value> = computers::cached(hub, cfg.owner()).iter().map(Row::told).collect();
-    let before: Vec<Value> = hub.store.kv_get_json(&key(&cfg.id, session)).unwrap_or_default();
-    owed(&before, &now)
+    let key = key(&cfg.id, session);
+    let before: Vec<Value> = hub.store.kv_get_json(&key).unwrap_or_default();
+    owed(&before, &now).map(|(text, told)| Due { text, key, told })
 }
 
 /// The patch a session told `before` is owed now that the computers are `now`.
-fn owed(before: &[Value], now: &[Value]) -> Option<Due> {
+fn owed(before: &[Value], now: &[Value]) -> Option<(String, String)> {
     let told = serde_json::to_string(now).ok()?;
     if serde_json::to_string(before).ok()? == told {
         return None;
@@ -56,20 +59,23 @@ fn owed(before: &[Value], now: &[Value]) -> Option<Due> {
     if !granted(now) && !granted(before) {
         return None;
     }
-    Some(Due { text: patch(before, now), told })
+    Some((patch(before, now), told))
 }
 
-/// Keeps `told` as what session `session` of `bot` heard.
-pub fn mark_told(store: &Store, bot: &str, session: &str, told: &str) {
-    if let Err(error) = store.kv_set(&key(bot, session), told) {
+/// Keeps what a [`Due`] told, once its prompt went out.
+pub fn mark_told(store: &Store, due_key: &str, told: &str) {
+    if let Err(error) = store.kv_set(due_key, told) {
         tracing::warn!(error = format!("{error:#}"), "couldn't keep what a session heard of its computers");
     }
 }
 
-/// A compaction may have dropped the notes: the next turn tells the computers again.
+/// A compaction may have dropped the notes: the next turn tells the computers, and a remote folder's instructions,
+/// again.
 pub fn compacted(store: &Store, bot: &str, session: &str) {
-    if let Err(error) = store.kv_delete(&key(bot, session)) {
-        tracing::warn!(error = format!("{error:#}"), "couldn't forget what a session heard of its computers");
+    for due_key in [key(bot, session), super::folder::told_key(bot, session)] {
+        if let Err(error) = store.kv_delete(&due_key) {
+            tracing::warn!(error = format!("{error:#}"), "couldn't forget what a session heard of its computers");
+        }
     }
 }
 

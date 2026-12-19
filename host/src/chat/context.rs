@@ -685,10 +685,11 @@ mod tests {
             text.starts_with(&(Tag::CodyncInstructions.open() + "\n# Your task\n\nYou are doing one task")),
             "{text}"
         );
-        for absent in ["Fixer", "Description:", "add_task", "# Other conversations", "# Messages", "# Other computers"]
-        {
+        for absent in ["Fixer", "Description:", "add_task", "# Other conversations", "# Messages", OTHER_COMPUTERS] {
             assert!(!text.contains(absent), "{absent} in: {text}");
         }
+        // Its folder may be on another computer: the remote tools are named, the same for every thread.
+        assert!(text.contains(&crate::remote_work::notice::brief()), "{text}");
         assert!(text.contains("# Workspace\n\nYou work in /tmp."), "{text}");
         assert!(text.contains(crate::dev_servers::BRIEF), "it may start dev servers");
         assert!(

@@ -353,6 +353,7 @@ mod tests {
             crate::chat::team::tools(),
             crate::chat::manage::tools(),
             crate::chat::memory::tools(),
+            crate::remote_work::tools::tools(),
         ]
         .iter()
         .flat_map(|t| t.as_array().cloned().unwrap_or_default())

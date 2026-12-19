@@ -89,6 +89,8 @@ tags! {
     AgentProfileUpdate => "agent_profile_update",
     /// What changed since the session's instructions, at a turn's start, its `kind` saying what it is about.
     WarmPatch => "warm_patch",
+    /// A thread's folder on another computer: its instruction files and skills, as that computer has them.
+    RemoteProjectInstructions => "remote_project_instructions",
     /// The chat's recent messages, for a side question about them.
     ChatSnapshot => "chat_snapshot",
     /// A voice call's transcript, for the job that titles it.

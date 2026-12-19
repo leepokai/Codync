@@ -159,7 +159,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_all_entries: Vec::new(),
         turn_call: None,
         turn_memory_revision: String::new(),
-        turn_computers: None,
+        turn_told: Vec::new(),
         told: None,
         turn_reminders: 0,
         turn_context_bytes: 0,
@@ -476,9 +476,10 @@ struct Actor {
     /// The memory change this turn's notice told the agent about (see `memory::change_notice`).
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     turn_memory_revision: String,
-    /// What this turn's warm patch tells of the other computers (`remote_work::notice`), kept once its prompt went out.
+    /// What this turn's notes tell of the other computers and a remote folder's instructions (`remote_work::notice`):
+    /// each kept as told under its key once its prompt went out.
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
-    turn_computers: Option<String>,
+    turn_told: Vec<(String, String)>,
     /// The paragraphs its instructions predate that this turn's prompt told, recorded once the turn went through.
     #[handoff(derived = "recorded once the prompt went out, before a hand-over can happen")]
     told: Option<(Snapshot, Vec<crate::chat::context::Missing>)>,
@@ -1120,7 +1121,7 @@ for line in sys.stdin:
             turn_all_entries: Vec::new(),
             turn_call: None,
             turn_memory_revision: String::new(),
-            turn_computers: None,
+            turn_told: Vec::new(),
             told: None,
             turn_reminders: 0,
             turn_context_bytes: 0,

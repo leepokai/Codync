@@ -6,6 +6,7 @@ pub mod bot_computers;
 pub mod computers;
 mod copy;
 pub mod files;
+pub mod folder;
 pub mod grants;
 pub mod home;
 pub mod instructions;

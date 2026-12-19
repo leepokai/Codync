@@ -487,6 +487,20 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 
+/// The task of thread `cfg` when it works in a folder on another computer: its id, its title and that folder.
+pub fn task_remote(
+    store: &Store,
+    cfg: &BotConfig,
+) -> Option<(String, String, crate::remote_work::folder::RemoteFolder)> {
+    let task = task_of(store, cfg)?;
+    Some((task.id, task.title, task.setup.remote?))
+}
+
+/// Keeps what became of thread `cfg`'s folder on another computer (the worktree made there).
+pub fn set_task_remote(hub: &Hub, cfg: &BotConfig, remote: crate::remote_work::folder::RemoteFolder) {
+    update(hub, cfg, "its remote folder", |task| task.setup.remote = Some(remote));
+}
+
 /// The project folder the task of thread `cfg` was set to work in, when it names one.
 pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
     task_of(store, cfg)?.setup.cwd
@@ -810,6 +824,7 @@ fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Ove
 /// `bot`'s task ended: its worktree is looked over if it has one to, it says so and its result goes where its
 /// source reads it ([`ended`]), and `then` follows.
 fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&Arc<Hub>) + Send + 'static) {
+    crate::remote_work::folder::leave(hub, bot, task.setup.remote.as_ref());
     let Some(worktree) = worktree else {
         // One its thread removed meanwhile (`end_claimed`) takes its dev servers along.
         if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == Left::Gone) {

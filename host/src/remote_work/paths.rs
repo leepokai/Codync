@@ -102,13 +102,14 @@ pub fn real(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
+/// `vps:/srv/app` as its computer and path; none for a path alone (`C:` is a Windows drive, not a computer).
+pub fn split(path: &str) -> Option<(&str, &str)> {
+    path.split_once(':').filter(|(before, _)| before.len() > 1 && !before.contains(['/', '\\']))
+}
+
 /// Refuses a path that names a computer (`vps:/srv/app`): the computer goes in its own argument.
 pub fn plain(path: &str) -> Result<&str> {
-    let looks_named = path.split_once(':').is_some_and(|(before, _)| {
-        // `C:` is a Windows drive, not a computer.
-        before.len() > 1 && !before.contains(['/', '\\'])
-    });
-    if looks_named {
+    if split(path).is_some() {
         bail!("`{path}` names a computer: pass the computer as `computer` and the path alone as `path`");
     }
     Ok(path)

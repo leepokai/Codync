@@ -1,7 +1,7 @@
 //! The home side: which of the user's other computers each bot may use, as each one last said (its `grants` answer).
 //! The grants live on those computers; this keeps the last answer per bot (kv `bot_computers.<bot>`) so a computer
 //! that is away still lists with what it allowed, and so a turn can say what changed without asking anyone
-//! ([the warm patch](../../../docs/features/remote-computers.md#what-the-agent-sees)).
+//! ([the warm patch](../../../docs/features/remote-computers.md#what-the-agent-is-told)).
 
 use crate::hub::Hub;
 use crate::network::calls::{Ask, Op};

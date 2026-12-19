@@ -14,7 +14,7 @@ mod tag;
 #[cfg(test)]
 mod tests;
 
-pub use attrs::{Outcome, Turn, When};
+pub use attrs::{Outcome, PatchKind, Turn, When};
 pub use element::{Element, Nonce};
 pub use escape::data as escape;
 pub use note::{NoteKind, note};

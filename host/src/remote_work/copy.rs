@@ -1,0 +1,226 @@
+//! `remote_copy`: a file or a folder from one computer to another, the home computer (no `computer`) or one the bot
+//! may use. Files go one at a time: read whole from where they are (a `get` streams one), written in pieces where
+//! they go (a `put` takes one), each landing at once when its last piece arrives. The home computer's side goes
+//! through the same file ops, so its private places stay out of reach there too.
+
+use super::computers::{self, Row};
+use super::files::{self, Answer, Fence, OpError, PIECE};
+use super::grants::Grant;
+use super::paths;
+use crate::hub::Hub;
+use crate::network::calls::{self, Ask, Cancelling, Op};
+use base64::Engine;
+use codync_network::{CallError, Frame};
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+use tokio::io::AsyncReadExt;
+
+/// How long a copy may take.
+pub const TIMEOUT: Duration = Duration::from_mins(30);
+/// How long one piece may take.
+const PIECE_FOR: Duration = Duration::from_mins(2);
+
+/// One end of a copy.
+enum Side {
+    Home,
+    Remote(Row),
+}
+
+struct Place {
+    side: Side,
+    path: String,
+}
+
+impl Place {
+    fn named(&self) -> String {
+        match &self.side {
+            Side::Home => format!("this computer:{}", self.path),
+            Side::Remote(row) => format!("{}:{}", row.computer, self.path),
+        }
+    }
+}
+
+fn error(text: impl Into<String>) -> Value {
+    json!({"content": [{"type": "text", "text": text.into()}], "isError": true})
+}
+
+/// `remote_copy {from: {computer?, path}, to: {computer?, path}}`, for `owner`.
+pub async fn run(hub: &Hub, owner: &str, session: &str, args: &Value) -> Value {
+    let (from, to) = match (place(hub, owner, &args["from"]), place(hub, owner, &args["to"])) {
+        (Ok(from), Ok(to)) => (from, to),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    if matches!((&from.side, &to.side), (Side::Home, Side::Home)) {
+        return error("both ends are this computer: copy with your own tools");
+    }
+    let copier = Copier { hub, caller: computers::caller(hub, owner, session) };
+    match copier.copy(&from, &to).await {
+        Ok((files, bytes)) => json!({"content": [{"type": "text",
+            "text": format!("copied {files} file(s), {bytes} bytes, from {} to {}", from.named(), to.named())}]}),
+        Err(why) => error(format!("copying {} to {}: {why}", from.named(), to.named())),
+    }
+}
+
+fn place(hub: &Hub, owner: &str, given: &Value) -> Result<Place, Value> {
+    let path = given["path"].as_str().map(str::trim).filter(|p| !p.is_empty());
+    let Some(path) = path else { return Err(error("`from` and `to` each need a `path`")) };
+    if let Err(why) = paths::plain(path) {
+        crate::analytics::remote_path_mixed(hub, super::home::Mixed::PrefixInPath);
+        return Err(error(format!("{why:#}")));
+    }
+    let side = match given["computer"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+        None => Side::Home,
+        Some(_) => Side::Remote(super::home::computer_of(hub, owner, given)?),
+    };
+    Ok(Place { side, path: path.to_owned() })
+}
+
+/// The home computer's side of a copy: the same fence as a grant of `root` alone.
+fn home_grant(root: &Path) -> Grant {
+    let folder = paths::real(root).to_string_lossy().into_owned();
+    Grant { files: true, folders: vec![folder], ..Grant::default() }
+}
+
+/// Runs a file op on the home computer, as another computer's would.
+async fn home_op(root: &Path, op: fn(&Fence, &Value) -> Result<Answer, OpError>, args: Value) -> Result<Value, String> {
+    let grant = home_grant(root);
+    let done = tokio::task::spawn_blocking(move || op(&Fence::new(&grant), &args)).await;
+    match done {
+        Ok(Ok(answer)) => Ok(answer.result),
+        Ok(Err(OpError::Refused(_, why))) => Err(why),
+        Ok(Err(OpError::Failed(e))) => Err(format!("{e:#}")),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+struct Copier<'a> {
+    hub: &'a Hub,
+    caller: codync_network::Caller,
+}
+
+impl Copier<'_> {
+    async fn ask(&self, row: &Row, op: Op, args: Value) -> Result<Value, String> {
+        let ask = Ask { limit: PIECE_FOR, ..Ask::new(self.caller.clone(), op, args) };
+        calls::ask(self.hub, &row.computer, ask).await.map(|(v, _)| v).map_err(|e| e.to_string())
+    }
+
+    /// Copies every file `from` holds to `to`: how many and how many bytes.
+    async fn copy(&self, from: &Place, to: &Place) -> Result<(usize, u64), String> {
+        let listed = match &from.side {
+            Side::Home => home_op(Path::new(&from.path), files::list, json!({"path": from.path})).await?,
+            Side::Remote(row) => self.ask(row, Op::List, json!({"path": from.path})).await?,
+        };
+        let files: Vec<(String, u64)> = listed["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|f| (f["path"].as_str().unwrap_or_default().to_owned(), f["size"].as_u64().unwrap_or(0)))
+            .collect();
+        let mut bytes = 0;
+        for (rel, size) in &files {
+            let join = |base: &str| {
+                if rel.is_empty() { base.to_owned() } else { format!("{}/{rel}", base.trim_end_matches(['/', '\\'])) }
+            };
+            let (source, target) = (join(&from.path), join(&to.path));
+            let mut sink = Sink { copier: self, to, target: &target, offset: 0, pending: Vec::new() };
+            let read = self.read(from, &source, *size, &mut sink).await;
+            if let Err(why) = read {
+                sink.abort().await;
+                return Err(why);
+            }
+            sink.finish().await?;
+            bytes += sink.offset;
+        }
+        Ok((files.len(), bytes))
+    }
+
+    /// Reads file `source` on `from`'s side into `sink`.
+    async fn read(&self, from: &Place, source: &str, size: u64, sink: &mut Sink<'_>) -> Result<(), String> {
+        match &from.side {
+            Side::Home => {
+                // The same check a home `get` makes: inside the copied folder, nothing private.
+                let checked = home_op(Path::new(&from.path), files::get, json!({"path": source})).await?;
+                if checked["size"].as_u64() != Some(size) {
+                    return Err(format!("{source} changed while it was copied"));
+                }
+                let mut file = tokio::fs::File::open(source).await.map_err(|e| e.to_string())?;
+                let mut buf = vec![0; PIECE];
+                loop {
+                    let n = file.read(&mut buf).await.map_err(|e| e.to_string())?;
+                    if n == 0 {
+                        return Ok(());
+                    }
+                    sink.write(&buf[..n]).await?;
+                }
+            }
+            Side::Remote(row) => {
+                let calling =
+                    calls::call(self.hub, &row.computer, self.caller.clone(), Op::Get, json!({"path": source}), None)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                let mut held = Cancelling(Some(calling));
+                let calling = held.0.as_mut().expect("held until it ends");
+                loop {
+                    match tokio::time::timeout(PIECE_FOR, calling.next()).await {
+                        Ok(Ok(Frame::Chunk(bytes))) => sink.write(&bytes).await?,
+                        Ok(Ok(Frame::Done(_))) => {
+                            held.0 = None;
+                            return Ok(());
+                        }
+                        Ok(Err(e)) => return Err(e.to_string()),
+                        Err(_) => return Err(CallError::Lost(format!("{} stopped sending", row.computer)).to_string()),
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Where one file goes, written in pieces of [`PIECE`].
+struct Sink<'a> {
+    copier: &'a Copier<'a>,
+    to: &'a Place,
+    target: &'a str,
+    offset: u64,
+    pending: Vec<u8>,
+}
+
+impl Sink<'_> {
+    async fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.pending.extend_from_slice(bytes);
+        while self.pending.len() > PIECE {
+            let piece: Vec<u8> = self.pending.drain(..PIECE).collect();
+            self.put(&piece, false).await?;
+        }
+        Ok(())
+    }
+
+    async fn finish(&mut self) -> Result<(), String> {
+        let rest = std::mem::take(&mut self.pending);
+        self.put(&rest, true).await
+    }
+
+    async fn put(&mut self, piece: &[u8], last: bool) -> Result<(), String> {
+        if self.offset + piece.len() as u64 > files::COPY_MAX {
+            return Err("a copy moves at most 2 GiB".into());
+        }
+        let data = base64::engine::general_purpose::STANDARD.encode(piece);
+        let args = json!({"path": self.target, "offset": self.offset, "data": data, "last": last});
+        self.send(args).await?;
+        self.offset += piece.len() as u64;
+        Ok(())
+    }
+
+    async fn send(&self, args: Value) -> Result<Value, String> {
+        match &self.to.side {
+            Side::Home => home_op(Path::new(&self.to.path), files::put, args).await,
+            Side::Remote(row) => self.copier.ask(row, Op::Put, args).await,
+        }
+    }
+
+    /// Drops what was written of a file that couldn't be copied.
+    async fn abort(&self) {
+        let _ = self.send(json!({"path": self.target, "abort": true})).await;
+    }
+}

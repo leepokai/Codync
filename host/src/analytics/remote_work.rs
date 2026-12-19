@@ -6,6 +6,7 @@ use crate::hub::Hub;
 use crate::network::calls::{CallOutcome, Op};
 use crate::remote_work::Served;
 use crate::remote_work::grants::{ANY_BOT, Changed, Grant};
+use crate::remote_work::home::Mixed;
 use serde_json::json;
 use std::time::Duration;
 
@@ -41,6 +42,12 @@ pub fn remote_grant_changed(hub: &Hub, changed: &Changed) {
         "folders": after.map_or(0, |g| g.folders.len()),
     });
     capture(hub, Event::RemoteGrantChanged, p.as_object().cloned().unwrap_or_default());
+}
+
+/// A `remote` tool call that mixed up the two computers.
+pub fn remote_path_mixed(hub: &Hub, kind: Mixed) {
+    let p = json!({"kind": kind.as_str()});
+    capture(hub, Event::RemotePathMixed, p.as_object().cloned().unwrap_or_default());
 }
 
 fn duration_bucket(took: Duration) -> &'static str {

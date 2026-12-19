@@ -16,7 +16,7 @@ use std::sync::Mutex;
 /// (a routine, background work, a follow-up, a message to another bot, the bot's instructions, skills, fallbacks or
 /// memory, a dev server, the team) could act later or elsewhere without the ceiling, so it is refused, and so is any
 /// tool added after this list: a new tool is held until it is listed here.
-const UNDER_CEILING: [&str; 18] = [
+const UNDER_CEILING: [&str; 22] = [
     "send_message",
     "send_file",
     "request_decision",
@@ -35,6 +35,11 @@ const UNDER_CEILING: [&str; 18] = [
     "search_memory",
     "search_history",
     "read_memory",
+    // The `remote` tools that only read (`remote_work::tools::READS`).
+    "remote_computers",
+    "remote_read",
+    "remote_glob",
+    "remote_grep",
 ];
 
 /// Messaging tools allowed in a turn held by its thread's own level or a message's level (not by words from elsewhere,

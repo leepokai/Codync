@@ -18,7 +18,7 @@ fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-async fn answered(ran: Result<Ran, super::super::files::OpError>) -> Value {
+fn answered(ran: Result<Ran, super::super::files::OpError>) -> Value {
     match ran {
         Ok(Ran::Answered(v)) => v,
         Ok(Ran::Gone) => panic!("the caller didn't go"),
@@ -31,7 +31,7 @@ async fn answered(ran: Result<Ran, super::super::files::OpError>) -> Value {
 async fn a_command_answers_its_output_and_exit_code_in_its_folder() {
     let dir = folder();
     let args = json!({"command": "pwd; echo oops >&2; exit 3", "cwd": dir});
-    let state = answered(bash(&grant(&dir), owner(), &id(), &args, std::future::pending()).await).await;
+    let state = answered(bash(&grant(&dir), owner(), &id(), &args, std::future::pending()).await);
     assert_eq!(state["exitCode"], 3);
     let output = state["output"].as_str().expect("output");
     assert!(output.contains(&*dir.to_string_lossy()) && output.contains("oops"), "{output}");
@@ -43,7 +43,7 @@ async fn a_command_past_its_timeout_goes_on_as_a_job_its_owner_reads_and_stops()
     let dir = folder();
     let (who, job_id) = (owner(), id());
     let args = json!({"command": "echo first; sleep 30", "cwd": dir, "timeout": 1});
-    let state = answered(bash(&grant(&dir), who.clone(), &job_id, &args, std::future::pending()).await).await;
+    let state = answered(bash(&grant(&dir), who.clone(), &job_id, &args, std::future::pending()).await);
     assert_eq!(state["running"], true);
     assert!(state["note"].as_str().is_some_and(|n| n.contains(&job_id)));
     assert!(job(&owner(), &json!({"id": job_id})).await.is_err(), "another bot's job isn't reachable");

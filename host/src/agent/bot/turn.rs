@@ -74,6 +74,12 @@ impl Actor {
             }
             self.turn_memory_revision = due.revision;
         }
+        // What it may do on the other computers changed since it was told: said first, never by rewriting its
+        // instructions.
+        if let Some(due) = crate::remote_work::notice::due(&self.hub, &self.cfg, sid) {
+            prompt = format!("{}\n\n{prompt}", due.text);
+            self.turn_computers = Some(due.told);
+        }
         // A prompt that failed may never have reached the agent: the instructions stay owed until one succeeds.
         self.session_fresh = false;
         if snapshot.unprompted {
@@ -371,6 +377,9 @@ impl Actor {
         {
             tracing::warn!(error = format!("{error:#}"), "could not acknowledge memory update notice");
         }
+        if let Some(told) = self.turn_computers.take() {
+            crate::remote_work::notice::mark_told(&self.hub.store, &self.cfg.id, &sid, &told);
+        }
         let done_tx = done_tx.clone();
         tokio::spawn(async move {
             let _ = done_tx.send(answer.response().await.and_then(acp::codebuddy::prompt_result));
@@ -469,6 +478,7 @@ impl Actor {
         self.prompt_sent = None;
         self.turn_turbo = false;
         self.turn_memory_revision.clear();
+        self.turn_computers = None;
         self.told = None;
         self.turn_reminders = 0;
         self.turn_context_bytes = 0;

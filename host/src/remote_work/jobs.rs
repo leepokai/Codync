@@ -12,6 +12,7 @@ use anyhow::{Context, Result, anyhow};
 use codync_agent::process::{self, Process};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -35,6 +36,13 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 const CANCEL_HEARD: Duration = Duration::from_secs(2);
 const EXIT_POLL: Duration = Duration::from_millis(200);
 
+/// How a job is: `None` running, `Some(code)` ended (with no code when a signal ended it).
+type Exit = Option<Ended>;
+
+/// A job's end, with its exit code when it had one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ended(pub Option<i32>);
+
 /// Every job on this computer, by id (the call id that started it).
 static JOBS: LazyLock<Mutex<HashMap<String, Arc<Job>>>> = LazyLock::new(Mutex::default);
 
@@ -55,7 +63,7 @@ pub struct Job {
     output: Mutex<Output>,
     process: tokio::sync::Mutex<Process>,
     /// `Some(exit code)` once it ended.
-    ended: watch::Receiver<Option<Option<i32>>>,
+    ended: watch::Receiver<Exit>,
     stop: watch::Sender<bool>,
     read_at: Mutex<Instant>,
 }
@@ -97,13 +105,13 @@ fn clip(text: &str, lost: u64) -> String {
     } else {
         let head: String = text.chars().take(SHOWN).collect();
         let tail: String = text.chars().skip(count - SHOWN).collect();
-        out.push_str(&format!("{head}\n[… {} characters left out …]\n{tail}", count - SHOWN * 2));
+        let _ = write!(out, "{head}\n[… {} characters left out …]\n{tail}", count - SHOWN * 2);
     }
     out
 }
 
 impl Job {
-    fn exit(&self) -> Option<Option<i32>> {
+    fn exit(&self) -> Exit {
         *self.ended.borrow()
     }
 
@@ -113,7 +121,7 @@ impl Job {
         let (text, lost) = self.output.locked().take_new();
         let mut state = json!({"job": self.id, "output": clip(&text, lost)});
         match self.exit() {
-            Some(code) => state["exitCode"] = json!(code),
+            Some(Ended(code)) => state["exitCode"] = json!(code),
             None => state["running"] = true.into(),
         }
         state
@@ -131,7 +139,7 @@ impl Job {
 }
 
 /// Resolves once a job ended (or its supervisor is gone).
-async fn until_ended(mut ended: watch::Receiver<Option<Option<i32>>>) {
+async fn until_ended(mut ended: watch::Receiver<Exit>) {
     let _ = ended.wait_for(Option::is_some).await.is_ok();
 }
 
@@ -210,7 +218,7 @@ fn start(owner: Owner, id: &str, command: &str, cwd: PathBuf, grant: &Grant) -> 
         anyhow::bail!("job {id} already runs");
     }
     let folders: Vec<PathBuf> = grant.folders.iter().map(PathBuf::from).collect();
-    let (line, env, sandboxed) = sandboxed_line(command, &folders)?;
+    let Launch { line, env, sandboxed } = sandboxed_line(command, &folders)?;
     let mut shell = codync_agent::shell::line(&line);
     shell.env.extend(env);
     let mut cmd = shell.tokio();
@@ -242,18 +250,25 @@ fn start(owner: Owner, id: &str, command: &str, cwd: PathBuf, grant: &Grant) -> 
     Ok(job)
 }
 
+/// How a command starts: its shell line, its launch environment, whether the sandbox holds it.
+struct Launch {
+    line: String,
+    env: Vec<(String, String)>,
+    sandboxed: bool,
+}
+
 /// The shell line that runs `command` under the remote shell's sandbox ([`crate::sandbox::remote_shell`]), its
 /// launch environment, and whether it is sandboxed: the command as it is where this computer has no sandbox.
-fn sandboxed_line(command: &str, folders: &[PathBuf]) -> Result<(String, Vec<(String, String)>, bool)> {
+fn sandboxed_line(command: &str, folders: &[PathBuf]) -> Result<Launch> {
     if !crate::sandbox::support().is_usable() {
-        return Ok((command.to_owned(), Vec::new(), false));
+        return Ok(Launch { line: command.to_owned(), env: Vec::new(), sandboxed: false });
     }
     let inner =
         if cfg!(windows) { command.to_owned() } else { format!("/bin/sh -c {}", codync_agent::shell::quote(command)) };
     let mut env = Vec::new();
     let exe = std::env::current_exe()?;
     let line = crate::sandbox::wrap_command(&exe, &inner, &crate::sandbox::remote_shell(folders), &mut env)?;
-    Ok((line, env, true))
+    Ok(Launch { line, env, sandboxed: true })
 }
 
 async fn capture(job: Arc<Job>, mut from: impl AsyncRead + Unpin) {
@@ -269,7 +284,7 @@ async fn capture(job: Arc<Job>, mut from: impl AsyncRead + Unpin) {
 async fn supervise(
     job: Arc<Job>,
     mut stop: watch::Receiver<bool>,
-    ended: watch::Sender<Option<Option<i32>>>,
+    ended: watch::Sender<Exit>,
     readers: Vec<tokio::task::JoinHandle<()>>,
 ) {
     let asked = loop {
@@ -296,7 +311,7 @@ async fn supervise(
     for reader in readers {
         let _ = tokio::time::timeout(Duration::from_secs(2), reader).await;
     }
-    ended.send_replace(Some(code));
+    ended.send_replace(Some(Ended(code)));
 }
 
 fn forget(id: &str) {

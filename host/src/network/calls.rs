@@ -8,7 +8,7 @@
 
 use super::{Slot, split_computer};
 use crate::hub::Hub;
-use codync_network::{Call, CallError, Caller, Calling, IncomingCall, Peer};
+use codync_network::{Call, CallError, Caller, Calling, Frame, IncomingCall, Peer};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -178,27 +178,73 @@ fn reach(hub: &Hub, computer: &str) -> Result<(Slot, String), CallError> {
     }
 }
 
-/// Calls `computer` for `caller`; the answer comes from the returned [`Calling`].
-pub async fn call(hub: &Hub, computer: &str, caller: Caller, op: Op, args: Value) -> Result<Calling, CallError> {
-    let (slot, name) = reach(hub, computer)?;
-    slot.node.call(&name, Call::new(caller, op.as_str(), args)).await
+/// A call that is cancelled on the other computer when it is dropped unfinished (the agent stopped waiting for its
+/// tool), so what it started there stops; a lost connection alone doesn't stop it.
+pub struct Cancelling(pub Option<Calling>);
+
+impl Drop for Cancelling {
+    fn drop(&mut self) {
+        if let Some(calling) = self.0.take() {
+            tokio::spawn(calling.cancel());
+        }
+    }
 }
 
-/// Calls `computer` and reads its whole answer (at most `max` bytes of data) within `limit`, reporting it
-/// (`remote_call`).
-pub async fn ask(
+/// Calls `computer` for `caller`; the answer comes from the returned [`Calling`].
+pub async fn call(
     hub: &Hub,
     computer: &str,
     caller: Caller,
     op: Op,
     args: Value,
-    max: usize,
-    limit: Duration,
-) -> Result<(Value, Vec<u8>), CallError> {
+    id: Option<String>,
+) -> Result<Calling, CallError> {
+    let (slot, name) = reach(hub, computer)?;
+    let mut call = Call::new(caller, op.as_str(), args);
+    if let Some(id) = id {
+        call.id = id;
+    }
+    slot.node.call(&name, call).await
+}
+
+/// One call to make and wait for: [`ask`].
+pub struct Ask {
+    pub caller: Caller,
+    pub op: Op,
+    pub args: Value,
+    /// The call's id, when the caller has one to name it by (a job is named by the call that started it).
+    pub id: Option<String>,
+    /// The most data the answer may bring.
+    pub max: usize,
+    pub limit: Duration,
+}
+
+impl Ask {
+    /// An op with no data back, within 30 s.
+    pub fn new(caller: Caller, op: Op, args: Value) -> Self {
+        Self { caller, op, args, id: None, max: 0, limit: Duration::from_secs(30) }
+    }
+}
+
+/// Calls `computer` and reads its whole answer (at most `max` bytes of data) within `limit`, reporting it
+/// (`remote_call`).
+pub async fn ask(hub: &Hub, computer: &str, ask: Ask) -> Result<(Value, Vec<u8>), CallError> {
+    let Ask { caller, op, args, id, max, limit } = ask;
     let started = Instant::now();
     let answered = tokio::time::timeout(limit, async {
-        let calling = call(hub, computer, caller, op, args).await?;
-        calling.finish(max).await
+        let mut held = Cancelling(Some(call(hub, computer, caller, op, args, id).await?));
+        let calling = held.0.as_mut().expect("held until it ends");
+        let mut data = Vec::new();
+        loop {
+            match calling.next().await? {
+                Frame::Chunk(bytes) if data.len() + bytes.len() > max => return Err(CallError::TooLarge(max)),
+                Frame::Chunk(bytes) => data.extend(bytes),
+                Frame::Done(result) => {
+                    held.0 = None;
+                    return Ok((result, data));
+                }
+            }
+        }
     })
     .await;
     let (answer, outcome) = if let Ok(answer) = answered {
@@ -248,7 +294,7 @@ mod tests {
 
         let grant_of = |bot: &str| {
             let caller = Caller { agent: bot.into(), session: "s".into() };
-            ask(&home, "laptop", caller, Op::Grants, json!({}), 0, Duration::from_secs(30))
+            ask(&home, "laptop", Ask::new(caller, Op::Grants, json!({})))
         };
         let (answer, _) = grant_of("lead").await.expect("answered");
         assert_eq!(answer["grant"]["shell"], true);
@@ -258,7 +304,7 @@ mod tests {
         assert_eq!(other["grant"], Value::Null, "another bot of the same computer has none");
 
         let caller = Caller { agent: "lead".into(), session: "s".into() };
-        let revoked = ask(&home, "laptop", caller, Op::Revoke, json!({}), 0, Duration::from_secs(30)).await;
+        let revoked = ask(&home, "laptop", Ask::new(caller, Op::Revoke, json!({}))).await;
         assert!(revoked.is_ok(), "{revoked:?}");
         assert_eq!(grant_of("lead").await.expect("answered").0["grant"], Value::Null, "a bot may give its grant up");
         let activity = vps.store.remote_activity(None, 10).expect("read");
@@ -266,7 +312,12 @@ mod tests {
         assert_eq!(activity[0].computer, "desk");
 
         assert!(matches!(
-            ask(&home, "nowhere", Caller::default(), Op::Grants, json!({}), 0, Duration::from_secs(5)).await,
+            ask(
+                &home,
+                "nowhere",
+                Ask { limit: Duration::from_secs(5), ..Ask::new(Caller::default(), Op::Grants, json!({})) }
+            )
+            .await,
             Err(CallError::Refused(_))
         ));
         for hub in [home, vps] {

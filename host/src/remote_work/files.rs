@@ -8,6 +8,7 @@ use super::paths::{self, Inside, Private, Refusal};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -162,7 +163,7 @@ fn numbered(mut file: impl BufRead, offset: usize, limit: usize) -> Result<(Stri
         }
         let text = String::from_utf8_lossy(&line);
         let text: String = text.trim_end_matches(['\n', '\r']).chars().take(LINE_MAX).collect();
-        out.push_str(&format!("{number:>6}\t{text}\n"));
+        let _ = writeln!(out, "{number:>6}\t{text}");
     }
 }
 
@@ -286,7 +287,7 @@ pub fn glob(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
         .take(FOUND_MAX * 10)
         .map(|p| (std::fs::metadata(&p).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH), p))
         .collect();
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
     let more = found.len() > FOUND_MAX;
     let paths: Vec<String> = found.into_iter().take(FOUND_MAX).map(|(_, p)| shown(&p)).collect();
     Ok(Answer::of(json!({"paths": paths, "more": more}), format!("{} {pattern}", at.path.display())))
@@ -343,8 +344,12 @@ pub fn grep(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
         }
         let name = file.to_string_lossy();
         match mode {
-            GrepMode::Files => out.push_str(&format!("{name}\n")),
-            GrepMode::Count => out.push_str(&format!("{name}:{}\n", hits.len())),
+            GrepMode::Files => {
+                let _ = writeln!(out, "{name}");
+            }
+            GrepMode::Count => {
+                let _ = writeln!(out, "{name}:{}", hits.len());
+            }
             GrepMode::Content => {
                 let mut last = None;
                 for &hit in &hits {
@@ -352,7 +357,7 @@ pub fn grep(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
                     let to = (hit + context).min(lines.len() - 1);
                     for (i, line) in lines.iter().enumerate().take(to + 1).skip(from) {
                         let line: String = line.chars().take(LINE_MAX).collect();
-                        out.push_str(&format!("{name}:{}:{line}\n", i + 1));
+                        let _ = writeln!(out, "{name}:{}:{line}", i + 1);
                     }
                     last = Some(to);
                 }
@@ -386,7 +391,7 @@ pub fn list(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
     }
     let (mut files, mut total) = (Vec::new(), 0u64);
     for path in walk(fence, &at.folder, &at.path, None)? {
-        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
         total += size;
         if files.len() >= COPY_FILES || total > COPY_MAX {
             return Err(anyhow!("{target} holds more than a copy moves (20,000 files, 2 GiB): copy less").into());

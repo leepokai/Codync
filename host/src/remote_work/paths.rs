@@ -87,11 +87,6 @@ pub fn real(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// `computer:path`, how a remote place is written wherever the model reads it.
-pub fn named(computer: &str, path: &Path) -> String {
-    format!("{computer}:{}", path.display())
-}
-
 /// Refuses a path that names a computer (`vps:/srv/app`): the computer goes in its own argument.
 pub fn plain(path: &str) -> Result<&str> {
     let looks_named = path.split_once(':').is_some_and(|(before, _)| {

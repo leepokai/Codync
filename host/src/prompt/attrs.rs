@@ -1,5 +1,6 @@
 //! The values of attributes that are states, each an enum named once here: `when` on `<user_words>`, `turn` on
-//! `<task_brief>`, `outcome` on `<task_report>` and `<bot_reply>` (docs/architecture/prompt-format.md has each).
+//! `<task_brief>`, `outcome` on `<task_report>` and `<bot_reply>`, `kind` on `<warm_patch>`
+//! (docs/architecture/prompt-format.md has each).
 
 /// Declares an attribute's values from one list: the enum, and each value's name in the prompt.
 macro_rules! values {
@@ -61,5 +62,13 @@ values! {
         None => "none",
         /// The bot replied.
         Replied => "replied",
+    }
+}
+
+values! {
+    /// What a `<warm_patch>` is about.
+    PatchKind {
+        /// The user's other computers the bot may work on (`remote_work::notice`).
+        Computers => "computers",
     }
 }

@@ -26,7 +26,8 @@ UI: *About usage analytics…*) shows the same promise in the app, in one text p
   (`resources/installer.nsh`): *No* runs `codync-host analytics off`; *Yes* leaves the setting
   as it is (on for a new computer), so the first launch can still report `host_setup_failed`.
   Known gap: a reinstall answered *No* over an app that last saw analytics on can still report
-  `host_setup_failed` (once per stage and reason) if the host never starts (the app's `host-prefs.json` copy is stale).
+  `host_setup_failed` (once per stage and reason) if the host never starts, or `host_install_slow` from the install
+  before the host's first answer (the app's `host-prefs.json` copy is stale).
   Open source code signing (SignPath) requires this for a signed installer; the Mac and Linux
   packages have no install step that could ask.
 - **Identity.** Every device gets a person profile. Signed in to a Codync account: the Clerk
@@ -47,7 +48,11 @@ UI: *About usage analytics…*) shows the same promise in the app, in one text p
   send nothing: every e2e test starts a fresh host that would count as a new user. Test machines that run
   release builds (Dev and end-to-end cloud computers) start with `CODYNC_ANALYTICS_ENV=dev`: their events say
   `env: dev`, so no chart counts them, and the mark is stored, so a release the machine updates to keeps it
-  (releases from before the mark, such as 2.24.0, don't know it).
+  (releases from before the mark, such as 2.24.0, don't know it). CI runs that start a release host set it too (the
+  Windows installer's smoke test in `release-desktop.yml`: before 2.65.0 it showed as dozens of new production
+  computers in Azure cities on every run). The iPhone's analytics client sends only from the app itself
+  (`Analytics.sendsFrom`): a Kit test run's main bundle is Xcode's runner, whose version (16.0, 27.2) read as
+  `app_version`.
 
 ## Adding a feature
 
@@ -98,7 +103,7 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   was told first, by size; `kind: move` after the user moved the bot to another folder), `agent_switched_by_user` (the user moved a bot's chat or a thread with a conversation to another
   agent or login profile: the agent, `loginProfile` when on one; a thread's switch also counts in `thread_model_switched`), `agent_retired` (an agent stopped between
   turns to give back its processes, or because it dropped Codync's MCP servers, and why; an idle stop also says what set
-  its wait and how many minutes it was), `agent_idle_held` (an idle agent kept running, sessions and all, for something it runs detached; once per process), `agent_registry_missing` (a host with no saved copy of the ACP registry couldn't download it, and when a later try did), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
+  its wait and how many minutes it was), `agent_idle_held` (an idle agent kept running, sessions and all, for something it runs detached, and what kind of program that is; once per process), `agent_registry_missing` (a host with no saved copy of the ACP registry couldn't download it, and when a later try did), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
   2.x build standing in for it, or why it couldn't be) and `agent_server_started` (whether Antigravity started on
   `agy acp` or on its registry build, and why not `agy`; Kimi Code's start that skipped the archived Kimi CLI's `kimi`), the phone channel
   reports pairing and daily phone connections, and the host reports its own start. Each event
@@ -112,7 +117,7 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   can't get a working host at all, its main process reports `host_setup_failed` straight to
   PostHog, only while the host's last answer said sharing is on (or on a first install, before
   the host stored any setting), and `host_setup_recovered` at the host's next `hello`, as the same
-  person. It sends them as the host's install id (`hello`'s `hostId`, kept in `host-prefs.json`),
+  person; `host_install_slow` the same way when an install worked but took a minute or more. It sends them as the host's install id (`hello`'s `hostId`, kept in `host-prefs.json`),
   so they join the host's own events, or the app's own id before any host answered. It turns
   sharing on or off with `setAnalytics`; `hello` carries `analytics: true | false`.
 - **iPhone** (`CodyncKit` analytics client, no SDK) and **Android** (`Analytics.kt`, its port)

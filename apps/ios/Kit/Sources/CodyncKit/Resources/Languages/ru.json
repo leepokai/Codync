@@ -2768,6 +2768,8 @@
   "Hold background work near usage limit": "Задерживать фоновую работу у лимита использования",
   "Near the agent's usage limit, dreaming, the lead's scheduled check-ins and watchdog wake-ups wait. Off: they run at any usage.": "Когда использование агента близко к лимиту, сны, плановые проверки ведущего и пробуждения watchdog ждут. Выкл.: выполняются при любом использовании.",
   "Limit waiting requests to bots": "Ограничить ожидающие запросы к ботам",
+  "Allow the agent's own session messaging": "Разрешить агенту собственные сообщения между сессиями",
+  "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.": "Агент может своими инструментами отправлять сообщения другим своим сессиям на этом компьютере в обход Codync, и вы их не увидите. Выкл.: боты и потоки общаются только через Codync.",
   "Refuse the bot's requests to other bots while this many wait to start.": "Отклонять запросы бота другим ботам, пока столько ждут начала.",
   "From thread {name}": "Из треда «{name}»",
   "From {app}": "От {app}",

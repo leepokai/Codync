@@ -60,6 +60,12 @@ public extension WorkTask {
     /// computer's home folder, which a folder shows as `~`; the folder Codync made for it reads "Own folder".
     func whereLine(home: String) -> WhereLine? {
         let path = wherePath
+        // On another computer: `computer:/path` as the bot names it (never this computer's `~`), marked as a branch
+        // once that computer made its worktree.
+        if let remote {
+            let kind: WhereLine.Kind = remote.made.map { !$0.branch.isEmpty } == true ? .branch : .folder
+            return WhereLine(kind: kind, text: remote.named, path: remote.named)
+        }
         if let worktree { return WhereLine(kind: .branch, text: worktree.branch, path: path) }
         if ownFolder, let path { return WhereLine(kind: .folder, text: L10n.tr("Own folder"), path: path) }
         return path.map { WhereLine(kind: .folder, text: WhereLine.homeRelative($0, home: home), path: $0) }

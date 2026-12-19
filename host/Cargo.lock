@@ -1078,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "codync-network"
-version = "0.5.5"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1089,6 +1089,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.0",
  "tokio",
  "tracing",
 ]

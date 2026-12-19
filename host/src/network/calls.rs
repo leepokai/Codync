@@ -1,0 +1,238 @@
+//! Calls between this computer and the user's other ones (codync-network's `Call`): the one place that takes each
+//! node's incoming calls ([`serve`]) and routes them by `op` to the module that answers it, and the way out
+//! ([`call`], [`ask`]). A feature adds its ops to [`Op`] and an arm to [`route`]; it never takes a node's calls
+//! itself (a node has one taker).
+//!
+//! The calling computer is known by its network key (`IncomingCall::peer`), never by its name. `caller.agent` is
+//! the bot's address name there, which this computer can't check: each op decides what the caller may.
+
+use super::{Slot, split_computer};
+use crate::hub::Hub;
+use codync_network::{Call, CallError, Caller, Calling, IncomingCall, Peer};
+use serde_json::Value;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// What another computer may ask this one to do, as the wire names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    /// What this computer lets the calling bot do here, and whether its screen can be used (`remote_work`).
+    Grants,
+    /// The calling bot gives up its grant here (`remote_work`).
+    Revoke,
+}
+
+impl Op {
+    pub const ALL: [Self; 2] = [Self::Grants, Self::Revoke];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Grants => "grants",
+            Self::Revoke => "revoke",
+        }
+    }
+
+    fn parse(op: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|o| o.as_str() == op)
+    }
+}
+
+/// How a call this computer made went wrong, as analytics counts it (`remote_call`'s `outcome`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallOutcome {
+    Failed,
+    Refused,
+    Away,
+    TooOld,
+    Lost,
+    TooLarge,
+    Timeout,
+}
+
+impl CallOutcome {
+    pub fn of(error: &CallError) -> Self {
+        match error {
+            CallError::Away(_) => Self::Away,
+            CallError::TooOld(_) => Self::TooOld,
+            CallError::Refused(_) => Self::Refused,
+            CallError::Failed(_) => Self::Failed,
+            CallError::Lost(_) => Self::Lost,
+            CallError::TooLarge(_) => Self::TooLarge,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Failed => "failed",
+            Self::Refused => "refused",
+            Self::Away => "away",
+            Self::TooOld => "too_old",
+            Self::Lost => "lost",
+            Self::TooLarge => "too_large",
+            Self::Timeout => "timeout",
+        }
+    }
+}
+
+/// An incoming call, with the network it came through.
+pub struct Incoming {
+    /// The slot id of the network.
+    pub network: String,
+    pub call: IncomingCall,
+}
+
+/// Takes `slot`'s incoming calls for as long as its node runs.
+pub fn serve(hub: &Arc<Hub>, slot: &Slot) {
+    let Some(mut calls) = slot.node.calls() else {
+        tracing::warn!(network = slot.name, "a network's calls were already taken");
+        return;
+    };
+    let (hub, network) = (hub.clone(), slot.id.clone());
+    tokio::spawn(async move {
+        while let Some(call) = calls.recv().await {
+            let incoming = Incoming { network: network.clone(), call };
+            tokio::spawn(route(hub.clone(), incoming));
+        }
+    });
+}
+
+async fn route(hub: Arc<Hub>, incoming: Incoming) {
+    let Some(op) = Op::parse(&incoming.call.op) else {
+        let reason = format!("this computer doesn't know the op {}; update Codync on it", incoming.call.op);
+        if let Err(error) = incoming.call.fail(reason).await {
+            tracing::debug!(error = format!("{error:#}"), "couldn't refuse an unknown call");
+        }
+        return;
+    };
+    match op {
+        Op::Grants | Op::Revoke => crate::remote_work::serve(&hub, op, incoming).await,
+    }
+}
+
+/// The other computer called `name` (any case) in `slot`'s network.
+pub fn peer_named(slot: &Slot, name: &str) -> Option<Peer> {
+    slot.node.directory().into_iter().find(|p| !p.me && p.name.eq_ignore_ascii_case(name))
+}
+
+/// The node a computer's name (`vps`, or `vps.home` to name the network) is reached through, and its plain name.
+fn reach(hub: &Hub, computer: &str) -> Result<(Slot, String), CallError> {
+    let (name, network) = split_computer(computer);
+    let slots = match network {
+        Some(n) => vec![hub.network.slot(Some(n)).map_err(|e| CallError::Refused(format!("{e:#}")))?],
+        None => hub.network.slots(),
+    };
+    let mut found: Vec<(Slot, String)> = slots
+        .into_iter()
+        .filter_map(|s| {
+            let peer = peer_named(&s, name)?;
+            Some((s, peer.name))
+        })
+        .collect();
+    match found.len() {
+        0 => Err(CallError::Refused(format!("no computer called {computer} in this computer's networks"))),
+        1 => Ok(found.remove(0)),
+        _ => Err(CallError::Refused(format!(
+            "more than one network has a computer called {name}: name it as {name}.<network>"
+        ))),
+    }
+}
+
+/// Calls `computer` for `caller`; the answer comes from the returned [`Calling`].
+pub async fn call(hub: &Hub, computer: &str, caller: Caller, op: Op, args: Value) -> Result<Calling, CallError> {
+    let (slot, name) = reach(hub, computer)?;
+    slot.node.call(&name, Call::new(caller, op.as_str(), args)).await
+}
+
+/// Calls `computer` and reads its whole answer (at most `max` bytes of data) within `limit`, reporting it
+/// (`remote_call`).
+pub async fn ask(
+    hub: &Hub,
+    computer: &str,
+    caller: Caller,
+    op: Op,
+    args: Value,
+    max: usize,
+    limit: Duration,
+) -> Result<(Value, Vec<u8>), CallError> {
+    let started = Instant::now();
+    let answered = tokio::time::timeout(limit, async {
+        let calling = call(hub, computer, caller, op, args).await?;
+        calling.finish(max).await
+    })
+    .await;
+    let (answer, outcome) = if let Ok(answer) = answered {
+        let outcome = answer.as_ref().map(|_| ()).map_err(CallOutcome::of);
+        (answer, outcome)
+    } else {
+        let lost = CallError::Lost(format!("{computer} didn't answer within {} s", limit.as_secs()));
+        (Err(lost), Err(CallOutcome::Timeout))
+    };
+    let size = answer.as_ref().map_or(0, |(_, data)| data.len());
+    crate::analytics::remote_call(hub, op, outcome, started.elapsed(), size);
+    answer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codync_network::{Agent, AgentKind, Connector, Node, Reach};
+    use serde_json::json;
+
+    /// A host on a node of its own, its network called `home`.
+    fn host_on(node: Node) -> Arc<Hub> {
+        let hub = crate::chat::calls::context::tests::hub();
+        let slot = Slot { id: "home".into(), name: "home".into(), connector: Connector::Private, node: Arc::new(node) };
+        crate::LockExt::locked(&hub.network.slots).push(slot.clone());
+        serve(&hub, &slot);
+        hub
+    }
+
+    #[tokio::test]
+    async fn another_computer_reads_the_grant_its_bot_has_here_and_only_its_own() {
+        let root = std::env::temp_dir().join(format!("codync-calls-{}", uuid::Uuid::new_v4()));
+        let start = async |folder: &str| Node::start(&root.join(folder), &Connector::Private).await.expect("starts").0;
+        let (desk, laptop) = (start("desk").await, start("laptop").await);
+        desk.create("desk").expect("a network");
+        let lead = Agent { id: "lead".into(), name: "Lead".into(), about: String::new(), kind: AgentKind::Codync };
+        desk.set_agents([(lead, Reach::App)]);
+        laptop.set_agents([]);
+        laptop.join(&desk.invite().expect("invite"), "laptop").await.expect("joined");
+        desk.peers().await.expect("desk hears laptop");
+        laptop.peers().await.expect("laptop hears desk");
+        let (home, vps) = (host_on(desk), host_on(laptop));
+
+        let folder = std::env::temp_dir().to_string_lossy().into_owned();
+        let set = json!({"computer": "desk", "bot": "lead", "files": true, "shell": true, "folders": [folder]});
+        crate::remote_work::set(&vps, &set).expect("the laptop's user grants it");
+
+        let grant_of = |bot: &str| {
+            let caller = Caller { agent: bot.into(), session: "s".into() };
+            ask(&home, "laptop", caller, Op::Grants, json!({}), 0, Duration::from_secs(30))
+        };
+        let (answer, _) = grant_of("lead").await.expect("answered");
+        assert_eq!(answer["grant"]["shell"], true);
+        assert_eq!(answer["grant"]["files"], true, "shell gives files");
+        assert_eq!(answer["os"], std::env::consts::OS);
+        let (other, _) = grant_of("coder").await.expect("answered");
+        assert_eq!(other["grant"], Value::Null, "another bot of the same computer has none");
+
+        let caller = Caller { agent: "lead".into(), session: "s".into() };
+        let revoked = ask(&home, "laptop", caller, Op::Revoke, json!({}), 0, Duration::from_secs(30)).await;
+        assert!(revoked.is_ok(), "{revoked:?}");
+        assert_eq!(grant_of("lead").await.expect("answered").0["grant"], Value::Null, "a bot may give its grant up");
+        let activity = vps.store.remote_activity(None, 10).expect("read");
+        assert_eq!(activity.iter().map(|a| a.op.as_str()).collect::<Vec<_>>(), ["revoke"]);
+        assert_eq!(activity[0].computer, "desk");
+
+        assert!(matches!(
+            ask(&home, "nowhere", Caller::default(), Op::Grants, json!({}), 0, Duration::from_secs(5)).await,
+            Err(CallError::Refused(_))
+        ));
+        for hub in [home, vps] {
+            for slot in hub.network.slots() {
+                slot.node.shutdown().await;
+            }
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+}

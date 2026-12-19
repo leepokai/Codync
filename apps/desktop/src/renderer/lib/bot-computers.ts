@@ -1,0 +1,197 @@
+import { clockTime } from '../../shared/clock-time.ts'
+import { fill } from '../../shared/fill.ts'
+
+/**
+ * The bot's other computers, as the home host's `botComputers` lists them (host/src/remote_work/bot_computers.rs): what
+ * each lets the bot do, what it asked for and waits on, what it runs there. The grants live on those computers; this
+ * app only shows the rows and sends the toggle that moved (`setBotComputer`), and the host works out the rest.
+ */
+
+/** Whether a computer can serve remote work, as far as the home computer knows. */
+export type Reach = 'ready' | 'tooOld' | 'away'
+
+/** What a computer lets the bot do there, or what the bot asked it for. */
+export interface Allowed {
+  files: boolean
+  shell: boolean
+  screen: boolean
+  folders: string[]
+}
+
+/** One of the bot's background commands there. */
+export interface RemoteJob {
+  job: string
+  command: string
+  cwd: string
+  running: boolean
+  started: number
+  exitCode: number | null
+}
+
+export interface ComputerRow {
+  /** The name a tool's `computer` takes (`vps`, or `vps.home` where two networks have one). */
+  computer: string
+  computerId: string
+  online: boolean
+  reach: Reach
+  allowed: Allowed | null
+  pending: Allowed | null
+  /** That computer's screen can be used now (its own Computer access is set up). */
+  computerUse: boolean
+  os: string
+  version: string
+  /** When it last answered (ms), 0 never. */
+  answeredAt: number
+  jobs: RemoteJob[]
+}
+
+export interface BotComputers {
+  /** This computer is in a network: without one there are no other computers to list. */
+  inNetwork: boolean
+  computers: ComputerRow[]
+}
+
+/** The three toggles of a row. */
+export type Grant = 'files' | 'shell' | 'screen'
+
+/** What `setBotComputer` is sent besides the bot: the computer and only what changes; the host keeps the rest. */
+export interface ComputerChange {
+  computer: string
+  on: boolean
+  files?: boolean
+  shell?: boolean
+  screen?: boolean
+  folders?: string[]
+}
+
+const record = (raw: unknown): Record<string, unknown> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {})
+const text = (raw: unknown) => (typeof raw === 'string' ? raw : '')
+const number = (raw: unknown) => (typeof raw === 'number' && Number.isFinite(raw) ? raw : 0)
+
+function parseAllowed(raw: unknown): Allowed | null {
+  if (!raw || typeof raw !== 'object') return null
+  const a = record(raw)
+  return {
+    files: a.files === true,
+    shell: a.shell === true,
+    screen: a.screen === true,
+    folders: Array.isArray(a.folders) ? a.folders.filter((f): f is string => typeof f === 'string') : [],
+  }
+}
+
+/** A row's jobs, read defensively: a remote that answered nothing (or something else) lists none. */
+function parseJobs(raw: unknown): RemoteJob[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((j) => {
+    const job = record(j)
+    if (typeof job.job !== 'string') return []
+    return [{
+      job: job.job,
+      command: text(job.command),
+      cwd: text(job.cwd),
+      running: job.running === true,
+      started: number(job.started),
+      exitCode: typeof job.exitCode === 'number' ? job.exitCode : null,
+    }]
+  })
+}
+
+const REACHES: Reach[] = ['ready', 'tooOld', 'away']
+
+/** `botComputers`' answer (also `setBotComputer`'s); a row without a name is left out. */
+export function parseBotComputers(raw: unknown): BotComputers {
+  const answer = record(raw)
+  const rows = Array.isArray(answer.computers) ? answer.computers : []
+  return {
+    inNetwork: answer.inNetwork === true,
+    computers: rows.flatMap((r) => {
+      const row = record(r)
+      if (typeof row.computer !== 'string' || !row.computer) return []
+      return [{
+        computer: row.computer,
+        computerId: text(row.computerId),
+        online: row.online === true,
+        reach: REACHES.includes(row.reach as Reach) ? row.reach as Reach : 'away',
+        allowed: parseAllowed(row.allowed),
+        pending: parseAllowed(row.pending),
+        computerUse: row.computerUse === true,
+        os: text(row.os),
+        version: text(row.version),
+        answeredAt: number(row.answeredAt),
+        jobs: parseJobs(row.jobs),
+      }]
+    }),
+  }
+}
+
+/** The grant the row's toggles show: what it waits for while it waits, else what it has. */
+export const shownGrant = (row: ComputerRow): Allowed | null => row.pending ?? row.allowed
+
+/** The row's switch: on while the computer allows the bot something, or the bot asked it to. */
+export const isOn = (row: ComputerRow) => shownGrant(row) !== null
+
+/** How a row stands, in the order that decides what it shows. */
+export type RowState = 'tooOld' | 'away' | 'waiting' | 'ready'
+
+export function rowState(row: ComputerRow): RowState {
+  if (row.reach === 'tooOld') return 'tooOld'
+  if (row.reach === 'away' || !row.online) return 'away'
+  return row.pending ? 'waiting' : 'ready'
+}
+
+/** Whether the row's toggles, folders and jobs take a change now: it answers and serves remote work. */
+export const canChange = (row: ComputerRow) => {
+  const state = rowState(row)
+  return state === 'ready' || state === 'waiting'
+}
+
+type Translate = (text: string) => string
+
+/** The row's status beside its name: Online, Away since 09:12 (Away when it never answered), or why it can't serve. */
+export function rowStatus(row: ComputerRow, tr: Translate, now: number): string {
+  switch (rowState(row)) {
+    case 'tooOld':
+      return fill(tr('Codync on {computer} is too old for this'), { computer: row.computer })
+    case 'away':
+      return row.answeredAt > 0 ? fill(tr('Away since {time}'), { time: clockTime(row.answeredAt, now) }) : tr('Away')
+    case 'waiting':
+    case 'ready':
+      return tr('Online')
+  }
+}
+
+/** The switch turned on (with the folders picked: Files on) or off (every grant there given up). */
+export const switchChange = (row: ComputerRow, on: boolean, folders: string[] = []): ComputerChange =>
+  on ? { computer: row.computer, on: true, files: true, folders } : { computer: row.computer, on: false }
+
+/** One toggle moved: only that one is sent. Shell turning Files on, and Files off taking Shell along, are the host's. */
+export const toggleChange = (row: ComputerRow, grant: Grant, on: boolean): ComputerChange => ({ computer: row.computer, on: true, [grant]: on })
+
+/** The folders with `folder` added (once) or taken out, as the whole list the host keeps. */
+export function foldersChange(row: ComputerRow, folder: string, add: boolean): ComputerChange {
+  const now = shownGrant(row)?.folders ?? []
+  const folders = add ? (now.includes(folder) ? now : [...now, folder]) : now.filter((f) => f !== folder)
+  return { computer: row.computer, on: true, folders }
+}
+
+/** A path typed for a folder on that computer: trimmed, and only a full one (`/srv/app`, `C:\work`, `~/app`). */
+export function typedFolder(input: string): string | null {
+  const path = input.trim()
+  return /^(\/|~|[A-Za-z]:[\\/])/.test(path) ? path : null
+}
+
+/** The computers a new thread's folder may be on besides the bot's own: those that let it read files there. */
+export const folderComputers = (view: BotComputers | null): ComputerRow[] =>
+  (view?.computers ?? []).filter((row) => row.allowed?.files && row.allowed.folders.length > 0)
+
+/** A folder on another computer as the agent reads it: `vps:/srv/app`. */
+export const remotePlace = (computer: string, path: string) => `${computer}:${path}`
+
+/** Inside a granted folder (`roots`), one folder up from `path`: null back at the granted folders' list, which is where
+ * a granted folder itself goes up to (nothing above it may be listed). */
+export function remoteParent(path: string, roots: string[]): string | null {
+  if (roots.includes(path)) return null
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  const parent = cut > 0 ? path.slice(0, cut) : null
+  return parent && roots.some((root) => parent === root || parent.startsWith(`${root}/`) || parent.startsWith(`${root}\\`)) ? parent : null
+}

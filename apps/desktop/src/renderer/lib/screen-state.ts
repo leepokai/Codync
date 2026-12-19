@@ -9,6 +9,13 @@ export const screenAvailable = (s: ScreenState | null) => !!s && s.enabled && s.
  * Screen runs with its grants). */
 export const controlReady = (s: ScreenState) => s.computerUse
 
+/** Who is using the computer: a bot here by its name (`local`), another computer's by the name the host gives it
+ * ("lead on laptop"); null while nobody is. */
+export function screenHolder(s: ScreenState | null, local: (botId: string) => string | undefined): string | null {
+  if (!s?.agentBot) return null
+  return local(s.agentBot) ?? (s.agentName?.trim() || null)
+}
+
 export const mainDisplay = (s: ScreenState): ScreenDisplay | undefined => s.displays.find((d) => d.main) ?? s.displays[0]
 
 /** The display a new session shows: the one picked before (a pause or an outage ended the last session) while the

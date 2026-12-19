@@ -167,6 +167,8 @@ export type HostEvent =
   | { type: 'threadKeepDays'; days: number }
   /** This computer's network changed (members, roles, presence, offered bots) or cloud assistants were switched. */
   | { type: 'network'; network: NetworkView }
+  /** What one of a bot's other computers lets it do changed (`botComputers` answers anew); no rev. */
+  | { type: 'botComputers'; botId: string }
   /** Where the computer's installs stand, after any of them changed (started, asked something, ended). */
   | { type: 'agentSetups'; setups: AgentSetup[] }
   /** For the voice of a call in this app (only the computer's own apps receive this computer's calls' cues). */
@@ -249,6 +251,8 @@ export function parseEvent(line: string): HostEvent | null {
       return typeof raw.days === 'number' ? { type, days: raw.days } : null
     case 'network':
       return raw.network ? { type, network: raw.network as NetworkView } : null
+    case 'botComputers':
+      return typeof raw.botId === 'string' ? { type, botId: raw.botId } : null
     case 'agentSetups':
       return { type, setups: parseAgentSetups(raw.setups) }
     case 'call': {

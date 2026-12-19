@@ -561,7 +561,13 @@ impl Actor {
                     // or a thread's question is asked all the same, however long it waited behind another turn.
                     let kind = turn.asked.kind;
                     if !kind.keeps_its_place()
-                        && (turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch))
+                        && (turn.reply.is_closed()
+                            || !self.hub.groups.is_member_current(
+                                &turn.lane,
+                                turn.epoch,
+                                self.cfg.owner(),
+                                turn.member_gen,
+                            ))
                     {
                         continue;
                     }
@@ -936,6 +942,7 @@ mod turbo_tests {
             prompt: "a restricted room request".into(),
             shown: 0,
             epoch,
+            member_gen: 0,
             fresh: false,
             reply: tx,
             answers: Vec::new(),

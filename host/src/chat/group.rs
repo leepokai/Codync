@@ -114,6 +114,9 @@ pub struct GroupTurn {
     pub shown: i64,
     /// The room turn that asked; a member skips it once a newer one started (see [`Rooms::current`]).
     pub epoch: u64,
+    /// The member's own flight generation (`0` for non-pooled turns); targeted admin steer bumps only
+    /// the admin's generation so other members continue uninterrupted.
+    pub member_gen: u64,
     /// The group chat's session is new: the prompt shows the room's recent lines, not only those since it spoke.
     pub fresh: bool,
     /// The reply the room sees, or `None` for a pass.
@@ -153,9 +156,53 @@ pub fn with_members(store: &Store, members: &[String]) -> Result<Option<String>>
     }))
 }
 
-/// The user wrote in a group lane: start a room turn there (ending one still running, and dropping the members'
-/// words that hadn't started).
-pub fn start(hub: &Arc<Hub>, group: &BotConfig, lane: Lane) {
+/// Returns `true` when an incoming user message in `group` must wait in the queue instead of dispatching
+/// immediately (all concurrency slots busy, or all target members currently in flight).
+pub fn should_queue_message(hub: &Hub, group: &BotConfig, data: &serde_json::Value) -> bool {
+    if group.conversation.is_some() || !hub.groups.is_running(&group.id) {
+        return false;
+    }
+    let synthetic = Entry {
+        id: String::new(),
+        seq: 0,
+        bot_id: group.id.clone(),
+        rev: 0,
+        kind: EntryKind::User.as_str().to_owned(),
+        turn: 0,
+        data: data.clone(),
+        created_at: 0,
+        updated_at: 0,
+    };
+    let members = members(hub, group);
+    let targets: Vec<String> = responders(&members, &[synthetic]).into_iter().map(|m| m.id.clone()).collect();
+    hub.groups.should_queue(&group.id, &targets, hub.groups.room_concurrency())
+}
+
+/// Resolves who `steer()` interrupts and dispatches to:
+/// 1. Group's `lead` bot
+/// 2. The single explicitly named member (when exactly one member is `@`-mentioned / replied to)
+/// 3. First member in the group
+fn resolve_steer_targets(members: &[BotConfig], entry: &Entry) -> Vec<String> {
+    if let Some(lead) = members.iter().find(|m| m.lead) {
+        return vec![lead.id.clone()];
+    }
+    let named = explicit_targets(members, std::slice::from_ref(entry));
+    if named.len() == 1 {
+        return vec![named[0].id.clone()];
+    }
+    members.first().map(|m| vec![m.id.clone()]).unwrap_or_default()
+}
+
+/// Enqueues a saved `status: "queued"` user entry into the group's slot-pool waiting list.
+pub fn enqueue_user(hub: &Hub, group: &BotConfig, entry: &Entry) {
+    let members = members(hub, group);
+    let targets: Vec<String> =
+        responders(&members, std::slice::from_ref(entry)).into_iter().map(|m| m.id.clone()).collect();
+    hub.groups.enqueue_user(&group.id, &entry.id, targets);
+}
+
+/// Dispatches an already-`sent` user message directly into the group's slot pool without interrupting peers.
+pub fn dispatch_sent(hub: &Arc<Hub>, group: &BotConfig, lane: Lane, entry_id: &str) {
     // Every member's dreaming reads the user's words here, also a member that passes or isn't asked.
     for member in &group.members {
         let _ = hub.send_cmd(member, Cmd::DreamRecount);
@@ -164,43 +211,300 @@ pub fn start(hub: &Arc<Hub>, group: &BotConfig, lane: Lane) {
     if conversation {
         crate::analytics::capture(hub, crate::analytics::Event::ConversationMessaged, serde_json::Map::new());
     }
-    let (turn, dropped) = hub.groups.start(&lane, conversation);
+    let Some(entry) = hub.store.entry(entry_id) else {
+        start(hub, group, lane);
+        return;
+    };
+    let members = members(hub, group);
+    let targets: Vec<String> =
+        responders(&members, std::slice::from_ref(&entry)).into_iter().map(|m| m.id.clone()).collect();
+    let (turn, dropped) = hub.groups.dispatch_asks(&lane, &targets, conversation);
     speak::dropped(hub, &group.id, dropped);
     if let Some(turn) = turn {
-        spawn(hub, group.id.clone(), lane, turn);
+        spawn_pool(hub, group.id.clone(), lane, turn);
     }
 }
 
-/// Stop in `group`: ends its room turn and the member turns in it ([`Rooms::stop`]), and drops the members' words
+/// The user wrote in a group lane: dispatch into the slot pool (ending unstarted member words in non-conversations).
+pub fn start(hub: &Arc<Hub>, group: &BotConfig, lane: Lane) {
+    if let Ok(since_user) = since_last_user_message(hub, &lane)
+        && let Some(entry) = since_user.first().filter(|e| e.kind == EntryKind::User.as_str())
+    {
+        dispatch_sent(hub, group, lane, &entry.id);
+        return;
+    }
+    for member in &group.members {
+        let _ = hub.send_cmd(member, Cmd::DreamRecount);
+    }
+    let conversation = group.conversation.is_some();
+    if conversation {
+        crate::analytics::capture(hub, crate::analytics::Event::ConversationMessaged, serde_json::Map::new());
+    }
+    let members = members(hub, group);
+    let since_user = since_last_user_message(hub, &lane).unwrap_or_default();
+    let targets: Vec<String> = responders(&members, &since_user).into_iter().map(|m| m.id.clone()).collect();
+    let (turn, dropped) = hub.groups.dispatch_asks(&lane, &targets, conversation);
+    speak::dropped(hub, &group.id, dropped);
+    if let Some(turn) = turn {
+        spawn_pool(hub, group.id.clone(), lane, turn);
+    }
+}
+
+/// Targeted admin steer: interrupts ONLY the resolved admin (lead -> single named member -> first member)
+/// while leaving all other members' replies running untouched.
+pub fn steer(hub: &Arc<Hub>, group: &BotConfig, entry_id: &str) -> Result<()> {
+    let lane = Lane::main(&group.id);
+    let entry = hub.store.entry(entry_id).ok_or_else(|| anyhow!("that message isn't waiting any more"))?;
+    let members = members(hub, group);
+    let targets = resolve_steer_targets(&members, &entry);
+    let Some((turn, dropped)) =
+        hub.groups.steer_entry_targeted(&lane, entry_id, &targets, group.conversation.is_some())
+    else {
+        bail!("that message isn't waiting any more");
+    };
+    speak::dropped(hub, &group.id, dropped);
+    if let Some(mut e) = hub.store.entry(entry_id) {
+        e.data["status"] = "sent".into();
+        hub.set_entry(entry_id, &e.data);
+    }
+    for member in &targets {
+        let _ = hub.send_cmd(&chats::id(&group.id, member), Cmd::CancelGroup { chat: group.id.clone() });
+    }
+    hub.emit_bot(&group.id);
+    for member in &group.members {
+        let _ = hub.send_cmd(member, Cmd::DreamRecount);
+    }
+    if let Some(turn) = turn {
+        spawn_pool(hub, group.id.clone(), lane, turn);
+    }
+    Ok(())
+}
+
+/// Removes a queued user message without disrupting any running member turns.
+pub fn unqueue(hub: &Hub, group: &BotConfig, entry_id: &str) -> Result<()> {
+    if !hub.groups.unqueue_entry(&group.id, entry_id) {
+        bail!("that message isn't waiting any more");
+    }
+    if let Some(mut e) = hub.store.entry(entry_id) {
+        e.data["status"] = "cancelled".into();
+        e.data["removed"] = true.into();
+        hub.set_entry(entry_id, &e.data);
+        hub.emit_bot(&group.id);
+    }
+    Ok(())
+}
+
+/// Brings a queued group user message back to the composer (`recallQueued`).
+pub fn recall_queued(
+    hub: &Hub,
+    group: &BotConfig,
+    entry_id: &str,
+    ask: crate::agent::bot::RecallAsk,
+) -> Result<crate::agent::bot::Recalled, crate::agent::bot::RecallRefused> {
+    use crate::agent::bot::{RecallRefused, Recalled};
+    use crate::analytics::Recall;
+    if !hub.groups.unqueue_entry(&group.id, entry_id) {
+        let sent = hub.store.entry(entry_id).is_some_and(|e| {
+            e.data["removed"] != true && matches!(e.data["status"].as_str(), None | Some("sent" | "completed"))
+        });
+        let err = if sent { RecallRefused::Sent } else { RecallRefused::Gone };
+        crate::analytics::queued_message_recalled(
+            hub,
+            if err == RecallRefused::Sent { Recall::TooLate } else { Recall::Failed },
+            0,
+            false,
+            ask,
+        );
+        return Err(err);
+    }
+    let Some(mut e) = hub.store.entry(entry_id) else {
+        crate::analytics::queued_message_recalled(hub, Recall::Failed, 0, false, ask);
+        return Err(RecallRefused::Gone);
+    };
+    e.data["status"] = "cancelled".into();
+    e.data["removed"] = true.into();
+    hub.set_entry(entry_id, &e.data);
+    hub.emit_bot(&group.id);
+    let recalled = Recalled::of(&e.data);
+    let files = recalled.attachments.as_array().map_or(0, Vec::len);
+    crate::analytics::queued_message_recalled(hub, Recall::Recalled, files, false, ask);
+    Ok(recalled)
+}
+
+/// Stop in `group`: ends its room turn, cancels queued user messages, and drops the members' words
 /// that hadn't started. In a conversation it cancels the requests there too.
 pub fn stop(hub: &Hub, group: &str) {
     crate::chat::team::conversation::cancel(hub, group);
-    let Some(dropped) = hub.groups.stop(group) else { return };
+    let Some((drained, dropped)) = hub.groups.stop_and_drain(group) else { return };
     speak::dropped(hub, group, dropped);
+    for entry_id in drained {
+        if let Some(mut e) = hub.store.entry(&entry_id) {
+            e.data["status"] = "cancelled".into();
+            hub.set_entry(&entry_id, &e.data);
+        }
+    }
     let Ok(Some(row)) = hub.store.bot(group) else { return };
     for member in &row.config.members {
         let _ = hub.send_cmd(&chats::id(group, member), Cmd::CancelGroup { chat: group.to_owned() });
+    }
+    hub.emit_bot(group);
+}
+
+/// Runs a slot-pool room turn: dispatches members concurrently up to `room_concurrency`, immediately
+/// backfills freed slots from queued user messages, and wakes on `Notify` when a direct `@idle`
+/// message or targeted admin steer arrives.
+fn spawn_pool(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
+    let hub = hub.clone();
+    tokio::spawn(async move {
+        let mut asked: HashMap<String, i64> = HashMap::new();
+        let mut next = Some(turn);
+        while let Some(mut t) = next {
+            let ran = match t.speak.take() {
+                Some(words) => speak::run(&hub, &group_id, &lane, t.epoch, words, &mut asked).await,
+                None if t.late.is_some() || group(&hub, &group_id).is_ok_and(|g| g.conversation.is_some()) => {
+                    run(&hub, &group_id, &lane, &t, &mut asked).await
+                }
+                None => {
+                    return run_pooled(&hub, &group_id, &lane, t.epoch, &mut asked).await.unwrap_or_else(|error| {
+                        tracing::warn!(group = %group_id, error = format!("{error:#}"), "pooled room turn failed");
+                    });
+                }
+            };
+            if let Err(error) = ran {
+                tracing::warn!(group = %group_id, error = format!("{error:#}"), "room turn failed");
+            }
+            next = hub.groups.ended(&lane, t.epoch);
+        }
+    });
+}
+
+async fn run_pooled(
+    hub: &Arc<Hub>,
+    group_id: &str,
+    lane: &Lane,
+    epoch: u64,
+    asked: &mut HashMap<String, i64>,
+) -> Result<()> {
+    let notify = hub.groups.notify_handle(lane);
+    let mut join_set: tokio::task::JoinSet<(String, u64, usize, i64, Result<Answer>)> = tokio::task::JoinSet::new();
+    let mut replies = 0usize;
+    let mut last_reply: Option<Reply> = None;
+    let mut capped = None;
+
+    loop {
+        let group_cfg = group(hub, group_id)?;
+        let limit = if group_cfg.conversation.is_some() { 1 } else { hub.groups.room_concurrency() };
+        let (max_rounds, max_replies) =
+            (group_cfg.limits.count(LimitKey::GroupRounds), group_cfg.limits.count(LimitKey::GroupReplies));
+
+        while let Some(taken) = hub.groups.take_next_ask(lane, epoch, limit) {
+            if let Some(entry_id) = taken.promoted_entry
+                && let Some(mut e) = hub.store.entry(&entry_id)
+                && e.data["status"] == "queued"
+            {
+                e.data["status"] = "sent".into();
+                hub.set_entry(&entry_id, &e.data);
+                hub.emit_bot(group_id);
+            }
+            if max_rounds.is_some_and(|max| taken.ask.round >= max) {
+                capped = Some((LimitKey::GroupRounds, taken.ask.round));
+                hub.groups.finish_member_flight(lane, &taken.ask.member, taken.ask.flight_gen);
+                continue;
+            }
+            if max_replies.is_some_and(|max| replies >= max) {
+                capped = Some((LimitKey::GroupReplies, replies));
+                hub.groups.finish_member_flight(lane, &taken.ask.member, taken.ask.flight_gen);
+                continue;
+            }
+            let members_list = members(hub, &group_cfg);
+            let Some(member) = members_list.into_iter().find(|m| m.id == taken.ask.member) else {
+                hub.groups.finish_member_flight(lane, &taken.ask.member, taken.ask.flight_gen);
+                continue;
+            };
+            let member_id = member.id.clone();
+            let member_gen = taken.ask.flight_gen;
+            let round = taken.ask.round;
+            let hub_clone = hub.clone();
+            let group_clone = group_cfg.clone();
+            let lane_clone = lane.clone();
+            let asked_snapshot = asked.clone();
+            join_set.spawn(async move {
+                let mut local_asked = asked_snapshot;
+                let res = ask_member_with_gen(
+                    &hub_clone,
+                    &group_clone,
+                    &lane_clone,
+                    TurnGen { epoch, member_gen },
+                    &member,
+                    Asked::room(),
+                    &mut local_asked,
+                )
+                .await;
+                let shown = local_asked.get(&member_id).copied().unwrap_or(0);
+                (member_id, member_gen, round, shown, res)
+            });
+        }
+
+        if join_set.is_empty() {
+            if let Some(Ok(next_turn)) = hub.groups.try_finish_pool(lane, epoch) {
+                if let Some((limit_key, at)) = capped {
+                    limited(hub, group_id, lane, limit_key, at);
+                }
+                if let Some(reply) = last_reply {
+                    let _ = reply.alert(hub, group_id, AlertSource::Reply);
+                }
+                if let Some(next_turn) = next_turn {
+                    spawn_pool(hub, group_id.to_owned(), lane.clone(), next_turn);
+                }
+                return Ok(());
+            }
+            notify.notified().await;
+            continue;
+        }
+
+        tokio::select! {
+            Some(joined) = join_set.join_next() => {
+                if let Ok((member_id, member_gen, round, shown, res)) = joined {
+                    hub.groups.finish_member_flight(lane, &member_id, member_gen);
+                    if !hub.groups.is_member_current(lane, epoch, &member_id, member_gen) {
+                        continue;
+                    }
+                    match res {
+                        Ok(Answer::Spoke(text)) => {
+                            replies += 1;
+                            let name = hub.bot_name(&member_id);
+                            last_reply = Some(Reply { from: member_id.clone(), name, text });
+                            let seq = hub.store.last_spoke(lane, &member_id).max(shown);
+                            asked.entry(member_id.clone()).and_modify(|s| *s = (*s).max(seq)).or_insert(seq);
+                            if let Ok(g) = group(hub, group_id)
+                                && g.conversation.is_none()
+                                && let Ok(since_user) = since_last_user_message(hub, lane)
+                            {
+                                let all_members = members(hub, &g);
+                                let next_cited: Vec<String> = cited(&all_members, &since_user, asked)
+                                    .into_iter()
+                                    .map(|m| m.id.clone())
+                                    .collect();
+                                if !next_cited.is_empty() {
+                                    hub.groups.enqueue_round_asks(lane, epoch, round + 1, &next_cited);
+                                }
+                            }
+                        }
+                        Ok(Answer::Silent) => {
+                            asked.entry(member_id).and_modify(|s| *s = (*s).max(shown)).or_insert(shown);
+                        }
+                        Ok(Answer::Unheard | Answer::Overdue) | Err(_) => {}
+                    }
+                }
+            }
+            () = notify.notified() => {}
+        }
     }
 }
 
 /// Runs `turn` in the background, then the room turns that follow it ([`Rooms::ended`]).
 fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
-    let hub = hub.clone();
-    tokio::spawn(async move {
-        // The newest message each member was shown when last asked: what it passed on, it has seen.
-        let mut asked: HashMap<String, i64> = HashMap::new();
-        let mut turn = Some(turn);
-        while let Some(mut t) = turn {
-            let ran = match t.speak.take() {
-                Some(words) => speak::run(&hub, &group_id, &lane, t.epoch, words, &mut asked).await,
-                None => run(&hub, &group_id, &lane, &t, &mut asked).await,
-            };
-            if let Err(error) = ran {
-                tracing::warn!(group = group_id, error = format!("{error:#}"), "room turn failed");
-            }
-            turn = hub.groups.ended(&lane, t.epoch);
-        }
-    });
+    spawn_pool(hub, group_id, lane, turn);
 }
 
 /// How a member's turn in a room went ([`ask_member`]).
@@ -214,6 +518,12 @@ enum Answer {
     Overdue,
 }
 
+#[derive(Clone, Copy)]
+struct TurnGen {
+    epoch: u64,
+    member_gen: u64,
+}
+
 /// Asks `member` in `lane` for its turn (`asked`) and waits for it, at most the member timeout. A failed or cancelled
 /// member turn is unheard; its error shows in the room.
 async fn ask_member(
@@ -221,6 +531,18 @@ async fn ask_member(
     group: &BotConfig,
     lane: &Lane,
     epoch: u64,
+    member: &BotConfig,
+    what: Asked,
+    asked: &mut HashMap<String, i64>,
+) -> Result<Answer> {
+    ask_member_with_gen(hub, group, lane, TurnGen { epoch, member_gen: 0 }, member, what, asked).await
+}
+
+async fn ask_member_with_gen(
+    hub: &Arc<Hub>,
+    group: &BotConfig,
+    lane: &Lane,
+    turn: TurnGen,
     member: &BotConfig,
     what: Asked,
     asked: &mut HashMap<String, i64>,
@@ -248,7 +570,17 @@ async fn ask_member(
     let (reply, answer) = oneshot::channel();
     let kind = what.kind;
     let answers = if kind == TurnKind::Room { answers(&since_last_user_message(hub, lane)?) } else { Vec::new() };
-    let group_turn = GroupTurn { lane: lane.clone(), asked: what, prompt, shown, epoch, fresh, reply, answers };
+    let group_turn = GroupTurn {
+        lane: lane.clone(),
+        asked: what,
+        prompt,
+        shown,
+        epoch: turn.epoch,
+        member_gen: turn.member_gen,
+        fresh,
+        reply,
+        answers,
+    };
     if hub.send_cmd(&chat, Cmd::Group(group_turn)).is_err() {
         return Ok(Answer::Unheard);
     }
@@ -460,13 +792,19 @@ fn speakers<'a>(
     out
 }
 
+/// Explicit `@mention` or `replyTo` targets in `messages` (ignoring `@all` / `@everyone`).
+fn explicit_targets<'a>(members: &'a [BotConfig], messages: &[Entry]) -> Vec<&'a BotConfig> {
+    let texts: Vec<&str> = messages.iter().filter(|e| !work_line(e)).filter_map(|e| e.data["text"].as_str()).collect();
+    let replied = |m: &BotConfig| messages.iter().any(|e| e.data["replyTo"]["author"] == m.id.as_str());
+    members.iter().filter(|m| replied(m) || texts.iter().any(|t| names(t, m))).collect()
+}
+
 /// Who answers the user: the members @-mentioned or replied to since the user's last message, or
 /// everyone when nobody (or `@all` / `@everyone`) is.
 fn responders<'a>(members: &'a [BotConfig], messages: &[Entry]) -> Vec<&'a BotConfig> {
     let texts: Vec<&str> = messages.iter().filter(|e| !work_line(e)).filter_map(|e| e.data["text"].as_str()).collect();
     let everyone = texts.iter().any(|t| names_everyone(t));
-    let replied = |m: &BotConfig| messages.iter().any(|e| e.data["replyTo"]["author"] == m.id.as_str());
-    let named: Vec<&BotConfig> = members.iter().filter(|m| replied(m) || texts.iter().any(|t| names(t, m))).collect();
+    let named = explicit_targets(members, messages);
     if everyone || named.is_empty() { members.iter().collect() } else { named }
 }
 

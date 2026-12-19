@@ -580,6 +580,16 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             if queued.is_none() {
                 bail!("that message isn't waiting any more");
             }
+            if thread.is_none()
+                && let Some(row) = hub.store.bot(bot)?.filter(|r| !r.deleted && r.config.is_group())
+            {
+                if method == "steer" {
+                    crate::chat::group::steer(hub, &row.config, &entry_id)?;
+                } else {
+                    crate::chat::group::unqueue(hub, &row.config, &entry_id)?;
+                }
+                return Ok(ControlFlow::Break(json!({})));
+            }
             let cmd = if method == "steer" { Cmd::Steer { entry_id } } else { Cmd::Unqueue { entry_id } };
             hub.send_cmd(bot, cmd)?;
             json!({})
@@ -596,6 +606,16 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 via: serde_json::from_value(b["via"].clone()).unwrap_or_default(),
                 draft_merged: b["draftMerged"] == true,
             };
+            if thread.is_none()
+                && let Some(row) = hub.store.bot(bot)?.filter(|r| !r.deleted && r.config.is_group())
+            {
+                return Ok(ControlFlow::Break(
+                    match crate::chat::group::recall_queued(hub, &row.config, &entry_id, ask) {
+                        Ok(recalled) => serde_json::to_value(recalled)?,
+                        Err(refused) => json!({"refused": refused}),
+                    },
+                ));
+            }
             let (reply, answer) = tokio::sync::oneshot::channel();
             let sent = hub.send_cmd(thread.as_deref().unwrap_or(bot), Cmd::Recall { entry_id, ask, reply });
             let answer = match sent {

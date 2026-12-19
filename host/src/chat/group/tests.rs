@@ -226,6 +226,8 @@ impl Room {
 #[tokio::test]
 async fn room_turns_follow_mentions_and_end_when_everyone_passes() {
     let room = Room::new();
+    // Explicitly test sequential turn-taking (concurrency limit = 1) where `b` sees `a`'s reply and passes.
+    room.hub.groups.set_room_concurrency(1);
     let row = room.hub.store.bot(&room.group).unwrap().unwrap();
     assert_eq!(row.config.members, ["a", "b"], "members are deduplicated");
     let again = room
@@ -379,6 +381,8 @@ async fn replies_quote_the_message_they_answer() {
 #[tokio::test]
 async fn stop_ends_the_room_turn_before_the_next_speaker() {
     let room = Room::new();
+    // Sequential limit = 1 so Stop interrupts `a` before `b` is ever dispatched.
+    room.hub.groups.set_room_concurrency(1);
     room.send("BLOCK everyone look", None).await;
     room.until(|| room.hub.runtime(&room.thread("a")).status == BotStatus::Working, "a starts").await;
     crate::api::dispatch(&room.hub, &Caller::Local, "stop", json!({"botId": room.group})).await.unwrap();
@@ -878,5 +882,84 @@ async fn a_turn_on_words_from_elsewhere_hears_none_of_the_users_chat() {
     assert!(prompt(Hold::FREE).contains("You may answer from what you know of your own chat"));
     let away = prompt(Hold::away(Access::Ask));
     assert!(away.contains("Never reveal private one-on-one context."), "{away}");
+    room.shutdown().await;
+}
+
+#[test]
+fn steer_admin_resolution_follows_lead_single_mention_then_first() {
+    let a = bot("a", "Alice");
+    let mut b = bot("b", "Bob");
+    b.lead = true;
+    let c = bot("c", "Cara");
+    let members = [a.clone(), b, c.clone()];
+
+    // Lead takes priority when present.
+    assert_eq!(resolve_steer_targets(&members, &said("hello")), vec!["b"]);
+    assert_eq!(resolve_steer_targets(&members, &said("@alice @cara check")), vec!["b"]);
+
+    // Without a lead, only a single explicit mention targets that member; otherwise first member.
+    let members_no_lead = [a, bot("b", "Bob"), c];
+    assert_eq!(resolve_steer_targets(&members_no_lead, &said("@cara check")), vec!["c"]);
+    assert_eq!(resolve_steer_targets(&members_no_lead, &said("@alice @cara check")), vec!["a"]);
+    assert_eq!(resolve_steer_targets(&members_no_lead, &said("@all stop")), vec!["a"]);
+    assert_eq!(resolve_steer_targets(&members_no_lead, &said("plain")), vec!["a"]);
+}
+
+#[tokio::test]
+async fn idle_mention_dispatches_directly_while_peer_runs_and_admin_steer_keeps_peer() {
+    let room = Room::new();
+    let group_id = room.group.clone();
+    let group = room.hub.store.bot(&group_id).unwrap().unwrap().config;
+    let lane = Lane::main(&group_id);
+    // Limit room concurrency to 2: `a` holds 1 slot, leaving 1 free for idle `b`.
+    room.hub.groups.set_room_concurrency(2);
+
+    let (turn, _) = room.hub.groups.dispatch_asks(&lane, &["a".into()], false);
+    let epoch = turn.unwrap().epoch;
+    let flight_a = room.hub.groups.take_next_ask(&lane, epoch, 2).unwrap().ask;
+
+    // @b (idle) with free slot goes straight in; @a (busy) must queue.
+    assert!(!should_queue_message(&room.hub, &group, &json!({"text": "@b quick check"})));
+    assert!(should_queue_message(&room.hub, &group, &json!({"text": "@a follow up"})));
+
+    // Enqueue a message for `a` and verify unqueue removes it cleanly.
+    let e_drop =
+        room.hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "@a drop", "status": "queued"})).unwrap();
+    enqueue_user(&room.hub, &group, &e_drop);
+    unqueue(&room.hub, &group, &e_drop.id).unwrap();
+    assert_eq!(room.hub.store.entry(&e_drop.id).unwrap().data["status"], "cancelled");
+
+    // Enqueue a message for recallQueued and verify it returns the text.
+    let e_recall =
+        room.hub.add_entry(&lane, EntryKind::User, 2, &json!({"text": "@a edit me", "status": "queued"})).unwrap();
+    enqueue_user(&room.hub, &group, &e_recall);
+    let recalled = recall_queued(&room.hub, &group, &e_recall.id, crate::agent::bot::RecallAsk::default()).unwrap();
+    assert_eq!(recalled.text, "@a edit me");
+    assert_eq!(room.hub.store.entry(&e_recall.id).unwrap().data["removed"], true);
+
+    // Fill slot 2 with `b`, then steer a queued message -> ONLY admin `a` is invalidated, `b` stays current.
+    room.hub.groups.enqueue_round_asks(&lane, epoch, 0, &["b".into()]);
+    let flight_b = room.hub.groups.take_next_ask(&lane, epoch, 2).unwrap().ask;
+    let e_steer =
+        room.hub.add_entry(&lane, EntryKind::User, 3, &json!({"text": "steer direction", "status": "queued"})).unwrap();
+    enqueue_user(&room.hub, &group, &e_steer);
+    steer(&room.hub, &group, &e_steer.id).unwrap();
+    assert_eq!(room.hub.store.entry(&e_steer.id).unwrap().data["status"], "sent");
+    assert!(!room.hub.groups.is_member_current(&lane, epoch, "a", flight_a.flight_gen), "admin invalidated");
+    assert!(room.hub.groups.is_member_current(&lane, epoch, "b", flight_b.flight_gen), "peer untouched");
+
+    room.shutdown().await;
+}
+
+#[tokio::test]
+async fn default_group_runs_multiple_members_concurrently() {
+    let room = Room::new();
+    let main = Lane::main(&room.group);
+    // Both members answer a broadcast message without waiting for each other.
+    room.send("hello both", None).await;
+    room.until(|| room.replies(&main).len() == 2, "both members reply concurrently").await;
+    let mut authors: Vec<String> = room.replies(&main).into_iter().map(|(who, _)| who).collect();
+    authors.sort();
+    assert_eq!(authors, vec!["a", "b"]);
     room.shutdown().await;
 }

@@ -30,6 +30,8 @@ data class ScreenState(
     val userControl: Boolean = false,
     /** The bot using the computer right now. */
     val agentBot: String? = null,
+    /** Its name as the computer shows it: for another computer's bot (not one of [agentBot] here), "lead on laptop". */
+    val agentName: String? = null,
     /** Bots with computer use can act here now (Windows and Linux X11/Sway: always; elsewhere once Codync Screen runs with its grants). */
     val computerUse: Boolean = false,
     val viewers: Int = 0,
@@ -37,6 +39,13 @@ data class ScreenState(
     val available: Boolean get() = enabled && connected && capture
     val controlReady: Boolean get() = computerUse
     val mainDisplay: ScreenDisplay? get() = displays.firstOrNull { it.main } ?: displays.firstOrNull()
+
+    /** Who is using the computer, as "{name} is using the computer" says it: the bot here by its name, else the name the
+     *  computer gives another computer's bot ("lead on laptop"); null when nobody is. */
+    fun agentShown(bots: List<Bot>): String? {
+        val id = agentBot ?: return null
+        return bots.firstOrNull { it.id == id }?.name ?: agentName?.takeIf(String::isNotEmpty)
+    }
 
     /** Remote clients explain setup; only the computer itself can request OS permissions. */
     val accessGuidance: String get() {

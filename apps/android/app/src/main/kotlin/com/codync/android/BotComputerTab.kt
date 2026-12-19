@@ -46,7 +46,7 @@ import com.kyant.shapes.RoundedRectangle
 
 /**
  * The computer the bot lives on (iOS `BotComputerTab`): how it's connected, a view-only look at its screen once tapped (tap
- * the live picture to open the screen) and whether the bot may use it.
+ * the live picture to open the screen) and whether the bot may use it; then the other computers it may work on.
  */
 @Composable internal fun BotComputerTab(bot: Bot, state: AppState, store: AppStore, uses: Boolean, online: Boolean, change: (Boolean) -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.BotComputer))
@@ -68,6 +68,7 @@ import com.kyant.shapes.RoundedRectangle
                 }
             }
         }
+        OtherComputersSection(bot, state, store)
     }
 }
 
@@ -102,7 +103,7 @@ import com.kyant.shapes.RoundedRectangle
     }
     PauseWhenIdle(session, AnalyticsScreen.BotComputer) { prompt = ScreenPrompt.Paused }
     val live = session?.phase == ScreenSession.Phase.Live
-    val agent = screen?.agentBot?.let { id -> state.bots.firstOrNull { it.id == id } }
+    val agent = screen?.agentShown(state.bots)
     val label = tr("Open the screen")
     CompositionLocalProvider(LocalDark provides true) {
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedRectangle(12.dp)).background(Color.Black)
@@ -126,7 +127,7 @@ import com.kyant.shapes.RoundedRectangle
             PlayNotice(prompt.takeIf { available }, compact = true) { prompt = null }
             AnimatedVisibility(live && agent != null, Modifier.align(Alignment.TopStart).padding(8.dp),
                 enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-                AgentAtScreen(agent?.name.orEmpty())
+                AgentAtScreen(agent.orEmpty())
             }
             AnimatedVisibility(live, Modifier.align(Alignment.BottomEnd).padding(8.dp), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(SCRIM), contentAlignment = Alignment.Center) {

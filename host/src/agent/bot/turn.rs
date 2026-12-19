@@ -528,7 +528,10 @@ impl Actor {
         self.files.summary = None;
         self.files.cancel();
         self.agent_text.clear();
+        self.pending_limit_notice = None;
+        self.last_chunk_unrecognized_limit = false;
         self.refusal_mentions_limit = false;
+        self.end_turn_mentions_limit = false;
     }
 
     /// The running turn ended with `done`; `left`: what a thread's turn left running in the background
@@ -853,6 +856,7 @@ impl Actor {
         let (source, work) = (self.source(), self.task_source.kind());
         let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
         let refusal_mentions_limit = self.refusal_mentions_limit;
+        let end_turn_mentions_limit = self.end_turn_mentions_limit;
         let adapter = self.adapter_name();
         let turbo = if self.turn_turbo {
             TurboTurn::Active
@@ -874,6 +878,7 @@ impl Actor {
             context_bytes,
             reminders,
             refusal_mentions_limit,
+            end_turn_mentions_limit,
             adapter,
             turbo,
         };

@@ -55,6 +55,12 @@ pub(crate) struct Kept {
     /// The opening of what the agent streamed this turn (`Actor::agent_text`): a limit notice there makes the turn's
     /// refusal a usage limit, also once this turn is taken over.
     pub agent_text: String,
+    /// An Antigravity `"\n⚠ <limit>\n"` chunk held until the turn ends (`Actor::pending_limit_notice`), preserved
+    /// across a host handover so a trailing `end_turn` still triggers fallback (or more content flushes it).
+    pub pending_limit_notice: Option<codync_agent::acp::refusal::LimitNotice>,
+    /// Whether the latest content chunk was an unrecognized Antigravity `"\n⚠ <quota/limit>\n"` notice
+    /// (`Actor::last_chunk_unrecognized_limit`), preserved across a host handover for `turn_finished` analytics.
+    pub last_chunk_unrecognized_limit: bool,
     pub seg: Option<OpenSeg>,
     pub message: Option<String>,
     /// The user's words the turn answers, for its memory notes (`Actor::turn_text`); the messages it answers, all the
@@ -82,7 +88,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match from {
@@ -98,6 +104,13 @@ impl Durable for Kept {
             1 => {
                 let mut value = value;
                 value["running"] = json!(false);
+                Ok(value)
+            }
+            // Version 2 held no limit notice back: it was in the reply already.
+            2 => {
+                let mut value = value;
+                value["pending_limit_notice"] = Value::Null;
+                value["last_chunk_unrecognized_limit"] = json!(false);
                 Ok(value)
             }
             _ => crate::store::no_upgrade(Self::KIND, from),
@@ -400,6 +413,8 @@ mod tests {
             last_text: None,
             turn_notes: Vec::new(),
             agent_text: String::new(),
+            pending_limit_notice: None,
+            last_chunk_unrecognized_limit: false,
             seg: None,
             message: None,
             turn_text: None,
@@ -424,17 +439,36 @@ mod tests {
         assert_eq!(read.cards, ["card-1"], "the cards to mark asked again");
     }
 
+    #[test]
+    fn pending_limit_notice_and_unrecognized_flag_survive_the_record() {
+        let mut row = kept(None);
+        row.pending_limit_notice = codync_agent::acp::refusal::antigravity_limit_chunk(
+            "antigravity",
+            None,
+            "\n⚠ Individual quota reached. Resets in 3h50m12s.\n",
+        );
+        row.last_chunk_unrecognized_limit = true;
+        let saved = serde_json::to_string(&row).unwrap();
+        let read: Kept = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.pending_limit_notice, row.pending_limit_notice);
+        assert!(read.last_chunk_unrecognized_limit);
+    }
+
     /// A row as each released version wrote it, every field set: it reads (upgraded where older), and the current
     /// version writes back the same.
     #[test]
     fn the_stored_sample_of_every_version_reads_back_whole() {
-        let v1: Value = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v1.json")).unwrap();
-        let upgraded: Kept = serde_json::from_value(Kept::upgrade(1, v1).unwrap()).unwrap();
+        let stored = |sample: &str| serde_json::from_str::<Value>(sample).unwrap();
+        let v1 = stored(include_str!("../../../tests/fixtures/durable/actor/v1.json"));
+        let upgraded: Kept = serde_json::from_value(Kept::upgrade(2, Kept::upgrade(1, v1).unwrap()).unwrap()).unwrap();
         assert!(!upgraded.running, "v1 rows came from a clean stop");
         assert_eq!(upgraded.cards, ["card-1"]);
 
-        let sample: Value =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
+        let v2 = stored(include_str!("../../../tests/fixtures/durable/actor/v2.json"));
+        let upgraded: Kept = serde_json::from_value(Kept::upgrade(2, v2).unwrap()).unwrap();
+        assert!(upgraded.running && upgraded.pending_limit_notice.is_none() && !upgraded.last_chunk_unrecognized_limit);
+
+        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
         let read: Kept = serde_json::from_value(sample.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), sample);
         let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();

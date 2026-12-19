@@ -193,6 +193,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         files: files::FileShares::default(),
         perms: HashMap::new(),
         action_cards: HashSet::new(),
+        loose_cards: HashSet::new(),
         kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
@@ -591,6 +592,9 @@ struct Actor {
     /// The cards of Codync's own actions this turn asked (`crate::actions`), answered on their rows.
     #[handoff(derived = "the pending stored actions of the bot (`actions::pending_of`)")]
     action_cards: HashSet<String>,
+    /// Cards that wait on no turn: other computers' grant requests (`remote_work::requests`).
+    #[handoff(derived = "the pending grant requests of this computer (`remote_work::requests`), which outlive turns")]
+    loose_cards: HashSet<String>,
     /// The cards the last host left waiting on the agent this actor took over (`kept_cards`).
     #[handoff(durable)]
     kept_cards: kept_cards::KeptCards,
@@ -1155,6 +1159,7 @@ for line in sys.stdin:
             files: super::files::FileShares::default(),
             perms: std::collections::HashMap::new(),
             action_cards: std::collections::HashSet::new(),
+            loose_cards: std::collections::HashSet::new(),
             kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,

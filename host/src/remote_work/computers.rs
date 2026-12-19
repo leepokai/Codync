@@ -202,9 +202,16 @@ pub fn keep(hub: &Hub, bot: &str, before: &[Row], rows: &[Row]) {
     if let Err(error) = hub.store.kv_set_json(&format!("{KV}{bot}"), &rows) {
         tracing::warn!(error = format!("{error:#}"), "couldn't keep a bot's computers");
     }
-    if before != rows {
+    if changed(before, rows) {
         hub.send_event(json!({"type": "botComputers", "botId": bot}));
     }
+}
+
+/// Whether open clients have something new to show: when each computer answered changes on every ask, so it
+/// doesn't count (a client that refetches on the event would ask again and again).
+fn changed(before: &[Row], rows: &[Row]) -> bool {
+    let said = |rows: &[Row]| rows.iter().map(|r| Row { answered_at: 0, ..r.clone() }).collect::<Vec<_>>();
+    said(before) != said(rows)
 }
 
 /// Keeps what one computer just said about `bot` (a tool call heard it), as [`refresh`] would.
@@ -286,5 +293,24 @@ mod tests {
             version: String::new(),
             answered_at: 0,
         }
+    }
+
+    #[test]
+    fn asking_again_tells_clients_only_when_something_changed() {
+        let row = |online: bool, answered_at: i64| Row {
+            computer: "vps".into(),
+            computer_id: "k".into(),
+            network: "n".into(),
+            online,
+            reach: Reach::Ready,
+            allowed: None,
+            pending: None,
+            computer_use: false,
+            os: "linux".into(),
+            version: "2.65.0".into(),
+            answered_at,
+        };
+        assert!(!changed(&[row(true, 1)], &[row(true, 2)]), "answered again, nothing new");
+        assert!(changed(&[row(true, 1)], &[row(false, 2)]));
     }
 }

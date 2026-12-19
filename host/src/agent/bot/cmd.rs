@@ -162,6 +162,8 @@ pub enum Cmd {
     /// One of Codync's own actions asks the user before it runs (`crate::actions`): its approval card, on the agent's
     /// kind of card, names the action's row. The reply is the card's id.
     ShowAction {
+        /// The action's kind (`actions::Kind`), on its card as `actionKind`.
+        kind: &'static str,
         title: String,
         detail: String,
         action: String,

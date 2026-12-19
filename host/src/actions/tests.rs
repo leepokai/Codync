@@ -34,7 +34,7 @@ fn rename(hub: &Arc<Hub>, call: &str, to: &str) -> tokio::task::JoinHandle<Resul
 async fn post_card(hub: &Hub, actor: &mut UnboundedReceiver<Cmd>) -> Entry {
     loop {
         let cmd = tokio::time::timeout(Duration::from_secs(10), actor.recv()).await.expect("a command").expect("open");
-        if let Cmd::ShowAction { title, detail, action, reply } = cmd {
+        if let Cmd::ShowAction { title, detail, action, reply, .. } = cmd {
             let data = json!({"title": title, "detail": detail, "action": action, "status": "pending",
                 "options": [{"optionId": "allow", "kind": "allow_once"}, {"optionId": "deny", "kind": "reject_once"}]});
             let card = hub.add_entry(&Lane::main("lead"), EntryKind::Permission, 1, &data).expect("posted");

@@ -126,10 +126,15 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
     hub.store.insert_action(&row)?;
     // From here a call dropped (even before its card is up) takes its row with it.
     let mut abandoned = Abandoned { hub, row: Some(&row) };
-    let (title, detail, action) = (ask.title, ask.detail, row.id.clone());
-    let posted =
-        hand_over(hub, caller, Handed::Approval, POSTED, |reply| Cmd::ShowAction { title, detail, action, reply })
-            .await;
+    let (kind, title, detail, action) = (ask.kind.as_str(), ask.title, ask.detail, row.id.clone());
+    let posted = hand_over(hub, caller, Handed::Approval, POSTED, |reply| Cmd::ShowAction {
+        kind,
+        title,
+        detail,
+        action,
+        reply,
+    })
+    .await;
     if let Err(e) = posted {
         let ended = ended_with(&e);
         let failed =

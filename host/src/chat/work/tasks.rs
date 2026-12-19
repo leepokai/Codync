@@ -1064,6 +1064,10 @@ pub(super) fn row(
         "seat": seat,
         "origin": task.source.origin(),
     });
+    // A folder on another computer it works in with the remote tools (`remote_work::folder`).
+    if let Some(remote) = &task.setup.remote {
+        row["remote"] = json!(remote);
+    }
     if let Some(folder) = folder {
         row["folder"] = folder.clone().into();
         // The folder Codync made for a thread without a bot: clients name it "Own folder" and list such threads together.

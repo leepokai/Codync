@@ -203,7 +203,10 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         exit_tail: None,
         agent_error: None,
         agent_text: String::new(),
+        pending_limit_notice: None,
+        last_chunk_unrecognized_limit: false,
         refusal_mentions_limit: false,
+        end_turn_mentions_limit: false,
         restart_before_turn: false,
         restart_when_free: false,
         restart_after_turn: false,
@@ -330,6 +333,10 @@ impl Conn {
 
     pub(crate) fn adapter(&self) -> Adapter {
         self.sessions.adapter
+    }
+
+    pub(crate) fn adapter_name(&self) -> Option<&str> {
+        self.sessions.name.as_deref()
     }
 
     /// An OpenCode older than 2, which never ends a turn its model refused: `start_first` keeps it as a last resort.
@@ -618,9 +625,20 @@ struct Actor {
     /// with a limit notice can be told from a real one.
     #[handoff(durable)]
     agent_text: String,
+    /// An Antigravity `"\n⚠ <limit>\n"` chunk held until the turn ends: flushed as ordinary text if more content
+    /// arrives, or turned into a limit [`RpcError`](codync_agent::acp::RpcError) when `end_turn` follows immediately.
+    #[handoff(durable)]
+    pending_limit_notice: Option<acp::refusal::LimitNotice>,
+    /// The latest content chunk was an unrecognized Antigravity `"\n⚠ <quota/limit>\n"` notice; cleared by any
+    /// subsequent content event and copied into `end_turn_mentions_limit` if the turn still ends `end_turn`.
+    #[handoff(durable)]
+    last_chunk_unrecognized_limit: bool,
     /// The turn ended in a refusal that stayed one though its text names a limit (`turn_finished`).
     #[handoff(derived = "set and read as a turn ends")]
     refusal_mentions_limit: bool,
+    /// An Antigravity turn ended `end_turn` after a final `"\n⚠ …\n"` chunk naming a limit that wasn't recognized.
+    #[handoff(derived = "set and read as a turn ends")]
+    end_turn_mentions_limit: bool,
     /// The agent's process is stale (its tools changed, or the grants or sign-in it started with are gone): a new one
     /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
@@ -698,11 +716,22 @@ impl Actor {
         }
         // Checkpoint updates drained above before async turn-end checks; the prompt answer stays held until finish_turn.
         self.keep_row().await;
-        // A refusal that streamed a limit notice is the fallback chain's limit error, not a decline.
+        // A refusal that streamed a limit notice (or an Antigravity `end_turn` right after its `"\n⚠ <limit>\n"` chunk)
+        // is the fallback chain's limit error, not a decline or a completed reply.
         let text = std::mem::take(&mut self.agent_text);
-        let done = done.and_then(|result| acp::refusal::prompt_result(result, &text));
+        let pending = self.pending_limit_notice.take();
+        let unrecognized_end_turn = std::mem::take(&mut self.last_chunk_unrecognized_limit);
+        let done = done.and_then(|result| match pending {
+            Some(notice) => acp::refusal::end_turn_limit_result(result, notice).map(|(result, raw)| {
+                self.record_text(&raw);
+                result
+            }),
+            None => acp::refusal::prompt_result(result, &text),
+        });
         self.refusal_mentions_limit =
             done.as_ref().is_ok_and(|r| r["stopReason"] == "refusal") && acp::refusal::mentions_limit(&text);
+        self.end_turn_mentions_limit =
+            done.as_ref().is_ok_and(|r| r["stopReason"] == "end_turn") && unrecognized_end_turn;
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         if let Err(error) = &done
@@ -1143,7 +1172,10 @@ for line in sys.stdin:
             exit_tail: None,
             agent_error: None,
             agent_text: String::new(),
+            pending_limit_notice: None,
+            last_chunk_unrecognized_limit: false,
             refusal_mentions_limit: false,
+            end_turn_mentions_limit: false,
             restart_before_turn: false,
             restart_when_free: false,
             restart_after_turn: false,

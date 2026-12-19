@@ -170,7 +170,8 @@ const RETRY_EVERY: Duration = Duration::from_mins(30);
 const RETRY_FOR_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const MOST_UNSETTLED: usize = 200;
 
-fn change_unsettled(hub: &Hub, change: impl FnOnce(&mut Vec<Unsettled>)) {
+/// Changes the worktrees left to look over, dropping those past [`RETRY_FOR_MS`], and answers what is kept.
+fn change_unsettled(hub: &Hub, change: impl FnOnce(&mut Vec<Unsettled>)) -> Vec<Unsettled> {
     static CHANGING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = crate::LockExt::locked(&CHANGING);
     let mut all: Vec<Unsettled> = hub.store.kv_get_json(UNSETTLED).unwrap_or_default();
@@ -182,6 +183,7 @@ fn change_unsettled(hub: &Hub, change: impl FnOnce(&mut Vec<Unsettled>)) {
     if let Err(error) = hub.store.kv_set_json(UNSETTLED, &all) {
         tracing::warn!(error = format!("{error:#}"), "couldn't keep the remote worktrees left to look over");
     }
+    all
 }
 
 /// Asks `unsettled`'s computer to look its worktree over, and forgets it once that computer answered.
@@ -206,8 +208,7 @@ pub fn retry_now_and_then(hub: &std::sync::Arc<Hub>) {
             loop {
                 tokio::time::sleep(RETRY_EVERY).await;
                 let Some(hub) = hub.upgrade() else { return };
-                let all: Vec<Unsettled> = hub.store.kv_get_json(UNSETTLED).unwrap_or_default();
-                for unsettled in &all {
+                for unsettled in &change_unsettled(&hub, |_| {}) {
                     settle(&hub, unsettled).await;
                 }
             }
@@ -301,9 +302,9 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(300)).await;
         let kept: Vec<Unsettled> = hub.store.kv_get_json(UNSETTLED).unwrap_or_default();
         assert_eq!(kept.iter().map(|u| u.path.as_str()).collect::<Vec<_>>(), ["/data/worktrees/s/t"]);
-        change_unsettled(&hub, |all| all.iter_mut().for_each(|u| u.at -= RETRY_FOR_MS));
-        let kept: Vec<Unsettled> = hub.store.kv_get_json(UNSETTLED).unwrap_or_default();
-        assert!(kept.is_empty(), "asked about for a month at most");
+        change_unsettled(&hub, |all| all.iter_mut().for_each(|u| u.at -= RETRY_FOR_MS - 1000));
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        assert!(change_unsettled(&hub, |_| {}).is_empty(), "a retry pass asks about it for a month at most");
     }
 
     #[test]

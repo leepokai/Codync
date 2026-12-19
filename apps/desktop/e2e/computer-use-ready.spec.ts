@@ -5,7 +5,7 @@ import { api, attach, openDetails, openPage, rosterRow, sandbox, workBot } from 
 
 const SETUP = 'On that computer, open Codync → Settings → Computer access to set it up first.'
 
-/** Connects as Codync Screen with both grants (protocol: host/src/screen/mod.rs), as e2e/screen-helper-stand-in.mjs does
+/** Connects as Codync Screen with both grants (protocol: host/crates/screen-protocol), as e2e/screen-helper-stand-in.mjs does
  * without the picture. */
 function grantedHelper(): Promise<Socket> {
   return new Promise((resolve, reject) => {

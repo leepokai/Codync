@@ -8,9 +8,9 @@ use ashpd::desktop::PersistMode;
 use ashpd::desktop::Session;
 use ashpd::desktop::remote_desktop::{DeviceType, RemoteDesktop, SelectDevicesOptions};
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
+use codync_screen_protocol::Status;
 use futures_util::StreamExt;
 use gst::prelude::*;
-use serde_json::Value;
 use std::os::fd::{IntoRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -123,14 +123,13 @@ impl Portal {
         self.is_active() && self.0.input
     }
 
-    pub fn status(&self) -> Value {
+    pub fn status(&self) -> Status {
         let displays: Vec<Display> = self.0.displays.iter().map(|(d, _)| d.clone()).collect();
         backend::status(&displays, self.is_active(), self.has_input())
     }
 
-    pub fn display(&self, id: Option<u64>) -> Result<Display> {
-        let id = id.map_or(0, |i| u32::try_from(i).unwrap_or(u32::MAX));
-        self.stream(id).map(|(d, _)| d.clone())
+    pub fn display(&self, id: Option<u32>) -> Result<Display> {
+        self.stream(id.unwrap_or(0)).map(|(d, _)| d.clone())
     }
 
     /// The PipeWire node that streams `d`.

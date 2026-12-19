@@ -3,7 +3,6 @@
 use crate::stream::make;
 use anyhow::{Result, anyhow};
 use gst::prelude::*;
-use serde_json::Value;
 
 /// Hardware encoders first; x264 is the always-there fallback.
 pub(crate) const ENCODERS: &[&str] = &[
@@ -27,15 +26,11 @@ pub struct Encoding {
 }
 
 impl Encoding {
-    pub fn new(p: &Value) -> Self {
-        let bps = p["maxBitrateBps"]
-            .as_u64()
-            .unwrap_or(u64::from(BITRATE_KBPS) * 1000)
-            .clamp(100_000, u64::from(BITRATE_KBPS) * 1000);
+    pub fn new(asked: codync_screen_protocol::Encoding) -> Self {
         Self {
-            bitrate_kbps: u32::try_from(bps / 1000).unwrap_or(BITRATE_KBPS),
-            fps: i32::try_from(p["maxFramerate"].as_i64().unwrap_or(60).clamp(1, 60)).unwrap_or(60),
-            max_long_edge: p["maxLongEdge"].as_f64().filter(|&l| l >= 320.0),
+            bitrate_kbps: (asked.max_bitrate_bps / 1000).clamp(100, BITRATE_KBPS),
+            fps: i32::try_from(asked.max_framerate.clamp(1, 60)).unwrap_or(60),
+            max_long_edge: Some(f64::from(asked.max_long_edge)).filter(|&l| l >= 320.0),
         }
     }
 }
@@ -74,32 +69,19 @@ pub fn set_bitrate(e: &gst::Element, kbps: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
-    fn host_parameters_are_clamped_and_a_zero_long_edge_is_no_cap() {
-        let none = Encoding::new(&json!({}));
-        assert_eq!(
-            (none.bitrate_kbps, none.fps, none.max_long_edge),
-            (BITRATE_KBPS, 60, None)
-        );
-        let remote = Encoding::new(
-            &json!({"maxBitrateBps": 4_000_000, "maxFramerate": 30, "maxLongEdge": 1600}),
-        );
-        assert_eq!(
-            (remote.bitrate_kbps, remote.fps, remote.max_long_edge),
-            (4000, 30, Some(1600.0))
-        );
-        let lan = Encoding::new(
-            &json!({"maxBitrateBps": 16_000_000, "maxFramerate": 120, "maxLongEdge": 0}),
-        );
-        assert_eq!(
-            (lan.bitrate_kbps, lan.fps, lan.max_long_edge),
-            (BITRATE_KBPS, 60, None)
-        );
-        assert_eq!(
-            Encoding::new(&json!({"maxBitrateBps": 1})).bitrate_kbps,
-            100
-        );
+    fn the_hosts_encoding_is_clamped_and_a_zero_long_edge_is_no_cap() {
+        let encoding = |max_bitrate_bps, max_framerate, max_long_edge| {
+            let e = Encoding::new(codync_screen_protocol::Encoding {
+                max_bitrate_bps,
+                max_framerate,
+                max_long_edge,
+            });
+            (e.bitrate_kbps, e.fps, e.max_long_edge)
+        };
+        assert_eq!(encoding(4_000_000, 30, 1600), (4000, 30, Some(1600.0)));
+        assert_eq!(encoding(16_000_000, 120, 0), (BITRATE_KBPS, 60, None));
+        assert_eq!(encoding(1, 0, 0), (100, 1, None));
     }
 }

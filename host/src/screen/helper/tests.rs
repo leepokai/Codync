@@ -1,6 +1,7 @@
 use super::*;
+use crate::screen::IceConfig;
 use crate::screen::tests::retina;
-use crate::screen::viewer::{IceConfig, IceServer};
+use codync_screen_protocol::IceServer;
 use std::sync::mpsc as sync_mpsc;
 use tokio::sync::broadcast;
 
@@ -228,7 +229,7 @@ fn a_helper_that_keeps_exiting_is_retried_less_often_and_reported_once_per_strea
     assert!(restarts.exited(quick), "a new streak is reported again");
 }
 
-type Reports = Arc<Mutex<Vec<(PeerSide, crate::screen::peer::Refusal, u64)>>>;
+type Reports = Arc<Mutex<Vec<(PeerSide, Refusal, u64)>>>;
 
 /// A screen whose refusal reports land in the returned list instead of analytics.
 fn screen_recording_refusals() -> (Arc<Screen>, Reports) {
@@ -243,7 +244,6 @@ fn screen_recording_refusals() -> (Arc<Screen>, Reports) {
 /// A process that keeps knocking on `screen.sock` is reported once, then as one count per interval.
 #[test]
 fn a_peer_refused_over_and_over_is_reported_once_per_interval() {
-    use crate::screen::peer::Refusal;
     let (screen, reports) = screen_recording_refusals();
     for _ in 0..50 {
         screen.refused(Refusal::NotOurs);
@@ -262,7 +262,6 @@ fn a_peer_refused_over_and_over_is_reported_once_per_interval() {
 /// The hosts a helper refused before reaching this one arrive in its `refused` notification.
 #[tokio::test]
 async fn a_helpers_refused_hosts_are_reported() {
-    use crate::screen::peer::Refusal;
     let (screen, reports) = screen_recording_refusals();
     let mut peer = connect_helper(&screen, &json!({"capture": true})).await;
     let refused = json!({"jsonrpc": "2.0", "method": "refused", "params": {"reason": "wrong_signature", "count": 4}});
@@ -378,4 +377,13 @@ async fn a_session_whose_stream_failed_ends_as_failed_saying_why() {
     assert_eq!((failed.outcome, failed.error), ("failed", Some(super::super::ScreenError::Capture)));
     assert_eq!(failed.fields()["error"], "capture");
     assert!(!screen.sessions.locked().contains_key(&broken), "the session is gone");
+}
+
+#[test]
+fn a_helper_of_another_protocol_has_no_grants() {
+    let status =
+        |protocol| Status { protocol, platform: "macos".into(), capture: true, input: true, ..Status::default() };
+    assert_eq!(spoken(status(PROTOCOL)), status(PROTOCOL));
+    let other = spoken(status(PROTOCOL + 1));
+    assert_eq!((other.platform.as_str(), other.capture, other.input), ("macos", false, false));
 }

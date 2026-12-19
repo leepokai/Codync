@@ -251,7 +251,10 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         crate::bus::watch(&pipeline, move |failure| tx.send(failure).unwrap());
         fail(&capture.outputs, &capture.failed);
-        assert_eq!(rx.try_recv(), Ok(crate::bus::Failure::Capture));
+        assert_eq!(
+            rx.try_recv(),
+            Ok(codync_screen_protocol::StreamFailure::Capture)
+        );
         assert!(
             capture.failed() && capture.idle(),
             "it stops, and the next stream starts another"

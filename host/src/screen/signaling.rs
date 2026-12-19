@@ -3,69 +3,11 @@
 use super::{Screen, Viewer, ViewerState};
 use crate::LockExt;
 use anyhow::{Context, Result, bail};
+use codync_screen_protocol::{Candidate, Candidates, MAX_CANDIDATES, PutCandidate};
 use futures::{Stream, StreamExt as _, stream};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
-
-const MAX_CANDIDATES: usize = 128;
-const MAX_CANDIDATE_BYTES: usize = 4096;
-const MAX_MEDIA_INDEX: u32 = 16;
-const MAX_MID_BYTES: usize = 256;
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum Candidate {
-    Candidate {
-        candidate: String,
-        #[serde(rename = "sdpMLineIndex")]
-        sdp_m_line_index: u32,
-        #[serde(rename = "sdpMid", default)]
-        sdp_mid: Option<String>,
-    },
-    Complete,
-}
-
-impl Candidate {
-    fn validate(&self) -> Result<()> {
-        if let Self::Candidate { candidate, sdp_m_line_index, sdp_mid } = self
-            && (!candidate.starts_with("candidate:")
-                || candidate.len() > MAX_CANDIDATE_BYTES
-                || *sdp_m_line_index > MAX_MEDIA_INDEX
-                || sdp_mid.as_ref().is_some_and(|mid| mid.len() > MAX_MID_BYTES)
-                || candidate.contains(['\r', '\n']))
-        {
-            bail!("invalid screen candidate");
-        }
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct Progress {
-    count: usize,
-    complete: bool,
-}
-
-impl Progress {
-    fn accept(&mut self, candidate: &Candidate) -> Result<()> {
-        candidate.validate()?;
-        if self.complete {
-            bail!("screen candidates already complete");
-        }
-        match candidate {
-            Candidate::Complete => self.complete = true,
-            Candidate::Candidate { .. } => {
-                if self.count >= MAX_CANDIDATES {
-                    bail!("too many screen candidates");
-                }
-                self.count += 1;
-            }
-        }
-        Ok(())
-    }
-}
 
 #[derive(Default, PartialEq, Eq)]
 enum Offer {
@@ -81,9 +23,9 @@ pub(super) struct Signaling {
     rx: Option<mpsc::Receiver<Value>>,
     failure: watch::Sender<Option<String>>,
     offer: Offer,
-    incoming: Progress,
+    incoming: Candidates,
     #[cfg(any(unix, test))]
-    outgoing: Progress,
+    outgoing: Candidates,
     uploading: bool,
     detached: bool,
     outgoing_complete_delivered: bool,
@@ -102,9 +44,9 @@ impl Signaling {
             rx: Some(rx),
             failure,
             offer: Offer::Prepared,
-            incoming: Progress::default(),
+            incoming: Candidates::default(),
             #[cfg(any(unix, test))]
-            outgoing: Progress::default(),
+            outgoing: Candidates::default(),
             uploading: false,
             detached: false,
             outgoing_complete_delivered: false,
@@ -147,7 +89,7 @@ impl Signaling {
     }
 
     fn complete(&self) -> bool {
-        self.incoming.complete && self.outgoing_complete_delivered && !self.uploading
+        self.incoming.is_complete() && self.outgoing_complete_delivered && !self.uploading
     }
 }
 
@@ -226,12 +168,12 @@ impl Screen {
                 bail!("screen candidate is not ready");
             }
             if let Err(error) = signaling.incoming.accept(&candidate) {
-                viewer.fail(&error.to_string());
-                return Err(error);
+                viewer.fail(error);
+                bail!(error);
             }
             signaling.uploading = true;
         }
-        let result = link.request("candidate", json!({"session": session, "candidate": candidate})).await;
+        let result = link.call(&PutCandidate { session: session.to_owned(), candidate }).await;
         let mut sessions = self.sessions.locked();
         let viewer = sessions.get_mut(session).context("screen session closed")?;
         viewer.signaling()?.uploading = false;
@@ -243,21 +185,18 @@ impl Screen {
     }
 
     #[cfg(any(unix, test))]
-    pub(super) fn helper_candidate(&self, session: &str, candidate: Value) {
+    pub(super) fn helper_candidate(&self, session: &str, candidate: &Candidate) {
         let mut sessions = self.sessions.locked();
         let Some(viewer) = sessions.get_mut(session) else { return };
         let Some(signaling) = viewer.signaling.as_mut() else { return };
         if signaling.detached {
             return;
         }
-        let result = serde_json::from_value::<Candidate>(candidate.clone())
-            .map_err(anyhow::Error::from)
-            .and_then(|candidate| signaling.outgoing.accept(&candidate));
-        if let Err(error) = result {
-            viewer.fail(&error.to_string());
+        if let Err(error) = signaling.outgoing.accept(candidate) {
+            viewer.fail(error);
             return;
         }
-        if signaling.offer == Offer::Prepared || signaling.tx.try_send(candidate).is_err() {
+        if signaling.offer == Offer::Prepared || signaling.tx.try_send(json!(candidate)).is_err() {
             viewer.fail("screen candidate stream overflow or closed");
         }
     }

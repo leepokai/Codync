@@ -11,9 +11,13 @@
 //! line, `{method: "call", name, args, session_id, client_kind}` → `{ok, result | error}`.
 
 use super::Screen;
-use anyhow::{Context, Result};
+#[cfg(any(not(target_os = "macos"), test))]
+use anyhow::Context;
+use anyhow::Result;
 #[cfg(not(target_os = "macos"))]
 use anyhow::{anyhow, bail};
+#[cfg(target_os = "macos")]
+use codync_screen_protocol::{DriverCall, DriverTools};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -161,16 +165,15 @@ impl Driver {
     /// macOS: Codync Screen runs the driver, so its grants are the ones that count.
     #[cfg(target_os = "macos")]
     async fn list(&self, screen: &Screen) -> Result<Vec<Value>> {
-        let res = screen.link()?.request_within("driverTools", json!({}), CALL_TIMEOUT).await?;
-        let tools = res["tools"].as_array().context("the driver listed no tools")?;
-        Ok(tools.iter().map(listed_tool).collect())
+        let list = screen.link()?.call_within(&DriverTools {}, CALL_TIMEOUT).await?;
+        Ok(list.tools.iter().map(listed_tool).collect())
     }
 
     #[cfg(target_os = "macos")]
     async fn call(&self, screen: &Screen, _bot: &str, name: &str, args: Value) -> Result<Value> {
         // The session is in `args` (`in_session`).
-        let params = json!({"name": name, "arguments": args});
-        screen.link()?.request_within("driverCall", params, CALL_TIMEOUT).await
+        let call = DriverCall { name: name.to_owned(), arguments: args };
+        screen.link()?.call_within(&call, CALL_TIMEOUT).await
     }
 
     #[cfg(not(target_os = "macos"))]

@@ -8,8 +8,8 @@
 //! 1600 px 24 fps, 1280 px 30 fps), hence the narrow step. `balanced` (fps fell to 3, size never changed)
 //! and `maintainFramerate` (down to 400 px) did worse than keeping resolution, so the encoder always does.
 
-use serde::Deserialize;
-use serde_json::{Value, json};
+use codync_screen_protocol::{Encoding, Sample};
+use serde_json::Value;
 use std::net::IpAddr;
 
 /// The network path of a session's selected ICE candidate pair.
@@ -86,14 +86,14 @@ const WIDE_BPS: f64 = 600_000.0;
 const WIDE_SAMPLES: u32 = 3;
 
 impl Profile {
-    /// The helper's encoding parameters (`answer` and `tune`); `maxLongEdge` 0 = no cap.
-    pub fn params(self) -> Value {
-        let (bitrate, fps, long) = match self {
+    /// What the helper is told to encode (`answer` and `tune`).
+    pub fn encoding(self) -> Encoding {
+        let (max_bitrate_bps, max_framerate, max_long_edge) = match self {
             Self::Lan => (16_000_000, 60, 0),
             Self::Remote => (4_000_000, 30, 1600),
             Self::Narrow => (4_000_000, 30, 1280),
         };
-        json!({"maxBitrateBps": bitrate, "maxFramerate": fps, "maxLongEdge": long})
+        Encoding { max_bitrate_bps, max_framerate, max_long_edge }
     }
 }
 
@@ -152,68 +152,40 @@ impl Tuner {
     }
 }
 
-/// One `stats` notification from the helper; any field may be missing (the Linux helper has fewer).
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Sample {
-    pub local_type: Option<String>,
-    pub local_address: Option<String>,
-    pub local_protocol: Option<String>,
-    pub remote_type: Option<String>,
-    pub remote_address: Option<String>,
-    pub rtt_ms: Option<f64>,
-    /// From the viewer's last receiver report, 0–1.
-    pub fraction_lost: Option<f64>,
-    /// Counters take any JSON number.
-    pub packets_lost: Option<f64>,
-    pub packets_sent: Option<f64>,
-    pub available_bitrate: Option<f64>,
-    pub fps: Option<f64>,
-    pub width: Option<u32>,
-    pub height: Option<u32>,
-    pub quality_limitation: Option<String>,
-    pub pli: Option<f64>,
-    pub keyframes: Option<f64>,
-    /// The DTLS version as WebRTC names it (macOS): `FEFC` is DTLS 1.3, the version that carries the hybrid ML-KEM exchange.
-    pub tls_version: Option<String>,
+/// The pair's path, once the helper knows the selected pair.
+pub fn path_of(sample: &Sample) -> Option<Path> {
+    Some(Path::of(
+        sample.local_type.as_deref()?,
+        sample.local_address.as_deref(),
+        sample.remote_type.as_deref()?,
+        sample.remote_address.as_deref(),
+    ))
 }
 
-impl Sample {
-    /// The pair's path, once the helper knows the selected pair.
-    pub fn path(&self) -> Option<Path> {
-        Some(Path::of(
-            self.local_type.as_deref()?,
-            self.local_address.as_deref(),
-            self.remote_type.as_deref()?,
-            self.remote_address.as_deref(),
-        ))
-    }
-
-    /// One `debug` line per report (every 5 s): production keeps only the session's end
-    /// ([`Summary`], `screen session ended`). The viewer's address stays out: its type and the path say enough.
-    pub fn log(&self, session: &str, path: Option<Path>) {
-        tracing::debug!(
-            session,
-            path = path.map(Path::as_str),
-            local_type = self.local_type.as_deref(),
-            local_address = self.local_address.as_deref(),
-            protocol = self.local_protocol.as_deref(),
-            remote_type = self.remote_type.as_deref(),
-            rtt_ms = self.rtt_ms,
-            fraction_lost = self.fraction_lost,
-            packets_lost = self.packets_lost,
-            packets_sent = self.packets_sent,
-            available_kbps = self.available_bitrate.map(|b| (b / 1000.0).round()),
-            fps = self.fps,
-            width = self.width,
-            height = self.height,
-            limited_by = self.quality_limitation.as_deref(),
-            pli = self.pli,
-            keyframes = self.keyframes,
-            dtls = self.tls_version.as_deref(),
-            "screen stats"
-        );
-    }
+/// One `debug` line per report (every 5 s): production keeps only the session's end
+/// ([`Summary`], `screen session ended`). The viewer's address stays out: its type and the path say enough.
+pub fn log(session: &str, sample: &Sample, path: Option<Path>) {
+    tracing::debug!(
+        session,
+        path = path.map(Path::as_str),
+        local_type = sample.local_type.as_deref(),
+        local_address = sample.local_address.as_deref(),
+        protocol = sample.local_protocol.as_deref(),
+        remote_type = sample.remote_type.as_deref(),
+        rtt_ms = sample.rtt_ms,
+        fraction_lost = sample.fraction_lost,
+        packets_lost = sample.packets_lost,
+        packets_sent = sample.packets_sent,
+        available_kbps = sample.available_bitrate.map(|b| (b / 1000.0).round()),
+        fps = sample.fps,
+        width = sample.width,
+        height = sample.height,
+        limited_by = sample.quality_limitation.as_deref(),
+        pli = sample.pli,
+        keyframes = sample.keyframes,
+        dtls = sample.tls_version.as_deref(),
+        "screen stats"
+    );
 }
 
 /// The helper's `stats` cadence.
@@ -356,7 +328,7 @@ mod tests {
 
     impl Tuner {
         fn next_for(&mut self, sample: &Sample) -> Option<Profile> {
-            self.next(sample, sample.path())
+            self.next(sample, path_of(sample))
         }
     }
 
@@ -406,10 +378,10 @@ mod tests {
             "remoteAddress":"192.168.5.2","packetsSent":1234,"pli":2,"packetsLost":3,"fractionLost":0.01,
             "rttMs":12.5,"session":"s"}"#;
         let mac: Sample = serde_json::from_str(mac).unwrap();
-        assert_eq!(mac.path(), Some(Path::Lan));
+        assert_eq!(path_of(&mac), Some(Path::Lan));
         assert_eq!((mac.width, mac.fps, mac.packets_sent), (Some(1600), Some(30.0), Some(508.0)));
         let linux: Sample = serde_json::from_str(linux).unwrap();
-        assert_eq!(linux.path(), Some(Path::Lan));
+        assert_eq!(path_of(&linux), Some(Path::Lan));
         assert_eq!((linux.packets_lost, linux.rtt_ms), (Some(3.0), Some(12.5)));
     }
 
@@ -436,7 +408,7 @@ mod tests {
                 quality_limitation: Some(limit.into()),
                 ..Sample::default()
             };
-            s.add(&sample, sample.path());
+            s.add(&sample, path_of(&sample));
         }
         assert_eq!(s.path, Some(Path::Tailscale));
         assert_eq!(s.median_rtt_ms(), Some(60.0));

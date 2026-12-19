@@ -7,7 +7,7 @@ use crate::input::Event;
 use crate::portal::{self, Portal};
 use crate::x11::{self, X11};
 use anyhow::Result;
-use serde_json::{Value, json};
+use codync_screen_protocol::{PROTOCOL, Status};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use tokio::sync::MutexGuard;
@@ -37,14 +37,14 @@ impl Backend {
         }
     }
 
-    pub fn status(&self) -> Value {
+    pub fn status(&self) -> Status {
         match self {
             Self::Portal(p) => p.status(),
             Self::X11(x) => x.status(),
         }
     }
 
-    pub fn display(&self, id: Option<u64>) -> Result<Display> {
+    pub fn display(&self, id: Option<u32>) -> Result<Display> {
         match self {
             Self::Portal(p) => p.display(id),
             Self::X11(x) => x.display(id),
@@ -128,21 +128,22 @@ impl Helper {
     }
 }
 
-/// The status the host reads (`HelperStatus` in `host/src/screen/protocol.rs`).
-pub fn status(displays: &[Display], capture: bool, input: bool) -> Value {
-    json!({
-        "platform": "linux",
-        "permissionApp": "Codync Screen",
-        "version": env!("CARGO_PKG_VERSION"),
-        "capture": capture,
-        "trickle": true,
-        "input": input,
-        "displays": displays.iter().map(|d| json!({
-            "id": d.id,
-            "name": format!("Display {}", d.id + 1),
-            "width": d.width,
-            "height": d.height,
-            "main": d.id == 0,
-        })).collect::<Vec<_>>(),
-    })
+/// The status the host reads.
+pub fn status(displays: &[Display], capture: bool, input: bool) -> Status {
+    let displays = displays.iter().map(|d| codync_screen_protocol::Display {
+        id: d.id,
+        name: format!("Display {}", d.id + 1),
+        width: d.width,
+        height: d.height,
+        main: d.id == 0,
+    });
+    Status {
+        protocol: PROTOCOL,
+        platform: "linux".into(),
+        permission_app: "Codync Screen".into(),
+        displays: displays.collect(),
+        capture,
+        input,
+        trickle: true,
+    }
 }

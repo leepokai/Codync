@@ -11,7 +11,7 @@ repository = "https://github.com/leepokai/Codync"
 
 # The agent, memory and network crates build here; memory is mirrored to its own repository (docs/design/bot-memory.md#packaging).
 [workspace]
-members = ["crates/agent", "crates/handoff-derive", "crates/memory", "crates/network", "crates/sandbox", "tests/common"]
+members = ["crates/agent", "crates/handoff-derive", "crates/memory", "crates/network", "crates/sandbox", "crates/screen-protocol", "tests/common"]
 # Patched dependencies (`[patch.crates-io]` below) build as they are, outside the workspace rules.
 exclude = ["vendor"]
 
@@ -26,6 +26,7 @@ codync-agent = { path = "crates/agent", features = ["usage"] }
 codync-handoff-derive = { path = "crates/handoff-derive" }
 codync-mem = { path = "crates/memory" }
 codync-sandbox = { path = "crates/sandbox" }
+codync-screen-protocol = { path = "crates/screen-protocol" }
 # aws-lc-rs, like reqwest and tokio-tungstenite. With ring built in too (a `--workspace` build turns
 # on the crate's default), rustls has no default provider, so `main` installs one.
 codync-network = { path = "crates/network", default-features = false, features = ["tls-aws-lc-rs"] }

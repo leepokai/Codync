@@ -1,6 +1,6 @@
 //! `codync-screen`: Remote screen for Linux. The host (`codync-host`) starts it
 //! while Remote screen is on; it connects to `~/.codync/screen.sock` and serves
-//! the same JSON-RPC as the macOS helper (see `host/src/screen/mod.rs`):
+//! the same JSON-RPC as the macOS helper (`codync-screen-protocol`):
 //! capture and input through the xdg `RemoteDesktop` + `ScreenCast` portals
 //! (approved once, then restored from a saved token) or, without them, straight
 //! from the X display (`x11/`), video as H.264 over GStreamer `webrtcbin`, and
@@ -24,8 +24,12 @@ mod stream;
 mod video;
 mod x11;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use backend::{Backend, Display};
+use codync_screen_protocol::{
+    Answered, Done, Notification, Permission, Refusal, Request, ScreenshotReply, SessionState,
+    Status, StreamFailure,
+};
 use input::{Event, Press};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -60,7 +64,7 @@ pub struct Helper {
     portals: AtomicBool,
     /// A viewer's `Down` on its display, until its `Up`.
     held: std::sync::Mutex<Held>,
-    last_status: Mutex<Option<Value>>,
+    last_status: Mutex<Option<Status>>,
     sessions: sessions::Sessions,
     out: Outbox,
     /// GStreamer calls `ended` from its own threads, outside the Tokio runtime.
@@ -80,7 +84,7 @@ async fn main() -> Result<()> {
     let backend = Arc::new(Mutex::new(None));
     // The host that started us: the only one we talk to (`peer.rs`).
     let host = std::os::unix::process::parent_id();
-    let mut refused: HashMap<peer::Refusal, u64> = HashMap::new();
+    let mut refused: HashMap<Refusal, u64> = HashMap::new();
     let mut logged = peer::RefusalLog::default();
     loop {
         if std::os::unix::process::parent_id() != host {
@@ -94,7 +98,7 @@ async fn main() -> Result<()> {
                     *count += 1;
                     if logged.should_log(reason, std::time::Instant::now()) {
                         tracing::warn!(
-                            reason = reason.name(),
+                            ?reason,
                             count = *count,
                             "refused a process on screen.sock that isn't our codync-host"
                         );
@@ -119,7 +123,7 @@ async fn main() -> Result<()> {
 async fn serve(
     sock: UnixStream,
     backend: &Arc<Mutex<Option<Backend>>>,
-    refused: HashMap<peer::Refusal, u64>,
+    refused: HashMap<Refusal, u64>,
 ) -> Result<()> {
     let (out, outbox) = mpsc::unbounded_channel::<Value>();
     let helper = Arc::new(Helper {
@@ -132,7 +136,7 @@ async fn serve(
         rt: tokio::runtime::Handle::current(),
     });
     for (reason, count) in refused {
-        let _ = helper.notify("refused", json!({"reason": reason.name(), "count": count}));
+        let _ = helper.notify(&Notification::Refused { reason, count });
     }
     helper.send_status().await;
     let watched = helper.clone();
@@ -143,9 +147,9 @@ async fn serve(
         }
     });
     let serving = helper.clone();
-    let result = link::serve(sock, out, outbox, move |method, params| {
+    let result = link::serve(sock, out, outbox, move |request| {
         let helper = serving.clone();
-        async move { handle(&helper, &method, &params).await }
+        async move { handle(&helper, request).await }
     })
     .await;
     status_task.abort();
@@ -154,90 +158,76 @@ async fn serve(
     result
 }
 
-async fn handle(h: &Arc<Helper>, method: &str, p: &Value) -> Result<Value> {
-    if method == "requestPermission" {
-        if p["permission"] != "portal" {
-            return Err(anyhow!("Linux uses the screen sharing portal"));
+async fn handle(h: &Arc<Helper>, request: Request) -> Result<Value> {
+    // Close requests remain valid before setup; whatever needs the screen asks for the granted session.
+    let reply = match request {
+        Request::RequestPermission(p) => {
+            if p.permission != Permission::Portal {
+                bail!("Linux uses the screen sharing portal");
+            }
+            h.request_permission().await?;
+            h.send_status().await;
+            json!(Done {})
         }
-        h.request_permission().await?;
-        h.send_status().await;
-        return Ok(json!({}));
-    }
-    // Close requests remain valid before setup; all other methods require a granted session.
-    if method == "closeAll" {
-        h.sessions.close_all().await;
-        h.release_held(None).await;
-        return Ok(json!({}));
-    }
-    if method == "close" {
-        if let Some(id) = p["session"].as_str() {
-            h.sessions.close(id).await;
-            h.release_held(Some(id)).await;
+        Request::CloseAll(_) => {
+            h.sessions.close_all().await;
+            h.release_held(None).await;
+            json!(Done {})
         }
-        return Ok(json!({}));
-    }
-    let backend = h.backend().await?;
-    let display = || backend.display(p["display"].as_u64());
-    Ok(match method {
-        "answer" => {
-            let id = p["session"]
-                .as_str()
-                .ok_or_else(|| anyhow!("session is required"))?
-                .to_owned();
-            let sdp = p["sdp"]
-                .as_str()
-                .ok_or_else(|| anyhow!("sdp is required"))?;
-            let creating = id.clone();
-            let answer = h
+        Request::Close(p) => {
+            h.sessions.close(&p.session).await;
+            h.release_held(Some(&p.session)).await;
+            json!(Done {})
+        }
+        Request::Answer(p) => {
+            let backend = h.backend().await?;
+            let sdp = h
                 .sessions
-                .answer(id, sdp, async {
-                    let d = display()?;
+                .answer(p.session.clone(), &p.sdp, async {
+                    let d = backend.display(p.display)?;
                     let source = backend.source(&d).await?;
-                    let session = stream::Session::new(creating, &d, &source, h, p)?;
-                    let answer = session.answer(sdp).await?;
+                    let session = stream::Session::new(&d, &source, h, &p)?;
+                    let answer = session.answer(&p.sdp).await?;
                     Ok((session, answer))
                 })
                 .await?;
-            json!({"sdp": answer})
+            json!(Answered { sdp })
         }
-        "tune" => {
-            let id = p["session"].as_str().context("missing session")?;
-            h.sessions.tune(id, encoding::Encoding::new(p)).await?;
-            json!({})
+        Request::Tune(p) => {
+            let encoding = encoding::Encoding::new(p.encoding);
+            h.sessions.tune(&p.session, encoding).await?;
+            json!(Done {})
         }
-        "candidate" => {
-            let id = p["session"].as_str().context("missing session")?;
-            let candidate = serde_json::from_value(p["candidate"].clone())?;
-            h.sessions.candidate(id, &candidate).await?;
-            json!({})
+        Request::Candidate(p) => {
+            h.sessions.candidate(&p.session, &p.candidate).await?;
+            json!(Done {})
         }
-        "screenshot" => {
-            let (w, h2) = (
-                p["width"].as_u64().unwrap_or(1280),
-                p["height"].as_u64().unwrap_or(800),
-            );
-            let source = backend.source(&display()?).await?;
-            let jpeg = stream::screenshot(source, u32::try_from(w)?, u32::try_from(h2)?).await?;
-            json!({"data": jpeg})
+        Request::Screenshot(p) => {
+            let backend = h.backend().await?;
+            let source = backend.source(&backend.display(Some(p.display))?).await?;
+            let data = stream::screenshot(source, p.width, p.height).await?;
+            json!(ScreenshotReply { data })
         }
-        "input" => {
-            h.input(&backend, &display()?, None, Event::parse(&p["event"])?)
-                .await?;
-            json!({})
+        Request::Input(p) => {
+            let backend = h.backend().await?;
+            let display = backend.display(Some(p.display))?;
+            let event = Event::parse(&json!(p.event))?;
+            h.input(&backend, &display, None, event).await?;
+            json!(Done {})
         }
-        "uiTree" => a11y::frontmost(&display()?).await?,
-        "openApp" => {
-            input::open_app(
-                &backend,
-                p["name"]
-                    .as_str()
-                    .ok_or_else(|| anyhow!("name is required"))?,
-            )
-            .await?;
-            json!({})
+        Request::UiTree(p) => {
+            let display = h.backend().await?.display(Some(p.display))?;
+            json!(a11y::frontmost(&display).await?)
         }
-        other => return Err(anyhow!("unknown method {other}")),
-    })
+        Request::OpenApp(p) => {
+            input::open_app(&h.backend().await?, &p.name).await?;
+            json!(Done {})
+        }
+        Request::FocusedField(_) | Request::DriverTools(_) | Request::DriverCall(_) => {
+            bail!("only Codync Screen on macOS answers this")
+        }
+    };
+    Ok(reply)
 }
 
 impl Helper {
@@ -308,13 +298,13 @@ impl Helper {
         }
         *last = Some(status.clone());
         // Fails only once the host link is gone; the next link starts a new Helper that sends its status first.
-        let _ = self.notify("status", status);
+        let _ = self.notify(&Notification::Status(status));
     }
 
     /// One notification to the host; fails once the host link is gone.
-    fn notify(&self, method: &str, params: Value) -> Result<()> {
-        let mut message = json!({"jsonrpc": "2.0", "method": method});
-        message["params"] = params;
+    fn notify(&self, notification: &Notification) -> Result<()> {
+        let mut message = json!(notification);
+        message["jsonrpc"] = json!("2.0");
         self.out
             .send(message)
             .map_err(|_| anyhow!("the host link closed"))
@@ -322,9 +312,10 @@ impl Helper {
 
     /// Tells the host a session's state. It fails only once the host link is gone, and the host drops every session
     /// of a helper whose link ended, so a lost notice changes nothing there.
-    fn notify_session(&self, id: &str, state: &str) {
-        if let Err(error) = self.notify("session", json!({"session": id, "state": state})) {
-            tracing::debug!(%error, session = id, state, "session notice not sent");
+    fn notify_session(&self, id: &str, state: SessionState) {
+        let session = id.to_owned();
+        if let Err(error) = self.notify(&Notification::Session { session, state }) {
+            tracing::debug!(%error, session = id, ?state, "session notice not sent");
         }
     }
 
@@ -334,14 +325,14 @@ impl Helper {
         let id = id.to_owned();
         self.rt.spawn(async move {
             this.sessions.close(&id).await;
-            this.notify_session(&id, "closed");
+            this.notify_session(&id, SessionState::Closed);
             this.release_held(Some(&id)).await;
         });
     }
 
     async fn connected(self: &Arc<Self>, id: &str, peer: &gst::Element) {
         if let Some(first) = self.sessions.connected(id, peer).await {
-            self.notify_session(id, "connected");
+            self.notify_session(id, SessionState::Connected);
             if first {
                 stats::watch(self.clone(), id.to_owned(), peer.clone());
             }
@@ -351,7 +342,7 @@ impl Helper {
     async fn ended_peer(&self, id: &str, peer: &gst::Element) {
         self.sessions
             .close_peer(id, peer, || {
-                self.notify_session(id, "closed");
+                self.notify_session(id, SessionState::Closed);
             })
             .await;
         self.release_held(Some(id)).await;
@@ -359,16 +350,13 @@ impl Helper {
 
     /// Session `id`'s pipeline failed: it ends, and the host hears why. Only while `peer` is still its connection, so
     /// a late error of a pipeline already replaced ends nothing.
-    pub fn failed(self: &Arc<Self>, id: &str, peer: gst::Element, failure: bus::Failure) {
+    pub fn failed(self: &Arc<Self>, id: &str, peer: gst::Element, error: StreamFailure) {
         let this = self.clone();
         let id = id.to_owned();
         self.rt.spawn(async move {
             this.sessions
                 .close_peer(&id, &peer, || {
-                    let notice = json!({"session": id, "state": "failed", "error": failure.name()});
-                    if let Err(error) = this.notify("session", notice) {
-                        tracing::debug!(%error, session = %id, "session failure not sent");
-                    }
+                    this.notify_session(&id, SessionState::Failed { error });
                 })
                 .await;
             this.release_held(Some(&id)).await;

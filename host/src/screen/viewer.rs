@@ -4,23 +4,15 @@ use super::quality::{Profile, Summary, Tuner};
 use super::{EndedViewer, KV_ENABLED, Screen, ScreenError, Viewer, ViewerState};
 use crate::LockExt;
 use crate::hub::Hub;
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
+use codync_screen_protocol::{Answer, Close, CloseAll, IceServer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// WebRTC ICE servers. Credentials are memory-only and must not be logged.
-#[derive(Clone, Serialize, Deserialize)]
-pub struct IceServer {
-    pub urls: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub username: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub credential: Option<String>,
-}
-
+/// The ICE servers a session gets. Credentials are memory-only and must not be logged.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IceConfig {
@@ -95,17 +87,17 @@ impl Screen {
             }
             (viewer.ice.clone(), trickle, viewer.tuner.profile())
         };
-        let mut params = profile.params();
-        params.as_object_mut().expect("profile params are an object").extend([
-            ("session".into(), json!(session)),
-            ("sdp".into(), json!(sdp)),
-            ("trickle".into(), json!(trickle)),
-            ("display".into(), json!(display)),
-            ("iceServers".into(), json!(ice.ice_servers)),
-        ]);
-        let res = link.request("answer", params).await;
-        let res = match res {
-            Ok(res) => res,
+        let answer = Answer {
+            session: session.to_owned(),
+            sdp: sdp.to_owned(),
+            trickle,
+            display,
+            ice_servers: ice.ice_servers,
+            encoding: profile.encoding(),
+        };
+        let answered = link.call(&answer).await;
+        let answered = match answered {
+            Ok(answered) => answered,
             Err(error) => {
                 // A helper can finish after the RPC times out. Keep retrying close until it acknowledges.
                 if let Some(viewer) = self.sessions.locked().get_mut(session) {
@@ -117,7 +109,6 @@ impl Screen {
                 return Err(error);
             }
         };
-        let answer = res["sdp"].as_str().ok_or_else(|| anyhow!("the screen helper sent no answer"))?;
         let accepted = {
             let mut sessions = self.sessions.locked();
             if let Some(viewer) = sessions.get_mut(session) {
@@ -137,7 +128,7 @@ impl Screen {
             bail!("screen session closed while connecting");
         }
         self.emit();
-        Ok(json!({"session": session, "sdp": answer}))
+        Ok(json!({"session": session, "sdp": answered.sdp}))
     }
 
     pub async fn close(&self, session: &str) -> Result<()> {
@@ -147,7 +138,7 @@ impl Screen {
         }
         let link = self.link.locked().clone();
         if let Some(link) = link {
-            link.request("close", json!({"session": session})).await?;
+            link.call(&Close { session: session.to_owned() }).await?;
         }
         self.session_closed(session);
         Ok(())
@@ -182,11 +173,15 @@ impl Screen {
     /// A `stats` report: logs it, adds it to the session's summary, and returns the profile it was on and
     /// the one to switch to, when the selected pair's path or the link's bandwidth calls for another one.
     #[cfg(any(unix, test))]
-    pub(super) fn session_stats(&self, session: &str, sample: &super::quality::Sample) -> Option<(Profile, Profile)> {
+    pub(super) fn session_stats(
+        &self,
+        session: &str,
+        sample: &codync_screen_protocol::Sample,
+    ) -> Option<(Profile, Profile)> {
         let mut sessions = self.sessions.locked();
         let viewer = sessions.get_mut(session)?;
-        let path = sample.path();
-        sample.log(session, path);
+        let path = super::quality::path_of(sample);
+        super::quality::log(session, sample, path);
         viewer.summary.add(sample, path);
         let previous = viewer.tuner.profile();
         viewer.tuner.next(sample, path).map(|next| (previous, next))
@@ -251,7 +246,7 @@ impl Screen {
         if !on {
             let link = self.link.locked().clone();
             if let Some(link) = link
-                && let Err(error) = link.request("closeAll", json!({})).await
+                && let Err(error) = link.call(&CloseAll {}).await
             {
                 tracing::warn!(error = format!("{error:#}"), "couldn't close screen sessions");
             }
@@ -294,7 +289,8 @@ pub async fn watch_viewer(hub: Arc<Hub>, session: String, owner: String) {
 mod tests {
     use super::*;
     use crate::screen::helper::Link;
-    use crate::screen::quality::{Path, Sample};
+    use crate::screen::quality::Path;
+    use codync_screen_protocol::Sample;
     use std::sync::Mutex;
     use std::sync::atomic::AtomicI64;
     use tokio::sync::{broadcast, mpsc};

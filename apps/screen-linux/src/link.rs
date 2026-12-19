@@ -2,6 +2,8 @@
 
 use crate::Outbox;
 use anyhow::{Result, anyhow};
+use codync_screen_protocol::Request;
+use serde::Deserialize as _;
 use serde_json::{Value, json};
 use std::future::Future;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -16,7 +18,7 @@ pub(super) async fn serve<F, R>(
     handle: F,
 ) -> Result<()>
 where
-    F: Fn(String, Value) -> R,
+    F: Fn(Request) -> R,
     R: Future<Output = Result<Value>> + Send + 'static,
 {
     let (rd, mut wr) = sock.into_split();
@@ -63,19 +65,22 @@ where
 
 fn dispatch<F, R>(line: &str, out: &Outbox, handle: &F, requests: &mut JoinSet<()>)
 where
-    F: Fn(String, Value) -> R,
+    F: Fn(Request) -> R,
     R: Future<Output = Result<Value>> + Send + 'static,
 {
     let Ok(msg) = serde_json::from_str::<Value>(line) else {
         return;
     };
-    let (Some(method), Some(id)) = (msg["method"].as_str(), msg.get("id").cloned()) else {
+    let Some(id) = msg.get("id").cloned() else {
         return;
     };
-    let response = handle(method.to_owned(), msg["params"].clone());
+    let response = Request::deserialize(&msg).map(handle);
     let out = out.clone();
     requests.spawn(async move {
-        let result = response.await;
+        let result = match response {
+            Ok(response) => response.await,
+            Err(error) => Err(error.into()),
+        };
         let reply = match result {
             Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
             Err(error) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": format!("{error:#}")}}),
@@ -112,7 +117,7 @@ mod tests {
             let serving = tokio::spawn(serve(sock, out, outbox, {
                 let started = started.clone();
                 let dropped = dropped.clone();
-                move |_, _| {
+                move |_| {
                     let started = started.clone();
                     let dropped = dropped.clone();
                     async move {
@@ -123,7 +128,7 @@ mod tests {
                 }
             }));
             let sent = host
-                .write_all(b"{\"id\":1,\"method\":\"answer\",\"params\":{}}\n")
+                .write_all(b"{\"id\":1,\"method\":\"closeAll\",\"params\":{}}\n")
                 .await;
             sent.unwrap();
             let starting = tokio::time::timeout(Duration::from_secs(1), started.notified()).await;

@@ -1,4 +1,4 @@
-//! Input events (see `host/src/screen/mod.rs`), parsed once for every backend, and the X
+//! Input events (see `codync-screen-protocol`, and `host/src/screen/mod.rs` for the viewer's), parsed once for every backend, and the X
 //! keysyms both backends type with.
 
 use crate::backend::{Backend, Display};

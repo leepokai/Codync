@@ -6,7 +6,7 @@ concurrency:
 
 on:
   pull_request:
-    paths: ["apps/screen-linux/**", ".github/workflows/screen-linux.yml"]
+    paths: ["apps/screen-linux/**", "host/crates/screen-protocol/**", ".github/workflows/screen-linux.yml"]
 
 permissions:
   contents: read

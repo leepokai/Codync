@@ -1,62 +1,10 @@
 //! Ordered ICE candidates: out from GStreamer's signaling callbacks, in from the host.
 
 use crate::Helper;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
+use codync_screen_protocol::{Candidate, Candidates, Notification};
 use gst::prelude::*;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
 use std::sync::{Arc, Mutex};
-
-const MAX_CANDIDATES: usize = 128;
-const MAX_CANDIDATE_BYTES: usize = 4096;
-const MAX_MEDIA_INDEX: u32 = 16;
-
-/// One candidate event on the wire, as the host's `Candidate` (this helper needs no `sdpMid`).
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub(super) enum Candidate {
-    Candidate {
-        candidate: String,
-        #[serde(rename = "sdpMLineIndex")]
-        sdp_m_line_index: u32,
-    },
-    Complete,
-}
-
-/// One direction of the exchange: at most `MAX_CANDIDATES` valid candidates, then one completion.
-#[derive(Default)]
-pub(super) struct Candidates {
-    count: usize,
-    complete: bool,
-}
-
-impl Candidates {
-    pub(super) fn accept(&mut self, candidate: &Candidate) -> Result<()> {
-        if self.complete {
-            bail!("screen candidates already complete");
-        }
-        match candidate {
-            Candidate::Complete => self.complete = true,
-            Candidate::Candidate {
-                candidate,
-                sdp_m_line_index,
-            } => {
-                if !candidate.starts_with("candidate:")
-                    || candidate.len() > MAX_CANDIDATE_BYTES
-                    || candidate.contains(['\r', '\n'])
-                    || *sdp_m_line_index > MAX_MEDIA_INDEX
-                {
-                    bail!("invalid screen candidate");
-                }
-                if self.count >= MAX_CANDIDATES {
-                    bail!("too many screen candidates");
-                }
-                self.count += 1;
-            }
-        }
-        Ok(())
-    }
-}
 
 pub(super) fn observe(webrtc: &gst::Element, id: &str, helper: &Arc<Helper>) {
     let state = Arc::new(Mutex::new(Candidates::default()));
@@ -73,8 +21,9 @@ pub(super) fn observe(webrtc: &gst::Element, id: &str, helper: &Arc<Helper>) {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let sent = candidate.and_then(|candidate| {
-                state.accept(&candidate)?;
-                helper.notify("candidate", json!({"session": id, "candidate": candidate}))
+                state.accept(&candidate).map_err(anyhow::Error::msg)?;
+                let session = id.clone();
+                helper.notify(&Notification::Candidate { session, candidate })
             });
             if let Err(error) = sent {
                 tracing::warn!(%error, "screen candidate exchange failed");
@@ -94,6 +43,7 @@ pub(super) fn observe(webrtc: &gst::Element, id: &str, helper: &Arc<Helper>) {
                 (Ok(sdp_m_line_index), Ok(candidate)) => emit(Ok(Candidate::Candidate {
                     candidate,
                     sdp_m_line_index,
+                    sdp_mid: None,
                 })),
                 _ => emit(Err(anyhow!("malformed native ICE candidate"))),
             }
@@ -115,13 +65,6 @@ mod tests {
     use crate::stream::Session;
     use serde_json::Value;
     use tokio::sync::{Mutex as AsyncMutex, mpsc};
-
-    fn wire(sdp: &str) -> Candidate {
-        Candidate::Candidate {
-            candidate: sdp.to_owned(),
-            sdp_m_line_index: 0,
-        }
-    }
 
     fn fixture() -> (Arc<Helper>, mpsc::UnboundedReceiver<Value>, Session) {
         gst::init().unwrap();
@@ -237,26 +180,5 @@ mod tests {
         let live = helper.sessions.is_live("viewer", &peer).await;
         assert!(live, "finishing native gathering must not close media");
         helper.sessions.close_all().await;
-    }
-
-    #[test]
-    fn native_end_markers_do_not_relax_wire_candidate_validation() {
-        for sdp in ["", " ", "candidate:1\r\n"] {
-            let mut stream = Candidates::default();
-            assert!(stream.accept(&wire(sdp)).is_err());
-        }
-    }
-
-    #[test]
-    fn completion_follows_all_candidates_and_bounds_are_enforced() {
-        let mut stream = Candidates::default();
-        let candidate = wire("candidate:1 1 UDP 1 192.0.2.1 5000 typ relay");
-        for _ in 0..128 {
-            stream.accept(&candidate).unwrap();
-        }
-        assert!(stream.accept(&candidate).is_err());
-        stream.accept(&Candidate::Complete).unwrap();
-        assert!(stream.accept(&candidate).is_err());
-        assert!(stream.accept(&Candidate::Complete).is_err());
     }
 }

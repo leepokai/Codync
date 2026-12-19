@@ -2,10 +2,10 @@
 //! sessions): bots act through Codync Screen's portal input on screenshot pixels instead.
 
 use super::helper::Link;
-use super::protocol::Display;
 use super::{SETTLE, Screen};
 use anyhow::{Result, anyhow, bail};
-use serde::{Deserialize, Serialize};
+use codync_screen_protocol::{Display, Input, InputEvent, Modifier, MouseButton, OpenApp, Screenshot, UiTree};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -24,7 +24,7 @@ enum Tool {
         x: f64,
         y: f64,
         #[serde(default)]
-        button: Button,
+        button: MouseButton,
         count: Option<u8>,
         #[serde(default)]
         modifiers: Vec<String>,
@@ -160,25 +160,25 @@ pub(super) async fn run(screen: &Screen, name: &str, args: Value) -> Result<Valu
         Tool::Screenshot { display: id } => shot(&link, &display(id)?).await?,
         Tool::Click { x, y, button, count, modifiers, display: id } => {
             let d = display(id)?;
-            let (x, y) = d.to_points(x, y)?;
+            let (x, y) = to_points(&d, x, y)?;
             let modifiers = parse_modifiers(&modifiers)?;
             let count = count.unwrap_or(1).clamp(1, 3);
             act(&link, &d, InputEvent::Click { x, y, button, count, modifiers }).await?
         }
         Tool::Move { x, y, display: id } => {
             let d = display(id)?;
-            let (x, y) = d.to_points(x, y)?;
+            let (x, y) = to_points(&d, x, y)?;
             act(&link, &d, InputEvent::Move { x, y }).await?
         }
         Tool::Drag { x, y, to_x, to_y, display: id } => {
             let d = display(id)?;
-            let (x, y) = d.to_points(x, y)?;
-            let (to_x, to_y) = d.to_points(to_x, to_y)?;
+            let (x, y) = to_points(&d, x, y)?;
+            let (to_x, to_y) = to_points(&d, to_x, to_y)?;
             act(&link, &d, InputEvent::Drag { x, y, to_x, to_y }).await?
         }
         Tool::Scroll { x, y, dx, dy, display: id } => {
             let d = display(id)?;
-            let (x, y) = d.to_points(x, y)?;
+            let (x, y) = to_points(&d, x, y)?;
             act(&link, &d, InputEvent::Scroll { x, y, dx, dy }).await?
         }
         Tool::Type { text } => act(&link, &display(None)?, InputEvent::Text { text }).await?,
@@ -188,17 +188,16 @@ pub(super) async fn run(screen: &Screen, name: &str, args: Value) -> Result<Valu
         }
         Tool::UiTree { display: id } => {
             let d = display(id)?;
-            let mut res = link.request("uiTree", json!({"display": d.id})).await?;
-            scale_frames(&mut res["tree"], d.shot_scale());
+            let mut res = link.call(&UiTree { display: d.id }).await?;
+            scale_frames(&mut res.tree, shot_scale(&d));
             let text = format!(
                 "Accessibility tree of {} (frames are [x, y, width, height] in screenshot pixels):\n{}",
-                res["app"].as_str().unwrap_or("the frontmost app"),
-                res["tree"]
+                res.app, res.tree
             );
             json!([{"type": "text", "text": text}])
         }
         Tool::OpenApp { name } => {
-            link.request("openApp", json!({"name": name})).await?;
+            link.call(&OpenApp { name }).await?;
             tokio::time::sleep(Duration::from_secs(1)).await;
             shot(&link, &display(None)?).await?
         }
@@ -213,17 +212,16 @@ pub(super) async fn type_text(screen: &Screen, text: String) -> Result<Value> {
 }
 
 async fn act(link: &Link, d: &Display, event: InputEvent) -> Result<Value> {
-    link.request("input", json!({"display": d.id, "event": event})).await?;
+    link.call(&Input { display: d.id, event }).await?;
     tokio::time::sleep(SETTLE).await;
     shot(link, d).await
 }
 
 async fn shot(link: &Link, d: &Display) -> Result<Value> {
-    let (width, height) = d.shot_size();
-    let res = link.request("screenshot", json!({"display": d.id, "width": width, "height": height})).await?;
-    let data = res["data"].as_str().ok_or_else(|| anyhow!("the screen helper sent no image"))?;
+    let (width, height) = shot_size(d);
+    let image = link.call(&Screenshot { display: d.id, width, height }).await?;
     Ok(json!([
-        {"type": "image", "data": data, "mimeType": "image/jpeg"},
+        {"type": "image", "data": image.data, "mimeType": "image/jpeg"},
         {"type": "text", "text": format!(
             "Display {} \"{}\", {width}×{height}. Coordinates for click/move/drag/scroll are pixels in this image.",
             d.id, d.name
@@ -231,33 +229,31 @@ async fn shot(link: &Link, d: &Display) -> Result<Value> {
     ]))
 }
 
-impl Display {
-    /// Screenshot scale: points → agent image pixels.
-    fn shot_scale(&self) -> f64 {
-        (SHOT_MAX_EDGE / self.width.max(self.height)).min(1.0)
-    }
+/// Screenshot scale: points → agent image pixels.
+fn shot_scale(d: &Display) -> f64 {
+    (SHOT_MAX_EDGE / d.width.max(d.height)).min(1.0)
+}
 
-    /// Agent image size for this display.
-    fn shot_size(&self) -> (u32, u32) {
-        let s = self.shot_scale();
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "float to integer, which std can't check: each side is clamped to 0..=SHOT_MAX_EDGE first"
-        )]
-        let side = |points: f64| (points * s).round().clamp(0.0, SHOT_MAX_EDGE) as u32;
-        (side(self.width), side(self.height))
-    }
+/// Agent image size for this display.
+fn shot_size(d: &Display) -> (u32, u32) {
+    let s = shot_scale(d);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "float to integer, which std can't check: each side is clamped to 0..=SHOT_MAX_EDGE first"
+    )]
+    let side = |points: f64| (points * s).round().clamp(0.0, SHOT_MAX_EDGE) as u32;
+    (side(d.width), side(d.height))
+}
 
-    /// Agent image pixels → display points, rejecting points off the image.
-    fn to_points(&self, x: f64, y: f64) -> Result<(f64, f64)> {
-        let (width, height) = self.shot_size();
-        if !(0.0..=f64::from(width)).contains(&x) || !(0.0..=f64::from(height)).contains(&y) {
-            bail!("({x}, {y}) is outside the {width}×{height} screenshot");
-        }
-        // Per axis: the image size is rounded, so its aspect differs slightly from the display's.
-        Ok((x * self.width / f64::from(width), y * self.height / f64::from(height)))
+/// Agent image pixels → display points, rejecting points off the image.
+fn to_points(d: &Display, x: f64, y: f64) -> Result<(f64, f64)> {
+    let (width, height) = shot_size(d);
+    if !(0.0..=f64::from(width)).contains(&x) || !(0.0..=f64::from(height)).contains(&y) {
+        bail!("({x}, {y}) is outside the {width}×{height} screenshot");
     }
+    // Per axis: the image size is rounded, so its aspect differs slightly from the display's.
+    Ok((x * d.width / f64::from(width), y * d.height / f64::from(height)))
 }
 
 /// Display points → screenshot pixels, for every `frame` in an accessibility tree.
@@ -274,62 +270,6 @@ fn scale_frames(node: &mut Value, s: f64) {
             scale_frames(c, s);
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Button {
-    #[default]
-    Left,
-    Right,
-    Middle,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Modifier {
-    /// Super.
-    Cmd,
-    Option,
-    Ctrl,
-    Shift,
-}
-
-/// One input action for the helper, in display points.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
-enum InputEvent {
-    Move {
-        x: f64,
-        y: f64,
-    },
-    Click {
-        x: f64,
-        y: f64,
-        button: Button,
-        count: u8,
-        modifiers: Vec<Modifier>,
-    },
-    Drag {
-        x: f64,
-        y: f64,
-        to_x: f64,
-        to_y: f64,
-    },
-    /// Scroll by `dx`/`dy` lines (positive = right/down) with the pointer at `x`,`y`.
-    Scroll {
-        x: f64,
-        y: f64,
-        dx: f64,
-        dy: f64,
-    },
-    Text {
-        text: String,
-    },
-    Key {
-        key: String,
-        modifiers: Vec<Modifier>,
-    },
 }
 
 /// Named keys the helper understands; any other key is a single character.
@@ -414,7 +354,7 @@ mod tests {
     fn tools_parse_from_mcp_calls() {
         let t: Tool =
             serde_json::from_value(json!({"name": "click", "arguments": {"x": 1, "y": 2, "button": "right"}})).unwrap();
-        assert!(matches!(t, Tool::Click { button: Button::Right, count: None, .. }));
+        assert!(matches!(t, Tool::Click { button: MouseButton::Right, count: None, .. }));
         assert!(read_only("screenshot") && !read_only("click"));
         assert!(tools().iter().all(|t| serde_json::from_value::<Tool>(json!({"name": t["name"], "arguments": {"x": 1, "y": 1, "to_x": 1, "to_y": 1, "text": "", "keys": "a", "name": "x"}})).is_ok()));
     }
@@ -422,14 +362,14 @@ mod tests {
     #[test]
     fn screenshot_coordinates_map_to_points() {
         let d = retina();
-        assert_eq!(d.shot_size(), (1280, 831));
-        assert_eq!(d.to_points(1280.0, 831.0).unwrap(), (1512.0, 982.0));
-        let (x, y) = d.to_points(640.0, 415.5).unwrap();
+        assert_eq!(shot_size(&d), (1280, 831));
+        assert_eq!(to_points(&d, 1280.0, 831.0).unwrap(), (1512.0, 982.0));
+        let (x, y) = to_points(&d, 640.0, 415.5).unwrap();
         assert!((x - 756.0).abs() < 0.01 && (y - 491.0).abs() < 0.01);
-        assert!(d.to_points(1281.0, 10.0).is_err());
+        assert!(to_points(&d, 1281.0, 10.0).is_err());
         // Small displays aren't upscaled.
         let small = Display { width: 800.0, height: 600.0, ..retina() };
-        assert_eq!(small.shot_size(), (800, 600));
+        assert_eq!(shot_size(&small), (800, 600));
     }
 
     #[test]
@@ -440,15 +380,6 @@ mod tests {
         assert_eq!(parse_keys("cmd++").unwrap_err().to_string(), "no key in `cmd++`");
         assert!(parse_keys("hyper+x").is_err());
         assert!(parse_keys("cmd+banana").is_err());
-    }
-
-    #[test]
-    fn input_events_serialize_for_helpers() {
-        let e = InputEvent::Drag { x: 1.0, y: 2.0, to_x: 3.0, to_y: 4.0 };
-        assert_eq!(
-            serde_json::to_value(e).unwrap(),
-            json!({"type": "drag", "x": 1.0, "y": 2.0, "toX": 3.0, "toY": 4.0})
-        );
     }
 
     #[test]

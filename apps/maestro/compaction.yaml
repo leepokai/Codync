@@ -2,9 +2,9 @@
 # Fast mode and the permissions; bot settings have no row of their own for it): once its agent has replied and told its
 # window, the menu has the three choices (Auto, the default, first) and Set a size, which lists sizes by 100K up to what
 # the window holds and Custom size… for one typed in; a size picked or typed shows on the control and the host keeps it,
-# and so does a choice, which the reopened panel shows again. The phone must already be signed in and paired with the
-# host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose
-# clearState undoes that; the flow makes its own bot there:
+# and so does a choice, which the reopened panel shows again; below them Compact while idle, on, turns off. The phone
+# must already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes),
+# so run it apart from `welcome`, whose clearState undoes that; the flow makes its own bot there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" apps/maestro
@@ -99,3 +99,14 @@ onFlowComplete:
     file: compaction.js
     env:
       STORED: "off"
+# Below a divider, the bot's cache switches: Compact while idle, on by default, and no Keep the cache warm for an agent
+# that sends no keep-warm pings; a tap turns it off and the host keeps that.
+- tapOn: "Summarize long chats.*"
+- assertVisible: "Compact while idle.*"
+- assertNotVisible: "Keep the cache warm.*"
+- takeScreenshot: compaction-switches
+- tapOn: "Compact while idle.*"
+- runScript:
+    file: compaction.js
+    env:
+      IDLE: "false"

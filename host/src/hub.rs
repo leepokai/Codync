@@ -495,6 +495,11 @@ impl Hub {
         self.store.bot(id).ok().flatten().map(|r| self.bot_json(&r))
     }
 
+    /// Tells open clients something with no rev (they read it again when they want it): kept in no catch-up.
+    pub fn send_event(&self, event: Value) {
+        let _ = self.events.send(event);
+    }
+
     /// Saves a change that stamps its own rev and broadcasts the event `save` returns, in rev order.
     pub fn emit_change(&self, save: impl FnOnce() -> Result<Value>) -> Result<()> {
         let _g = self.emit_lock.locked();

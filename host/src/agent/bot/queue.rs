@@ -122,8 +122,8 @@ impl Actor {
             }
             Cmd::TaskOver => {}
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
-            Cmd::ShowAction { title, detail, action, reply } => {
-                reply.answer(|| self.show_action(&title, &detail, &action));
+            Cmd::ShowAction { kind, title, detail, action, reply } => {
+                reply.answer(|| self.show_action(kind, &title, &detail, &action));
             }
             Cmd::CardSettled { entry_id } => self.card_settled(&entry_id),
             Cmd::NewSession(by) => {
@@ -204,6 +204,8 @@ impl Actor {
                     || cfg.manage_team != self.cfg.manage_team
                     // Claude Code reads its session settings when it starts (`agent::session_messaging`).
                     || cfg.agent_messaging != self.cfg.agent_messaging
+                    // So do the agent's own keep-warm pings (`agent::warming`).
+                    || cfg.cache_warming != self.cfg.cache_warming
                     // The project's agent config is read when the agent starts (`agent::project_settings`).
                     || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
                     || memory_changed
@@ -1031,12 +1033,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_reply_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_reply_boundary(Access::Ask).await;
+        Box::pin(assert_reply_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_reply_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_reply_boundary(Access::Auto).await;
+        Box::pin(assert_reply_boundary(Access::Auto)).await;
     }
 
     async fn assert_group_boundary(access: Access) {
@@ -1056,12 +1058,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_group_request_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_group_boundary(Access::Ask).await;
+        Box::pin(assert_group_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_group_request_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_group_boundary(Access::Auto).await;
+        Box::pin(assert_group_boundary(Access::Auto)).await;
     }
 
     /// A side session that had to start new reads its conversation's older lines again, one of them held to Ask: the

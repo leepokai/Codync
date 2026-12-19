@@ -26,6 +26,8 @@ struct AgentModelPicker: View {
     var botId: String?
     /// When the bot's chat is summarized, where Codync can do it (the bot's own agent only).
     var compaction: Binding<CompactionThreshold>?
+    /// The bot's own settings, for its cache switches in the summarizing menu (`CacheSwitch`; the bot's own agent only).
+    var botSettings: Binding<BotDraft>?
     /// Starts open on its choices (a fallback just added).
     var expanded = false
     /// Logins listed but not to be picked now: their model list hasn't come, and their default model runs elsewhere.
@@ -152,7 +154,7 @@ struct AgentModelPicker: View {
                 if showsFastMode, let fastMode {
                     SwitchRow("Fast mode", detail: bot?.fastModeRefusal, isOn: fastMode)
                 }
-                PanelMenus(compaction: compaction, bot: bot, mode: mode, catalog: models.modeCatalog)
+                PanelMenus(compaction: compaction, bot: bot, botSettings: botSettings, mode: mode, catalog: models.modeCatalog)
                 if let error = selectedModel?.optionsError { Text(error).font(.caption).foregroundStyle(Palette.warning) }
                 if let failure = models.failure { Text(L10n.tr(failure)).font(.caption).foregroundStyle(Palette.warning) }
                 if fastMode != nil {

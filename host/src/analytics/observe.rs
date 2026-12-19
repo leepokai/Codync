@@ -458,6 +458,9 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     ("pauseNearLimit", c.pause_near_limit),
                     // The agent's own session messaging allowed or closed again (Limits).
                     ("agentMessaging", c.agent_messaging),
+                    // *Compact while idle* and *Keep the cache warm*, beside Summarize long chats.
+                    ("idleCompaction", c.idle_compaction),
+                    ("cacheWarming", c.cache_warming),
                 ] {
                     if let Some(on) = b[key].as_bool().filter(|on| *on != was) {
                         p.insert(key.into(), on.into());

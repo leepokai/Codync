@@ -3089,5 +3089,10 @@
   "Ready once the screen is shared.": "Pronto assim que a tela for compartilhada.",
   "See and control this computer from your phone.": "Veja e controle este computador pelo celular.",
   "Computer offline": "Computador offline",
-  "Checking computer access": "Verificando o acesso ao computador"
+  "Checking computer access": "Verificando o acesso ao computador",
+  "Compact while idle": "Resumir quando ociosa",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Recomendado. Resume uma conversa longa antes que o cache expire, para que a próxima mensagem custe menos.",
+  "Keep the cache warm": "Manter o cache ativo",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Recomendado desativado. O agente envia as próprias solicitações para o cache não expirar, o que usa seu plano.",
+  "From your agent's settings": "Das configurações do seu agente"
 }

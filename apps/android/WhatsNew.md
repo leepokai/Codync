@@ -22,6 +22,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
 - agent 清單只列出有登入的 agent。
 - 管理電腦分開列出使用電腦和遠端螢幕，並寫明原因；GNOME、KDE 上關掉遠端螢幕不再讓 Bot 停下。
+- 「摘要長對話」選單新增「閒置時壓縮」（預設開）與「保持快取溫熱」（預設關，只出現在會自己保溫快取的 agent）；agent 設定裡你設過的值優先。
 ### en-US
 - Notifications default to Important and thread replies arrive silently; All moves to Important, so pick All again to hear everything.
 - Cursor asks on a card before trusting a new folder.
@@ -36,6 +37,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Memory saves sentences that mention passwords, and past its size it saves with a reminder.
 - Agent lists show only agents with a login.
 - Manage computers shows Computer use and Remote screen, and why one isn't ready.
+- Summarize long chats gains Compact while idle (on) and Keep the cache warm (off, only for agents that keep their own cache warm); a value set in the agent's own settings wins.
 
 ## 2.64.3
 ### zh-Hant

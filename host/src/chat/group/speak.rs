@@ -288,11 +288,8 @@ pub(super) async fn run(
             }
         }
         Why::Reply(reply) if outcome == Outcome::Failed => team::reply_home(hub, group_id, &member.id, *reply),
-        // The side session's final message is the answer; without one, no answer comes.
-        Why::Question { hold, asked, .. } => match &answer {
-            Ok(Answer::Spoke(text)) => work::ask_chat::answered(hub, &asked, text, hold),
-            _ => work::ask_chat::unheard(hub, &asked),
-        },
+        // The turn's end answered it (`agent::bot`), unless it never got to run.
+        Why::Question { asked, .. } if outcome == Outcome::Failed => work::ask_chat::unheard(hub, &asked),
         Why::Reports(reports) => match &answer {
             // Its turn failed or never ran: it may never have seen them, so its own chat gets them.
             _ if outcome == Outcome::Failed => hand_home(hub, &member.id, group_id, reports),
@@ -306,7 +303,7 @@ pub(super) async fn run(
             _ => work::reported(hub, &member.id, &task_ids(&reports)),
         },
         // A reply is marked delivered by the member, when its turn starts: the room may stop waiting first.
-        Why::Request(_) | Why::Reply(_) | Why::FollowUp(_) => {}
+        Why::Request(_) | Why::Reply(_) | Why::FollowUp(_) | Why::Question { .. } => {}
     }
     // A conversation's two sides don't pull each other in, and only the user's own messages there alert.
     if group.conversation.is_some() {

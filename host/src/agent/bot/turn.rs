@@ -177,6 +177,9 @@ impl Actor {
         hidden: bool,
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
+        // Drop any idle actor row before async session/mode setup begins, so a crash mid-setup stops the agent instead
+        // of adopting a stale idle row.
+        self.forget_row();
         if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
             self.turn_carried = Some(self.entries_hold(entry_ids));
             self.own_row = self.takes_own(entry_ids);
@@ -350,11 +353,15 @@ impl Actor {
         // thread started: what the user wants forgotten, the bot does in the chat.
         let asked = self.hub.runtime(&self.cfg.id).message.filter(|_| !self.cfg.is_thread());
         memory::turns::begin_turn(&self.cfg, &sid, asked);
+        // Until this prompt's id is in the actor row, a crash stops the agent and resumes the turn the old way.
+        self.prompt_id = None;
+        self.keep_row().await;
         // Written before this returns, so a Stop right after is sent after the prompt.
         let sent = SystemTime::now();
         let answer = acp.session(&sid).prompt(prompt).await?;
         self.prompt_id = Some(answer.id());
         self.prompt_sent = Some(sent);
+        self.keep_row().await;
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
         }
@@ -486,7 +493,10 @@ impl Actor {
         self.files.summary = None;
         self.files.cancel();
         self.agent_text.clear();
+        self.pending_limit_notice = None;
+        self.last_chunk_unrecognized_limit = false;
         self.refusal_mentions_limit = false;
+        self.end_turn_mentions_limit = false;
     }
 
     /// The running turn ended with `done`; `left`: what a thread's turn left running in the background
@@ -627,6 +637,8 @@ impl Actor {
         self.reply_hops = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
         self.set_inflight(false);
+        // Move the actor row off the finished turn before the bot reads as idle, so a crash right after keeps it idle.
+        self.sync_row();
         // The message reached the agent: the profile update it carried is now known to it.
         if let (Ok(_), Some((snapshot, identity))) = (&done, self.announce.take())
             && let Err(error) = context::mark_announced(&self.hub.store, self.cfg.owner(), &snapshot, identity)
@@ -808,6 +820,7 @@ impl Actor {
         let (source, work) = (self.source(), self.task_source.kind());
         let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
         let refusal_mentions_limit = self.refusal_mentions_limit;
+        let end_turn_mentions_limit = self.end_turn_mentions_limit;
         let adapter = self.adapter_name();
         let turbo = if self.turn_turbo {
             TurboTurn::Active
@@ -829,6 +842,7 @@ impl Actor {
             context_bytes,
             reminders,
             refusal_mentions_limit,
+            end_turn_mentions_limit,
             adapter,
             turbo,
         };

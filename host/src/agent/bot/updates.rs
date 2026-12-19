@@ -42,6 +42,7 @@ impl Actor {
                     _ => String::new(),
                 };
                 self.conn = None;
+                self.forget_row();
                 // The in-flight prompt request resolves with an error; finish_turn reports it with this output.
                 self.exit_tail = Some(tail);
                 self.background_lost();
@@ -100,19 +101,32 @@ impl Actor {
                     self.agent_error = Some(error.to_owned());
                     return;
                 }
-                self.unheard.clear();
-                if self.agent_text.len() < AGENT_TEXT_KEPT {
-                    self.agent_text.push_str(&text);
+                if let Some(limit) =
+                    codync_agent::acp::refusal::antigravity_limit_chunk(&self.cfg.backend, self.adapter_name(), &text)
+                {
+                    self.flush_pending_limit_notice();
+                    self.last_chunk_unrecognized_limit = false;
+                    self.pending_limit_notice = Some(limit);
+                    return;
                 }
-                self.append(SegKind::Text, &text);
-                self.set_activity("Writing a reply…");
+                self.flush_pending_limit_notice();
+                self.last_chunk_unrecognized_limit = codync_agent::acp::refusal::antigravity_unrecognized_limit_chunk(
+                    &self.cfg.backend,
+                    self.adapter_name(),
+                    &text,
+                );
+                self.record_text(&text);
             }
             Event::Thought { text } => {
+                self.flush_pending_limit_notice();
+                self.last_chunk_unrecognized_limit = false;
                 self.append(SegKind::Thought, &text);
                 self.set_activity("Thinking…");
             }
             Event::ToolStarted(call) => {
                 let call = *call;
+                self.flush_pending_limit_notice();
+                self.last_chunk_unrecognized_limit = false;
                 self.unheard.clear();
                 self.close_seg();
                 let tool_id = call.id;
@@ -131,13 +145,15 @@ impl Actor {
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
                 let working = activity(&data).to_owned();
-                if let Some(e) = self.add(EntryKind::Tool, turn, data) {
+                if let Some(e) = self.add_said(EntryKind::Tool, turn, data) {
                     self.tools.insert(tool_id, e.id);
                 }
                 self.set_activity(&working);
             }
             Event::ToolUpdated(call) => {
                 let call = *call;
+                self.flush_pending_limit_notice();
+                self.last_chunk_unrecognized_limit = false;
                 let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
                 let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
                 for (value, key) in [(call.title, "title"), (call.kind, "toolKind"), (call.status, "status")] {
@@ -184,7 +200,7 @@ impl Actor {
                         self.hub.set_entry(id, &data);
                     }
                     None => {
-                        if let Some(e) = self.add(EntryKind::Plan, turn, data) {
+                        if let Some(e) = self.add_said(EntryKind::Plan, turn, data) {
                             self.plan_entry = Some(e.id);
                         }
                     }
@@ -443,7 +459,7 @@ impl Actor {
                 SegKind::Text => (EntryKind::Agent, json!({"text": text, "final": false})),
                 SegKind::Thought => (EntryKind::Thought, json!({"text": text})),
             };
-            if let Some(e) = self.add(k, self.turn.unwrap_or(0), data) {
+            if let Some(e) = self.add_said(k, self.turn.unwrap_or(0), data) {
                 if kind == SegKind::Text {
                     self.last_text = Some(e.id.clone());
                     self.turn_notes.push(e.id.clone());
@@ -456,6 +472,24 @@ impl Actor {
         if let Seg::Open { buf, dirty, .. } = &mut self.seg {
             buf.push_str(text);
             *dirty = true;
+        }
+    }
+
+    /// Appends ordinary reply text to the turn's buffer and visible segment.
+    pub(super) fn record_text(&mut self, text: &str) {
+        self.unheard.clear();
+        if self.agent_text.len() < AGENT_TEXT_KEPT {
+            self.agent_text.push_str(text);
+        }
+        self.append(SegKind::Text, text);
+        self.set_activity("Writing a reply…");
+    }
+
+    /// A held Antigravity `"\n⚠ <limit>\n"` chunk wasn't the turn's end after all: emit its raw text before the next
+    /// content event so ordinary prose is never dropped.
+    fn flush_pending_limit_notice(&mut self) {
+        if let Some(notice) = self.pending_limit_notice.take() {
+            self.record_text(&notice.raw);
         }
     }
 

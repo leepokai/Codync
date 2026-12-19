@@ -1,5 +1,7 @@
-//! The agents a host left running in their shims as it stopped, mid-turn or idle: a row per bot (`Durable` kind
-//! `actor`) says which shim holds it, until the next host's actor for that bot takes it over.
+//! The agents a host left running in their shims, mid-turn or idle: a row per bot (`Durable` kind `actor`) says which
+//! shim holds it and where its work stands. The actor writes it as its state changes, so the next host takes the agent
+//! over however this one ended, a crash included; a clean stop writes it once more as it detaches. While something
+//! ties the agent to this host (`Tie`), there is no row, and the next host stops the agent as one no row names.
 
 use super::{Unavailable, dir, enabled};
 use crate::LockExt;
@@ -20,12 +22,14 @@ use tokio::sync::watch;
 /// A record left for a bot whose actor never starts to take it (deleted meanwhile) is let go after this.
 const UNCLAIMED: Duration = Duration::from_mins(2);
 
-/// A bot's agent the host left running in its shim as it stopped: mid-turn, or idle (`prompt` and `turn` `None`).
+/// A bot's agent its shim holds: mid-turn, or idle (`prompt` and `turn` `None`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub(crate) struct Kept {
     pub socket: PathBuf,
-    /// The last line of the agent's the host handled.
+    /// The last line of the agent's the host handled, and recorded here: the shim is never told of a later one first.
     pub ack: u64,
+    /// The row a host kept while it ran, so it crashed or was killed; else written as it stopped cleanly and detached.
+    pub running: bool,
     /// The turn's `session/prompt`.
     pub prompt: Option<i64>,
     /// The turn's number in its chat (messages queued meanwhile hold the ones after it).
@@ -51,6 +55,12 @@ pub(crate) struct Kept {
     /// The opening of what the agent streamed this turn (`Actor::agent_text`): a limit notice there makes the turn's
     /// refusal a usage limit, also once this turn is taken over.
     pub agent_text: String,
+    /// An Antigravity `"\n⚠ <limit>\n"` chunk held until the turn ends (`Actor::pending_limit_notice`), preserved
+    /// across a host handover so a trailing `end_turn` still triggers fallback (or more content flushes it).
+    pub pending_limit_notice: Option<codync_agent::acp::refusal::LimitNotice>,
+    /// Whether the latest content chunk was an unrecognized Antigravity `"\n⚠ <quota/limit>\n"` notice
+    /// (`Actor::last_chunk_unrecognized_limit`), preserved across a host handover for `turn_finished` analytics.
+    pub last_chunk_unrecognized_limit: bool,
     pub seg: Option<OpenSeg>,
     pub message: Option<String>,
     /// The user's words the turn answers, for its memory notes (`Actor::turn_text`); the messages it answers, all the
@@ -78,7 +88,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 3;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match from {
@@ -88,6 +98,19 @@ impl Durable for Kept {
                 let mut value = value;
                 value["turn_entries"] = json!([]);
                 value["turn_all_entries"] = json!([]);
+                Ok(value)
+            }
+            // Version 1 wrote the actor row only at a clean stop, so none came from a crash.
+            1 => {
+                let mut value = value;
+                value["running"] = json!(false);
+                Ok(value)
+            }
+            // Version 2 held no limit notice back: it was in the reply already.
+            2 => {
+                let mut value = value;
+                value["pending_limit_notice"] = Value::Null;
+                value["last_chunk_unrecognized_limit"] = json!(false);
                 Ok(value)
             }
             _ => crate::store::no_upgrade(Self::KIND, from),
@@ -108,8 +131,8 @@ pub(crate) struct OpenSeg {
 pub(crate) enum Keeping {
     /// This host stopped and left the agent running (`idle`: no turn ran).
     Left { idle: bool },
-    /// This host took it over.
-    Adopted { idle: bool },
+    /// This host took it over; `crash`: from a host that didn't stop cleanly.
+    Adopted { idle: bool, crash: bool },
     /// It wasn't taken over: the agent was stopped and the turn resumed the old way, if at all.
     Failed(Unkept),
     /// This host stopped and didn't leave it running (`why`), mid-turn or idle (`idle`), with its thread's task still
@@ -205,7 +228,7 @@ impl Tie {
 pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
     let idle = matches!(
         keeping,
-        Keeping::Left { idle: true } | Keeping::Adopted { idle: true } | Keeping::Stopped { idle: true, .. }
+        Keeping::Left { idle: true } | Keeping::Adopted { idle: true, .. } | Keeping::Stopped { idle: true, .. }
     );
     let (outcome, error) = match keeping {
         Keeping::Left { .. } => ("left", None),
@@ -220,6 +243,9 @@ pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
     }
     if let Some(error) = error {
         props.insert("error".to_owned(), error.into());
+    }
+    if let Keeping::Adopted { crash, .. } = keeping {
+        props.insert("crash".to_owned(), crash.into());
     }
     if let Keeping::Stopped { task: true, .. } = keeping {
         props.insert("task".to_owned(), "working".into());
@@ -304,20 +330,20 @@ impl Adoptions {
         self.0.locked().values().flat_map(|kept| kept.cards.iter().cloned()).collect()
     }
 
-    /// `bot`'s kept turn, once.
-    pub(crate) fn take(&self, store: &Store, bot: &str) -> Option<Kept> {
-        let kept = self.0.locked().remove(bot)?;
-        forget(store, bot);
-        Some(kept)
+    /// `bot`'s kept turn, once. Its row stays until the actor writes its own over it, or lets the agent go: a host that
+    /// crashes meanwhile leaves it to the next.
+    pub(crate) fn take(&self, bot: &str) -> Option<Kept> {
+        self.0.locked().remove(bot)
     }
 }
 
-/// Whether the last host left `bot`'s turn running, for this one to take over; until its actor does.
+/// Whether an agent in a shim still holds `bot`'s work: the one the last host left, until this one takes it over, or
+/// this host's own.
 pub(crate) fn left_running(store: &Store, bot: &str) -> bool {
     store.has::<Kept>(bot)
 }
 
-fn forget(store: &Store, bot: &str) {
+pub(crate) fn forget(store: &Store, bot: &str) {
     if let Err(error) = store.put::<Kept>(bot, None) {
         tracing::warn!(error = format!("{error:#}"), "couldn't clear a kept turn's record");
     }
@@ -373,6 +399,7 @@ mod tests {
         Kept {
             socket: PathBuf::from("/tmp/shim.sock"),
             ack: 3,
+            running: false,
             prompt: Some(7),
             turn: Some(2),
             session: "s".into(),
@@ -386,6 +413,8 @@ mod tests {
             last_text: None,
             turn_notes: Vec::new(),
             agent_text: String::new(),
+            pending_limit_notice: None,
+            last_chunk_unrecognized_limit: false,
             seg: None,
             message: None,
             turn_text: None,
@@ -410,11 +439,36 @@ mod tests {
         assert_eq!(read.cards, ["card-1"], "the cards to mark asked again");
     }
 
-    /// A row as the released version 1 wrote it, every field set: it reads, and writes back the same.
+    #[test]
+    fn pending_limit_notice_and_unrecognized_flag_survive_the_record() {
+        let mut row = kept(None);
+        row.pending_limit_notice = codync_agent::acp::refusal::antigravity_limit_chunk(
+            "antigravity",
+            None,
+            "\n⚠ Individual quota reached. Resets in 3h50m12s.\n",
+        );
+        row.last_chunk_unrecognized_limit = true;
+        let saved = serde_json::to_string(&row).unwrap();
+        let read: Kept = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.pending_limit_notice, row.pending_limit_notice);
+        assert!(read.last_chunk_unrecognized_limit);
+    }
+
+    /// A row as each released version wrote it, every field set: it reads (upgraded where older), and the current
+    /// version writes back the same.
     #[test]
     fn the_stored_sample_of_every_version_reads_back_whole() {
-        let sample: Value =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v1.json")).unwrap();
+        let stored = |sample: &str| serde_json::from_str::<Value>(sample).unwrap();
+        let v1 = stored(include_str!("../../../tests/fixtures/durable/actor/v1.json"));
+        let upgraded: Kept = serde_json::from_value(Kept::upgrade(2, Kept::upgrade(1, v1).unwrap()).unwrap()).unwrap();
+        assert!(!upgraded.running, "v1 rows came from a clean stop");
+        assert_eq!(upgraded.cards, ["card-1"]);
+
+        let v2 = stored(include_str!("../../../tests/fixtures/durable/actor/v2.json"));
+        let upgraded: Kept = serde_json::from_value(Kept::upgrade(2, v2).unwrap()).unwrap();
+        assert!(upgraded.running && upgraded.pending_limit_notice.is_none() && !upgraded.last_chunk_unrecognized_limit);
+
+        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
         let read: Kept = serde_json::from_value(sample.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), sample);
         let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();

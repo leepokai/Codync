@@ -7,6 +7,8 @@
 # With the file `limit` there, a turn fails after `release` as Claude's adapter reports a usage limit; so does the
 # resume. With the file `broken` there, a process exits as soon as it starts.
 # "... quota" streams Antigravity's quota notice, waits for `release` and answers `refusal`.
+# "... count" streams "1 ", "2 ", … every 20 ms, with a tool call after every 20th, until `release`; then notes how
+# many in `counted` and says "Done.".
 # "CHAT <tool> <json>" calls that tool of Codync's chat server through its real helper and says "Answer: " with what
 # came back, which may wait across a host restart.
 # Run with the argument "modes", its sessions list Manual and Bypass permissions (opening in Manual) and each mode
@@ -93,6 +95,31 @@ def turn(rid, text):
                         {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}})
         ev.wait()
         say("Answered: " + json.dumps(ev.answer.get("outcome", {})))
+    elif "agy_quoted" in text:
+        say("\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n")
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+            "sessionUpdate": "tool_call", "toolCallId": "q1", "title": "Check", "kind": "read", "status": "completed"}}})
+        say("Finished.")
+    elif "agy_quota" in text:
+        say("Started.")
+        say("\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n")
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+            "sessionUpdate": "plan", "entries": [{"content": "Waiting for restart", "status": "in_progress"}]}}})
+        while not os.path.exists("release"):
+            time.sleep(0.05)
+    elif text.endswith("count"):
+        n = 0
+        while not os.path.exists("release"):
+            n += 1
+            say(f"{n} ")
+            if n % 20 == 0:
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                    "sessionUpdate": "tool_call", "toolCallId": f"c{n}", "title": f"Count {n}", "kind": "read",
+                    "status": "completed"}}})
+            time.sleep(0.02)
+        with open("counted", "w") as f:
+            f.write(str(n))
+        say("Done.")
     elif text.endswith("quota"):
         say("Usage Limit Reached")
         while not os.path.exists("release"):

@@ -3,6 +3,10 @@
 
 use crate::viewer::encoding::ENCODERS;
 use anyhow::{Context, Result, bail};
+use std::time::Duration;
+use tokio::time::timeout;
+
+const PORTAL_ANSWERS: Duration = Duration::from_secs(5);
 
 /// Elements every session uses, with the package that has them.
 const NEEDED: &[(&str, &str)] = &[
@@ -17,7 +21,10 @@ const NEEDED: &[(&str, &str)] = &[
 pub async fn run() -> Result<()> {
     gst::init().context("starting GStreamer")?;
     // As the backend is chosen: portals first, else the X display (Sway's too).
-    let portals = codync_computer::portal::available().await;
+    // With no desktop running, D-Bus tries to start the portal for minutes before it says so.
+    let portals = timeout(PORTAL_ANSWERS, codync_computer::portal::available())
+        .await
+        .unwrap_or(false);
     if let Some(package) = missing(portals, |name| gst::ElementFactory::find(name).is_some()) {
         println!("{package}");
         bail!("{package} isn't installed");

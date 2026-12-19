@@ -412,7 +412,7 @@ public struct ChatView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
-            if let level = bot?.conversation?.level.flatMap(ConversationLevel.init) { ConversationLevelMark(level: level).font(.caption) }
+            if let level = bot?.conversation?.level.flatMap(ConversationLevel.init) { ConversationLevelMark(level: level).font(.caption).fixedSize() }
         }
     }
 
@@ -708,6 +708,8 @@ extension ChatView {
     /// Like Grok Bot: the bot at the top opens its details (a group's editor for a group).
     var header: some View {
         Button(action: openDetails) { title }
+            // The bar's own style gives the title its full width, over the buttons beside it.
+            .buttonStyle(.plain)
             .accessibilityLabel(L10n.tr("{name}, view details").replacingOccurrences(of: "{name}", with: bot?.name ?? ""))
     }
 

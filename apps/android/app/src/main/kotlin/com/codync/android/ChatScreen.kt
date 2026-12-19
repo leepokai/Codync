@@ -223,11 +223,13 @@ import kotlinx.coroutines.delay
         Box(Modifier.align(Alignment.CenterStart)) { GlassBackButton { store.openBot(state.backTo) } }
         val label = tr("{name}, view details").replace("{name}", bot.name)
         val tap = if (openDetails == null) Modifier else Modifier.plainButton(action = openDetails).semantics { contentDescription = label }
-        Box(Modifier.align(Alignment.Center).then(tap)) {
+        // As wide as the buttons beside it leave, the same on both sides so it stays in the middle.
+        val beside = if (state.screen == null) 52.dp else 104.dp
+        Box(Modifier.align(Alignment.Center).padding(horizontal = beside).then(tap)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     BotAvatar(bot, state.bots, 22.dp)
-                    Text(bot.name, style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     ConversationLevel.of(bot.conversation?.level)?.let { ConversationLevelMark(it) }
                 }
                 ConnectionSubtitle(state, devServerSummary(bot.devServers))

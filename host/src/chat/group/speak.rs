@@ -159,7 +159,7 @@ pub(super) fn dropped(hub: &Hub, group: &str, speaks: Vec<Speak>) {
 
 /// `speak` won't be heard in `group` (`outcome`): its reports go to the member's own chat, and the group gets each
 /// task's line; its follow-up runs in the member's own chat when it left the group, else it is cancelled. A request
-/// is cancelled; a reply and a question go to the member's own chat.
+/// is cancelled; a reply (unless it is held: `team::reply_home`) and a question go to the member's own chat.
 fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
     let home = outcome == Outcome::Left || matches!(speak.why, Why::Reports(_) | Why::Reply(_) | Why::Question { .. });
     captured(hub, speak.kind(), outcome, home, 0);
@@ -169,7 +169,7 @@ fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
         Why::FollowUp(id) => hub.routines.drop_group_follow_up(hub, &id),
         // Dropped, it is cancelled.
         Why::Request(id) => drop(hub.team.take(&id)),
-        Why::Reply(reply) => home_cmd(hub, &speak.member, Cmd::BotReply(*reply)),
+        Why::Reply(reply) => team::reply_home(hub, group, &speak.member, *reply),
         Why::Question { prompt, hops, hold, asked } => {
             home_cmd(hub, &speak.member, Cmd::TaskAnswer { prompt, hops, hold, question: Some(asked) });
         }
@@ -186,9 +186,9 @@ fn home_cmd(hub: &Hub, bot: &str, cmd: Cmd) {
 fn hand_home(hub: &Hub, bot: &str, group: &str, reports: Vec<Report>) {
     for report in reports {
         ended_line(hub, bot, group, &report);
-        let (outcome, access) = (report.outcome.clone(), report.access());
+        let (outcome, held) = (report.outcome.clone(), report.access());
         home_cmd(hub, bot, Cmd::TaskReport(report));
-        team::conversation::work_over(hub, bot, group, &outcome, access);
+        team::conversation::work_over(hub, bot, group, &outcome, held);
     }
 }
 
@@ -223,14 +223,11 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
         }
         Why::FollowUp(id) => hub.routines.begin_follow_up(hub, &speak.member, id)?.map(Asked::follow_up),
         // A host going down starts none: it stays queued, and the next start sends it again.
-        Why::Request(id) => {
-            (!hub.routines.stopping()).then(|| hub.team.begin(id)).flatten().map(|(prompt, hold, hops)| {
-                let mut asked = Asked::of(TurnKind::Request, Some(prompt), hops);
-                asked.hold = hold;
-                asked.request = Some(id.clone());
-                asked
-            })
-        }
+        Why::Request(id) => (!hub.routines.stopping()).then(|| hub.team.begin(id)).flatten().map(|(prompt, hops)| {
+            let mut asked = Asked::of(TurnKind::Request, Some(prompt), hops);
+            asked.request = Some(id.clone());
+            asked
+        }),
         Why::Reply(reply) => {
             let prompt = team::reply_prompt(std::slice::from_ref(&**reply), reply.access());
             let mut asked = Asked::of(TurnKind::Reply, Some(prompt), reply.hops());
@@ -288,7 +285,7 @@ pub(super) async fn run(
                 request.fail(&team::no_reply::not_started("it couldn't answer"));
             }
         }
-        Why::Reply(reply) if outcome == Outcome::Failed => home_cmd(hub, &member.id, Cmd::BotReply(*reply)),
+        Why::Reply(reply) if outcome == Outcome::Failed => team::reply_home(hub, group_id, &member.id, *reply),
         Why::Question { prompt, hops, hold, asked } if outcome == Outcome::Failed => {
             home_cmd(hub, &member.id, Cmd::TaskAnswer { prompt, hops, hold, question: Some(asked) });
         }

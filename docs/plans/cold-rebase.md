@@ -355,7 +355,11 @@ prefix. Each signal, best first:
    ephemeral marker without a `ttl` five minutes (OpenCode, Kilo, goose, Cline, pi, Vibe on Claude), CodeBuddy's own
    models an hour, Junie's default OpenAI model 24 h, Kimi five minutes ([every agent](#every-agent)). Built where the agent's provider is fixed (Codex, Kimi; Claude Code by its sign-in): where it follows the model the user picks (the Anthropic-marker agents, CodeBuddy, Junie), the session learns it from its turns.
 5. **Observed** (today's rule, from turns 6–55 minutes apart): for agents that report cache reads, where nothing
-   above applies (Copilot, Amp, Droid, Mistral Vibe, Qoder, MiniMax, Cortex, Poolside, Devin).
+   above applies (Copilot, Amp, Droid, Mistral Vibe, Qoder, MiniMax, Cortex, Poolside, Devin). The gap is the pause
+   before the turn (the last turn's end to this one's start); a session's first turn has none and teaches only what
+   its usage says. Limit: a turn's usage sums its model calls, so a turn whose first call found the cache gone and
+   whose later calls read what it rewrote can still count as mostly read, raising `warm_for` to that pause; only
+   per-call usage would settle it, and no agent reports that over ACP.
 6. **Bound**, where the provider documents a longest life (24 hours: OpenAI's extended retention, Gemini's implicit
    cache). Otherwise `cold_after` stays unknown: Cursor, Auggie, Kiro, Doubao and Grok report no cache figures and
    document no TTL, and DeepSeek's disk cache can last days. An unknown `cold_after` is never a guess: the rebase

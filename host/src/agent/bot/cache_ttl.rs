@@ -34,17 +34,17 @@ fn claude_setting(value: impl Fn(&str) -> Option<String>) -> Option<CacheTtl> {
     set("ENABLE_PROMPT_CACHING_1H").then(|| CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Setting))
 }
 
-/// What a turn's `usage` says of the TTL the session had (`before`), `gap_ms` after its last call: what it wrote by
-/// TTL where the usage says (Claude), else what its cache reads show, where it reports them at all (no figure is no
-/// cold read).
-fn learned(before: CacheTtl, usage: &Value, gap_ms: i64, same_prefix: bool) -> CacheTtl {
+/// What a turn's `usage` says of the TTL the session had (`before`), `pause_ms` after its last call (none on the
+/// session's first turn): what it wrote by TTL where the usage says (Claude), else what its cache reads show after
+/// that pause, where it reports them at all (no figure is no cold read, no pause no reading).
+fn learned(before: CacheTtl, usage: &Value, pause_ms: Option<i64>, same_prefix: bool) -> CacheTtl {
     let writes = &usage["_meta"]["cacheWrites"];
     if let Some(written) = CacheTtl::written(writes["5m"].as_u64().unwrap_or(0), writes["1h"].as_u64().unwrap_or(0)) {
         return written;
     }
-    let Some(read) = usage["cachedReadTokens"].as_u64() else { return before };
+    let (Some(read), Some(pause_ms)) = (usage["cachedReadTokens"].as_u64(), pause_ms) else { return before };
     let input = read + usage["cachedWriteTokens"].as_u64().unwrap_or(0) + usage["inputTokens"].as_u64().unwrap_or(0);
-    before.learn(gap_ms, read, input, same_prefix)
+    before.learn(pause_ms, read, input, same_prefix)
 }
 
 /// `ttl` as the idle stop and idle compaction time themselves by ([`Actor::held_ttl`]).
@@ -145,14 +145,15 @@ impl Actor {
         self.save_ttl(&sid, &Record { ttl: CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Limits), prefix });
     }
 
-    /// After a turn of `session`, `gap_ms` after its last call: its usage's TTL where it says one, else what its
-    /// cache reads show. `compactions`: the session's count now. Returns the TTL it keeps.
-    pub(super) fn learn_ttl(&self, session: &str, answer: &Value, gap_ms: i64, compactions: u32) -> CacheTtl {
+    /// After a turn of `session` that started `pause_ms` after its last one ended (none on its first turn): its
+    /// usage's TTL where it says one, else what its cache reads show. `compactions`: the session's count now. Returns
+    /// the TTL it keeps.
+    pub(super) fn learn_ttl(&self, session: &str, answer: &Value, pause_ms: Option<i64>, compactions: u32) -> CacheTtl {
         let prefix = self.prefix(session, compactions);
         let record = self.ttl_record(session);
         let before = record.as_ref().map_or_else(|| self.starting_ttl(), |r| r.ttl);
         let same_prefix = record.is_some_and(|r| r.prefix == prefix);
-        let ttl = learned(before, &answer["usage"], gap_ms, same_prefix);
+        let ttl = learned(before, &answer["usage"], pause_ms, same_prefix);
         self.save_ttl(session, &Record { ttl, prefix });
         ttl
     }
@@ -193,12 +194,23 @@ mod tests {
         let unknown = CacheTtl::unknown();
         let hours = 3 * CacheTtl::ONE_HOUR;
         let silent = serde_json::json!({"inputTokens": 80_000});
-        assert_eq!(learned(unknown, &silent, hours, true), unknown, "no figure is no cold read");
+        assert_eq!(learned(unknown, &silent, Some(hours), true), unknown, "no figure is no cold read");
         let cold = serde_json::json!({"inputTokens": 2, "cachedReadTokens": 0, "cachedWriteTokens": 80_000});
-        assert_eq!(learned(unknown, &cold, hours, true).cold_after, Some(hours));
-        assert_eq!(learned(unknown, &cold, hours, false), unknown, "another prefix proves nothing");
+        assert_eq!(learned(unknown, &cold, Some(hours), true).cold_after, Some(hours));
+        assert_eq!(learned(unknown, &cold, Some(hours), false), unknown, "another prefix proves nothing");
         let claude = serde_json::json!({"cachedReadTokens": 0, "_meta": {"cacheWrites": {"5m": 0, "1h": 900}}});
-        assert_eq!(learned(unknown, &claude, 60_000, false), CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage));
+        assert_eq!(learned(unknown, &claude, None, false), CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage));
+    }
+
+    #[test]
+    fn a_sessions_first_turn_learns_only_what_its_usage_says() {
+        let codex = provider_default("codex");
+        let warm = serde_json::json!({"inputTokens": 1_000, "cachedReadTokens": 79_000, "cachedWriteTokens": 0});
+        assert_eq!(learned(codex, &warm, None, false), codex, "no pause before it to learn from");
+        let cold = serde_json::json!({"inputTokens": 2, "cachedReadTokens": 0, "cachedWriteTokens": 80_000});
+        assert_eq!(learned(codex, &cold, None, true), codex);
+        let pause = 2 * CacheTtl::ONE_HOUR;
+        assert_eq!(learned(codex, &warm, Some(pause), false).warm_for, pause, "a read after a pause raises it");
     }
 
     #[test]

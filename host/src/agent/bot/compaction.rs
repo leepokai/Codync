@@ -302,7 +302,10 @@ impl Actor {
         let ttl = match (done, &self.turn_session) {
             (Ok(answer), Some(sid)) if compacting.is_none() && self.in_main_chat() => {
                 let (sid, c) = (sid.clone(), self.conversation(sid));
-                Some(self.learn_ttl(&sid, answer, now_ms() - c.last_turn, c.compactions))
+                // The pause before this turn: from the last one's end to this one's start (none on a session's first).
+                let started = self.hub.runtime(&self.id()).started_at;
+                let pause = started.filter(|_| c.last_turn != 0).map(|at| at - c.last_turn);
+                Some(self.learn_ttl(&sid, answer, pause, c.compactions))
             }
             _ => None,
         };

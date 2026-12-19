@@ -3,7 +3,7 @@ Codync can do two things with your computer's screen:
 - **Remote screen:** you see the screen on your iPhone, or on another computer's desktop app, and control it with touch, the mouse and the keyboard.
 - **Use the computer:** a bot opens apps, reads windows, clicks and types, the way you would.
 
-They are two separate things: a computer can have one without the other. On a Mac both run through **Codync Screen**, a small helper the desktop app sets up. On Windows, and on Linux with X11 or Sway, bots don't need it. Where a computer has both, you can watch a bot work from your phone and take over at any time.
+They are two separate things: a computer can have one without the other. On a Mac both run through **Codync Screen**, a small helper the desktop app sets up. On Windows, and on Linux with X11 or Sway, bots don't need it; on Linux with GNOME or KDE both use the screen you share once. Where a computer has both, you can watch a bot work from your phone and take over at any time.
 
 ## What each computer can do
 
@@ -28,7 +28,7 @@ Permissions are granted on the computer itself. In the desktop app, open **Setti
 During first setup, use the capsule above the content to switch between steps. On macOS, it contains **Codync Screen**, **Screen recording**, **Control apps**, and **GitHub Star**. Linux contains **Screen sharing & control**, for bots, and **Remote screen**; Windows shows computer control availability. The final GitHub Star invitation is optional: choose **Get started** to finish without starring. Permissions can be completed later in Settings.
 
 - **macOS:** press **Enable Codync Screen**. If macOS asks, allow Codync to run in the background in Login Items. Then allow **Screen recording** and **Control apps**. In System Settings, look for **Codync Screen**; depending on your macOS version, control is listed under **Accessibility** or **Device Control and Data Access**. Come back to Codync after granting, and let the helper restart if asked.
-- **Linux:** press **Choose screen and allow control**. The system's screen-sharing dialog asks you to pick a screen and allow mouse and keyboard access. If Codync Screen restarts, open Computer access again to share the screen once more. A plain X display without that dialog (a server's Xvfb, a Codync Cloud computer) needs nothing: it's ready as soon as Codync Screen runs.
+- **Linux:** press **Choose screen and allow control**. The system's screen-sharing dialog asks you to pick a screen and allow mouse and keyboard access. You do this once where the desktop remembers it (GNOME 46 and later): Codync shares the screen again by itself after a restart or an update. Where it doesn't (GNOME 42, KDE Plasma 5), open Computer access and approve again after each restart; a bot that needs it says so in its chat. A plain X display without that dialog (a server's Xvfb, a Codync Cloud computer) needs nothing: it's ready as soon as Codync Screen runs.
 - **Windows:** bots can use apps without extra permissions. Viewing the screen from your phone isn't available on Windows yet.
 
 The iPhone app and the terminal UI show whether access is set up and point you to Computer access on the computer; they can't grant it.
@@ -108,7 +108,9 @@ Turn on **Use the computer** for the bot. It's off by default.
 - **Desktop app, iPhone and Android:** open the bot's details (click or tap the bot's name at the top of the chat) and find **Use the computer** on the **Computer** tab.
 - **Terminal UI:** press `e` on the bot and toggle **Use computer**. The form also shows whether computer access is ready.
 
-On macOS, and on Linux with GNOME, KDE or another Wayland desktop, remote screen must be on (with its permissions set up) for bots to use the computer. On Windows, and on Linux with X11 or Sway, it's always available, remote screen on or off.
+On a Mac, remote screen must be on (with its permissions set up) for bots to use the computer. Everywhere else the two are separate: turning remote screen off only stops people from watching, and a bot with **Use the computer** on keeps working. On Linux with GNOME, KDE or another Wayland desktop, share the screen once in Computer access first.
+
+Before 2.65.0, turning remote screen off also stopped bots on GNOME and KDE. If it was off when you updated, Codync turned **Use the computer** off for your bots there and told you in their chats. Turn it on again for the bots that should work.
 
 ### What a bot can do
 

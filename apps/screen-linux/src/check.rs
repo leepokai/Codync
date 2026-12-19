@@ -2,8 +2,7 @@
 //! and Ubuntu package on stdout, with a failing exit code. Missing libraries fail before this, in the loader.
 //! `--check x11` asks for a helper that already shows the X display, whatever portals came up since.
 
-use crate::encoding::ENCODERS;
-use crate::portal;
+use crate::viewer::encoding::ENCODERS;
 use anyhow::{Context, Result, bail};
 use std::time::Duration;
 use tokio::time::timeout;
@@ -25,7 +24,7 @@ pub async fn run(x11: bool) -> Result<()> {
     // As the backend is chosen: portals first, else the X display (Sway's too).
     // With no desktop running, D-Bus tries to start the portal for minutes before it says so.
     let portals = !x11
-        && timeout(PORTAL_ANSWERS, portal::available())
+        && timeout(PORTAL_ANSWERS, codync_computer::portal::available())
             .await
             .unwrap_or(false);
     if let Some(package) = missing(portals, |name| gst::ElementFactory::find(name).is_some()) {

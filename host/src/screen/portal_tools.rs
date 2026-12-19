@@ -1,10 +1,11 @@
 //! Linux desktops the computer-use driver doesn't support (GNOME, KDE and other Wayland
-//! sessions): bots act through Codync Screen's portal input on screenshot pixels instead.
+//! sessions): bots act on screenshot pixels through the portal session Codync Screen holds instead, and the host reads
+//! the accessibility tree and opens apps itself.
 
 use super::helper::Link;
 use super::{SETTLE, Screen};
 use anyhow::{Result, anyhow, bail};
-use codync_screen_protocol::{Display, Input, InputEvent, Modifier, MouseButton, OpenApp, Screenshot, UiTree};
+use codync_screen_protocol::{Display, Input, InputEvent, Modifier, MouseButton, Placement, Screenshot};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -188,16 +189,16 @@ pub(super) async fn run(screen: &Screen, name: &str, args: Value) -> Result<Valu
         }
         Tool::UiTree { display: id } => {
             let d = display(id)?;
-            let mut res = link.call(&UiTree { display: d.id }).await?;
-            scale_frames(&mut res.tree, shot_scale(&d));
+            let mut read = codync_computer::atspi::ui_tree().await?;
+            place_frames(&mut read.tree, &d);
             let text = format!(
                 "Accessibility tree of {} (frames are [x, y, width, height] in screenshot pixels):\n{}",
-                res.app, res.tree
+                read.app, read.tree
             );
             json!([{"type": "text", "text": text}])
         }
         Tool::OpenApp { name } => {
-            link.call(&OpenApp { name }).await?;
+            codync_computer::session::open_app(&name).await?;
             tokio::time::sleep(Duration::from_secs(1)).await;
             shot(&link, &display(None)?).await?
         }
@@ -256,19 +257,19 @@ fn to_points(d: &Display, x: f64, y: f64) -> Result<(f64, f64)> {
     Ok((x * d.width / f64::from(width), y * d.height / f64::from(height)))
 }
 
-/// Display points → screenshot pixels, for every `frame` in an accessibility tree.
-fn scale_frames(node: &mut Value, s: f64) {
+/// The desktop's logical pixels → `d`'s screenshot pixels, for every `frame` in an accessibility tree.
+fn place_frames(node: &mut Value, d: &Display) {
+    let at = d.desktop.unwrap_or(Placement { x: 0.0, y: 0.0, scale: 1.0 });
+    let scale = at.scale * shot_scale(d);
     if let Some(frame) = node.get_mut("frame").and_then(Value::as_array_mut) {
-        for v in frame.iter_mut() {
+        for (v, origin) in frame.iter_mut().zip([at.x, at.y, 0.0, 0.0]) {
             if let Some(f) = v.as_f64() {
-                *v = json!((f * s).round());
+                *v = json!(((f - origin) * scale).round());
             }
         }
     }
-    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
-        for c in children {
-            scale_frames(c, s);
-        }
+    for child in node.get_mut("children").and_then(Value::as_array_mut).into_iter().flatten() {
+        place_frames(child, d);
     }
 }
 
@@ -383,10 +384,15 @@ mod tests {
     }
 
     #[test]
-    fn frames_scale_recursively() {
+    fn frames_land_on_the_screenshot_of_their_display() {
         let mut t = json!({"frame": [100, 50, 200, 20], "children": [{"frame": [10.0, 10.0, 5.0, 5.0]}]});
-        scale_frames(&mut t, 0.5);
+        place_frames(&mut t, &Display { width: 2560.0, height: 1600.0, ..retina() });
         assert_eq!(t["frame"], json!([50.0, 25.0, 100.0, 10.0]));
         assert_eq!(t["children"][0]["frame"], json!([5.0, 5.0, 3.0, 3.0]));
+        // GNOME at 200 %, right of a 1920 wide monitor: its points are pixels, the tree's are logical.
+        let desktop = Some(Placement { x: 1920.0, y: 0.0, scale: 2.0 });
+        let mut t = json!({"frame": [2020, 50, 200, 20]});
+        place_frames(&mut t, &Display { width: 2560.0, height: 1600.0, desktop, ..retina() });
+        assert_eq!(t["frame"], json!([100.0, 50.0, 200.0, 20.0]));
     }
 }

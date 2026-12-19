@@ -93,7 +93,6 @@ type Answer = Result<Option<Reason>, Problem>;
 enum Os {
     Mac,
     Windows,
-    #[cfg_attr(not(any(target_os = "linux", test)), expect(dead_code, reason = "each system builds its own"))]
     Linux,
 }
 
@@ -116,6 +115,8 @@ struct Facts {
     display: bool,
     /// Remote screen's switch.
     enabled: bool,
+    /// Linux: the host keeps the helper running, for viewers or bots.
+    wanted: bool,
     /// Bots act through the driver (else the helper's portal input).
     driver: bool,
     driver_installed: bool,
@@ -133,6 +134,9 @@ impl Facts {
             Helper::Stopped => Err(Reason::HelperNotRunning.into()),
             Helper::Connected(status) if status.protocol != PROTOCOL => Err(Reason::HelperOutdated.into()),
             Helper::Connected(status) if status.portal == Some(PortalGrant::Missing) => Err(Reason::NoPortal.into()),
+            Helper::Connected(status) if status.portal == Some(PortalGrant::Reopening) => {
+                Err(Reason::HelperNotRunning.into())
+            }
             Helper::Connected(status) if !status.capture => Err(Reason::NeedsSetup.into()),
             Helper::Connected(status) => Ok(status),
         }
@@ -150,8 +154,12 @@ impl Facts {
                 _ => Ok(typing),
             };
         }
-        if !self.enabled {
+        if self.os == Os::Mac && !self.enabled {
             return Err(Reason::RemoteScreenOff.into());
+        }
+        // No bot may use the computer, so nothing runs to ask: turning one on finds out.
+        if self.os == Os::Linux && !self.wanted && matches!(self.helper, Helper::Stopped) {
+            return Ok(None);
         }
         let status = self.helper()?;
         if !status.input {
@@ -219,6 +227,10 @@ impl Screen {
             os: OS,
             display: cfg!(windows) || super::helper::graphical_session(),
             enabled: self.enabled(),
+            #[cfg(target_os = "linux")]
+            wanted: self.wanted.load(std::sync::atomic::Ordering::Relaxed),
+            #[cfg(not(target_os = "linux"))]
+            wanted: true,
             driver: matches!(computer::backend(), Backend::Driver),
             // macOS: the driver is Codync Screen's.
             #[cfg(target_os = "macos")]
@@ -294,6 +306,7 @@ mod tests {
             os,
             display: true,
             enabled: true,
+            wanted: true,
             driver,
             driver_installed: true,
             accessibility: true,
@@ -362,8 +375,22 @@ mod tests {
         assert_eq!(answers(&facts(Os::Linux, false, Helper::Connected(without))), [not(Reason::NoPortal); 2]);
         let unapproved = Status { capture: false, input: false, ..granted() };
         assert_eq!(answers(&facts(Os::Linux, false, Helper::Connected(unapproved))), [not(Reason::NeedsSetup); 2]);
+        let reopening = Status { capture: false, input: false, ..granted() };
+        let reopening = Status { portal: Some(PortalGrant::Reopening), ..reopening };
+        let starting = facts(Os::Linux, false, Helper::Connected(reopening));
+        assert_eq!(answers(&starting), [not(Reason::HelperNotRunning); 2], "nobody has to approve anything yet");
         let headless = Facts { display: false, ..facts(Os::Linux, false, Helper::Stopped) };
         assert_eq!(answers(&headless), [not(Reason::NoDisplay); 2]);
+    }
+
+    #[test]
+    fn on_gnome_and_kde_remote_screens_switch_is_only_about_viewing() {
+        let off = |wanted, helper| Facts { enabled: false, wanted, ..facts(Os::Linux, false, helper) };
+        assert_eq!(answers(&off(true, Helper::Connected(granted()))), [FULL, FULL]);
+        assert_eq!(answers(&off(true, Helper::Stopped)), [not(Reason::HelperNotRunning), FULL]);
+        assert_eq!(answers(&off(false, Helper::Stopped)), [FULL, FULL], "a bot can still be given the computer");
+        let broken = Helper::Broken(Reason::HelperMissing.into());
+        assert_eq!(answers(&off(false, broken)), [not(Reason::HelperMissing); 2]);
     }
 
     #[test]

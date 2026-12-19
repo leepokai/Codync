@@ -36,8 +36,8 @@ async fn changed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stream::Session;
-    use tokio::sync::{Mutex, mpsc};
+    use crate::viewer::stream::Session;
+    use tokio::sync::mpsc;
 
     fn session() -> Session {
         gst::init().unwrap();
@@ -51,15 +51,12 @@ mod tests {
     #[tokio::test]
     async fn connection_notifications_ignore_closed_and_replaced_native_peers() {
         let (out, mut events) = mpsc::unbounded_channel();
-        let helper = Arc::new(Helper {
-            backend: Arc::new(Mutex::new(None)),
-            portals: std::sync::atomic::AtomicBool::new(true),
-            held: std::sync::Mutex::default(),
-            last_status: Mutex::new(None),
-            sessions: crate::sessions::Sessions::default(),
+        let helper = Arc::new(Helper::new(
+            Arc::new(crate::control::Control::new(std::path::Path::new(
+                "/nonexistent",
+            ))),
             out,
-            rt: tokio::runtime::Handle::current(),
-        });
+        ));
         let original = session();
         let old_peer = original.webrtc.clone();
         let answer = helper

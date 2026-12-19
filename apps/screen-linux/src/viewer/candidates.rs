@@ -62,22 +62,19 @@ pub(super) fn observe(webrtc: &gst::Element, id: &str, helper: &Arc<Helper>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stream::Session;
+    use crate::viewer::stream::Session;
     use serde_json::Value;
-    use tokio::sync::{Mutex as AsyncMutex, mpsc};
+    use tokio::sync::mpsc;
 
     fn fixture() -> (Arc<Helper>, mpsc::UnboundedReceiver<Value>, Session) {
         gst::init().unwrap();
         let (out, events) = mpsc::unbounded_channel();
-        let helper = Arc::new(Helper {
-            backend: Arc::new(AsyncMutex::new(None)),
-            portals: std::sync::atomic::AtomicBool::new(true),
-            held: std::sync::Mutex::default(),
-            last_status: AsyncMutex::new(None),
-            sessions: crate::sessions::Sessions::default(),
+        let helper = Arc::new(Helper::new(
+            Arc::new(crate::control::Control::new(std::path::Path::new(
+                "/nonexistent",
+            ))),
             out,
-            rt: tokio::runtime::Handle::current(),
-        });
+        ));
         let session = Session::bare(
             gst::Pipeline::new(),
             gst::ElementFactory::make("webrtcbin").build().unwrap(),

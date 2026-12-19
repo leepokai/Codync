@@ -125,7 +125,7 @@ impl Screen {
         session: &str,
         owner: &str,
     ) -> Result<impl Stream<Item = Value> + Send + 'static> {
-        self.link()?;
+        self.viewer_link()?;
         let (rx, failure) = {
             let mut sessions = self.sessions.locked();
             let viewer = sessions.get_mut(session).filter(|v| v.owner == owner).context("unknown screen session")?;
@@ -158,7 +158,7 @@ impl Screen {
     }
 
     pub async fn candidate(&self, session: &str, owner: &str, candidate: Candidate) -> Result<()> {
-        let link = self.link()?;
+        let link = self.viewer_link()?;
         {
             let mut sessions = self.sessions.locked();
             let viewer = sessions.get_mut(session).filter(|v| v.owner == owner).context("unknown screen session")?;

@@ -1,6 +1,6 @@
 //! Serialize registration with close so a late answer cannot resurrect capture.
 
-use crate::stream::Session;
+use super::stream::Session;
 use anyhow::{Context, Result, bail};
 use codync_screen_protocol::Candidate;
 use std::collections::HashMap;
@@ -15,10 +15,10 @@ enum State {
 }
 
 #[derive(Default)]
-pub(super) struct Sessions(Mutex<HashMap<String, Arc<Mutex<State>>>>);
+pub(crate) struct Sessions(Mutex<HashMap<String, Arc<Mutex<State>>>>);
 
 impl Sessions {
-    pub(super) async fn answer(
+    pub(crate) async fn answer(
         &self,
         id: String,
         offer: &str,
@@ -64,19 +64,19 @@ impl Sessions {
         })
     }
 
-    pub(super) async fn candidate(&self, id: &str, candidate: &Candidate) -> Result<()> {
+    pub(crate) async fn candidate(&self, id: &str, candidate: &Candidate) -> Result<()> {
         self.live(id, |session| session.candidate(candidate))
             .await?
             .context("screen session is not ready")?
     }
 
-    pub(super) async fn tune(&self, id: &str, encoding: crate::encoding::Encoding) -> Result<()> {
+    pub(crate) async fn tune(&self, id: &str, encoding: super::encoding::Encoding) -> Result<()> {
         self.live(id, |session| session.tune(encoding))
             .await?
             .context("screen session is not ready")
     }
 
-    pub(super) async fn close(&self, id: &str) {
+    pub(crate) async fn close(&self, id: &str) {
         let slot = {
             let mut sessions = self.0.lock().await;
             sessions.remove(id)
@@ -86,7 +86,7 @@ impl Sessions {
         }
     }
 
-    pub(super) async fn is_live(&self, id: &str, peer: &gst::Element) -> bool {
+    pub(crate) async fn is_live(&self, id: &str, peer: &gst::Element) -> bool {
         self.live(id, |session| session.webrtc == *peer)
             .await
             .is_ok_and(|live| live == Some(true))
@@ -94,7 +94,7 @@ impl Sessions {
 
     /// Whether `peer` is session `id`'s live connection, and if so whether this is its first connect
     /// (ICE reports `connected`, then often `completed`).
-    pub(super) async fn connected(&self, id: &str, peer: &gst::Element) -> Option<bool> {
+    pub(crate) async fn connected(&self, id: &str, peer: &gst::Element) -> Option<bool> {
         self.live(id, |session| {
             (session.webrtc == *peer).then(|| {
                 !session
@@ -108,7 +108,7 @@ impl Sessions {
         .flatten()
     }
 
-    pub(super) async fn close_all(&self) {
+    pub(crate) async fn close_all(&self) {
         let slots = {
             let mut sessions = self.0.lock().await;
             sessions.drain().map(|(_, slot)| slot).collect::<Vec<_>>()
@@ -118,7 +118,7 @@ impl Sessions {
         }
     }
 
-    pub(super) async fn close_peer(&self, id: &str, peer: &gst::Element, closed: impl FnOnce()) {
+    pub(crate) async fn close_peer(&self, id: &str, peer: &gst::Element, closed: impl FnOnce()) {
         let slot = {
             let sessions = self.0.lock().await;
             let Some(slot) = sessions.get(id) else { return };

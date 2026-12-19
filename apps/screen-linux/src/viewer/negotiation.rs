@@ -1,6 +1,6 @@
 //! WebRTC SDP and ICE negotiation.
 
-use crate::stream::Session;
+use super::stream::Session;
 use anyhow::{Context, Result, anyhow, bail};
 use codync_screen_protocol::Candidate;
 use gst::prelude::*;

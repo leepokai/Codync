@@ -294,12 +294,11 @@ pub struct BotConfig {
     /// Codync compacts the bot's chat while it sits idle, before its prompt cache goes cold, when the context is large
     /// (`codync_mem::compaction::while_idle`): the user's *Compact while idle*, on unless turned off, whatever the
     /// threshold above (Auto included). Only where the apps show `compaction`.
-    /// The apps send `null` back where they don't show it (the wire's `null`), read as the default.
-    #[serde(default = "yes", deserialize_with = "null_as_true")]
+    #[serde(default = "yes")]
     pub idle_compaction: bool,
     /// The agent's own keep-warm pings (`agent::warming`), off unless the user turns them on: only for agents that send
     /// them, and never over what the user set in the agent's own config.
-    #[serde(default, deserialize_with = "null_as_false")]
+    #[serde(default)]
     pub cache_warming: bool,
     /// Created without a name: the host names it from its first conversations (see `naming`)
     /// until the user renames it.
@@ -526,10 +525,6 @@ fn yes() -> bool {
     true
 }
 
-fn null_as_true<'de, D: serde::Deserializer<'de>>(value: D) -> Result<bool, D::Error> {
-    Ok(Option::<bool>::deserialize(value)?.unwrap_or(true))
-}
-
 fn null_as_false<'de, D: serde::Deserializer<'de>>(value: D) -> Result<bool, D::Error> {
     Ok(Option::<bool>::deserialize(value)?.unwrap_or(false))
 }
@@ -655,16 +650,5 @@ mod tests {
         assert!(saved["maxThreads"].is_null() && saved.get("maxThreads").is_some(), "kept as null, never left out");
         assert_eq!(serde_json::from_value::<BotConfig>(saved).expect("a bot").max_threads, None, "round trip");
         assert_eq!(bot(serde_json::json!({"maxThreads": 5})).max_threads, Some(5));
-    }
-
-    #[test]
-    fn the_cache_switches_sent_back_as_null_read_as_their_defaults() {
-        let cfg = serde_json::json!({"id": "b", "name": "B", "backend": "codex", "idleCompaction": null,
-            "cacheWarming": null});
-        let cfg: BotConfig = serde_json::from_value(cfg).expect("a bot");
-        assert_eq!((cfg.idle_compaction, cfg.cache_warming), (true, false));
-        let left_out: BotConfig =
-            serde_json::from_value(serde_json::json!({"id": "b", "name": "B", "backend": "codex"})).expect("a bot");
-        assert_eq!((left_out.idle_compaction, left_out.cache_warming), (true, false));
     }
 }

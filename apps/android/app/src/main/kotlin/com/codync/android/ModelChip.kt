@@ -85,14 +85,14 @@ import java.io.IOException
                 fast = draft.fastMode ?: false, setFast = { on -> draft = draft.copy(fastMode = on) }, bot = bot,
                 seats = readySeats(state, pick.login), pickSeat = { pick = pick.picked(it); failed = null }, notes = notes,
                 mode = draft.mode, setMode = { mode -> draft = draft.copy(mode = mode) },
-                compaction = draft.compaction?.let { c -> CompactionControl(c, bot) { draft = draft.copy(compaction = it) } },
+                compaction = compactionControl(draft, bot) { draft = it },
                 status = { ChatFallbackStatus(bot, state, store) { open = false } }, seatNote = seatNotes(bot),
                 locked = if (step == null) null else LOCKED_SETTINGS, botId = bot.id)
         } else ModelPanel(state, store, backend = draft.backend, loginProfile = draft.loginProfile, model = draft.model, options = draft.modelOptions,
             choose = { model, options -> draft = draft.copy(model = model, modelOptions = options) }, fast = draft.fastMode ?: false,
             setFast = { draft = draft.copy(fastMode = it) }, bot = bot, seats = readySeats(state, draft.login), pickSeat = { draft = draft.withAgent(it) },
             notes = notes, mode = draft.mode, setMode = { draft = draft.copy(mode = it) },
-            compaction = draft.compaction?.let { c -> CompactionControl(c, bot) { draft = draft.copy(compaction = it) } }, seatNote = seatNotes(bot),
+            compaction = compactionControl(draft, bot) { draft = it }, seatNote = seatNotes(bot),
             botId = bot.id)
     }
 }

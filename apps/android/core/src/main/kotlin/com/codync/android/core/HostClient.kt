@@ -79,6 +79,14 @@ data class Bot(
     val compactionTokens: CompactionTokens? = null,
     /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
     val agentCompactSize: Long? = null,
+    /** Compact while idle, beside [compaction] (null exactly where that is); [idleCompactionFrom] `agent` where the user's
+     *  own agent settings decide it ([CacheSetting]). */
+    val idleCompaction: Boolean? = null,
+    val idleCompactionFrom: String? = null,
+    /** Keep the cache warm: the agent's own keep-warm pings, only for an agent that sends them; null while
+     *  [cacheWarmingFrom] is `agent` when unknown. */
+    val cacheWarming: Boolean? = null,
+    val cacheWarmingFrom: String? = null,
     /** Moves whenever memory changes, so an open memory screen fetches it again. */
     val memoryRev: Long? = null,
     val autoName: Boolean = false,

@@ -3062,5 +3062,10 @@
   "trusts": "vertrauen",
   "The answer didn't reach the computer. Try again.": "Die Antwort hat den Computer nicht erreicht. Versuche es noch einmal.",
   "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Windows-Benachrichtigungen sind für Codync deaktiviert, daher erscheinen keine. Aktiviere sie in den Windows-Einstellungen.",
-  "Open Windows Settings": "Windows-Einstellungen öffnen"
+  "Open Windows Settings": "Windows-Einstellungen öffnen",
+  "Compact while idle": "Im Leerlauf zusammenfassen",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Empfohlen. Fasst einen langen Chat zusammen, bevor sein Cache abläuft, damit die nächste Nachricht weniger kostet.",
+  "Keep the cache warm": "Cache warm halten",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Empfohlen: aus. Der Agent sendet eigene Anfragen, damit der Cache nicht abläuft, und verbraucht dabei dein Abo.",
+  "From your agent's settings": "Aus den Einstellungen deines Agenten"
 }

@@ -3062,5 +3062,10 @@
   "trusts": "доверять",
   "The answer didn't reach the computer. Try again.": "Ответ не дошёл до компьютера. Попробуйте ещё раз.",
   "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Уведомления Windows для Codync отключены, поэтому они не появляются. Включите их в параметрах Windows.",
-  "Open Windows Settings": "Открыть параметры Windows"
+  "Open Windows Settings": "Открыть параметры Windows",
+  "Compact while idle": "Сжимать в простое",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Рекомендуется. Сжимает длинный чат до истечения его кэша, чтобы следующее сообщение стоило меньше.",
+  "Keep the cache warm": "Держать кэш активным",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Рекомендуется выключить. Агент сам отправляет запросы, чтобы кэш не истёк, и расходует ваш тариф.",
+  "From your agent's settings": "Из настроек вашего агента"
 }

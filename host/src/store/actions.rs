@@ -160,10 +160,12 @@ impl Store {
         Ok(st.query_map([state.as_str()], row)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Links `card` to a pending action. Whether it is the action's card: also when a press that came first linked it
+    /// ([`Self::move_action`]).
     pub fn set_action_card(&self, id: &str, card: &str) -> Result<bool> {
         let c = self.db.locked();
         let linked = c.execute(
-            "UPDATE actions SET card = ?2, updated = ?3 WHERE id = ?1 AND state = 'pending'",
+            "UPDATE actions SET card = ?2, updated = ?3 WHERE id = ?1 AND (state = 'pending' OR card = ?2)",
             params![id, card, now_ms()],
         )?;
         Ok(linked == 1)
@@ -178,14 +180,22 @@ impl Store {
         )?)
     }
 
-    /// Moves an action from `from` to `to`, and writes its card's entry, in one transaction; nothing when it was no
-    /// longer in `from`. Whether it moved, and the card as written.
+    /// Moves an action from `from` to `to`, and links its card and writes the card's entry, in one transaction; nothing
+    /// when it was no longer in `from`. Whether it moved, and the card as written.
     pub fn move_action(&self, change: &Move<'_>) -> Result<(bool, Option<Entry>)> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
         let moved = tx.execute(
-            "UPDATE actions SET state = ?3, result = COALESCE(?4, result), updated = ?5 WHERE id = ?1 AND state = ?2",
-            params![change.id, change.from.as_str(), change.to.as_str(), change.result.map(Value::to_string), now_ms()],
+            "UPDATE actions SET state = ?3, result = COALESCE(?4, result), updated = ?5, card = COALESCE(?6, card) \
+             WHERE id = ?1 AND state = ?2",
+            params![
+                change.id,
+                change.from.as_str(),
+                change.to.as_str(),
+                change.result.map(Value::to_string),
+                now_ms(),
+                change.card.map(|(id, _)| id)
+            ],
         )? == 1;
         if !moved {
             return Ok((false, None));

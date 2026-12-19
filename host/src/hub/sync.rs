@@ -24,7 +24,8 @@ impl Hub {
         let compacts = crate::agent::bot::offers_threshold(&self.store, cfg);
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
         // *Compact while idle* sits beside it, and goes where it goes.
-        v["idleCompaction"] = if compacts { v["idleCompaction"].take() } else { Value::Null };
+        (v["idleCompaction"], v["idleCompactionFrom"]) =
+            if compacts { crate::agent::idle_compaction::wire(&self.store, cfg) } else { (Value::Null, Value::Null) };
         // *Keep the cache warm*: only for agents that send pings of their own.
         (v["cacheWarming"], v["cacheWarmingFrom"]) = crate::agent::warming::wire(&self.store, cfg);
         let window = compacts.then(|| crate::agent::bot::context_window(&self.store, cfg)).flatten();

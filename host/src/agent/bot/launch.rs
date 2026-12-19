@@ -21,8 +21,14 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 /// Claude's `_meta`: the bot's instructions appended to Claude Code's own system prompt, and its options. The
 /// per-session parts of Claude Code's prompt (working directory, git status) move to the first message, so a
 /// bot's chat, groups and routines share one cached system prompt.
-pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
-    acp::claude::session_meta(system, &claude_options(cfg, sandboxed))
+/// `idle_own`: whether the user's own settings turn Claude Code's idle compaction on or off; where they don't, it is
+/// turned off, since Codync compacts the idle chat itself (`agent::idle_compaction`).
+pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str, idle_own: Option<bool>) -> Value {
+    let mut options = claude_options(cfg, sandboxed);
+    if idle_own.is_none() {
+        codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
+    }
+    acp::claude::session_meta(system, &options)
 }
 
 /// Claude Code's own memory and its auto-dream stay off, so Codync's is the bot's one memory, unless the user kept

@@ -8,6 +8,7 @@ pub mod elicitation;
 pub mod fallback;
 pub mod folder_trust;
 pub mod gear;
+pub mod idle_compaction;
 pub mod login_profiles;
 pub mod mcp_status;
 pub mod new_bot;

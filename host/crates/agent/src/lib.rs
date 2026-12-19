@@ -15,6 +15,7 @@ pub mod compaction;
 pub mod config;
 pub mod events;
 pub mod footprint;
+pub mod idle_compaction;
 pub mod mcp_names;
 pub mod models_chain;
 pub mod modes;
@@ -38,6 +39,7 @@ pub mod trust;
 pub mod turbo;
 #[cfg(feature = "usage")]
 pub mod usage;
+mod user_config;
 pub mod warming;
 
 #[cfg(unix)]

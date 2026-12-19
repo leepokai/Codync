@@ -472,11 +472,13 @@ export async function signedInAccount(page: Page, agent: Agent, label: string, m
   return id
 }
 
-/** An API key login profile of agent `backend` on a made-up variable: the agent pickers list it, whatever this computer has. */
+/** An API key login profile of agent `backend` on a made-up variable: the agent pickers list it, whatever this computer has.
+ *  The window reads the agents when it connects, not when another client changes them, so it is loaded again. */
 export async function keyedLogin(page: Page, backend: string, name: string) {
   const { loginProfile } = await api<{ loginProfile: LoginProfile }>(page, 'addLoginProfile', { backend, kind: 'apiKey' })
   await api(page, 'renameLoginProfile', { backend, loginProfile: loginProfile.id, name })
   await api(page, 'setLoginProfileKeys', { loginProfile: loginProfile.id, vars: { E2E_MADE_UP_KEY: 'made-up-e2e-value' } })
+  await page.reload()
   return loginProfile.id
 }
 

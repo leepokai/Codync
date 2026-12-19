@@ -20,6 +20,7 @@ test("the bot's settings pick its agent and login in the model panel's rail, eac
     const field = page.locator('.details-panel .model-picker-field')
     await field.click()
     const rail = page.locator('.model-picker .model-picker-agent:not(.model-picker-add)')
+    await expect(page.locator('.model-picker .model-picker-agent[aria-label^="Kiro CLI"]')).toBeVisible()
     const labels = await rail.evaluateAll((seats) => seats.map((s) => s.getAttribute('aria-label')))
     expect(new Set(labels).size, labels.join(', ')).toBe(labels.length)
     // Only agents with a login to run on: one nobody installed or signed in to has no seat, an API key gives it one.

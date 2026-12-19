@@ -18,6 +18,7 @@ pub mod session_messaging;
 pub mod shim;
 pub mod term;
 pub mod versions;
+pub mod warming;
 pub mod workspace;
 
 /// How the host names itself to an agent where the agent crate asks: renamed MCP servers (`codync-notion`), pi's

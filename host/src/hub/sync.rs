@@ -25,6 +25,8 @@ impl Hub {
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
         // *Compact while idle* sits beside it, and goes where it goes.
         v["idleCompaction"] = if compacts { v["idleCompaction"].take() } else { Value::Null };
+        // *Keep the cache warm*: only for agents that send pings of their own.
+        (v["cacheWarming"], v["cacheWarmingFrom"]) = crate::agent::warming::wire(&self.store, cfg);
         let window = compacts.then(|| crate::agent::bot::context_window(&self.store, cfg)).flatten();
         v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
         // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").

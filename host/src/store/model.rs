@@ -267,6 +267,10 @@ pub struct BotConfig {
     /// threshold above (Auto included). Only where the apps show `compaction`.
     #[serde(default = "yes")]
     pub idle_compaction: bool,
+    /// The agent's own keep-warm pings (`agent::warming`), off unless the user turns them on: only for agents that send
+    /// them, and never over what the user set in the agent's own config.
+    #[serde(default)]
+    pub cache_warming: bool,
     /// Created without a name: the host names it from its first conversations (see `naming`)
     /// until the user renames it.
     #[serde(default)]

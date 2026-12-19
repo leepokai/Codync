@@ -2,6 +2,7 @@
 //! computers works in a folder, a shell and on the screen of this one, as far as this computer's grant for it allows.
 //! This side answers its calls (`network::calls`) and keeps its grants and what they were used for.
 
+pub mod bot_computers;
 pub mod computers;
 mod copy;
 pub mod files;
@@ -10,6 +11,7 @@ pub mod home;
 pub mod jobs;
 pub mod notice;
 pub mod paths;
+pub mod requests;
 mod serve;
 pub mod tools;
 
@@ -46,6 +48,7 @@ fn state_for(hub: &Hub, computer_id: &str, bot: &str) -> Value {
     let grant = grants::of(hub, computer_id, bot);
     json!({
         "grant": grant.map(|g| json!({"files": g.files, "shell": g.shell, "screen": g.screen, "folders": g.folders})),
+        "pending": requests::waiting_for(hub, computer_id, bot),
         "computerUse": hub.screen.state()["computerUse"] == true,
         "os": std::env::consts::OS,
         "version": env!("CARGO_PKG_VERSION"),
@@ -103,6 +106,7 @@ pub fn prune(hub: &Hub, network: &str, slot: Option<&crate::network::Slot>) {
         slot.map(|s| s.node.directory().iter().filter(|p| !p.me).map(|p| p.id.to_string()).collect());
     for gone in grants::prune(hub, network, members.as_deref()) {
         tracing::info!(computer = gone.computer, "a computer left its network: its grants here went");
+        jobs::recheck(hub, &gone.computer_id);
         crate::analytics::remote_grant_changed(hub, &grants::Changed { before: Some(gone), after: None });
     }
 }
@@ -154,8 +158,10 @@ pub fn set(hub: &Hub, b: &Value) -> Result<Value> {
         folders,
         at: 0,
     };
+    let computer_id = grant.computer_id.clone();
     let changed = grants::set(hub, grant)?;
     crate::analytics::remote_grant_changed(hub, &changed);
+    jobs::recheck(hub, &computer_id);
     Ok(list(hub))
 }
 

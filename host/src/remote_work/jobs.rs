@@ -348,14 +348,15 @@ pub fn jobs(owner: &Owner) -> Value {
     json!({"jobs": list})
 }
 
-/// Stops the jobs whose grant no longer lets them run (a grant changed or went), wherever it was changed.
-pub fn recheck(hub: &Hub) {
-    let lost: Vec<Arc<Job>> = JOBS
-        .locked()
-        .values()
-        .filter(|j| !grants::of(hub, &j.owner.computer_id, &j.owner.bot).is_some_and(|g| g.shell))
-        .cloned()
-        .collect();
+/// Stops `computer_id`'s jobs whose grant no longer lets them run: it went, lost shell, or no longer holds the job's
+/// folder.
+pub fn recheck(hub: &Hub, computer_id: &str) {
+    let allowed = |j: &Job| {
+        grants::of(hub, computer_id, &j.owner.bot)
+            .is_some_and(|g| g.shell && g.folders.iter().any(|f| j.cwd.starts_with(f)))
+    };
+    let lost: Vec<Arc<Job>> =
+        JOBS.locked().values().filter(|j| j.owner.computer_id == computer_id && !allowed(j)).cloned().collect();
     for job in lost {
         tracing::info!(job = job.id, "a remote job's grant went: stopping it");
         forget(&job.id);

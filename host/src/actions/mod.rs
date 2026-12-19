@@ -340,10 +340,15 @@ pub fn turn_stopped(hub: &Hub, bot: &str) {
     }
 }
 
-/// `bot`'s actions waiting on the user.
+/// `bot`'s actions waiting on the user, but grant requests, which no turn of its asked for.
 pub fn pending_of(hub: &Hub, bot: &str) -> Vec<ActionRow> {
     let pending = hub.store.actions_in(ActionState::Pending).unwrap_or_default();
-    pending.into_iter().filter(|row| row.bot == bot).collect()
+    pending.into_iter().filter(|row| row.bot == bot && !crate::remote_work::requests::is_request(&row.kind)).collect()
+}
+
+/// Takes back an action still waiting on its card (`why`: what its caller hears), as a press on Deny would.
+pub fn withdraw(hub: &Hub, row: &ActionRow, why: &str) {
+    close(hub, row, ActionState::Denied, "cancelled", &error("denied", why));
 }
 
 /// At host start, after the old host's cards closed (`Store::expire_pending`, which leaves actions' cards): a pending
@@ -358,7 +363,9 @@ pub fn restore(hub: &Arc<Hub>) -> Resume {
     let [pending, approved, executing] = [ActionState::Pending, ActionState::Approved, ActionState::Executing]
         .map(|state| hub.store.actions_in(state).unwrap_or_default());
     for row in pending {
-        if crate::agent::shim::left_running(&hub.store, &row.bot) {
+        // A grant request waits for its day whatever the host does: no turn holds it.
+        if crate::agent::shim::left_running(&hub.store, &row.bot) || crate::remote_work::requests::is_request(&row.kind)
+        {
             let hub = hub.clone();
             tokio::spawn(async move { wait(&hub, &row).await });
         } else {

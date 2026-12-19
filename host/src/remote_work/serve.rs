@@ -12,7 +12,7 @@ use crate::network::calls::{Incoming, Op};
 use codync_network::IncomingCall;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 
@@ -31,7 +31,7 @@ enum Needs {
 
 fn needs(op: Op) -> Needs {
     match op {
-        Op::Grants | Op::Revoke => Needs::Nothing,
+        Op::Grants | Op::Revoke | Op::Request => Needs::Nothing,
         Op::Jobs => Needs::Some,
         Op::Read | Op::Write | Op::Edit | Op::Glob | Op::Grep | Op::Browse | Op::List | Op::Get | Op::Put => {
             Needs::Files
@@ -75,7 +75,7 @@ fn kept(key: &(String, String)) -> Option<Result<Value, String>> {
 }
 
 /// Answers one call of `op`.
-pub async fn serve(hub: &Hub, op: Op, incoming: Incoming) {
+pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
     let Incoming { network, mut call } = incoming;
     let computer_id = call.peer.to_string();
     let key = (computer_id.clone(), call.id.clone());
@@ -131,7 +131,7 @@ fn refusal(op: Op, grant: Option<&Grant>, bot: &str) -> Option<Outcome> {
     Some(Outcome::Refused("no_grant", why))
 }
 
-async fn run(hub: &Hub, op: Op, network: &str, owner: &Owner, grant: Grant, call: &mut IncomingCall) -> Outcome {
+async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant, call: &mut IncomingCall) -> Outcome {
     let args = call.args.clone();
     match op {
         Op::Grants => Outcome::Done(Answer {
@@ -141,7 +141,7 @@ async fn run(hub: &Hub, op: Op, network: &str, owner: &Owner, grant: Grant, call
         }),
         Op::Revoke => match revoke_own(hub, network, &owner.computer_id, &call.computer, &owner.bot) {
             Ok(()) => {
-                jobs::recheck(hub);
+                jobs::recheck(hub, &owner.computer_id);
                 Outcome::Done(Answer { result: json!({}), data: Data::None, target: String::new() })
             }
             Err(error) => Outcome::Failed(format!("{error:#}")),
@@ -158,6 +158,12 @@ async fn run(hub: &Hub, op: Op, network: &str, owner: &Owner, grant: Grant, call
             Ok(result) => Outcome::Done(Answer { result, data: Data::None, target: String::new() }),
             Err(error) => Outcome::Failed(format!("{error:#}")),
         },
+        Op::Request => {
+            match super::requests::request(hub, network, &owner.computer_id, &call.computer, &owner.bot, &args) {
+                Ok(result) => Outcome::Done(Answer { result, data: Data::None, target: String::new() }),
+                Err(error) => Outcome::Failed(format!("{error:#}")),
+            }
+        }
         Op::Jobs => Outcome::Done(Answer { result: jobs::jobs(owner), data: Data::None, target: String::new() }),
         Op::Read | Op::Write | Op::Edit | Op::Glob | Op::Grep | Op::Browse | Op::List | Op::Get | Op::Put => {
             let file_op = match op {

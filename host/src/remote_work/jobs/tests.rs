@@ -44,7 +44,7 @@ async fn a_command_past_its_timeout_goes_on_as_a_job_its_owner_reads_and_stops()
     let (who, job_id) = (owner(), id());
     let args = json!({"command": "echo first; sleep 30", "cwd": dir, "timeout": 1});
     let state = answered(bash(&grant(&dir), who.clone(), &job_id, &args, std::future::pending()).await);
-    assert_eq!(state["running"], true);
+    assert_eq!(state["running"], true, "{state}");
     assert!(state["note"].as_str().is_some_and(|n| n.contains(&job_id)));
     assert!(job(&owner(), &json!({"id": job_id})).await.is_err(), "another bot's job isn't reachable");
     assert_eq!(jobs(&who)["jobs"][0]["job"], job_id);
@@ -95,4 +95,30 @@ fn a_long_output_shows_its_first_and_last_characters() {
     let shown = clip(&text, 0);
     assert!(shown.starts_with(&"h".repeat(SHOWN)) && shown.ends_with(&"t".repeat(SHOWN)));
     assert!(shown.contains("10 characters left out") && !shown.contains('m'));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn losing_shell_stops_only_that_computers_jobs() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let dir = folder();
+    let (here, elsewhere) = (owner(), owner());
+    let granted = |who: &Owner, shell: bool| Grant {
+        network: "n".into(),
+        computer_id: who.computer_id.clone(),
+        computer: "laptop".into(),
+        bot: who.bot.clone(),
+        shell,
+        ..grant(&dir)
+    };
+    grants::set(&hub, granted(&here, true)).expect("granted");
+    let args = json!({"command": "sleep 30", "cwd": dir, "background": true});
+    let (lost_id, kept_id) = (id(), id());
+    answered(bash(&grant(&dir), here.clone(), &lost_id, &args, std::future::pending()).await);
+    answered(bash(&grant(&dir), elsewhere.clone(), &kept_id, &args, std::future::pending()).await);
+    grants::set(&hub, granted(&here, false)).expect("changed");
+    recheck(&hub, &here.computer_id);
+    assert_eq!(jobs(&here)["jobs"], json!([]), "its grant lost shell");
+    assert_eq!(jobs(&elsewhere)["jobs"][0]["running"], true, "another computer's job isn't its business");
+    job(&elsewhere, &json!({"id": kept_id, "action": "stop"})).await.expect("stopped");
 }

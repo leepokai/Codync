@@ -36,10 +36,12 @@ pub enum Op {
     Bash,
     Job,
     Jobs,
+    /// The calling bot asks for a grant, which someone allows here on a card.
+    Request,
 }
 
 impl Op {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Grants,
         Self::Revoke,
         Self::Read,
@@ -54,6 +56,7 @@ impl Op {
         Self::Bash,
         Self::Job,
         Self::Jobs,
+        Self::Request,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -72,6 +75,7 @@ impl Op {
             Self::Bash => "bash",
             Self::Job => "job",
             Self::Jobs => "jobs",
+            Self::Request => "request",
         }
     }
 

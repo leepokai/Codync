@@ -118,7 +118,13 @@ impl Workflows {
         triggers: Option<&Graph>,
     ) -> Result<Value> {
         let _gate = self.gate.locked();
-        match store::save_script(&hub.store, id, base, script, triggers)? {
+        let saved = store::save_script(&hub.store, id, base, script, triggers);
+        if script.is_some()
+            && let Err(error) = &saved
+        {
+            report_refused(hub, error);
+        }
+        match saved? {
             Saved::Conflict => {
                 Ok(json!({"ok": false, "conflict": true, "workflow": detail(hub, id, false)?["workflow"]}))
             }
@@ -500,5 +506,46 @@ pub fn clear_bot(hub: &Hub, bot: &str) {
         for id in ids {
             emit(hub, "graph", &id, &json!({}));
         }
+    }
+}
+
+/// A script whose graph was refused sends `workflow_script_save_failed` with the refusal's kind, never its text.
+fn report_refused(hub: &Hub, error: &anyhow::Error) {
+    if let Some(problem) = error.downcast_ref::<super::graph::Problem>() {
+        let mut props = serde_json::Map::new();
+        props.insert("problem".into(), problem.kind.into());
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowScriptSaveFailed, props);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workflows::graph::{BotState, validate};
+    use crate::workflows::model::{Branch, Graph, NodeKind};
+    use crate::workflows::script::{edge, field_map, json_str, node};
+
+    #[test]
+    fn a_refused_script_graph_reports_only_the_problem_kind() {
+        let condition = field_map(&[("op", json_str("contains")), ("value", json_str("private words"))]);
+        let notify = field_map(&[("target", json_str("notify"))]);
+        let graph = Graph {
+            nodes: vec![
+                node("c".into(), NodeKind::Condition, 0.0, 0.0, condition),
+                node("o1".into(), NodeKind::Output, 0.0, 0.0, notify.clone()),
+                node("o2".into(), NodeKind::Output, 0.0, 0.0, notify),
+            ],
+            edges: vec![edge("c", "o1", Some(Branch::Yes)), edge("c", "o2", Some(Branch::Yes))],
+            strokes: Vec::new(),
+        };
+        let error = validate(&graph, &|_| BotState::Ok).expect_err("two yes lines are refused");
+        let sent = crate::analytics::tests::queued(|hub| {
+            report_refused(hub, &error);
+            report_refused(hub, &anyhow::anyhow!("This script couldn't be read"));
+        });
+        let failed: Vec<_> = sent.iter().filter(|e| e["event"] == "workflow_script_save_failed").collect();
+        assert_eq!(failed.len(), 1, "{sent:?}");
+        assert_eq!(failed[0]["properties"]["problem"], "condition-branch");
+        assert!(!serde_json::to_string(&sent).unwrap().contains("private words"));
     }
 }

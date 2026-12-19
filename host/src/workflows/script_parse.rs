@@ -148,11 +148,11 @@ fn parse_checked(script: &str) -> Result<Checked> {
     let body = function_body(&module, &interner)?;
     let hints = node_comments(script);
     let kind = match static_body(body, &interner, &hints) {
-        Some(mut steps) => {
+        Some(mut steps) if branches_fit(&steps) => {
             assemble_fix_tasks(&mut steps);
             Kind::Static(steps)
         }
-        None => Kind::Dynamic,
+        _ => Kind::Dynamic,
     };
     let agents = forbidden.agents.into_iter().map(|(bot, _)| bot).collect();
     Ok(Checked { meta, kind, agents })
@@ -232,6 +232,42 @@ fn brackets_fit(script: &str) -> bool {
     true
 }
 
+/// A later step on one side of a condition has no line from it, so the graph skips that step only when it waits
+/// for a step on that side or reads nothing from outside it. Any other shape stays on the script runner.
+fn branches_fit(steps: &[Step]) -> bool {
+    let is_step = |name: &str| steps.iter().any(|step| step.name.as_deref() == Some(name));
+    let mut condition = false;
+    let mut branched: Vec<(&str, Branch)> = Vec::new();
+    for step in steps {
+        let side = step.inputs.iter().find_map(|input| match input {
+            Input::Branch(branch) => Some(*branch),
+            _ => None,
+        });
+        if condition && let Some(side) = side {
+            let on_side = |name: &str| branched.iter().any(|(seen, got)| *seen == name && *got == side);
+            let follows =
+                step.inputs.iter().any(|input| matches!(input, Input::Var(name) | Input::Wait(name) if on_side(name)));
+            let waits = step.inputs.iter().any(|input| matches!(input, Input::Wait(name) if on_side(name)));
+            let outside = step.inputs.iter().any(|input| match input {
+                Input::Args => true,
+                Input::Var(name) => is_step(name) && !on_side(name),
+                _ => false,
+            });
+            if follows && !waits && outside {
+                return false;
+            }
+            if let Some(name) = &step.name {
+                branched.push((name, side));
+            }
+        }
+        if step.kind == NodeKind::Condition {
+            condition = true;
+            branched.clear();
+        }
+    }
+    true
+}
+
 pub fn assemble(previous: &Graph, steps: &[Step]) -> Graph {
     let mut kept: Vec<Node> =
         previous.nodes.iter().filter(|n| n.kind == NodeKind::Trigger || n.kind.is_annotation()).cloned().collect();
@@ -294,18 +330,30 @@ pub fn assemble(previous: &Graph, steps: &[Step]) -> Graph {
         }
     }
     let mut condition: Option<String> = None;
+    let mut branched: Vec<(String, Branch)> = Vec::new();
     for (id, step, _) in &body {
         if let Some(cond) = &condition
             && cond != id
         {
             for input in &step.inputs {
                 if let Input::Branch(branch) = input {
-                    edges.push(edge(cond, id, Some(*branch)));
+                    // A later step on the same side follows the step before it, not the condition.
+                    let follows = step.inputs.iter().any(|input| match input {
+                        Input::Var(name) | Input::Wait(name) => names
+                            .get(name.as_str())
+                            .is_some_and(|from| branched.iter().any(|(seen, side)| seen == from && side == branch)),
+                        _ => false,
+                    });
+                    if !follows {
+                        edges.push(edge(cond, id, Some(*branch)));
+                    }
+                    branched.push((id.clone(), *branch));
                 }
             }
         }
         if step.kind == NodeKind::Condition {
             condition = Some(id.clone());
+            branched.clear();
         }
     }
     Graph { nodes, edges, strokes: previous.strokes.clone() }

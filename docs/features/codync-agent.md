@@ -284,8 +284,10 @@ during an OAuth refresh loses the new refresh token, and the login with it. Its 
 What is left is ended by `process.rs`, which owns everything the agent started:
 
 - **Unix**: the agent leads a session of its own (`own_tree`), which what it starts stays in even from a process
-  group of its own (Codex starts each MCP server in one). Stopping ends every group in the session. Codync's Codex
-  adapter starts `codex app-server` as a tree of its own too; it exits when the adapter's pipe to it closes.
+  group of its own (Codex starts each MCP server in one). Stopping ends every group in the session. Codync's adapters
+  start `claude` and `codex app-server` as trees of their own too: an adapter stops its CLI when its input closes, and one
+  that is still at it when its time runs out is killed with everything under it, whatever session that runs in. What an
+  adapter that died left is ended by [the shim's record](../architecture/agent-shim.md#no-agent-left-behind).
 - **Windows**: a job object. The agent starts suspended and is resumed only once the job holds it, so nothing it
   starts escapes.
 - The tree ends **from its leaves up**: a process whose children have ended gets 3 s to finish by itself (a
@@ -294,8 +296,10 @@ What is left is ended by `process.rs`, which owns everything the agent started:
 
 `acp::stopped()` waits for every agent being stopped; `acp::stop_all()` stops every agent left and refuses new ones,
 which the host calls before it exits (`main.rs`). The same `Process` runs the host's
-[dev servers](dev-servers.md), and `process::list_processes` / `Acp::job_processes` list a tree for
-[background work](work.md#background-work-left-running).
+[dev servers](dev-servers.md), and `process::list_processes` (every process on the computer, on Unix and Windows) /
+`Acp::job_processes` list a tree for [background work](work.md#background-work-left-running); the host's
+[versions](bot-workspaces.md#versions) also use `list_processes` to see whether any git runs before removing an old
+`index.lock`.
 
 ## Events
 
@@ -471,8 +475,9 @@ module with its own `collect`:
 - A reader returns `None` when it has no reading this time (not installed, signed out). The ones that start the
   agent's ACP server take the app as `usage::App` (it starts the agent its way and keeps the one session an agent's
   readings share, as each new session leaves a conversation behind) and tell where a failing check stopped
-  (`Stage`: `Start`, `Session`, `NoCommand`, `Prompt`, `Timeout`, `Parse`), so a changed report format shows as
-  `Parse`.
+  (`Stage`: `Start`, `Session`, `NoCommand`, `SignedOut`, `Prompt`, `Timeout`, `Parse`), so a changed report format
+  shows as `Parse`. `Stage::skipped` marks `NoCommand` and `SignedOut` (the agent's sign-in error: signed out, or on
+  an API key with no plan) as expected stops with nothing to read, which the host reports as skipped, not failed.
 - A slash command is sent only once the session advertised it (`usage/acp_read.rs`): sent to an agent that doesn't
   know it, it would reach the model and spend the plan it was meant to read.
 - One reading of an agent at a time (`usage::busy`).

@@ -2,6 +2,7 @@ import { isChat, unseen, type AccessRequest, type CloudStatus, type Entry, type 
 import { isOutsideLoadedWindow, snapshotFloors } from '@shared/mirror-window'
 import { clearsOnOpen } from '@shared/dot'
 import { HostClient, HostError, type HostEvent } from '../client/host-client'
+import { FellBehindWatch, type FellBehind } from '../client/fell-behind'
 import { fetchWorkflow, fetchWorkflowRun, fetchWorkflowStep, listWorkflows, workflowRuns } from '../views/workflows/api'
 import { undoOnFailure } from '../lib/undo-on-failure'
 import { BotMirror, type Connection } from './bot-mirror'
@@ -19,8 +20,6 @@ const ACTION_PATIENCE = 20_000
 const MISMATCH_RECHECK = 30_000
 /** The mismatch recheck while an update asked from here runs, so the notice leaves soon after. */
 const UPDATE_RECHECK = 5_000
-/** An event that waited this long for the window: it can't draw as fast as its bots write. */
-const FELL_BEHIND = 5_000
 /** Raise when the app starts to need a field the rows it cached may lack (4: the work rows' `origin` and `dot`;
  *  5: a plan's `hold`, whose `sandbox` older apps left out of their copy). */
 const MIRROR_FORMAT = 5
@@ -68,6 +67,7 @@ export class BotSync extends BotMirror {
   private rewound = false
   /** `window_fell_behind` went out. */
   private fellBehind = false
+  private readonly fellBehindWatch = new FellBehindWatch()
   /** The `since` the current events connection asked for, and the per-bot floors snapshotted at its `hello`. */
   private requestedSince = 0
   private floors = new Map<string, number>()
@@ -223,12 +223,13 @@ export class BotSync extends BotMirror {
           this.requestedSince = this.rev
           this.floors = new Map()
           let catchUpLeft = 0
+          this.fellBehindWatch.startCatchUp()
           this.closeEvents = client.events(
             this.requestedSince,
             'desktop',
-            (event, late) => {
+            (event, stamp) => {
               if (!alive()) return
-              this.noteLate(late)
+              this.noteFellBehind(this.fellBehindWatch.take(stamp))
               this.setConnection({ kind: 'online' })
               backoff = 1000
               this.apply(event)
@@ -239,7 +240,9 @@ export class BotSync extends BotMirror {
               if (event.type === 'hello') catchUpLeft = event.catchUp ?? 0
               else if (catchUpLeft > 0) catchUpLeft--
               else return
-              if (catchUpLeft === 0) this.finishRefetch()
+              if (catchUpLeft > 0) return
+              this.fellBehindWatch.endCatchUp()
+              this.finishRefetch()
             },
             (error) => (error ? reject(error) : resolve()),
           )
@@ -264,10 +267,10 @@ export class BotSync extends BotMirror {
   }
 
   /** Reported once per run for this computer: the window fell behind what the computer sends. */
-  private noteLate(late: number) {
-    if (this.fellBehind || late < FELL_BEHIND) return
+  private noteFellBehind(told: FellBehind | null) {
+    if (this.fellBehind || !told) return
     this.fellBehind = true
-    analytics.track({ event: 'window_fell_behind', seconds: Math.round(late / 1000) })
+    analytics.track({ event: 'window_fell_behind', seconds: told.seconds, catch_up: told.catchUp })
   }
 
   /** Resubscribes from the current `rev` on the same link. */

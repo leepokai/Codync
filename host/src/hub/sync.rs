@@ -18,6 +18,8 @@ impl Hub {
         // Null where there is no switch to show.
         v["harnessMemory"] =
             (!cfg.is_group() && crate::agent::own_memory::switchable(cfg)).then_some(cfg.harness_memory).into();
+        // Null where there is no switch to show: an agent without its own session messaging to close.
+        v["agentMessaging"] = crate::agent::session_messaging::switchable(cfg).then_some(cfg.agent_messaging).into();
         // Null where Codync doesn't summarize the chat. The sizes it may take: none until the agent tells its window.
         let compacts = crate::agent::bot::offers_threshold(&self.store, cfg);
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };

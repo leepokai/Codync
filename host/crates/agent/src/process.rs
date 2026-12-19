@@ -3,7 +3,15 @@
 #[cfg(unix)]
 use super::process_unix::{Tree, end_groups, in_session};
 #[cfg(unix)]
+pub(crate) use super::process_unix::{
+    boot, end_session, end_tree, retain_running, sessions_in, started, starts_in, starts_within,
+};
+#[cfg(unix)]
 pub use super::process_unix::{end_sessions_under, list_processes, session, sessions_under};
+#[cfg(windows)]
+pub use super::process_windows::list_processes;
+#[cfg(unix)]
+use super::shim::record::{self, Role};
 use anyhow::Result;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -13,7 +21,7 @@ use tokio::sync::{Mutex, oneshot};
 use tokio::time::Instant;
 
 const REAP_TIMEOUT: Duration = Duration::from_secs(5);
-const POLL: Duration = Duration::from_millis(100);
+pub(crate) const POLL: Duration = Duration::from_millis(100);
 /// How long a process whose children have all ended gets to finish by itself before it is ended too: a `PyInstaller`
 /// onefile launcher (Antigravity's Windows server) removes its ~131 MB unpacked folder only after its program ends (#399).
 const PARENT_GRACE: Duration = Duration::from_secs(3);
@@ -21,7 +29,7 @@ const PARENT_GRACE: Duration = Duration::from_secs(3);
 /// of parents that outlive their children, like an agent under its launcher and an MCP server under the agent.
 pub const UNWIND: Duration = Duration::from_secs(15);
 /// How long a program an adapter runs gets to exit once its stdin closes (it may be saving a refreshed sign-in).
-const NESTED_GRACE: Duration = Duration::from_secs(5);
+pub(crate) const NESTED_GRACE: Duration = Duration::from_secs(5);
 /// The longest stopping it may take, grace and unwinding included. It runs in a Unix session of its own, out of reach of
 /// whoever stops the adapter, and that gives the adapter [`crate::acp::EXIT_GRACE`]: what is left by then is killed
 /// outright, with time to spare for the kill itself.
@@ -130,15 +138,59 @@ pub struct Process {
     tree: Tree,
     child: Child,
     stopping: bool,
+    /// Names what it runs out of this tree's reach, ended with it ([`crate::shim::record`]).
+    #[cfg(unix)]
+    record: Option<std::path::PathBuf>,
+    /// Its pid, until nothing is left of it, for the record this process keeps ([`record::ended_own`]).
+    #[cfg(unix)]
+    noted: Option<u32>,
 }
 
 impl Process {
     pub fn new(child: Child) -> Result<Self> {
         let tree = Tree::new(&child)?;
-        let owned = Self { tree, child, stopping: false };
+        #[cfg(unix)]
+        let noted = child.id();
+        let owned = Self {
+            tree,
+            child,
+            stopping: false,
+            #[cfg(unix)]
+            record: None,
+            #[cfg(unix)]
+            noted,
+        };
+        #[cfg(unix)]
+        if let Some(pid) = noted {
+            record::note_own(pid);
+        }
         #[cfg(windows)]
         super::process_windows::resume(&owned.child)?;
         Ok(owned)
+    }
+
+    /// Notes the program in `record`, and from now on ends what that names with it: the agents an adapter runs in
+    /// sessions of their own.
+    #[cfg(unix)]
+    pub(crate) fn keep_record(&mut self, record: std::path::PathBuf) {
+        if let Some(pid) = self.child.id() {
+            record::note(&record, Role::Agent, pid);
+        }
+        self.record = Some(record);
+    }
+
+    /// Notes what the leader runs in sessions of their own by now: an adapter in the OS sandbox can't itself.
+    #[cfg(unix)]
+    async fn note_sessions(&self) {
+        let Some((record, leader)) = self.record.as_ref().zip(self.child.id()) else { return };
+        match sessions_under(leader).await {
+            Ok(sessions) => {
+                for pid in sessions.into_iter().filter_map(|sid| u32::try_from(sid).ok()) {
+                    record::note(record, Role::Agent, pid);
+                }
+            }
+            Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't list what an agent's adapter runs"),
+        }
     }
 
     /// Ends what is left of the tree once its leader exits by itself, then sends `ended`; dropped unsent when the tree
@@ -189,8 +241,9 @@ impl Process {
             }
             return Err(error);
         }
+        // macOS answers for a suspended child too, which `WEXITED` alone doesn't ask for.
         #[cfg(target_os = "macos")]
-        let exited = info.si_pid != 0;
+        let exited = info.si_pid != 0 && !matches!(info.si_code, libc::CLD_STOPPED | libc::CLD_CONTINUED);
         #[cfg(not(target_os = "macos"))]
         // SAFETY: waitid initialized the child-status variant of siginfo.
         let exited = unsafe { info.si_pid() } != 0;
@@ -308,6 +361,10 @@ impl Process {
         while !self.exited().unwrap_or(true) && Instant::now() < deadline {
             tokio::time::sleep(POLL).await;
         }
+        #[cfg(unix)]
+        if !self.exited().unwrap_or(true) {
+            self.note_sessions().await;
+        }
         self.unwind().await;
         #[cfg(unix)]
         if self.exited().unwrap_or(false) {
@@ -319,9 +376,23 @@ impl Process {
         self.kill().await;
     }
 
-    /// [`Self::stop_within`] for a program an adapter runs, over before the adapter itself is killed.
+    /// [`Self::stop_within`] for a program an adapter runs, over before the adapter itself is killed. One still at it
+    /// when its grace runs out ends with the commands it runs, each in a session of its own.
     pub(super) async fn stop_nested(&mut self) {
-        if tokio::time::timeout(NESTED_DEADLINE, self.stop_within(NESTED_GRACE)).await.is_err() {
+        let stop = async {
+            let deadline = Instant::now() + NESTED_GRACE;
+            while !self.exited().unwrap_or(true) && Instant::now() < deadline {
+                tokio::time::sleep(POLL).await;
+            }
+            #[cfg(unix)]
+            if let Some(leader) = self.child.id().filter(|_| !self.exited().unwrap_or(true))
+                && let Err(error) = end_sessions_under(leader, &[]).await
+            {
+                tracing::warn!(error = format!("{error:#}"), "couldn't end the commands an agent runs");
+            }
+            self.stop_within(deadline.saturating_duration_since(Instant::now())).await;
+        };
+        if tokio::time::timeout(NESTED_DEADLINE, stop).await.is_err() {
             self.kill().await;
         }
     }
@@ -348,8 +419,19 @@ impl Process {
         #[cfg(unix)]
         if let Some(session) = self.tree.session {
             match list_processes().await {
-                Ok(listed) => end_groups(session, &listed),
-                Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes"),
+                Ok(listed) => {
+                    // What a record names gets its moment first, below.
+                    let leader = self.child.id().filter(|_| self.record.is_none());
+                    let under = leader.map(|leader| sessions_in(&listed, leader)).unwrap_or_default();
+                    for session in under.into_iter().chain([session]) {
+                        end_groups(session, &listed);
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes");
+                    // Something may be left of it: whoever ends what the record names looks.
+                    self.noted = None;
+                }
             }
             // Only now: a call cut short while listing (`stop_nested`) leaves the session to the next one.
             self.tree.session = None;
@@ -366,6 +448,17 @@ impl Process {
                 error = format!("{error:#}"),
                 "a program's process did not exit before the cleanup deadline"
             ),
+        }
+        #[cfg(unix)]
+        if self.child.id().is_none()
+            && let Some(pid) = self.noted.take()
+        {
+            record::ended_own(pid);
+        }
+        #[cfg(unix)]
+        if let Some(record) = &self.record {
+            record::end_agents(record).await;
+            self.record = None;
         }
     }
 }
@@ -470,6 +563,38 @@ mod tests {
         process.stop_within(Duration::from_secs(5)).await;
         assert!(done.exists(), "the server was killed before its grace ran out");
         let _ = std::fs::remove_file(done);
+    }
+
+    /// A suspended program isn't taken for one that exited (macOS's `waitid` answers for it): it is killed, with the
+    /// command it runs in a session of its own.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_suspended_agent_is_ended_with_the_command_it_runs_in_another_session() {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let mut command = tokio::process::Command::new("perl");
+        let script = r#"use POSIX "setsid"; $| = 1; if (!fork) { setsid; print "$$\n"; sleep 60; exit } sleep 60"#;
+        command.args(["-e", script]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped());
+        own_tree(&mut command);
+        let mut child = command.spawn().expect("perl runs");
+        let stdout = child.stdout.take().expect("piped");
+        let leader = libc::pid_t::try_from(child.id().expect("running")).expect("a pid");
+        let mut process = Process::new(child).expect("owns its tree");
+        let under = BufReader::new(stdout).lines().next_line().await.expect("a line").expect("its pid");
+        let under: u32 = under.parse().expect("a pid");
+        // SAFETY: only suspends the child this test started.
+        assert_eq!(unsafe { libc::kill(leader, libc::SIGSTOP) }, 0);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!process.exited().expect("its child"), "suspended, not exited");
+
+        tokio::time::timeout(Duration::from_secs(30), process.stop_nested()).await.expect("the stop ends");
+        assert!(process.exited().expect("reaped"));
+        for _ in 0..50 {
+            if session(under).is_none() {
+                return;
+            }
+            tokio::time::sleep(POLL).await;
+        }
+        panic!("what it ran in a session of its own still runs");
     }
 
     /// [`Process::stop_nested`] running out of time while its kill lists the processes.

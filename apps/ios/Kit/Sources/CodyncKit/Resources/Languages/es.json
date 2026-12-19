@@ -1585,7 +1585,7 @@
   "Icon with badge": "Icono con insignia",
   "Show each bot's agent picture, or keep your icon large with the agent's logo in the corner.": "Mostrar solo la imagen del agente de cada bot, o dejar tu icono grande con el logotipo del agente en la esquina.",
   " · undone": " · deshecho",
-  ", over the {cap} cap": ", por encima del límite de {cap}",
+  ", over the recommended {cap}": ", por encima de los {cap} recomendados",
   "A deleted bot": "Bot eliminado",
   "A persistent workspace allocated for this bot": "Espacio de trabajo permanente asignado a este bot",
   "About {name}": "Acerca de {name}",
@@ -2768,6 +2768,8 @@
   "Hold background work near usage limit": "Retener el trabajo en segundo plano cerca del límite de uso",
   "Near the agent's usage limit, dreaming, the lead's scheduled check-ins and watchdog wake-ups wait. Off: they run at any usage.": "Cerca del límite de uso del agente, los sueños, las revisiones programadas del líder y los avisos del watchdog esperan. Desactivado: se ejecutan con cualquier uso.",
   "Limit waiting requests to bots": "Limitar solicitudes en espera a bots",
+  "Allow the agent's own session messaging": "Permitir los mensajes entre sesiones propios del agente",
+  "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.": "El agente puede enviar mensajes a sus otras sesiones en este ordenador con sus propias herramientas, fuera de Codync, sin que tú los veas. Desactivado: los bots y los hilos solo se comunican a través de Codync.",
   "Refuse the bot's requests to other bots while this many wait to start.": "Rechazar las solicitudes del bot a otros bots mientras esta cantidad espera a empezar.",
   "From thread {name}": "Del hilo «{name}»",
   "From {app}": "De {app}",
@@ -2843,6 +2845,7 @@
   "Saved. MEMORY.md is over its size; dreaming will move detail into notes.": "Guardado. MEMORY.md supera su tamaño; el repaso de la memoria moverá los detalles a notas.",
   "Saved. This line is long for MEMORY.md.": "Guardado. Esta línea es larga para MEMORY.md.",
   "Saved. This note is over 2,000 tokens.": "Guardado. Esta nota supera los 2.000 tokens.",
+  "Saved. This note has no description: add one saying when to read it.": "Guardado. Esta nota no tiene descripción: añade una que diga cuándo leerla.",
   "This changed meanwhile, so nothing was saved. It shows as it is now.": "Esto cambió mientras tanto, así que no se guardó nada. Se muestra como está ahora.",
   "No bot or dreaming will write it back.": "Ningún bot ni el repaso de la memoria lo volverá a escribir.",
   "Delete this note?": "¿Eliminar esta nota?",
@@ -2987,7 +2990,7 @@
   "From conversation {name}": "De la conversación {name}",
   "{used} of {cap}": "{used} de {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "Las líneas que borres se olvidan: ni el bot ni Dreaming volverán a escribirlas.",
-  "{tokens} tokens, over the {cap} cap": "{tokens} tokens, por encima del límite de {cap}",
+  "{tokens} tokens, over the recommended {cap}": "{tokens} tokens, por encima de los {cap} recomendados",
   "Messaged": "Escrito",
   "Message from": "Mensaje de",
   "{count} messages with": "{count} mensajes con",
@@ -3057,5 +3060,7 @@
   "Trusted": "De confianza",
   "Not trusted": "Sin confianza",
   "trusts": "confiar",
-  "The answer didn't reach the computer. Try again.": "La respuesta no llegó al ordenador. Inténtalo de nuevo."
+  "The answer didn't reach the computer. Try again.": "La respuesta no llegó al ordenador. Inténtalo de nuevo.",
+  "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Las notificaciones de Windows están desactivadas para Codync, así que no aparece ninguna. Actívalas en la Configuración de Windows.",
+  "Open Windows Settings": "Abrir Configuración de Windows"
 }

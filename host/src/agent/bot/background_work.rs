@@ -2,6 +2,7 @@
 //! it still runs Codync's MCP servers, and what a thread's turn left running detached that its task waits on (#634).
 
 use super::{Actor, Done};
+use crate::analytics::IdleHold;
 use crate::chat::work::{self, SettleWhy};
 use crate::hub::{BackgroundKind, BackgroundTask};
 use crate::store::now_ms;
@@ -66,6 +67,46 @@ pub(super) async fn holds_restart(_acp: &Acp) -> bool {
 #[cfg(unix)]
 pub(super) async fn background_work(acp: &Acp) -> bool {
     detached_work(acp.pid()).await
+}
+
+/// What keeps an idle agent running ([`background_work`]), for `agent_idle_held`: the programs in the sessions it runs
+/// detached, told apart by name on this computer only.
+#[cfg(unix)]
+pub(super) async fn what_holds(acp: &Acp) -> IdleHold {
+    let (Some(leader), Some(host)) = (acp.pid(), host_program()) else { return IdleHold::Unsure };
+    let Ok(processes) = process::list_processes().await else { return IdleHold::Unsure };
+    let Some(sessions) = detached_sessions(&processes, leader, &host, running_session) else { return IdleHold::Unsure };
+    let tree = process::descendants(&processes, leader);
+    let in_held = |p: &&JobProcess| running_session(p.pid).is_some_and(|sid| sessions.contains(&sid));
+    hold_of(&tree.iter().filter(in_held).map(|p| process::program_name(&p.name)).collect::<Vec<_>>())
+}
+
+#[cfg(windows)]
+pub(super) async fn what_holds(acp: &Acp) -> IdleHold {
+    let Some(own) = host_program() else { return IdleHold::Unsure };
+    let Ok(processes) = acp.job_processes().await else { return IdleHold::Unsure };
+    hold_of(&something_else(&processes, &own).iter().map(|p| process::program_name(&p.name)).collect::<Vec<_>>())
+}
+
+/// What the programs `held` are, by name: git first (what kept Claude bots before 2.62.1), then an interpreter.
+fn hold_of(held: &[&str]) -> IdleHold {
+    let names: Vec<String> =
+        held.iter().map(|name| name.to_ascii_lowercase().trim_end_matches(".exe").to_owned()).collect();
+    if names.is_empty() {
+        IdleHold::Unsure
+    } else if names.iter().any(|name| name == "git") {
+        IdleHold::Git
+    } else if names.iter().any(|name| is_runtime(name) && !is_shell(name)) {
+        IdleHold::Runtime
+    } else if names.iter().all(|name| is_shell(name)) {
+        IdleHold::Shell
+    } else {
+        IdleHold::Other
+    }
+}
+
+fn is_shell(program: &str) -> bool {
+    ["sh", "bash", "zsh", "dash", "fish", "cmd", "powershell", "pwsh"].contains(&program)
 }
 
 #[cfg(unix)]
@@ -156,13 +197,12 @@ impl Actor {
     /// `background_tasks`), or else something it runs detached since its task's round began ([`left_detached`]).
     /// Claude's adapter holds a turn open until the subagents it started end, so those aren't guessed here. None for
     /// any other turn.
-    pub(super) async fn left_running(&self, done: &Done) -> Option<Left> {
+    pub(super) async fn left_running(&mut self, done: &Done) -> Option<Left> {
         let ended = done.as_ref().is_ok_and(|v| StopReason::of(v) == StopReason::EndTurn);
         if !self.cfg.is_thread() || self.stop_requested || !ended {
             return None;
         }
-        let conn = self.conn.as_ref()?;
-        if conn.sessions.tasks {
+        if self.conn.as_ref()?.sessions.tasks {
             return self.waits_on_background().await.then_some(Left::Reported);
         }
         (self.still_detached().await == Some(true))
@@ -216,7 +256,7 @@ impl Actor {
         }
         self.hub.set_runtime(&self.cfg.id, |r| r.background.retain(|t| t.id != DETACHED));
         self.capture(BackgroundKind::Other, "completed");
-        if !self.runs_in_background() && !self.held() {
+        if !self.held() && !self.awaits_background().await {
             work::settle(&self.hub, &self.cfg, SettleWhy::DetachedEnded);
         }
     }
@@ -259,8 +299,14 @@ pub(super) async fn background_work(acp: &Acp) -> bool {
 // remembering which process started the servers, if it matters.
 #[cfg(any(windows, test))]
 fn runs_something_else(processes: &[JobProcess], own: &str) -> bool {
+    !something_else(processes, own).is_empty()
+}
+
+/// The processes [`runs_something_else`] counts.
+#[cfg(any(windows, test))]
+fn something_else<'a>(processes: &'a [JobProcess], own: &str) -> Vec<&'a JobProcess> {
     let ours = process::under_program(processes, own);
-    processes.iter().filter(|p| !process::is_console(p) && !ours(p)).any(|p| process::starts_nothing(processes, p))
+    processes.iter().filter(|p| !process::is_console(p) && !ours(p) && process::starts_nothing(processes, p)).collect()
 }
 
 /// The sessions what the agent led by `leader` runs detached in, each once; None when the agent's own can't be looked
@@ -340,7 +386,6 @@ fn watches_git(tree: &[JobProcess], sid: i32, session: impl Fn(u32) -> Option<i3
 
 /// A shell or an interpreter (`python3.12` too, and `Python`, as macOS names a framework build's process): as an
 /// agent's program it says nothing about what else running it is the agent's.
-#[cfg(any(unix, test))]
 fn is_runtime(program: &str) -> bool {
     let program = program.to_ascii_lowercase();
     let program = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
@@ -350,6 +395,7 @@ fn is_runtime(program: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::collections::HashMap;
 
     const HOST: &str = "codync-host";
@@ -405,6 +451,18 @@ mod tests {
         let mut busy = idle.clone();
         busy.extend([process(20, 13, "/bin/zsh"), process(21, 20, "node")]);
         assert!(detached_descendant(&busy, 10, HOST, session));
+    }
+
+    #[test]
+    fn what_holds_an_idle_agent_is_named_by_kind_never_by_program() {
+        assert_eq!(hold_of(&["sh", "git"]), IdleHold::Git, "the git watcher's shape");
+        assert_eq!(hold_of(&["zsh", "node"]), IdleHold::Runtime, "a dev server under its shell");
+        assert_eq!(hold_of(&["Python", "python3.12"]), IdleHold::Runtime);
+        assert_eq!(hold_of(&["node.exe"]), IdleHold::Runtime, "Windows names");
+        assert_eq!(hold_of(&["bash"]), IdleHold::Shell);
+        assert_eq!(hold_of(&["bash", "my-server"]), IdleHold::Other);
+        assert_eq!(hold_of(&[]), IdleHold::Unsure, "gone before it was looked at");
+        assert_eq!(json!(IdleHold::Runtime), "runtime");
     }
 
     /// Claude Code (2.1.34x, seen on macOS) keeps `git fsmonitor--daemon run` under a `sh` leading a session of its

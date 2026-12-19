@@ -322,6 +322,9 @@ pub(super) struct Record {
     /// Why it failed or was cancelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// While `relaying`: the answering turn's level, which a restart's reply keeps (`End::Replied::held`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<Access>,
 }
 
 /// A request about to be shown.
@@ -349,6 +352,7 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         links: vec![],
         relaying: false,
         detail: None,
+        held: None,
     };
     let mut data = json!({"text": request.text, "final": true, "author": request.from.id(), "request": record});
     if let Some(asker) = request.asker {
@@ -473,6 +477,9 @@ pub(super) enum End<'a> {
     Replied {
         text: &'a str,
         shown: bool,
+        /// The answering turn's own level (`Ceilings::answers_at`): a reply it read under Ask passes on under Ask,
+        /// however far the conversation itself lets it go.
+        held: Access,
     },
     Failed(&'a str),
     Cancelled(&'a str),
@@ -492,10 +499,15 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     {
         tracing::warn!(entry, error = format!("{error:#}"), "couldn't keep a reply for its sender's turn");
     }
+    let held = match end {
+        End::Replied { held, .. } if relaying => Some(*held),
+        _ => None,
+    };
     let Some(record) = change(hub, entry, |r| {
         r.status = status;
         r.relaying = relaying;
         r.detail.clone_from(&detail);
+        r.held = held;
     }) else {
         return;
     };
@@ -503,8 +515,12 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     let conversation = asked.bot_id.clone();
     let (lane, turn) = (Lane::main(&conversation), hub.store.max_turn(&conversation));
     match end {
-        End::Replied { text, shown: false } => {
-            let data = json!({"text": text, "final": true, "author": record.to});
+        End::Replied { text, shown: false, held } => {
+            let mut data = json!({"text": text, "final": true, "author": record.to});
+            // Whoever reads it there later is held as the turn it came from was (`group::raised`).
+            if held.is_ceiling() {
+                work::level::stamp(&mut data, *held);
+            }
             hub.add_entry(&lane, EntryKind::Agent, turn, &data);
         }
         End::Replied { .. } => {}
@@ -519,6 +535,7 @@ pub(super) fn taken(hub: &Hub, entry: &str) -> Option<(String, Value)> {
     let mut e = hub.store.entry(entry)?;
     let request = e.data.get_mut("request")?.as_object_mut()?;
     request.remove("relaying")?;
+    request.remove("held");
     Some((entry.to_owned(), e.data))
 }
 
@@ -602,11 +619,12 @@ pub fn turn_ended(
         return;
     }
     let said = result.as_ref().ok().and_then(Option::as_deref);
+    let held = hub.ceilings.answers_at(&chats::id(conversation, bot));
     for id in started {
         let Some(request) = hub.team.take(&id) else { continue };
         match (said, report, result) {
-            (Some(text), ..) => request.complete(text, true),
-            (None, Some(report), _) => request.complete(report, false),
+            (Some(text), ..) => request.complete(text, true, held),
+            (None, Some(report), _) => request.complete(report, false, held),
             (None, None, Err(error)) => request.fail(&no_reply::did_not_finish(&format!("{error:#}"))),
             (None, None, Ok(_)) => request.fail(&no_reply::no_text()),
         }
@@ -614,8 +632,15 @@ pub fn turn_ended(
 }
 
 /// A task `bot` added from `conversation` ended with no turn there to tell of it (stopped, or its report went to the
-/// bot's own chat): once nothing else is running for it, the requests there end with `outcome`.
-pub fn work_over(hub: &Hub, bot: &str, conversation: &str, outcome: &std::result::Result<String, String>) {
+/// bot's own chat): once nothing else is running for it, the requests there end with `outcome`, at `held`, the
+/// task's level.
+pub fn work_over(
+    hub: &Hub,
+    bot: &str,
+    conversation: &str,
+    outcome: &std::result::Result<String, String>,
+    held: Access,
+) {
     if hub.routines.stopping() || get(&hub.store, conversation).is_none() || busy(hub, bot, conversation) {
         return;
     }
@@ -626,7 +651,7 @@ pub fn work_over(hub: &Hub, bot: &str, conversation: &str, outcome: &std::result
     for open in hub.team.open_for(bot).into_iter().filter(|r| r.started && r.conversation == conversation) {
         let Some(request) = hub.team.take(&open.id) else { continue };
         match outcome {
-            Ok(text) => request.complete(text, false),
+            Ok(text) => request.complete(text, false, held),
             Err(why) => request.fail(&no_reply::did_not_finish(why)),
         }
     }

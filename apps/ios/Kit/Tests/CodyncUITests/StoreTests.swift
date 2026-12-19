@@ -234,6 +234,9 @@ import Testing
     #expect(storage.computers.first?.notificationLevel == .off)
     #expect(account.store(for: saved.id)?.computer.notificationLevel == .off)
     account.setNotificationLevel(saved.id, .all)
+    #expect(storage.computers.first?.notificationLevel == .all)
+    #expect(account.store(for: saved.id)?.computer.notificationLevel == .all)
+    account.setNotificationLevel(saved.id, .important)
     #expect(storage.computers.first?.notificationLevel == nil)
     #expect(account.store(for: saved.id)?.computer.notificationLevel == nil)
 }
@@ -503,6 +506,7 @@ func helloJSON(version: String, minApp: String? = nil, backends: String = "[]", 
     #expect(store.chat("dex").map(\.id) == ["notice", "local-pending"])
     #expect(store.chat("dex").last?.data.text == "My unsent message")
     store.saveCache()
+    BackgroundWrite.flush()
     let bytes = try Data(contentsOf: url)
     let cache = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
     #expect(cache["rev"] as? Int == 77)
@@ -579,6 +583,7 @@ func anUpdateKeepsTheCursorUnderTheSameSyncStamp(stamp: String, schema: String, 
     defer { store.retire() }
     func savedStamp() throws -> String? {
         store.saveCache()
+        BackgroundWrite.flush()
         return try (JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["stamp"] as? String
     }
     store.setActive(true)

@@ -215,6 +215,11 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             let group = if key == LimitKey::BackgroundNearLimit { tr("Near usage limit") } else { tr("Work without you") };
             format!("{group} · {}", tr(limit_text(key).1))
         }
+        Field::AgentMessaging => format!(
+            "{} · {}",
+            tr("Work without you"),
+            tr("The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.")
+        ),
         Field::WorktreeMode => tr(worktree_mode_text(f.worktree_mode).1).into_owned(),
         Field::ProjectSettings => [
             tr("Live links: edits in the project apply here. Off removes the links; the project's files stay."),
@@ -298,6 +303,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::SlowNearLimit => "Slow down near usage limit",
             Field::PauseNearLimit => "Pause bot-to-bot work near usage limit",
             Field::Limit(key) => limit_text(*key).0,
+            Field::AgentMessaging => "Allow the agent's own session messaging",
             Field::Permissions(Scope::Chat) => "Permissions",
             Field::Permissions(Scope::Threads) => "Threads' permissions",
             Field::Compaction(Scope::Chat) => "Summarize",
@@ -612,6 +618,9 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::ThreadWorktrees => {
                 put(buf, vx, y, vw, switch(f.thread_worktrees == Some(true)), t.text.patch(base));
             }
+            Field::AgentMessaging => {
+                put(buf, vx, y, vw, switch(f.agent_messaging == Some(true)), t.text.patch(base));
+            }
             Field::Permissions(scope) => {
                 put(buf, vx, y, vw, &format!("‹ {} ›", app.mode_choice(f, *scope).label), t.text.patch(base));
             }
@@ -714,7 +723,9 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::MaxThreads if matches!(f.max_threads, Some(Threads::AtMost(_))) => {
             "←→ unlimited / a number · type digits · tab next"
         }
-        Field::SlowNearLimit | Field::PauseNearLimit | Field::Limit(_) => "space on / off · tab next",
+        Field::SlowNearLimit | Field::PauseNearLimit | Field::Limit(_) | Field::AgentMessaging => {
+            "space on / off · tab next"
+        }
         Field::Skills => "←→ move · space toggle · i details · tab next",
         Field::Agent => "←→ change · ↵ install / sign in · tab next",
         Field::LoginProfile => "←→ change · ↵ add login profile · tab next",

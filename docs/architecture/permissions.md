@@ -18,8 +18,8 @@ which holds what the agent's processes can touch on the computer, whatever its m
 plan threads and `/side` questions (`Profile::PlanReadOnly`, `SideReadOnly`: nothing of the user's writable, Codync's
 data folder, credentials and shell rc files hidden) and outside apps' threads below Allow (`Profile::AppThread`,
 [below](#a-threads-level)). Inside it the agent's Codync MCP servers call the host with a token of their own
-(`sandbox::token_for`), bound to that thread and allowed only `chatCall`, `memoryCall`, `computerCall` and
-`computerTools` as that thread (`api::http::scoped`), so the agent can't change a bot or act as another one through
+(`sandbox::token_for`), bound to that thread and allowed only `chatCall`, `memoryCall`, `computerCall`,
+`computerTools` and `awaitAction` as that thread (`api::http::scoped`), so the agent can't change a bot or act as another one through
 them. A per-bot sandbox comes with its setting, off by default ([plan](../plans/codync-sandbox.md)).
 
 **A level is how far the user trusts one source (an app, a session, a cloud assistant, another computer, or this
@@ -114,8 +114,11 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
 - In a group the user made, a turn reads the room's words only as far as its hold covers them: what a held turn says
   there carries its hold (`data.level`, `Actor::add`), and a freer turn reads that such a message is there, never its
   words (`group::covers`), which wait for a turn held as strictly. A [conversation](../plans/conversations.md)'s side
-  session reads all of its conversation: every turn of it is held to the level the rules give the other side, read
-  again at each turn (`conversation::level`, `Actor::side_hold`), never per message.
+  session reads all of its conversation, every word: each turn of it is held to the level the rules give the other side,
+  read again at each turn (`conversation::level`, `Actor::side_hold`), and to the strictest level on the messages that
+  turn reads or quotes there (`group::raised`), the user's own turn too.
+- An answer by `message_bot`'s `replyTo` goes back at the level of the turn that gave it, a thread's as much as the side
+  session's (`Ceilings::answers_at`), and keeps that level on its message in the conversation.
 - Queued messages, reports and answers batch only when their holds match; a stricter message never joins or interrupts a
   freer running turn (`steer`: `Steer::Held`) and instead waits for its own held turn.
 - Before delivering a message that requires a ceiling, the host checks that the recipient's agent has a mode that can

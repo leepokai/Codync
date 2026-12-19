@@ -97,6 +97,10 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
         return None;
     }
     for cause in error.chain() {
+        // A refused option of the step's model, like a refused model: another agent may take it.
+        if let Some(f) = cause.downcast_ref::<crate::agent::bot::StartFailure>() {
+            return (f.kind == crate::agent::bot::StartKind::OptionRefused).then_some(Reason::ModelMissing);
+        }
         if let Some(f) = cause.downcast_ref::<Failure>() {
             return match f.kind {
                 FailureKind::NotSetUp | FailureKind::Timeout | FailureKind::Exited | FailureKind::StartRace => {

@@ -1585,7 +1585,7 @@
   "Icon with badge": "Значок с меткой",
   "Show each bot's agent picture, or keep your icon large with the agent's logo in the corner.": "Показывать только картинку агента каждого бота или оставить ваш значок большим, а логотип агента в углу.",
   " · undone": " · отменено",
-  ", over the {cap} cap": ", больше лимита {cap}",
+  ", over the recommended {cap}": ", больше рекомендуемых {cap}",
   "A deleted bot": "Удалённый бот",
   "A persistent workspace allocated for this bot": "Постоянная рабочая папка этого бота",
   "About {name}": "О {name}",
@@ -2768,6 +2768,8 @@
   "Hold background work near usage limit": "Задерживать фоновую работу у лимита использования",
   "Near the agent's usage limit, dreaming, the lead's scheduled check-ins and watchdog wake-ups wait. Off: they run at any usage.": "Когда использование агента близко к лимиту, сны, плановые проверки ведущего и пробуждения watchdog ждут. Выкл.: выполняются при любом использовании.",
   "Limit waiting requests to bots": "Ограничить ожидающие запросы к ботам",
+  "Allow the agent's own session messaging": "Разрешить агенту собственные сообщения между сессиями",
+  "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.": "Агент может своими инструментами отправлять сообщения другим своим сессиям на этом компьютере в обход Codync, и вы их не увидите. Выкл.: боты и потоки общаются только через Codync.",
   "Refuse the bot's requests to other bots while this many wait to start.": "Отклонять запросы бота другим ботам, пока столько ждут начала.",
   "From thread {name}": "Из треда «{name}»",
   "From {app}": "От {app}",
@@ -2843,6 +2845,7 @@
   "Saved. MEMORY.md is over its size; dreaming will move detail into notes.": "Сохранено. MEMORY.md превышает размер; при упорядочивании памяти подробности переедут в заметки.",
   "Saved. This line is long for MEMORY.md.": "Сохранено. Строка длинновата для MEMORY.md.",
   "Saved. This note is over 2,000 tokens.": "Сохранено. В заметке больше 2 000 токенов.",
+  "Saved. This note has no description: add one saying when to read it.": "Сохранено. У этой заметки нет описания: добавьте его, чтобы было ясно, когда её читать.",
   "This changed meanwhile, so nothing was saved. It shows as it is now.": "За это время это изменилось, поэтому ничего не сохранено. Показано как есть сейчас.",
   "No bot or dreaming will write it back.": "Ни бот, ни упорядочивание памяти не запишут это снова.",
   "Delete this note?": "Удалить эту заметку?",
@@ -2987,7 +2990,7 @@
   "From conversation {name}": "Из беседы {name}",
   "{used} of {cap}": "{used} из {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "Удалённые строки забываются: ни бот, ни Dreaming не запишут их снова.",
-  "{tokens} tokens, over the {cap} cap": "Токенов: {tokens}, больше лимита {cap}",
+  "{tokens} tokens, over the recommended {cap}": "Токенов: {tokens}, больше рекомендуемых {cap}",
   "Messaged": "Написано",
   "Message from": "Сообщение от",
   "{count} messages with": "Сообщений: {count} —",
@@ -3057,5 +3060,7 @@
   "Trusted": "Доверенная",
   "Not trusted": "Не доверенная",
   "trusts": "доверять",
-  "The answer didn't reach the computer. Try again.": "Ответ не дошёл до компьютера. Попробуйте ещё раз."
+  "The answer didn't reach the computer. Try again.": "Ответ не дошёл до компьютера. Попробуйте ещё раз.",
+  "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Уведомления Windows для Codync отключены, поэтому они не появляются. Включите их в параметрах Windows.",
+  "Open Windows Settings": "Открыть параметры Windows"
 }

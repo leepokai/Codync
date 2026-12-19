@@ -84,7 +84,10 @@ desktop `views/bots/Limits.tsx`; the terminal UI's bot form has the fields after
 turning one on or off and ←→ moving its number). It has two groups: **Near usage limit** (the usage brakes) and
 **Work without you** (the runaway brakes). Each brake is a switch with its line, and while it's on a stepper (Starts
 at, At most, Every) unfolds under it. A host without a brake sends no field for it, and the card shows only the
-brakes the host has. The group editor has the same card with the group's two limits; the Network page (phones: the
+brakes the host has. Last in Work without you, **Allow the agent's own session messaging** (`agentMessaging`, a flat
+field, off by default) is a switch with no number, shown only for an agent that has its own messaging between
+sessions Codync can close (`null` otherwise): [bot
+collaboration](bot-collaboration.md#the-agents-own-session-messaging). The group editor has the same card with the group's two limits; the Network page (phones: the
 Network sheet) has one with the session wake-up limit.
 
 Usage brakes (flat fields on the bot's row; percents 50 to 95 in steps of 5, `store::BRAKE_PERCENTS`, `BRAKE_STEP`):
@@ -160,7 +163,7 @@ host-wide cap of 64 waiting bot requests is gone: only this computer's own bots 
 | Cursor | the saved login, then its dashboard service ([Cursor usage](marketplace.md#cursor-usage)) | a real login |
 | GitHub Copilot | `account.getQuota` on `copilot --headless --stdio` | a real login |
 | Hermes Agent | `hermes usage --json` | source only: this provider had no account reading |
-| Grok Build | the `x.ai/billing` ACP extension | the 1.0.75 binary's strings; no login |
+| Grok Build | the `x.ai/billing` ACP extension (`_x.ai/billing` on 1.0.117) | the 1.0.75 binary's strings; 1.0.117's sign-in refusal on an API key in the [upstream check](../guides/test-stack.md#upstream-agents); no login |
 | Auggie | `auggie account status --json` | the 0.36.0 source; no login |
 | Kilo | `kilo profile --json`, the dollar balance as a note | the 7.8.18 source; no login |
 | Amp, Junie, Kimi Code, Kiro CLI, Mistral Vibe, oh-my-pi, OpenCode | their own commands, logs or files (each reader's header) | as each says |
@@ -189,7 +192,7 @@ The report is Markdown meant for people, so an update can change it; `parse` is 
 
 ### Failures
 
-`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity's `/usage`, Grok Build, Copilot) or read a CLI's JSON report (Antigravity's `agy usage --json`, Hermes, Auggie, Kilo), and for each Antigravity login profile on its own (`ProfileApp` reports under the profile's key, as the same `agent`): a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Nothing printed, or a CLI's words for being signed out, isn't a failure. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
+`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity's `/usage`, Grok Build, Copilot) or read a CLI's JSON report (Antigravity's `agy usage --json`, Hermes, Auggie, Kilo), and for each Antigravity login profile on its own (`ProfileApp` reports under the profile's key, as the same `agent`): a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Nothing printed, or a CLI's words for being signed out, isn't a failure. Nor is a reading that stops where it was expected to: a session that doesn't offer the usage command (`no_command`), or an agent that refuses with its sign-in error, signed out or on an API key with no plan (`signed_out`: Antigravity's session, Grok Build's billing request, Copilot's quota). Those go out as `usage_read_skipped`, once per run and reason. `agy usage --json` gets 45 s, as it asks Google twice. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
 
 ### Copilot's log files
 

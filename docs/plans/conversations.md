@@ -234,6 +234,10 @@ held for every turn, not per turn. An app's own thread still drops to Ask where 
 **Decided**: the user's words in a conversation are a turn of the side session they write to, held like the rest. The
 composer there says so under the box ("You type at Ask here") with a link to the bot's private chat.
 
+A message in the conversation may itself be held further than the conversation is: its writer's turn had read a third
+party's words under Ask. It keeps that level, and the turn that reads or quotes it, the user's own included, is held to
+it and reads every word. An answer by `replyTo` carries the level of the turn that gave it, a thread's included.
+
 ## Conclusions
 
 **Decided** (「結論 summary 要回傳到原本的主聊天的部分」): when a conversation settles, each side of this computer hands

@@ -34,7 +34,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Test cloud computers (Codync Cloud), isolated per worktree or on the persistent Dev | [Cloud computer testing](guides/cloud-computer-testing.md) |
 | Configure dev/main or deploy the services | [Environments and deployment](guides/environments-and-deployment.md) |
 | Run the host on a Linux server or cloud VM | [Linux servers](guides/linux-servers.md) |
-| Reproduce or check something on Windows (UTM VM) | [Windows testing](guides/windows-testing.md) |
+| Reproduce or check something on Windows (CI's Windows runner, or the optional UTM VM) | [Windows testing](guides/windows-testing.md) |
 | Test on a real second computer (build and install Codync Dev on the Mac mini) | [Mac mini testing](guides/mac-mini-testing.md) |
 | Test codync-network locally (crate tests and two daemons, Mac and Lima VM) | [codync-network testing](guides/codync-network-testing.md) |
 | Triage issues and PRs against the roadmap | [Roadmap maintenance](guides/roadmap-maintenance.md) |
@@ -100,7 +100,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Personal agent: daily and project work](plans/personal-agent-experience.md) (the roadmap's first milestone; in progress) and [bots, projects and threads](plans/bots-projects-threads.md) (built; open questions left)
 - [Learning from DeepSeek's Super-agent](plans/superagent-lessons.md) (built except §2; §4 built, then reverted)
 - [Idle stop and the prompt cache](plans/idle-and-prompt-cache.md) (partly built)
-- [Host handoff state](plans/host-handoff-state.md) (the database as the source of truth for what a restarted host takes over: every in-memory field classified, approval cards as stored actions, a kill-and-restart harness; approved, phases 0–1 in progress)
+- [Host handoff state](plans/host-handoff-state.md) (the database as the source of truth for what a restarted host takes over: every in-memory field classified, approval cards as stored actions, a kill-and-restart harness; approved, phases 0, 1 and 2 built)
 - [Auto agent routing](plans/agent-auto-routing.md) (a decision model picks, per message, the first agent in the user's order that can handle it; a superset of fallbacks; decided, not built)
 - [Codync sandbox: plan](plans/codync-sandbox.md) (what isn't built: the per-bot Sandbox field, off by default, with Codync's or the agent's own sandbox; its writable folders (3a) and network allowlist proxy (3b); every decision, decided and open, in one list; spikes; parked items), with [how Codex, Gemini CLI and Antigravity sandbox their agents](plans/codync-sandbox-upstream.md) (per command or the whole agent, and what it means for the Bot Sandbox's network allowlist; research)
 - [Plan threads](plans/plan-threads.md) (a read-only thread that plans with the user and keeps the plan, turned into a working thread when the user agrees; built)

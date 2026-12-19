@@ -322,7 +322,6 @@ impl Screen {
     }
 
     /// The helper, for bots and for setting up; on macOS only while Remote screen is on.
-    #[cfg(any(unix, test))]
     fn link(&self) -> Result<Arc<Link>> {
         if cfg!(target_os = "macos") { self.viewer_link() } else { self.connected(|link| Ok(link.clone())) }
     }

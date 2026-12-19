@@ -232,8 +232,10 @@ fn change<T>(store: &Store, apply: impl FnOnce(&mut Vec<Profile>) -> Result<T>) 
 
 /// Adds each agent's login profiles to its entry of the agent list (`backends::list`): `loginProfiles`,
 /// `defaultLoginProfile` (the login the computer already has), `loginProfileSignIn` (how an account of it signs
-/// in: `terminal`, `browser`, or null for an agent that keeps one sign-in, which can still have API keys) and
-/// `loginKeys` (the variables its API key usually goes in).
+/// in: `terminal`, `browser`, or null for an agent that keeps one sign-in, which can still have API keys),
+/// `loginKeys` (the variables its API key usually goes in) and `defaultLogin` (whether that computer's own login is
+/// there to run on: signed in, or the CLI installed and not known to be signed out; the agent pickers list an agent's
+/// default login only then, so a registry agent nobody signed in to isn't offered).
 pub fn annotate(store: &Store, agents: &mut [Value]) {
     let (profiles, names) = (all(store), default_names(store));
     for agent in agents {
@@ -248,7 +250,13 @@ pub fn annotate(store: &Store, agents: &mut [Value]) {
             None => Value::Null,
         };
         agent["loginKeys"] = json!(accounts.map_or(&[][..], |a| a.login_keys));
+        agent["defaultLogin"] = default_login(agent).into();
     }
+}
+
+/// Whether agent entry `agent`'s own login (the computer's) is there to run on, as `defaultLogin` says.
+fn default_login(agent: &Value) -> bool {
+    agent["signedIn"] == true || (agent["installed"] == true && agent["signedIn"] != false)
 }
 
 /// A new profile of `kind` for `backend`, not signed in yet: an account with its slot ready for the agent's

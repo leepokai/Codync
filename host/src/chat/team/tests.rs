@@ -916,6 +916,39 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
     f.shutdown().await;
 }
 
+/// Stop drops a reply still waiting behind its conversation's turn: the sender's own chat hears it, unless the reply is
+/// held, as it came or by a row lowered while it waited. That chat is never held, and the conversation shows the reply.
+#[tokio::test]
+async fn stopping_the_conversation_sends_a_waiting_reply_home_unless_it_is_held() {
+    for (came, row, home) in [
+        (Access::Allow, access::Level::Allow, true),
+        (Access::Ask, access::Level::Allow, false),
+        (Access::Allow, access::Level::Ask, false),
+    ] {
+        let f = Fixture::new();
+        f.careful("a");
+        f.send_to("a", "BLOCK user work").await;
+        f.until(|| f.prompts_of("a").len() == 1).await;
+        let receipt = f.message("work").unwrap();
+        f.until(|| f.ended(&receipt, "completed")).await;
+        let notice = f.hub.store.unrelayed_replies().unwrap().remove(0);
+        f.send_to(&f.conversation(&receipt), "@a BLOCK in the room").await;
+        f.until(|| f.prompts_of("a").len() == 2).await;
+        let reply =
+            BotReply { outcome: Ok("late pong".into()), entry: Some(notice.id.clone()), ..BotReply::with_access(came) };
+        send_reply(&f.hub, "a", Some(&f.conversation(&receipt)), None, reply);
+        access::set_local(&f.hub.store, row).unwrap();
+        f.stop(&receipt);
+        std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+        f.until(|| f.hub.store.kv_get(&relaying_key(&notice.id)).is_none()).await;
+        f.until(|| f.idle("a")).await;
+        let heard = f.prompts_of("a").iter().any(|prompt| prompt.contains("late pong"));
+        assert_eq!(heard, home, "{came:?} under {row:?}: {:?}", f.prompts_of("a"));
+        assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
+        f.shutdown().await;
+    }
+}
+
 /// A conversation with a party held below Allow holds every turn of the bot's side session there, the user's own
 /// words included, and never the bot's private chat (docs/plans/conversations.md#the-one-rule).
 #[tokio::test]

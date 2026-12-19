@@ -27,6 +27,13 @@
   padding: 8px 14px;
 }
 
+/* A switch without its own label fills its row by default (.switch); here it keeps the track's width, so the
+   computer's name and each grant's words beside it get the rest. */
+.other-computer .switch {
+  flex: none;
+  width: auto;
+}
+
 .other-computer-grant {
   padding: 8px 14px;
 }

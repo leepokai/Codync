@@ -8,7 +8,7 @@
 use super::computers::{self, Row};
 use super::tools;
 use crate::hub::Hub;
-use crate::prompt::{Element, PatchKind, Tag};
+use crate::prompt::PatchKind;
 use crate::store::{BotConfig, Store};
 use serde_json::Value;
 
@@ -83,8 +83,8 @@ pub fn compacted(store: &Store, bot: &str, session: &str) {
 fn patch(before: &[Value], now: &[Value]) -> String {
     let lines: Vec<String> = now.iter().map(line).collect();
     let changes = changes(before, now);
-    let mut el = Element::new(Tag::WarmPatch)
-        .attr("kind", PatchKind::Computers)
+    let mut el = PatchKind::Computers
+        .element()
         .ours("The user's other computers, as they are now (use them with the remote tools):");
     // Computer names and folders are the user's and the other computer's words.
     el = el.data(&lines.join("\n"));

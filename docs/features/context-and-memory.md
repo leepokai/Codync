@@ -50,8 +50,14 @@ its own context and compacts it itself.
   which is not a reading, issue #496). The summary may drop what the conversation was told since the instructions, so
   that goes with the next message again: profile updates, the paragraphs the instructions predate, the memory files
   changed since, and memory switches. A harness that got its instructions in a message gets them again too.
-- **Profile edits mid-session** (name, description, skills, projects, the lead role) are sent once as an
-  `<agent_profile_update>` block appended to the next message, holding only the parts that changed. After that turn
+- **Warm patches.** Whatever changed since a session opened that it hasn't heard reaches it with its next message as
+  `<warm_patch kind="…">` elements, one per kind (`PatchKind`: `memory`, `memory_switch`, `profile`, `instructions`,
+  `computers`, `connectors`), never by rewriting its instructions or its tools, so the prompt cache holds. Each kind
+  keeps its own ledger, is said once once its turn went through, and again after a compaction; each patch that went
+  out is a `warm_patch` event (`agent`, `kind`), and `turn_finished` counts them in `patches`. Folding them back into
+  the instructions is the rebase ([warm patch and rebase](../plans/cold-rebase.md)).
+- **Profile edits mid-session** (name, description, skills, projects, the lead role) are sent once as a
+  `<warm_patch kind="profile">` appended to the next message, holding only the parts that changed. After that turn
   reaches the agent, the change is recorded in `snapshot.announced`; a compaction sets that back to what the
   instructions say, so the change is sent once more.
   Claude taking a session up again after its agent stopped while idle gets the same frozen prompt back, so what it
@@ -59,7 +65,8 @@ its own context and compacts it itself.
   the move from the old memory) resets `announced`.
 - **Paragraphs a frozen prompt predates.** A session whose instructions were rendered before a host update added a
   paragraph or changed it (`context::Missing`: that the user's settings come first; in the bot's own chat also the
-  Messages paragraph, follow-ups, the box) is told each missing paragraph once, appended to its next message, and
+  Messages paragraph, follow-ups, the box) is told the missing paragraphs once, in one `<warm_patch
+  kind="instructions">` appended to its next message, and
   `snapshot.told` records it once that turn went through; a compaction starts the list over, so it is told once more. The box's one line (`work::EACH_TURN`) still goes with every message in the bot's own chat on a known
   harness. `turn_finished` reports `context_bytes` and `reminders` for each turn.
 - **Said once.** The `chat` server of a bot's own sessions and of its chats in groups only points to the Messages
@@ -128,13 +135,14 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   thread on a handed-out task, told the task alone, gets the index of its bot's notes (its project's first) but not
   its `MEMORY.md`. It doesn't change for a memory change, so the prompt cache holds: every
   change (the bot's, another bot's in "yours", dreaming's, an edit on the computer) reaches each session of the
-  bots that see it on its next message as one line in a `<memory_update>`, naming the files that changed and never
+  bots that see it on its next message as one line in a `<warm_patch kind="memory">`, naming the files that changed and never
   their content (`Memory updated: shared MEMORY.md, your travel.md. Read the file if it matters now.`, at most five
   named); the opening tells the bot to read them when they matter. When the revision moved but no file the session
   sees changed (another bot's own memory), nothing is said (`memory_notice` `outcome: unchanged`). A session that
   opened before the bot's first memory change is told what changed after it (`memory.base.<bot>`). When the user turns
-  the shared memory on or off for a bot, each of its sessions is told so in one line on its next message
-  (`memory::shared_switched`), as its instructions still say otherwise. The session whose
+  the shared memory on or off for a bot, each of its sessions is told so in one line on its next message, in a
+  `<warm_patch kind="memory_switch">` (`memory::shared_switched`; the other memory switches go the same way), as its
+  instructions still say otherwise. The session whose
   own change it was isn't told. A ledger in `kv` keeps, per session, the revision its opening holds and the one it
   has heard; after a compaction the second falls back to the first, so whatever is newer is told again, and so are the
   switches (`memory.switched.<bot>.<session>`). Taking a session up again never moves what it heard back: its
@@ -516,9 +524,22 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - Stop sends `session/cancel`; an agent still running 15 seconds later is stopped (it resumes its session on
   the next turn). A Stop that Kilo obeys but doesn't answer ends after about a second instead
   ([Kilo](../upstream-agents/kilo.md)). `session/new`, `session/load` and `session/resume` get three minutes before the agent is
-  stopped. Connector or computer changes restart an agent that can resume sessions before its next turn; one
-  that can't keeps its session, and its next new session gets them. An edit to a connector the bot has on restarts
-  that one too, once its turn ends, told the conversation so far ([connector credentials](connector-credentials.md)).
+  stopped. Computer changes, and a connector turned off, restart an agent that can resume sessions before its next
+  turn; one that can't keeps its session, and its next new session gets them. A connector turned on (or back after a
+  pause) restarts it the same way on an agent that defers its MCP tools behind tool search (Claude Code: it tells the
+  model of the new tools itself, and the cached prefix stays), or once the session's cache is gone; on an agent that
+  loads its tools upfront while the cache is warm, there is no restart: a `<warm_patch kind="connectors">` says the
+  connector is on and its tools arrive after the conversation is next summarized: after any compaction, a session
+  whose servers differ from the current ones restarts into them before its next turn (`agent::bot::tools_change`,
+  `market::told`). A connection the bot asked for (`request_connection`) comes at once on every agent. An edit to a
+  connector the bot has on restarts that one too, once its turn ends, told the conversation so far ([connector
+  credentials](connector-credentials.md)).
+- **Warm reopen.** An agent stopped while its session's cache still holds (its idle stop, a crash, a host restart)
+  reopens the session with the MCP servers it opened with (`context.servers.<bot>.<session>`: each server's name and
+  Codync's own arguments, never a port or token; ports and tokens filled in fresh, a project server's own command as
+  its `.mcp.json` says now), not the set as it is now: a server added since waits, and one taken away never comes
+  back. A session whose cache is gone (its TTL's upper bound passed, [live TTL](../plans/cold-rebase.md#live-ttl)),
+  or a restart it is due for, opens with the current set; an unknown TTL counts as warm (`agent::bot::opened_servers`).
 - *New session* (`newSession`, from the bot's menu after a confirm, or `/new` sent alone in its chat with none,
   `via: "command"`; never a group's) cancels the running turn as Stop does (tasks that
   turn added to the event box are dropped) but keeps the queue: waiting messages and follow-ups run in the new

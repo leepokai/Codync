@@ -85,11 +85,8 @@ tags! {
     Ledger => "ledger",
     /// What was said while an agent was away, when it comes back.
     CatchUp => "catch_up",
-    /// The bot's memory files changed.
-    MemoryUpdate => "memory_update",
-    /// The bot's name, description or role changed.
-    AgentProfileUpdate => "agent_profile_update",
-    /// What changed since the session's instructions, at a turn's start, its `kind` saying what it is about.
+    /// What changed since the session's instructions, with a turn's message, its `kind` saying what it is about
+    /// (`PatchKind`): memory, the profile, instructions, computers, connectors.
     WarmPatch => "warm_patch",
     /// A thread's folder on another computer: its instruction files and skills, as that computer has them.
     RemoteProjectInstructions => "remote_project_instructions",

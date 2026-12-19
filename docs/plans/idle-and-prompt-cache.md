@@ -68,7 +68,7 @@ design turns on:
   behaves exactly like the CLI's. So for Claude the intent is "stopping doesn't cost the cache", to be confirmed on
   the adapter Codync runs (open question 1).
 - **Codync's own part** is built to hold: the opening is frozen per session and memory changes arrive as a
-  `<memory_update>` on the next message ([context and memory](../features/context-and-memory.md)), so a resume
+  `<warm_patch kind="memory">` on the next message ([context and memory](../features/context-and-memory.md)), so a resume
   doesn't change what Codync put in the prefix.
 - **Codex** keeps its own rollout and resends it on resume; whether the instructions it rebuilds match byte for byte
   is unknown.

@@ -40,6 +40,7 @@ mod lifecycle;
 mod model_refused;
 mod modes;
 mod opencode_logins;
+mod opened_servers;
 mod queue;
 mod recall;
 mod rewind;
@@ -50,10 +51,11 @@ mod steer;
 mod tool_entry;
 mod tool_input;
 pub(crate) mod tool_label;
+mod tools_change;
 mod turn;
 mod updates;
 
-pub use cmd::{Cmd, StartedBy};
+pub use cmd::{Cmd, Refresh, StartedBy};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::{
@@ -161,6 +163,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_call: None,
         turn_memory_revision: String::new(),
         turn_told: Vec::new(),
+        turn_patches: Vec::new(),
         told: None,
         turn_reminders: 0,
         turn_context_bytes: 0,
@@ -484,6 +487,9 @@ struct Actor {
     /// each kept as told under its key once its prompt went out.
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     turn_told: Vec<(String, String)>,
+    /// The warm patches this turn's prompt carries, by kind (`warm_patch`, and `turn_finished`'s `patches`).
+    #[handoff(derived = "not handed over: the turn's report counts none")]
+    turn_patches: Vec<crate::prompt::PatchKind>,
     /// The paragraphs its instructions predate that this turn's prompt told, recorded once the turn went through.
     #[handoff(derived = "recorded once the prompt went out, before a hand-over can happen")]
     told: Option<(Snapshot, Vec<crate::chat::context::Missing>)>,
@@ -1139,6 +1145,7 @@ for line in sys.stdin:
             turn_call: None,
             turn_memory_revision: String::new(),
             turn_told: Vec::new(),
+            turn_patches: Vec::new(),
             told: None,
             turn_reminders: 0,
             turn_context_bytes: 0,

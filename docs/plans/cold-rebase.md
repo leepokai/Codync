@@ -10,7 +10,7 @@ action, the rebase, run by one condition: the bot at rest, something to fold, an
 
 | Term | Meaning |
 |---|---|
-| **warm patch** | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory index, profile, computers, connectors, settings) reaches the agent only as a note appended at the start of its next turn. A note is one `<warm_patch kind="…">` element built by `host/src/prompt`. The system prompt and tool list stay byte for byte as the cache holds them. |
+| **warm patch** | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory index, profile, computers, connectors, settings) reaches the agent only as a note with its next message: memory, memory switches, computers and connectors before the message, the profile and the instructions after it. A note is one `<warm_patch kind="…">` element built by `host/src/prompt`. The system prompt and tool list stay byte for byte as the cache holds them. |
 | **rebase** | The one action that rebuilds what was fixed at session start: always the same sequence: the agent's own compaction (its compact command, `codync_agent::compaction::command`) with everything old unchanged, then the agent stopped and started with the latest system prompt, Codync instructions and MCP server set, resuming the session, and the next message carrying the latest instructions marked as replacing; for an agent with no compact command, a new session seeded with a summary (Codync's carry). The warm patches since are folded in, and the session's ledgers are reset to the new opening. The same for every agent. |
 | **rebase condition** | When the rebase runs: the bot at rest, something to fold (a warm patch other than memory, or a context past the idle-compaction size), and the cache about to expire (past `warm_for` minus five minutes) or already gone (past `cold_after`). Checked whenever its inputs change, and run at the first moment it holds: before the cache expires where the bot sits idle, else before the next turn. It replaces idle compaction. |
 | **cache expiry** | When the provider drops the cached prefix: the session's last model call plus the TTL of what that call wrote ([live TTL](#live-ttl)). A hit refreshes the TTL on every provider that documents one, so the last call counts, not the first. |
@@ -74,8 +74,8 @@ rebase runs, and `mark_applied` is set only then.
 Every change to what a session opened with goes one way: appended while the cache is warm, folded in by the rebase
 when one condition holds. One check, one code path.
 
-1. **Warm patch, always first.** Every change since the session's opening that it hasn't heard goes in front of the
-   next message as `<warm_patch>` elements, one per kind. The prompt and tool list stay as the session opened with
+1. **Warm patch, always first.** Every change since the session's opening that it hasn't heard goes with the next
+   message as `<warm_patch>` elements, one per kind: memory, memory switches, computers and connectors before the message, the profile and the instructions after it. The prompt and tool list stay as the session opened with
    them.
 2. **Rebase when all three hold:**
    - the bot is [at rest](#at-rest);
@@ -454,9 +454,23 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
 3. **What the switch says**: the *Compact while idle* row says what runs: "On · Codync runs <agent>'s own /compact"
    (or "a new session with a summary"), "Off", and "From your agent's settings" where the user's own config decides
    ([settings](#compact-while-idle)), on every client and the website.
-4. **Warm patch**: `Tag::WarmPatch` and `PatchKind`, the existing notes moved onto it, ledgers for computers and
-   connectors (sharing the shape with the remote thread's `computers`), and a warm reopen sending the server set
-   the session opened with.
+4. **Built: warm patch**: `Tag::WarmPatch` and `PatchKind`, the existing notes moved onto it (`<memory_update>`,
+   `<agent_profile_update>` and the `codync_note kind="instructions"` resend are gone; the words inside are the
+   same, and each note kept its place before or after the message), ledgers for computers and connectors
+   (`market::told`: what the session opened with, what it heard since), a warm reopen sending the server set the
+   session opened with (`agent::bot::opened_servers`, `context.servers.<bot>.<session>`), and decision 1 for
+   connectors in `Cmd::Reconfigure` and `Cmd::RefreshTools` (`agent::bot::tools_change`: turned off or asked for,
+   now; turned on or back, now on an agent that defers its tools or once the cache is cold, else a warm patch).
+   Analytics: `warm_patch`, `turn_finished` `patches`. Left for phase 5: `settings` (named, never sent: rows 15, 16
+   and 18 still restart), the other tool rows "as 7" (computer use, team management, project links, Codync's
+   memory, Composio) still restart at once, and a project server's own command and arguments after `--` are read
+   from its `.mcp.json` on a warm reopen (recording them could keep its secrets). Until the rebase lands, every
+   compaction of a session (Codync's or the agent's own) brings what waits: before its next turn, a session whose
+   recorded server set differs from the current one restarts into the same session with the current set
+   (`Actor::servers_after_compaction`, marked by `opened_servers::compacted`); the summary already rewrote the
+   history, so that reopen is cheap, and the recorded set becomes the current one. A connector turned on for an
+   upfront agent while warm therefore says "its tools arrive after this conversation is next summarized", and they
+   do. The rebase absorbs this step.
 5. **Rebase**: the one sequence (`context::rebase`: compact in the session as it opened, stop, start with the current
    launch settings and resume by `session/resume` first, the next message's replacing `<bot_profile>`; or a fresh
    session with the summary), its one condition checked on every input (the idle tick, turn, background

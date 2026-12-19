@@ -39,6 +39,8 @@ pub enum NoteKind {
     InThread,
     /// Where a thread's changes are: the git worktree it works in.
     Worktree,
+    /// Where a thread works on another computer: its folder there, or the worktree made there for it.
+    RemoteFolder,
     /// The end of a turn of task reports.
     TaskReports,
     /// The end of a turn of `message_bot` replies.
@@ -69,6 +71,7 @@ impl NoteKind {
             Self::PickedUp => "picked_up",
             Self::InThread => "in_thread",
             Self::Worktree => "worktree",
+            Self::RemoteFolder => "remote_folder",
             Self::TaskReports => "task_reports",
             Self::BotReplies => "bot_replies",
             Self::Network => "network",

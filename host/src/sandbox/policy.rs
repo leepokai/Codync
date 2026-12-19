@@ -85,6 +85,14 @@ const SHELL_RC: &[&str] = &[
     "Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1",
 ];
 
+/// What no sandboxed agent, and no other computer's bot (`remote_work::paths`), may read under `home`: the
+/// credentials and the shell startup files.
+pub(crate) fn private_paths(home: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = CREDENTIALS.iter().map(|p| home.join(p)).collect();
+    paths.extend(shell_rc(home, dirs::document_dir(), std::env::var_os("ZDOTDIR")));
+    paths
+}
+
 /// Where `SHELL_RC` is: under `home`, PowerShell's profiles also under the real Documents folder `documents` (`OneDrive`
 /// can move it out of the home), zsh's files also under `zdotdir` (`ZDOTDIR`) when set.
 fn shell_rc(home: &Path, documents: Option<PathBuf>, zdotdir: Option<std::ffi::OsString>) -> Vec<PathBuf> {
@@ -190,6 +198,44 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
             policy.writable.push(git);
         }
         policy.writable.push(cwd);
+    }
+    policy
+}
+
+/// The policy a command of another computer's bot runs under here (`remote_work::shell`): the granted `folders` (and
+/// the `.git` their commits go to) writable beside the temp folders, what git and editors run from them later locked,
+/// Codync's data folder, the credentials, the shell startup files and the container sockets hidden; network on.
+pub(crate) fn remote_shell(folders: &[PathBuf]) -> Policy {
+    let data = crate::service::data_dir();
+    let home = dirs::home_dir().unwrap_or_default();
+    let mut policy = Policy::read_only();
+    policy.network = Network::On;
+    policy.env = EnvFilter::secrets();
+    policy.hidden.push(data);
+    policy.hidden.extend(private_paths(&home));
+    #[cfg(unix)]
+    policy.hidden.extend(DAEMON_SOCKETS.iter().map(PathBuf::from));
+    policy.hidden.extend(HOME_DAEMON_SOCKETS.iter().map(|p| home.join(p)));
+    policy.hidden.extend(runtime_dirs());
+    policy.readable.extend(SSH_READABLE.iter().map(|p| home.join(p)));
+    if let Ok(exe) = std::env::current_exe() {
+        policy.readable.push(exe);
+    }
+    for folder in folders {
+        let dot_git = folder.join(".git");
+        policy.locked.extend(footprint::project_locked(folder).into_iter().filter(|p| !p.starts_with(&dot_git)));
+        if let Some(git) = git_dir(folder) {
+            policy.locked.extend(footprint::project_locked(&git));
+            policy.locked.push(git.join("modules"));
+            policy.writable.push(git);
+        }
+        policy.writable.push(folder.clone());
+    }
+    for folder in folders {
+        // A config git can't read leaves its hooks and config locked whole.
+        if lock_git(&mut policy, folder).is_err() {
+            policy.locked.extend(["hooks", "config"].map(|p| folder.join(".git").join(p)));
+        }
     }
     policy
 }

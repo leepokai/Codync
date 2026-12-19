@@ -28,8 +28,14 @@ const WAIT_REPLY: Duration = Duration::from_secs(crate::chat::team::mailbox::WAI
 
 /// Codync's own MCP servers, by the name a session knows each by (`Actor::mcp_servers` picks the ones a bot gets). No
 /// other server of the session (a project's, `agent::project_settings`) takes one of these names.
-pub(crate) const BUILTIN_SERVERS: [&str; 9] =
-    ["connectors", "chat", "team", "manage", "memory", "routines", "workflows", "computer", "composio"];
+pub(crate) const BUILTIN_SERVERS: [&str; 10] =
+    ["connectors", "chat", "team", "manage", "memory", "routines", "workflows", "computer", "composio", "remote"];
+
+/// The `codync-host mcp` subcommand that serves built-in server `name`: its own name, but `remote`'s
+/// (`mcp remote` is a remote connector's).
+pub(crate) fn subcommand(name: &str) -> &str {
+    if name == "remote" { "remote-work" } else { name }
+}
 
 /// ACP `McpServer` for `codync-host mcp <args…> --port <port>`. Its env names the data directory, where the token
 /// is: some agents start MCP servers with a filtered environment (Hermes keeps only PATH, HOME and a few more), so a
@@ -58,6 +64,8 @@ pub enum Server {
     Composio,
     /// For coding agents' sessions on this computer that aren't Codync bots (`bot` is empty).
     Network,
+    /// `remote`: the bot's tools on the user's other computers.
+    RemoteWork,
 }
 
 const INSTRUCTIONS: &str = "Operate this computer's apps like a person would, in the background where you can: \
@@ -142,6 +150,9 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
         Server::Memory => ("codync-memory", crate::chat::memory::INSTRUCTIONS.to_owned(), crate::chat::memory::tools()),
         Server::Composio => {
             ("codync-composio", crate::market::composio::INSTRUCTIONS.to_owned(), crate::market::composio::tools())
+        }
+        Server::RemoteWork => {
+            ("codync-remote", crate::remote_work::tools::INSTRUCTIONS.to_owned(), crate::remote_work::tools::tools())
         }
         // The one server agents that aren't bots add as `codync` (the cloud connector's name too); more tools join it.
         Server::Network => {
@@ -426,6 +437,14 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Manage => ("manageCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30)),
         Server::Memory => ("memoryCall", Duration::from_mins(2)),
         Server::Composio => ("composioCall", Duration::from_mins(2)),
+        Server::RemoteWork => {
+            let args = params.get("arguments").cloned().unwrap_or_default();
+            (
+                "remoteCall",
+                crate::remote_work::home::timeout(params["name"].as_str().unwrap_or_default(), &args)
+                    + Duration::from_secs(30),
+            )
+        }
         // A session may wait for its mail, or on a thread.
         Server::Network if params["name"] == "check_inbox" || params["name"] == "thread_wait" => {
             ("agentCall", WAIT_REPLY)
@@ -454,8 +473,10 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
             match r.json::<Value>().await {
                 Ok(v) if ok => {
                     return match server {
-                        Server::Computer if v["isError"] == true => json!({"content": v["content"], "isError": true}),
-                        Server::Computer => json!({"content": v["content"]}),
+                        Server::Computer | Server::RemoteWork if v["isError"] == true => {
+                            json!({"content": v["content"], "isError": true})
+                        }
+                        Server::Computer | Server::RemoteWork => json!({"content": v["content"]}),
                         // A task (the Tasks extension) is the call's whole answer.
                         Server::Network if v["resultType"] == "task" => v,
                         Server::Chat

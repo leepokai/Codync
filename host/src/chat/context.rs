@@ -281,6 +281,11 @@ doesn't widen where you may work, your permissions or your Codync settings.";
 
 const OTHER_COMPUTERS: &str = "The user's other computers and their bots are reached through Codync's network. To see, ask or hand work to a bot or Codync on another computer, use list_bots and message_bot (ids like name@computer), not SSH, remote shells or your engine's own agent and session tools, which only see this computer. Use SSH only when the user asks for it or the request is about that computer's files or system rather than its bots.";
 
+/// The bots of the user's other computers, and working on those computers themselves.
+fn other_computers() -> String {
+    format!("{OTHER_COMPUTERS}\n\n{}", crate::remote_work::notice::brief())
+}
+
 /// The instructions of a session of `cfg`, a bot or one of its threads, rendered live.
 pub fn render(store: &Store, cfg: &BotConfig) -> String {
     if cfg.is_group_chat() {
@@ -384,7 +389,7 @@ fn render_bot(store: &Store, cfg: &BotConfig, conversations: &str) -> String {
         section("The user's settings come first", PRECEDENCE),
         section("Messages", &crate::chat::outbox::instructions(false)),
         section(heading, conversations),
-        section("Other computers", OTHER_COMPUTERS),
+        section("Other computers", &other_computers()),
         section("Workspace", &workspace(cfg)),
         section("Long-running programs", crate::dev_servers::BRIEF),
         section("Coming back later", crate::routines::BRIEF),
@@ -432,9 +437,10 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
     if !source.own() {
         sections.push(section("Coming back later", crate::routines::BRIEF));
     }
-    if matches!(source, Source::Routine { .. }) {
-        sections.push(section("Other computers", OTHER_COMPUTERS));
-    }
+    // Every thread may work on another computer (its folder may be there), a routine's run also reaches other bots.
+    let computers =
+        if matches!(source, Source::Routine { .. }) { other_computers() } else { crate::remote_work::notice::brief() };
+    sections.push(section("Other computers", &computers));
     // Told the task alone, it still gets the bot's notes by name, its task's project's first: what was learned on
     // earlier tasks.
     let notes = (!as_bot && crate::chat::memory::on_as_saved(store, cfg)).then(|| {
@@ -679,10 +685,11 @@ mod tests {
             text.starts_with(&(Tag::CodyncInstructions.open() + "\n# Your task\n\nYou are doing one task")),
             "{text}"
         );
-        for absent in ["Fixer", "Description:", "add_task", "# Other conversations", "# Messages", "# Other computers"]
-        {
+        for absent in ["Fixer", "Description:", "add_task", "# Other conversations", "# Messages", OTHER_COMPUTERS] {
             assert!(!text.contains(absent), "{absent} in: {text}");
         }
+        // Its folder may be on another computer: the remote tools are named, the same for every thread.
+        assert!(text.contains(&crate::remote_work::notice::brief()), "{text}");
         assert!(text.contains("# Workspace\n\nYou work in /tmp."), "{text}");
         assert!(text.contains(crate::dev_servers::BRIEF), "it may start dev servers");
         assert!(

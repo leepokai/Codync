@@ -2,8 +2,8 @@
 //! and keyframe requests, once connected and every 5 seconds after. `webrtcbin` has no frame rate or size.
 
 use crate::Helper;
+use codync_screen_protocol::{Notification, Sample};
 use gst::prelude::*;
-use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,9 +11,12 @@ use std::time::Duration;
 pub(super) fn watch(helper: Arc<Helper>, id: String, peer: gst::Element) {
     tokio::spawn(async move {
         while helper.sessions.is_live(&id, &peer).await {
-            if let Some(mut sample) = sample(&peer).await {
-                sample["session"] = json!(id);
-                if helper.notify("stats", sample).is_err() {
+            if let Some(sample) = sample(&peer).await {
+                let (session, sample) = (id.clone(), Box::new(sample));
+                if helper
+                    .notify(&Notification::Stats { session, sample })
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -22,7 +25,7 @@ pub(super) fn watch(helper: Arc<Helper>, id: String, peer: gst::Element) {
     });
 }
 
-async fn sample(peer: &gst::Element) -> Option<Value> {
+async fn sample(peer: &gst::Element) -> Option<Sample> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let promise = gst::Promise::with_change_func(move |reply| {
         let _ = tx.send(reply.ok().flatten().map(ToOwned::to_owned));
@@ -36,7 +39,7 @@ async fn sample(peer: &gst::Element) -> Option<Value> {
 }
 
 /// The host's fields from one `get-stats` reply.
-pub(crate) fn read(report: &gst::StructureRef) -> Value {
+pub(crate) fn read(report: &gst::StructureRef) -> Sample {
     use gst_webrtc::WebRTCStatsType as Type;
     let all: Vec<gst::Structure> = report
         .iter()
@@ -51,47 +54,29 @@ pub(crate) fn read(report: &gst::StructureRef) -> Value {
         all.iter()
             .find(|s| s.get::<String>("id").ok().as_deref() == Some(&id))
     };
-    let mut out = Map::new();
-    let mut put = |key: &str, value: Option<Value>| {
-        if let Some(value) = value {
-            out.insert(key.into(), value);
-        }
-    };
+    let mut out = Sample::default();
     // webrtcbin keeps a candidate pair only for the selected one.
     if let Some(pair) = of(Type::CandidatePair) {
         if let Some(local) = by_id(text(pair, "local-candidate-id")) {
-            put("localType", text(local, "candidate-type").map(Value::from));
-            put("localAddress", text(local, "address").map(Value::from));
-            put(
-                "localProtocol",
-                text(local, "relay-protocol")
-                    .or_else(|| text(local, "protocol"))
-                    .map(Value::from),
-            );
+            out.local_type = text(local, "candidate-type");
+            out.local_address = text(local, "address");
+            out.local_protocol = text(local, "relay-protocol").or_else(|| text(local, "protocol"));
         }
         if let Some(remote) = by_id(text(pair, "remote-candidate-id")) {
-            put(
-                "remoteType",
-                text(remote, "candidate-type").map(Value::from),
-            );
-            put("remoteAddress", text(remote, "address").map(Value::from));
+            out.remote_type = text(remote, "candidate-type");
+            out.remote_address = text(remote, "address");
         }
     }
     if let Some(rtp) = of(Type::OutboundRtp) {
-        put("packetsSent", number(rtp, "packets-sent"));
-        put("pli", number(rtp, "pli-count"));
+        out.packets_sent = number(rtp, "packets-sent");
+        out.pli = number(rtp, "pli-count");
     }
     if let Some(rr) = of(Type::RemoteInboundRtp) {
-        put("packetsLost", number(rr, "packets-lost"));
-        put("fractionLost", number(rr, "fraction-lost"));
-        put(
-            "rttMs",
-            number(rr, "round-trip-time")
-                .and_then(|s| s.as_f64())
-                .map(|s| Value::from(s * 1000.0)),
-        );
+        out.packets_lost = number(rr, "packets-lost");
+        out.fraction_lost = number(rr, "fraction-lost");
+        out.rtt_ms = number(rr, "round-trip-time").map(|s| s * 1000.0);
     }
-    Value::Object(out)
+    out
 }
 
 /// A string field, or an enum's nick (`host`, `srflx`, `udp`, …).
@@ -103,16 +88,16 @@ fn text(s: &gst::StructureRef, name: &str) -> Option<String> {
     })
 }
 
-/// A numeric field as JSON: counters stay integers.
-fn number(s: &gst::StructureRef, name: &str) -> Option<Value> {
+/// A numeric field of any of the types webrtcbin's versions use.
+fn number(s: &gst::StructureRef, name: &str) -> Option<f64> {
     let v = s.value(name).ok()?;
     v.get::<u64>()
         .ok()
-        .map(Value::from)
-        .or_else(|| v.get::<i64>().ok().map(Value::from))
-        .or_else(|| v.get::<u32>().ok().map(Value::from))
-        .or_else(|| v.get::<i32>().ok().map(Value::from))
-        .or_else(|| v.get::<f64>().ok().map(Value::from))
+        .map(|n| n as f64)
+        .or_else(|| v.get::<i64>().ok().map(|n| n as f64))
+        .or_else(|| v.get::<u32>().ok().map(f64::from))
+        .or_else(|| v.get::<i32>().ok().map(f64::from))
+        .or_else(|| v.get::<f64>().ok())
 }
 
 #[cfg(test)]
@@ -132,6 +117,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_connected_session_reports_its_selected_pair() {
         gst::init().unwrap();
+        // webrtcbin's stats name no candidate pair before 1.22: the host keeps its first guess of the path.
+        if gst::version() < (1, 22, 0, 0) {
+            return;
+        }
         let sending = gst::parse::launch(
             "videotestsrc is-live=true ! videoconvert ! video/x-raw,format=I420 \
              ! x264enc tune=zerolatency ! h264parse ! rtph264pay pt=96 \
@@ -192,21 +181,18 @@ mod tests {
         );
         recv.emit_by_name::<()>("set-remote-description", &[&answer, &None::<gst::Promise>]);
 
-        let mut report = Value::Null;
+        let mut report = Sample::default();
         for _ in 0..40 {
             tokio::time::sleep(Duration::from_millis(250)).await;
             report = sample(&webrtc).await.unwrap_or_default();
-            if report.get("localType").is_some() {
+            if report.local_type.is_some() {
                 break;
             }
         }
-        assert_eq!(report["localType"], "host", "{report}");
-        assert_eq!(report["remoteType"], "host", "{report}");
-        assert!(report["localAddress"].is_string(), "{report}");
-        assert!(
-            report["packetsSent"].is_u64(),
-            "counters stay integers: {report}"
-        );
+        assert_eq!(report.local_type.as_deref(), Some("host"), "{report:?}");
+        assert_eq!(report.remote_type.as_deref(), Some("host"), "{report:?}");
+        assert!(report.local_address.is_some(), "{report:?}");
+        assert!(report.packets_sent.is_some(), "{report:?}");
         let _ = viewer.set_state(gst::State::Null);
     }
 }

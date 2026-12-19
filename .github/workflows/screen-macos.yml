@@ -11,6 +11,7 @@ on:
     paths:
       - "apps/screen-macos/**"
       - "apps/screen-macos-tests/**"
+      - "host/crates/screen-protocol/**"
       - "apps/project.yml"
       - "apps/ios/Kit/Package.swift"
       - "apps/ios/Kit/Package.resolved"

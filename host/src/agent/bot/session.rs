@@ -152,11 +152,18 @@ impl Actor {
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
-        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory) && (!app || app_server(name));
+        // Mounted while this computer has another to work on, never by a grant: grants change mid-session, a session's
+        // servers don't (`remote_work::computers::any`).
+        let remote = crate::remote_work::computers::any(&self.hub);
+        let gets = |name: &str| {
+            gets_server(name, &self.cfg, bots_own, composio, memory)
+                && (name != "remote" || remote)
+                && (!app || app_server(name))
+        };
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
-            let mut args = vec![name, "--bot", &self.cfg.id];
+            let mut args = vec![crate::mcp::subcommand(name), "--bot", &self.cfg.id];
             // A plan thread's `chat` server lists its plan tools; the lead bot's lists `open_plan`.
             if name == "chat" && self.cfg.plan {
                 args.push("--plan");

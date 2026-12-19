@@ -130,7 +130,7 @@ pub fn tools() -> Vec<Value> {
                 "title": {"type": "string", "description": "A few words the user sees while it works, e.g. \"Fix the login redirect\"."},
                 "brief": {"type": "string", "description": "Everything needed to do the work, standing alone (the thread sees nothing of this chat): the goal, what you already know, the user's words that matter, what done looks like (with the steps the user's own instructions require for it where they set any, like a workflow to run after a change)."},
                 "after": {"type": "string", "description": "The id of a task that is working or waiting: this one is done after it, in the same thread, knowing what that one did. For more of the same work."},
-                "folder": {"type": "string", "description": "The full path of the folder the thread works in: one of your projects, or another folder the user named. Leave out for your default project (your own folder when you have none). With after, it works where that task does."},
+                "folder": {"type": "string", "description": "The full path of the folder the thread works in: one of your projects, or another folder the user named. On another of the user's computers that lets you work there, write it computer:/path (vps:/srv/app): the thread works there with the remote tools. Leave out for your default project (your own folder when you have none). With after, it works where that task does."},
                 "place": {"type": "string", "enum": ["here", "worktree"], "description": "Where in a git repository it works. here: in the folder itself, e.g. to build on what the task before it left there. worktree: in a git worktree of its own from the last commit, away from the user's checkout, e.g. when it edits code the user may be touching. Leave out for your worktree mode's choice. Your own folder never gets a worktree."},
             }, "required": ["title", "brief"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
@@ -366,16 +366,19 @@ fn admit(hub: &Hub, chat: &str, args: &Value) -> Result<Admitted, Refusal> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let Target { owner: cfg, chat: from, words, hops } = target(hub, chat)?;
     let (title, brief) = checked(text("title"), text("brief"))?;
-    let folder = text("folder").map(checked_folder).transpose()?;
-    let asked = match &args["place"] {
+    let mut asked = match &args["place"] {
         Value::Null => None,
         place => Some(
             PlaceChoice::deserialize(place).map_err(|_| (Admission::Invalid, anyhow!("place is here or worktree")))?,
         ),
     };
+    let remote = text("folder").and_then(crate::remote_work::folder::parse);
+    let remote = remote.map(|remote| on_another_computer(hub, &cfg.id, remote, &mut asked)).transpose()?;
+    let folder = text("folder").filter(|_| remote.is_none()).map(checked_folder).transpose()?;
     let title = title.to_owned();
     let mut task = Task::waiting(&title, brief, words, text("after"), hops);
     task.setup.cwd = folder;
+    task.setup.remote = remote;
     let group = from.group().cloned();
     task.chat = from;
     let folder = task.existing_folder(&cfg).map_err(|error| (Admission::Invalid, error))?;
@@ -391,6 +394,20 @@ fn admit(hub: &Hub, chat: &str, args: &Value) -> Result<Admitted, Refusal> {
         hub.work.added.locked().entry(owner.clone()).or_default().push(id.clone());
     }
     Ok(Admitted { id, owner, group, title, folder: kind, place, place_note })
+}
+
+/// A folder `add_task` names on another computer (`vps:/srv/app`): one that computer lets the bot use. A worktree
+/// asked for is made there; its thread works in the bot's folder here.
+fn on_another_computer(
+    hub: &Hub,
+    bot: &str,
+    mut remote: crate::remote_work::folder::RemoteFolder,
+    asked: &mut Option<PlaceChoice>,
+) -> Result<crate::remote_work::folder::RemoteFolder, Refusal> {
+    crate::remote_work::folder::check(hub, bot, &mut remote).map_err(|why| (Admission::Invalid, why))?;
+    remote.worktree = *asked == Some(PlaceChoice::Worktree);
+    *asked = Some(PlaceChoice::Here);
+    Ok(remote)
 }
 
 /// A folder `add_task` names: the full path of one that exists (any folder: the bot proposes its projects).

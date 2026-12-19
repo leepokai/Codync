@@ -666,10 +666,17 @@ pub enum Event {
     NetworkLetterTakenBack,
     /// A bot's tool called another of the user's computers (`network::calls::ask`): `op`, `outcome`, how long, how much.
     RemoteCall,
-    /// Another computer's call was answered here (`remote_work`): `op`, `outcome`, `sandboxed`.
+    /// Another computer's call was answered here (`remote_work`): `op`, `outcome`, `failure`, `sandboxed`.
     RemoteCallServed,
     /// What a bot of another computer may do here changed (`remote_work::grants`): which grants, how many folders.
     RemoteGrantChanged,
+    /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
+    RemotePathMixed,
+    /// A bot's grant on another computer was asked for or given up from here (`remote_work::requests`): `on`,
+    /// which grants, `via`.
+    BotComputerChanged,
+    /// A thread started with its folder on another computer (`remote_work`): `where`.
+    RemoteFolderUsed,
     /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
     /// A session opened on its agent's default model, the bot's stored one being refused and no longer listed; the
@@ -1023,6 +1030,9 @@ impl Event {
             Self::RemoteCall => "remote_call",
             Self::RemoteCallServed => "remote_call_served",
             Self::RemoteGrantChanged => "remote_grant_changed",
+            Self::RemotePathMixed => "remote_path_mixed",
+            Self::BotComputerChanged => "bot_computer_changed",
+            Self::RemoteFolderUsed => "remote_folder_used",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::BotModelDropped => "bot_model_dropped",
             Self::QueuedMessageRestored => "queued_message_restored",

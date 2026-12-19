@@ -202,6 +202,44 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
     policy
 }
 
+/// The policy a command of another computer's bot runs under here (`remote_work::shell`): the granted `folders` (and
+/// the `.git` their commits go to) writable beside the temp folders, what git and editors run from them later locked,
+/// Codync's data folder, the credentials, the shell startup files and the container sockets hidden; network on.
+pub(crate) fn remote_shell(folders: &[PathBuf]) -> Policy {
+    let data = crate::service::data_dir();
+    let home = dirs::home_dir().unwrap_or_default();
+    let mut policy = Policy::read_only();
+    policy.network = Network::On;
+    policy.env = EnvFilter::secrets();
+    policy.hidden.push(data);
+    policy.hidden.extend(private_paths(&home));
+    #[cfg(unix)]
+    policy.hidden.extend(DAEMON_SOCKETS.iter().map(PathBuf::from));
+    policy.hidden.extend(HOME_DAEMON_SOCKETS.iter().map(|p| home.join(p)));
+    policy.hidden.extend(runtime_dirs());
+    policy.readable.extend(SSH_READABLE.iter().map(|p| home.join(p)));
+    if let Ok(exe) = std::env::current_exe() {
+        policy.readable.push(exe);
+    }
+    for folder in folders {
+        let dot_git = folder.join(".git");
+        policy.locked.extend(footprint::project_locked(folder).into_iter().filter(|p| !p.starts_with(&dot_git)));
+        if let Some(git) = git_dir(folder) {
+            policy.locked.extend(footprint::project_locked(&git));
+            policy.locked.push(git.join("modules"));
+            policy.writable.push(git);
+        }
+        policy.writable.push(folder.clone());
+    }
+    for folder in folders {
+        // A config git can't read leaves its hooks and config locked whole.
+        if lock_git(&mut policy, folder).is_err() {
+            policy.locked.extend(["hooks", "config"].map(|p| folder.join(".git").join(p)));
+        }
+    }
+    policy
+}
+
 /// Locks in `policy` what the git config of the repository at `cwd` names that git runs or reads later outside the
 /// sandbox, where the agent could write it: its hooks folder (`core.hooksPath`, which may be any folder), the config
 /// files it reads, the files they include and its worktree config (`super::git_config`). A hooks folder that holds a

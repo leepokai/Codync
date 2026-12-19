@@ -95,15 +95,47 @@ async fn the_called_computer_hears_when_a_call_is_cancelled() {
         call.chunk(b"started").await.expect("a chunk");
         let cancelled = call.cancelled();
         let _ = tokio::time::timeout(Duration::from_secs(10), cancelled).await;
-        let _ = heard_tx.send(call.id.clone());
+        let _ = heard_tx.send((call.id.clone(), asked(&call).await));
     });
     let mut calling = desk.call("laptop", Call::new(caller(), "bash", json!({}))).await.expect("taken");
     assert_eq!(calling.next().await, Ok(Frame::Chunk(b"started".to_vec())));
     let id = calling.id().to_owned();
     calling.cancel().await;
-    assert_eq!(tokio::time::timeout(Duration::from_secs(10), heard).await.expect("heard in time").ok(), Some(id));
+    let heard = tokio::time::timeout(Duration::from_secs(10), heard).await.expect("heard in time").ok();
+    assert_eq!(heard, Some((id, true)), "heard as a cancel, not only as a caller gone");
     let running = locked(&laptop.inner.running).len();
     assert_eq!(running, 0, "an ended call isn't kept as running");
+    end(root, [desk, laptop]).await;
+}
+
+/// Whether `call` was cancelled by its caller: the cancel comes on a stream of its own, a moment after the caller
+/// stopped reading.
+async fn asked(call: &IncomingCall) -> bool {
+    for _ in 0..50 {
+        if call.cancel_asked() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn a_caller_that_only_stops_listening_is_no_cancel() {
+    let (root, desk, laptop) = pair("dropped").await;
+    let mut calls = laptop.calls().expect("the first taker");
+    let (heard_tx, heard) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let mut call = calls.recv().await.expect("a call");
+        call.chunk(b"started").await.expect("a chunk");
+        let _ = tokio::time::timeout(Duration::from_secs(10), call.cancelled()).await;
+        let _ = heard_tx.send(asked(&call).await);
+    });
+    let mut calling = desk.call("laptop", Call::new(caller(), "bash", json!({}))).await.expect("taken");
+    assert_eq!(calling.next().await, Ok(Frame::Chunk(b"started".to_vec())));
+    drop(calling);
+    let heard = tokio::time::timeout(Duration::from_secs(15), heard).await.expect("heard in time");
+    assert_eq!(heard.ok(), Some(false));
     end(root, [desk, laptop]).await;
 }
 

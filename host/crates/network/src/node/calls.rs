@@ -247,6 +247,12 @@ impl IncomingCall {
         Ok(())
     }
 
+    /// Whether the caller cancelled the call itself ([`Calling::cancel`]), not only stopped listening: work it
+    /// started may outlive a lost connection, never a cancel.
+    pub fn cancel_asked(&self) -> bool {
+        *self.cancel.borrow()
+    }
+
     /// Resolves when the caller cancels the call or stops listening (it gave up, or its computer went away).
     pub fn cancelled(&self) -> impl Future<Output = ()> + Send + 'static {
         let mut cancel = self.cancel.clone();

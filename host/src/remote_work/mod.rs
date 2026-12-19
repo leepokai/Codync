@@ -4,6 +4,7 @@
 
 pub mod files;
 pub mod grants;
+pub mod jobs;
 pub mod paths;
 
 use crate::hub::Hub;

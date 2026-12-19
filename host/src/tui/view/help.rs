@@ -93,7 +93,7 @@ const HELP: [(&str, &str, &str); 94] = [
     ("BOTS", "b F", "on a fallback: switch back; a pinned thread: follow the bot"),
     ("BOTS", "P ← →", "a plan thread: its plan / older and newer versions"),
     ("BOTS", "l ↵", "a thread's links (plan, working threads): pick one / open it"),
-    ("BOTS", "O", "computer: where it runs, use the computer"),
+    ("BOTS", "O", "computer: where it runs, use the computer, other computers"),
     ("BOTS", "L", "library: artifacts and files; open, save, rename"),
     ("BOTS", "⇧← ⇧→", "between details, computer, library, memory and settings"),
     ("BOTS", "A", "extensions, sign-in"),

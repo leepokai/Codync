@@ -126,6 +126,9 @@ export interface Bot {
   idleCompaction: boolean | null
   /** `agent` where the user's own agent config decides `idleCompaction`: shown, not changed here. */
   idleCompactionFrom: SettingSource | null
+  /** What *Compact while idle* runs: the agent's own compact command (`/compact`), or null where it has none and
+   *  Codync starts a new session with a summary. */
+  idleCompactionVia: string | null
   /** *Keep the cache warm*: the agent's own keep-warm pings; null where the agent sends none, or (with
    *  `cacheWarmingFrom` set) where its own config's state is unknown. */
   cacheWarming: boolean | null
@@ -270,6 +273,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     agentCompactSize: raw.agentCompactSize ?? null,
     idleCompaction: raw.idleCompaction ?? null,
     idleCompactionFrom: raw.idleCompactionFrom === 'agent' ? 'agent' : null,
+    idleCompactionVia: typeof raw.idleCompactionVia === 'string' ? raw.idleCompactionVia : null,
     cacheWarming: raw.cacheWarming ?? null,
     cacheWarmingFrom: raw.cacheWarmingFrom === 'agent' ? 'agent' : null,
     memoryRev: raw.memoryRev ?? 0,

@@ -3066,7 +3066,8 @@
   "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Le notifiche di Windows sono disattivate per Codync, quindi non ne compare nessuna. Attivale nelle Impostazioni di Windows.",
   "Open Windows Settings": "Apri Impostazioni di Windows",
   "Compact while idle": "Riassumi quando inattiva",
-  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Consigliato. Riassume una chat lunga prima che la sua cache scada, così il messaggio successivo costa meno.",
+  "On · Codync runs {agent}'s own {command}": "Attivato · Codync esegue il {command} di {agent}",
+  "On · a new session with a summary": "Attivato · una nuova sessione con un riassunto",
   "Keep the cache warm": "Mantieni attiva la cache",
   "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Consigliato disattivato. L'agente invia richieste proprie per non far scadere la cache, consumando il tuo piano.",
   "From your agent's settings": "Dalle impostazioni del tuo agente"

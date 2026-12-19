@@ -23,7 +23,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在很長的聊天裡打開或收起鍵盤時，App 不會再閃退或卡住。
 - App 在背景儲存聊天時不會再被系統關掉；在另一台裝置改了備用 agent 後，刪除或拖曳排序不會再閃退。
 - 選 agent 的清單只列出有登入的 agent；沒裝也沒登入的不再出現，到「擴充套件」登入或加上 API key 就會列出。
-- 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先摘要長對話，讓下一則訊息更省；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
+- 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）摘要長對話，讓下一則訊息更省，選單上會寫出用的是哪個；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
 ### en-US
 - Push notifications now default to Important: a bot's replies to you in its chat or a group, its report of work done for you and anything that needs you make a sound, and thread replies arrive silently. Computers set to All move to Important too; to hear everything, pick All again in Manage computers.
 - When Cursor won't start in a folder it hasn't trusted, the chat asks whether Cursor may trust it. Trust starts Cursor again with its own --trust option and resends your message, and that folder isn't asked about again; Not now leaves the bot stopped and says why, and your next message asks again.
@@ -40,7 +40,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Opening or closing the keyboard in a long chat no longer crashes or freezes the app.
 - The app is no longer closed by the system while it saves your chats in the background, and removing or reordering fallbacks right after another device changed them no longer crashes.
 - Agent lists show only agents with a login. To add another, sign in to it or give it an API key in Extensions.
-- Two switches in the Summarize long chats menu: Compact while idle (on, recommended) summarizes a long chat before its cache expires while you're away, so your next message costs less; Keep the cache warm (off, recommended off) shows only for agents that send their own requests to keep the cache (pi, oh-my-pi, OpenCode, Droid, Hermes, Devin). A value you set in the agent's own settings is kept and shown as From your agent's settings.
+- Two switches in the Summarize long chats menu: Compact while idle (on, recommended) summarizes a long chat with the agent's own command (such as Claude Code's /compact) before its cache expires while you're away, so your next message costs less, and the menu says which command runs; Keep the cache warm (off, recommended off) shows only for agents that send their own requests to keep the cache (pi, oh-my-pi, OpenCode, Droid, Hermes, Devin). A value you set in the agent's own settings is kept and shown as From your agent's settings.
 
 ## 2.64.3
 ### zh-Hant

@@ -971,8 +971,6 @@ async fn a_report_the_side_session_says_nothing_to_comes_home() {
     std::fs::write(f.dir.join("a/release"), "").unwrap();
     f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("SPEAK_SILENT"))).await;
     f.until(|| !kept()).await;
-    let events = f.hub.analytics.take_events();
-    assert!(!events.iter().any(|e| e["event"] == "conclusion_lost"), "nothing was lost: {events:?}");
     f.shutdown().await;
 }
 

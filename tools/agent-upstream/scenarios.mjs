@@ -360,6 +360,61 @@ const plan = {
   },
 };
 
+// The word a scenario puts in the bot's description, which reaches the model only through the bot's profile.
+const PROFILE_WORD = "UPSTREAM-PROFILE-WORD";
+const says = (request, word) => JSON.stringify(request.messages).includes(word);
+// Codync's profile warm patch, as it reaches the model (`<warm_patch kind="profile">`).
+const PROFILE_PATCH = /warm_patch kind=\\"profile/u;
+// What a session opened with (its system messages and tools), by scenario: kept by the model as the requests come.
+const openings = new Map();
+const opening = (request) => JSON.stringify([request.messages.filter((m) => m.role === "system"), (request.tools ?? []).map((t) => t.function.name)]);
+
+/** A profile change while the cache is warm reaches the agent as a warm patch with the next message, and the opening
+ * the cache holds (system prompt, tools) stays as it was ([warm patch](docs/plans/cold-rebase.md#warm-patch)). */
+const warmPatch = {
+  name: "warm-patch",
+  model: (request, { mark }) => {
+    if (mark === `${markOf("warm-patch")}-BEFORE`) openings.set("warm-patch", opening(request));
+    if (mark !== `${markOf("warm-patch")}-AFTER`) return { content: "ok" };
+    if (opening(request) !== openings.get("warm-patch")) return { content: "the opening changed" };
+    return { content: PROFILE_PATCH.test(JSON.stringify(request.messages)) && says(request, PROFILE_WORD) ? "patched" : "unpatched" };
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    completed(await t.send(bot.id, `${mark}-BEFORE: hello`).done);
+    await t.api("updateBot", { id: bot.id, description: `Says ${PROFILE_WORD}` });
+    const answer = await t.send(bot.id, `${mark}-AFTER: hello again`).done;
+    completed(answer);
+    if (answer.reply !== "patched") throw new Error(`the profile change didn't go as a warm patch: ${answer.reply}`);
+    return "a warm patch, the opening unchanged";
+  },
+};
+
+/** The rebase (the user's `/compact`): the agent compacts, stops, and reopens the session with its instructions
+ * rendered anew, so the next request carries the changed profile in its opening, not as a warm patch, and the earlier
+ * conversation goes on ([the rebase](docs/plans/cold-rebase.md#the-rebase)). */
+const rebase = {
+  name: "rebase",
+  agents: ["claude", "codex"],
+  model: (request, { mark }) => {
+    if (mark !== `${markOf("rebase")}-AFTER`) return { content: "ok" };
+    if (PROFILE_PATCH.test(JSON.stringify(request.messages))) return { content: "still a warm patch" };
+    return { content: says(request, PROFILE_WORD) ? "rebased" : "the profile is missing" };
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    completed(await t.send(bot.id, `${mark}-BEFORE: remember the word kiwi`).done);
+    await t.api("updateBot", { id: bot.id, description: `Says ${PROFILE_WORD}` });
+    completed(await t.send(bot.id, "/compact").done);
+    const answer = await t.send(bot.id, `${mark}-AFTER: hello again`).done;
+    const entries = await t.history(bot.id);
+    completed(answer, entries);
+    if (!entries.some((e) => e.kind === "notice" && e.data.compaction)) throw new Error("no compaction notice");
+    if (answer.reply !== "rebased") throw new Error(`the next turn after the rebase: ${answer.reply}`);
+    return "compacted, reopened with the profile in its opening";
+  },
+};
+
 /** The conversation goes on after the host restarts: the agent's session is loaded again, not started over. */
 const resume = {
   name: "resume",
@@ -620,5 +675,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

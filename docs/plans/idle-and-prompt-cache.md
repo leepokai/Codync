@@ -5,7 +5,8 @@ and an agent with an idle compaction ahead waits for it ([recommendation](#recom
 Threads' grace, a field for whether the first turn after a reopen read the cache, and the other agents'
 measurements are still proposed. The owner
 asked (2026-12-03) to redesign the fixed 30-minute idle stop around how long each model provider keeps a prompt
-cached.
+cached. The TTL read per turn and per session, which this stop will key off, and what a cold cache lets the host rebuild,
+are in [warm patch and cold rebase](cold-rebase.md).
 
 ## What ran before
 

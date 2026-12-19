@@ -39,20 +39,30 @@ impl ProtocolHandler for Handler {
 /// Answers every request that comes on `conn`, whichever side opened it, until it closes.
 pub(super) async fn take_requests(inner: Weak<Inner>, conn: Connection) {
     let peer = conn.remote_id();
+    let id = conn.stable_id();
     while let Ok((send, recv)) = conn.accept_bi().await {
         // A node dropped without a shutdown answers nothing more.
         let Some(inner) = inner.upgrade() else { return };
         inner.adopt(&conn);
         tokio::spawn(async move {
-            if let Err(e) = serve(&inner, peer, send, recv).await {
+            if let Err(e) = serve(&inner, peer, id, send, recv).await {
                 tracing::debug!(peer = %peer.fmt_short(), error = format!("{e:#}"), "request failed");
             }
         });
     }
 }
 
-async fn serve(inner: &Arc<Inner>, peer: EndpointId, mut send: SendStream, mut recv: RecvStream) -> Result<()> {
+async fn serve(
+    inner: &Arc<Inner>,
+    peer: EndpointId,
+    conn: usize,
+    mut send: SendStream,
+    mut recv: RecvStream,
+) -> Result<()> {
     let request: Request = wire::read(&mut recv).await?;
+    if matches!(request, Request::Call { .. }) {
+        return inner.take_call(peer, conn, request, send).await;
+    }
     let response = inner.answer(peer, request).await;
     wire::answer(&mut send, &response).await
 }
@@ -84,7 +94,11 @@ impl Inner {
                 Response::Hello { roster: self.roster().unwrap_or(roster), agents: self.offered() }
             }
             Request::Deliver { envelope } => self.take(peer, envelope).await,
-            Request::Join { .. } => unreachable!("handled above"),
+            Request::Cancel { id } => {
+                self.cancel_call(peer, &id);
+                Response::Stored
+            }
+            Request::Join { .. } | Request::Call { .. } => unreachable!("handled above"),
         }
     }
 

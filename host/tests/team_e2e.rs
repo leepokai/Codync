@@ -291,7 +291,7 @@ async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
     let sessions = host.fixture_log("reviewer", "sessions.jsonl");
     let opened = |method: &str| sessions.iter().find(|r| r["method"] == method).expect(method)["params"].clone();
     let (source, fork) = (opened("session/new"), opened("session/fork"));
-    assert_eq!(fork["_meta"]["systemPrompt"], source["_meta"]["systemPrompt"], "the fork's system prompt");
+    assert_eq!(fork["_meta"], source["_meta"], "the fork's system prompt and agent settings");
     let servers = |params: &Value| {
         let mut servers = params["mcpServers"].clone();
         for server in servers.as_array_mut().unwrap() {

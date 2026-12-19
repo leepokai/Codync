@@ -8,6 +8,7 @@ pub mod elicitation;
 pub mod fallback;
 pub mod folder_trust;
 pub mod gear;
+pub mod idle_compaction;
 pub mod login_profiles;
 pub mod mcp_status;
 pub mod new_bot;
@@ -18,6 +19,7 @@ pub mod session_messaging;
 pub mod shim;
 pub mod term;
 pub mod versions;
+pub mod warming;
 pub mod workspace;
 
 /// How the host names itself to an agent where the agent crate asks: renamed MCP servers (`codync-notion`), pi's

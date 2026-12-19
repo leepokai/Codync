@@ -102,6 +102,6 @@ import java.io.IOException
             // Its permissions as it works in them (on another agent, that agent's stand-in).
             mode = mode.value, setMode = mode.set.takeIf { edits && task.permissions != null }, botId = (task.thread ?: botId).takeIf { !readOnly && edits && task.permissions != null },
             // The sizes are the bot's chat's agent's.
-            compaction = compaction.value?.takeIf { edits }?.let { CompactionControl(it, owner, compaction.set) })
+            compaction = compaction.value?.takeIf { edits }?.let { CompactionControl(it, owner, select = compaction.set) })
     }
 }

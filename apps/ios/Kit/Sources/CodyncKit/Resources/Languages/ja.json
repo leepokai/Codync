@@ -3070,5 +3070,10 @@
   "on {computer}": "（{computer}）",
   "You type at {level} here too": "ここでは入力した内容も「{level}」で処理されます",
   "Private chat": "個別チャット",
-  "From {name}, at {level}": "{name} から（「{level}」）"
+  "From {name}, at {level}": "{name} から（「{level}」）",
+  "Compact while idle": "アイドル中に要約",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "おすすめ。キャッシュが切れる前に長いチャットを要約し、次のメッセージを安くします。",
+  "Keep the cache warm": "キャッシュを保つ",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "オフ推奨。エージェントがキャッシュを切らさないよう自分でリクエストを送り、プランの利用枠を使います。",
+  "From your agent's settings": "エージェントの設定から"
 }

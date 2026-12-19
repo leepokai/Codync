@@ -3070,5 +3070,10 @@
   "on {computer}": "sur {computer}",
   "You type at {level} here too": "Ce que vous écrivez ici est aussi en « {level} »",
   "Private chat": "Chat privé",
-  "From {name}, at {level}": "De {name}, en « {level} »"
+  "From {name}, at {level}": "De {name}, en « {level} »",
+  "Compact while idle": "Résumer en veille",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Recommandé. Résume une longue discussion avant l'expiration de son cache, pour que le message suivant coûte moins cher.",
+  "Keep the cache warm": "Garder le cache actif",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Désactivé recommandé. L'agent envoie ses propres requêtes pour empêcher le cache d'expirer, ce qui utilise votre forfait.",
+  "From your agent's settings": "Depuis les réglages de votre agent"
 }

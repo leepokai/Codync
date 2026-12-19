@@ -293,6 +293,10 @@ pub enum Field {
     Permissions(Scope),
     /// When Codync summarizes the chat's (or with Thread settings the threads') conversation.
     Compaction(Scope),
+    /// Compact while idle (`idleCompaction`), after the chat's Summarize; only where Codync summarizes its chats.
+    IdleCompaction,
+    /// Keep the cache warm (`cacheWarming`), after Compact while idle; only for an agent that sends keep-warm pings.
+    CacheWarming,
     Notify,
     NotifyLevel,
     Computer,
@@ -313,7 +317,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 46] = [
+pub const FIELDS: [Field; 48] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -324,6 +328,8 @@ pub const FIELDS: [Field; 46] = [
     // Between Fast mode and Permissions, as in the middle of the apps' model panel footer: Claude Code and Codex
     // compact there too.
     Field::Compaction(Scope::Chat),
+    Field::IdleCompaction,
+    Field::CacheWarming,
     Field::Permissions(Scope::Chat),
     Field::Fallbacks,
     Field::SelfFallbacks,
@@ -444,6 +450,10 @@ pub struct Form {
     pub compaction_sizes: Option<codync_mem::compaction::Sizes>,
     /// Where the agent compacts on its own by the user's settings, shown beside Auto.
     pub agent_compact_size: Option<u64>,
+    /// Compact while idle; `None` where Codync doesn't summarize the bot's chats.
+    pub idle_compaction: Option<super::AgentSwitch>,
+    /// Keep the cache warm; `None` for an agent without keep-warm pings.
+    pub cache_warming: Option<super::AgentSwitch>,
     pub color: usize,
     pub shape: usize,
     pub connectors: Vec<Toggle>,

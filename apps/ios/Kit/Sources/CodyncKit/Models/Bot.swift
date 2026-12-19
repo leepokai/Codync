@@ -103,6 +103,16 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside
     /// Auto; nil when unknown.
     public var agentCompactSize: Int?
+    /// Codync summarizes a long chat while it's idle, before its cache expires (*Compact while idle*). Nil exactly where
+    /// `compaction` is: no switch to show.
+    public var idleCompaction: Bool?
+    /// `.agent` where the user's own agent config decides `idleCompaction`: shown, not changed.
+    public var idleCompactionFrom: SettingSource?
+    /// The agent's own keep-warm pings (*Keep the cache warm*). Nil for an agent that sends none, or where its state is
+    /// unknown (`cacheWarmingFrom` is then `.agent`).
+    public var cacheWarming: Bool?
+    /// `.agent` where the user's own agent config (or the agent itself) decides `cacheWarming`: shown, not changed.
+    public var cacheWarmingFrom: SettingSource?
     /// Moves whenever memory changes, so an open memory screen fetches it again.
     public var memoryRev: Int64?
     /// Created without a name: the host names it after its first few conversations.
@@ -355,6 +365,10 @@ extension Bot {
         compaction = try c.decodeIfPresent(CompactionThreshold.self, forKey: .compaction)
         compactionTokens = try? c.decodeIfPresent(TokenRange.self, forKey: .compactionTokens)
         agentCompactSize = try? c.decodeIfPresent(Int.self, forKey: .agentCompactSize)
+        idleCompaction = (try? c.decodeIfPresent(Bool.self, forKey: .idleCompaction)).flatMap { $0 }
+        idleCompactionFrom = (try? c.decodeIfPresent(SettingSource.self, forKey: .idleCompactionFrom)).flatMap { $0 }
+        cacheWarming = (try? c.decodeIfPresent(Bool.self, forKey: .cacheWarming)).flatMap { $0 }
+        cacheWarmingFrom = (try? c.decodeIfPresent(SettingSource.self, forKey: .cacheWarmingFrom)).flatMap { $0 }
         memoryRev = try c.decodeIfPresent(Int64.self, forKey: .memoryRev)
         autoName = try c.decodeIfPresent(Bool.self, forKey: .autoName) ?? false
         plain = (try? c.decodeIfPresent(Bool.self, forKey: .plain)) ?? false

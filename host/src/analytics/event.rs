@@ -137,6 +137,7 @@ pub enum Event {
     SideCard,
     /// An agent started in the OS sandbox (`sandbox`): its kind (`plan`, `side`), backend and support.
     SandboxStarted,
+    CacheWarmingApplied,
     /// An agent's sandbox couldn't be set up, so its turn didn't start: the kind and the failure's category.
     SandboxStartFailed,
     /// Locked paths a sandboxed agent changed were put back after its turn (Linux): how many.
@@ -786,6 +787,7 @@ impl Event {
             Self::SideUnavailable => "side_unavailable",
             Self::SideCard => "side_card",
             Self::SandboxStarted => "sandbox_started",
+            Self::CacheWarmingApplied => "cache_warming_applied",
             Self::SandboxStartFailed => "sandbox_start_failed",
             Self::SandboxLockRestored => "sandbox_lock_restored",
             Self::AppThreadAskWithoutSandbox => "app_thread_ask_without_sandbox",

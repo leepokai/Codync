@@ -23,6 +23,11 @@ impl Hub {
         // Null where Codync doesn't summarize the chat. The sizes it may take: none until the agent tells its window.
         let compacts = crate::agent::bot::offers_threshold(&self.store, cfg);
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
+        // *Compact while idle* sits beside it, and goes where it goes.
+        (v["idleCompaction"], v["idleCompactionFrom"]) =
+            if compacts { crate::agent::idle_compaction::wire(&self.store, cfg) } else { (Value::Null, Value::Null) };
+        // *Keep the cache warm*: only for agents that send pings of their own.
+        (v["cacheWarming"], v["cacheWarmingFrom"]) = crate::agent::warming::wire(&self.store, cfg);
         let window = compacts.then(|| crate::agent::bot::context_window(&self.store, cfg)).flatten();
         v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
         // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
@@ -144,6 +149,7 @@ mod tests {
 
         let claude = hub.bot_value_for_test("c");
         assert_eq!(claude["compaction"], 300_000);
+        assert_eq!(claude["idleCompaction"], true, "on unless the user turns it off");
         assert!(claude["compactionTokens"].is_null(), "no window reported yet");
         hub.store.kv_set("fallback.window.c.claude", "1000000").unwrap();
         assert_eq!(
@@ -153,6 +159,7 @@ mod tests {
 
         let gemini = hub.bot_value_for_test("g");
         assert!(gemini["compaction"].is_null() && gemini["compactionTokens"].is_null(), "not known to report its use");
+        assert!(gemini["idleCompaction"].is_null(), "shown only beside the threshold");
         hub.store.kv_set("fallback.window.g.codex", "200000").unwrap();
         assert!(hub.bot_value_for_test("g")["compaction"].is_null(), "a window another agent reported");
         hub.store.kv_set("fallback.window.g.gemini", "1000000").unwrap();

@@ -3070,5 +3070,10 @@
   "on {computer}": "на {computer}",
   "You type at {level} here too": "Ваши сообщения здесь тоже идут на уровне «{level}»",
   "Private chat": "Личный чат",
-  "From {name}, at {level}": "От {name}, уровень «{level}»"
+  "From {name}, at {level}": "От {name}, уровень «{level}»",
+  "Compact while idle": "Сжимать в простое",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Рекомендуется. Сжимает длинный чат до истечения его кэша, чтобы следующее сообщение стоило меньше.",
+  "Keep the cache warm": "Держать кэш активным",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Рекомендуется выключить. Агент сам отправляет запросы, чтобы кэш не истёк, и расходует ваш тариф.",
+  "From your agent's settings": "Из настроек вашего агента"
 }

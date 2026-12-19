@@ -3070,5 +3070,10 @@
   "on {computer}": "（{computer}）",
   "You type at {level} here too": "你在这里输入的内容也以“{level}”处理",
   "Private chat": "私聊",
-  "From {name}, at {level}": "来自 {name}，以“{level}”处理"
+  "From {name}, at {level}": "来自 {name}，以“{level}”处理",
+  "Compact while idle": "空闲时压缩",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "建议开启。在缓存过期前先压缩长对话，下一条消息就更省。",
+  "Keep the cache warm": "保持缓存",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "建议关闭。agent 会自己发送请求让缓存不过期，这会用掉你的套餐额度。",
+  "From your agent's settings": "来自你的 agent 设置"
 }

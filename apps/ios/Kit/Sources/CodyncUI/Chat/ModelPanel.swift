@@ -24,6 +24,8 @@ struct ModelPanel: View {
     var mode: Binding<String?>?
     /// When the bot's chat is summarized (`CompactionPicker`), where this place can change it.
     var compaction: Binding<CompactionThreshold>?
+    /// The bot's own settings, where this place changes its cache switches (`CacheSwitch`, in the summarizing menu).
+    var botSettings: Binding<BotDraft>?
     let seats: [LoginSeat]
     let pickSeat: (AgentLogin) -> Void
     var notes: [(text: String, tone: Color)] = []
@@ -220,11 +222,14 @@ struct ModelPanel: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
+    /// The bot has cache switches this place changes (`CacheSwitch`): the card's bottom row shows for them alone too.
+    private var showsSwitches: Bool { PanelMenus.showsSwitches(locked: locked, botSettings: botSettings, bot: bot) }
+
     /// The model's effort as a slider and its other settings as menus, then Fast mode, then at the bottom when the chat
     /// is summarized (middle) and the permission control (right): one card.
     @ViewBuilder private var settings: some View {
         let shownOptions = AgentModels.settings(models.catalog, model: model)
-        if !shownOptions.isEmpty || selected?.optionsError != nil || mode != nil || readOnly || compaction != nil || showsFast {
+        if !shownOptions.isEmpty || selected?.optionsError != nil || mode != nil || readOnly || compaction != nil || showsSwitches || showsFast {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(shownOptions) { option in
                     if option.isReasoning {
@@ -253,8 +258,8 @@ struct ModelPanel: View {
                     .frame(minHeight: 32)
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
-                PanelMenus(compaction: compaction, bot: bot, mode: mode, readOnly: readOnly, catalog: models.modeCatalog, locked: locked,
-                           ownModes: ownModels)
+                PanelMenus(compaction: compaction, bot: bot, botSettings: botSettings, mode: mode, readOnly: readOnly, catalog: models.modeCatalog,
+                           locked: locked, ownModes: ownModels)
             }
             .padding(14)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))

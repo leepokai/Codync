@@ -23,6 +23,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - agent 清單只列出有登入的 agent。
 - Bot 和 thread 之間的往來統一成一顆膠囊，顯示進度、權限和結論，點了打開對話。
 - 「限制對話來回次數」取代 bot 來回與 thread 訊息兩個限制。
+- 「摘要長對話」選單新增「閒置時壓縮」（預設開）與「保持快取溫熱」（預設關，只出現在會自己保溫快取的 agent）；agent 設定裡你設過的值優先。
 ### en-US
 - Notifications default to Important and thread replies arrive silently; All moves to Important, so pick All again to hear everything.
 - Cursor asks on a card before trusting a new folder.
@@ -38,6 +39,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Agent lists show only agents with a login.
 - Talk between bots and threads shows as one capsule with its level and conclusion.
 - One conversation rounds limit replaces two.
+- Summarize long chats gains Compact while idle (on) and Keep the cache warm (off, only for agents that keep their own cache warm); a value set in the agent's own settings wins.
 
 ## 2.64.3
 ### zh-Hant

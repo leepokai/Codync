@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::bot::Handover;
 use crate::remote::identity::Identity;
 use crate::store::{EntryKind, Lane, Store};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -222,10 +223,7 @@ async fn a_call_that_stops_waiting_takes_its_card_with_it() {
 
 /// Takes `lead`'s next action command and posts its card without linking it, as `Actor::show_action` does first; its
 /// reply still to answer.
-async fn post_unlinked(
-    hub: &Hub,
-    actor: &mut UnboundedReceiver<Cmd>,
-) -> (String, Entry, crate::agent::bot::Handover<String>) {
+async fn post_unlinked(hub: &Hub, actor: &mut UnboundedReceiver<Cmd>) -> (String, Entry, Handover<String>) {
     loop {
         let cmd = tokio::time::timeout(Duration::from_secs(10), actor.recv()).await.expect("a command").expect("open");
         if let Cmd::ShowAction { action, reply, .. } = cmd {

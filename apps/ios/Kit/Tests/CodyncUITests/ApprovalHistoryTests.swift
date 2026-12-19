@@ -140,6 +140,7 @@ import Testing
     #expect(rosterWasCleared)
     #expect(store.selection == "gone", "wait until the replacement roster is known")
     do {
+        BackgroundWrite.flush()
         let partial = BotStore(computer: store.computer, storage: store.storage) { _ in rig.remote }
         defer { partial.retire() }
         #expect(partial.bots.isEmpty)
@@ -165,6 +166,7 @@ import Testing
     #expect(reported == [.chatStreamRestoreRestart, .botRosterPrunedAfterRestore])
 
     store.saveCache()
+    BackgroundWrite.flush()
     let reopened = BotStore(computer: store.computer, storage: store.storage) { _ in rig.remote }
     defer { reopened.retire() }
     #expect(reopened.bots.keys.sorted() == ["b"])

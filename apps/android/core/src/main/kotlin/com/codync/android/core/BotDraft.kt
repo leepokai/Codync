@@ -56,6 +56,8 @@ data class BotDraft(
     val slowNearLimitPercent: Int? = null,
     val pauseNearLimit: Boolean? = null,
     val pauseNearLimitPercent: Int? = null,
+    /** [Bot.agentMessaging]; null where the bot has no such switch, so it isn't sent. */
+    val agentMessaging: Boolean? = null,
     /** Its limits ([Bot.limits]), all of them, by key; null where the host has none, so they aren't sent. The host merges
      *  them into the saved ones key by key. */
     val limits: Map<String, Limit>? = null,
@@ -163,7 +165,7 @@ data class BotDraft(
     companion object {
         /** A new bot starts with a random face, like iOS. */
         val AVATAR_COLORS = listOf("black", "brown", "red", "orange", "yellow", "green", "cyan", "blue", "violet", "magenta", "gray")
-        private val UNSET = setOf("fastMode", "notify", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants", "compaction", "maxThreads", "threadWorktrees", "slowNearLimit", "slowNearLimitPercent", "pauseNearLimit", "pauseNearLimitPercent", "limits", "threadFallbacks", "projects", "worktreeMode", "sharedFolders", "threadMode", "threadFastMode", "threadCompaction")
+        private val UNSET = setOf("fastMode", "notify", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants", "compaction", "maxThreads", "threadWorktrees", "slowNearLimit", "slowNearLimitPercent", "pauseNearLimit", "pauseNearLimitPercent", "agentMessaging", "limits", "threadFallbacks", "projects", "worktreeMode", "sharedFolders", "threadMode", "threadFastMode", "threadCompaction")
         /** Who reaches a bot and the login profile it runs on belong to its computer, not its setup. */
         private val TEMPLATE_SKIPS =
             setOf("id", "pinned", "hidden", "loginProfile", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants",
@@ -177,7 +179,8 @@ data class BotDraft(
             bot.modelOptions, bot.fastMode, bot.pinned, bot.hidden, bot.notify, bot.notificationLevel, bot.connectors, bot.skills, bot.computer, bot.manageTeam ?: false, bot.fallbacks, bot.selfFallbacks,
             bot.offeredToNetwork, bot.reachableByAssistants, bot.mode, bot.compaction, bot.loginProfile, bot.maxThreads, bot.threadWorktrees,
             slowNearLimit = bot.slowNearLimit, slowNearLimitPercent = bot.slowNearLimitPercent,
-            pauseNearLimit = bot.pauseNearLimit, pauseNearLimitPercent = bot.pauseNearLimitPercent, limits = bot.limits,
+            pauseNearLimit = bot.pauseNearLimit, pauseNearLimitPercent = bot.pauseNearLimitPercent,
+            agentMessaging = bot.agentMessaging, limits = bot.limits,
             // A host with projects says where threads work: what tells its bots from an older host's.
             projects = bot.projects.takeIf { bot.worktreeMode != null }, worktreeMode = WorktreeMode.of(bot.worktreeMode),
             sharedFolders = bot.sharedFolders,

@@ -147,10 +147,10 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
   starts over is told it again.
 - **Copy**: `copy_of` holds the user's folder when the agent works on a copy (`setup.cwd` is the copy).
 - **Start card**: `start_card` holds the last start card's entry id. Whether it is still open is read from the card
-  itself (`plan::open_start_card`): a host restart expires an unanswered card without the plan hearing of it
-  (`plan_work_answered` `restart`), and the plan then reads open, not Needs you, and may propose again. Saved typed
-  choices settle before expiry. A failed settlement write leaves that receipt and card for another startup;
-  other choices and chats still recover.
+  itself (`plan::open_start_card`). A host restart leaves it open (the host answers it alone, `plan::start::answer`);
+  before 2.65.0 it expired the card without the plan hearing of it (`plan_work_answered` `restart`). Startup settles
+  saved typed choices before restoring queued messages. A failed settlement write leaves that receipt and card for
+  another startup; other choices and chats still recover.
 
 ### Seats, dispatch and status
 

@@ -371,9 +371,9 @@ impl Actor {
         let retrying = self.relay.retrying_turn();
         if !feedback.is_empty() {
             // After this write a crash cannot tell whether the transport sent the prompt.
-            let (key, value) = self.inflight_row(resumes);
+            let row = self.inflight_row(resumes);
             let handoff = if retrying { PlanFeedbackHandoff::FallbackWriting } else { PlanFeedbackHandoff::Writing };
-            self.hub.mark_plan_feedback_handoff(&feedback, handoff, Some((&key, &value)))?;
+            self.hub.mark_plan_feedback_handoff(&feedback, handoff, Some(&row))?;
         }
         // Written before this returns, so a Stop right after is sent after the prompt.
         let sent = SystemTime::now();
@@ -822,6 +822,7 @@ impl Actor {
         self.end_seg(false);
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
+        self.expire_unbound_kept(true);
         self.expire_action_cards(false);
         for entry_id in self.tools.values() {
             if let Some(mut e) = self.hub.store.entry(entry_id)

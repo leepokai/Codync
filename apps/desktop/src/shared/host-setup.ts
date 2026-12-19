@@ -103,6 +103,15 @@ function buildMismatch(health: Health, own: { hash: string; path: string }, wind
 /** One running build, as a key for which builds the app already tried to replace. */
 export const buildKey = (health: Health) => `${health.binaryHash ?? ''}\n${health.binaryPath ?? ''}`
 
+/**
+ * How long a `codync-host install` that succeeded took, in seconds, when that was long enough to count as slow (a
+ * minute), else `null`: `host_install_slow`. It returns at once once the service starts; until #1275 the Windows
+ * service kept the app waiting out the call's 2-minute limit.
+ */
+export function slowInstallSeconds(ms: number): number | null {
+  return ms >= 60_000 ? Math.round(ms / 1000) : null
+}
+
 /** A reported `host_setup_failed` the app hasn't seen recover yet, kept in its preferences across launches. */
 export interface PendingFailure {
   stage: HostSetupStage

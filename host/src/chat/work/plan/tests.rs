@@ -413,7 +413,7 @@ async fn recovery_does_not_answer_a_new_card_or_start_an_older_plan_version() {
     hub.store.save_plan(&thread.id, "New", "# New version", 2).unwrap();
     start::restore_typed_choices(&hub).unwrap();
     assert_eq!(hub.store.entry(&card).unwrap().data["status"], "pending");
-    hub.store.expire_pending().unwrap();
+    start::supersede(&hub, "b1", "p1", &card);
     tools::call(&hub, &thread.id, tools::PROPOSE, &json!({})).unwrap();
     let replacement = plan_task(&hub.store, "b1", "p1").unwrap().start_card.unwrap();
     let mut actor = hub.attach_bot_for_test(&thread.id);
@@ -446,7 +446,7 @@ async fn recovery_leaves_an_expired_card_or_a_claim_without_a_receipt_unapplied(
         let (thread, card) = plan_with_start_card(&hub);
         let saved = save_unsettled_choice(&hub, &thread, &card);
         if expired {
-            hub.store.expire_pending().unwrap();
+            start::stopped(&hub, "b1", "p1", &card);
         } else {
             tasks::change(&hub, "b1", |all| {
                 tasks::find(all, "p1")?.start_card = None;

@@ -66,8 +66,6 @@ enum Answer {
     Superseded,
     /// The plan thread was stopped.
     Stopped,
-    /// The host restarted while the card waited.
-    Restart,
 }
 
 /// How work started (`plan_work_started`'s `via`).
@@ -258,11 +256,6 @@ fn close(hub: &Hub, bot: &str, task_id: &str, card: &Entry, choice: Option<&str>
 fn captured(hub: &Hub, outcome: Answer) {
     let properties = json!({"outcome": outcome});
     analytics::capture(hub, Event::PlanWorkAnswered, properties.as_object().cloned().unwrap_or_default());
-}
-
-/// A start card was waiting when the host restarted: it expired (`Store::expire_pending`).
-pub fn expired_by_restart(hub: &Hub) {
-    captured(hub, Answer::Restart);
 }
 
 /// A new save of plan `task_id` ends its open start card `card`, which named the version before.

@@ -6,6 +6,7 @@
     "event:bot.bot.activity": "string",
     "event:bot.bot.agentCommands": "array",
     "event:bot.bot.agentCompactSize": "null",
+    "event:bot.bot.agentMessaging": "bool",
     "event:bot.bot.agentStep": "null",
     "event:bot.bot.autoName": "bool",
     "event:bot.bot.avatarColor": "string",

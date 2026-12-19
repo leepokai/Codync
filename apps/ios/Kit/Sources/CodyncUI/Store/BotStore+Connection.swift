@@ -10,6 +10,8 @@ extension BotStore {
         isActive = false
         stopTransport()
         saveCache()
+        // The account's files may be erased next (account switched, Start over): no write of this store lands after.
+        BackgroundWrite.flush()
         retired = true
         resetArtifacts()
         fileDownloads.retire()

@@ -358,7 +358,7 @@ fn write_receipt(
     notices: &[(&str, Value)],
 ) -> Result<Entry> {
     let updates: Vec<_> = std::iter::once(entry).chain(card).map(|e| (e.id, e.data)).collect();
-    hub.write_entries_with_kv(&updates, &[], box_row, notices)?
+    hub.write_entries_with_kv(&updates, &[], box_row, &[], notices)?
         .into_iter()
         .next()
         .context("the Start Work reply is gone")

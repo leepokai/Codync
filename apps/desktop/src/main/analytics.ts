@@ -9,7 +9,7 @@ import type { CallError } from '../shared/ipc'
 import { identity } from './environment'
 import { baseURL, dataDir, prefs, type HostController, type SetupFailure } from './host-controller'
 
-// `host_setup_failed` and `host_setup_recovered`: the events the desktop app sends to PostHog itself,
+// `host_setup_failed`, `host_setup_recovered` and `host_install_slow`: the events the desktop app sends to PostHog itself,
 // since without a working host there's nothing to report through. Everything else goes through the
 // host (docs/features/analytics.md).
 
@@ -62,6 +62,14 @@ export function reportHostSetupFailure(failure: SetupFailure) {
   send('host_setup_failed', distinctId, failure)
 }
 
+/** An install that worked but kept the window on "Starting the host…" a minute or more (#1275), once per launch. */
+export function reportHostInstallSlow(seconds: number) {
+  if (!app.isPackaged || reported.has('install_slow')) return
+  if (!maySendSetupFailure(prefs.get(ENABLED), existsSync(join(dataDir, 'codync.db')))) return
+  reported.add('install_slow')
+  send('host_install_slow', analyticsId(), { seconds })
+}
+
 /** The host answered after a reported failure: says so once, as whoever the failure was reported as. */
 function reportHostSetupRecovered(analyticsOn: boolean) {
   const pending = pendingFailure(prefs.get(PENDING))
@@ -70,7 +78,7 @@ function reportHostSetupRecovered(analyticsOn: boolean) {
   if (app.isPackaged && analyticsOn) send('host_setup_recovered', pending.distinctId, recoveredProperties(pending, LAUNCH, Date.now()))
 }
 
-function send(name: 'host_setup_failed' | 'host_setup_recovered', distinctId: string, props: object) {
+function send(name: 'host_setup_failed' | 'host_setup_recovered' | 'host_install_slow', distinctId: string, props: object) {
   const event = {
     event: name,
     distinct_id: distinctId,

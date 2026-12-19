@@ -1,7 +1,7 @@
 //! The `entries` table: the transcript of every chat.
 
 use super::model::{Entry, EntryKind, Lane, side_ids};
-use super::{Store, logged, next_rev, now_ms, write_kv};
+use super::{Put, Store, logged, next_rev, now_ms, write_kv};
 use crate::LockExt;
 use anyhow::{Context as _, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -132,8 +132,6 @@ pub struct Expired {
     pub closed: usize,
     /// The choice cards among them.
     pub decisions: usize,
-    /// The plan start cards among those.
-    pub plan_starts: usize,
 }
 
 impl Entry {
@@ -300,22 +298,25 @@ impl Store {
         update_entry_turn(&self.db.locked(), id, turn, data)
     }
 
-    /// Updates entries and kv rows in one transaction.
+    /// Updates `entries` (each stamped with the next rev), deletes the `delete` kv rows, saves the `set` ones and writes
+    /// the `put` durable rows in one transaction, so a crash keeps all of it or none; the entries as updated.
     pub fn update_entries_kv(
         &self,
         entries: &[(String, Value)],
         delete: &[String],
         set: &[(String, String)],
+        put: &[Put],
     ) -> Result<Vec<Entry>> {
-        self.update_entries_kv_with_notices(entries, delete, set, &[])
+        self.update_entries_kv_with_notices(entries, delete, set, put, &[])
     }
 
-    /// Updates entries and kv rows, then appends notices at each chat's live turn, in one transaction.
+    /// Like [`Self::update_entries_kv`], also appending notices at each chat's live turn in the same transaction.
     pub(crate) fn update_entries_kv_with_notices(
         &self,
         entries: &[(String, Value)],
         delete: &[String],
         set: &[(String, String)],
+        put: &[Put],
         notices: &[(&str, Value)],
     ) -> Result<Vec<Entry>> {
         let mut c = self.db.locked();
@@ -340,6 +341,9 @@ impl Store {
         for (chat, data) in notices {
             let turn = live_turn(&tx, chat)?;
             updated.push(insert_entry(&tx, &Lane::main(chat), EntryKind::Notice, turn, data)?);
+        }
+        for row in put {
+            row.apply(&tx)?;
         }
         tx.commit()?;
         Ok(updated)
@@ -567,7 +571,7 @@ impl Store {
         &self,
         ids: &[String],
         state: PlanFeedbackHandoff,
-        inflight: Option<(&str, &str)>,
+        inflight: Option<&Put>,
     ) -> Result<Vec<Entry>> {
         self.with_immediate(|tx| {
             let mut updated = Vec::with_capacity(ids.len());
@@ -587,8 +591,8 @@ impl Store {
                     .into();
                 updated.push(update_entry_turn(tx, id, None, &entry.data)?.context("plan feedback is gone")?);
             }
-            if let Some((key, mark)) = inflight {
-                write_kv(tx, key, mark)?;
+            if let Some(row) = inflight {
+                row.apply(tx)?;
             }
             Ok(updated)
         })
@@ -852,13 +856,28 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// [`Self::expire_pending_but`] with no extra cards to keep open.
     #[cfg(test)]
     pub fn expire_pending(&self) -> Result<Expired> {
-        self.expire_pending_except(&HashSet::new())
+        self.expire_pending_but(&HashSet::new())
     }
 
-    /// Closes stale cards and interrupted sends, leaving cards whose saved Start Work choice couldn't settle yet.
-    pub fn expire_pending_except(&self, deferred_cards: &HashSet<String>) -> Result<Expired> {
+    /// Codync's own actions' cards still waiting, each with its action's id (`crate::actions::restore`).
+    pub fn open_action_cards(&self) -> Result<Vec<(String, String)>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT id, json_extract(data, '$.action') FROM entries
+              WHERE ({OPEN_CARD}) AND json_extract(data, '$.action') IS NOT NULL"
+        ))?;
+        Ok(st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Approval and choice cards left `pending` by a crash or restart that no one can answer any more close; returns
+    /// how many. These stay open: Codync's own actions' (rows of theirs, `crate::actions::restore`), `request_decision`'s
+    /// (its answer is the bot's next message, `Actor::reopen_card`), a plan's start (the host answers it alone) and the
+    /// `kept` cards (of adopted agents or deferred typed plan choices). Uncertain plan sends are settled here;
+    /// ordinary queued messages and requests between bots recover separately.
+    pub fn expire_pending_but(&self, kept: &HashSet<String>) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();
             // Codync's own actions' cards are rows of theirs, which outlive the host (`crate::actions::restore`).
@@ -869,20 +888,22 @@ impl Store {
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;
-            st.query_map([], |r| r.get::<_, String>(0))?
-                .filter(|id| !id.as_ref().is_ok_and(|id| deferred_cards.contains(id)))
-                .collect::<rusqlite::Result<_>>()?
+            st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
         };
-        let (mut decisions, mut plan_starts) = (0, 0);
+        let (mut closed, mut decisions) = (0, 0);
         // The chats whose badge counted a card that closes here (`Store::badge`).
         let mut badged = std::collections::BTreeSet::new();
-        for id in &ids {
-            if let Some(mut e) = self.entry(id) {
+        for id in ids.iter().filter(|id| !kept.contains(*id)) {
+            let entry = self.entry(id);
+            if entry.as_ref().is_some_and(crate::chat::decision::outlives_host) {
+                continue;
+            }
+            closed += 1;
+            if let Some(mut e) = entry {
                 if e.waits_on_user() {
                     badged.insert(e.bot_id.clone());
                 }
                 let status = if crate::chat::decision::is_card(&e) {
-                    plan_starts += usize::from(!e.data["planStart"].is_null());
                     crate::chat::decision::mark_expired(&mut e.data, crate::chat::decision::Expiry::Restart.text());
                     self.update_entry(id, &e.data)?;
                     decisions += 1;
@@ -909,7 +930,7 @@ impl Store {
             let owner = self.bot(&chat)?.and_then(|row| row.config.thread_of);
             self.touch_bot(owner.as_deref().unwrap_or(&chat))?;
         }
-        Ok(Expired { closed: ids.len(), decisions, plan_starts })
+        Ok(Expired { closed, decisions })
     }
 }
 
@@ -1135,6 +1156,31 @@ mod tests {
         assert_eq!(s.expire_pending().unwrap().closed, 0, "idempotent");
     }
 
+    /// What no one can answer after a restart closes; what still can stays open: `request_decision`'s card, a plan's
+    /// start, and a kept agent's card its request comes back to.
+    #[test]
+    fn restart_keeps_the_cards_someone_can_still_answer() {
+        let s = temp_store();
+        let lane = Lane::main("b");
+        let card = |extra: Value| {
+            let mut data = json!({"decision": true, "choices": ["A", "B"], "status": "pending"});
+            data.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            s.insert_entry(&lane, EntryKind::Notice, 1, &data).unwrap().id
+        };
+        let tool = card(json!({"asker": "tool"}));
+        let plan = card(json!({"planStart": {"version": 1}}));
+        let agent = card(json!({"asker": "agent"}));
+        let kept_question = card(json!({"asker": "agent"}));
+        let kept = s.insert_entry(&lane, EntryKind::Permission, 1, &json!({"status": "pending"})).unwrap().id;
+        let keep = HashSet::from([kept.clone(), kept_question.clone()]);
+        assert_eq!(s.expire_pending_but(&keep).unwrap(), Expired { closed: 1, decisions: 1 });
+        let status = |id: &str| s.entry(id).unwrap().data["status"].clone();
+        for open in [&tool, &plan, &kept, &kept_question] {
+            assert_eq!(status(open), "pending", "{open}");
+        }
+        assert_eq!(status(&agent), "expired", "an agent's question no kept agent asks again");
+    }
+
     /// A queued message written again below a *New session* divider leaves a removed copy behind: only the copy the
     /// chat shows goes to the bot at the next start, or the bot would get the message twice.
     #[test]
@@ -1172,11 +1218,7 @@ mod tests {
         let card = |status| serde_json::json!({"decision":true,"text":"Choose?\n1. A\n2. B","choices":["A","B"],"status":status});
         let pending = s.insert_entry(&Lane::main("b"), EntryKind::Notice, 1, &card("pending")).unwrap();
         let answered = s.insert_entry(&Lane::main("b"), EntryKind::Notice, 1, &card("answered")).unwrap();
-        assert_eq!(
-            s.expire_pending().unwrap(),
-            Expired { closed: 1, decisions: 1, plan_starts: 0 },
-            "counted for analytics"
-        );
+        assert_eq!(s.expire_pending().unwrap(), Expired { closed: 1, decisions: 1 }, "counted for analytics");
         assert_eq!(s.entry(&pending.id).unwrap().data["status"], "expired");
         assert!(s.entry(&pending.id).unwrap().data["text"].as_str().unwrap().contains("host restarted"));
         assert_eq!(s.entry(&answered.id).unwrap().data["status"], "answered");

@@ -2782,6 +2782,8 @@
   "Hold background work near usage limit": "사용량 한도에 가까우면 백그라운드 작업 보류",
   "Near the agent's usage limit, dreaming, the lead's scheduled check-ins and watchdog wake-ups wait. Off: they run at any usage.": "에이전트 사용량이 한도에 가까우면 드리밍, 리드의 예약 점검, 워치독 깨우기가 기다립니다. 끄면: 사용량과 관계없이 실행합니다.",
   "Limit waiting requests to bots": "봇에 보낸 대기 중 요청 제한",
+  "Allow the agent's own session messaging": "에이전트 자체 세션 간 메시지 허용",
+  "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.": "에이전트가 자체 도구로 이 컴퓨터의 다른 세션에 Codync를 거치지 않고 메시지를 보낼 수 있으며, 그 내용은 보이지 않습니다. 끄기: 봇과 스레드는 Codync를 통해서만 대화합니다.",
   "Refuse the bot's requests to other bots while this many wait to start.": "이만큼의 요청이 시작을 기다리는 동안 다른 봇에 보내는 요청을 거절합니다.",
   "From thread {name}": "스레드 “{name}”에서",
   "From {app}": "{app}에서",

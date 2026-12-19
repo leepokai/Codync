@@ -7,7 +7,7 @@ use crate::remote::identity::Identity;
 use crate::remote::push;
 use crate::screen::Screen;
 use crate::service;
-use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, Put, Store};
 use crate::usage::Usage;
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -318,15 +318,14 @@ impl Hub {
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
         let deferred_cards = crate::chat::work::plan::start::restore_typed_choices(self)?;
-        // Close stale cards and uncertain plan sends before the actors restore the remaining queued messages.
-        let expired = self.store.expire_pending_except(&deferred_cards)?;
+        let mut kept_cards = self.adoptions.cards();
+        kept_cards.extend(deferred_cards.iter().cloned());
+        // Close cards nobody can answer and uncertain plan sends before replaying queued messages.
+        let expired = self.store.expire_pending_but(&kept_cards)?;
         let resume = crate::actions::restore(self);
         let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);
-        }
-        for _ in 0..expired.plan_starts {
-            crate::chat::work::plan::start::expired_by_restart(self);
         }
         crate::chat::memory::import_old_memory(self);
         // Before the routines and the bots' actors read what it changes.
@@ -769,11 +768,11 @@ impl Hub {
         Some(e)
     }
 
-    /// Updates entries and kv rows in one write ([`Store::update_entries_kv`]) and broadcasts the entries; a failure
-    /// (nothing written) is logged here, like [`Self::set_entry`].
-    pub fn set_entries_with_kv(&self, entries: &[(String, Value)], delete: &[String], set: &[(String, String)]) {
+    /// Updates entries, kv rows and durable rows in one write ([`Store::update_entries_kv`]) and broadcasts the entries;
+    /// a failure (nothing written) is logged here, like [`Self::set_entry`].
+    pub(crate) fn set_entries_with_kv(&self, entries: &[(String, Value)], delete: &[String], put: &[Put]) {
         let _g = self.emit_lock.locked();
-        if let Err(error) = self.write_entries_with_kv(entries, delete, set, &[]) {
+        if let Err(error) = self.write_entries_with_kv(entries, delete, &[], put, &[]) {
             tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries");
         }
     }
@@ -784,9 +783,10 @@ impl Hub {
         entries: &[(String, Value)],
         delete: &[String],
         set: &[(String, String)],
+        put: &[Put],
         notices: &[(&str, Value)],
     ) -> Result<Vec<Entry>> {
-        let updated = self.store.update_entries_kv_with_notices(entries, delete, set, notices)?;
+        let updated = self.store.update_entries_kv_with_notices(entries, delete, set, put, notices)?;
         for entry in &updated {
             let _ = self.events.send(entry_event(entry));
         }
@@ -797,7 +797,7 @@ impl Hub {
         &self,
         ids: &[String],
         state: crate::store::PlanFeedbackHandoff,
-        inflight: Option<(&str, &str)>,
+        inflight: Option<&Put>,
     ) -> Result<()> {
         let _g = self.emit_lock.locked();
         for e in &self.store.mark_plan_feedback_handoff(ids, state, inflight)? {

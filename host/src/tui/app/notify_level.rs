@@ -15,9 +15,9 @@ use crate::store::NotificationLevel;
 /// The saved level's file under `data_dir()`.
 const CHOICE: &str = "notification-level";
 
-/// Everything, until the user picks: a terminal open beside the work always toasted.
+/// Important until the user picks, as on every device.
 pub(super) fn saved() -> LevelPick {
-    choice::read(CHOICE).and_then(|v| serde_json::from_value(v.trim().into()).ok()).unwrap_or(LevelPick::All)
+    choice::read(CHOICE).and_then(|v| serde_json::from_value(v.trim().into()).ok()).unwrap_or(LevelPick::Important)
 }
 
 const fn name(level: LevelPick) -> &'static str {

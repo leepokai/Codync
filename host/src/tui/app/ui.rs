@@ -304,6 +304,9 @@ pub enum Field {
     PauseNearLimit,
     /// One of the bot's limits (`limits`), on or off and its number; only on a host that sends it.
     Limit(LimitKey),
+    /// Allow the agent's own session messaging (`agentMessaging`), last in the Limits; only for an agent that has one
+    /// Codync can close (the host sends `null` otherwise).
+    AgentMessaging,
     /// The agent's mode, which alone says how the bot (or with Thread settings its threads) is approved; in the
     /// agent's section, after Fast mode.
     Permissions(Scope),
@@ -329,7 +332,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 46] = [
+pub const FIELDS: [Field; 47] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -371,6 +374,7 @@ pub const FIELDS: [Field; 46] = [
     Field::Limit(LimitKey::CreatedBots),
     Field::Limit(LimitKey::CreatedRoutines),
     Field::Limit(LimitKey::WatchdogWakes),
+    Field::AgentMessaging,
     Field::Notify,
     Field::NotifyLevel,
     Field::Computer,
@@ -435,6 +439,8 @@ pub struct Form {
     pub slow_near_limit: Option<super::Brake>,
     /// Bot-to-bot work pauses near the usage limit; `None`: the host doesn't have the setting.
     pub pause_near_limit: Option<super::Brake>,
+    /// `agentMessaging`; `None` where the bot has no such switch.
+    pub agent_messaging: Option<bool>,
     /// Its limits, those the host has.
     pub limits: BTreeMap<LimitKey, crate::store::Limit>,
     /// Its projects, the first its default; `None`: the host has no projects.

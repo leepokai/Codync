@@ -1,23 +1,24 @@
-//! The agents a host left running in their shims as it stopped, mid-turn or idle: a record per bot says which shim
-//! holds it, until the next host's actor for that bot takes it over.
+//! The agents a host left running in their shims as it stopped, mid-turn or idle: a row per bot (`Durable` kind
+//! `actor`) says which shim holds it, until the next host's actor for that bot takes it over.
 
 use super::{Unavailable, dir, enabled};
 use crate::LockExt;
 use crate::agent::bot::SegKind;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
-use crate::store::Store;
+use crate::store::{Durable, Reason, Store};
 use anyhow::Result;
+use codync_agent::shim::Left;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use tokio::sync::watch;
 
 /// A record left for a bot whose actor never starts to take it (deleted meanwhile) is let go after this.
 const UNCLAIMED: Duration = Duration::from_mins(2);
-const RECORD: &str = "agent.kept.";
 
 /// A bot's agent the host left running in its shim as it stopped: mid-turn, or idle (`prompt` and `turn` `None`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -33,7 +34,6 @@ pub(crate) struct Kept {
     pub session: String,
     pub backend: String,
     /// The login profile the agent runs on (`login_profiles::Running`), held again by the host that takes it over.
-    #[serde(default)]
     pub profile: Option<String>,
     pub command: String,
     /// The agent's `initialize` answer.
@@ -47,36 +47,52 @@ pub(crate) struct Kept {
     pub last_text: Option<String>,
     /// The text entries the attempt streamed this turn, oldest first (`Actor::turn_notes`): a takeover quotes the
     /// last of them.
-    #[serde(default)]
     pub turn_notes: Vec<String>,
     /// The opening of what the agent streamed this turn (`Actor::agent_text`): a limit notice there makes the turn's
     /// refusal a usage limit, also once this turn is taken over.
-    #[serde(default)]
     pub agent_text: String,
     pub seg: Option<OpenSeg>,
     pub message: Option<String>,
+    /// The user's words the turn answers, for its memory notes (`Actor::turn_text`); the messages it answers, all the
+    /// entries it started with, and the voice call it answers.
+    pub turn_text: Option<String>,
+    pub turn_entries: Vec<String>,
+    pub turn_all_entries: Vec<String>,
+    pub turn_call: Option<String>,
     /// Codync's MCP servers the session knows by another name (`codync_agent::mcp_names`).
     pub renamed: Option<codync_agent::mcp_names::Renamed>,
     /// What the agent reported running in the background (a command, a monitor), which it still runs.
-    #[serde(default)]
     pub background: Vec<crate::hub::BackgroundTask>,
     /// The session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast mode option:
-    /// the agent lists them only as a session opens, so the next host holds them as this one did. A record without
-    /// them (an older host's) leaves the session's modes unread (`Conn::modes_unread`).
-    #[serde(default)]
+    /// the agent lists them only as a session opens, so the next host holds them as this one did.
     pub modes: Option<codync_agent::modes::Modes>,
-    #[serde(default)]
     pub mode_set: bool,
     /// The bot's mode `mode_set` was true of: a bot the next host starts in another mode (a change that didn't reach
     /// this actor, `chat::work::align_threads`) gets that one set on the session before its next turn.
-    #[serde(default)]
     pub bot_mode: Option<String>,
-    #[serde(default)]
     pub fast_option: Option<Value>,
-    /// The cards the agent's own requests left waiting (permission requests, questions): the shim sends those requests
-    /// again to the next host, which makes new cards, so once it takes the agent over it marks these asked again.
-    #[serde(default)]
+    /// The cards the agent's own requests left waiting (permission requests, questions): the next host keeps them open,
+    /// and the shim's requests, sent again, come back to them (`agent::bot::kept_cards`).
     pub cards: Vec<String>,
+}
+
+impl Durable for Kept {
+    const KIND: &'static str = "actor";
+    const VERSION: u32 = 1;
+
+    fn upgrade(from: u32, value: Value) -> Result<Value> {
+        match from {
+            // An older host's `agent.kept.<bot>` record: the same shape, unless it came from before the session's modes
+            // and cards were kept, which the next host can't stand in for (the agent is stopped, its turn resumed).
+            0 if ["modes", "cards", "background"].iter().all(|key| value.get(key).is_some()) => {
+                let mut value = value;
+                value["turn_entries"] = json!([]);
+                value["turn_all_entries"] = json!([]);
+                Ok(value)
+            }
+            _ => crate::store::no_upgrade(Self::KIND, from),
+        }
+    }
 }
 
 /// The text or thought the agent was streaming into an entry, which its next chunk goes on.
@@ -231,7 +247,7 @@ impl Unkept {
 
 /// Saves `kept` for `bot`'s next actor.
 pub(crate) fn save(store: &Store, bot: &str, kept: &Kept) -> Result<()> {
-    store.kv_set(&record(bot), &serde_json::to_string(kept)?)
+    store.put(bot, Some(kept))
 }
 
 /// The turns the last host left running, until each bot's actor takes its own.
@@ -239,76 +255,119 @@ pub(crate) fn save(store: &Store, bot: &str, kept: &Kept) -> Result<()> {
 pub struct Adoptions(Arc<Mutex<HashMap<String, Kept>>>);
 
 impl Adoptions {
-    /// Reads the records the last host left, and stops every shim none of them names, before any actor starts: an
-    /// actor that resumes a turn the old way never meets an agent still on it.
-    pub async fn restore(&self, hub: &Arc<Hub>) {
+    /// Reads the records the last host left before any actor starts, and has every agent none of them names stopped
+    /// before any new one starts ([`cleared`]): a turn resumed the old way never meets an agent still on it.
+    pub fn restore(&self, hub: &Arc<Hub>) {
         let store = &hub.store;
         let mut kept = HashMap::new();
-        for key in store.kv_prefix(RECORD) {
-            let read = store.kv_get(&key).and_then(|v| serde_json::from_str::<Kept>(&v).ok());
-            match (key.strip_prefix(RECORD), read) {
-                (Some(bot), Some(record)) if enabled() => {
-                    kept.insert(bot.to_owned(), record);
+        for bot in store.keys::<Kept>() {
+            match store.get::<Kept>(&bot) {
+                Ok(Some(record)) if enabled() => {
+                    kept.insert(bot, record);
                 }
-                (_, read) => {
-                    let backend = read.as_ref().map(|k| k.backend.as_str());
-                    let why = if read.is_some() { Unkept::NotResumed } else { Unkept::Unreadable };
-                    report(hub, Keeping::Failed(why), backend);
-                    forget(store, &key);
+                Ok(read) => {
+                    report(hub, Keeping::Failed(Unkept::NotResumed), read.as_ref().map(|k| k.backend.as_str()));
+                    forget(store, &bot);
+                }
+                Err(failed) => {
+                    analytics::handoff_restore_failed(hub, &failed);
+                    report(hub, Keeping::Failed(Unkept::Unreadable), None);
+                    // A newer host's row stays for it; its agent is stopped below like any no row names.
+                    if failed.reason != Reason::Newer {
+                        forget(store, &bot);
+                    }
                 }
             }
         }
         let named: HashSet<PathBuf> = kept.values().map(|k| k.socket.clone()).collect();
         let sockets = codync_agent::shim::sockets(&dir());
-        let orphans = sockets.iter().filter(|socket| !named.contains(*socket));
-        futures::future::join_all(orphans.map(|socket| codync_agent::shim::kill(socket))).await;
+        let orphans: Vec<PathBuf> = sockets.into_iter().filter(|socket| !named.contains(socket)).collect();
+        clear(hub.clone(), orphans);
         *self.0.locked() = kept;
         let (unclaimed, hub) = (self.clone(), hub.clone());
         tokio::spawn(async move {
             tokio::time::sleep(UNCLAIMED).await;
             let left: Vec<(String, Kept)> = unclaimed.0.locked().drain().collect();
             for (bot, kept) in left {
-                forget(&hub.store, &record(&bot));
+                forget(&hub.store, &bot);
                 report(&hub, Keeping::Failed(Unkept::Unclaimed), Some(&kept.backend));
-                // Its calls end with the agent.
+                // Its calls and requests end with the agent.
                 crate::actions::turn_ended(&hub, &bot, true);
-                stop(&kept).await;
+                crate::agent::bot::expire_kept_cards(&hub, &kept.cards);
+                stop(&hub, &kept).await;
             }
         });
+    }
+
+    /// The cards the kept agents' requests wait on, which stay open at start (`Store::expire_pending_but`).
+    pub fn cards(&self) -> HashSet<String> {
+        self.0.locked().values().flat_map(|kept| kept.cards.iter().cloned()).collect()
     }
 
     /// `bot`'s kept turn, once.
     pub(crate) fn take(&self, store: &Store, bot: &str) -> Option<Kept> {
         let kept = self.0.locked().remove(bot)?;
-        forget(store, &record(bot));
+        forget(store, bot);
         Some(kept)
     }
 }
 
 /// Whether the last host left `bot`'s turn running, for this one to take over; until its actor does.
 pub(crate) fn left_running(store: &Store, bot: &str) -> bool {
-    store.kv_get(&record(bot)).is_some()
+    store.has::<Kept>(bot)
 }
 
-fn record(bot: &str) -> String {
-    format!("{RECORD}{bot}")
-}
-
-fn forget(store: &Store, key: &str) {
-    if let Err(error) = store.kv_delete(key) {
+fn forget(store: &Store, bot: &str) {
+    if let Err(error) = store.put::<Kept>(bot, None) {
         tracing::warn!(error = format!("{error:#}"), "couldn't clear a kept turn's record");
     }
 }
 
-/// Stops the agent `kept` names.
-pub(crate) async fn stop(kept: &Kept) {
-    codync_agent::shim::kill(&kept.socket).await;
+/// Stops the agent `kept` names, and waits until it is gone.
+pub(crate) async fn stop(hub: &Hub, kept: &Kept) {
+    end(hub, &kept.socket).await;
+}
+
+/// Open until the agents the last host left, and nobody takes over, are gone; its sender is never used.
+static CLEARING: OnceLock<watch::Receiver<()>> = OnceLock::new();
+
+/// Stops the agents behind `sockets` in the background: the host answers its apps meanwhile, and only [`cleared`] waits.
+fn clear(hub: Arc<Hub>, sockets: Vec<PathBuf>) {
+    let (clearing, gone) = watch::channel(());
+    let _ = CLEARING.set(gone);
+    tokio::spawn(async move {
+        futures::future::join_all(sockets.iter().map(|socket| end(&hub, socket))).await;
+        // Dropped on every way out, a panic's too: that is what `cleared` waits for.
+        drop(clearing);
+    });
+}
+
+/// Waits until nothing the last host left can still work in a session or a folder a new agent takes.
+/// ponytail: every bot waits for the slowest one's; per bot once the actor's row names its socket (host-handoff-state).
+pub(crate) async fn cleared() {
+    if let Some(mut gone) = CLEARING.get().cloned() {
+        let _ = gone.changed().await;
+    }
+}
+
+/// Stops the agent behind `socket`, and reports one that had outlived its shim.
+async fn end(hub: &Hub, socket: &Path) {
+    report_left(hub, codync_agent::shim::kill(socket).await);
+}
+
+fn report_left(hub: &Hub, left: Left) {
+    if left.found == 0 {
+        return;
+    }
+    tracing::warn!(found = left.found, running = left.running, "stopped an agent that had outlived its shim");
+    let outcome = if left.running == 0 { "stopped" } else { "failed" };
+    let props = Map::from_iter([("count".to_owned(), left.found.into()), ("outcome".to_owned(), outcome.into())]);
+    analytics::capture(hub, Event::OrphanAgentsStopped, props);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn kept(profile: Option<&str>) -> Kept {
         Kept {
@@ -329,6 +388,10 @@ mod tests {
             agent_text: String::new(),
             seg: None,
             message: None,
+            turn_text: None,
+            turn_entries: Vec::new(),
+            turn_all_entries: Vec::new(),
+            turn_call: None,
             renamed: None,
             background: Vec::new(),
             modes: None,
@@ -347,20 +410,50 @@ mod tests {
         assert_eq!(read.cards, ["card-1"], "the cards to mark asked again");
     }
 
+    /// A row as the released version 1 wrote it, every field set: it reads, and writes back the same.
     #[test]
-    fn a_record_from_before_profiles_reads_as_none() {
-        let mut saved = serde_json::to_value(kept(Some("work"))).unwrap();
-        saved.as_object_mut().unwrap().remove("profile");
-        let read: Kept = serde_json::from_value(saved).unwrap();
-        assert_eq!(read.profile, None);
+    fn the_stored_sample_of_every_version_reads_back_whole() {
+        let sample: Value =
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v1.json")).unwrap();
+        let read: Kept = serde_json::from_value(sample.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&read).unwrap(), sample);
+        let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();
+        assert_eq!(unset, 0, "the sample sets every field");
     }
 
     #[test]
-    fn a_turn_record_from_before_idle_agents_still_reads() {
-        let mut saved = serde_json::to_value(kept(None)).unwrap();
-        saved.as_object_mut().unwrap().remove("background");
-        let read: Kept = serde_json::from_value(saved).unwrap();
-        assert_eq!((read.prompt, read.turn), (Some(7), Some(2)));
-        assert_eq!(read.background, Vec::new());
+    fn an_older_hosts_record_reads_unless_it_lacks_what_cant_be_stood_in_for() {
+        let store = Store::open(Path::new(":memory:")).expect("a store");
+        let mut old = serde_json::to_value(kept(Some("work"))).unwrap();
+        // The released hosts' records came without the turn's own state.
+        for added in ["turn_text", "turn_entries", "turn_all_entries", "turn_call"] {
+            old.as_object_mut().unwrap().remove(added);
+        }
+        let import = |value: &Value| {
+            store.kv_set("agent.kept.b", &value.to_string()).unwrap();
+            store.import_kv().unwrap();
+            store.get::<Kept>("b")
+        };
+        assert_eq!(import(&old).unwrap().unwrap().cards, ["card-1"]);
+        old.as_object_mut().unwrap().remove("modes");
+        let failed = import(&old).expect_err("from before the modes were kept");
+        assert_eq!((failed.version, failed.reason), (Some(0), Reason::Upgrade));
+    }
+
+    #[tokio::test]
+    async fn only_an_agent_that_outlived_its_shim_is_reported() {
+        let dir = std::env::temp_dir().join(format!("kept-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("an identity");
+        let store = Store::open(Path::new(":memory:")).expect("a store");
+        let hub = Hub::new(store, "kept-unit".into(), identity, "test".into(), 0);
+        for (found, running) in [(0, 0), (2, 0), (1, 1)] {
+            report_left(&hub, Left { found, running });
+        }
+        let sent = analytics::tests::drained(&hub);
+        let orphans = sent.iter().filter(|event| event["event"] == "orphan_agents_stopped");
+        let said: Vec<_> = orphans.map(|e| (&e["properties"]["count"], &e["properties"]["outcome"])).collect();
+        assert_eq!(said, [(&json!(2), &json!("stopped")), (&json!(1), &json!("failed"))]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { attach, openGeneralSettings } from './sandbox.ts'
+import { attach, openGeneralSettings, valueRow } from './sandbox.ts'
 
 type Bridge = { codync: { notifications: { supported: boolean; level(): Promise<string>; setLevel(level: string): Promise<string> } } }
 
@@ -9,8 +9,8 @@ const save = (page: Page, level: string) => page.evaluate((level) => (window as 
 
 // Which alerts reach the main process is BotSync's (src/renderer/store/bot-sync.test.ts); the main process's
 // bridge can't be spied on from the window, so a notification on screen is checked by hand.
-/** The Notifications picker while it shows `level`. */
-const picker = (page: Page, level: string) => page.locator(`.choice-picker[title="${level}"]`)
+/** The Notifications picker while it shows `level`: the voice input shortcut's picker (macOS) can show "Off" too. */
+const picker = (page: Page, level: string) => valueRow(page, 'Notifications').locator(`.choice-picker[title="${level}"]`)
 
 /** Each option says what it does under its name, so it is matched by how it starts. */
 async function choose(page: Page, from: string, to: string) {

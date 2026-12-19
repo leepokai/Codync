@@ -19,6 +19,10 @@ export const workAgent = join(root, 'host/tests/fixtures/work_agent.py')
 // The stand-in agent CLIs a `--cdp` sandbox's host puts first on its search path (host/tests/fixtures/bin/README.md).
 const standIns = join(root, 'host/tests/fixtures/bin')
 
+/** The dev server's URL of the e2e module `file` (next to the specs), which the page can `import()`: Vite serves a file
+ * outside the app at `/@fs/<absolute path>`, with forward slashes (`/@fs/D:/a/…` on Windows). */
+export const e2eModule = (file: string) => `/@fs/${join(__dirname, file).replace(/\\/g, '/').replace(/^\//, '')}`
+
 /** A scripted agent whose turn starts each of `calls` and stays on them until it is stopped. */
 export const toolCallAgent = (calls: { kind: string; title: string }[]) => `import json,sys
 def send(m): sys.stdout.write(json.dumps(m)+"\\n"); sys.stdout.flush()
@@ -105,11 +109,42 @@ export function d1(sql: string): unknown[] {
  * doesn't leave it frozen for every later one: the next `attach()` thaws it. */
 const frozenNote = () => join(sandbox().home, 'e2e-frozen-host')
 
-/** Freezes the sandbox host, still connected and answering nothing, until the function it returns. Not on Windows. */
+/** The process listening on TCP `port`: `lsof`, or on Windows `netstat`'s owning PID column. */
+function listener(port: number) {
+  if (process.platform !== 'win32') return Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${port}`], { encoding: 'utf8' }).trim())
+  // "  TCP    0.0.0.0:19300    0.0.0.0:0    LISTENING    4242"
+  const row = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' })
+    .split(/\r?\n/)
+    .map((line) => line.trim().split(/\s+/))
+    .find((cols) => cols[3] === 'LISTENING' && cols[1]?.endsWith(`:${port}`))
+  if (!row) throw new Error(`Nothing listens on port ${port}.`)
+  return Number(row[4])
+}
+
+/**
+ * Stops (`freeze`) or lets go on a process. Windows has no SIGSTOP: ntdll's NtSuspendProcess / NtResumeProcess do the
+ * same for every thread of the process, called through PowerShell.
+ */
+function suspend(pid: number, freeze: boolean) {
+  if (process.platform !== 'win32') return void process.kill(pid, freeze ? 'SIGSTOP' : 'SIGCONT')
+  const call = freeze ? 'NtSuspendProcess' : 'NtResumeProcess'
+  const script = `Add-Type -Namespace E2E -Name Nt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int ${call}(IntPtr h);'
+$status = [E2E.Nt]::${call}((Get-Process -Id ${pid} -ErrorAction Stop).Handle)
+if ($status -ne 0) { throw "${call}: NTSTATUS $status" }`
+  try {
+    execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: 'pipe' })
+  } catch (error) {
+    // The process is gone: Get-Process finds no such ID.
+    if (!String((error as { stderr?: Buffer }).stderr ?? '').includes('Cannot find a process')) throw error
+    throw Object.assign(new Error(`No process ${pid}`), { code: 'ESRCH' })
+  }
+}
+
+/** Freezes the sandbox host, still connected and answering nothing, until the function it returns. */
 export function freezeHost() {
-  const pid = Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${sandbox().port}`], { encoding: 'utf8' }).trim())
+  const pid = listener(sandbox().port)
   writeFileSync(frozenNote(), String(pid))
-  process.kill(pid, 'SIGSTOP')
+  suspend(pid, true)
   return thawHost
 }
 
@@ -119,7 +154,7 @@ function thawHost() {
   const pid = Number(readFileSync(frozenNote(), 'utf8'))
   rmSync(frozenNote(), { force: true })
   try {
-    process.kill(pid, 'SIGCONT')
+    suspend(pid, false)
   } catch (error) {
     // The host it froze has gone since (the sandbox restarted): nothing to thaw.
     if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
@@ -298,11 +333,16 @@ export async function agents(page: Page) {
   return (await api<{ backends: Agent[] }>(page, 'hello', {})).backends
 }
 
+/** Why a spec that needs a stand-in agent skips itself on Windows. */
+export const NO_STAND_INS = 'The stand-in agents are scripts: not on Windows.'
+
 /** Whether the sandbox host runs `agent` from a stand-in script (docs/guides/test-stack.md#stand-in-agents). */
 export const isStandIn = (agent: Agent) => agent.path === join(standIns, agent.id)
 
 /** The agent `id`, which must be the sandbox's stand-in of that name: no real agent runs and no real account is touched. */
 export async function standInAgent(page: Page, id: string) {
+  // Their `#!` line starts them, which Windows doesn't read: `dev.mjs` leaves them out there.
+  test.skip(process.platform === 'win32', NO_STAND_INS)
   const agent = (await agents(page)).find((b) => b.id === id)
   if (!agent || !isStandIn(agent)) throw new Error(`The sandbox host doesn't run the stand-in ${id}: start it with \`npm run dev -- --cdp\`.`)
   return agent
@@ -486,11 +526,16 @@ export async function openVoiceSettings(page: Page) {
   await page.locator('.settings-item', { hasText: 'Voice chat' }).click()
 }
 
-/** Picks `option` in the settings picker now showing `current`. */
-export async function pick(page: Page, current: string, option: string) {
-  await page.locator(`.choice-picker[title="${current}"]`).click()
+/** The settings row titled exactly `label` (its detail note doesn't count). */
+export const valueRow = (page: Page, label: string) => page.locator('.value-row').filter({ has: page.getByText(label, { exact: true }) })
+
+/** Picks `option` in the settings picker now showing `current`, within the row titled `row` when given: two rows can
+ * show the same value (Notifications and Voice input shortcut both start "Off"). */
+export async function pick(page: Page, current: string, option: string, row?: string) {
+  const scope = row ? valueRow(page, row) : page
+  await scope.locator(`.choice-picker[title="${current}"]`).click()
   await page.getByRole('menuitemradio', { name: option, exact: true }).click()
-  await expect(page.locator(`.choice-picker[title="${option}"]`)).toBeVisible()
+  await expect(scope.locator(`.choice-picker[title="${option}"]`)).toBeVisible()
 }
 
 type Host = {

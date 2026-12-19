@@ -2,7 +2,8 @@ import CodyncKit
 import SwiftUI
 
 /// The details sheet's Computer page: the computer the bot runs on, its state and a live picture of its
-/// screen to watch the bot work, and whether the bot may use the computer.
+/// screen to watch the bot work, and whether the bot may use the computer; under it the user's other computers the
+/// bot could work on (`OtherComputersSection`).
 struct BotComputerPage: View {
     let botId: String
     @Environment(BotStore.self) private var model
@@ -21,6 +22,7 @@ struct BotComputerPage: View {
                     .disabled(model.isOffline || (screen.computerUseImpossible && !bot.computer))
                     .outlinedCard()
             }
+            OtherComputersSection(botId: botId)
         }
         .tracked(.screenViewed(.botComputer))
     }

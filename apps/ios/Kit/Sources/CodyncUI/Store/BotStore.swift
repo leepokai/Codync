@@ -71,6 +71,8 @@ public final class BotStore {
     public internal(set) var workflowReload = 0
     /// Bumped when an open run should reload. Run and step events do not reload a graph.
     public internal(set) var workflowRunReload = 0
+    /// Per bot, bumped when its other computers changed (`botComputers` event): its open Computer page asks again.
+    public internal(set) var botComputersReload: [String: Int] = [:]
     public internal(set) var deletedWorkflows: Set<String> = []
     /// The host's version and `minApp`, kept even when the rest of its `hello` can't be read.
     public internal(set) var hostVersion: HostVersion?

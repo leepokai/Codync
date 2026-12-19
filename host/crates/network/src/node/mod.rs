@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 
-pub use calls::{Call, CallError, Calling, Frame, IncomingCall};
+pub use calls::{AWAY_WITHIN, Call, CallError, Calling, Frame, IncomingCall};
 
 /// How long an invite stays good.
 pub const INVITE_FOR: Duration = Duration::from_hours(1);

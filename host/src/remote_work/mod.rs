@@ -204,6 +204,11 @@ pub fn activity(hub: &Hub, b: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn asking_for_grants_waits_past_the_time_an_away_computer_takes_to_show() {
+        assert!(super::ASK_GRANTS_FOR > codync_network::AWAY_WITHIN, "an away computer reads as away, not a timeout");
+    }
+
+    #[test]
     fn asking_in_a_network_names_the_computer_there_unless_it_names_its_own() {
         assert_eq!(super::in_network("vps", Some("home")), "vps.home");
         assert_eq!(super::in_network("vps.work", Some("home")), "vps.work");

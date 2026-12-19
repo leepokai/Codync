@@ -21,9 +21,16 @@ use tokio::sync::{mpsc, watch};
 
 /// Calls waiting for the app to take them.
 const QUEUE: usize = 64;
-/// How long the called computer has to say it took a call. Longer means the kept connection is stale.
+/// How long the called computer has to say it took a call on a new connection.
 const START_TIMEOUT: Duration = Duration::from_secs(20);
+/// The same on a kept connection: `Started` goes before the app sees the call, so a kept connection silent this long
+/// is stale (the other computer stopped or slept without closing it), and the call dials a new one.
+const KEPT_START_TIMEOUT: Duration = Duration::from_secs(4);
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest [`Node::call`] takes to find a computer away: a stale kept connection's wait, then one dial. A caller's
+/// own limit goes past it, so an away computer reads as away, not as a timeout.
+pub const AWAY_WITHIN: Duration =
+    OPEN_TIMEOUT.saturating_add(KEPT_START_TIMEOUT).saturating_add(super::conns::CONNECT_TIMEOUT);
 
 /// Counts a call on its connection while it lives, so a connection that seems stale for a letter isn't closed under
 /// a call still running on it ([`Inner::forget`]).
@@ -319,15 +326,15 @@ impl Inner {
         peer: EndpointId,
         computer: &str,
         request: &Request,
-        kept: bool,
+        reuse: bool,
     ) -> Result<(RecvStream, Response, usize), CallError> {
         let away = |e: anyhow::Error| {
             tracing::debug!(peer = %peer.fmt_short(), error = format!("{e:#}"), "a call found no one");
             CallError::Away(computer.to_owned())
         };
-        let conn = match self.open(peer).filter(|_| kept) {
-            Some(conn) => conn,
-            None => self.connect(peer).await.map_err(away)?,
+        let (conn, reused) = match self.open(peer).filter(|_| reuse) {
+            Some(conn) => (conn, true),
+            None => (self.connect(peer).await.map_err(away)?, false),
         };
         let opened = async {
             let (mut send, recv) = conn.open_bi().await?;
@@ -343,7 +350,8 @@ impl Inner {
                 return Err(away(e));
             }
         };
-        match tokio::time::timeout(START_TIMEOUT, wire::read_frame(&mut recv)).await {
+        let start_timeout = if reused { KEPT_START_TIMEOUT } else { START_TIMEOUT };
+        match tokio::time::timeout(start_timeout, wire::read_frame(&mut recv)).await {
             Ok(Ok(Some(first))) => Ok((recv, first, conn.stable_id())),
             // It read the request and closed the stream without a word: a version that doesn't know calls.
             Ok(Ok(None)) => Err(CallError::TooOld(computer.to_owned())),
@@ -353,7 +361,7 @@ impl Inner {
             }
             Err(_) => {
                 self.forget(&conn);
-                Err(away(anyhow!("no answer within {START_TIMEOUT:?}")))
+                Err(away(anyhow!("no answer within {start_timeout:?}")))
             }
         }
     }

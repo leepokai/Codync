@@ -135,7 +135,8 @@ quotes itself.
 ## Two bots' conversations
 
 When one bot messages another ([bot collaboration](bot-collaboration.md)), the host opens a group of just the two: bot
-record `kind: "group"` with `conversation: {peer?: {id, name}}`, a field no other bot has. `members` is both bots, or
+record `kind: "group"` with `conversation` (`peer`, `level`, `threads`: [the wire](conversations.md#capsule)), a field no
+other bot has. A bot and its thread, and two threads, have one the same way. `members` is both sides, or
 only this computer's one when the other side is elsewhere (then `peer`, which authors its entries with `peer.id`).
 `name` is "A ⇄ B" with their current names; clients show it as is, and the user can't rename it or change its members.
 It isn't `hidden`; its unread doesn't count toward badge totals, its waiting cards do. It is never returned for

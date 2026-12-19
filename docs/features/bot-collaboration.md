@@ -35,7 +35,7 @@ a cloud assistant). Its `name` is "A ⇄ B", kept current by the host.
 - The reply is an ordinary `agent` entry; a failure or cancellation is an error notice there.
 - Each of this computer's two bots gets a link row in its own chat: a `notice` with `data: {text, style: "info",
   conversation: {id, name, status, incoming}}` (`text` the request, shortened; `name` the other side's; `incoming` on
-  the asked bot's, so its chat reads "Message from" rather than "Messaged"). A thread that asks has the row in its own
+  the asked bot's, so its chat reads "From" rather than "Messaged"). A thread that asks has the row in its own
   transcript too.
 - A thread's request names it: `data.fromThread {taskId, title, botId, app?}` on the request and on the rows. The clients
   put it after the author's name in the [words a thread's own quotes use](work.md#whose-words-a-thread-got), and it

@@ -6,7 +6,7 @@
 > Superseded in part (2.65.0): the opt-in rounds brake is now **Limit conversation rounds** (`conversationRounds`, was
 > `botRounds`): one brake on the bot a chain reaches, across every conversation (other computers', threads' too), which
 > replaces the network's 8 handoffs (`guard::MAX_HOPS`, deleted) and `threadMessages` (deleted); how often agents talk
-> is otherwise prompt guidance ([round limits](conversations.md#round-limits),
+> is otherwise prompt guidance ([round limits](../features/conversations.md#round-limits),
 > [usage brakes](../features/usage-limits.md#usage-brakes)).
 
 **Status: proposed** (2026-12-04). Stage 1 is **built**; later stages wait for the owner. Decisions waiting for

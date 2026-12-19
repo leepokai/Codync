@@ -62,11 +62,11 @@ pub struct Conversation {
     pub peer: Option<Peer>,
     /// The level a held side session carried when it opened this conversation: every turn of its other side is held
     /// at least this strictly. Written once at the open, never raised; a conversation with a floor is its own row
-    /// (docs/plans/conversations.md#sending-on-from-a-held-side-session).
+    /// (docs/features/conversations.md#sending-on-from-a-held-side-session).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor: Option<crate::access::Level>,
     /// The task a bot handed its thread with `add_task`, which opened this conversation between them; later tasks of
-    /// that thread are messages in it (docs/plans/conversations.md#data-model).
+    /// that thread are messages in it (docs/features/conversations.md#data-model).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
 }

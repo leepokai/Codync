@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 /// The only host tools a bot under a ceiling may call: each reads, speaks to the user in this turn, or messages another
-/// bot or thread, which carries the turn's level on (docs/plans/conversations.md#sending-on-from-a-held-side-session).
+/// bot or thread, which carries the turn's level on (docs/features/conversations.md#sending-on-from-a-held-side-session).
 /// Anything else (a routine, background work, a follow-up, the bot's instructions, skills, fallbacks or memory, a dev
 /// server, the team) could act later or elsewhere without the ceiling, so it is refused, and so is any tool added
 /// after this list: a new tool is held until it is listed here.

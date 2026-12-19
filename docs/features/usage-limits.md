@@ -141,7 +141,7 @@ These protect the computer or a protocol, not the user's usage, so they stay con
 
 How many times agents talk is otherwise prompt guidance, not a limit: a side session's prompt asks it to ask only what
 it can't go on without, answer in one message, send no thanks, acknowledgements or progress notes, and stop once it
-has what it needs (`chat::group` `GUIDANCE`; [round limits](../plans/conversations.md#round-limits)). The network's 8
+has what it needs (`chat::group` `GUIDANCE`; [round limits](conversations.md#round-limits)). The network's 8
 handoffs between computers (`guard::MAX_HOPS`) and the cap on a thread's messages to its siblings (`threadMessages`)
 are gone: **Limit conversation rounds** covers both, opt-in. A computer from before 2.65.0 still refuses a letter past
 8 handoffs until it updates.

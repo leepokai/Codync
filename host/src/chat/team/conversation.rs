@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 /// What a link row in a bot's chat shows of the request.
 const LINK_BYTES: usize = 200;
 
-/// The level `bot`'s side session in `conversation` runs at now (docs/plans/conversations.md#the-one-rule): the
+/// The level `bot`'s side session in `conversation` runs at now (docs/features/conversations.md#the-one-rule): the
 /// stricter of what this computer's rules let the other side do with it, read again at every turn, and the
 /// conversation's floor. Read and Deny close the direction (no request gets this far), so they hold as Ask, and so does
 /// a rule that can't be read.
@@ -38,7 +38,7 @@ pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
     crate::access::stricter(held, threads_act_as(hub, conversation))
 }
 
-/// `conversation` as its capsule draws it (docs/plans/conversations.md#capsule): beside what is kept, the level its
+/// `conversation` as its capsule draws it (docs/features/conversations.md#capsule): beside what is kept, the level its
 /// side session here runs at now, the sides that are threads (whose rows the clients don't list), and the other side's
 /// name apart from where it is.
 pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {

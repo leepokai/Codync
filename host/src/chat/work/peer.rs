@@ -1,7 +1,7 @@
 //! Threads of one bot talking to each other, without the bot's chat in between: `tell_thread` and `work_status` as a
 //! thread has them. A message reaches only a thread that is working now (a turn, background work, or waiting on a
 //! card or an answer); a waiting or ended task refuses it. It is a message of the two threads' conversation
-//! (docs/plans/conversations.md#who-talks-from-where): the thread told answers from its side session there, a fork of
+//! (docs/features/conversations.md#who-talks-from-where): the thread told answers from its side session there, a fork of
 //! its own session, so its own turn goes on untouched, and that answer comes back to the teller as words, which its task
 //! waits for as for another bot's (`thread_reply`). Once the conversation settles, the side session's conclusion goes
 //! home to the thread told (`team::conclusion`). Both threads show a capsule that leads to it

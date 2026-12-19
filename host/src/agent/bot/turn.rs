@@ -1068,6 +1068,7 @@ fn activity<'a>(tools: &'a [Value], seg: &Seg) -> (Option<&'a str>, Option<SegKi
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn only_a_bots_own_chat_reports_the_cache_ttl() {
         use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};

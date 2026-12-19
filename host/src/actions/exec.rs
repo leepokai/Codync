@@ -15,10 +15,19 @@ pub enum Kind {
     SaveWorkflow,
     CreateWorkflow,
     RunWorkflow,
+    /// Another computer's bot asked for a grant here (`remote_work::requests`).
+    RemoteGrant,
 }
 
-const ALL: [Kind; 6] =
-    [Kind::DevServer, Kind::CreateBot, Kind::UpdateBot, Kind::SaveWorkflow, Kind::CreateWorkflow, Kind::RunWorkflow];
+const ALL: [Kind; 7] = [
+    Kind::DevServer,
+    Kind::CreateBot,
+    Kind::UpdateBot,
+    Kind::SaveWorkflow,
+    Kind::CreateWorkflow,
+    Kind::RunWorkflow,
+    Kind::RemoteGrant,
+];
 
 impl Kind {
     pub fn as_str(self) -> &'static str {
@@ -29,6 +38,7 @@ impl Kind {
             Self::SaveWorkflow => "saveWorkflow",
             Self::CreateWorkflow => "createWorkflow",
             Self::RunWorkflow => "runWorkflow",
+            Self::RemoteGrant => "remoteGrant",
         }
     }
 
@@ -54,6 +64,7 @@ pub(super) async fn run(hub: &Arc<Hub>, kind: Kind, payload: &Value, carded: boo
         Kind::SaveWorkflow | Kind::CreateWorkflow | Kind::RunWorkflow => {
             crate::workflows::execute_action(hub, kind, payload)
         }
+        Kind::RemoteGrant => crate::remote_work::requests::execute(hub, payload),
     }
 }
 
@@ -65,6 +76,8 @@ pub(super) async fn check(hub: &Arc<Hub>, kind: Kind, payload: &Value) -> Option
         Kind::CreateBot => crate::chat::manage::check_create(hub, payload),
         // A run's request key makes starting it again the same run.
         Kind::RunWorkflow => Some(crate::workflows::execute_action(hub, kind, payload)),
+        // Setting a grant again sets the same grant.
+        Kind::RemoteGrant => Some(crate::remote_work::requests::execute(hub, payload)),
         Kind::UpdateBot | Kind::SaveWorkflow | Kind::CreateWorkflow => None,
     }
 }

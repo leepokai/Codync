@@ -342,6 +342,7 @@ export function agentMcp(backend: string, now: number) {
 /** Codync Screen set up, every permission granted: Settings → Computer access shows it ready. */
 export const screenStatus = {
   permissionApp: 'Codync Screen', enabled: true, connected: true, platform: 'macos', capture: true, input: true, userControl: true, agentBot: null, computerUse: true, viewers: 0,
+  capabilities: [{ feature: 'computerUse', level: 'full', backend: 'driver' }, { feature: 'remoteScreen', level: 'full' }],
   displays: [{ id: 1, name: 'Built-in Retina Display', width: 3024, height: 1964, main: true }],
 }
 

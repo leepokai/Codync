@@ -8,7 +8,8 @@
 //! network-facing process: it relays WebRTC signaling, gates access (on by
 //! default where there is a desktop, toggled only from this computer) and arbitrates control between
 //! the user and bots. Bots act through the computer-use driver (`cua.rs`), which Codync Screen
-//! starts on macOS and the host starts on Windows and Linux.
+//! starts on macOS and the host starts on Windows and Linux, or on GNOME and KDE through the portal session
+//! `codync-screen` holds (`portal_tools.rs`).
 //!
 //! What the host and a helper say to each other is `codync-screen-protocol` (`host/crates/screen-protocol`), and only
 //! with the helper Codync ships: each side checks who the other is before a byte is read ([`peer`]). `type_login` reads
@@ -18,21 +19,25 @@
 //! (`input-fast` unordered for moves and scrolls, `input` reliable): `move`, `click`, `drag`, `scroll`,
 //! `text`, `key` in display points, plus `down`/`up` for touch drags and `clipboard {text}`.
 
+mod capability;
 mod computer;
 mod cua;
 mod helper;
-#[cfg(target_os = "linux")]
-mod helper_tools;
 mod lock;
 mod login;
+#[cfg(any(target_os = "linux", test))]
+mod once_off;
 #[cfg(unix)]
 mod peer;
 mod permissions;
+#[cfg(target_os = "linux")]
+mod portal_tools;
 #[cfg_attr(all(windows, not(test)), expect(dead_code, reason = "Windows has no screen helper to report stats yet"))]
 mod quality;
 mod signaling;
 mod viewer;
 
+pub use capability::{Capability, watch as watch_capabilities};
 pub use computer::{computer, computer_tools};
 #[cfg(unix)]
 pub use helper::PeerSide;
@@ -142,6 +147,8 @@ pub struct EndedViewer {
     pub seconds: i64,
     /// The path and picture the helper's reports measured.
     pub summary: quality::Summary,
+    /// Linux: the `GStreamer` the helper ran on (1.20 can't tell the path).
+    pub gstreamer: Option<String>,
 }
 
 impl EndedViewer {
@@ -153,6 +160,9 @@ impl EndedViewer {
         if let Some(error) = self.error {
             p.insert("error".into(), json!(error));
         }
+        if let Some(version) = &self.gstreamer {
+            p.insert("gstreamer".into(), version.as_str().into());
+        }
         p.insert("relay".into(), self.relay.into());
         p.insert("seconds".into(), self.seconds.into());
         p
@@ -160,7 +170,7 @@ impl EndedViewer {
 }
 
 impl Viewer {
-    fn ended(&mut self, now: i64) -> EndedViewer {
+    fn ended(&mut self, now: i64, gstreamer: Option<String>) -> EndedViewer {
         let (outcome, error) = match self.state {
             ViewerState::Prepared => ("abandoned", None),
             ViewerState::Started => ("not_connected", None),
@@ -174,6 +184,7 @@ impl Viewer {
             relay: !self.ice.ice_servers.is_empty(),
             seconds: (now - self.opened_at).max(0) / 1000,
             summary: std::mem::take(&mut self.summary),
+            gstreamer,
         }
     }
 
@@ -214,6 +225,19 @@ pub struct Screen {
     /// Linux: the pid of the `codync-screen` this host started, the only helper it takes (0: none).
     #[cfg(target_os = "linux")]
     helper_pid: std::sync::atomic::AtomicU32,
+    /// Linux: whether the helper can run and the desktop has an accessibility service, looked at now and then.
+    #[cfg(target_os = "linux")]
+    health: Mutex<helper::Health>,
+    /// Linux: whether the helper has a reason to run: Remote screen is on, a bot may use the computer, or someone is
+    /// setting it up.
+    #[cfg(target_os = "linux")]
+    wanted: std::sync::atomic::AtomicBool,
+    /// Linux: until when the helper runs for someone setting it up.
+    #[cfg(target_os = "linux")]
+    setting_up: Mutex<Option<std::time::Instant>>,
+    /// Linux: the bots whose chat says the desktop has to approve the screen, until it did.
+    #[cfg(target_os = "linux")]
+    asked: Mutex<std::collections::HashSet<String>>,
     /// Reports a refused peer (`screen_peer_refused`); set by [`serve_helpers`].
     #[cfg(unix)]
     on_refused: std::sync::OnceLock<RefusalReport>,
@@ -239,6 +263,14 @@ impl Screen {
             helper_generation,
             #[cfg(target_os = "linux")]
             helper_pid: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(target_os = "linux")]
+            health: Mutex::default(),
+            #[cfg(target_os = "linux")]
+            wanted: std::sync::atomic::AtomicBool::default(),
+            #[cfg(target_os = "linux")]
+            setting_up: Mutex::default(),
+            #[cfg(target_os = "linux")]
+            asked: Mutex::default(),
             #[cfg(unix)]
             on_refused: std::sync::OnceLock::new(),
             #[cfg(unix)]
@@ -267,6 +299,7 @@ impl Screen {
         let connected = self.link.locked().is_some();
         let viewers = self.sessions.locked().values().filter(|v| v.started()).count();
         let computer_use = self.computer_use();
+        let capabilities = self.capabilities();
         let c = self.control.locked();
         json!({
             "enabled": self.enabled(),
@@ -279,6 +312,7 @@ impl Screen {
             "userControl": c.user.is_some(),
             "agentBot": c.agent.as_ref().map(|h| h.bot.as_str()),
             "computerUse": computer_use,
+            "capabilities": capabilities,
             "viewers": viewers,
         })
     }
@@ -287,14 +321,24 @@ impl Screen {
         let _ = self.events.send(json!({"type": "screen", "screen": self.state()}));
     }
 
+    /// The helper, for bots and for setting up; on macOS only while Remote screen is on.
     fn link(&self) -> Result<Arc<Link>> {
-        self.with_link(|link| Ok(link.clone()))
+        if cfg!(target_os = "macos") { self.viewer_link() } else { self.connected(|link| Ok(link.clone())) }
     }
 
-    fn with_link<T>(&self, action: impl FnOnce(&Arc<Link>) -> Result<T>) -> Result<T> {
+    /// The helper, for people viewing: only while Remote screen is on.
+    fn viewer_link(&self) -> Result<Arc<Link>> {
+        self.with_viewer_link(|link| Ok(link.clone()))
+    }
+
+    fn with_viewer_link<T>(&self, action: impl FnOnce(&Arc<Link>) -> Result<T>) -> Result<T> {
         if !self.enabled() {
             bail!("Remote screen is turned off on this computer. Turn it on in Codync's menu there.");
         }
+        self.connected(action)
+    }
+
+    fn connected<T>(&self, action: impl FnOnce(&Arc<Link>) -> Result<T>) -> Result<T> {
         let slot = self.link.locked();
         let link = slot.as_ref().ok_or_else(|| anyhow!("The screen helper isn't running on this computer."))?;
         action(link)
@@ -311,11 +355,18 @@ impl Screen {
     }
 }
 
+/// A line in `bot`'s chat.
+#[cfg(any(target_os = "linux", test))]
+fn notice(hub: &crate::hub::Hub, bot: &str, text: &str) {
+    use crate::store::{EntryKind, Lane};
+    hub.add_entry(&Lane::main(bot), EntryKind::Notice, hub.store.max_turn(bot), &json!({"text": text}));
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use codync_screen_protocol::Display;
 
     pub(super) fn retina() -> Display {
-        Display { id: 1, name: "Built-in".into(), width: 1512.0, height: 982.0, main: true }
+        Display { id: 1, name: "Built-in".into(), width: 1512.0, height: 982.0, main: true, desktop: None }
     }
 }

@@ -1,7 +1,6 @@
-//! Input events, parsed once for every backend, and the X keysyms both backends type with. A bot's are
+//! Input events in a display's points, read from JSON, and the X keysyms Linux types with. A bot's events are
 //! `codync-screen-protocol`'s `InputEvent`; the viewer's are described in `host/src/screen/mod.rs`.
 
-use crate::backend::{Backend, Display};
 use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 use std::time::Duration;
@@ -36,7 +35,7 @@ pub enum Event {
     Move(Point),
     /// A button pressed with its modifiers until the matching `Up` (the desktop's real mouse, touch drags).
     Down(Press),
-    /// Lets go of the button and of the modifiers its `Down` pressed (`Helper::input` puts those in).
+    /// Lets go of the button and of the modifiers its `Down` pressed ([`track_held`] puts those in).
     Up(Press),
     Click {
         at: Point,
@@ -70,74 +69,46 @@ impl Event {
             Some("middle") => Button::Middle,
             _ => Button::Left,
         };
-        let modifiers = || {
-            e["modifiers"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|m| modifier(m.as_str()?))
-                .collect()
-        };
+        let modifiers =
+            || e["modifiers"].as_array().into_iter().flatten().filter_map(|m| modifier(m.as_str()?)).collect();
         Ok(match e["type"].as_str().unwrap_or_default() {
             "move" => Self::Move(at()?),
-            "down" => Self::Down(Press {
-                at: at()?,
-                button,
-                modifiers: modifiers(),
-            }),
-            "up" => Self::Up(Press {
-                at: at()?,
-                button,
-                modifiers: modifiers(),
-            }),
+            "down" => Self::Down(Press { at: at()?, button, modifiers: modifiers() }),
+            "up" => Self::Up(Press { at: at()?, button, modifiers: modifiers() }),
             "click" => Self::Click {
                 at: at()?,
                 button,
                 count: e["count"].as_u64().unwrap_or(1).clamp(1, 3),
                 modifiers: modifiers(),
             },
-            "drag" => Self::Drag {
-                from: at()?,
-                to: (num("toX")?, num("toY")?),
-            },
+            "drag" => Self::Drag { from: at()?, to: (num("toX")?, num("toY")?) },
             "scroll" => Self::Scroll {
                 at: at()?,
                 dx: e["dx"].as_f64().unwrap_or(0.0),
                 dy: e["dy"].as_f64().unwrap_or(0.0),
-                unit: if e["units"] == "pixel" {
-                    ScrollUnit::Pixel
-                } else {
-                    ScrollUnit::Line
-                },
+                unit: if e["units"] == "pixel" { ScrollUnit::Pixel } else { ScrollUnit::Line },
             },
             "text" => Self::Text(e["text"].as_str().unwrap_or_default().to_owned()),
             "key" => {
                 let name = e["key"].as_str().unwrap_or_default();
-                Self::Key {
-                    sym: keysym(name).ok_or_else(|| anyhow!("unknown key {name}"))?,
-                    modifiers: modifiers(),
-                }
+                Self::Key { sym: keysym(name).ok_or_else(|| anyhow!("unknown key {name}"))?, modifiers: modifiers() }
             }
             other => bail!("unknown input {other}"),
         })
     }
 }
 
-/// Remembers a `Down` (on its display) in `held`, and gives its `Up` the modifiers that `Down`
-/// pressed in place of its own.
-pub fn track_held(held: &mut Option<(Display, Press)>, d: &Display, event: Event) -> Event {
+/// Remembers a `Down` and the display it was on in `held`, and gives its `Up` the modifiers that `Down` pressed in
+/// place of its own.
+pub fn track_held<D: Clone>(held: &mut Option<(D, Press)>, d: &D, event: Event) -> Event {
     match event {
         Event::Down(press) => {
             *held = Some((d.clone(), press.clone()));
             Event::Down(press)
         }
-        Event::Up(press) => Event::Up(Press {
-            modifiers: held
-                .take()
-                .map(|(_, down)| down.modifiers)
-                .unwrap_or_default(),
-            ..press
-        }),
+        Event::Up(press) => {
+            Event::Up(Press { modifiers: held.take().map(|(_, down)| down.modifiers).unwrap_or_default(), ..press })
+        }
         other => other,
     }
 }
@@ -163,14 +134,14 @@ fn modifier(name: &str) -> Option<i32> {
     })
 }
 
-/// X keysym for a key name from the shared protocol, or a single character.
+/// X keysym for a key's name, or for a single character.
 pub fn keysym(name: &str) -> Option<i32> {
     let named = match name {
         "return" => 0xff0d,
         "tab" => 0xff09,
         "space" => 0x20,
         "escape" => 0xff1b,
-        "delete" => 0xff08, // BackSpace: the protocol names keys like a Mac keyboard
+        "delete" => 0xff08, // BackSpace: keys are named as on a Mac keyboard
         "forwardDelete" => 0xffff,
         "left" => 0xff51,
         "up" => 0xff52,
@@ -181,10 +152,7 @@ pub fn keysym(name: &str) -> Option<i32> {
         "pageUp" => 0xff55,
         "pageDown" => 0xff56,
         _ => {
-            if let Some(n) = name
-                .strip_prefix('f')
-                .and_then(|n| n.parse::<i32>().ok())
-                .filter(|n| (1..=12).contains(n))
+            if let Some(n) = name.strip_prefix('f').and_then(|n| n.parse::<i32>().ok()).filter(|n| (1..=12).contains(n))
             {
                 return Some(0xffbe + n - 1);
             }
@@ -210,35 +178,6 @@ pub fn char_keysym(c: char) -> i32 {
     i32::try_from(sym).unwrap_or(0)
 }
 
-/// Opens an app by desktop-file id or name, else runs it as a command.
-pub async fn open_app(backend: &Backend, name: &str) -> Result<()> {
-    let id = name.trim().trim_end_matches(".desktop");
-    let candidates = [
-        id.to_owned(),
-        id.to_lowercase(),
-        id.to_lowercase().replace(' ', "-"),
-    ];
-    for c in &candidates {
-        let ok = backend
-            .command("gtk-launch")
-            .arg(c)
-            .status()
-            .await
-            .is_ok_and(|s| s.success());
-        if ok {
-            return Ok(());
-        }
-    }
-    backend
-        .command(&id.to_lowercase())
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|_| anyhow!("Couldn't find an app named {name}."))?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,46 +195,24 @@ mod tests {
 
     #[test]
     fn events_parse_with_their_modifiers() {
-        let down = json!({"type": "down", "x": 1, "y": 2, "button": "right", "count": 2, "modifiers": ["shift", "bogus"]});
+        let down =
+            json!({"type": "down", "x": 1, "y": 2, "button": "right", "count": 2, "modifiers": ["shift", "bogus"]});
         assert_eq!(
             Event::parse(&down).unwrap(),
-            Event::Down(Press {
-                at: (1.0, 2.0),
-                button: Button::Right,
-                modifiers: vec![0xffe1],
-            })
+            Event::Down(Press { at: (1.0, 2.0), button: Button::Right, modifiers: vec![0xffe1] })
         );
         let click = json!({"type": "click", "x": 1, "y": 2, "count": 9});
-        assert!(matches!(
-            Event::parse(&click).unwrap(),
-            Event::Click { count: 3, .. }
-        ));
+        assert!(matches!(Event::parse(&click).unwrap(), Event::Click { count: 3, .. }));
         let scroll = json!({"type": "scroll", "x": 0, "y": 0, "dy": 30, "units": "pixel"});
-        assert!(matches!(
-            Event::parse(&scroll).unwrap(),
-            Event::Scroll {
-                unit: ScrollUnit::Pixel,
-                ..
-            }
-        ));
+        assert!(matches!(Event::parse(&scroll).unwrap(), Event::Scroll { unit: ScrollUnit::Pixel, .. }));
         assert!(Event::parse(&json!({"type": "move", "x": 1})).is_err());
         assert!(Event::parse(&json!({"type": "key", "key": "banana"})).is_err());
     }
 
     #[test]
     fn an_up_lets_go_of_what_its_down_pressed() {
-        let d = Display {
-            id: 0,
-            x: 0,
-            y: 0,
-            width: 10.0,
-            height: 10.0,
-        };
-        let press = |modifiers: Vec<i32>| Press {
-            at: (1.0, 1.0),
-            button: Button::Left,
-            modifiers,
-        };
+        let d = "the display";
+        let press = |modifiers: Vec<i32>| Press { at: (1.0, 1.0), button: Button::Left, modifiers };
         let mut held = None;
         let down = track_held(&mut held, &d, Event::Down(press(vec![0xffe3])));
         assert_eq!(down, Event::Down(press(vec![0xffe3])));

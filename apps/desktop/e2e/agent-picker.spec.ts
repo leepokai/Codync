@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
-import { agents, api, appPage, attach, dropLoginProfile, keyedLogin, openDetails, openPage, steerBot } from './sandbox.ts'
+import { withoutDefaultLogins } from './app-model.ts'
+import { agents, api, appPage, attach, dropLoginProfile, keyedLogin, openDetails, openPage, standInAgent, steerBot } from './sandbox.ts'
 
 test("the bot's settings pick its agent and login in the model panel's rail, each login once", async () => {
   const { browser, page } = await attach()
@@ -126,6 +127,38 @@ test("an agent without a login is in no fallback menu, chat box or new thread, a
     await openPage(page, 'Bots').catch(() => {})
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     if (login) await dropLoginProfile(page, login).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('with no default login on the computer, a thread without a bot starts on the API key login there is', async () => {
+  const { browser, page } = await attach()
+  let login: string | undefined
+  try {
+    const agent = await standInAgent(page, 'devin')
+    login = await keyedLogin(page, agent.id, 'E2E key')
+    await withoutDefaultLogins(page)
+    await openPage(page, 'Threads')
+    await page.locator('aside.sidebar .sidebar-header-action[aria-label="New thread"]').click()
+    const start = page.locator('.new-thread')
+    const bots = start.locator('.thread-option[title="Choose a bot"]')
+    if (!(await bots.textContent())?.includes('No bot')) {
+      await bots.click()
+      await page.getByRole('menuitemradio', { name: 'No bot', exact: true }).click()
+    }
+    await expect(start).toContainText(`New thread with ${agent.name}`)
+    await start.locator('.thread-option[title="Model"]').click()
+    await expect(page.locator('.model-picker .model-picker-agent[aria-pressed="true"]')).toHaveAttribute('aria-label', `${agent.name} · E2E key`)
+    await page.keyboard.press('Escape')
+    await start.getByRole('textbox').fill(`Keyed start e2e ${Date.now()}`)
+    await start.getByRole('textbox').press('Enter')
+    // What the host started it on.
+    const started = async () => (await api<{ setup: { backend?: string; loginProfile?: string | null } | null }>(page, 'lastPlainThread', {})).setup
+    await expect.poll(started, { timeout: 20_000 }).toMatchObject({ backend: agent.id, loginProfile: login })
+  } finally {
+    await openPage(page, 'Bots').catch(() => {})
+    if (login) await dropLoginProfile(page, login).catch(() => {})
+    await page.reload() // Back to the logins this computer has.
     await browser.close()
   }
 })

@@ -117,6 +117,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_connected_session_reports_its_selected_pair() {
         gst::init().unwrap();
+        // webrtcbin's stats name no candidate pair before 1.22: the host keeps its first guess of the path.
+        if gst::version() < (1, 22, 0, 0) {
+            return;
+        }
         let sending = gst::parse::launch(
             "videotestsrc is-live=true ! videoconvert ! video/x-raw,format=I420 \
              ! x264enc tune=zerolatency ! h264parse ! rtph264pay pt=96 \

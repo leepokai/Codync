@@ -220,6 +220,10 @@ pub(super) async fn take<'a>(hub: &'a Arc<Hub>, cfg: &BotConfig, read_only: bool
     Ok(Call { screen: &hub.screen, session: cfg.id.clone() })
 }
 
+/// Why another computer's call that was cancelled, or lost its `screen` grant, while it waited never ran.
+const STOPPED_ELSEWHERE: &str =
+    "This call was stopped, or its access to the screen was taken away, while it waited: it wasn't made.";
+
 /// Takes the computer for a bot of another computer (`session`, `<bot>/<chat>@<its network key>`, shown as `name`), as
 /// [`take`] does for a local turn. Its turn runs elsewhere, so here it is never live: its hold lapses
 /// [`AGENT_HOLD`] after its last call, or ends sooner when its home computer says its turn ended (`release`).
@@ -238,7 +242,11 @@ pub(super) async fn take_from_elsewhere<'a>(
         calls: 1,
         released: false,
     };
-    let claim = wait_for(&hub.screen, &me, read_only, |s| live(hub, s), still, |_| {}).await?;
+    // A call stopped while it waited is told why in its own words, not as a turn that ended here.
+    let claim = match wait_for(&hub.screen, &me, read_only, |s| live(hub, s), still, |_| {}).await {
+        Err(_) if !still() => bail!(STOPPED_ELSEWHERE),
+        claim => claim?,
+    };
     if let Claim::Busy(name) = claim {
         bail!("{name} is using that computer until its turn ends. Try again later, or tell the user.");
     }
@@ -249,7 +257,7 @@ pub(super) async fn take_from_elsewhere<'a>(
         if claim == Claim::Fresh {
             hub.screen.release(session);
         }
-        bail!("This call was stopped, or its access to the screen was taken away, while it waited: it wasn't made.");
+        bail!(STOPPED_ELSEWHERE);
     }
     if claim == Claim::Fresh {
         hub.screen.emit();
@@ -523,7 +531,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_waiting_call_from_another_computer_stopped_meanwhile_never_takes_the_screen() {
+    async fn a_waiting_call_from_another_computer_stopped_meanwhile_never_takes_the_screen_and_says_why() {
         let hub = crate::chat::calls::context::tests::hub();
         hub.screen.claim(Holder { calls: 1, ..me("chat") }, false, |_| true).unwrap();
         let still = Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -540,7 +548,7 @@ mod tests {
         hub.screen.call_ended("chat");
         hub.screen.release("chat");
         let refused = waiting.await.expect("ran").expect_err("refused").to_string();
-        assert!(refused.contains("wasn't made"), "{refused}");
+        assert_eq!(refused, STOPPED_ELSEWHERE, "told it was stopped or lost the screen, not that its turn ended");
         assert_eq!(hub.screen.holding(), None, "it never took the screen");
     }
 

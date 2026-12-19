@@ -445,10 +445,9 @@ fn error_msg(e: &anyhow::Error) -> Value {
 
 fn send(channels: &Mutex<Vec<gst_webrtc::WebRTCDataChannel>>, msg: &Value) {
     let Ok(list) = channels.lock() else { return };
-    if let Some(ch) = list.iter().find(|c| c.label().as_deref() == Some("input"))
-        && let Err(error) = ch.send_string_full(Some(&msg.to_string()))
-    {
-        tracing::debug!(%error, "couldn't reply on the data channel");
+    if let Some(ch) = list.iter().find(|c| c.label().as_deref() == Some("input")) {
+        // `send_string_full`, which says when it fails, needs GStreamer 1.22.
+        ch.send_string(Some(&msg.to_string()));
     }
 }
 

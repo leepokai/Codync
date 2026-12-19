@@ -25,7 +25,7 @@ Already in `dev`, so no phase does it again:
 What ties A to B now:
 
 - `Backend::Helper` (`host/src/screen/computer.rs`): on GNOME and KDE every bot action is a screen.sock request to `codync-screen` (`screenshot`, `input`, `uiTree`, `openApp` in `apps/screen-linux/src/main.rs`), which holds the only portal session. No helper, no computer use.
-- `codync-screen` is built on Ubuntu 24.04 against the system GStreamer 1.22+ (`host.yml`), so it needs glibc 2.39. The host is static musl and runs anywhere; on 22.04 or Debian 12 the helper fails to start, and on GNOME that takes computer use down with it.
+- `codync-screen` was built on Ubuntu 24.04, so on 22.04 or Debian 12 it didn't start, and on GNOME that took computer use down with it. Fixed by phase 5a.
 - One switch on macOS, GNOME and KDE: where `through_screen()` is true, `computer_use()` needs the Remote screen switch (`screen_enabled`).
 - The screen.sock protocol was written down only in a doc comment, with nothing checking that the host, Linux and Swift agree. Fixed by [phase 1](#the-screensock-protocol-defined-once).
 - The OS code for A lives in several places: the cua-driver client and its spawning in `host/src/screen/cua.rs`, UI Automation in `focus_windows.rs`, AT-SPI in `focus_linux.rs` + `focus_tree.rs` and again in `apps/screen-linux/src/a11y.rs`, the portals in `apps/screen-linux/src/{portal,portal_input}.rs`.
@@ -227,7 +227,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 | --- | --- | --- | --- |
 | – | 0. Spike | done, below | – |
 | 1 | 1. Protocol types and fixtures (Built) | nothing | Low: no behavior change |
-| 2 | 5a. Build `codync-screen` on 22.04 | nothing | Low to medium: the release binary changes for every Linux user; hardware encoders weren't covered by the spike |
+| 2 | 5a. Build `codync-screen` on 22.04 (Built) | nothing | Low to medium: the release binary changes for every Linux user; hardware encoders weren't covered by the spike |
 | 3 | 2. The crate | 1 | Medium: code moves on three systems; `type_login` is a security check and must refuse exactly what it refuses now |
 | 4 | 3. Capability model + UI | 2, the mockup agreed | Medium: every client plus the website; wrong words more likely than wrong behavior |
 | 5 | 4. Portal backend | 2, 5a | High: GNOME/KDE, few machines to test on |
@@ -256,7 +256,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 
 **5. codync-screen wider (5a) and optional (5b).**
 
-- 5a files: `apps/screen-linux/Cargo.toml` (`gst-webrtc` `v1_22` → `v1_20`), `stream.rs` `send()` (`send_string_full` → `send_string`, which returns no error, so its debug line goes), `stats.rs`'s `a_connected_session_reports_its_selected_pair` (needs 1.22: skip below it, by runtime version), `.github/workflows/{host,screen-linux}.yml` (build on `ubuntu-22.04` and `ubuntu-22.04-arm`, installing `libunwind-dev` by name first: the runner's `libunwind-14-dev` otherwise blocks `libgstreamer1.0-dev`; run the tests on 22.04 and 24.04), [Linux servers](../guides/linux-servers.md) and the "glibc 2.39" lines in [computer use](../features/computer-use.md).
+- 5a (Built): releases build `codync-screen` on `ubuntu-22.04` and `ubuntu-22.04-arm` with gstreamer-webrtc's `v1_20`, and `screen-linux.yml` tests it on 22.04 and 24.04. `send_string` replaced the one 1.22 call, so a failed reply on the data channel is no longer logged; the test of the selected pair is skipped below 1.22.
 - 5b files: `packaging/install.sh`, `packaging/homebrew/codync-host.rb`, `host/src/update/{install,release}.rs` (`HELPERS`), skipping it with a reason; the archive still carries it. Tests: `host/src/update/tests.rs`, an install on 22.04 and in a container without GStreamer.
 
 **6. Crate release**, once the API has settled: `.github/workflows/computer-crate.yml` like `sandbox-crate.yml`, the mirror, [crate releases](../guides/development.md#crate-releases), `AGENTS.md`; and the last doc pass: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) take over what stands, this page stays as the record.

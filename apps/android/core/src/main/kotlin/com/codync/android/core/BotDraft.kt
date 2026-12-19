@@ -98,7 +98,7 @@ data class BotDraft(
             !on -> return copy(threadAgent = null, threadFallbacks = emptyList(), threadMode = null, threadFastMode = null, threadCompaction = null)
             backend != "custom" -> copy(threadAgent = Fallback(backend, model = model, modelOptions = modelOptions, loginProfile = loginProfile),
                 threadFallbacks = fallbacks.orEmpty())
-            else -> (backends.firstOrNull { it.available } ?: backends.firstOrNull())
+            else -> (backends.firstOrNull { it.available && it.stepLoginIds.isNotEmpty() } ?: backends.firstOrNull())
                 ?.let { copy(threadAgent = it.stepOn(emptyList()), threadFallbacks = emptyList()) } ?: return this
         }
         return if (!options) threads

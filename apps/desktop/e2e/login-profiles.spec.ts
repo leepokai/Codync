@@ -135,9 +135,15 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     const saved = async () => (await api<{ bot: { fallbacks: { backend: string; loginProfile?: string | null }[] } }>(page, 'updateBot', { id: botId })).bot.fallbacks
     await expect.poll(async () => (await saved()).map((f) => [f.backend, f.loginProfile ?? null])).toEqual([[agent.id, null]])
 
-    // Back on the default login profile, that step is the bot's own login, so it goes.
+    // The default login reads signed out, so the rail doesn't list it: there is nothing to run on.
     await chosen.click()
-    await seat(OWN).click()
+    await expect(seat(WORK)).toHaveCount(1)
+    await expect(seat(OWN)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    // The bot back on it, that step is the bot's own login, so it goes; the one in use is listed, signed out or not.
+    await api(page, 'updateBot', { id: botId, loginProfile: null })
+    await chosen.click()
+    await expect(seat(OWN)).toHaveAttribute('aria-pressed', 'true')
     await page.keyboard.press('Escape')
     await expect(chosen).toContainText(`${agent.name} · ${OWN}`)
     await expect.poll(saved).toHaveLength(0)

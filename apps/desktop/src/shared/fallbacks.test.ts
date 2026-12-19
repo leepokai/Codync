@@ -41,6 +41,9 @@ test('an agent comes again in the chain only on another of its login profiles', 
   assert.deepEqual(freeLogins(claude, [{ backend: 'claude' }]), ['a1'], "the bot's own agent, on the computer's login")
   assert.deepEqual(freeLogins(claude, [{ backend: 'claude', loginProfile: 'a1' }, { backend: 'codex' }]), [null])
   assert.deepEqual(freeLogins({ ...claude, loginProfiles: undefined }, [{ backend: 'claude' }]), [], 'an agent with one login')
+  assert.deepEqual(freeLogins({ ...claude, defaultLogin: false }, []), ['a1'], "the computer's own login isn't there")
+  assert.deepEqual(addChoices([claude, { ...claude, id: 'dirac', defaultLogin: false, loginProfiles: [] }], { backend: 'claude' }, [{ backend: 'claude' }], () => null)
+    .filter((c) => c.step.backend === 'dirac'), [], "an agent without a login isn't offered")
   // A rest is one login's: the login profile's leaves the computer's own free.
   const bot = normalizeBot({ id: 'b', resting: [{ agent: 'claude', loginProfile: 'a1', until: now + 1, reason: 'usageLimit' }] })
   assert.equal(restOf(bot, { backend: 'claude' }, now), null)

@@ -31,5 +31,35 @@ uuid = { version = "1.26.1", features = ["v4"] }
 # UI Automation (COM, which windows-sys lacks).
 windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_Threading", "Win32_UI_Accessibility"] }
 
-[lints]
-workspace = true
+# Written out instead of inherited from the host's workspace: Dependabot reads this crate for apps/screen-linux
+# without the workspace above it.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+# Pedantic lints that only count or guess and fire on correct code here: independent flags mirrored from JSON,
+# drawing code's x / y / w, hex colors, percentages from counts. Turned off, not silenced one by one.
+struct_excessive_bools = "allow"
+many_single_char_names = "allow"
+similar_names = "allow"
+unreadable_literal = "allow"
+cast_precision_loss = "allow"
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+module_name_repetitions = "allow"
+too_many_lines = "allow"
+unwrap_used = "warn"
+dbg_macro = "warn"
+# An `allow` says why, so a silenced lint is a decision, not an escape hatch.
+allow_attributes_without_reason = "warn"
+allow_attributes = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"

@@ -394,6 +394,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   - while idle, with a one-hour cache and over 100k in use, five minutes before the cache expires, once per stretch
     of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
     it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
+    Being replaced by the idle rebase, which also folds in what changed since the session opened
+    ([warm patch and rebase](../plans/cold-rebase.md#the-rule)).
 
   It runs as a hidden turn: dreaming first, then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose
   keep-list is its

@@ -6,6 +6,7 @@ use crate::hub::Hub;
 use crate::network::calls::{CallOutcome, Op};
 use crate::remote_work::Served;
 use crate::remote_work::grants::{ANY_BOT, Changed, Grant};
+use crate::remote_work::home::Mixed;
 use serde_json::json;
 use std::time::Duration;
 
@@ -17,9 +18,10 @@ pub fn remote_call(hub: &Hub, op: Op, outcome: Result<(), CallOutcome>, took: Du
     capture(hub, Event::RemoteCall, p.as_object().cloned().unwrap_or_default());
 }
 
-/// Another computer's call answered here.
-pub fn remote_call_served(hub: &Hub, op: Op, served: Served, sandboxed: bool) {
-    let p = json!({"op": op.as_str(), "outcome": served.as_str(), "sandboxed": sandboxed});
+/// Another computer's call answered here; `failure` says why one was refused (`no_grant`, `outside_folder`,
+/// `private`, `not_full`).
+pub fn remote_call_served(hub: &Hub, op: Op, served: Served, failure: Option<&str>, sandboxed: bool) {
+    let p = json!({"op": op.as_str(), "outcome": served.as_str(), "failure": failure, "sandboxed": sandboxed});
     capture(hub, Event::RemoteCallServed, p.as_object().cloned().unwrap_or_default());
 }
 
@@ -40,6 +42,18 @@ pub fn remote_grant_changed(hub: &Hub, changed: &Changed) {
         "folders": after.map_or(0, |g| g.folders.len()),
     });
     capture(hub, Event::RemoteGrantChanged, p.as_object().cloned().unwrap_or_default());
+}
+
+/// A `remote` tool call that mixed up the two computers.
+pub fn remote_path_mixed(hub: &Hub, kind: Mixed) {
+    let p = json!({"kind": kind.as_str()});
+    capture(hub, Event::RemotePathMixed, p.as_object().cloned().unwrap_or_default());
+}
+
+/// A thread started on a folder on another computer (`remote_work::folder::enter`).
+pub fn remote_folder_used(hub: &Hub, worktree: bool, made: bool) {
+    let p = json!({"worktree": worktree, "made": made});
+    capture(hub, Event::RemoteFolderUsed, p.as_object().cloned().unwrap_or_default());
 }
 
 fn duration_bucket(took: Duration) -> &'static str {

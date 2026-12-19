@@ -1206,6 +1206,63 @@ async fn a_restart_keeps_the_hold_of_a_held_turns_waiting_answer() {
     f.shutdown().await;
 }
 
+/// The store as a host before 2.65.0 left it: request `entry` kept its level on itself, and its conversation no floor.
+fn kept_by_an_older_host(f: &Fixture, entry: &str) {
+    f.hub
+        .edit_entry(entry, |e| {
+            e.data["request"]["level"] = json!("ask");
+            Ok(true)
+        })
+        .unwrap();
+    f.hub.store.kv_set("schema", "18").unwrap();
+}
+
+/// A request an older host held to Ask and hadn't delivered is still held after the update: the recipient reads it in
+/// a held turn, its answer comes back held, and the two bots' own next message opens a conversation that isn't.
+#[tokio::test]
+async fn an_update_keeps_the_hold_of_a_request_still_waiting() {
+    let f = Fixture::new();
+    f.careful("a");
+    f.careful("b");
+    f.message("BLOCK active message").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let queued = f.message("queued message").unwrap();
+    let old = f.conversation(&queued);
+    kept_by_an_older_host(&f, &f.request(&queued).id);
+    let f = f.restart().await;
+    let relayed = |p: &String| p.contains("reply: ") && p.contains("queued message");
+    f.until(|| f.idle("a") && f.prompts_of("a").iter().any(relayed)).await;
+    let held = "access rules hold this turn to a lower level";
+    let asked = f.prompts().into_iter().find(|p| p.contains("queued message")).expect("sent again");
+    assert!(asked.contains(held), "read freely: {asked}");
+    let answer = f.prompts_of("a").into_iter().find(relayed).unwrap();
+    assert!(answer.contains(held), "read freely: {answer}");
+    f.sending("a");
+    let next = f.message("an ordinary one").unwrap();
+    assert_ne!(f.conversation(&next), old, "its own words aren't held");
+    f.until(|| f.ended(&next, "completed")).await;
+    f.shutdown().await;
+}
+
+/// An answer an older host held to Ask, still waiting for its sender's turn, is read in a held one after the update.
+#[tokio::test]
+async fn an_update_keeps_the_hold_of_an_answer_still_waiting() {
+    let f = Fixture::new();
+    f.careful("a");
+    f.send_to("a", "BLOCK user work").await;
+    f.until(|| f.prompts_of("a").len() == 1).await;
+    let receipt = f.message("work").unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
+    let waiting = f.hub.store.unrelayed_replies().unwrap().remove(0);
+    kept_by_an_older_host(&f, &waiting.id);
+    let f = f.restart().await;
+    let relayed = |p: &String| p.contains("b replied to your message_bot request");
+    f.until(|| f.prompts_of("a").iter().any(relayed)).await;
+    let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
+    assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
     let f = Fixture::new();

@@ -23,6 +23,12 @@ export const CHECKS = [
     message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (AGENTS.md, language & style; docs/guides/logging.md).',
   },
   {
+    name: 'screen-linux-crates-stand-alone',
+    pattern: '^[^#]*workspace[[:space:]]*=[[:space:]]*true',
+    paths: ['host/crates/computer/Cargo.toml', 'host/crates/screen-protocol/Cargo.toml'],
+    message: 'Write it out in this manifest: apps/screen-linux builds on this crate, and Dependabot reads it there without the workspace above, so one inherited setting stops every update of apps/screen-linux (docs/guides/dependency-updates.md).',
+  },
+  {
     name: 'maestro-transient-text',
     // POSIX classes: git grep's -E has no `\s`.
     // Quoted or not, alone or in a regex (`".*Copied.*"`), with a trailing comment or none.

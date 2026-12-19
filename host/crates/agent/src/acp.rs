@@ -566,8 +566,6 @@ pub struct Attached {
     pub answer: Option<Answer>,
 }
 
-/// Hands one line the agent wrote to whoever waits for it: a response to its request's waiter, anything else to
-/// `inbox`. Whether it went to `inbox`.
 /// What [`dispatch`] did with a line from the agent's stdout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Dispatched {
@@ -579,6 +577,8 @@ pub(super) enum Dispatched {
     None,
 }
 
+/// Hands one line the agent wrote to whoever waits for it: a response to its request's waiter, anything else to
+/// `inbox`.
 fn dispatch(
     line: &str,
     calls: &mut calls::Calls,

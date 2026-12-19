@@ -69,7 +69,7 @@ Every secret across the Workers, GitHub and local files, and what to do when one
 | Name | Kind | Purpose |
 |---|---|---|
 | `CLERK_SECRET_KEY` | secret | JWKS for session tokens; on dev, also the daily cleanup of [idle dev accounts](../docs/guides/dev-app.md#idle-dev-accounts) |
-| `IDLE_ACCOUNTS` | var, dev only | `delete` lets that cleanup delete; anything else only reports |
+| `IDLE_ACCOUNTS_DELETE_FROM` | var, dev only | first day (`YYYY-MM-DD`, UTC) that cleanup may delete; empty: it only lists |
 | `CLERK_WEBHOOK_SECRET` | secret | Svix signature on `/v1/webhooks/clerk` (`user.deleted`) |
 | `DEVICE_CERT_KEY` | secret | Ed25519 private key (JWK JSON) that signs device certificates (`POST /v1/devices/certificate`); hosts compile in its public half (`host/src/environment.rs`), `CODYNC_DEVICE_CERT_KEY` on a host overrides it for a self-hosted cloud. Kept in the git-ignored `.env.development` / `.env.production` as `CODYNC_DEVICE_CERT_KEY` |
 | `RELEASE_GATE_TOKEN` | secret, main only | fine-grained GitHub token, *Actions: write* on `leepokai/Codync`: dispatches the release gate |

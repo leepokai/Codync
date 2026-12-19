@@ -66,13 +66,13 @@ The Clerk development instance holds 100 users, shared by everyone who signs in 
 - **When in doubt, nothing**: a key that isn't `sk_test_`, an instance Clerk doesn't call `development`, or a Clerk page or D1 read that fails ends the run before any deletion. Each account is read again right before its deletion, one failure doesn't stop the others, and a run deletes 20 at most.
 - **What goes with it**: Clerk's `user.deleted` webhook revokes the account's devices and grants, takes its computers out of it, and deletes its assistants, icons and Codync Cloud keys (`cloud/src/routes/webhooks.ts`). The account's row stays in D1 marked `deleted`, with its email, and so do its revoked devices.
 
-**The switch** is `IDLE_ACCOUNTS` in `cloud/wrangler.toml`'s `[env.dev]`: `report` only lists, `delete` deletes; a change takes effect when it is merged into `dev`. Each run leaves its report (counts and user ids) in D1 for 30 days:
+**The switch** is `IDLE_ACCOUNTS_DELETE_FROM` in `cloud/wrangler.toml`'s `[env.dev]`: the first day (`YYYY-MM-DD`, from 00:00 UTC) anything is deleted. Before it, and while it is empty, runs only list, however long an account has been idle. It is set to 30 full days after the owners of the accounts that existed then were told by email; people who sign up later have [CONTRIBUTING](../../CONTRIBUTING.md#codync-dev-accounts). A change takes effect when it is merged into `dev`. Each run leaves its report (counts and user ids) in D1 for 30 days:
 
 ```sh
 cd cloud
 npx wrangler d1 execute codync-dev --env dev --remote --command "SELECT datetime(created_at/1000,'unixepoch') AS at, result FROM audit_events WHERE action='accounts.idle' ORDER BY id DESC LIMIT 3"
 npm run idle-accounts               # the same list now (your wrangler login and .env.development)
-npm run idle-accounts -- --delete   # deletes up to 20 now, whatever the switch says
+npm run idle-accounts -- --delete   # deletes up to 20 now; only lists before that day
 ```
 
 It is a Worker cron and not a GitHub workflow because the dev database is already bound to that Worker: a workflow would need a Cloudflare token, which can't be limited to one database, in a public repository's CI.

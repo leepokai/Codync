@@ -14,6 +14,10 @@ const PAGE = 100;
  * (a Worker's limit on the free plan): two a deletion, and a few to list. */
 export const MAX_DELETIONS = 20;
 
+/** Whether the earliest deletion day (`YYYY-MM-DD`, from 00:00 UTC) has come. Unset or not a date: never. */
+export const deletionAllowed = (from: string | undefined, now: number) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(from ?? "") && now >= Date.parse(from!);
+
 /** Sandboxes, CI runs and the fixed `cloud-e2e` account: made and deleted by their own tools (apps/desktop/tools). */
 const TEST_ACCOUNT = /\+clerk_test@example\.com$/i;
 
@@ -71,13 +75,15 @@ export interface IdleReport {
   waiting: number;
 }
 
-/** Lists the idle accounts and, only with `mode: "delete"`, deletes them. Throws before any deletion when the key isn't
+/** Lists the idle accounts and, only with `mode: "delete"` and once `IDLE_ACCOUNTS_DELETE_FROM` has come, deletes them
+ * (the report's `mode` says which it did). Throws before any deletion when the key isn't
  * the development instance's or the accounts or their activity can't be read in full. */
 export async function idleAccounts(
-  env: { DB: Pick<D1Database, "prepare">; CLERK_SECRET_KEY?: string },
-  mode: IdleReport["mode"],
+  env: { DB: Pick<D1Database, "prepare">; CLERK_SECRET_KEY?: string; IDLE_ACCOUNTS_DELETE_FROM?: string },
+  requested: IdleReport["mode"],
   now: number,
 ): Promise<IdleReport> {
+  const mode = requested === "delete" && deletionAllowed(env.IDLE_ACCOUNTS_DELETE_FROM, now) ? "delete" : "report";
   const key = env.CLERK_SECRET_KEY;
   if (!key?.startsWith("sk_test_")) throw new Error("idle accounts: only a Clerk development key (sk_test_…) is accepted");
   const request = (method: string, path: string) =>
@@ -133,10 +139,9 @@ export async function idleAccounts(
   return report;
 }
 
-/** The dev Worker's daily run: `IDLE_ACCOUNTS=delete` deletes, anything else only reports. Each run leaves its report in
- * `audit_events` (30 days), since the Worker keeps no logs. */
+/** The dev Worker's daily run. Each leaves its report in `audit_events` (30 days), since the Worker keeps no logs. */
 export async function idleAccountsCron(env: Env, now: number): Promise<void> {
-  const report = await idleAccounts(env, env.IDLE_ACCOUNTS === "delete" ? "delete" : "report", now);
+  const report = await idleAccounts(env, "delete", now);
   await env.DB.prepare("INSERT INTO audit_events(actor, action, target, result, created_at) VALUES ('system', 'accounts.idle', NULL, ?, ?)")
     .bind(JSON.stringify(report), now)
     .run();

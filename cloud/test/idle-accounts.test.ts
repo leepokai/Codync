@@ -2,7 +2,7 @@
 
 import { createScheduledController } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { idleAccounts, MAX_DELETIONS, verdict, type ClerkAccount, type IdleReport } from "../src/idle-accounts";
+import { deletionAllowed, idleAccounts, MAX_DELETIONS, verdict, type ClerkAccount, type IdleReport } from "../src/idle-accounts";
 import worker from "../src/index";
 import { call, clerkToken, deliverClerk, env, newHost } from "./helpers";
 import * as ref from "./ref";
@@ -35,7 +35,7 @@ function clerk(users: ClerkAccount[], o: { environment?: string; listStatus?: nu
   return { spy, deletes };
 }
 
-const run = (mode: IdleReport["mode"], DB: Pick<D1Database, "prepare"> = env.DB) => idleAccounts({ DB, CLERK_SECRET_KEY: KEY }, mode, now);
+const run = (mode: IdleReport["mode"], DB: Pick<D1Database, "prepare"> = env.DB) => idleAccounts({ DB, CLERK_SECRET_KEY: KEY, IDLE_ACCOUNTS_DELETE_FROM: "2026-01-01" }, mode, now);
 
 beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -67,6 +67,13 @@ describe("what counts as use", () => {
     expect(verdict(account("a", 90, { email: "cloud-e2e+clerk_test@example.com" }), undefined, now)).toBe("test");
     expect(verdict({ ...account("a", 90), created_at: undefined as unknown as number }, undefined, now)).toBe("active");
   });
+});
+
+it("allows deletion from 00:00 UTC of its day, never without a proper date", () => {
+  const day = Date.parse("2027-01-19T00:00:00Z");
+  expect(deletionAllowed("2027-01-19", day)).toBe(true);
+  expect(deletionAllowed("2027-01-19", day - 1)).toBe(false);
+  for (const bad of [undefined, "", "delete", "1", "2026-13-45"]) expect(deletionAllowed(bad, day)).toBe(false);
 });
 
 describe("a run", () => {
@@ -141,15 +148,15 @@ describe("a run", () => {
 });
 
 describe("the daily cron", () => {
-  const cron = (IDLE_ACCOUNTS?: string) =>
-    worker.scheduled(createScheduledController({ cron: "40 3 * * *" }), { ...env, CLERK_SECRET_KEY: KEY, IDLE_ACCOUNTS });
+  const cron = (IDLE_ACCOUNTS_DELETE_FROM?: string) =>
+    worker.scheduled(createScheduledController({ cron: "40 3 * * *" }), { ...env, CLERK_SECRET_KEY: KEY, IDLE_ACCOUNTS_DELETE_FROM });
 
-  it("deletes only when its switch says delete, and leaves each run's report in the database", async () => {
+  it("deletes nobody before the set day, however idle, and leaves each run's report in the database", async () => {
     const c = clerk([account("user_idle", 60)]);
-    await cron(env.IDLE_ACCOUNTS);
-    await cron(undefined);
+    await cron(env.IDLE_ACCOUNTS_DELETE_FROM);
+    await cron("2999-01-01");
     expect(c.deletes()).toEqual([]);
-    await cron("delete");
+    await cron("2026-01-01");
     expect(c.deletes()).toEqual(["user_idle"]);
     const { results } = await env.DB.prepare("SELECT result FROM audit_events WHERE action = 'accounts.idle' ORDER BY id").all<{ result: string }>();
     expect(results.map((r) => (JSON.parse(r.result) as IdleReport).mode)).toEqual(["report", "report", "delete"]);

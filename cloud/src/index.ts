@@ -72,8 +72,9 @@ export interface Env {
    * "dev" marks them `env: dev` (main otherwise). */
   POSTHOG_HOST?: string;
   ANALYTICS_ENV?: string;
-  /** dev only: "delete" lets the daily run delete idle dev accounts, anything else only reports (`idle-accounts.ts`). */
-  IDLE_ACCOUNTS?: string;
+  /** dev only: the first day (`YYYY-MM-DD`, UTC) idle dev accounts may be deleted; unset, they are only listed
+   * (`idle-accounts.ts`). */
+  IDLE_ACCOUNTS_DELETE_FROM?: string;
 }
 
 type Handler = (c: Ctx, params: string[]) => Promise<unknown>;

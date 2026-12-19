@@ -1,13 +1,17 @@
 // The dev accounts nobody used for 30 days (src/idle-accounts.ts), listed by hand with your own wrangler login and the
-// `.env.development` key: `npm run idle-accounts` only lists, `npm run idle-accounts -- --delete` deletes up to 20.
+// `.env.development` key: `npm run idle-accounts` only lists, `npm run idle-accounts -- --delete` deletes up to 20,
+// once wrangler.toml's IDLE_ACCOUNTS_DELETE_FROM has come (before, its report says `"mode": "report"`).
 // Prints counts and user ids, never an email or a name.
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { requireKey } from "../../apps/desktop/tools/dev-account.mjs";
 import { idleAccounts } from "../src/idle-accounts.ts";
 
 const { values } = parseArgs({ options: { delete: { type: "boolean", default: false } } });
+
+const IDLE_ACCOUNTS_DELETE_FROM = /\bIDLE_ACCOUNTS_DELETE_FROM = "([^"]*)"/.exec(readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8"))?.[1];
 
 /** The dev cloud's database, read through wrangler. */
 const DB = {
@@ -20,6 +24,6 @@ const DB = {
   }),
 };
 
-const report = await idleAccounts({ DB, CLERK_SECRET_KEY: requireKey() }, values.delete ? "delete" : "report", Date.now());
+const report = await idleAccounts({ DB, CLERK_SECRET_KEY: requireKey(), IDLE_ACCOUNTS_DELETE_FROM }, values.delete ? "delete" : "report", Date.now());
 console.log(JSON.stringify(report, null, 2));
 if (report.failed.length) process.exitCode = 1;

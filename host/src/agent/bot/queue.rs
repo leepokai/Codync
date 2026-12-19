@@ -273,6 +273,7 @@ impl Actor {
         let acp = self.conn.as_ref().filter(|c| c.turbo != wanted).map(|c| c.acp.clone());
         if let Some(acp) = acp {
             tracing::info!(bot = %self.cfg.id, current, wanted, "retiring an agent process across a Turbo boundary");
+            self.forget_row();
             let sid = self.turn_session.clone().or_else(|| self.session_id.clone());
             if let Some(sid) = sid.as_deref() {
                 self.close_reopenable(sid).await;
@@ -363,6 +364,10 @@ impl Actor {
             return;
         }
         self.stop_requested = true;
+        // A host that dies from here neither resumes the turn nor takes its agent over: what the user stopped stays
+        // stopped. Both are written before the stop goes out.
+        self.set_inflight(false);
+        self.keep_row().await;
         self.expire_decisions(crate::chat::decision::Expiry::Stopped);
         self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
         self.files.cancel();

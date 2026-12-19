@@ -325,7 +325,8 @@ fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig
 }
 
 /// `cfg`'s own agent, login, command or model, fallbacks, computer use, Manage the team, the agent's own session
-/// messaging, compaction, memory switches or mode changed: its threads fall back the same way from their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
+/// messaging, compaction, memory switches or mode changed: its threads fall back the same way from their next agent
+/// on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
 /// away where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
 /// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves
 /// meanwhile is lost and a later change reaches it after this one.

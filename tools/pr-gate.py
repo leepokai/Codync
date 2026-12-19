@@ -95,6 +95,7 @@ SENSITIVE = (
     # Secrets.
     ".env.*", "docs/reference/secrets.md", "host/src/market/vault*", "*credential*", "*Credential*",
     # Auth and logins.
+    "host/src/screen/peer.rs", "host/src/screen/login.rs", "apps/screen-*/*[pP]eer*",
     "*/auth.*", "*/auth/*", "*oauth*", "*OAuth*", "*login_profiles*", "*LoginProfile*", "host/src/local_api.rs",
     "apps/desktop/src/main/browser-authentication.ts",
     # Crypto, pairing, E2E and push encryption.
@@ -105,6 +106,8 @@ SENSITIVE = (
     "cloud/*", "relay/*", "private-relay/*", "host/crates/network/*",
     # The OS sandbox that holds agents (plan threads, sandboxed bots).
     "host/crates/sandbox/*", "host/src/sandbox/*", "host/src/sandbox.rs",
+    # What reaches the screen and types into it.
+    "host/crates/computer/*",
 )
 # (workflow, job) of the checks waited for but whose failure holds no merge: the Claude review's model run, whose
 # accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers). Its `post` job isn't one: a

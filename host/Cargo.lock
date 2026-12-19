@@ -977,6 +977,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "codync-computer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "atspi",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+ "windows",
+ "zbus 5.19.0",
+]
+
+[[package]]
 name = "codync-handoff-derive"
 version = "0.1.0"
 dependencies = [
@@ -990,7 +1004,6 @@ name = "codync-host"
 version = "2.65.0"
 dependencies = [
  "anyhow",
- "atspi",
  "axum",
  "base64 0.23.1",
  "boa_ast",
@@ -1002,6 +1015,7 @@ dependencies = [
  "chrono-tz",
  "clap",
  "codync-agent",
+ "codync-computer",
  "codync-handoff-derive",
  "codync-mem",
  "codync-network",
@@ -1055,11 +1069,9 @@ dependencies = [
  "unicode-width",
  "url",
  "uuid",
- "windows",
  "windows-registry",
  "windows-sys 0.61.2",
  "x-wing",
- "zbus 5.19.0",
  "zeroize",
  "zip",
 ]

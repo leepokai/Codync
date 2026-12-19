@@ -38,10 +38,14 @@ pub enum Op {
     Jobs,
     /// The calling bot asks for a grant, which someone allows here on a card.
     Request,
+    /// A git worktree made here for one of the caller's threads, and looked over when it ends.
+    Worktree,
+    /// A granted folder's instruction files and skills, for the caller's prompt.
+    Instructions,
 }
 
 impl Op {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Grants,
         Self::Revoke,
         Self::Read,
@@ -57,6 +61,8 @@ impl Op {
         Self::Job,
         Self::Jobs,
         Self::Request,
+        Self::Worktree,
+        Self::Instructions,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -76,6 +82,8 @@ impl Op {
             Self::Job => "job",
             Self::Jobs => "jobs",
             Self::Request => "request",
+            Self::Worktree => "worktree",
+            Self::Instructions => "instructions",
         }
     }
 

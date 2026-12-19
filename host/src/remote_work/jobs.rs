@@ -4,7 +4,7 @@
 //! the bot reads with `job`; a cancel stops it. Jobs end with the grant that let them run, after a day nobody read
 //! them, or with the host.
 
-use super::grants::{self, Grant};
+use super::grants::Grant;
 use super::paths::{self, Private};
 use crate::LockExt;
 use crate::hub::Hub;
@@ -352,8 +352,7 @@ pub fn jobs(owner: &Owner) -> Value {
 /// folder.
 pub fn recheck(hub: &Hub, computer_id: &str) {
     let allowed = |j: &Job| {
-        grants::of(hub, computer_id, &j.owner.bot)
-            .is_some_and(|g| g.shell && g.folders.iter().any(|f| j.cwd.starts_with(f)))
+        super::grant_of(hub, &j.owner).is_some_and(|g| g.shell && g.folders.iter().any(|f| j.cwd.starts_with(f)))
     };
     let lost: Vec<Arc<Job>> =
         JOBS.locked().values().filter(|j| j.owner.computer_id == computer_id && !allowed(j)).cloned().collect();

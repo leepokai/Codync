@@ -8,12 +8,14 @@ mod copy;
 pub mod files;
 pub mod grants;
 pub mod home;
+pub mod instructions;
 pub mod jobs;
 pub mod notice;
 pub mod paths;
 pub mod requests;
 mod serve;
 pub mod tools;
+pub mod worktrees;
 
 pub use serve::serve;
 
@@ -44,6 +46,15 @@ impl Served {
 }
 
 /// What the calling bot may do here: its grant, and whether this computer's screen can be used now.
+/// The grant `owner` works under here: its own or its computer's `*`, covering the worktrees made for it from the
+/// folders it holds too.
+pub fn grant_of(hub: &Hub, owner: &jobs::Owner) -> Option<Grant> {
+    let mut grant = grants::of(hub, &owner.computer_id, &owner.bot)?;
+    let made = worktrees::covered(hub, owner, &grant);
+    grant.folders.extend(made);
+    Some(grant)
+}
+
 fn state_for(hub: &Hub, computer_id: &str, bot: &str) -> Value {
     let grant = grants::of(hub, computer_id, bot);
     json!({

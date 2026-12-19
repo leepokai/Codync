@@ -80,7 +80,7 @@ pub struct Answer {
 }
 
 impl Answer {
-    fn of(result: Value, target: impl Into<String>) -> Self {
+    pub(super) fn of(result: Value, target: impl Into<String>) -> Self {
         Self { result, data: Data::None, target: target.into() }
     }
 }
@@ -96,7 +96,7 @@ impl<'a> Fence<'a> {
         Self { grant, private: Private::here() }
     }
 
-    fn place(&self, args: &Value, key: &str) -> Result<Inside, OpError> {
+    pub(super) fn place(&self, args: &Value, key: &str) -> Result<Inside, OpError> {
         let given = text(args, key)?;
         Ok(paths::inside(self.grant, &self.private, paths::plain(&given)?)?)
     }
@@ -108,7 +108,7 @@ impl<'a> Fence<'a> {
         Ok(at)
     }
 
-    fn keeps(&self, folder: &Path, found: &Path) -> bool {
+    pub(super) fn keeps(&self, folder: &Path, found: &Path) -> bool {
         paths::still_inside(folder, &self.private, found)
     }
 }

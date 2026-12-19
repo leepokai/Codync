@@ -3,7 +3,7 @@
 //! something gets the first answer back instead of doing it twice.
 
 use super::files::{self, Answer, Data, Fence, OpError};
-use super::grants::{self, Grant};
+use super::grants::Grant;
 use super::jobs::{self, Owner, Ran};
 use super::{Served, record, revoke_own, state_for};
 use crate::LockExt;
@@ -33,16 +33,24 @@ fn needs(op: Op) -> Needs {
     match op {
         Op::Grants | Op::Revoke | Op::Request => Needs::Nothing,
         Op::Jobs => Needs::Some,
-        Op::Read | Op::Write | Op::Edit | Op::Glob | Op::Grep | Op::Browse | Op::List | Op::Get | Op::Put => {
-            Needs::Files
-        }
+        Op::Read
+        | Op::Write
+        | Op::Edit
+        | Op::Glob
+        | Op::Grep
+        | Op::Browse
+        | Op::List
+        | Op::Get
+        | Op::Put
+        | Op::Worktree
+        | Op::Instructions => Needs::Files,
         Op::Bash | Op::Job => Needs::Shell,
     }
 }
 
 /// Whether a retry of `op` must not do it again.
 fn changes(op: Op) -> bool {
-    matches!(op, Op::Write | Op::Edit | Op::Put | Op::Bash | Op::Revoke)
+    matches!(op, Op::Write | Op::Edit | Op::Put | Op::Bash | Op::Revoke | Op::Worktree)
 }
 
 /// How an op ended here, before it is sent.
@@ -84,7 +92,7 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
         return;
     }
     let owner = Owner { computer_id, bot: call.caller.agent.clone() };
-    let grant = grants::of(hub, &owner.computer_id, &owner.bot);
+    let grant = super::grant_of(hub, &owner);
     let outcome = match refusal(op, grant.as_ref(), &owner.bot) {
         Some(outcome) => outcome,
         None => run(hub, op, &network, &owner, grant.unwrap_or_default(), &mut call).await,
@@ -165,8 +173,32 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
             }
         }
         Op::Jobs => Outcome::Done(Answer { result: jobs::jobs(owner), data: Data::None, target: String::new() }),
-        Op::Read | Op::Write | Op::Edit | Op::Glob | Op::Grep | Op::Browse | Op::List | Op::Get | Op::Put => {
+        Op::Worktree => {
+            let inside = if args["action"] == "add" {
+                match Fence::new(&grant).place(&args, "path") {
+                    Ok(at) => Some(at.path.to_string_lossy().into_owned()),
+                    Err(error) => return error.into(),
+                }
+            } else {
+                None
+            };
+            match super::worktrees::op(hub, owner, inside, &args).await {
+                Ok(result) => Outcome::Done(Answer { result, data: Data::None, target: String::new() }),
+                Err(error) => Outcome::Failed(format!("{error:#}")),
+            }
+        }
+        Op::Read
+        | Op::Write
+        | Op::Edit
+        | Op::Glob
+        | Op::Grep
+        | Op::Browse
+        | Op::List
+        | Op::Get
+        | Op::Put
+        | Op::Instructions => {
             let file_op = match op {
+                Op::Instructions => super::instructions::read,
                 Op::Read => files::read,
                 Op::Write => files::write,
                 Op::Edit => files::edit,

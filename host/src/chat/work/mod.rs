@@ -76,7 +76,9 @@ pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as se
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
-pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
+pub use worktree::{
+    Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
+};
 
 use crate::LockExt;
 use crate::agent::bot::Cmd;
@@ -810,7 +812,7 @@ fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Ove
 fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&Arc<Hub>) + Send + 'static) {
     let Some(worktree) = worktree else {
         // One its thread removed meanwhile (`end_claimed`) takes its dev servers along.
-        if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == worktree::Left::Gone) {
+        if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == Left::Gone) {
             worktree::end_servers_in(hub, gone);
         }
         ended(hub, bot, &task);
@@ -937,9 +939,9 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
         properties["error"] = if task.undispatched { "dispatch".into() } else { json!(failure) };
     }
     match task.worktree.as_ref().map(|w| w.left) {
-        Some(worktree::Left::Kept) => properties["kept"] = true.into(),
-        Some(worktree::Left::Gone) => properties["worktreeGone"] = true.into(),
-        Some(worktree::Left::InUse | worktree::Left::Settling | worktree::Left::Removed) | None => {}
+        Some(Left::Kept) => properties["kept"] = true.into(),
+        Some(Left::Gone) => properties["worktreeGone"] = true.into(),
+        Some(Left::InUse | Left::Settling | Left::Removed) | None => {}
     }
     if task.place == worktree::Place::NoWorktree {
         properties["worktreeFailed"] = true.into();

@@ -193,8 +193,7 @@ impl App {
                         || e.retries()
                         || e.continues()
                         || e.adds_fallback()
-                        || e.plan_thread().is_some()
-                        || e.thread_ask().is_some() =>
+                        || e.plan_thread().is_some() =>
                 {
                     Some((e.id.clone(), e.is_message()))
                 }
@@ -232,14 +231,9 @@ impl App {
                     self.add_fallback(&id, &e);
                 }
             }
-            KeyCode::Enter if picked.as_ref().and_then(Entry::conversation_link).is_some() => {
-                if let Some((conversation, ..)) = picked.as_ref().and_then(Entry::conversation_link) {
+            KeyCode::Enter if picked.as_ref().and_then(Entry::conversation).is_some() => {
+                if let Some(conversation) = picked.as_ref().and_then(Entry::conversation) {
                     self.open_conversation(conversation);
-                }
-            }
-            KeyCode::Enter if picked.as_ref().and_then(Entry::thread_ask).is_some() => {
-                if let Some(task) = picked.as_ref().and_then(Entry::thread_ask) {
-                    self.open_thread_ask(&id, task);
                 }
             }
             // `o`: the thread that asked (`↵` replies, as on any message).

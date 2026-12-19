@@ -154,7 +154,7 @@ Every way another party's words reach a turn, and what holds the turn for them:
 | A conversation's lines, and what they quote | the level on each, the conversation's rules now | `group::raised` → `active_group`; `side_hold` |
 | The same lines read again by a new session (a lost session, a fallback agent) | as above | `settle_session` |
 | A group's lines | the level on each | not read when stricter (`group::covers`) |
-| A turn resumed or taken over by the next host | `Inflight::hold` | `turn_carried` |
+| A turn resumed or taken over by the next host | `Inflight::hold`, stopped and resumed instead when its row is lower now (`row_lowered`); a conversation's turn is never taken over | `turn_carried`, held by `begin_task_source` |
 | A turn the agent begins itself | `background_hold`, and the turn before it | `turn_carried` |
 | A recap for another agent | none needed: only what an agent here already heard (`main_messages`) | – |
 | A compaction's summary | none needed: the same session's words | – |

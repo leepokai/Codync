@@ -69,6 +69,20 @@ async function botChangeAfter(rev: number) {
   return text.split('\n').filter((line) => line.startsWith('data: ')).some((line) => (changeRev(JSON.parse(line.slice(6))) ?? 0) > rev)
 }
 
+/** Until the window loads again, shows this computer as one whose agents have no default login and that started no thread
+ * without a bot yet: a developer's own CLIs are signed in, so no sandbox is such a computer by itself. */
+export async function withoutDefaultLogins(page: Page) {
+  await exposeApp(page)
+  await page.evaluate(() => {
+    type Host = { hello: { backends: { defaultLogin?: boolean }[] } | null; lastPlainThread(): Promise<null>; changed(): void }
+    const host = (window as unknown as { e2eApp(): App | undefined }).e2eApp()?.local as unknown as Host | null | undefined
+    if (!host?.hello) throw new Error('No app model with a local computer.')
+    host.hello = { ...host.hello, backends: host.hello.backends.map((b) => ({ ...b, defaultLogin: false })) }
+    host.lastPlainThread = () => Promise.resolve(null)
+    host.changed()
+  })
+}
+
 /** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */
 export async function standIn(page: Page, on: boolean) {
   await exposeApp(page)

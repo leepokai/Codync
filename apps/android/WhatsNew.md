@@ -20,6 +20,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 在另一台裝置改了備用 agent 後刪除或排序不再閃退；兩個 Bot 的對話互相打開時不再閃退。
 - 安裝或登入 agent 的終端機斷線後會持續重連，不再幾秒就放棄。
 - 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
+- agent 清單只列出有登入的 agent。
 - Bot 和 thread 之間的往來統一成一顆膠囊，顯示進度、權限和結論，點了打開對話。
 - 「限制對話來回次數」取代 bot 來回與 thread 訊息兩個限制。
 ### en-US
@@ -34,6 +35,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Removing or reordering fallbacks changed on another device, or opening two bots' conversations from each other, no longer crashes.
 - Agent setup terminals reconnect instead of giving up.
 - Memory saves sentences that mention passwords, and past its size it saves with a reminder.
+- Agent lists show only agents with a login.
 - Talk between bots and threads shows as one capsule with its level and conclusion.
 - One conversation rounds limit replaces two.
 

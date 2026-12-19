@@ -23,6 +23,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在手機上安裝或登入 agent 時，終端機連線斷了不會再幾秒就放棄，會一直重新連上，直到電腦連得上卻持續失敗約 30 秒。
 - 在很長的聊天裡打開或收起鍵盤時，App 不會再閃退或卡住。
 - App 在背景儲存聊天時不會再被系統關掉；在另一台裝置改了備用 agent 後，刪除或拖曳排序不會再閃退。
+- 選 agent 的清單只列出有登入的 agent；沒裝也沒登入的不再出現，到「擴充套件」登入或加上 API key 就會列出。
 - 「限制」裡的「限制 bot 之間的來回次數」改成「限制對話來回次數」（預設關閉），涵蓋 bot 之間、bot 和 thread、thread 之間，以及和其他電腦的對話；「限制 thread 之間的訊息」已移除。
 ### en-US
 - Push notifications now default to Important: a bot's replies to you in its chat or a group, its report of work done for you and anything that needs you make a sound, and thread replies arrive silently. Computers set to All move to Important too; to hear everything, pick All again in Manage computers.
@@ -40,6 +41,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Installing or signing in to an agent from the phone no longer gives up a few seconds after its terminal drops: it reconnects until the computer has been reachable yet failing for about 30 seconds.
 - Opening or closing the keyboard in a long chat no longer crashes or freezes the app.
 - The app is no longer closed by the system while it saves your chats in the background, and removing or reordering fallbacks right after another device changed them no longer crashes.
+- Agent lists show only agents with a login. To add another, sign in to it or give it an API key in Extensions.
 - Limits' "Limit bot-to-bot rounds" is now "Limit conversation rounds" (off by default): it covers bots, their threads and your other computers. "Limit messages between threads" is gone.
 
 ## 2.64.3

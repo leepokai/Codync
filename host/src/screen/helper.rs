@@ -167,12 +167,13 @@ pub(super) fn graphical_session() -> bool {
 #[cfg(target_os = "linux")]
 pub(super) use codync_computer::session::graphical as graphical_session;
 
-/// Whether the Linux helper has a reason to run ([`Screen::wanted`](super::Screen)).
+/// Whether the Linux helper has a reason to run ([`Screen::wanted`](super::Screen)). A bot is one only once
+/// [`once_off`](super::once_off) is done (`told`), however often that fails first.
 #[cfg(target_os = "linux")]
-fn wanted(hub: &crate::hub::Hub) -> bool {
+fn wanted(hub: &crate::hub::Hub, told: bool) -> bool {
     let screen = &hub.screen;
     let setting_up = || screen.setting_up.locked().is_some_and(|until| Instant::now() < until);
-    screen.enabled() || setting_up() || (graphical_session() && super::computer::holds_portal() && any_bot(hub))
+    screen.enabled() || setting_up() || (told && graphical_session() && super::computer::holds_portal() && any_bot(hub))
 }
 
 /// Whether some bot may use this computer. A thread may only while its bot does.
@@ -222,7 +223,7 @@ pub async fn supervise_linux_helper(hub: Arc<crate::hub::Hub>) {
         if !told && graphical_session() && super::computer::holds_portal() {
             told = super::once_off::run(&hub);
         }
-        let wanted = wanted(&hub);
+        let wanted = wanted(&hub, told);
         if screen.wanted.swap(wanted, Ordering::Relaxed) != wanted {
             screen.emit();
         }

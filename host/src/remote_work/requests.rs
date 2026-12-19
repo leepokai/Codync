@@ -1,0 +1,199 @@
+//! Grant requests: a device that doesn't reach this computer asks for a grant through its own host (`setBotComputer`
+//! there, a `request` call here), and someone allows it here, on an approval card in this computer's lead bot's chat
+//! (a stored action, `crate::actions`, so every client shows it and a press after a restart still works). Nothing is
+//! granted until then: a computer can't grant itself ([who may grant](../../../docs/features/remote-computers.md#the-grant)).
+
+use super::computers::Allowed;
+use super::grants::{self, Grant};
+use crate::LockExt;
+use crate::actions::{self, Gate, Kind};
+use crate::hub::Hub;
+use crate::store::ActionState;
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How long a request waits for someone to allow it.
+const WAITS: Duration = Duration::from_hours(24);
+/// Requests waiting at once, from every computer.
+const MAX_WAITING: usize = 20;
+
+/// Whether `row` is a grant request's (they belong to no turn: a turn ending leaves them waiting).
+pub fn is_request(kind: &str) -> bool {
+    kind == Kind::RemoteGrant.as_str()
+}
+
+/// One request at a time, from reading what waits to saving its row: two quick ones never both miss each other,
+/// nor pass the limit together.
+static ASKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// `request {files, shell, screen, folders}` from `computer`'s bot `bot`: puts up the card, answers at once.
+pub fn request(
+    hub: &Arc<Hub>,
+    network: &str,
+    computer_id: &str,
+    computer: &str,
+    bot: &str,
+    args: &Value,
+) -> Result<Value> {
+    let wanted: Allowed =
+        serde_json::from_value(args.clone()).context("a request names files, shell, screen, folders")?;
+    let wanted = Allowed { files: wanted.files || wanted.shell, ..wanted };
+    if wanted.named().is_empty() {
+        bail!("a request asks for at least one of files, shell, screen");
+    }
+    let posted = {
+        let _one = ASKING.locked();
+        let waiting = waiting(hub);
+        // A new request from the same bot replaces the one it had waiting.
+        let (theirs, others): (Vec<_>, Vec<_>) =
+            waiting.into_iter().partition(|r| r.payload["computerId"] == computer_id && r.payload["bot"] == bot);
+        for row in &theirs {
+            actions::withdraw(hub, row, "asked again");
+        }
+        let payload = json!({"network": network, "computerId": computer_id, "computer": computer, "bot": bot,
+            "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen, "folders": wanted.folders});
+        // Asking for no more than it has (a toggle lowered, a folder dropped) needs nobody's Allow: it only takes away.
+        if grants::of(hub, computer_id, bot).is_some_and(|g| within(&wanted, &g)) {
+            execute(hub, &payload)?;
+            return Ok(json!({"granted": true}));
+        }
+        if others.len() >= MAX_WAITING {
+            bail!("this computer has {MAX_WAITING} grant requests waiting already: allow or decline them there first");
+        }
+        let lead = crate::chat::lead::id(&hub.store)?.context(
+            "this computer has no lead bot to show the request to: allow it here with `codync-host network grants set`",
+        )?;
+        let ask = actions::Ask {
+            kind: Kind::RemoteGrant,
+            payload,
+            title: format!("{bot} on {computer} asks to use this computer: {}", wanted.named().join(", ")),
+            detail: detail(&wanted, computer),
+            gate: Gate::Always,
+            deadline: tokio::time::Instant::now() + WAITS,
+        };
+        (actions::post(hub, &lead, None, ask)?, lead)
+    };
+    let hub = hub.clone();
+    tokio::spawn(async move {
+        let (posted, lead) = posted;
+        if let Err(error) = actions::shown(&hub, &lead, posted).await {
+            tracing::info!(error = format!("{error:#}"), "a grant request ended without a grant");
+        }
+    });
+    Ok(json!({"pending": true}))
+}
+
+/// Whether `wanted` gives nothing `grant` doesn't: no toggle it lacks, every folder inside one of its folders.
+fn within(wanted: &Allowed, grant: &Grant) -> bool {
+    let inside = |folder: &String| {
+        let real = super::paths::real(std::path::Path::new(folder));
+        grant.folders.iter().any(|g| real.starts_with(g))
+    };
+    (!wanted.files || grant.files)
+        && (!wanted.shell || grant.shell)
+        && (!wanted.screen || grant.screen)
+        && wanted.folders.iter().all(inside)
+}
+
+/// What the card explains: what each grant gives, in the folders asked for.
+fn detail(wanted: &Allowed, computer: &str) -> String {
+    let mut lines = Vec::new();
+    if wanted.files {
+        lines.push(format!("Files: reads and changes files in {}.", wanted.folders.join(", ")));
+    }
+    if wanted.shell {
+        lines.push(format!("Shell: runs commands on this computer as you, from {computer}, in those folders."));
+    }
+    if wanted.screen {
+        lines.push("Use the computer: sees and controls this screen, signed-in apps included.".to_owned());
+    }
+    lines.push("Allow only what you'd let that bot do here; you can turn it off any time.".to_owned());
+    lines.join("\n")
+}
+
+/// The grant requests waiting here.
+fn waiting(hub: &Hub) -> Vec<crate::store::ActionRow> {
+    let pending = hub.store.actions_in(ActionState::Pending).unwrap_or_default();
+    pending.into_iter().filter(|row| is_request(&row.kind)).collect()
+}
+
+/// What `computer_id`'s bot `bot` asked for here and waits on, if anything.
+pub fn waiting_for(hub: &Hub, computer_id: &str, bot: &str) -> Option<Allowed> {
+    let row = waiting(hub).into_iter().find(|r| r.payload["computerId"] == computer_id && r.payload["bot"] == bot)?;
+    serde_json::from_value(row.payload).ok()
+}
+
+/// Grants what an allowed request asked for (`actions::exec`).
+pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
+    let text = |k: &str| payload[k].as_str().map(str::to_owned).with_context(|| format!("a request without `{k}`"));
+    let wanted: Allowed = serde_json::from_value(payload.clone())?;
+    let grant = Grant {
+        network: text("network")?,
+        computer_id: text("computerId")?,
+        computer: text("computer")?,
+        bot: text("bot")?,
+        files: wanted.files || wanted.shell,
+        shell: wanted.shell,
+        screen: wanted.screen,
+        folders: wanted.folders,
+        made: Vec::new(),
+        generation: 0,
+        at: 0,
+    };
+    let changed = grants::set(hub, grant)?;
+    super::grant_changed(hub, &changed);
+    Ok(json!({"granted": true}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_second_quick_request_replaces_the_first_before_either_card_is_up() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let lead: crate::store::BotConfig = serde_json::from_value(json!({
+            "id": "5f0c7a52-0000-4000-8000-0000000000aa", "name": "Lead", "backend": "claude", "cwd": "/tmp", "lead": true,
+        }))
+        .expect("a bot");
+        hub.store.save_bot(&lead).expect("saved");
+        let ask = |shell: bool| {
+            request(
+                &hub,
+                "n",
+                "k1",
+                "laptop",
+                "coder",
+                &json!({"files": true, "shell": shell, "screen": false, "folders": []}),
+            )
+        };
+        assert_eq!(ask(false).expect("asked"), json!({"pending": true}));
+        assert_eq!(ask(true).expect("asked"), json!({"pending": true}));
+        let waiting = waiting(&hub);
+        assert_eq!(waiting.len(), 1, "the first was withdrawn though its card wasn't up yet");
+        assert_eq!(waiting[0].payload["shell"], true, "the newer one waits");
+    }
+
+    #[test]
+    fn a_card_says_what_each_grant_gives() {
+        let wanted = Allowed { files: true, shell: true, screen: false, folders: vec!["/srv/app".into()] };
+        let text = detail(&wanted, "laptop");
+        assert!(text.contains("/srv/app") && text.contains("runs commands") && !text.contains("controls this screen"));
+    }
+
+    #[test]
+    fn asking_for_less_than_the_grant_is_within_it() {
+        let dir = std::env::temp_dir().join(format!("codync-req-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(dir.join("sub")).expect("made");
+        let root = dunce::canonicalize(&dir).expect("real");
+        let grant =
+            Grant { files: true, shell: true, folders: vec![root.to_string_lossy().into_owned()], ..Grant::default() };
+        let sub = root.join("sub").to_string_lossy().into_owned();
+        let less = Allowed { files: true, folders: vec![sub], ..Allowed::default() };
+        assert!(within(&less, &grant));
+        assert!(!within(&Allowed { screen: true, ..less.clone() }, &grant), "a toggle it lacks");
+        assert!(!within(&Allowed { folders: vec!["/".into()], ..less }, &grant), "a folder outside it");
+    }
+}

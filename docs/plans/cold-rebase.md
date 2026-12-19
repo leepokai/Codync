@@ -433,10 +433,14 @@ Consumers:
 
 One build, all of it, in pull requests into `dev`, each through [after-code-change](../guides/after-code-change.md):
 
-1. **The two settings** ([settings](#settings)): `idleCompaction` and `cacheWarming` on the bot, freed from the
+1. **Built: the two settings** ([settings](#settings)): `idleCompaction` and `cacheWarming` on the bot, freed from the
    threshold, each agent's pings turned off per process and the user's own config read (`codync-agent`), the switches
    on iOS, Android, desktop and the terminal UI next to *Summarize long chats*, the website's pictures of that panel,
-   the user manual, analytics.
+   the user manual, analytics. What stands is on [context and memory](../features/context-and-memory.md#compaction-and-rollover-hostsrcagentbotcompactionrs-rules-in-codync_memcompaction).
+   Until phase 5 the switch turns today's idle compaction on or off, not the rebase. Not built with it: the cloud CI
+   scenarios that check each agent's Off route (`tools/agent-upstream` has none), so pi's and oh-my-pi's Off and
+   OpenCode's On are read from their source, not seen in a run; OpenCode's `idle_compaction` running in ACP is
+   unverified by a run as well.
 2. **Live TTL**: Claude's adapter passes `cache_creation` on (`cacheWrites`), and Codex's keeps
    `cacheWriteInputTokens`. The overage signal, the per-session record with its two bounds and its sources per
    agent. Its consumers: idle stop, idle compaction, rollover. Analytics. `codync-mem` raised.
@@ -514,8 +518,8 @@ UI), and are kept per bot (its threads follow the bot, as with `compaction`).
 - Not idle compaction, so left alone: CodeBuddy's compaction before the next message after an hour idle, and Hermes'
   `idle_compact_after_seconds` in ACP. Both run only when a message arrives and need the context still large, which
   the rebase has already made small.
-- Analytics: `bot_updated` lists `idleCompaction` in `fields` and adds `idle_compaction` (its new value, as `turbo`
-  does); the rebase itself is the `rebase` event ([analytics](#analytics)).
+- Analytics: `bot_updated` lists `idleCompaction` in `fields` and adds `idleCompaction` (its new value, as
+  `slowNearLimit` does); the rebase itself is the `rebase` event ([analytics](#analytics)).
 
 ### Keep the cache warm
 
@@ -544,7 +548,8 @@ UI), and are kept per bot (its threads follow the bot, as with `compaction`).
   an idle behavior, Codync doesn't override it. The bot's JSON carries `cacheWarmingFrom: "agent"` with the value it
   read. The apps show the switch read-only with "From your <agent> settings", as they show the agent's own compaction
   size beside Auto.
-- Analytics: `bot_updated` lists `cacheWarming` in `fields` and adds `cache_warming` (its new value); a new
-  `cache_warming_applied` at each agent start for an agent that has pings: `agent`, `state` (`off`/`on`), `from`
-  (`bot`: the switch, `agent`: the user's own config).
+- Analytics: `bot_updated` lists `cacheWarming` in `fields` and adds `cacheWarming` (its new value); a new
+  `cache_warming_applied` at each agent start for an agent that has pings: `agent`, `state` (`off`/`on`, `unknown`:
+  Droid without the user's own value), `from` (`bot`: the switch, `agent`: the user's own config, or an agent that
+  keeps its own).
 

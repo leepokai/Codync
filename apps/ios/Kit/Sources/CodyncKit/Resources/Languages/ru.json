@@ -3089,5 +3089,10 @@
   "Ready once the screen is shared.": "Будет готово, как только вы поделитесь экраном.",
   "See and control this computer from your phone.": "Смотрите на экран этого компьютера и управляйте им с телефона.",
   "Computer offline": "Компьютер не в сети",
-  "Checking computer access": "Проверка доступа к компьютеру"
+  "Checking computer access": "Проверка доступа к компьютеру",
+  "Compact while idle": "Сжимать в простое",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Рекомендуется. Сжимает длинный чат до истечения его кэша, чтобы следующее сообщение стоило меньше.",
+  "Keep the cache warm": "Держать кэш активным",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Рекомендуется выключить. Агент сам отправляет запросы, чтобы кэш не истёк, и расходует ваш тариф.",
+  "From your agent's settings": "Из настроек вашего агента"
 }

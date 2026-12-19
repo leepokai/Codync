@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use super::{
-    After, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, Runs, SHAPES,
-    Scope, Threads, Toggle, cycle, merge_toggles, pressed,
+    After, AgentSwitch, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay,
+    Runs, SHAPES, Scope, Threads, Toggle, cycle, merge_toggles, pressed,
 };
 use crate::tui::manage::Page;
 
@@ -82,6 +82,8 @@ impl App {
             reachable_by_assistants: b.reachable_by_assistants,
             compaction_sizes: b.compaction_sizes.clone(),
             agent_compact_size: b.agent_compact_size,
+            idle_compaction: b.idle_compaction,
+            cache_warming: b.cache_warming,
             color: COLORS.iter().position(|c| *c == b.color).unwrap_or(7),
             shape: SHAPES.iter().position(|s| *s == b.shape).unwrap_or(0),
             connectors: b.connectors.iter().map(|id| Toggle { id: id.clone(), name: id.clone(), on: true }).collect(),
@@ -243,6 +245,8 @@ impl App {
                         | Field::ProjectSettings
                         | Field::Permissions(_)
                         | Field::Compaction(_)
+                        | Field::IdleCompaction
+                        | Field::CacheWarming
                         | Field::Notify
                         | Field::NotifyLevel
                         | Field::Computer
@@ -319,6 +323,8 @@ impl App {
                     Field::MaxThreads if self.unlimited_threads => f.max_threads = f.max_threads.map(Threads::toggled),
                     Field::Permissions(scope) => self.cycle_mode(&mut f, scope, d),
                     Field::Compaction(scope) => f.cycle_compaction(scope, d),
+                    Field::IdleCompaction => f.idle_compaction = f.idle_compaction.map(AgentSwitch::toggled),
+                    Field::CacheWarming => f.cache_warming = f.cache_warming.map(AgentSwitch::toggled),
                     Field::Notify => f.notify = !f.notify,
                     Field::NotifyLevel => f.notification_level = super::notify_level::step(f.notification_level, d),
                     // One this computer can't do at all only turns off.
@@ -450,6 +456,8 @@ impl Form {
             "offeredToNetwork": self.offered_to_network.unwrap_or(true),
             "reachableByAssistants": self.reachable_by_assistants.unwrap_or(true),
             "compaction": self.compaction_saved(Scope::Chat),
+            "idleCompaction": self.idle_compaction.and_then(AgentSwitch::own),
+            "cacheWarming": self.cache_warming.and_then(AgentSwitch::own),
             "avatarColor": COLORS[self.color],
             "avatarShape": SHAPES[self.shape],
             "connectors": self.connectors.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
@@ -484,6 +492,15 @@ impl Form {
     /// The limit a limit field edits; `None` for other fields or a host without it.
     pub fn limit(&self, field: Field) -> Option<crate::store::Limit> {
         if let Field::Limit(key) = field { self.limits.get(&key).copied() } else { None }
+    }
+
+    /// The switch Compact while idle or Keep the cache warm edits; `None` for other fields or where the bot has none.
+    pub fn agent_switch(&self, field: Field) -> Option<AgentSwitch> {
+        match field {
+            Field::IdleCompaction => self.idle_compaction,
+            Field::CacheWarming => self.cache_warming,
+            _ => None,
+        }
     }
 
     /// The usage brake a brake field edits; `None` for other fields or a host without it.
@@ -583,6 +600,68 @@ mod tests {
         f.field = FIELDS.iter().position(|x| *x == Field::AgentMessaging).expect("the field");
         let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else { panic!("stays") };
         assert_eq!(f.changes(), json!({"agentMessaging": true}));
+    }
+
+    #[tokio::test]
+    async fn compact_while_idle_and_keep_the_cache_warm_show_only_where_the_host_offers_them_and_turn_over_with_space()
+    {
+        let mut app = test_app();
+        for (id, bot) in [
+            (
+                "b",
+                json!({"id": "b", "backend": "claude", "compaction": "off", "idleCompaction": true,
+                "cacheWarming": false}),
+            ),
+            (
+                "c",
+                json!({"id": "c", "backend": "codex", "compaction": null, "idleCompaction": null,
+                "cacheWarming": null}),
+            ),
+        ] {
+            app.bots.insert(id.into(), Bot::parse(&bot).expect("a bot"));
+        }
+        app.selected = Some("c".into());
+        app.edit_bot();
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert!(!app.field_shown(&f, Field::IdleCompaction), "Codync doesn't summarize this agent's chats");
+        assert!(!app.field_shown(&f, Field::CacheWarming), "an agent without keep-warm pings");
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        for (field, sent) in [
+            (Field::IdleCompaction, json!({"idleCompaction": false})),
+            (Field::CacheWarming, json!({"idleCompaction": false, "cacheWarming": true})),
+        ] {
+            assert!(app.field_shown(&f, field));
+            f.field = FIELDS.iter().position(|x| *x == field).expect("the field");
+            let Some(Overlay::Form(next)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else {
+                panic!("stays")
+            };
+            f = next;
+            assert_eq!(f.changes(), sent);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_switch_set_in_the_agents_own_settings_shows_read_only_and_space_leaves_it() {
+        let mut app = test_app();
+        let bot = json!({"id": "b", "backend": "claude", "compaction": "off", "idleCompaction": false,
+            "idleCompactionFrom": "agent", "cacheWarming": null, "cacheWarmingFrom": "agent"});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert_eq!(f.idle_compaction, Some(AgentSwitch::Agent(Some(false))));
+        assert_eq!(f.cache_warming, Some(AgentSwitch::Agent(None)), "unknown, still shown");
+        for field in [Field::IdleCompaction, Field::CacheWarming] {
+            assert!(app.field_shown(&f, field));
+            f.field = FIELDS.iter().position(|x| *x == field).expect("the field");
+            let Some(Overlay::Form(next)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else {
+                panic!("stays")
+            };
+            f = next;
+            assert_eq!(f.changes(), json!({}), "Codync doesn't change the agent's settings");
+        }
     }
 
     #[tokio::test]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compactionLabel, compactionMenu, compactionValue, fitSize, parseTypedSize } from './compaction-options.ts'
+import { cacheSwitches, compactionLabel, compactionMenu, compactionTooltip, compactionValue, fitSize, parseTypedSize, type CacheSwitchPatch } from './compaction-options.ts'
 
 const million = { min: 50_000, max: 960_000, step: 10_000, presets: [100_000, 200_000, 300_000] }
 
@@ -48,4 +48,51 @@ test("the panel's footer shows the value alone: Auto as the agent's own size whe
   assert.deepEqual(compactionValue('off', 400_000), { title: '400K', verbatim: true })
   assert.deepEqual(compactionValue(350_000, 400_000), { title: '350K', verbatim: true })
   assert.deepEqual(compactionValue('nearLimit', 400_000), { title: 'Near the limit', verbatim: false })
+})
+
+const fields = { idleCompaction: null, idleCompactionFrom: null, cacheWarming: null, cacheWarmingFrom: null } as const
+
+test('a bot from a host without the switches keeps the menu as it was', () => {
+  const switches = cacheSwitches(fields, () => {})
+  assert.deepEqual(switches, { idle: null, warm: null })
+  assert.deepEqual(compactionMenu('off', million, () => {}, () => {}, switches).map((m) => m.title), ['Auto (default)', 'Early', 'Near the limit', 'Set a size'])
+})
+
+test('the switches follow the threshold after a divider, checked when on, and send their own field flipped', () => {
+  const sent: CacheSwitchPatch[] = []
+  const switches = cacheSwitches({ ...fields, idleCompaction: true, cacheWarming: false }, (p) => sent.push(p))
+  const menu = compactionMenu('off', million, () => {}, () => {}, switches)
+  const rows = menu.slice(4)
+  assert.deepEqual(rows.map((m) => m.title), ['Compact while idle', 'Keep the cache warm'])
+  assert.deepEqual(rows.map((m) => [m.selected, m.disabled, m.divider ?? false]), [[true, false, true], [false, false, false]])
+  assert.match(rows[0].detail ?? '', /^Recommended\. /)
+  assert.match(rows[1].detail ?? '', /^Recommended off\. /)
+  rows.forEach((r) => r.action?.())
+  assert.deepEqual(sent, [{ idleCompaction: false }, { cacheWarming: true }])
+})
+
+test('a switch the agent\'s own settings decide is read-only and sends nothing', () => {
+  const sent: CacheSwitchPatch[] = []
+  const switches = cacheSwitches({ idleCompaction: false, idleCompactionFrom: 'agent', cacheWarming: null, cacheWarmingFrom: 'agent' }, (p) => sent.push(p))
+  assert.deepEqual(switches.warm?.on, null, 'the agent\'s state unknown')
+  const rows = compactionMenu('early', null, () => {}, () => {}, switches).filter((m) => m.title === 'Compact while idle' || m.title === 'Keep the cache warm')
+  assert.deepEqual(rows.map((m) => [m.selected, m.disabled, m.detail]), [[false, true, "From your agent's settings"], [false, true, "From your agent's settings"]])
+  rows.forEach((r) => r.action?.())
+  assert.deepEqual(sent, [])
+})
+
+test('with only the cache switch, the menu is that row under the setting\'s name and the chip reads Auto', () => {
+  const switches = cacheSwitches({ ...fields, cacheWarming: true }, () => {})
+  assert.equal(switches.idle, null)
+  const menu = compactionMenu(null, null, () => {}, () => {}, switches)
+  assert.deepEqual(menu.map((m) => [m.title, m.heading, m.divider ?? false, m.selected]), [['Keep the cache warm', 'Summarize long chats', false, true]])
+  assert.deepEqual(compactionValue(null), { title: 'Auto', verbatim: false })
+  const tip = compactionTooltip('Auto', false, switches, (t) => t)
+  assert.equal(tip, 'Summarize long chats: Auto\nKeep the cache warm: On')
+})
+
+test('the tooltip names each switch\'s state after the threshold', () => {
+  const switches = cacheSwitches({ idleCompaction: false, idleCompactionFrom: null, cacheWarming: null, cacheWarmingFrom: 'agent' }, () => {})
+  const lines = compactionTooltip('Early', true, switches, (t) => t).split('\n')
+  assert.deepEqual([lines[0], ...lines.slice(2)], ['Summarize long chats: Early', 'Compact while idle: Off', "Keep the cache warm: From your agent's settings"])
 })

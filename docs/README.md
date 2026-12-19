@@ -55,6 +55,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Group chats and replies](features/groups-and-replies.md)
 - [Bot-to-bot collaboration](features/bot-collaboration.md)
 - [codync-network](features/codync-network.md) (your computers' network: bots message bots on the user's other computers)
+- [Remote computers](features/remote-computers.md) (a bot works in a folder, a shell and on the screen of another of the user's computers; calls between hosts, grants)
 - [Cloud assistants](features/cloud-assistants.md) (ChatGPT, Claude and others message the bots through the Codync connector)
 - [MCP access](features/mcp-access.md) (outside apps start and follow threads, run routines and workflows, at a level the user picks)
 - [codync-network and cloud assistants: design](design/codync-network.md) (why iroh, connectors and relays, trust, addresses, quiet letters, the connector's choices, next steps)

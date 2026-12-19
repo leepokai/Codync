@@ -383,9 +383,9 @@ public final class BotStore {
         backends.flatMap { $0.loginSeats(label: agentLabel($0), on: on, logins: logins($0)) }
     }
 
-    /// The agents a chat's box can switch its bot to, once per login: the installed ones and the one in use (`readyLogins`).
+    /// The agents a chat's box can switch its bot to, once per login: the installed ones and the one in use.
     public func readySeats(on: AgentLogin) -> [LoginSeat] {
-        loginSeats((hello?.backends ?? []).filter { $0.available || $0.id == on.backend }, on: on) { $0.readyLogins(on: on) }
+        loginSeats((hello?.backends ?? []).filter { $0.available || $0.id == on.backend }, on: on)
     }
 
     /// The bots hidden from the list, never the plain box; unsorted: `HiddenRoster.items` orders them.

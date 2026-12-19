@@ -662,6 +662,12 @@ pub enum Event {
     NetworkChanged,
     /// A network step failed (`NetworkStage`): starting a node, a letter, or a `network*` call.
     NetworkFailed,
+    /// A bot's tool called another of the user's computers (`network::calls::ask`): `op`, `outcome`, how long, how much.
+    RemoteCall,
+    /// Another computer's call was answered here (`remote_work`): `op`, `outcome`, `sandboxed`.
+    RemoteCallServed,
+    /// What a bot of another computer may do here changed (`remote_work::grants`): which grants, how many folders.
+    RemoteGrantChanged,
     /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
     /// A session opened on its agent's default model, the bot's stored one being refused and no longer listed; the
@@ -1011,6 +1017,9 @@ impl Event {
             Self::NetworkJoined => "network_joined",
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
+            Self::RemoteCall => "remote_call",
+            Self::RemoteCallServed => "remote_call_served",
+            Self::RemoteGrantChanged => "remote_grant_changed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::BotModelDropped => "bot_model_dropped",
             Self::QueuedMessageRestored => "queued_message_restored",

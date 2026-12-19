@@ -260,15 +260,19 @@ impl App {
                 let space = k.code == KeyCode::Char(' ');
                 match field {
                     Field::Agent if !space => {
-                        let ids = self.agent_choices();
+                        let ids = self.agent_choices(&f.backend);
                         if !ids.is_empty() {
                             let i = ids.iter().position(|x| *x == f.backend).unwrap_or(0);
                             f.backend.clone_from(&ids[cycle(i, d, ids.len())]);
                             // Another agent's model ids mean nothing here, and a step is in the chain once.
                             f.model.clear();
                             f.model_options = Default::default();
-                            f.login_profile = None;
-                            let own = crate::store::Fallback { backend: f.backend.clone(), ..Default::default() };
+                            f.login_profile = self.first_login(&f.backend);
+                            let own = crate::store::Fallback {
+                                backend: f.backend.clone(),
+                                login_profile: f.login_profile.clone(),
+                                ..Default::default()
+                            };
                             f.fallbacks =
                                 crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.fallbacks), &own);
                             self.want_models(&f.backend, f.login_profile.as_deref());
@@ -398,12 +402,14 @@ impl App {
         self.bots.get(id).is_some_and(super::Bot::on_fallback)
     }
 
-    /// Agents a bot can switch to: runnable ones on this computer first.
-    pub(super) fn agent_choices(&self) -> Vec<String> {
+    /// Agents a bot on agent `on` can switch to, the ones installed on this computer first: those with a login to run on,
+    /// and its own.
+    pub(super) fn agent_choices(&self, on: &str) -> Vec<String> {
         let mut v: Vec<&Value> = self
             .backends
             .iter()
             .filter(|b| b["available"].as_bool().unwrap_or(false) || b["registry"].is_string())
+            .filter(|b| b["id"].as_str().is_some_and(|id| id == on || !self.logins(id).is_empty()))
             .collect();
         v.sort_by_key(|b| !b["installed"].as_bool().unwrap_or(false));
         v.iter().filter_map(|b| b["id"].as_str().map(str::to_owned)).collect()

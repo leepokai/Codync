@@ -17,6 +17,8 @@ public struct ScreenState: Codable, Equatable, Sendable {
     public var userControl = false
     /// The bot using the computer right now.
     public var agentBot: String?
+    /// Who `agentBot` is, for one that isn't a bot here (another computer's: "lead on laptop"); nil from older hosts.
+    public var agentName: String?
     /// Bots with computer use can act here now (Windows and Linux X11/Sway: always; elsewhere once Codync Screen runs
     /// with its grants).
     public var computerUse = false
@@ -27,6 +29,13 @@ public struct ScreenState: Codable, Equatable, Sendable {
     public var available: Bool { enabled && connected && capture }
     public var controlReady: Bool { computerUse }
     public var mainDisplay: ScreenDisplay? { displays.first(where: \.main) ?? displays.first }
+
+    /// Who is using the computer, as the screen names them: a bot here by its name (`local`), another computer's by
+    /// the name the host gives it; nil while nobody is.
+    public func agentShown(local: (String) -> String?) -> String? {
+        guard let agentBot else { return nil }
+        return local(agentBot) ?? agentName.flatMap { $0.isEmpty ? nil : $0 }
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -39,6 +48,7 @@ public struct ScreenState: Codable, Equatable, Sendable {
         displays = try c.decodeIfPresent([ScreenDisplay].self, forKey: .displays) ?? []
         userControl = try c.decodeIfPresent(Bool.self, forKey: .userControl) ?? false
         agentBot = try c.decodeIfPresent(String.self, forKey: .agentBot)
+        agentName = try? c.decodeIfPresent(String.self, forKey: .agentName)
         computerUse = try c.decodeIfPresent(Bool.self, forKey: .computerUse) ?? false
         viewers = try c.decodeIfPresent(Int.self, forKey: .viewers) ?? 0
     }

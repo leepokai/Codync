@@ -389,7 +389,10 @@ one-member group per computer with `conversation.peer` ([two bots' conversations
 ## B.1 Design
 
 **Decided**: bots on different computers can be in one group, and the group (its transcript) is kept on the computer
-where it was created, the **owning computer**.
+where it was created, the **owning computer**: it holds the authoritative transcript and runs the turn order.
+**Decided**: it needs only codync-network: two computers in the same network whose access rules let their bots
+message each other can share a group. Neither has to manage the other over SSH, be in the same account or be paired
+to the same phone.
 
 - **Members**: `members` keeps local bot ids; a new `remoteMembers: [{id: "reviewer@desk", name}]` holds the others
   (no new kind of bot row on the owner). `createBot` / `updateBot` take `name@computer` ids from `list_bots`'
@@ -406,10 +409,14 @@ where it was created, the **owning computer**.
   itself (its own chat snapshot, held to the remote's level for the owner), so a remote member's own chat never
   travels. Its reply goes back as a letter (`reply_to` the group letter), and the owner stores it as an entry authored
   `reviewer@desk` with the name it was offered under.
-- **What the remote's apps show**: the remote keeps a group record of its own, a **read-only view**: `kind: "group"`,
-  `conversation.peer`-style `owner: {computer, group, name}`, holding only what its bot was shown and what it said
-  (each group letter's lines and its replies), so the remote's user sees "Launch (on laptop)" and what its bot did there.
-  Its composer is off with "This group is on laptop". A full mirror of the transcript is not proposed.
+- **Each member computer keeps its own copy** (**decided**), as each side of an A ⇄ B conversation keeps its record:
+  `kind: "group"` with `owner: {computer, group, name}`, so its apps list "Launch (on laptop)" beside its bots. The
+  owner is authoritative: after each line it sends every member computer the new room lines as a notice letter
+  (`wake: false`, `meta.group`), and the copy upserts them by the owner's entry ids, so a copy that missed some catches
+  up from the next one (the owner sends what each computer hasn't acknowledged, up to the last 200 lines; older ones
+  stay on the owner). A copy never runs turns. Its composer sends the user's message to the owner as a group letter,
+  posted there as the user's (from desk); while the owner is away the copy reads "Paused: laptop is away" and its
+  composer waits.
 - **@-mentions** of a remote member work as for a local one; the remote member's own @-mentions come back in its reply
   and the owner's room runs them.
 - **Permission cards** of the remote member's turn appear on the remote computer (its apps), where the agent runs; the
@@ -426,7 +433,9 @@ where it was created, the **owning computer**.
   limits (`groupRounds`, `groupReplies`) and a per-group cap on the remote (60 per hour). **Decision 8**.
 - **Hops**: a group letter starts no chain (it is the owner's room turn, not a handoff), so the 8-handoff count doesn't
   apply; `message_bot` from within it does as today.
-- **Away**: the owner's room waits `MEMBER_TIMEOUT` (10 minutes, `group.rs:39`) for a member. A group letter is not
+- **The owner away**: the group **pauses** (**decided**): no turns run without the owner, and member copies say so.
+  It goes on when the owner is back, from its own transcript.
+- **A member away**: the owner's room waits `MEMBER_TIMEOUT` (10 minutes, `group.rs:39`) for a member. A group letter is not
   left in the outbox for a day: if the remote is away when its turn comes, the member is skipped this round with a line
   "Reviewer on desk is away", and the next round sends it the lines it missed (up to the same 24). A late answer is
   shown as late, as `answered_late` does for local members.
@@ -437,7 +446,8 @@ where it was created, the **owning computer**.
 
 - Group editor on every client (desktop, iPhone, Android, terminal UI): the member picker adds a section per network
   computer from `list_bots`' directory, rows marked with their computer; a member waiting for its computer's Allow
-  or away shows so. The remote's read-only group view: composer off with the reason, the owner named in the header.
+  or away shows so. A member computer's copy: the owner named in the header ("on laptop"), the composer sending to the owner, and while
+  the owner is away "Paused: laptop is away" with the composer waiting.
 - Analytics: `group_remote_member` (`added`, `allowed`, `declined`, `removed`), `group_remote_turn` (`outcome`:
   `answered`, `late`, `away`, `refused`, `limited`), on the owner; `group_remote_turn_served` on the remote.
 
@@ -475,3 +485,8 @@ Additive on the wire: older apps don't show remote folders or remote members (un
 10. **The remote's own view of its grants**: with the UI bot-centric, the remote's user sees what other computers' bots
    may do there only in the Allow cards and the activity list. Enough, or should the remote's Computer tab (for its
    own computer) list them too, read and revoke only?
+11. **Whose computers in a group**: only the user's own computers (the same account, or a network only they run),
+   or other people's computers in a shared network too (B.1)? Proposed: anyone the network and its access rules let
+   in, since a group letter is held to the receiving computer's rule like any request; the owner's user then sees
+   another person's bot's words and that person sees the room's lines on their copy, so the join card on their
+   computer says so.

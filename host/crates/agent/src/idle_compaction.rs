@@ -121,7 +121,7 @@ mod tests {
 
         let mut untouched = Vec::new();
         keep_off("codex", &mut untouched);
-        assert!(untouched.is_empty());
+        assert_eq!(untouched, Vec::<(String, String)>::new());
         std::fs::remove_dir_all(dir).ok();
     }
 

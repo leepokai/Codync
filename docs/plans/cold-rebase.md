@@ -182,20 +182,23 @@ once, even at the price of a cache write.
 
 ## The rebase
 
-One action, the same for all 31 agents:
+One action, the same for all 31 agents, in an order that keeps the summary on the warm cache:
 
-1. **Restart the agent** with what is current: the latest server set (`mcp_servers()`, rendered fresh) and, where
-   the agent takes Codync's instructions at launch, the latest render (Claude Code's `--append-system-prompt`).
-   Reopen the session (`session/load` or the agent's resume) with that server set. Almost every agent takes
-   `mcpServers` on a reopen in a new process (ACP: "Agents SHOULD connect to all MCP servers specified" on
-   `session/load`, [session setup](https://agentclientprotocol.com/protocol/v1/draft/session-setup.md)); several only
-   add servers inside a process they already run, so the restart is what makes the set current.
-2. **Compact with the agent's own command** (`codync_agent::compaction::command`), as idle compaction does today: a
-   hidden turn, dreaming first, then the command with Codync's keep-list where it takes one. The agent's summary
-   replaces the history, and with it the old first-message `<bot_profile>`. Claude Code switches to the current
-   system prompt after a compaction ([prompt caching](https://code.claude.com/docs/en/prompt-caching)); every agent
-   gets the fresh `<bot_profile>` on the next message, marked as replacing, as after any compaction today
-   (`Instructions`).
+1. **Compact with the agent's own command** (`codync_agent::compaction::command`), in the session as it opened: the
+   prompt and server set it recorded (an agent stopped by its idle stop is reopened warm with that set, [the
+   rule](#the-rule)), so the summary request sends the cached prefix and reads the history from the cache. As idle
+   compaction does today: a hidden turn, dreaming first, then the command with Codync's keep-list where it takes one.
+   The agent's summary replaces the history, and with it the old first-message `<bot_profile>`.
+2. **Restart the agent** with what is current: the latest server set (`mcp_servers()`, rendered fresh) and, where the
+   agent takes Codync's instructions at launch, the latest render (Claude Code's `--append-system-prompt`). Reopen
+   the session (`session/load` or the agent's resume) with that server set. Almost every agent takes `mcpServers` on a
+   reopen in a new process (ACP: "Agents SHOULD connect to all MCP servers specified" on `session/load`,
+   [session setup](https://agentclientprotocol.com/protocol/v1/draft/session-setup.md)); several only add servers
+   inside a process they already run, so the restart is what makes the set current. Only the summary is behind the
+   new prefix now, so the next turn writes little. Claude Code records the system prompt again on the first request
+   after a compaction ([prompt caching](https://code.claude.com/docs/en/prompt-caching)), so it takes the new one
+   there (the `rebase` scenario shows it). Every agent gets the fresh `<bot_profile>` on the next message, marked as
+   replacing, as after any compaction today (`Instructions`).
 3. **No compact command**: a new session (`session/new`) with the latest instructions and servers, seeded with
    Codync's carry (`agent::fallback::carry`, as after a move to another agent); the old session closes.
 4. **Reset the ledgers** ([above](#at-rest)) and the TTL record (the new prefix is written in full on the next turn).

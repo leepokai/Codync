@@ -38,7 +38,7 @@ host/
 └── src/screen/                 Codync policy: tools, plan threads, type_login, lock, capability, viewer sessions
 apps/
 ├── screen-protocol/            screen.sock schema + fixtures, shared by host, Linux and Swift tests
-├── screen-linux/               codync-screen: capture, encode, WebRTC only (optional)
+├── screen-linux/               codync-screen: viewers everywhere; on GNOME/KDE also the portal session, bot stills and input
 └── screen-macos/               Codync Screen: unchanged behavior, still the TCC owner
 ```
 
@@ -48,7 +48,7 @@ A crate shaped like `codync-agent`: OS facts and drivers, nothing about bots, th
 
 ```
 host/crates/computer/src/
-├── lib.rs           ComputerBackend, the shared types (Screenshot, PointerEvent, KeyEvent, FocusedField, UiNode)
+├── lib.rs           the shared types (PointerEvent, KeyEvent, FocusedField, UiNode)
 ├── session.rs       what this session is: macOS, Windows, X11, Sway, GNOME/KDE Wayland, none (moved from cua.rs linux_session/x_display, helper.rs graphical_session)
 ├── capability.rs    Support (Full, Partial, Unsupported) with a Reason enum, named as in codync-sandbox's `Support`
 ├── cua/             cua-driver: client.rs (the line protocol), spawn.rs (beside the host; Linux socket or Windows pipe, env, liveness stdin)
@@ -66,7 +66,12 @@ The backends:
 
 **The macOS leg stays in the host.** There the driver is reached through Codync Screen's link (`driverTools`, `driverCall`, `focusedField`), which is Codync's own protocol and peer check, not an OS fact. The crate holds the driver's line protocol and spawning for Windows and Linux; on macOS the host's policy layer calls `helper.rs` as today. The tool list (`cua_tools.json`), the result shaping (`agent_content`) and the session name of a bot (`session(bot)`, `in_session`) stay in the host for every platform: the crate takes a session id and knows no bots.
 
-`ComputerBackend` is an enum, not a trait (two backends, both ours), with the operations each has: `support`, `pointer`, `key`, `text`, `focused_field`, `tree`, `open_app`. The cua driver's richer surface (window state, element tokens, `set_value`, `invoke_menu`) stays a pass-through (`cua::Client::call(name, args)`), because Codync's tool list for that backend is the driver's own tools; flattening them into those operations would lose what makes background actions work. The host's policy layer picks the tool set per backend, as `computer_tools` does today.
+**Who calls what.** There is no common backend type: each side uses the modules it needs.
+
+- The host uses `session`, `capability`, `cua` (Windows, X11, Sway), `atspi` and `uia`. On GNOME and KDE it sends a bot's still and input to `codync-screen` over screen.sock, as today, and reads the tree and the focused field itself.
+- `codync-screen` uses `portal`, behind a crate feature so the host doesn't build it. It is the only holder of a portal session.
+
+The cua driver stays a pass-through (`cua::Client::call(session, name, args)`), because Codync's tool list for it is the driver's own tools (window state, element tokens, `set_value`, `invoke_menu`); flattening them into a few operations would lose what makes background actions work. The host's policy layer picks the tool set per backend, as `computer_tools` does today.
 
 **Screenshot and click coordinates match.** A still for a bot is **one frame of the same ScreenCast stream its clicks go to**, scaled to 1280 px on the long edge as today. `NotifyPointerMotionAbsolute` takes pixels of that frame on GNOME, so one scale factor maps a click back, at any monitor scale. The plan's first idea, cropping the Screenshot portal's whole-desktop image by each stream's `position` and `size`, doesn't hold: with fractional scaling on, GNOME 46 gives the stream's `size` in logical pixels, takes clicks in frame pixels, and draws the whole-desktop image at a third scale ([measured](#coordinates)); KDE 5.27 gives no `position` at all. The screenshot result names its monitor, and `click` takes it, so the bot never clicks on a monitor other than the one it saw.
 
@@ -134,11 +139,11 @@ Each computer reports what it can do, honestly, in the shape of codync-sandbox's
 ```
 
 - `level`: `full`, `partial`, `unsupported`. `reason`: an enum (Rust `Reason`, never free text), so each client words it in its own language; `detail` only names a package or version.
-- Computer use reasons: `needsSetup` (grants or portal not approved yet), `noDisplay`, `noPortal` (Wayland without RemoteDesktop, e.g. a wlroots desktop other than Sway), `driverMissing`, `helperNotRunning` (macOS), `asksAfterRestart` (partial: the desktop has no restore token, so someone at the computer approves again after every restart: GNOME 42), `noAccessibility` (partial: no AT-SPI or UIA, so type_login refuses), `elevatedWindows` (partial, Windows: admin windows are out of reach).
+- Computer use reasons: `needsSetup` (grants or portal not approved yet), `noDisplay`, `noPortal` (Wayland without RemoteDesktop, e.g. a wlroots desktop other than Sway), `driverMissing`, `helperNotRunning` (macOS, GNOME, KDE), `remoteScreenOff` (macOS only), `asksAfterRestart` (partial: the desktop has no restore token, so someone at the computer approves again after every restart: GNOME 42), `noAccessibility` (partial: no AT-SPI or UIA, so type_login refuses), `elevatedWindows` (partial, Windows: admin windows are out of reach).
 - Judged by what the desktop did, not by the portal's `version`: KDE 5.27 says RemoteDesktop version 2 and still gave no restore token and no `position`.
 - Remote screen reasons: `helperMissing`, `gstreamerMissing`, `systemTooOld`, `notOnWindows` (until the Windows helper), `noDisplay`. Remote screen being switched off is not a capability: `enabled` stays its own field.
 - Where: in the host's screen state (`screenStatus`, the `screen` event) beside `enabled` and `computerUse`. `computerUse` stays the live "bots can act now"; `capabilities` says why or why not. Additive, so no `minApp` raise.
-- Computed by `codync-computer` (session detection, driver present, portal reachable, AT-SPI bus) and the host (helper connected, grants, `protocol` match), recomputed when the helper connects or leaves and when setup finishes.
+- Computed by `codync-computer` (session detection, driver present, AT-SPI bus) and the host (helper connected, its grants and whether the portal gave a restore token, both from its `status`, `protocol` match), recomputed when the helper connects or leaves and when setup finishes.
 
 ## Client changes
 
@@ -152,7 +157,7 @@ Every client in the same change (iOS, Android, desktop on macOS/Linux/Windows, T
 
 ## Migration, no legacy kept
 
-- `Backend::Helper` is renamed to `Backend::Portal`, the Linux `through_screen()` branch and `codync-screen`'s `uiTree`/`openApp` are deleted, not kept for old helpers: a host with this change and an older `codync-screen` gets the `protocol` mismatch and says to update (they ship in one archive, so this only happens with a hand-copied binary).
+- `Backend::Helper` is renamed to `Backend::Portal`. `through_screen()` stays true on GNOME and KDE: `computer_use()` there still needs the helper connected and both grants, and only its `enabled()` condition goes (macOS keeps it). `codync-screen`'s `uiTree`/`openApp` are deleted, not kept for old helpers: a host with this change and an older `codync-screen` gets the `protocol` mismatch and says to update (they ship in one archive, so this only happens with a hand-copied binary).
 - The pixel tool names for the portal backend (`screenshot`, `click`, `type`…) stay as they are today; bots see no change in the tool list.
 - The portal approval people already gave survives the update: the session and its restore token stay with `codync-screen`. GNOME 42 asks after every restart, as it does now.
 - macOS: no change in behavior or permissions; the code that talks to Codync Screen moves inside the host, and the protocol gets types and fixtures.
@@ -279,7 +284,7 @@ Clicks are in frame pixels in every row: (540, 330) on the 200 % monitor reached
 
 ## Decisions
 
-Decided by the maintainer on 2026-12-19:
+Settled on 2026-12-19. The maintainer decided 1 and 2; 3 and 4 follow this plan's recommendation.
 
 1. **macOS stays as it is**, behavior and permissions both: computer use needs Remote screen on there. Every other system is split as far as it goes.
 2. **`codync-screen` keeps the GNOME/KDE portal session**, so nobody approves again, and Remote screen's switch no longer stops bots there. [Why not the host](#a-hostcratescomputer-codync-computer).

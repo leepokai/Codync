@@ -101,6 +101,12 @@ message from an outside app or a held thread into it holds only the turn that ha
 Every cross-domain message (`tell_thread`, `thread_send`) and every report or answer leaving a held turn stamps its
 sender's level on the message (`data.level`, `work::level::stamp`). When the recipient's actor starts a turn:
 
+- `Actor::hold_turn` (`agent/bot/turn.rs`) is the one place that works out what holds it: what it was queued with
+  (`turn_carried`), the room lines its prompt shows (`active_group`), the conversation's rules now (`side_hold`) and a
+  thread's own ceiling. It runs as the turn starts and again once its session is live and its prompt settled, before the
+  session takes a mode (`Actor::settle_session`): a session that had to start new reads older lines again, which may
+  hold the turn further. A new way for words to reach a turn sets one of those parts, never `Ceilings::hold` itself;
+  [what a turn reads](#what-a-turn-reads) lists them all.
 - Its ceiling (`Ceilings::hold`) combines the thread's own ceiling (`own`) and the strictest stamped level of the
   messages in that turn (`carried`) via `min(sender level, recipient mode)`. Once that turn ends, the thread's own
   ceiling (or none) comes back.
@@ -116,9 +122,14 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   words (`group::covers`), which wait for a turn held as strictly. A [conversation](../plans/conversations.md)'s side
   session reads all of its conversation, every word: each turn of it is held to the level the rules give the other side,
   read again at each turn (`conversation::level`, `Actor::side_hold`), and to the strictest level on the messages that
-  turn reads or quotes there (`group::raised`), the user's own turn too.
+  turn reads or quotes there (`group::raised`), the user's own turn too. This computer's own row holds each
+  of its turns again, so what a turn says there carries every level but the row.
 - An answer by `message_bot`'s `replyTo` goes back at the level of the turn that gave it, a thread's as much as the side
   session's (`Ceilings::answers_at`), and keeps that level on its message in the conversation.
+- Work a turn leaves running in the background holds the turn its agent later begins about it as that turn was held
+  (`inflight::background_hold`), whatever ran in between and after a host restart.
+- A conversation is with one party: two clients of a cloud assistant behind one computer's address, or one address in
+  two networks, get a conversation each (`conversation::same_party`), so one's level is never read for the other.
 - Queued messages, reports and answers batch only when their holds match; a stricter message never joins or interrupts a
   freer running turn (`steer`: `Steer::Held`) and instead waits for its own held turn.
 - Before delivering a message that requires a ceiling, the host checks that the recipient's agent has a mode that can
@@ -130,6 +141,24 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   adoption. A turn on a message between the user's own bots and threads is marked so at Allow too
   (`Inflight::own_row`), and resumes under the row as it is now when that is stricter (`Inflight::under_row_now`); its
   kept agent, still in the freer mode, is stopped rather than taken over (`row_lowered`).
+
+### What a turn reads
+
+Every way another party's words reach a turn, and what holds the turn for them:
+
+| The words | Their level | Where it joins the turn |
+|---|---|---|
+| Messages in a thread, batched or after a restart | `data.level` on each | `entries_hold` → `turn_carried` |
+| A message steered into a running turn | `data.level` | `join_hold`; a stricter one waits for a turn of its own |
+| Replies, reports, answers to a question | the turn that gave them (`answers_at`) | `turn_carried`, one level a batch |
+| A conversation's lines, and what they quote | the level on each, the conversation's rules now | `group::raised` → `active_group`; `side_hold` |
+| The same lines read again by a new session (a lost session, a fallback agent) | as above | `settle_session` |
+| A group's lines | the level on each | not read when stricter (`group::covers`) |
+| A turn resumed or taken over by the next host | `Inflight::hold` | `turn_carried` |
+| A turn the agent begins itself | `background_hold`, and the turn before it | `turn_carried` |
+| A recap for another agent | none needed: only what an agent here already heard (`main_messages`) | – |
+| A compaction's summary | none needed: the same session's words | – |
+| News of a conversation in the bot's own chat | words from below Allow are left out (`conversation::remember`) | – |
 
 ## Host tools under a ceiling
 

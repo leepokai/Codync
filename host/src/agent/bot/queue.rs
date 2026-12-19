@@ -395,9 +395,7 @@ impl Actor {
             // own access is known (a restricted Group, BotReply or thread sets it below).
             self.turn_carried = None;
             self.own_row = false;
-            // A conversation's side session runs every turn at the level its conversation reads from the rules now.
-            let free = self.side_hold().unwrap_or(crate::chat::team::Hold::FREE);
-            self.hub.ceilings.hold(&self.cfg.id, free);
+            self.hold_turn();
             match self.queue.front() {
                 Some(Queued::WorkflowStep(_)) => {
                     let Some(Queued::WorkflowStep(id)) = self.queue.pop_front() else {
@@ -437,9 +435,8 @@ impl Actor {
                         }
                     }
                     let hold = replies.first().map_or(crate::chat::team::Hold::FREE, crate::chat::team::BotReply::hold);
-                    self.hub.ceilings.hold(&self.cfg.id, hold);
+                    self.turn_carried = Some(hold);
                     self.own_row = replies.iter().any(crate::chat::team::BotReply::is_from_here);
-                    self.enforce_turn_turbo_boundary().await;
                     self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
                     let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
                     let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
@@ -546,12 +543,10 @@ impl Actor {
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
                     let question = turn.asked.question.clone();
-                    // What it brings (a reply from a stricter side) or reads there (`group::raised`) holds the turn too.
-                    let hold = self.side_hold().map_or(turn.asked.hold, |side| side.joined(turn.asked.hold));
-                    self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" }, hold);
-                    self.hub.ceilings.hold(&self.cfg.id, hold);
-                    self.enforce_turn_turbo_boundary().await;
+                    // What it brings (a reply from a stricter side) or reads there (`group::raised`) holds the turn.
                     self.active_group = Some(turn);
+                    self.hold_turn();
+                    self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {
                         // A task such a turn adds carries the chain on, as in the bot's own chat.
                         Ok(()) => {
@@ -729,10 +724,7 @@ impl Actor {
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             return;
         }
-        if let Some(hold) = hold {
-            self.turn_carried = Some(hold);
-            self.hub.ceilings.hold(&self.cfg.id, hold);
-        }
+        self.turn_carried = hold;
         self.own_row = inflight.is_some_and(|turn| turn.own_row);
         let prompt = if let Some(chain) = follow_up {
             // Still the follow-up's turn: a `(pass)` stays silent and alerts no one, and a follow-up it sets
@@ -930,7 +922,7 @@ mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, access);
+        fixture.actor.turn_carried = Some(crate::chat::team::Hold::message(access));
         fixture
             .actor
             .start_turn(fixture.actor.lane.clone(), &[], "a restricted request", false, &done_tx)
@@ -998,6 +990,35 @@ mod turbo_tests {
     #[tokio::test]
     async fn a_group_request_held_to_auto_retires_turbo_before_its_prompt() {
         assert_group_boundary(Access::Auto).await;
+    }
+
+    /// A side session that had to start new reads its conversation's older lines again, one of them held to Ask: the
+    /// process that started in Turbo for a free turn is replaced before it hears them.
+    #[tokio::test]
+    async fn a_new_side_session_that_reads_held_words_again_is_held_before_its_prompt() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebuilt");
+        let cfg = turbo_cfg("turbo-rebuilt", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let turn = group_turn(&fixture, Access::Allow);
+        let (store, me) = (&fixture.actor.hub.store, fixture.actor.cfg.id.clone());
+        let mut talk = store.bot(&turn.lane.chat).expect("read").expect("the group").config;
+        talk.conversation = Some(crate::store::Conversation { peer: None, floor: None });
+        store.save_bot(&talk).expect("a conversation");
+        let held = json!({"text": "HELD WORDS", "final": true, "author": "other", "level": "ask"});
+        let answered = json!({"text": "heard", "final": true, "author": me});
+        for data in [held, answered] {
+            fixture.actor.hub.add_entry(&turn.lane, crate::store::EntryKind::Agent, 1, &data).expect("a line");
+        }
+        fixture.actor.queue.push_back(Queued::Group(turn));
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        fixture.actor.next_in_queue(&done_tx).await;
+        let log = wait_for_prompts(&fixture.log, 1, "rebuilt prompt").await;
+        assert!(log.iter().any(|c| c["method"] == "session/new" && c["turbo"] == true), "it began free: {log:?}");
+        let prompt = log.iter().find(|c| c["method"] == "session/prompt").expect("a prompt");
+        assert!(prompt["params"].to_string().contains("HELD WORDS"), "read again: {prompt}");
+        assert_restricted(&log, "a rebuilt room prompt");
+        assert_eq!(fixture.actor.hub.ceilings.carried(&fixture.actor.cfg.id), Access::Ask);
     }
 
     async fn assert_thread_boundary(level: Level) {
@@ -1187,7 +1208,7 @@ mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
+        fixture.actor.turn_carried = Some(crate::chat::team::Hold::message(Access::Ask));
         fixture
             .actor
             .start_turn(fixture.actor.lane.clone(), &[], "a restricted turn", false, &done_tx)
@@ -1287,7 +1308,7 @@ mod turbo_tests {
         let cfg = turbo_cfg("turbo-restricted-analytics", &dir, None, false);
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
+        fixture.actor.turn_carried = Some(crate::chat::team::Hold::message(Access::Ask));
         fixture
             .actor
             .start_turn(fixture.actor.lane.clone(), &[], "a restricted turn", false, &done_tx)

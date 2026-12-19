@@ -1,7 +1,8 @@
 # Working on other computers, and groups across computers
 
-**Status: being built** (2026-12-19): the owner decided to build both and answered the [decisions](#decisions-for-the-owner).
-Part A's built state is on [remote computers](../features/remote-computers.md) (A1 built); part B is built in its own
+**Status: part A built, part B being built** (2026-12-19): the owner decided to build both and answered the
+[decisions](#decisions-for-the-owner). Part A (A1, A2, A3 and every client) is **Built**; its current state is on
+[remote computers](../features/remote-computers.md), which wins where this plan differs. Part B is built in its own
 thread. Two features, each
 built whole or not at all ([AGENTS.md](../../AGENTS.md#clean-code)): **A. Remote computers** (a bot works in a folder,
 a shell and on the screen of another of the user's computers without moving there) and **B. Groups across

@@ -12,6 +12,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Find a module or decide where a file belongs | [File structure](architecture/file-structure.md) |
 | Understand clients, host, cloud and data ownership | [Architecture](architecture/overview.md), [conversation runtime](architecture/conversation-runtime.md) |
 | Add or change text the host puts in an agent's prompt (notes, briefs, reports, tags) | [Prompt format](architecture/prompt-format.md) |
+| Understand where Codync's instructions and tools reach the model, the prompt cache, warm patches and the rebase | [Agent prompt and cache](architecture/agent-prompt-and-cache.md) |
 | Change who may reach a computer (sign-in, accounts, pairing) | [Connections and accounts](architecture/connections.md) |
 | Change what an outside app, a thread or another bot may make a bot do, and at which level it runs | [Permissions](architecture/permissions.md) |
 | Change how a bot's agent process survives a host restart | [Agent shim](architecture/agent-shim.md) |

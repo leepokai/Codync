@@ -863,6 +863,138 @@ async fn an_answer_at_a_level_goes_to_the_thread_marked_with_it() {
     f.shutdown().await;
 }
 
+/// Saves `threads` (id, the app that started its task) as working threads of bot `a`, each app's at Allow.
+fn working_threads(f: &Fixture, threads: &[(&str, Option<&str>)]) {
+    let bot = f.hub.store.bot("a").unwrap().unwrap().config;
+    let task = |(id, app): &(&str, Option<&str>)| {
+        let thread = BotConfig { id: (*id).into(), thread_of: Some("a".into()), ..bot.clone() };
+        f.hub.store.save_bot(&thread).unwrap();
+        let mut task = json!({"id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+            "startedAt": 1, "thread": id, "source": {"kind": "user"}});
+        if let Some(app) = app {
+            task["startedBy"] = json!({"client": app, "label": app, "level": "allow", "from": format!("app:{app}")});
+        }
+        task
+    };
+    let tasks: Vec<Value> = threads.iter().map(task).collect();
+    f.hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
+}
+
+/// What thread `id` was told, its entries' data, oldest first.
+fn told(f: &Fixture, id: &str) -> Vec<Value> {
+    let history = f.hub.store.history(id, i64::MAX, 50).unwrap();
+    history.into_iter().filter(|e| e.kind == EntryKind::User.as_str()).map(|e| e.data).collect()
+}
+
+/// A thread's question answered by a turn that read stricter words there: the answer goes back at their level, not at
+/// the question's own.
+#[tokio::test]
+async fn an_answer_to_a_threads_question_carries_what_its_turn_read() {
+    let f = Fixture::new();
+    f.careful("a");
+    working_threads(&f, &[("thread-u", None)]);
+    let talk = conversation::handed(&f.hub, "a", "thread-u", "thread-u").unwrap();
+    let lane = Lane::main(&talk.id);
+    let held = json!({"text": "from outside", "final": true, "author": "thread-u", "level": "ask"});
+    f.hub.add_entry(&lane, EntryKind::Agent, 1, &held).unwrap();
+    f.hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "go on"})).unwrap();
+    crate::chat::work::ask_chat::ask(&f.hub, "thread-u", &json!({"question": "which one?"})).await.unwrap();
+    f.until(|| !told(&f, "thread-u").is_empty()).await;
+    let answer = told(&f, "thread-u").remove(0);
+    assert_eq!(answer["text"], "reply: group", "{answer}");
+    assert_eq!(answer["level"], "ask", "{answer}");
+    f.shutdown().await;
+}
+
+/// The room stops waiting for a long turn, the thread that asked doesn't: the answer still comes, once. One dropped
+/// before it ran (the user's Stop) ends the wait.
+#[tokio::test]
+async fn a_threads_question_outlasts_the_rooms_patience() {
+    use crate::chat::work::ask_chat;
+    let f = Fixture::new();
+    f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    working_threads(&f, &[("thread-u", None), ("thread-v", None)]);
+    let talk = conversation::handed(&f.hub, "a", "thread-u", "thread-u").unwrap();
+    f.hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "go on"})).unwrap();
+    ask_chat::ask(&f.hub, "thread-u", &json!({"question": "BLOCK which one?"})).await.unwrap();
+    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("BLOCK which one?"))).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(ask_chat::waits(&f.hub, "thread-u"), "its question is still being answered");
+    assert_eq!(told(&f, "thread-u"), Vec::<Value>::new());
+    std::fs::write(f.dir.join("a/release"), "").unwrap();
+    f.until(|| !ask_chat::waits(&f.hub, "thread-u")).await;
+    let words: Vec<Value> = told(&f, "thread-u").iter().map(|d| d["text"].clone()).collect();
+    assert_eq!(words, ["reply: group"]);
+
+    // Two questions, the second queued behind the first as the user stops the conversation.
+    std::fs::remove_file(f.dir.join("a/release")).unwrap();
+    let before = f.prompts_of("a").len();
+    ask_chat::ask(&f.hub, "thread-u", &json!({"question": "BLOCK again?"})).await.unwrap();
+    f.until(|| f.prompts_of("a").len() > before).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    ask_chat::ask(&f.hub, "thread-u", &json!({"question": "and this?"})).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(ask_chat::waits(&f.hub, "thread-u"));
+    crate::chat::group::stop(&f.hub, &talk.id);
+    f.until(|| !ask_chat::waits(&f.hub, "thread-u")).await;
+    f.shutdown().await;
+}
+
+/// The user's row from Y's app to X's holds what comes back to X's thread, and at Deny closes it: X's thread hears only
+/// that no answer comes, also when the row changed after it asked, or a restart hands the answer on.
+#[tokio::test]
+async fn an_answer_goes_back_only_as_far_as_the_row_that_way_lets_it() {
+    let f = Fixture::new();
+    control::clients::let_in(&f.hub.store, &["x", "y"], &[]);
+    working_threads(&f, &[("thread-x", Some("x")), ("thread-y", Some("y"))]);
+    let thread = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+    let rule = |back: &str| {
+        let rows =
+            json!([{"from": "app:y", "to": "app:x", "access": back}, {"from": "app:*", "to": "*", "access": "allow"}]);
+        f.hub.store.kv_set(access::KV, &rows.to_string()).unwrap();
+    };
+    rule("allow");
+    let (x, y) = (thread("thread-x"), thread("thread-y"));
+    let talk = conversation::between(&f.hub, &x, Side::Bot(&y), Access::Allow).unwrap();
+    let asked = conversation::New {
+        id: "q",
+        from: Side::Bot(&x),
+        to: Side::Bot(&y),
+        text: "what will you change?",
+        hops: 0,
+        origin: None,
+        asker: None,
+    };
+    let entry = conversation::open(&f.hub, &talk.id, &asked).unwrap();
+    let hears = || heard(&f.hub, Some(&entry), "a", Ok("SECRET".into()), Hold::FREE);
+    let failed = || heard(&f.hub, Some(&entry), "a", Err("SECRET".into()), Hold::FREE);
+    assert_eq!((hears().0, hears().1.access()), (Ok("SECRET".into()), Access::Allow));
+    rule("ask");
+    assert_eq!((hears().0, hears().1.access()), (Ok("SECRET".into()), Access::Ask));
+    assert_eq!(conversation::level(&f.hub, &talk, "thread-y"), Access::Allow, "the other way is its own row");
+    for closed in ["read", "deny"] {
+        rule(closed);
+        assert_eq!(hears(), (Err(restart::NO_WAY_BACK.into()), Hold::FREE), "{closed}");
+        assert_eq!(failed(), (Err(restart::NO_WAY_BACK.into()), Hold::FREE), "{closed}");
+        assert!(conversation::closed_to(&f.hub, &talk, "thread-x"));
+        assert!(!conversation::closed_to(&f.hub, &talk, "thread-y"), "the other way stays open");
+    }
+
+    // Sent for real while the way back is closed: Y's side answers, X's thread stops waiting and reads none of it.
+    let told_y = ThreadTold { text: "BLOCK hello", floor: Access::Allow, lead: "BLOCK hello".into(), name: "y".into() };
+    f.hub.spawn_bot(y.clone());
+    f.hub.team.start_turn("thread-x", 0);
+    tell_thread(&f.hub, &thread("a"), &x, &y, told_y).unwrap();
+    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("BLOCK hello"))).await;
+    assert!(thread_reply::waits(&f.hub, "thread-x"));
+    std::fs::write(f.dir.join("a/release"), "").unwrap();
+    f.until(|| !thread_reply::waits(&f.hub, "thread-x")).await;
+    let words = told(&f, "thread-x").iter().map(|d| d["text"].to_string()).collect::<Vec<_>>().join("\n");
+    assert!(words.contains("no answer comes"), "{words}");
+    assert!(!words.contains("reply: group") && !words.contains("Told the room"), "{words}");
+    f.shutdown().await;
+}
+
 /// A routine run's request the recipient can't take (its actor has gone) is refused in the run's own tool call, and
 /// the run waits for no answer to it: nothing would ever come.
 #[tokio::test]

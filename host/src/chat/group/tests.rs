@@ -875,3 +875,41 @@ async fn a_side_session_may_answer_from_the_users_chat_at_every_level() {
     assert!(prompt(Hold::message(Access::Ask)).contains("You may answer from what you know of your own chat"));
     room.shutdown().await;
 }
+
+/// Where the user closed the way from one app's threads to another's, the side session that way reads none of the other
+/// side's lines in the conversation, only the user's.
+#[tokio::test]
+async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_lines() {
+    use crate::chat::team::{control::clients, conversation};
+    let hub = crate::chat::calls::context::tests::hub();
+    clients::let_in(&hub.store, &["x", "y"], &[]);
+    hub.store.save_bot(&bot("a", "Ada")).expect("saved");
+    let threads = ["x", "y"].map(|id| BotConfig { thread_of: Some("a".into()), ..bot(id, id) });
+    for thread in &threads {
+        hub.store.save_bot(thread).expect("saved");
+    }
+    let tasks = ["x", "y"].map(|id| {
+        json!({"id": id, "title": id, "brief": "b", "status": "working", "order": 1, "createdAt": 0, "startedAt": 1,
+            "thread": id, "source": {"kind": "user"},
+            "startedBy": {"client": id, "label": id, "level": "allow", "from": format!("app:{id}")}})
+    });
+    hub.store.kv_set("work.a", &json!(tasks).to_string()).expect("saved");
+    let talk =
+        conversation::between(&hub, &threads[0], conversation::Side::Bot(&threads[1]), Access::Allow).expect("made");
+    let lane = Lane::main(&talk.id);
+    for (author, text) in [("x", "words of x"), ("y", "words of y")] {
+        hub.add_entry(&lane, EntryKind::Agent, 1, &json!({"text": text, "final": true, "author": author}));
+    }
+    hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "words of the user"}));
+    let reads = |me: &BotConfig| ask(&hub, &talk, &threads, me, &lane, (true, Hold::FREE), None).expect("asked").0;
+    let rule = |access: &str| {
+        let rows = json!([{"from": "app:y", "to": "app:x", "access": access}, {"from": "app:*", "to": "*", "access": "allow"}]);
+        hub.store.kv_set(crate::access::KV, &rows.to_string()).expect("saved");
+    };
+    rule("allow");
+    assert!(reads(&threads[0]).contains("words of y"));
+    rule("deny");
+    let read = reads(&threads[0]);
+    assert!(!read.contains("words of y") && read.contains("words of the user"), "{read}");
+    assert!(reads(&threads[1]).contains("words of x"), "the other way stays open");
+}

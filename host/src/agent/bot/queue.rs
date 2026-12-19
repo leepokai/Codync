@@ -716,6 +716,15 @@ impl Actor {
             let group = &turn.lane.chat;
             let ended = crate::chat::team::conclusion::Ended { said, hops, card_open, waiting: &waiting };
             crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
+            // The answer goes back at what held this turn, which may have read stricter words than the question's, and
+            // however long the turn took: the room stops waiting for a long one.
+            if let Some(question) = &turn.asked.question {
+                let held = self.hub.ceilings.answers_at(&self.cfg.id);
+                match said {
+                    Some(text) => work::ask_chat::answered(&self.hub, question, text, held),
+                    None => work::ask_chat::unheard(&self.hub, question),
+                }
+            }
             let _ = turn.reply.send(result);
         }
     }

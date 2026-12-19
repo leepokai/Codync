@@ -125,7 +125,7 @@ fn status(hub: &Hub, me: &BotConfig) -> Result<Value> {
 fn send(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<Value> {
     let sent = deliver(hub, me, args);
     messaged(hub, me, args, &sent);
-    let note = "Sent. Its answer comes back to you as a message: your task waits for it.";
+    let note = "Sent. Its answer, or word that none comes, reaches you as a message: your task waits for it.";
     sent.map(|id| json!({"thread": id, "note": note}))
 }
 

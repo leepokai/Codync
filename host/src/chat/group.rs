@@ -249,7 +249,7 @@ async fn ask_member(
     let (prompt, shown, _) = ask(hub, group, &members, member, lane, (fresh, what.hold), what.lead.as_deref())?;
     asked.insert(member.id.clone(), shown);
     let (reply, answer) = oneshot::channel();
-    let kind = what.kind;
+    let (kind, question) = (what.kind, what.question.clone());
     let answers = if kind == TurnKind::Room { answers(&since_last_user_message(hub, lane)?) } else { Vec::new() };
     let group_turn = GroupTurn { lane: lane.clone(), asked: what, prompt, shown, epoch, fresh, reply, answers };
     if hub.send_cmd(&chat, Cmd::Group(group_turn)).is_err() {
@@ -267,7 +267,18 @@ async fn ask_member(
             tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer));
             Answer::Overdue
         }
-        Err(_) => Answer::Overdue,
+        Err(_) => {
+            // Its thread waits on: the turn's end answers it, unless the turn is dropped before it runs.
+            if let Some(question) = question {
+                let hub = hub.clone();
+                tokio::spawn(async move {
+                    if answer.await.is_err() {
+                        crate::chat::work::ask_chat::unheard(&hub, &question);
+                    }
+                });
+            }
+            Answer::Overdue
+        }
     })
 }
 
@@ -425,7 +436,10 @@ fn ask(
     lead: Option<&str>,
 ) -> Result<(String, i64, Hold)> {
     let shown = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
-    let lines = unread(hub, lane, &me.id, fresh)?;
+    let mut lines = unread(hub, lane, &me.id, fresh)?;
+    if crate::chat::team::conversation::closed_to(hub, group, &me.id) {
+        lines.retain(|e| e.data["author"].as_str().is_none_or(|author| author == me.id));
+    }
     let hold = if group.conversation.is_some() { raised(hub, &lines, hold) } else { hold };
     Ok((member_prompt(hub, group, members, me, (&lines, hold), lead), shown, hold))
 }

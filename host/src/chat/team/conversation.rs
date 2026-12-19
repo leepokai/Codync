@@ -35,7 +35,7 @@ pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
     };
     let floor = c.floor.unwrap_or(Level::Allow);
     let held = crate::access::stricter(rule.ceiling(), floor.ceiling());
-    crate::access::stricter(held, threads_act_as(hub, conversation))
+    crate::access::stricter(held, threads_act_as(hub, conversation, bot))
 }
 
 /// `conversation` as its capsule draws it (docs/features/conversations.md#capsule): beside what is kept, the level its
@@ -74,15 +74,40 @@ pub(super) fn own_work(hub: &Hub, conversation: &BotConfig) -> bool {
     thread_of(a).as_deref() == Some(b.as_str()) || thread_of(b).as_deref() == Some(a.as_str())
 }
 
+/// How far the user lets the other side's words go to `bot` in `conversation` now, when both are threads of one bot: what
+/// the rules give the app that started the other one there, and the user's row between the two apps. Below Ask that
+/// direction is closed, answers included. Allow anywhere else.
+fn between_threads(hub: &Hub, conversation: &BotConfig, bot: &str) -> Level {
+    let of = |id: &str| hub.store.bot(id).ok().flatten().map(|row| row.config).filter(BotConfig::is_thread);
+    let Some(other) = conversation.members.iter().find(|m| *m != bot).and_then(|m| of(m)) else { return Level::Allow };
+    let (Some(me), Ok(Some(owner))) = (of(bot), hub.store.bot(other.owner())) else { return Level::Allow };
+    let by = |cfg: &BotConfig| work::external::of_thread(&hub.store, cfg);
+    let (from, to) = (by(&other), by(&me));
+    work::level::domain_on_owner(hub, &owner.config, from.as_ref()).min(work::level::between(
+        hub,
+        from.as_ref(),
+        to.as_ref(),
+    ))
+}
+
+/// Whether the user closed the way to `bot` from the other side of `conversation` ([`between_threads`]): it reads none
+/// of that side's words, answers included.
+pub fn closed_to(hub: &Hub, conversation: &BotConfig, bot: &str) -> bool {
+    !between_threads(hub, conversation, bot).sends()
+}
+
 /// The stricter of what the threads among `conversation`'s sides act as now (an outside app's thread: the app's level
-/// for its bot), so a thread speaks no more freely than it may itself.
-fn threads_act_as(hub: &Hub, conversation: &BotConfig) -> Access {
+/// for its bot), so a thread speaks no more freely than it may itself, and of how far the other's words may go to `bot`
+/// ([`between_threads`]).
+fn threads_act_as(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
     conversation
         .members
         .iter()
         .filter_map(|m| hub.store.bot(m).ok().flatten().map(|row| row.config))
         .filter(|cfg| cfg.is_thread() && !cfg.is_group_chat())
-        .fold(Access::Allow, |held, thread| crate::access::stricter(held, work::ceiling_of(hub, &thread).0))
+        .fold(between_threads(hub, conversation, bot).ceiling(), |held, thread| {
+            crate::access::stricter(held, work::ceiling_of(hub, &thread).0)
+        })
 }
 
 /// What kind of conversation it is, by its sides on this computer (analytics `kind`).
@@ -108,7 +133,7 @@ pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
         return super::Hold::message(level(hub, conversation, bot));
     }
     let floor = conversation.conversation.as_ref().and_then(|c| c.floor).unwrap_or(Level::Allow);
-    let message = crate::access::stricter(floor.ceiling(), threads_act_as(hub, conversation));
+    let message = crate::access::stricter(floor.ceiling(), threads_act_as(hub, conversation, bot));
     let row =
         if own_work(hub, conversation) { Access::Allow } else { crate::access::local_level(&hub.store).ceiling() };
     super::Hold::message(message).with_row(row)

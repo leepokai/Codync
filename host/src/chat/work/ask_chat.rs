@@ -286,10 +286,9 @@ fn is_open(hub: &Hub, question: &Question) -> bool {
 }
 
 /// The bot's side session answered `question` with `text`, its final message: the answer goes to the thread as words
-/// passed on, at its next step, at the question's level (`hold`) but for this computer's own row, which holds the turn
-/// that handles a message and nothing it answers ([`Hold::without_row`]). It closes the thread's wait when this is still the
-/// question it waits for; an earlier question's late answer reaches it all the same.
-pub fn answered(hub: &Arc<Hub>, question: &Question, text: &str, hold: Hold) {
+/// passed on, at its next step, at `held`, the level of the turn that answered (`Ceilings::answers_at`). It closes the
+/// thread's wait when this is still the question it waits for; an earlier question's late answer reaches it all the same.
+pub fn answered(hub: &Arc<Hub>, question: &Question, text: &str, held: Access) {
     let thread = question.thread.as_str();
     let Some(bot) = hub.store.bot(thread).ok().flatten().map(|row| row.config.owner().to_owned()) else { return };
     let mut closed = false;
@@ -301,7 +300,7 @@ pub fn answered(hub: &Arc<Hub>, question: &Question, text: &str, hold: Hold) {
         }
     };
     let answer = answer_of(text);
-    let hold = Hold::message(hold.without_row());
+    let hold = Hold::message(held);
     let words = Words { text: &answer, now: true, passed: Passed::Told, ended: Ended::Refuse, hold };
     let told = tell::tell_closing(hub, &bot, &question.task, &words, close);
     show(hub, &question.rows, if told.is_ok() { RequestStatus::Completed } else { RequestStatus::Failed });
@@ -313,7 +312,7 @@ pub fn answered(hub: &Arc<Hub>, question: &Question, text: &str, hold: Hold) {
         counted(hub, Event::ChatAnswered, Closed::Answered);
     }
     let by = tasks::load(&hub.store, &bot).into_iter().find(|t| t.id == question.task).and_then(|t| t.started_by);
-    msg_level::record_cross_domain(hub, None, by.as_ref(), "answer", Level::of(hold.access()), "sent");
+    msg_level::record_cross_domain(hub, None, by.as_ref(), "answer", Level::of(held), "sent");
 }
 
 /// The answer in the side session's final message `said`: without the conclusion its prompt asks it for
@@ -486,10 +485,10 @@ mod tests {
         hub.work.questions.locked().insert("thread-x".into(), wait);
         let status =
             |q: &Question| hub.store.entry(&q.rows[0]).expect("the row").data["conversation"]["status"].clone();
-        answered(&hub, &earlier, " The staging one. ", Hold::FREE);
+        answered(&hub, &earlier, " The staging one. ", Access::Allow);
         assert!(waits(&hub, "thread-x"), "the newest question still waits");
         assert_eq!(status(&earlier), json!("completed"));
-        answered(&hub, &newest, "Prod after all.", Hold::FREE);
+        answered(&hub, &newest, "Prod after all.", Access::Allow);
         assert!(!waits(&hub, "thread-x"), "answered");
         assert_eq!(status(&newest), json!("completed"));
         let told = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "x").expect("task").relayed;

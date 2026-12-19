@@ -3,11 +3,10 @@ import { chatWindowMinHeight, chatWindowMinWidth } from '../src/shared/chat-layo
 import { api, attach, echoBot } from './sandbox.ts'
 
 // The window's minimum is the page's floor, not the frame's: on Windows a frame-sized minimum left the
-// page 664 × 435 and the composer below its bottom edge (#476). macOS hides the title bar, so the frame is
-// the page and this passes there either way: it catches #476 against a Windows or Linux app.
+// page 664 × 435 and the composer below its bottom edge (#476), and a never-shown (headless) window kept
+// that frame-sized minimum (#1268). macOS hides the title bar, so the frame is the page and this passes
+// there either way: it catches both against a Windows or Linux app.
 test('the chat window shrunk to its minimum keeps the whole page and the composer', async () => {
-  test.skip(process.platform === 'linux', 'Fails on Linux: the page ends 27px short of the minimum height (473 for 500, seen in CI under Xvfb).')
-  test.fixme(process.platform === 'win32', 'Fails on Windows: the page is 672 × 435 at the window\'s minimum (#1268).')
   const { browser, page } = await attach()
   const name = `Minimum e2e ${Date.now()}`
   let botId: string | undefined

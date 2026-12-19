@@ -150,6 +150,9 @@ export type AnalyticsEvent =
    * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the pill waited for the sound. */
   | { event: 'dictation_sound_late'; delay_ms: number; pill_shown: boolean }
   | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
+  /** The chat window sat at its minimum with its page below the floor (the composer cut off, #476, #1268): its minimum was
+   * measured again. Once per run. */
+  | { event: 'chat_window_page_short' }
   /** A disconnected SSH computer's connection attempt reached a step it no longer shows. */
   | { event: 'ssh_step_after_disconnect' }
   /** Reconnect on an offline computer's heading in the bot list (iOS and Android send `fold` and the others too). */

@@ -46,6 +46,34 @@ pub enum Stage {
     Paused,
 }
 
+/// The shape of a missing connector's command (`connector_unavailable`'s `program`, never the command itself): a
+/// drive-relative Windows path such as `C:Toolsx.exe` is what a command line split with POSIX rules made of
+/// `C:\Tools\x.exe` before 2.65.0 (#1267), so its count is that bug.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Program {
+    /// A name looked up on the search path.
+    Name,
+    /// A path with a separator in it.
+    Path,
+    /// A drive letter and a colon with no separator after it.
+    DriveRelative,
+}
+
+impl Program {
+    fn of(command: &str) -> Self {
+        let bytes = command.as_bytes();
+        let drive = bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+        if command.contains(['/', '\\']) {
+            Self::Path
+        } else if drive {
+            Self::DriveRelative
+        } else {
+            Self::Name
+        }
+    }
+}
+
 /// A local connector whose command isn't on this computer, which would stop some agents' whole turn (Antigravity):
 /// `bot`'s session leaves it out, and its chat is told why.
 pub fn left_out(hub: &Hub, bot: &str, connector: &Connector) -> bool {
@@ -135,8 +163,12 @@ fn tell(hub: &Hub, bot: &str, connector: &Connector, stage: Stage, error: Option
     let quiet_key = if stage == Stage::Paused { format!("{}#paused", connector.id) } else { connector.id.clone() };
     server_notice::tell(hub, bot, Server::Connector, &quiet_key, &text);
     if first_report(&connector.id, stage) {
-        let props = [("stage".to_owned(), json!(stage)), ("runtime".to_owned(), json!(Runtime::of(command)))];
-        analytics::capture(hub, Event::ConnectorUnavailable, Map::from_iter(props));
+        let mut props =
+            Map::from_iter([("stage".to_owned(), json!(stage)), ("runtime".to_owned(), json!(Runtime::of(command)))]);
+        if stage == Stage::Missing {
+            props.insert("program".to_owned(), json!(Program::of(command)));
+        }
+        analytics::capture(hub, Event::ConnectorUnavailable, props);
     }
 }
 
@@ -232,5 +264,14 @@ mod tests {
         assert!(first_report(&id, Stage::Exited));
         assert!(!first_report(&id, Stage::Exited), "once while the host runs");
         assert!(first_report(&id, Stage::Paused), "each stage once");
+    }
+
+    #[test]
+    fn a_missing_command_reports_only_its_shape() {
+        assert_eq!(json!(Program::of("C:Toolsx.exe")), "drive_relative", "#1267's leftover");
+        assert_eq!(Program::of(r"C:\Tools\x.exe"), Program::Path);
+        assert_eq!(Program::of("/opt/x"), Program::Path);
+        assert_eq!(Program::of("server"), Program::Name);
+        assert_eq!(Program::of("C:"), Program::Name, "a drive alone names nothing");
     }
 }

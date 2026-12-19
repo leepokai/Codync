@@ -207,6 +207,8 @@ pub enum Reported {
     WindowRecovery {
         outcome: WindowRecoveryOutcome,
     },
+    /// The desktop chat window sat at its minimum with its page below the floor (#476, #1268); once per run.
+    ChatWindowPageShort,
     SshStepAfterDisconnect,
     SshConnectProblem {
         problem: SshProblem,
@@ -1517,6 +1519,7 @@ mod tests {
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
             (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
+            (json!({"event": "chat_window_page_short", "app": "desktop"}), Event::ChatWindowPageShort),
             (
                 json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "unreachable"}),
                 Event::SshConnectProblem,

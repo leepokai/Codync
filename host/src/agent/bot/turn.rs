@@ -177,6 +177,9 @@ impl Actor {
         hidden: bool,
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
+        // Drop any idle actor row before async session/mode setup begins, so a crash mid-setup stops the agent instead
+        // of adopting a stale idle row.
+        self.forget_row();
         if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
             self.turn_carried = Some(self.entries_hold(entry_ids));
             self.own_row = self.takes_own(entry_ids);
@@ -368,6 +371,9 @@ impl Actor {
         // thread started: what the user wants forgotten, the bot does in the chat.
         let asked = self.hub.runtime(&self.cfg.id).message.filter(|_| !self.cfg.is_thread());
         memory::turns::begin_turn(&self.cfg, &sid, asked);
+        // Until this prompt's id is in the actor row, a crash stops the agent and resumes the turn the old way.
+        self.prompt_id = None;
+        self.keep_row().await;
         let retrying = self.relay.retrying_turn();
         if !feedback.is_empty() {
             // After this write a crash cannot tell whether the transport sent the prompt.
@@ -398,6 +404,7 @@ impl Actor {
         }
         self.prompt_id = Some(answer.id());
         self.prompt_sent = Some(sent);
+        self.keep_row().await;
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
         }
@@ -678,6 +685,8 @@ impl Actor {
         self.reply_hops = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
         self.set_inflight(false);
+        // Move the actor row off the finished turn before the bot reads as idle, so a crash right after keeps it idle.
+        self.sync_row();
         // The message reached the agent: the profile update it carried is now known to it.
         if let (Ok(_), Some((snapshot, identity))) = (&done, self.announce.take())
             && let Err(error) = context::mark_announced(&self.hub.store, self.cfg.owner(), &snapshot, identity)

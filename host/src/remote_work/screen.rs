@@ -9,7 +9,7 @@ use super::jobs::Owner;
 use crate::LockExt;
 use crate::hub::Hub;
 use crate::network::calls::{self, Ask, Op};
-use base64::Engine as _;
+use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -42,7 +42,7 @@ pub async fn run(hub: &Arc<Hub>, owner: &Owner, computer: &str, args: &Value) ->
 fn take_images(result: &mut Value) -> Vec<u8> {
     let mut data = Vec::new();
     for item in result["content"].as_array_mut().into_iter().flatten().filter(|i| i["type"] == "image") {
-        let bytes = item["data"].as_str().and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok());
+        let bytes = item["data"].as_str().and_then(|d| B64.decode(d).ok());
         let bytes = bytes.unwrap_or_default();
         *item = json!({"type": "image", "mimeType": item["mimeType"], "dataLength": bytes.len()});
         data.extend(bytes);
@@ -58,7 +58,7 @@ pub fn put_images(result: &mut Value, data: &[u8]) {
         let Some(bytes) = data.get(at..at.saturating_add(len)) else { break };
         at += len;
         *item = json!({"type": "image", "mimeType": item["mimeType"],
-            "data": base64::engine::general_purpose::STANDARD.encode(bytes)});
+            "data": B64.encode(bytes)});
     }
 }
 
@@ -110,8 +110,8 @@ mod tests {
 
     #[test]
     fn screenshots_travel_as_data_and_come_back_in_place() {
-        let png = base64::engine::general_purpose::STANDARD.encode([1u8, 2, 3]);
-        let jpg = base64::engine::general_purpose::STANDARD.encode([9u8; 5]);
+        let png = B64.encode([1u8, 2, 3]);
+        let jpg = B64.encode([9u8; 5]);
         let mut result = json!({"content": [
             {"type": "text", "text": "Safari"},
             {"type": "image", "mimeType": "image/png", "data": png},

@@ -60,15 +60,14 @@ fn error(text: impl Into<String>) -> Value {
 pub async fn tool_call(hub: &Hub, bot: &str, name: &str, args: &Value, session: &str, id: &str) -> Value {
     let read_only = hub.store.bot(bot).ok().flatten().is_some_and(|row| row.config.plan);
     // A plan thread may look at another computer's screen, never act on it (that computer refuses what would change).
-    let screen = name == tools::SCREEN || name == tools::SCREEN_TOOLS;
-    if read_only && !tools::READS.contains(&name) && !screen {
+    if read_only && !tools::READS.contains(&name) && name != tools::SCREEN {
         return error(format!("{name} changes another computer; a plan thread only reads there"));
     }
     let owner = computers::owner(hub, bot);
     match name {
         tools::COMPUTERS => computers_now(hub, &owner).await,
         tools::COPY => copy::run(hub, &owner, session, args).await,
-        _ if screen => {
+        tools::SCREEN_TOOLS | tools::SCREEN => {
             let mut args = args.clone();
             if read_only {
                 args["looksOnly"] = true.into();

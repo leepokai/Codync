@@ -1,0 +1,105 @@
+//! `remote_call`, `remote_call_served`, `remote_grant_changed`: bots working on the user's other computers
+//! (`network::calls`, `remote_work`). Feature use only: never a path, a command, a computer's or bot's name.
+
+use super::{Event, capture};
+use crate::hub::Hub;
+use crate::network::calls::{CallOutcome, Op};
+use crate::remote_work::Served;
+use crate::remote_work::grants::{ANY_BOT, Changed, Grant};
+use serde_json::json;
+use std::time::Duration;
+
+/// A call this computer made: its op, how it went, how long it took and how much came back, in buckets.
+pub fn remote_call(hub: &Hub, op: Op, outcome: Result<(), CallOutcome>, took: Duration, size: usize) {
+    let outcome = outcome.map_or_else(CallOutcome::as_str, |()| "ok");
+    let p =
+        json!({"op": op.as_str(), "outcome": outcome, "duration": duration_bucket(took), "size": size_bucket(size)});
+    capture(hub, Event::RemoteCall, p.as_object().cloned().unwrap_or_default());
+}
+
+/// Another computer's call answered here.
+pub fn remote_call_served(hub: &Hub, op: Op, served: Served, sandboxed: bool) {
+    let p = json!({"op": op.as_str(), "outcome": served.as_str(), "sandboxed": sandboxed});
+    capture(hub, Event::RemoteCallServed, p.as_object().cloned().unwrap_or_default());
+}
+
+/// A grant here set, changed or revoked: what it gives now and gave before, and how many folders.
+pub fn remote_grant_changed(hub: &Hub, changed: &Changed) {
+    if changed.before == changed.after {
+        return;
+    }
+    let gives = |g: Option<&Grant>| {
+        let g = g.cloned().unwrap_or_default();
+        json!({"files": g.files, "shell": g.shell, "screen": g.screen})
+    };
+    let after = changed.after.as_ref();
+    let p = json!({
+        "now": gives(after),
+        "before": gives(changed.before.as_ref()),
+        "allBots": after.or(changed.before.as_ref()).is_some_and(|g| g.bot == ANY_BOT),
+        "folders": after.map_or(0, |g| g.folders.len()),
+    });
+    capture(hub, Event::RemoteGrantChanged, p.as_object().cloned().unwrap_or_default());
+}
+
+fn duration_bucket(took: Duration) -> &'static str {
+    match took.as_millis() {
+        0..100 => "<100ms",
+        100..1000 => "<1s",
+        1000..10_000 => "<10s",
+        10_000..120_000 => "<2m",
+        _ => ">=2m",
+    }
+}
+
+fn size_bucket(size: usize) -> &'static str {
+    match size {
+        0 => "0",
+        1..65_536 => "<64KB",
+        65_536..1_048_576 => "<1MB",
+        1_048_576..33_554_432 => "<32MB",
+        _ => ">=32MB",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analytics::tests::queued;
+
+    #[test]
+    fn a_grant_change_reports_what_it_gives_without_names_or_paths() {
+        let grant = Grant {
+            network: "n".into(),
+            computer_id: "k".into(),
+            computer: "laptop".into(),
+            bot: "lead".into(),
+            files: true,
+            shell: true,
+            folders: vec!["/srv/app".into()],
+            ..Grant::default()
+        };
+        let sent = queued(|hub| remote_grant_changed(hub, &Changed { before: None, after: Some(grant.clone()) }));
+        let p = &sent[0]["properties"];
+        assert_eq!(sent[0]["event"], "remote_grant_changed");
+        assert_eq!(
+            (p["now"]["shell"].clone(), p["before"]["files"].clone(), p["folders"].clone()),
+            (json!(true), json!(false), json!(1))
+        );
+        let text = sent[0].to_string();
+        assert!(!text.contains("/srv/app") && !text.contains("laptop") && !text.contains("lead"), "{text}");
+        assert_eq!(
+            queued(|hub| remote_grant_changed(hub, &Changed { before: None, after: None })),
+            Vec::<serde_json::Value>::new()
+        );
+    }
+
+    #[test]
+    fn a_call_reports_its_outcome_in_buckets() {
+        let sent =
+            queued(|hub| remote_call(hub, Op::Grants, Err(CallOutcome::Away), Duration::from_millis(250), 70_000));
+        let p = &sent[0]["properties"];
+        assert_eq!((p["op"].clone(), p["outcome"].clone()), (json!("grants"), json!("away")));
+        assert_eq!((p["duration"].clone(), p["size"].clone()), (json!("<1s"), json!("<1MB")));
+    }
+}

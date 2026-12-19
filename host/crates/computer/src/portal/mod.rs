@@ -71,6 +71,13 @@ impl Session {
         }
         let input = started.devices().contains(DeviceType::Pointer | DeviceType::Keyboard);
         let token = started.restore_token().map(str::to_owned);
+        if input {
+            // Without a mouse plugged in, GNOME adds a pointer at the first event and apps miss a click sent with it:
+            // a motion of nothing adds it now.
+            if let Err(error) = remote.notify_pointer_motion(&session, 0.0, 0.0, Default::default()).await {
+                tracing::debug!(error = format!("{error:#}"), "the pointer couldn't be woken");
+            }
+        }
         Ok(Self { remote, screencast, handle: session, monitors, input, token, held: Mutex::default() })
     }
 

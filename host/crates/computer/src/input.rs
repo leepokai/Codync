@@ -1,4 +1,5 @@
-//! Input events in a display's points, read from JSON, and the X keysyms Linux types with.
+//! Input events in a display's points, read from JSON, and the X keysyms Linux types with. A bot's events are
+//! `codync-screen-protocol`'s `InputEvent`; the viewer's are described in `host/src/screen/mod.rs`.
 
 use anyhow::{Result, anyhow, bail};
 use serde_json::Value;

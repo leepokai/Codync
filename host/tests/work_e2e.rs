@@ -3056,8 +3056,10 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     let question = prompts.iter().find(|p| p["session"] == side).expect("its prompt")["text"].as_str().unwrap();
     assert!(question.contains("\"Deploy\"") && question.contains("Your reply is the answer"), "{question}");
     let done = task(&host, &bot, "Deploy", "done").await;
-    // The answer is in the conversation, not in the chat.
+    // The question, as the thread's words, and the answer are in the conversation, not in the chat.
     let talk = history(&host, &conversation_of(&host, &done).await).await;
+    let question = talk.iter().find(|e| e["data"]["text"] == "which branch?").expect("the question");
+    assert_eq!(question["data"]["author"], done["thread"], "{question}");
     assert!(talk.iter().any(|e| e["data"]["text"] == "Chat: which branch?"), "{talk:?}");
     let chat = history(&host, &bot).await;
     assert!(!chat.iter().any(|e| e["data"]["text"] == "Chat: which branch?"), "{chat:?}");
@@ -3129,8 +3131,8 @@ fn capsules(entries: &[Value], lead: &str) -> Vec<Value> {
     entries.iter().map(|e| e["data"]["conversation"].clone()).filter(|c| c["lead"] == lead).collect()
 }
 
-/// Two of a bot's threads ask the same other bot: both go into the two bots' one conversation, each naming its thread,
-/// and each answer comes back to the thread that asked. The bot's own chat takes no turn for them.
+/// Two of a bot's threads ask the same other bot: each in its own conversation with it, naming the thread, and each
+/// answer comes back to the thread that asked. The bot's own chat takes no turn for them.
 #[tokio::test]
 async fn threads_ask_another_bot_and_each_gets_its_own_answer() {
     let host = Host::start().await;

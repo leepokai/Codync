@@ -76,7 +76,7 @@ export async function mintTicket(sandbox) {
 }
 
 /** The key, or an error saying where it goes: without it no test account can be checked, so a cleanup can't finish. */
-function requireKey() {
+export function requireKey() {
   const key = secretKey()
   if (!key) throw new Error("no Clerk secret key (set CODYNC_CLERK_SECRET_KEY in the main checkout's .env.development)")
   return key

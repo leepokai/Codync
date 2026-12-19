@@ -85,6 +85,8 @@ to pick up where you were. On the desktop app, the
 computer the app runs on has no picture: its screen is the one in front of you. The terminal UI's **Computer** page (press `O`
 on the bot) shows the computer and **Use the computer**, without a picture.
 
+Under it, **Other computers** lists your other computers in the same network that the bot may work on, and lets you turn each one on for the bot: files, commands and that computer's screen. See [other computers](/docs/other-computers).
+
 ## Let a bot use the computer
 
 Turn on **Use the computer** for the bot. It's off by default.
@@ -133,3 +135,5 @@ When a bot needs to sign in to a website or app, it can ask you with a card in t
 The bot then types the sign-in into the page itself and never sees the password. Codync types only when the focused page belongs to that site (or one of its subdomains), or the front app has that name, and it types a password only into a password field. Sign-ins are encrypted on the computer like [connector credentials](/docs/connectors-and-skills).
 
 Password prompts in a terminal (such as `sudo` or `ssh`) aren't covered.
+
+Saved sign-ins are typed only on the bot's own computer, never on [another computer](/docs/other-computers) it works on.

@@ -224,3 +224,45 @@ impl Sink<'_> {
         let _ = self.send(json!({"path": self.target, "abort": true})).await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("codync-copy-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).expect("made");
+        paths::real(&dir)
+    }
+
+    #[tokio::test]
+    async fn a_folder_arrives_whole_in_pieces_and_nothing_half_written_stays() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let (from, to) = (folder(), folder().join("copy"));
+        let big: Vec<u8> = (0..PIECE * 2 + 1234).map(|i| u8::try_from(i % 251).expect("a byte")).collect();
+        std::fs::create_dir_all(from.join("web")).expect("made");
+        std::fs::write(from.join("big.bin"), &big).expect("written");
+        std::fs::write(from.join("web/index.html"), "<p>hi</p>").expect("written");
+        let copier = Copier { hub: &hub, caller: computers::caller(&hub, "lead", "") };
+        let place = |p: &Path| Place { side: Side::Home, path: p.to_string_lossy().into_owned() };
+        let (files, bytes) = copier.copy(&place(&from), &place(&to)).await.expect("copied");
+        assert_eq!((files, bytes), (2, big.len() as u64 + 9));
+        assert_eq!(std::fs::read(to.join("big.bin")).expect("read"), big);
+        assert_eq!(std::fs::read_to_string(to.join("web/index.html")).expect("read"), "<p>hi</p>");
+        let partial = std::fs::read_dir(&to)
+            .expect("listed")
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains("codync-copy"));
+        assert!(!partial, "no partial file left beside the copy");
+    }
+
+    #[tokio::test]
+    async fn a_copy_between_two_places_here_is_left_to_the_agents_own_tools() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let args = json!({"from": {"path": "/a"}, "to": {"path": "/b"}});
+        let answer = run(&hub, "lead", "", &args).await;
+        assert_eq!(answer["isError"], true);
+        let mixed = run(&hub, "lead", "", &json!({"from": {"path": "vps:/a"}, "to": {"path": "/b"}})).await;
+        assert!(mixed["content"][0]["text"].as_str().is_some_and(|t| t.contains("names a computer")), "{mixed}");
+    }
+}

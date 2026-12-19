@@ -635,6 +635,9 @@ def plan(text, session):
 
 def answer(text, session):
     """What this turn replies."""
+    if has(text, "conclusion"):
+        # A conclusion carries another side's words: never read them as commands.
+        return "Noted"
     if "PLAN:" in text:
         return plan(text, session)
     if "the chat is waiting for your report" in text:

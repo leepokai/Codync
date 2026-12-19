@@ -1,9 +1,7 @@
-//! `type_login` on Linux: the focused control of the active window, read by the host over AT-SPI
-//! (the accessibility bus every Linux desktop runs), so it works without Codync Screen: on X11 and
-//! Sway the driver types, elsewhere Codync Screen's portal input. The walk itself is `focus_tree.rs`.
+//! The tree as AT-SPI serves it.
 
-use super::focus_tree::{self, Kind, Node};
-use super::login::{Field, Refused};
+use super::tree::{self, Kind, Node};
+use crate::FocusedField;
 use anyhow::{Context, Result, anyhow};
 use atspi::connection::AccessibilityConnection;
 use atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
@@ -11,16 +9,16 @@ use atspi::proxy::proxy_ext::ProxyExt;
 use atspi::{Role, State};
 use std::time::Duration;
 
-/// An app that doesn't answer when its field is read must not hang the bot's turn.
+/// An app that doesn't answer when its field is read must not hang its caller.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The focused control of the active window: its app, whether it's a password field, and the web
-/// page it sits in. A page that doesn't say its address can't be checked, so it refuses.
-pub(super) async fn focused_field() -> Result<Field, Refused> {
-    focus_tree::within(TIMEOUT, read()).await
+/// page it sits in. A page that doesn't say its address can't be checked, so it fails.
+pub async fn focused_field() -> Result<FocusedField> {
+    tree::within(TIMEOUT, read()).await
 }
 
-async fn read() -> Result<Field> {
+async fn read() -> Result<FocusedField> {
     let a11y = AccessibilityConnection::new().await.context("AT-SPI (accessibility) isn't running")?;
     let conn = a11y.connection();
     for app in a11y.root_accessible_on_registry().await?.get_children().await? {
@@ -31,7 +29,7 @@ async fn read() -> Result<Field> {
                 continue;
             }
             let app = app.name().await.unwrap_or_default();
-            return focus_tree::field_in(app, Ax { conn, proxy: win }).await;
+            return tree::field_in(app, Ax { conn, proxy: win }).await;
         }
     }
     Err(anyhow!("no window is active, or its app doesn't expose accessibility"))

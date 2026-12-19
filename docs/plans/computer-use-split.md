@@ -18,7 +18,7 @@ Already in `dev`, so no phase does it again:
 | | macOS | Windows | Linux X11, Sway | Linux GNOME, KDE (Wayland) |
 | --- | --- | --- | --- | --- |
 | Bot tools come from | cua-driver, run by Codync Screen on pipes only it holds (`Driver.swift`, relayed as `driverTools`/`driverCall`) so macOS counts it under Codync Screen's grants | cua-driver, started by the host | cua-driver, started by the host | Codync Screen's portal session: `helper_tools.rs` pixel tools (`screenshot`, `click`, `type`…) over screen.sock |
-| type_login reads the field with | Codync Screen (`focusedField`, AX) | the host (UI Automation, `focus_windows.rs`) | the host over AT-SPI (`focus_linux.rs`, `focus_tree.rs`) | the host over AT-SPI |
+| type_login reads the field with | Codync Screen (`focusedField`, AX) | the host (UI Automation) | the host over AT-SPI | the host over AT-SPI |
 | Computer use needs Remote screen on | yes | no | no | yes |
 | Remote screen | Codync Screen (Swift) | none yet | X11: `codync-screen` (Rust + GStreamer). Sway: none with xdg-desktop-portal-wlr alone, which has no RemoteDesktop portal (`portal.rs` asks for it; read from the code, not run) | `codync-screen` |
 
@@ -28,7 +28,7 @@ What ties A to B now:
 - `codync-screen` was built on Ubuntu 24.04, so on 22.04 or Debian 12 it didn't start, and on GNOME that took computer use down with it. Fixed by phase 5a.
 - One switch on macOS, GNOME and KDE: where `through_screen()` is true, `computer_use()` needs the Remote screen switch (`screen_enabled`).
 - The screen.sock protocol was written down only in a doc comment, with nothing checking that the host, Linux and Swift agree. Fixed by [phase 1](#the-screensock-protocol-defined-once).
-- The OS code for A lives in several places: the cua-driver client and its spawning in `host/src/screen/cua.rs`, UI Automation in `focus_windows.rs`, AT-SPI in `focus_linux.rs` + `focus_tree.rs` and again in `apps/screen-linux/src/a11y.rs`, the portals in `apps/screen-linux/src/{portal,portal_input}.rs`.
+- The OS code for A lived in several places in the host; the crate has it now ([phase 2](#phases)), but for AT-SPI's tree in `apps/screen-linux/src/a11y.rs` and the portals in `apps/screen-linux/src/{portal,portal_input}.rs`.
 
 ## Target architecture
 
@@ -71,10 +71,10 @@ The backends:
 | --- | --- | --- |
 | The tool list and its fallback (`cua_tools.json`, `offered`, `read_only`, `tools`, `listed_tool`) | The screen.sock connection and both peer checks (`helper.rs`, `peer.rs`) | Starting cua-driver and holding its pipes (`Driver.swift`) |
 | Result shaping (`agent_content`), the call timeout, putting a session id into a call | Which session a bot gets (`session(bot)`), **Use the computer**, plan threads, the lock, the Remote screen rule | The Screen Recording and Accessibility grants |
-| The relayed transport: `driverTools`/`driverCall` sent through a one-method trait the host's link implements | The implementation of that trait; `requestPermission` | Reading the focused field (AX), capture, WebRTC, input |
+| The trait a driver connection implements (`Driver`: list, call) | Its implementation over `driverTools`/`driverCall`; `requestPermission` | Reading the focused field (AX), capture, WebRTC, input |
 | The `FocusedField` type and reading one from `focusedField`'s reply | `type_login`'s checks (`login.rs`) | Checking that its host is ours (`PeerIdentity.swift`) |
 
-The trait exists because the crate can't depend on the host; it carries a method and its parameters and knows no policy.
+The trait exists because the crate can't depend on the host; it knows no policy.
 
 **Who calls what.** There is no common backend type: each side uses the modules it needs.
 
@@ -135,7 +135,7 @@ What would break it, so no phase does it:
 
 How it is checked:
 
-1. **In CI, every release build** (phase 1): `release-desktop.yml` already verifies the identifier and the team. It also compares the whole designated requirement, the bundle's path, the launchd label and `BundleProgram`, and cua-driver's signer with values kept in the repository, so a change to any of them is a deliberate edit.
+1. **In CI, every release build** (Built, phase 2): `release-desktop.yml` compares the whole designated requirement, the bundle's path, the launchd label and `BundleProgram`, and cua-driver's signer with the values written there, so a change to any of them is a deliberate edit.
 2. **By upgrading, before each release that has a phase of this plan**: on a Mac where the released app has both grants, note `capture` and `input` in `screenStatus`, update to the new build (same signing), and compare: both still true with no dialog and no visit to System Settings, and a bot reads a background window. Never after `tccutil reset`, which hides exactly this fault. Codync Dev is signed with an Apple Development certificate, so an upgrade of Dev shows the flow but not production's requirement: the last check is the signed release build.
 
 #### GNOME and KDE
@@ -228,7 +228,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 | – | 0. Spike | done, below | – |
 | 1 | 1. Protocol types and fixtures (Built) | nothing | Low: no behavior change |
 | 2 | 5a. Build `codync-screen` on 22.04 (Built) | nothing | Low to medium: the release binary changes for every Linux user; hardware encoders weren't covered by the spike |
-| 3 | 2. The crate | 1 | Medium: code moves on three systems; `type_login` is a security check and must refuse exactly what it refuses now |
+| 3 | 2. The crate (Built) | 1 | Medium: code moves on three systems; `type_login` is a security check and must refuse exactly what it refuses now |
 | 4 | 3. Capability model + UI | 2, the mockup agreed | Medium: every client plus the website; wrong words more likely than wrong behavior |
 | 5 | 4. Portal backend | 2, 5a | High: GNOME/KDE, few machines to test on |
 | 6 | 5b. `codync-screen` optional, 6. crate release | 4 | Low |
@@ -237,12 +237,9 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 
 **1. Protocol types and fixtures (Built).** [The protocol, defined once](#the-screensock-protocol-defined-once).
 
-**2. The crate.** `host/crates/computer` with `session`, `cua`, `atspi`, `uia`; the host's policy layer uses it. No behavior change; the tests move with the code. `codync-computer` 0.1.0.
+**2. The crate (Built).** `host/crates/computer` has `session`, `cua`, `atspi` and `uia`; `input`, `portal` and `capability` come with the phases that need them. The host keeps `session(bot)`, the policy and, on macOS, the relay: its `Screen` implements the crate's `Driver` trait over screen.sock. The trait has the two calls a driver answers (`list`, `call`) instead of one method with free parameters, so the crate needs no protocol type and a daemon and a relay look the same to it. No file under `apps/screen-macos/` changed.
 
-- Files: `host/Cargo.toml` (workspace member, dependency; `atspi`, `windows` and similar dependencies move), `host/crates/computer/{Cargo.toml,README.md,LICENSE,src/}` (edition, lints and license as in `host/crates/sandbox/Cargo.toml`); out of the host: `focus_linux.rs`, `focus_tree.rs`, `focus_windows.rs`, `cua.rs` but for `session(bot)`, `cua_tools.json`, `graphical_session` in `helper.rs`; `host/src/screen/{computer,login,mod,permissions}.rs` call it; `helper.rs` implements the relay trait. `packaging/cua-driver/tools.mjs` writes `cua_tools.json` to its new place. No file under `apps/screen-macos/` changes.
-- What names crates by path and has to learn this one: the `platform` rule in `tools/after-code-change/plan.mjs`, the `PATHS` of `.github/workflows/desktop-e2e.yml` (Windows on the PR), `SENSITIVE` in `tools/pr-gate.py` (with `host/src/screen/{peer,login}.rs`, which aren't listed today), [file structure](../architecture/file-structure.md), [Windows in CI](../guides/test-stack.md#windows-in-ci). The crate version rule in `AGENTS.md` and a `computer-crate.yml` come with the first publish (phase 6); until then `publish = false`.
-- Tests: the [upgrade check](#macos) on macOS; a relay stand-in (tool list, call, a helper that isn't connected); the moved unit tests (line protocol, `focus_tree`'s fake tree), a table of session environments, `login.rs`'s refusals; Clippy for Windows; `type_login` walked on macOS, Linux X11 (Lima) and Windows (the UTM VM).
-- Doc line references to move: `computer.rs`/`helper.rs`/`helper_tools.rs` in [remote computers and groups](remote-computers-and-groups.md), the file names in [computer use](../features/computer-use.md).
+- Security checks and their tests after the move: both ends of screen.sock (`screen/peer.rs`, `apps/screen-linux/src/peer.rs`, `apps/screen-macos-tests`); the driver's endpoint, only this user's (`cua/daemon.rs`); **Use the computer** and plan threads (`screen/computer.rs`); takeover and one bot at a time (`screen/lock.rs`); `type_login`'s site and password-field checks (`screen/login.rs`) and what makes a field unreadable (`atspi/tree.rs`).
 
 **3. Capability model.** Host computes and sends `capabilities`; all clients and the TUI show the two rows; user manual updated.
 

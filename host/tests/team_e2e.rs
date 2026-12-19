@@ -125,6 +125,12 @@ impl Host {
         completed.expect("team flow did not release its turns and notices")
     }
 
+    /// The prompts `bot`'s agent took in its chat and side sessions, leaving out the conclusions handed home.
+    fn prompts(&self, bot: &str) -> Vec<Value> {
+        let all = self.fixture_log(bot, "prompts.jsonl");
+        all.into_iter().filter(|p| !p.as_str().is_some_and(|p| p.starts_with("<conclusion"))).collect()
+    }
+
     fn fixture_log(&self, bot: &str, file: &str) -> Vec<Value> {
         std::fs::read_to_string(common::folder(&self.home, bot).join(file))
             .expect("read the file")
@@ -181,8 +187,13 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
         .await;
     assert_eq!(relayed["data"]["text"], "Relayed: reply: PERMISSION review the changes");
     let sync = host.wait_finished().await;
-    // One row in each bot's own chat, both leading to the conversation.
+    // One row in each bot's own chat, both leading to the conversation, and the reviewer's side concluded home.
     let rows = links(&sync);
+    let entries = sync["entries"].as_array().unwrap();
+    let settled: Vec<_> =
+        entries.iter().filter(|e| e["data"]["conclusion"]["conversation"] == conversation.as_str()).collect();
+    assert_eq!(settled.len(), 1);
+    assert_eq!(settled[0]["botId"], reviewer.as_str());
     assert_eq!(rows.len(), 2);
     for entry in &rows {
         assert_eq!(entry["kind"], "notice");
@@ -192,11 +203,15 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     let said = host.call("history", json!({"botId": conversation})).await;
     assert_eq!(finals(&said), ["PERMISSION review the changes", "reply: PERMISSION review the changes"]);
     let recipient_history = host.call("history", json!({"botId": reviewer})).await;
-    assert_eq!(finals(&recipient_history), Vec::<&str>::new(), "the answer is the lead's, not the reviewer's chat's");
+    assert_eq!(
+        finals(&recipient_history),
+        ["Noted"],
+        "the answer is the lead's; the reviewer's chat reads the conclusion"
+    );
     assert!(recipient_history["entries"].as_array().unwrap().iter().all(|e| e["kind"] != "user"));
     let lead_history = host.call("history", json!({"botId": lead})).await;
     assert_eq!(finals(&lead_history), ["Message queued", "Relayed: reply: PERMISSION review the changes"]);
-    let prompts = host.fixture_log("lead", "prompts.jsonl");
+    let prompts = host.prompts("lead");
     assert_eq!(prompts.len(), 2);
     assert!(prompts[1].as_str().unwrap().contains("reviewer replied to your message_bot request"));
 }
@@ -271,14 +286,14 @@ async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt
     host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
     host.wait_finished().await;
     assert_eq!(host.forked("reviewer"), ["session"], "the chat's own session");
-    let prompts = host.fixture_log("reviewer", "prompts.jsonl");
+    let prompts = host.prompts("reviewer");
     let first = prompts.last().unwrap().as_str().unwrap();
     assert!(first.contains("began as a copy of your own chat"), "{first}");
 
     // The next request goes on in that session: nothing is forked or said again.
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
     tokio::time::timeout(FLOW, async {
-        while host.fixture_log("reviewer", "prompts.jsonl").len() <= prompts.len() {
+        while host.prompts("reviewer").len() <= prompts.len() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })
@@ -286,7 +301,7 @@ async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt
     .expect("the second request");
     host.wait_finished().await;
     assert_eq!(host.forked("reviewer").len(), 1);
-    let again = host.fixture_log("reviewer", "prompts.jsonl");
+    let again = host.prompts("reviewer");
     assert!(!again.last().unwrap().as_str().unwrap().contains("began as a copy"));
 
     // A group's session starts new.
@@ -311,7 +326,7 @@ async fn a_conversation_whose_fork_the_agent_refuses_starts_new() {
     let opened = host.fixture_log("reviewer", "sessions.jsonl");
     let opened: Vec<&str> = opened.iter().filter_map(|r| r["method"].as_str()).collect();
     assert_eq!(opened, ["session/new", "session/fork", "session/new"]);
-    let prompts = host.fixture_log("reviewer", "prompts.jsonl");
+    let prompts = host.prompts("reviewer");
     assert!(!prompts.last().unwrap().as_str().unwrap().contains("began as a copy"));
 }
 
@@ -327,11 +342,22 @@ async fn a_bot_request_answers_the_sender_and_never_the_user() {
     for bot in [&lead, &reviewer] {
         let history = host.call("history", json!({"botId": bot})).await;
         let notices: Vec<_> = history["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "notice").collect();
-        assert_eq!(notices.len(), 1);
-        assert_eq!(notices[0]["data"]["conversation"]["status"], "completed");
+        let kinds: Vec<_> = notices
+            .iter()
+            .map(|n| {
+                if n["data"]["conclusion"].is_object() {
+                    "conclusion"
+                } else {
+                    n["data"]["conversation"]["status"].as_str().unwrap()
+                }
+            })
+            .collect();
+        // The reviewer's side answered, so its conclusion goes home to its chat.
+        let expected = if bot == &reviewer { vec!["completed", "conclusion"] } else { vec!["completed"] };
+        assert_eq!(kinds, expected);
         assert!(!history["entries"].as_array().unwrap().iter().any(|e| e["data"]["text"] == "Report for the user"));
         if bot == &reviewer {
-            assert_eq!(finals(&history), Vec::<&str>::new());
+            assert_eq!(finals(&history), ["Noted"]);
         }
     }
 }
@@ -369,11 +395,11 @@ async fn a_user_turn_beside_a_request_reports_in_the_recipient_chat() {
         .filter(|e| e["kind"] == "agent" && e["data"]["final"] == true)
         .map(|e| e["data"]["text"].as_str().unwrap())
         .collect();
-    assert_eq!(reports, ["Report for the user", "Second report for the user"]);
+    assert_eq!(reports, ["Report for the user", "Second report for the user", "Noted"]);
     assert!(entries.iter().any(|e| {
         e["kind"] == "agent" && e["data"]["final"] != true && e["data"]["text"] == "Private completion trace"
     }));
-    let prompts = host.fixture_log("reviewer", "prompts.jsonl");
+    let prompts = host.prompts("reviewer");
     assert_eq!(prompts.len(), 2);
     assert!(prompts[0].as_str().unwrap().contains("sent you this request"));
     assert_eq!(prompts[1], "REPORT");
@@ -391,15 +417,14 @@ async fn message_ping_pong_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     // `first` passes the chain on from each reply turn and `second` hands it back: with no usage reading nothing
     // stops it, well past the 8 handoffs that once did (#617).
     host.call("send", json!({"botId": first, "text": "CHAIN"})).await;
-    let handoffs = || async {
-        let sync = common::snapshot(&host.base, &host.token).await;
-        links(&sync).len()
-    };
-    common::eventually("the chain went on past 8 handoffs", FLOW, async || handoffs().await >= 12 * 2).await;
+    // How many replies `first` took: a sync's catch-up keeps only each bot's newest rows, so its links would level off.
+    let log = common::folder(&host.home, "first").join("prompts.jsonl");
+    let handoffs = || async { std::fs::read_to_string(&log).unwrap_or_default().lines().count() };
+    common::eventually("the chain went on past 8 handoffs", FLOW, async || handoffs().await >= 12).await;
     // With the brake off (the default) `first`'s plan at 95% stops nothing; turned on, it pauses its next reply turn.
     common::claude_statusline(&host.base, &host.token, 95.0).await;
     let past = handoffs().await;
-    common::eventually("the chain went on past 90% with the brake off", FLOW, async || handoffs().await >= past + 4)
+    common::eventually("the chain went on past 90% with the brake off", FLOW, async || handoffs().await >= past + 2)
         .await;
     host.call("updateBot", json!({"id": first, "pauseNearLimit": true})).await;
     let paused = host

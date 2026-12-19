@@ -162,16 +162,8 @@ pub(super) fn graphical_session() -> bool {
     false
 }
 
-/// A Wayland socket in this user's runtime dir, or a running X server.
 #[cfg(target_os = "linux")]
-pub(super) fn graphical_session() -> bool {
-    let has = |dir: &std::path::Path, prefix: &str| {
-        std::fs::read_dir(dir)
-            .is_ok_and(|entries| entries.flatten().any(|e| e.file_name().to_string_lossy().starts_with(prefix)))
-    };
-    std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|dir| has(dir.as_ref(), "wayland-"))
-        || has(std::path::Path::new("/tmp/.X11-unix"), "X")
-}
+pub(super) use codync_computer::session::graphical as graphical_session;
 
 /// Linux: the host runs `codync-screen` itself while Remote screen is on (on macOS
 /// launchd runs Codync Screen for the app). Restarts it if it exits; stops it when turned off.

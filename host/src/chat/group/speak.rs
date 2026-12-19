@@ -141,6 +141,7 @@ pub fn question(
 /// Queues `speak` in `group`'s room, starting its turn when none runs.
 fn place(hub: &Hub, group: &str, speak: Speak) {
     let lane = Lane::main(group);
+    team::conclusion::goes_on(hub, &speak.member, group);
     let Some(turn) = hub.groups.speak(&lane, speak) else { return };
     if let Some(hub) = hub.me() {
         super::spawn(&hub, group.to_owned(), lane, turn);

@@ -319,9 +319,9 @@ impl Session {
         let Some(known) = self.config.lock().await.knows(model) else {
             return Err(RpcError::kind("model_not_found", format!("Claude Code has no model {model}")));
         };
-        self.process.control(json!({"subtype": "set_model", "model": known})).await?;
+        self.process.control(json!({"subtype": "set_model", "model": known.ask})).await?;
         let mut config = self.config.lock().await;
-        config.model = known;
+        config.model = known.listed;
         config.effort = None;
         Ok(())
     }

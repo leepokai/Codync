@@ -50,6 +50,12 @@ pub fn remote_path_mixed(hub: &Hub, kind: Mixed) {
     capture(hub, Event::RemotePathMixed, p.as_object().cloned().unwrap_or_default());
 }
 
+/// A thread started on a folder on another computer (`remote_work::folder::enter`).
+pub fn remote_folder_used(hub: &Hub, worktree: bool, made: bool) {
+    let p = json!({"worktree": worktree, "made": made});
+    capture(hub, Event::RemoteFolderUsed, p.as_object().cloned().unwrap_or_default());
+}
+
 fn duration_bucket(took: Duration) -> &'static str {
     match took.as_millis() {
         0..100 => "<100ms",

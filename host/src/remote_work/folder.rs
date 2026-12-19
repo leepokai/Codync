@@ -111,6 +111,7 @@ pub async fn enter(hub: &Hub, cfg: &BotConfig) -> Option<String> {
     if let Some(error) = &failed {
         tracing::warn!(thread = %cfg.id, error, "no worktree on the other computer: it works in the folder");
     }
+    crate::analytics::remote_folder_used(hub, remote.worktree, remote.made.is_some());
     Some(brief(&remote, failed.as_deref()))
 }
 

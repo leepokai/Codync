@@ -101,6 +101,12 @@ message from an outside app or a held thread into it holds only the turn that ha
 Every cross-domain message (`tell_thread`, `thread_send`) and every report or answer leaving a held turn stamps its
 sender's level on the message (`data.level`, `work::level::stamp`). When the recipient's actor starts a turn:
 
+- `Actor::hold_turn` (`agent/bot/turn.rs`) is the one place that works out what holds it: what it was queued with
+  (`turn_carried`), the room lines its prompt shows (`active_group`), the conversation's rules now (`side_hold`) and a
+  thread's own ceiling. It runs as the turn starts and again once its session is live and its prompt settled, before the
+  session takes a mode (`Actor::settle_session`): a session that had to start new reads older lines again, which may
+  hold the turn further. A new way for words to reach a turn sets one of those parts, never `Ceilings::hold` itself;
+  [what a turn reads](#what-a-turn-reads) lists them all.
 - Its ceiling (`Ceilings::hold`) combines the thread's own ceiling (`own`) and the strictest stamped level of the
   messages in that turn (`carried`) via `min(sender level, recipient mode)`. Once that turn ends, the thread's own
   ceiling (or none) comes back.
@@ -111,12 +117,19 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   A chat's `message_bot` is refused at send when the sender's own agent has no mode that can hold the answer to the row.
   That no answer comes (a failure, a stop) is the host's own word and isn't held to it, so the sender always hears it;
   a reason that may quote the recipient's agent is left out then, and stays in the conversation (`team::under_row`).
-- In a group or two bots' conversation, a turn reads the room's words only as far as its hold covers them: a
-  request's message carries its level and row, and what a held turn says there carries its hold (`data.level`,
-  `Actor::add`). A freer turn reads that such a message is there, never its words (`group::line`,
-  `conversation::held`), which wait for a turn held as strictly. Words from elsewhere at a ceiling (a request from
-  elsewhere, an answer from another computer, or what a turn held by them wrote: `data.fromElsewhere`) are read only
-  by a turn that can't message on either (`Hold::away`), whatever its level (`conversation::from_elsewhere`).
+- In a group the user made, a turn reads the room's words only as far as its hold covers them: what a held turn says
+  there carries its hold (`data.level`, `Actor::add`), and a freer turn reads that such a message is there, never its
+  words (`group::covers`), which wait for a turn held as strictly. A [conversation](../plans/conversations.md)'s side
+  session reads all of its conversation, every word: each turn of it is held to the level the rules give the other side,
+  read again at each turn (`conversation::level`, `Actor::side_hold`), and to the strictest level on the messages that
+  turn reads or quotes there (`group::raised`), the user's own turn too. This computer's own row holds each
+  of its turns again, so what a turn says there carries every level but the row.
+- An answer by `message_bot`'s `replyTo` goes back at the level of the turn that gave it, a thread's as much as the side
+  session's (`Ceilings::answers_at`), and keeps that level on its message in the conversation.
+- Work a turn leaves running in the background holds the turn its agent later begins about it as that turn was held
+  (`inflight::background_hold`), whatever ran in between and after a host restart.
+- A conversation is with one party: two clients of a cloud assistant behind one computer's address, or one address in
+  two networks, get a conversation each (`conversation::same_party`), so one's level is never read for the other.
 - Queued messages, reports and answers batch only when their holds match; a stricter message never joins or interrupts a
   freer running turn (`steer`: `Steer::Held`) and instead waits for its own held turn.
 - Before delivering a message that requires a ceiling, the host checks that the recipient's agent has a mode that can
@@ -129,15 +142,32 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   (`Inflight::own_row`), and resumes under the row as it is now when that is stricter (`Inflight::under_row_now`); its
   kept agent, still in the freer mode, is stopped rather than taken over (`row_lowered`).
 
+### What a turn reads
+
+Every way another party's words reach a turn, and what holds the turn for them:
+
+| The words | Their level | Where it joins the turn |
+|---|---|---|
+| Messages in a thread, batched or after a restart | `data.level` on each | `entries_hold` → `turn_carried` |
+| A message steered into a running turn | `data.level` | `join_hold`; a stricter one waits for a turn of its own |
+| Replies, reports, answers to a question | the turn that gave them (`answers_at`) | `turn_carried`, one level a batch |
+| A conversation's lines, and what they quote | the level on each, the conversation's rules now | `group::raised` → `active_group`; `side_hold` |
+| The same lines read again by a new session (a lost session, a fallback agent) | as above | `settle_session` |
+| A group's lines | the level on each | not read when stricter (`group::covers`) |
+| A turn resumed or taken over by the next host | `Inflight::hold`, stopped and resumed instead when its row is lower now (`row_lowered`); a conversation's turn is never taken over | `turn_carried`, held by `begin_task_source` |
+| A turn the agent begins itself | `background_hold`, and the turn before it | `turn_carried` |
+| A recap for another agent | none needed: only what an agent here already heard (`main_messages`) | – |
+| A compaction's summary | none needed: the same session's words | – |
+| News of a conversation in the bot's own chat | words from below Allow are left out (`conversation::remember`) | – |
+
 ## Host tools under a ceiling
 
 A turn under a ceiling calls only the host tools in `UNDER_CEILING` (`host/src/chat/team/ceilings.rs`):
 `send_message`, `send_file`, `request_decision`, `react`, `publish_artifact`, and tools that only read (`list_*`,
-`work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`). When a ceiling came
-from a thread's or message's level rather than another party's words from elsewhere (`!Hold::away`), `ask_chat`,
-`answer_thread` and `message_bot` (`MESSAGING_UNDER_CEILING`) are let through too: their own rules check them, and they
-carry the turn's level on. `message_bot` then reaches only bots on this computer, since a letter to another one carries
-no level. Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
+`work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`), and the messaging tools
+`ask_chat`, `answer_thread` and `message_bot`: their own rules check them, and they carry the turn's level on (a
+conversation a held side session opens keeps it as its floor). `message_bot` then reaches only this computer's bots,
+since a letter to another computer carries no level yet. Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
 refused, and so is any tool added later until it is listed. The check runs on every bot tool call
 (`api::bots::call`, `Ceilings::check_tool`). A thread's own `tell_thread` and `work_status` carry the sender's level
 rather than being blocked by `Ceilings::check_tool`.

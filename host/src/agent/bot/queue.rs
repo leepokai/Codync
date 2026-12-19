@@ -66,6 +66,11 @@ impl Actor {
                 }
             }
             Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,
+            Cmd::Conclusions => {
+                if !self.queue.iter().any(|q| matches!(q, Queued::Conclusions)) {
+                    self.enqueue(Queued::Conclusions, done_tx).await;
+                }
+            }
             Cmd::Prompt { text, call } => self.enqueue(Queued::Prompt { text, call }, done_tx).await,
             // Each is claimed first: one whose call gave up waiting was told it failed, and never happens.
             Cmd::SendToUser { text, quote, reply } => {
@@ -117,8 +122,8 @@ impl Actor {
             }
             Cmd::TaskOver => {}
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
-            Cmd::ShowAction { title, detail, action, reply } => {
-                reply.answer(|| self.show_action(&title, &detail, &action));
+            Cmd::ShowAction { kind, title, detail, action, reply } => {
+                reply.answer(|| self.show_action(kind, &title, &detail, &action));
             }
             Cmd::CardSettled { entry_id } => self.card_settled(&entry_id),
             Cmd::NewSession(by) => {
@@ -410,7 +415,7 @@ impl Actor {
             // own access is known (a restricted Group, BotReply, TaskReport, TaskAnswer or thread sets it below).
             self.turn_carried = None;
             self.own_row = false;
-            self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::FREE);
+            self.hold_turn();
             match self.queue.front() {
                 Some(Queued::WorkflowStep(_)) => {
                     let Some(Queued::WorkflowStep(id)) = self.queue.pop_front() else {
@@ -450,9 +455,8 @@ impl Actor {
                         }
                     }
                     let hold = replies.first().map_or(crate::chat::team::Hold::FREE, crate::chat::team::BotReply::hold);
-                    self.hub.ceilings.hold(&self.cfg.id, hold);
+                    self.turn_carried = Some(hold);
                     self.own_row = replies.iter().any(crate::chat::team::BotReply::is_from_here);
-                    self.enforce_turn_turbo_boundary().await;
                     self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
                     let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
                     let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
@@ -479,8 +483,7 @@ impl Actor {
                         }
                     }
                     let access = reports.first().map_or(Access::Allow, work::Report::access);
-                    self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
-                    self.enforce_turn_turbo_boundary().await;
+                    self.turn_carried = Some(crate::chat::team::Hold::message(access));
                     self.host_turn = Some(HostTurn::TaskReport);
                     let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
                     let prompt = work::report_prompt(&reports);
@@ -489,6 +492,19 @@ impl Actor {
                         // A task this turn adds carries the chain on.
                         Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
                         Err(e) => self.start_error(e, done_tx).await,
+                    }
+                    continue;
+                }
+                Some(Queued::Conclusions) => {
+                    self.queue.pop_front();
+                    // Another turn took them, or none are left: nothing to read.
+                    let Some((prompt, keys)) = crate::chat::team::conclusion::take(&self.hub, &self.cfg.id) else {
+                        continue;
+                    };
+                    self.conclusions = keys;
+                    self.host_turn = Some(HostTurn::Conclusions);
+                    if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
+                        self.start_error(e, done_tx).await;
                     }
                     continue;
                 }
@@ -510,8 +526,7 @@ impl Actor {
                     let Some(Queued::TaskAnswer { prompt, hops, hold, question }) = self.queue.pop_front() else {
                         unreachable!("front is a thread's answer")
                     };
-                    self.hub.ceilings.hold(&self.cfg.id, hold);
-                    self.enforce_turn_turbo_boundary().await;
+                    self.turn_carried = Some(hold);
                     self.host_turn = Some(HostTurn::TaskAnswer);
                     self.question = question;
                     match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
@@ -587,9 +602,10 @@ impl Actor {
                         matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
-                    self.hub.ceilings.hold(&self.cfg.id, turn.asked.hold);
-                    self.enforce_turn_turbo_boundary().await;
+                    // What it brings (a reply from a stricter side) or reads there (`group::raised`) holds the turn.
                     self.active_group = Some(turn);
+                    self.hold_turn();
+                    self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {
                         // A task such a turn adds carries the chain on, as in the bot's own chat.
                         Ok(()) => {
@@ -707,6 +723,13 @@ impl Actor {
                     work::ask_chat::unheard(&self.hub, &question);
                 }
             }
+            // Read to its end, they are handed on; else they wait for the chat's next turn of conclusions, or a restart.
+            Some(HostTurn::Conclusions) => {
+                let keys = std::mem::take(&mut self.conclusions);
+                if answered {
+                    crate::chat::team::conclusion::read(&self.hub, &self.cfg.id, &keys);
+                }
+            }
             Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::TaskAnswer) | None => {}
         }
         ended
@@ -744,6 +767,7 @@ impl Actor {
 
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
+            self.hub.mark_turn_ended(&self.cfg.id);
             self.hub.work.answered(&self.cfg.id);
             let card_open = self.open_card.is_some();
             // A request whose turn still waits here is answered by that turn, not by this one's end.
@@ -757,6 +781,9 @@ impl Actor {
                 .collect();
             let owner = self.cfg.owner();
             crate::chat::team::conversation::turn_ended(&self.hub, owner, &turn, &result, card_open, &waiting);
+            let said = result.as_ref().ok().and_then(Option::as_deref);
+            let group = &turn.lane.chat;
+            crate::chat::team::conclusion::turn_ended(&self.hub, owner, group, said, card_open, &waiting);
             let _ = turn.reply.send(result);
         }
     }
@@ -772,10 +799,7 @@ impl Actor {
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             return;
         }
-        if let Some(hold) = hold {
-            self.turn_carried = Some(hold);
-            self.hub.ceilings.hold(&self.cfg.id, hold);
-        }
+        self.turn_carried = hold;
         self.own_row = inflight.is_some_and(|turn| turn.own_row);
         let prompt = if let Some(chain) = follow_up {
             // Still the follow-up's turn: a `(pass)` stays silent and alerts no one, and a follow-up it sets
@@ -972,7 +996,7 @@ mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, access);
+        fixture.actor.turn_carried = Some(crate::chat::team::Hold::message(access));
         fixture
             .actor
             .start_turn(fixture.actor.lane.clone(), &[], "a restricted request", false, &done_tx)
@@ -1009,12 +1033,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_reply_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_reply_boundary(Access::Ask).await;
+        Box::pin(assert_reply_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_reply_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_reply_boundary(Access::Auto).await;
+        Box::pin(assert_reply_boundary(Access::Auto)).await;
     }
 
     async fn assert_group_boundary(access: Access) {
@@ -1034,12 +1058,41 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_group_request_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_group_boundary(Access::Ask).await;
+        Box::pin(assert_group_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_group_request_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_group_boundary(Access::Auto).await;
+        Box::pin(assert_group_boundary(Access::Auto)).await;
+    }
+
+    /// A side session that had to start new reads its conversation's older lines again, one of them held to Ask: the
+    /// process that started in Turbo for a free turn is replaced before it hears them.
+    #[tokio::test]
+    async fn a_new_side_session_that_reads_held_words_again_is_held_before_its_prompt() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebuilt");
+        let cfg = turbo_cfg("turbo-rebuilt", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let turn = group_turn(&fixture, Access::Allow);
+        let (store, me) = (&fixture.actor.hub.store, fixture.actor.cfg.id.clone());
+        let mut talk = store.bot(&turn.lane.chat).expect("read").expect("the group").config;
+        talk.conversation = Some(crate::store::Conversation { peer: None, floor: None });
+        store.save_bot(&talk).expect("a conversation");
+        let held = json!({"text": "HELD WORDS", "final": true, "author": "other", "level": "ask"});
+        let answered = json!({"text": "heard", "final": true, "author": me});
+        for data in [held, answered] {
+            fixture.actor.hub.add_entry(&turn.lane, crate::store::EntryKind::Agent, 1, &data).expect("a line");
+        }
+        fixture.actor.queue.push_back(Queued::Group(turn));
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        fixture.actor.next_in_queue(&done_tx).await;
+        let log = wait_for_prompts(&fixture.log, 1, "rebuilt prompt").await;
+        assert!(log.iter().any(|c| c["method"] == "session/new" && c["turbo"] == true), "it began free: {log:?}");
+        let prompt = log.iter().find(|c| c["method"] == "session/prompt").expect("a prompt");
+        assert!(prompt["params"].to_string().contains("HELD WORDS"), "read again: {prompt}");
+        assert_restricted(&log, "a rebuilt room prompt");
+        assert_eq!(fixture.actor.hub.ceilings.carried(&fixture.actor.cfg.id), Access::Ask);
     }
 
     async fn assert_thread_boundary(level: Level) {
@@ -1229,7 +1282,7 @@ mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
+        fixture.actor.turn_carried = Some(crate::chat::team::Hold::message(Access::Ask));
         fixture
             .actor
             .start_turn(fixture.actor.lane.clone(), &[], "a restricted turn", false, &done_tx)
@@ -1304,7 +1357,7 @@ mod turbo_tests {
         let cfg = turbo_cfg("turbo-restricted-analytics", &dir, None, false);
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
+        fixture.actor.turn_carried = Some(crate::chat::team::Hold::message(Access::Ask));
         fixture
             .actor
             .start_turn(fixture.actor.lane.clone(), &[], "a restricted turn", false, &done_tx)

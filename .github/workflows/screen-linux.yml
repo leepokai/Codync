@@ -6,7 +6,7 @@ concurrency:
 
 on:
   pull_request:
-    paths: ["apps/screen-linux/**", ".github/workflows/screen-linux.yml"]
+    paths: ["apps/screen-linux/**", "host/crates/screen-protocol/**", ".github/workflows/screen-linux.yml"]
 
 permissions:
   contents: read
@@ -14,7 +14,12 @@ permissions:
 jobs:
   test:
     timeout-minutes: 20
-    runs-on: ubuntu-24.04
+    # 22.04 is what releases are built on (host.yml); 24.04 has the GStreamer most desktops run.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: apps/screen-linux
@@ -24,9 +29,10 @@ jobs:
           persist-credentials: false
       - name: Install GStreamer development packages
         timeout-minutes: 10
+        # libunwind-dev by name: on 22.04 the runner's own libunwind otherwise blocks libgstreamer1.0-dev.
         run: |
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 update
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 install -y --no-install-recommends libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-nice gstreamer1.0-pipewire
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 install -y --no-install-recommends libunwind-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-nice gstreamer1.0-pipewire
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

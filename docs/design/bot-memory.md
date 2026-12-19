@@ -172,7 +172,7 @@ and keep the file camp's real requirement: no hidden state.
 | Harness auto-compacts at a threshold | Claude Code (at the model limit, about 967k on 1M models), Codex | The default (Auto), and the safety net |
 | Idle compaction inside the harness | Claude Code 2.1.299+: interactive terminal only, flag-gated off by default | Never active in bot sessions, so the host's idle compaction is the only one |
 | Summary written while idle, swapped in on return | Claude Code's flag-gated `compact_on_return` mode; its "resume from summary" offer after over 1 hour idle and over 100k tokens | Precedent for host idle compaction and rollover |
-| Host-timed compaction | No product feature found | **Adopted** when a bot picks Early, Near the limit or a size: end of turn, and idle before the cache expires |
+| Host-timed compaction | No product feature found | **Adopted**: at the end of a turn when a bot picks Early, Near the limit or a size; idle before the cache expires while *Compact while idle* is on, Auto included |
 | Handoff to a fresh session | Amp Handoff, an editable draft; Amp calls compaction "lossy" and warns about "stacking summary on top of summary" | **Adopted** as rollover |
 | Anchored or iterative summaries | Factory: only the newly truncated span is summarized and merged. It scores 3.70 vs. 3.44 (Anthropic) and 3.35 (OpenAI); the artifact trail is weakest everywhere. | Left to the harness; rollover resets drift; probes in the evaluation |
 | Memory-flush turn before compaction | OpenClaw | Not needed: the host keeps the full transcript |
@@ -450,7 +450,7 @@ default is Auto: the host stays out and the harness compacts on its own.
 
 | Setting | End-of-turn trigger | Idle compaction and cold rollover |
 |---|---|---|
-| Auto (`"off"`, the default) | None | None: the harness's own auto-compaction is all there is |
+| Auto (`"off"`, the default) | None | Idle compaction past 100k, as Early, while *Compact while idle* is on; no cold rollover. Otherwise the harness's own auto-compaction |
 | Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k, as above |
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
 | A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
@@ -488,8 +488,9 @@ turn may have gone first, or the user changed the setting). When the setting cha
 calls for is withdrawn (shown as kept, without counting as the user turning the rollover down) and the old
 conversation goes on.
 
-The `idleCompaction` setting needs no change. The harness never idle-compacts in SDK/ACP sessions, and setting it
-to true "does not turn idle compaction on".
+Claude Code's own `idleCompaction` never runs in SDK sessions, so Codync compacts the idle chat itself and also
+turns Claude Code's off in the session `settings`, unless the user set it in their own settings, whose value then
+shows as the bot's *Compact while idle* ([context and memory](../features/context-and-memory.md#compaction-and-rollover-hostsrcagentbotcompactionrs-rules-in-codync_memcompaction)).
 
 **Loop guard.** It allows at most 3 host-initiated compactions per lane per 24 hours. If post-compaction usage is
 ≥ 60% of the trigger, or two compactions happen within 5 turns, the host rolls over instead

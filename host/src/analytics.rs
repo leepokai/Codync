@@ -44,7 +44,7 @@ pub use lifecycle::{
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
-pub use remote_work::{remote_call, remote_call_served, remote_grant_changed};
+pub use remote_work::{remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_path_mixed};
 pub use reported::track;
 pub use sandbox::{app_thread_held_to_ask, sandbox_failed, sandbox_lock_restored, sandbox_started};
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
@@ -186,6 +186,9 @@ pub enum ApprovalsStage {
     /// A bot's stored mode was an agent's that its new agent lacks, and it was rewritten to the stand-in it runs in, so
     /// every client shows the mode in effect.
     StandIn,
+    /// The agent began a turn by itself on a side session its conversation holds, and its session didn't take the hold
+    /// in time: the turn was stopped.
+    OwnTurn,
 }
 
 /// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
@@ -223,6 +226,7 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Save => "save",
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
+        ApprovalsStage::OwnTurn => "own_turn",
     };
     p.insert("stage".into(), stage.into());
     capture(hub, Event::ApprovalsSyncFailed, p);

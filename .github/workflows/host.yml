@@ -87,10 +87,10 @@ jobs:
       matrix:
         include:
           # musl: one static binary that runs on any distro, whatever its glibc.
-          # codync-screen (Remote screen on Linux) links the system GStreamer 1.22+, so it is built
-          # for glibc on Ubuntu 24.04 and ships next to the host in the same archive.
-          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, name: linux-x86_64 }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, name: linux-arm64 }
+          # codync-screen (Remote screen on Linux) links the system's GStreamer and glibc, so it is built on the
+          # oldest Ubuntu it supports (22.04: GStreamer 1.20, glibc 2.35) and ships next to the host in the same archive.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-musl, name: linux-x86_64 }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-musl, name: linux-arm64 }
           - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64 }
           - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x86_64 }
     runs-on: ${{ matrix.os }}
@@ -110,7 +110,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y musl-tools libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev
+          sudo apt-get install -y musl-tools libunwind-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev
       - name: Build
         working-directory: host
         # Vendored C (dbus) would call libgcc's outline atomics, which a static musl link lacks.
@@ -118,7 +118,7 @@ jobs:
           CFLAGS_aarch64_unknown_linux_musl: -mno-outline-atomics
           CODYNC_ENV: main  # released hosts use the main cloud; local builds use dev
         run: |
-          VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          VERSION=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "codync-host").version')
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             test "v$VERSION" = "$GITHUB_REF_NAME" || { echo 'Host version must match release tag'; exit 1; }
           fi
@@ -130,6 +130,10 @@ jobs:
         run: |
           rustup toolchain install
           cargo build --release
+          # The oldest glibc the docs promise (docs/features/remote-screen.md).
+          NEEDS=$(objdump -T target/release/codync-screen | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
+          echo "codync-screen needs $NEEDS"
+          test "$(printf '%s\nGLIBC_2.34\n' "$NEEDS" | sort -V | tail -n 1)" = GLIBC_2.34
       - name: Package
         run: |
           NAME=codync-host-${{ matrix.name }}

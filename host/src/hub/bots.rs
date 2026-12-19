@@ -199,6 +199,8 @@ impl Hub {
                 || cfg.manage_team != before.manage_team
                 || cfg.agent_messaging != before.agent_messaging
                 || cfg.compaction != before.compaction
+                || cfg.idle_compaction != before.idle_compaction
+                || cfg.cache_warming != before.cache_warming
                 || cfg.harness_memory != before.harness_memory
                 || cfg.codync_memory != before.codync_memory
                 || cfg.remember_person != before.remember_person

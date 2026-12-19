@@ -150,11 +150,18 @@ impl Actor {
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
-        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory) && (!app || app_server(name));
+        // Mounted while this computer has another to work on, never by a grant: grants change mid-session, a session's
+        // servers don't (`remote_work::computers::any`).
+        let remote = crate::remote_work::computers::any(&self.hub);
+        let gets = |name: &str| {
+            gets_server(name, &self.cfg, bots_own, composio, memory)
+                && (name != "remote" || remote)
+                && (!app || app_server(name))
+        };
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
-            let mut args = vec![name, "--bot", &self.cfg.id];
+            let mut args = vec![crate::mcp::subcommand(name), "--bot", &self.cfg.id];
             // A plan thread's `chat` server lists its plan tools; the lead bot's lists `open_plan`.
             if name == "chat" && self.cfg.plan {
                 args.push("--plan");
@@ -300,7 +307,7 @@ impl Actor {
         // through an update) stops first.
         let sandbox = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg);
         // The agent the turn settled on (a fallback's) may not be the one its ceiling was set for.
-        self.hold_to_ceiling();
+        self.hold_turn();
         if self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox != crate::sandbox::Profile::Off)) {
             self.kill_agent().await;
         }
@@ -383,7 +390,6 @@ impl Actor {
         } else {
             self.conn.as_ref().map_or(Instructions::FirstMessage, Conn::instructions)
         };
-        self.leave_fork_past_ceiling();
         let current = self.session_for(slot);
         // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
         let moved = std::mem::take(&mut self.model_moved);

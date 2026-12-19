@@ -25,16 +25,16 @@ fn temp() -> std::path::PathBuf {
 /// `lead` asks to rename `dev` (its mode asks, so a card shows) in a call keyed `call`.
 fn rename(hub: &Arc<Hub>, call: &str, to: &str) -> tokio::task::JoinHandle<Result<Value>> {
     let (hub, call, args) = (hub.clone(), call.to_owned(), json!({"botId": "dev", "name": to}));
-    tokio::spawn(
-        async move { with_call(Some(call), crate::chat::manage::call(&hub, "lead", "update_bot", &args)).await },
-    )
+    tokio::spawn(async move {
+        Box::pin(with_call(Some(call), crate::chat::manage::call(&hub, "lead", "update_bot", &args))).await
+    })
 }
 
 /// Plays `lead`'s actor: posts the next action card it is asked for, as `Actor::show_action` does.
 async fn post_card(hub: &Hub, actor: &mut UnboundedReceiver<Cmd>) -> Entry {
     loop {
         let cmd = tokio::time::timeout(Duration::from_secs(10), actor.recv()).await.expect("a command").expect("open");
-        if let Cmd::ShowAction { title, detail, action, reply } = cmd {
+        if let Cmd::ShowAction { title, detail, action, reply, .. } = cmd {
             let data = json!({"title": title, "detail": detail, "action": action, "status": "pending",
                 "options": [{"optionId": "allow", "kind": "allow_once"}, {"optionId": "deny", "kind": "reject_once"}]});
             let card = hub.add_entry(&Lane::main("lead"), EntryKind::Permission, 1, &data).expect("posted");

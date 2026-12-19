@@ -48,7 +48,10 @@ impl Grant {
     /// calls `teamCall` as its app (`chat::team::app_call`).
     pub(crate) fn allows(&self, method: &str) -> bool {
         // `awaitAction`: what one of its own calls did, after the host restarted under it.
-        let servers = matches!(method, "chatCall" | "memoryCall" | "computerCall" | "computerTools" | "awaitAction");
+        let servers = matches!(
+            method,
+            "chatCall" | "memoryCall" | "computerCall" | "computerTools" | "remoteCall" | "awaitAction"
+        );
         match self.kind {
             Kind::Plan => servers,
             Kind::App => servers || matches!(method, "workflowCall" | "teamCall"),

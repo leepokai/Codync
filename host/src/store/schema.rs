@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 19;
+pub const SCHEMA: i64 = 20;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -29,7 +29,8 @@ pub const SCHEMA: i64 = 19;
 /// 16: a bot's Approvals (`permission`) give way to its agent's mode alone (see [`approvals_to_modes`]).
 /// 17: a bot saved without `maxThreads` keeps the 3 it had before no ceiling became the default (see [`pin_threads`]).
 /// 18: no rows change; shared files are read with a `preview` (`chat::files::stamp_previews`), so clients fetch again.
-/// 19: a bot's guessed cache lifetime (`cache.life.<bot>`) goes; each session keeps its own TTL (`cache.<bot>.<session>`).
+/// 19: a conversation that holds words with a level of their own keeps it as its floor (see [`floor_conversations`]).
+/// 20: a bot's guessed cache lifetime (`cache.life.<bot>`) goes; each session keeps its own TTL (`cache.<bot>.<session>`).
 fn migrate(c: &Connection) -> Result<()> {
     let version: i64 =
         c.query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0)).optional()?.unwrap_or(0);
@@ -80,6 +81,9 @@ fn migrate(c: &Connection) -> Result<()> {
         pin_threads(c)?;
     }
     if version < 19 {
+        floor_conversations(c)?;
+    }
+    if version < 20 {
         c.execute("DELETE FROM kv WHERE k GLOB 'cache.life.*'", [])?;
     }
     c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [SCHEMA.to_string()])?;
@@ -258,6 +262,44 @@ fn pin_threads(c: &Connection) -> Result<()> {
         "UPDATE bots SET config = json_set(config, '$.maxThreads', 3)
            WHERE json_valid(config) AND json_type(config, '$.maxThreads') IS NULL;",
     )?;
+    Ok(())
+}
+
+/// The level of what two bots said was kept beside it: on the request (`data.request.level`), and for what a reply
+/// brought in from elsewhere in a row of its own (`conversation.ceiling.<conversation>.<source>`). It is the
+/// conversation's floor now ([`super::Conversation::floor`]), which holds every turn that reads those words: a request
+/// sent again, an answer still on its way, and a session that reads them later. What the peer itself may do isn't
+/// taken over: the access rules say that at every turn.
+fn floor_conversations(c: &Connection) -> Result<()> {
+    use crate::access::{Level, stricter};
+    use codync_network::Access;
+    let rows = |sql: &str, id: &str| -> Result<Vec<(String, String)>> {
+        Ok(c.prepare(sql)?.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+    };
+    let talks = rows(
+        "SELECT id, COALESCE(json_extract(config, '$.conversation.peer.id'), '') FROM bots
+           WHERE json_valid(config) AND json_type(config, '$.conversation') = 'object' AND id != ?1",
+        "",
+    )?;
+    for (id, peer) in talks {
+        let mut kept = rows(
+            "SELECT 'request', json_extract(data, '$.request.level') FROM entries
+               WHERE bot_id = ?1 AND json_valid(data) AND json_type(data, '$.request.level') = 'text'",
+            &id,
+        )?;
+        let prefix = format!("conversation.ceiling.{id}.");
+        let brought = rows("SELECT k, v FROM kv WHERE substr(k, 1, length(?1)) = ?1", &prefix)?;
+        kept.extend(brought.into_iter().filter(|(k, _)| k[prefix.len()..] != peer || peer.is_empty()));
+        // A word this host doesn't know is Ask.
+        let levels = kept.iter().map(|(_, word)| Level::parse(word).map_or(Access::Ask, Level::ceiling));
+        let floor = levels.fold(Access::Allow, stricter);
+        if floor.is_ceiling() {
+            c.execute(
+                "UPDATE bots SET config = json_set(config, '$.conversation.floor', ?1) WHERE id = ?2",
+                [Level::of(floor).word(), &id],
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -468,6 +510,58 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("codync-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("t.db")
+    }
+
+    /// Words a host before 2.65.0 kept a level for hold their conversation from the first start on; the peer's own
+    /// rule, read live now, and a conversation that has none leave it free.
+    #[test]
+    fn a_conversations_kept_levels_become_its_floor() {
+        let path = temp_db();
+        let s = Store::open(&path).unwrap();
+        {
+            let c = s.db.locked();
+            let add = |id: &str, talk: &str| {
+                let config = format!(r#"{{"id":"{id}","name":"t","conversation":{talk}}}"#);
+                c.execute("INSERT INTO bots(id, rev, config) VALUES (?1, 1, ?2)", [id, &config]).unwrap();
+            };
+            for id in ["free", "asked", "mixed", "brought", "odd"] {
+                add(id, "{}");
+            }
+            add("ruled", r#"{"peer":{"id":"rev@laptop","name":"rev"}}"#);
+            for (id, bot, level) in [
+                ("1", "free", "null"),
+                ("2", "asked", r#""auto""#),
+                ("3", "mixed", r#""ask""#),
+                ("4", "mixed", r#""auto""#),
+                ("5", "odd", r#""later""#),
+            ] {
+                let data = format!(r#"{{"text":"x","request":{{"id":"r","level":{level}}}}}"#);
+                c.execute(
+                    "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+                       VALUES (?1, ?2, 1, 'agent', 1, ?3, 1, 1)",
+                    [id, bot, &data],
+                )
+                .unwrap();
+            }
+            c.execute_batch(
+                "INSERT INTO kv(k, v) VALUES ('conversation.ceiling.brought.asked', 'deny'),
+                   ('conversation.ceiling.ruled.rev@laptop', 'ask');
+                 UPDATE kv SET v = '18' WHERE k = 'schema';",
+            )
+            .unwrap();
+        }
+        drop(s);
+        let s = Store::open(&path).unwrap();
+        let floor = |id: &str| -> Option<String> {
+            let sql = "SELECT json_extract(config, '$.conversation.floor') FROM bots WHERE id = ?1";
+            s.db.locked().query_row(sql, [id], |row| row.get(0)).unwrap()
+        };
+        let floors = ["free", "asked", "mixed", "brought", "odd", "ruled"].map(floor);
+        let words = [None, Some("auto"), Some("ask"), Some("ask"), Some("ask"), None];
+        assert_eq!(floors, words.map(|w| w.map(str::to_owned)));
+        // Windows deletes no file that is still open.
+        drop(s);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]

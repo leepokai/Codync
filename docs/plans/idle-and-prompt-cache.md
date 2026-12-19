@@ -5,8 +5,8 @@ and an agent with an idle compaction ahead waits for it ([recommendation](#recom
 Threads' grace, a field for whether the first turn after a reopen read the cache, and the other agents'
 measurements are still proposed. The owner
 asked (2026-12-03) to redesign the fixed 30-minute idle stop around how long each model provider keeps a prompt
-cached. The TTL read per turn and per session, which this stop will key off, and what a cold cache lets the host rebuild,
-are in [warm patch and cold rebase](cold-rebase.md).
+cached. The TTL read per turn and per session, which this stop will key off, and the rebase that replaces idle
+compaction (run while idle, before the cache expires), are in [warm patch and rebase](cold-rebase.md).
 
 ## What ran before
 
@@ -173,13 +173,16 @@ a warm one as a write the size of the new message.
   ([phases](../features/work.md#phases-and-whose-move-it-is)). `CODYNC_IDLE_STOP_SECS` shortens the fixed 30
   minutes (and checks every second) for tests.
 - **Compact before stopping** (`codync_mem::compaction::idle_compaction_ahead`, `lifecycle.rs`): an agent whose chat
-  still has an idle compaction ahead (over 100k on a cache kept at least 30 minutes, *Compact while idle* on) waits past its stop until
+  still has an idle compaction ahead (on a cache kept at least 30 minutes with *Compact while idle* on: over 100k under
+  Auto or Early, past the trigger under Near the limit or a set size) waits past its stop until
   that compaction runs five minutes before the TTL's lower bound (at most an hour) ends, then stops. It is tried once per stretch of
   idle (`idle_compacted` is set when it starts, so a failed one isn't queued again every minute) and only in the agent
   still running (`tend_idle`): never in a stopped one, nor in an adopted one, which a new process replaces on its next
   turn. The compaction turn doesn't reset the stop's clock (`turn.rs`; the session isn't loaded again for it), so the agent stops at its next check. Compacting at the 10-minute stop
   instead was rejected: the cache still has 50 minutes and a reopen reads it, so the lossy summary would save
   nothing.
+  Being replaced by the rebase ([warm patch and rebase](cold-rebase.md#the-rule)): the same moment, also for a
+  pending change, with the latest instructions and servers, and an agent already stopped is started for it.
 - **Adopted agents** (`agent/bot/adopt.rs`): an agent the next host takes over keeps its last turn's end as its last
   use and start, so a host restart doesn't give it a new wait.
 - **Analytics**: `agent_retired` with `reason: idle` carries `timer` and `idle_minutes`.

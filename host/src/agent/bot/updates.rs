@@ -64,6 +64,7 @@ impl Actor {
             },
             Some(Incoming::Request(request)) => self.answer_outside_turn(request).await,
         }
+        self.hold_own_turn().await;
     }
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
@@ -266,10 +267,22 @@ impl Actor {
     }
 
     /// `Cmd::ShowAction`: Allow or Deny on a card, with what the action will do in its details. Its card's id.
-    pub(super) fn show_action(&mut self, title: &str, detail: &str, action: &str) -> anyhow::Result<String> {
-        anyhow::ensure!(self.turn.is_some(), "no turn is running, so nobody would wait on its approval card");
+    pub(super) fn show_action(
+        &mut self,
+        kind: &str,
+        title: &str,
+        detail: &str,
+        action: &str,
+    ) -> anyhow::Result<String> {
+        // Another computer's grant request belongs to no turn here: its card waits on its own.
+        let loose = crate::remote_work::requests::is_request(kind);
+        anyhow::ensure!(loose || self.turn.is_some(), "no turn is running, so nobody would wait on its approval card");
         let mut data = approval_card(title, detail);
         data["action"] = action.into();
+        data["actionKind"] = kind.into();
+        if loose {
+            return self.show_loose_card(title, data, action);
+        }
         let card = self.show_card(title, data).ok_or_else(|| anyhow::anyhow!("couldn't post its approval card"))?;
         // Before the call hears of it: an expiry from then on closes the card too.
         if let Err(e) = crate::actions::link_card(&self.hub, action, &card) {
@@ -280,10 +293,38 @@ impl Actor {
         Ok(card)
     }
 
+    /// A card that waits on no turn (another computer's grant request): it alerts the user, and makes an idle bot
+    /// read Needs you until it is answered; a running turn goes on as it was.
+    fn show_loose_card(&mut self, title: &str, data: Value, action: &str) -> anyhow::Result<String> {
+        let idle = self.turn.is_none();
+        let status = self.hub.runtime(&self.cfg.id);
+        let card = self.show_card(title, data).ok_or_else(|| anyhow::anyhow!("couldn't post its approval card"))?;
+        if !idle {
+            self.hub.set_runtime(&self.cfg.id, |r| {
+                r.status = status.status;
+                r.activity = status.activity;
+            });
+        }
+        crate::actions::link_card(&self.hub, action, &card)?;
+        self.loose_cards.insert(card.clone());
+        Ok(card)
+    }
+
     /// `Cmd::CardSettled`: an action's card no longer waits.
     pub(super) fn card_settled(&mut self, entry_id: &str) {
         if self.action_cards.remove(entry_id) {
             self.continue_when_answered();
+        }
+        if self.loose_cards.remove(entry_id)
+            && self.turn.is_none()
+            && self.loose_cards.is_empty()
+            && self.perms.is_empty()
+            && self.hub.runtime(&self.cfg.id).status == BotStatus::NeedsYou
+        {
+            self.hub.set_runtime(&self.cfg.id, |r| {
+                r.status = BotStatus::Idle;
+                r.activity.clear();
+            });
         }
     }
 
@@ -496,16 +537,18 @@ impl Actor {
 
     /// Persists streamed text at most every 300 ms (or immediately with `force`).
     pub(super) fn flush(&mut self, force: bool) {
-        let author = self.author().to_owned();
-        if let Seg::Open { kind, entry_id, buf, flushed, dirty } = &mut self.seg
+        if let Seg::Open { entry_id, buf, flushed, dirty, .. } = &mut self.seg
             && *dirty
             && (force || flushed.elapsed() >= Duration::from_millis(300))
         {
-            let data = match kind {
-                SegKind::Text => json!({"text": buf, "final": false, "author": author}),
-                SegKind::Thought => json!({"text": buf, "author": author}),
-            };
-            self.hub.set_entry(entry_id, &data);
+            // Only its text: what `Actor::add` marked it with (a held turn's level, its call) stays.
+            let saved = self.hub.edit_entry(entry_id, |e| {
+                e.data["text"] = buf.as_str().into();
+                Ok(true)
+            });
+            if let Err(error) = saved {
+                tracing::warn!(entry = %entry_id, error = format!("{error:#}"), "couldn't save streamed text");
+            }
             *flushed = Instant::now();
             *dirty = false;
         }

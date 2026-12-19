@@ -537,10 +537,10 @@ export interface ThreadAsk {
   held?: string
 }
 
-/** When Codync summarizes a bot's chat ahead of time: a preset, or at a size in tokens. */
 /** Where a setting's value comes from: `agent`, the user's own agent config (read-only in Codync). */
 export type SettingSource = 'agent'
 
+/** When Codync summarizes a bot's chat ahead of time: a preset, or at a size in tokens. */
 export type CompactionThreshold = 'early' | 'nearLimit' | 'off' | number
 
 /** The sizes a chat's window allows: `min`..`max` by `step` tokens, and the few a menu lists. */

@@ -407,6 +407,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
     This one follows *Compact while idle* rather than the threshold: under Auto too, once the context is over
     Early's 100k (or the size the user set).
+    Being replaced by the rebase, which also folds in what changed since the session opened
+    ([warm patch and rebase](../plans/cold-rebase.md#the-rule)).
 
   It runs as a hidden turn: dreaming first, then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose
   keep-list is its
@@ -415,7 +417,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   keep-list is also in the opening.
   A compaction queued behind another turn runs only if it is still due when its turn comes.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
-  reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
+  reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no end-of-turn compaction or rollover from the host, only the idle compaction of
+  *Compact while idle*; the harness compacts on its
   own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
   steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps idle compaction and
   the cold rollover away until the context reaches it. The bot's JSON carries `compaction`
@@ -430,8 +433,11 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   compacted twice. Claude Code's runs only in its own apps (not `-p` or the SDK), so Codync compacts there and turns
   Claude Code's `idleCompaction` off in the session `settings`, unless the user set it in their own settings. A value
   the user set in the agent's own config (Claude Code's `idleCompaction`, oh-my-pi's `compaction.idleEnabled`,
-  OpenCode's `experimental.idle_compaction`) is the setting's value: read at each start (`agent::idle_compaction`,
-  `idle.own.<bot>`), shown read-only with `idleCompactionFrom: "agent"` ("From your agent's settings").
+  OpenCode's `experimental.idle_compaction`, its inline `OPENCODE_CONFIG_CONTENT` first) is the setting's value: read
+  at each start (`agent::idle_compaction`, kept per bot, agent and login as `idle.own.<bot>.<agent>.<login>`, so a
+  fallback's reading never shows as the bot's own), shown read-only with `idleCompactionFrom: "agent"` ("From your
+  agent's settings"). A client sending the bot back as it got it (a `null` switch, or one `…From: "agent"`) leaves
+  the bot's own switch as it is (`hub::patch`).
 - **Keep the cache warm** (bot field `cacheWarming`, off by default and labelled recommended off; beside it, only for
   agents that send keep-warm pings of their own: pi, oh-my-pi, OpenCode, Factory Droid, Hermes, Devin;
   `codync_agent::warming`, `agent::warming`): pings spend usage to keep a cache the bot may never read again, and

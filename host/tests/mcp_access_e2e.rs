@@ -581,9 +581,18 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     let from = &asked.expect("the request")["data"]["fromThread"];
     assert_eq!((&from["taskId"], &from["app"]["label"]), (&json!(id), &json!("AppX")), "{from}");
     let read = |file: &str| std::fs::read_to_string(host.workspace(&bo).join(file)).unwrap_or_default();
+    // The mode Bo's side sessions (those asked something, not only handed conclusions) last switched to.
     let mode = || {
+        let json = |l: &str| serde_json::from_str::<Value>(l).expect("json");
+        let prompts = read("prompts.jsonl");
+        let sides: Vec<Value> = prompts
+            .lines()
+            .map(json)
+            .filter(|p| p["text"].as_str().is_some_and(|t| !t.contains("<conclusion from=")))
+            .map(|p| p["session"].clone())
+            .collect();
         let modes = read("modes.jsonl");
-        modes.lines().last().map(|l| serde_json::from_str::<Value>(l).expect("json")["mode"].clone())
+        modes.lines().rev().map(json).find(|m| sides.contains(&m["session"])).map(|m| m["mode"].clone())
     };
     assert_eq!(mode(), Some(json!("default")), "Bo's turn was held to X's rule for Bo, stricter than Mika's");
     assert!(read("prompts.jsonl").contains("AppX, an outside app the user connected"));
@@ -597,25 +606,26 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
         "accessLimit": "auto"});
     let launched = host.call("agentCall", call(&token, "thread_launch", args)).await;
     result(&host, launched["thread"]["taskId"].as_str().expect("a task id"), "Heard bot:").await;
-    let said = host.call("history", json!({"botId": conversation["id"]})).await;
-    let asked = |words: &str| {
-        let entries = said["entries"].as_array().expect("a list").iter();
-        let mut asked = entries.filter(|e| e["data"]["request"].is_object());
-        asked.find(|e| e["data"]["text"].as_str().is_some_and(|t| t.contains(words))).expect("the request").clone()
-    };
-    assert_eq!(asked("which queue?")["data"]["request"]["level"], "auto");
-    // Kept even at Allow: a request from elsewhere that keeps no level reads as Ask.
-    assert_eq!(asked("which cache?")["data"]["request"]["level"], "allow", "no limit of the app's own: Allow");
+    // The app's own limit is the floor of a conversation of its own, which holds every turn of Bo's side there.
+    let snapshot = host.snapshot().await;
+    let floored = snapshot["bots"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .any(|b| b["conversation"]["floor"] == "auto" && b["name"].as_str().is_some_and(|n| n.contains("AppX")));
+    assert!(floored, "a conversation floored at the app's limit");
+    assert_eq!(conversation["conversation"]["floor"], Value::Null, "the app's own talk with Bo keeps no floor");
 
     // Closed to X, Bo hears nothing; and its own bot is asked with ask_chat.
     rule(&host, "read").await;
-    let id = launch(&host, format!("BOTQ:{bo} secret;")).await;
+    // A word nothing else puts in Bo's prompts.
+    let id = launch(&host, format!("BOTQ:{bo} quokka-417;")).await;
     let refused = result(&host, &id, "Refused:").await;
     assert!(refused.contains("access rules don't let this thread's app message Bo"), "{refused}");
     let id = launch(&host, format!("BOTQ:{mika} hello;")).await;
     let own = result(&host, &id, "Refused:").await;
     assert!(own.contains("use ask_chat"), "{own}");
-    assert!(!std::fs::read_to_string(host.workspace(&bo).join("prompts.jsonl")).expect("read").contains("secret"));
+    assert!(!std::fs::read_to_string(host.workspace(&bo).join("prompts.jsonl")).expect("read").contains("quokka-417"));
 
     // A host restart cuts Bo's work off: the thread that waits for it hears so.
     rule(&host, "ask").await;

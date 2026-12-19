@@ -61,7 +61,9 @@ struct PanelMenus: View {
 
     /// Whether the bot has cache switches this place changes: the summarizing menu shows for them alone too. Not while a
     /// fallback runs (`locked`): they're the bot's own settings, changed in Settings.
-    private var switches: Bool {
+    private var switches: Bool { Self.showsSwitches(locked: locked, botSettings: botSettings, bot: bot) }
+
+    static func showsSwitches(locked: String?, botSettings: Binding<BotDraft>?, bot: Bot?) -> Bool {
         guard locked == nil, let botSettings, let bot else { return false }
         return !botSettings.wrappedValue.cacheSwitches(of: bot).isEmpty
     }

@@ -75,6 +75,8 @@ npm run idle-accounts               # the same list now (your wrangler login and
 npm run idle-accounts -- --delete   # deletes up to 20 now; only lists before IDLE_ACCOUNTS_DELETE_FROM
 ```
 
+A local Worker can't show who is idle. `[env.local]` has its own `CLERK_ISSUER`, so with the real dev key the run is refused; with the issuer set to the dev instance's it still refuses an empty D1, and with a few local accounts in it, it judges everyone else by Clerk's times alone, so people who only use the dev cloud look idle. Use such a run only to check the cron itself, never with `IDLE_ACCOUNTS=delete`; `npm run idle-accounts` gives the real list.
+
 It is a Worker cron and not a GitHub workflow because the dev database is already bound to that Worker: a workflow would need a Cloudflare token, which can't be limited to one database, in a public repository's CI.
 
 ## Local secrets

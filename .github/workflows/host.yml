@@ -130,6 +130,10 @@ jobs:
         run: |
           rustup toolchain install
           cargo build --release
+          # The oldest glibc the docs promise (docs/features/remote-screen.md).
+          NEEDS=$(objdump -T target/release/codync-screen | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
+          echo "codync-screen needs $NEEDS"
+          test "$(printf '%s\nGLIBC_2.34\n' "$NEEDS" | sort -V | tail -n 1)" = GLIBC_2.34
       - name: Package
         run: |
           NAME=codync-host-${{ matrix.name }}

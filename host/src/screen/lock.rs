@@ -220,7 +220,7 @@ pub(super) async fn take<'a>(hub: &'a Arc<Hub>, cfg: &BotConfig, read_only: bool
     Ok(Call { screen: &hub.screen, session: cfg.id.clone() })
 }
 
-/// Takes the computer for a bot of another computer (`session`, `<bot>@<its network key>`, shown as `name`), as
+/// Takes the computer for a bot of another computer (`session`, `<bot>/<chat>@<its network key>`, shown as `name`), as
 /// [`take`] does for a local turn. Its turn runs elsewhere, so here it is never live: its hold lapses
 /// [`AGENT_HOLD`] after its last call, or ends sooner when its home computer says its turn ended (`release`).
 pub(super) async fn take_from_elsewhere<'a>(

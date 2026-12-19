@@ -1,8 +1,9 @@
 //! Another computer's screen (the `screen` grant): `remote_screen_tools` and `remote_screen` at home become
 //! `screen_tools` / `screen` calls there, run by that computer's own computer use (`screen::computer_elsewhere`) under
-//! its computer lock, held per chat there (a bot's, or one of its threads') as `<bot>/<chat>@<home computer's key>`. Screenshots travel as the call's data, never inside its
-//! answer (one frame holds at most 1 MiB). When the bot's turn ends at home, a `screen_release` call gives that screen
-//! back at once; otherwise its hold lapses 20 s after the last call.
+//! its computer lock, held per chat there (a bot's, or one of its threads') as `<bot>/<chat>@<home computer's key>`.
+//! Screenshots travel as the call's data, never inside its answer (one frame holds at most 1 MiB). When the bot's turn
+//! ends at home, a `screen_release` call gives that screen back at once; otherwise its hold lapses 20 s after the last
+//! call.
 
 use super::files::{Answer, Data};
 use super::jobs::Owner;
@@ -38,8 +39,8 @@ pub async fn tools(hub: &Arc<Hub>, args: &Value) -> Answer {
     Answer::of(tools, String::new())
 }
 
-/// `screen {tool, args, looksOnly?, chat?}`: runs one while `still` holds (its caller hasn't cancelled it), its images moved into the answer's data
-/// (`{"type": "image", "mimeType", "dataLength"}` in their place, in order).
+/// `screen {tool, args, looksOnly?, chat?}`: runs one while `still` holds (its caller hasn't cancelled it), its images
+/// moved into the answer's data (`{"type": "image", "mimeType", "dataLength"}` in their place, in order).
 pub async fn run(
     hub: &Arc<Hub>,
     owner: &Owner,
@@ -70,8 +71,7 @@ pub async fn run(
 fn take_images(result: &mut Value) -> Vec<u8> {
     let mut data = Vec::new();
     for item in result["content"].as_array_mut().into_iter().flatten().filter(|i| i["type"] == "image") {
-        let bytes = item["data"].as_str().and_then(|d| B64.decode(d).ok());
-        let bytes = bytes.unwrap_or_default();
+        let bytes = item["data"].as_str().and_then(|d| B64.decode(d).ok()).unwrap_or_default();
         *item = json!({"type": "image", "mimeType": item["mimeType"], "dataLength": bytes.len()});
         data.extend(bytes);
     }
@@ -85,8 +85,7 @@ pub fn put_images(result: &mut Value, data: &[u8]) {
         let len = usize::try_from(item["dataLength"].as_u64().unwrap_or_default()).unwrap_or(usize::MAX);
         let Some(bytes) = data.get(at..at.saturating_add(len)) else { break };
         at += len;
-        *item = json!({"type": "image", "mimeType": item["mimeType"],
-            "data": B64.encode(bytes)});
+        *item = json!({"type": "image", "mimeType": item["mimeType"], "data": B64.encode(bytes)});
     }
 }
 

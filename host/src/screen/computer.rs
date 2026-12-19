@@ -134,7 +134,8 @@ fn recheck<'a>(hub: &Hub, bot: &str, call: super::lock::Call<'a>) -> Result<supe
 }
 
 /// A bot of another computer using this one's screen under its grant (`remote_work`): `session` is
-/// `<bot>@<its computer's network key>`, `name` how this computer's users see it ("lead on laptop").
+/// `<bot>/<chat>@<its computer's network key>` (`remote_work::screen::session`), `name` how this computer's users
+/// see it ("lead on laptop").
 pub struct Elsewhere<'a> {
     pub session: &'a str,
     pub name: &'a str,

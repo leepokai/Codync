@@ -10,8 +10,10 @@ use crate::LockExt;
 use crate::hub::Hub;
 use crate::network::calls::{Incoming, Op};
 use codync_network::IncomingCall;
+use futures::FutureExt as _;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
@@ -27,11 +29,13 @@ enum Needs {
     Some,
     Files,
     Shell,
+    Screen,
 }
 
 fn needs(op: Op) -> Needs {
     match op {
-        Op::Grants | Op::Revoke | Op::Request | Op::Granted => Needs::Nothing,
+        Op::Grants | Op::Revoke | Op::Request | Op::Granted | Op::ScreenRelease => Needs::Nothing,
+        Op::ScreenTools | Op::Screen => Needs::Screen,
         Op::Jobs => Needs::Some,
         Op::Read
         | Op::Write
@@ -100,6 +104,8 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
     let quiet = op == Op::Grants
         || op == Op::Granted
         || op == Op::Jobs
+        || op == Op::ScreenTools
+        || op == Op::ScreenRelease
         || (op == Op::Job && call.args["action"] != "stop")
         || (op == Op::Put && call.args["last"] != true && call.args["abort"] != true);
     let (served, failure, target) = match &outcome {
@@ -131,6 +137,7 @@ fn refusal(op: Op, grant: Option<&Grant>, bot: &str) -> Option<Outcome> {
         (_, None) => "any grant",
         (Needs::Files, Some(g)) if !g.files => "the files grant",
         (Needs::Shell, Some(g)) if !g.shell => "the shell grant",
+        (Needs::Screen, Some(g)) if !g.screen => "the screen grant",
         _ => return None,
     };
     let why = format!(
@@ -145,7 +152,7 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
     match op {
         Op::Grants => Outcome::Done(Answer::of(state_for(hub, &owner.computer_id, &owner.bot), "")),
         Op::Revoke => answered(revoke_own(hub, network, &owner.computer_id, &call.computer, &owner.bot).map(|()| {
-            jobs::recheck(hub, &owner.computer_id);
+            super::recheck(hub, &owner.computer_id);
             json!({})
         })),
         Op::Bash => {
@@ -167,6 +174,27 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
             tokio::spawn(async move { super::computers::asked_again(&hub, &computer_id, &bot).await });
             Outcome::Done(Answer::of(json!({}), ""))
         }
+        Op::ScreenTools => Outcome::Done(super::screen::tools(hub, &args).await),
+        Op::Screen => {
+            // A call its caller cancelled (or stopped waiting for) before or while it waited for the screen never acts:
+            // one already gone is seen here, as the watcher may not have run before the screen is taken.
+            let gone = Arc::new(AtomicBool::new(call.cancelled().now_or_never().is_some()));
+            let watch = tokio::spawn({
+                let (cancelled, gone) = (call.cancelled(), Arc::clone(&gone));
+                async move {
+                    cancelled.await;
+                    gone.store(true, Ordering::SeqCst);
+                }
+            });
+            let still = || !gone.load(Ordering::SeqCst) && !call.cancel_asked();
+            let ran = super::screen::run(hub, owner, &call.computer, &args, &still).await;
+            watch.abort();
+            match ran {
+                Ok(answer) => Outcome::Done(answer),
+                Err(error) => Outcome::Failed(format!("{error:#}")),
+            }
+        }
+        Op::ScreenRelease => answered(super::screen::release(hub, owner, &args).map(|()| json!({}))),
         Op::Worktree => {
             let inside = if args["action"] == "add" {
                 match Fence::new(&grant).place(&args, "path") {

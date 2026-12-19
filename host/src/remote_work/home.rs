@@ -1,6 +1,6 @@
 //! The home side of the `remote` tools (`remoteCall`): a bot's tool call made on the computer it names, its answer
 //! written for the model with the computer in front of every place (`vps:/srv/app`), so the two sides never blur
-//! ([keeping them apart](../../../docs/features/remote-computers.md#what-the-agent-sees)).
+//! ([keeping them apart](../../../docs/features/remote-computers.md#what-the-agent-is-told)).
 
 use super::computers::{self, Reach};
 use super::{copy, paths, tools};

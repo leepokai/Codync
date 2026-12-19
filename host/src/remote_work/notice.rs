@@ -2,7 +2,7 @@
 //! the start of a turn a warm patch (`<warm_patch kind="computers">`) when what it may do there changed since it was
 //! last told: a computer turned on or off for the bot, a grant or a folder changed, a computer came or went. Nothing
 //! is ever rewritten in place, so the session's cached prompt stays as it was
-//! ([what the agent sees](../../../docs/features/remote-computers.md#what-the-agent-sees)). It is read from the home
+//! ([what the agent is told](../../../docs/features/remote-computers.md#what-the-agent-is-told)). It is read from the home
 //! computer's cache of each computer's last answer (`computers`): starting a turn asks no one.
 
 use super::computers::{self, Row};

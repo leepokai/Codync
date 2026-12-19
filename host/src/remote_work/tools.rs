@@ -1,6 +1,6 @@
 //! The `remote` MCP server's tools: the same for every bot and every session, whatever is granted where (grants are
 //! checked when a tool is called), so turning a computer on or off never changes what the agent was given
-//! ([append-only](../../../docs/features/remote-computers.md#what-the-agent-sees)). They stay deferrable: no
+//! ([append-only](../../../docs/features/remote-computers.md#what-the-agent-is-told)). They stay deferrable: no
 //! `anthropic/alwaysLoad`; the `<computers>` block names them for an agent that searches for its tools.
 
 use serde_json::{Value, json};

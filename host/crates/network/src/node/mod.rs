@@ -61,6 +61,8 @@ struct Inner {
     /// the agent here that sent it. That computer's answer to that agent passes the rules.
     asked: Mutex<VecDeque<(String, EndpointId, String)>>,
     outbox: Mutex<Vec<outbox::Queued>>,
+    /// How the waiting letters whose sender waits to hear it went, newest kept ([`outbox`]).
+    went: Mutex<VecDeque<(String, outbox::Went)>>,
     inbox: mpsc::Sender<Message>,
     /// The open connection to each other computer, whichever side opened it ([`conns`]).
     conns: Mutex<HashMap<EndpointId, Connection>>,
@@ -107,6 +109,7 @@ impl Node {
             default_access: Mutex::new(rules::Access::Allow),
             asked: Mutex::default(),
             outbox: Mutex::default(),
+            went: Mutex::default(),
             inbox: tx,
             conns: Mutex::default(),
             dialing: Mutex::default(),
@@ -368,31 +371,32 @@ impl Node {
                 _ => bail!("{} gave an unexpected answer", name(&id)),
             };
         }
-        // After the letters still waiting for that computer, never before them: they go first, and while one still
-        // can't, this one waits with them. Once they went, it goes like any other, so a refusal still comes back here.
-        let _in_order = if self.inner.waits_for(id) {
-            let lane = self.inner.lane(id).lock_owned().await;
+        // After the letters still waiting for that computer, never before them: it joins them at once (so a newer one
+        // can't pass it, and Stop can still take it back), then waits its turn to send them, and hears how it went.
+        if self.inner.waits_for(id) {
+            let letter = envelope.id.clone();
+            self.inner.queue(id, envelope, true)?;
+            let _in_order = self.inner.lane(id).lock_owned().await;
             self.inner.drain(id).await;
-            if self.inner.waits_for(id) {
-                self.inner.queue(id, envelope)?;
-                return Ok(Sent::Queued);
-            }
-            Some(lane)
-        } else {
-            None
-        };
+            return match self.inner.went(&letter) {
+                Some(outbox::Went::Taken) => Ok(Sent::Delivered),
+                Some(outbox::Went::Refused(reason)) => bail!("{} refused it: {reason}", name(&id)),
+                // Still waiting (that computer is away again, or still starting), or taken back.
+                None => Ok(Sent::Queued),
+            };
+        }
         match self.inner.call(id, &Request::Deliver { envelope: envelope.clone() }).await {
             Ok(Response::Stored) => Ok(Sent::Delivered),
             Ok(Response::Refused { reason }) => bail!("{} refused it: {reason}", name(&id)),
             Ok(Response::Later { reason }) => {
                 tracing::debug!(to = %name(&id), reason, "queued for a computer that is starting");
-                self.inner.queue(id, envelope)?;
+                self.inner.queue(id, envelope, false)?;
                 Ok(Sent::Queued)
             }
             Ok(_) => bail!("{} gave an unexpected answer", name(&id)),
             Err(e) => {
                 tracing::debug!(to = %name(&id), error = format!("{e:#}"), "queued for a computer that is away");
-                self.inner.queue(id, envelope)?;
+                self.inner.queue(id, envelope, false)?;
                 Ok(Sent::Queued)
             }
         }

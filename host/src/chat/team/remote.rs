@@ -388,7 +388,7 @@ struct Asked<'a> {
     rule: &'a PeerRule,
     body: &'a str,
     /// The level the asking turn was held to, which opens the conversation at that floor (`Conversation::floor`).
-    floor: codync_network::Access,
+    floor: Access,
     /// The conversation it asked from.
     origin: Option<String>,
     /// The thread that asked, where the answer goes (`work::thread_reply`).
@@ -484,7 +484,7 @@ pub(super) fn to_local_session(
     // A session may never answer, so a thread doesn't wait for it; an answer that comes still goes to it.
     let asker = crate::chat::work::thread_reply::asking(hub, turn);
     let rule = PeerRule::Sender { from: crate::access::Sender::Session(to.address.clone()).word() };
-    let (address, floor) = (&to.address, codync_network::Access::Allow);
+    let (address, floor) = (&to.address, Access::Allow);
     let asked = Asked { source, id: &id, address, peer: address, rule: &rule, body: message, floor, origin, asker };
     let entry = open_request(hub, asked, session, hops).inspect_err(|_| failed())?;
     if let Err(error) = super::mailbox::post(hub, to, Mail::new(Some(&id), &from, message, None)) {
@@ -809,7 +809,7 @@ mod waiting_tests {
             peer: "Rev",
             rule: &rule,
             body: "look",
-            floor: codync_network::Access::Allow,
+            floor: Access::Allow,
             origin: None,
             asker: None,
         };

@@ -107,15 +107,12 @@ pub fn record(
     }
 }
 
-/// Drops the grants of computers no longer in a network this computer is in.
-pub fn prune(hub: &Hub) {
-    let members: Vec<(String, Vec<String>)> = hub
-        .network
-        .slots()
-        .iter()
-        .map(|s| (s.id.clone(), s.node.directory().iter().filter(|p| !p.me).map(|p| p.id.to_string()).collect()))
-        .collect();
-    for gone in grants::prune(hub, &members) {
+/// Drops the grants of `slot`'s computers no longer in its network, or (`slot` is `None`) all of network `network`'s
+/// when this computer left it.
+pub fn prune(hub: &Hub, network: &str, slot: Option<&crate::network::Slot>) {
+    let members: Option<Vec<String>> =
+        slot.map(|s| s.node.directory().iter().filter(|p| !p.me).map(|p| p.id.to_string()).collect());
+    for gone in grants::prune(hub, network, members.as_deref()) {
         tracing::info!(computer = gone.computer, "a computer left its network: its grants here went");
         crate::analytics::remote_grant_changed(hub, &grants::Changed { before: Some(gone), after: None });
     }

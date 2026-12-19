@@ -94,13 +94,14 @@ pub fn set(hub: &Hub, mut grant: Grant) -> Result<Changed> {
     Ok(Changed { before, after })
 }
 
-/// Drops the grants of computers no longer in their network (`members`: each network's id and the keys of its
-/// computers now). Answers the grants that went.
-pub fn prune(hub: &Hub, members: &[(String, Vec<String>)]) -> Vec<Grant> {
+/// Drops the grants of network `network`'s computers that are no longer in it (`members`: the keys of its computers
+/// now), or all of them when `members` is `None` (this computer left it). Grants of other networks stay: one still
+/// starting has no members to read yet. Answers the grants that went.
+pub fn prune(hub: &Hub, network: &str, members: Option<&[String]>) -> Vec<Grant> {
     let _one = CHANGING.locked();
     let (kept, gone): (Vec<Grant>, Vec<Grant>) = all(hub)
         .into_iter()
-        .partition(|g| members.iter().any(|(network, keys)| *network == g.network && keys.contains(&g.computer_id)));
+        .partition(|g| g.network != network || members.is_some_and(|keys| keys.contains(&g.computer_id)));
     if !gone.is_empty()
         && let Err(error) = hub.store.kv_set_json(KV, &kept)
     {
@@ -192,8 +193,13 @@ mod tests {
         let hub = crate::chat::calls::context::tests::hub();
         set(&hub, grant("k1", "lead")).expect("set");
         set(&hub, grant("k2", "lead")).expect("set");
-        let gone = prune(&hub, &[("home".into(), vec!["k2".into()])]);
+        set(&hub, Grant { network: "work".into(), ..grant("k3", "lead") }).expect("set");
+        let gone = prune(&hub, "home", Some(&["k2".into()]));
         assert_eq!(gone.iter().map(|g| g.computer_id.as_str()).collect::<Vec<_>>(), ["k1"]);
         assert!(of(&hub, "k1", "lead").is_none() && of(&hub, "k2", "lead").is_some());
+        assert!(of(&hub, "k3", "lead").is_some(), "another network's grants stay, also while it starts");
+        let left = prune(&hub, "home", None);
+        assert_eq!(left.len(), 1, "leaving a network drops its grants");
+        assert!(of(&hub, "k3", "lead").is_some());
     }
 }

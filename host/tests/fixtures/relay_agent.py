@@ -6,6 +6,10 @@ otherwise it answers "<name> answered", after editing `<name>.txt` while `<name>
 replaced). While `<name>.refusal` exists, every prompt answers `refusal` with the file's text as
 `_meta["codebuddy.ai/errorMessage"]`, the way CodeBuddy's CLI reports an error (an empty file: a plain refusal).
 While `<name>.quota` exists, every prompt streams Antigravity's quota notice as text and answers `refusal`.
+While `<name>.agy_quota` exists, every prompt streams `agy acp`'s `\n⚠ Individual quota reached... Resets in 3h50m12s.\n`
+chunk and answers `end_turn`; while `<name>.agy_quota_mid` exists, it edits `a.txt` and streams a progress note first,
+then streams `\n⚠ Individual quota reached... Resets in 3h35m26s.\n` and answers `end_turn`; while `<name>.agy_quota_prose`
+exists, it streams the same chunk in the middle of a reply discussing the bug and answers `end_turn`.
 While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.
 While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34) ends a turn whose model request
 failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
@@ -95,6 +99,24 @@ for line in sys.stdin:
             for text in ["Usage Limit Reached", "\nYou have reached your current quota for this period."]:
                 update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
             send({"id": message["id"], "result": {"stopReason": "refusal"}})
+        elif os.path.exists(f"{NAME}.agy_quota"):
+            notice = "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n"
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": notice}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        elif os.path.exists(f"{NAME}.agy_quota_mid"):
+            diff = {"type": "diff", "path": "a.txt", "oldText": "", "newText": "wip\n"}
+            tool = {"toolCallId": "m1", "title": "Edit a.txt", "kind": "edit", "status": "completed", "content": [diff]}
+            update(sid, {"sessionUpdate": "tool_call", **tool})
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "CI checks still running."}})
+            notice = "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h35m26s.\n"
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": notice}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        elif os.path.exists(f"{NAME}.agy_quota_prose"):
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The error was:"}})
+            notice = "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n"
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": notice}})
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "This reply only quotes it."}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
         elif os.path.exists(f"{NAME}.refusal"):
             with open(f"{NAME}.refusal", encoding="utf-8") as f:
                 error = f.read()

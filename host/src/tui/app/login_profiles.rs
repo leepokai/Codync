@@ -68,16 +68,41 @@ impl App {
         next
     }
 
-    /// What the field steps through: the default login profile (`None`), then the login profiles a bot can run on. One
-    /// that isn't signed in can't run a bot; the bot's own stays listed so the field shows it.
-    fn login_profile_choices(&self, f: &Form) -> Vec<Option<String>> {
-        let login_profiles = self.login_profiles(&f.backend).unwrap_or_default().iter();
-        let usable = login_profiles.filter(|a| a["signedIn"] == true || a["id"].as_str() == f.login_profile.as_deref());
-        std::iter::once(None).chain(usable.map(|a| a["id"].as_str().map(str::to_owned))).collect()
+    /// Whether agent `backend`'s default login (the one the computer already has) is there to run on: the host says; an
+    /// older one doesn't, so any not known to be signed out is.
+    fn has_default_login(&self, backend: &str) -> bool {
+        self.backends
+            .iter()
+            .find(|b| b["id"] == backend)
+            .is_none_or(|b| b["defaultLogin"].as_bool().unwrap_or(b["signedIn"] != false))
+    }
+
+    /// Agent `backend`'s logins to run on: its default one (`None`) while it's there, then its signed-in login profiles.
+    pub(super) fn logins(&self, backend: &str) -> Vec<Option<String>> {
+        let login_profiles = self.login_profiles(backend).unwrap_or_default().iter().filter(|a| a["signedIn"] == true);
+        self.has_default_login(backend)
+            .then_some(None)
+            .into_iter()
+            .chain(login_profiles.filter_map(|a| a["id"].as_str()).map(|id| Some(id.to_owned())))
+            .collect()
+    }
+
+    /// [`Self::logins`] with `on`, the login in use, even once it can't run: it stays listed so its field shows it.
+    pub(super) fn logins_with(&self, backend: &str, on: Option<&str>) -> Vec<Option<String>> {
+        let mut logins = self.logins(backend);
+        if !logins.iter().any(|l| l.as_deref() == on) {
+            logins.push(on.map(str::to_owned));
+        }
+        logins
+    }
+
+    /// The login a switch to agent `backend` starts on: its default one, or its first login profile where that isn't there.
+    pub(in crate::tui) fn first_login(&self, backend: &str) -> Option<String> {
+        self.logins(backend).into_iter().next().flatten()
     }
 
     pub(super) fn cycle_login_profile(&self, f: &mut Form, d: isize) {
-        let choices = self.login_profile_choices(f);
+        let choices = self.logins_with(&f.backend, f.login_profile.as_deref());
         let i = choices.iter().position(|c| *c == f.login_profile).unwrap_or(0);
         f.login_profile.clone_from(&choices[cycle(i, d, choices.len())]);
     }
@@ -159,6 +184,26 @@ mod tests {
         let f = press(&mut app, f, KeyCode::Left);
         let f = press(&mut app, f, KeyCode::Tab);
         assert_eq!((f.backend.as_str(), f.current()), ("claude", Field::LoginProfile));
+    }
+
+    #[tokio::test]
+    async fn the_agent_field_steps_only_through_agents_with_a_login_and_the_bots_own() {
+        let mut app = test_app();
+        let work = json!([{"id": "w", "name": "Work", "signedIn": true}]);
+        app.backends = vec![
+            json!({"id": "claude", "available": true, "installed": true, "defaultLogin": true}),
+            json!({"id": "kiro", "available": true, "installed": true, "signedIn": false, "defaultLogin": false, "loginProfiles": work}),
+            json!({"id": "dirac", "available": true, "registry": "dirac", "defaultLogin": false}),
+        ];
+        assert_eq!(app.agent_choices("claude"), ["claude", "kiro"], "no login: not listed");
+        assert_eq!(app.agent_choices("dirac"), ["claude", "kiro", "dirac"], "the one in use stays");
+        let f = editor(&mut app, &json!({"id": "b", "name": "B", "backend": "claude"}), Field::Agent);
+        let f = press(&mut app, f, KeyCode::Right);
+        assert_eq!((f.backend.as_str(), f.login_profile.as_deref()), ("kiro", Some("w")), "on the login it has");
+        assert_eq!(app.logins_with("kiro", Some("w")), [Some("w".to_owned())], "its default login isn't there");
+        assert_eq!(app.logins_with("dirac", None), [None], "never empty for the login in use");
+        let f = press(&mut app, f, KeyCode::Right);
+        assert_eq!((f.backend.as_str(), f.login_profile.as_deref()), ("claude", None));
     }
 
     #[tokio::test]

@@ -326,7 +326,7 @@ export async function holdTask(page: Page, botId: string, title: string) {
 }
 
 type LoginProfile = { id: string; kind: 'account' | 'apiKey'; name: string | null; signedIn: boolean; vars: string[] }
-export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null; name?: string | null }; agentMcp?: boolean }
+export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; available?: boolean; curated?: boolean; defaultLogin?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null; name?: string | null }; agentMcp?: boolean }
 
 /** The agents the sandbox host knows, as its `hello` lists them. */
 export async function agents(page: Page) {
@@ -470,6 +470,23 @@ export async function signedInAccount(page: Page, agent: Agent, label: string, m
   await finishStandInSignIn(page)
   await expect(row).toContainText('Signed in')
   return id
+}
+
+/** An API key login profile of agent `backend` on a made-up variable: the agent pickers list it, whatever this computer has.
+ *  The window reads the agents when it connects, not when another client changes them, so it is loaded again. */
+export async function keyedLogin(page: Page, backend: string, name: string) {
+  const { loginProfile } = await api<{ loginProfile: LoginProfile }>(page, 'addLoginProfile', { backend, kind: 'apiKey' })
+  await api(page, 'renameLoginProfile', { backend, loginProfile: loginProfile.id, name })
+  await api(page, 'setLoginProfileKeys', { loginProfile: loginProfile.id, vars: { E2E_MADE_UP_KEY: 'made-up-e2e-value' } })
+  await page.reload()
+  return loginProfile.id
+}
+
+/** Two agents outside `chain` a fallback can run on, each with a login ([`keyedLogin`]): CI's computers have none of their
+ *  own. Puts the made login profiles' ids in `made`, for the spec to drop. */
+export async function twoMoreAgents(page: Page, chain: string[], made: string[]) {
+  const more = (await agents(page)).filter((b) => b.available && !chain.includes(b.id)).slice(0, 2)
+  for (const agent of more) made.push(await keyedLogin(page, agent.id, 'E2E key'))
 }
 
 /**

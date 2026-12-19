@@ -69,7 +69,7 @@ pub(super) fn crosses_turbo(before: &BotConfig, after: &BotConfig) -> bool {
 }
 
 /// How long a running turn's switch to a mode the user just picked may hold the actor (`Actor::mode_changed`).
-const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
+pub(super) const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
 
 use crate::chat::team::ceiling_of as ceiling;
 

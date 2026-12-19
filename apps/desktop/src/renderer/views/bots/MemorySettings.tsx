@@ -6,6 +6,7 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import type { BotStore } from '../../store/bot-store'
 import type { AgentModels } from '@shared/agent-models'
+import { dreamLogin } from '@shared/fallbacks'
 import type { Backend, Bot, Fallback } from '@shared/models'
 import { AgentIcon } from '../../components/AgentIcon'
 import { AgentStepRow } from './AgentStepRow'
@@ -67,8 +68,10 @@ export function DreamSettings({ bot }: { bot: Bot }) {
   const pick = (backend: string, loginProfile: string | null): Fallback => ({
     backend, loginProfile, model: backends.find((b) => b.id === backend)?.cheapest ?? null, modelOptions: {},
   })
-  // The bot's own agent and login, else (a custom command, which the apps can't pick) the first agent on the computer.
-  const start = () => own ? pick(own.id, bot.loginProfile ?? null) : pick(backends.find((b) => b.available)?.id ?? bot.backend, null)
+  const start = () => {
+    const on = dreamLogin(bot, backends)
+    return on ? pick(on.backend, on.loginProfile ?? null) : null
+  }
   const agentChoices = [{ id: 'follow', label: 'Same as this bot' }, { id: 'pick', label: 'Pick one' }]
   const rules = [
     { id: 'same' as const, label: 'Same as the bot' },

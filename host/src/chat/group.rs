@@ -248,7 +248,8 @@ async fn ask_member(
         }
     };
     let members = members(hub, group);
-    let (prompt, shown) = ask(hub, group, &members, member, lane, (fresh, what.hold), what.lead.as_deref())?;
+    // What it reads may raise its hold: worked out as its turn starts ([`refresh`]), from what is unread then.
+    let (prompt, shown, _) = ask(hub, group, &members, member, lane, (fresh, what.hold), what.lead.as_deref())?;
     asked.insert(member.id.clone(), shown);
     let (reply, answer) = oneshot::channel();
     let kind = what.kind;
@@ -393,12 +394,26 @@ pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
     let group = group(hub, &turn.lane.chat)?;
     let members = members(hub, &group);
     let me = members.iter().find(|m| m.id == me).ok_or_else(|| anyhow!("no longer in the group"))?;
-    (turn.prompt, turn.shown) =
+    (turn.prompt, turn.shown, turn.asked.hold) =
         ask(hub, &group, &members, me, &turn.lane, (turn.fresh, turn.asked.hold), turn.asked.lead.as_deref())?;
     if turn.asked.kind == TurnKind::Room {
         turn.answers = answers(&since_last_user_message(hub, &turn.lane)?);
     }
     Ok(())
+}
+
+/// `hold` made as strict as every message in `lines`, which a side session is about to read, and those they quote: it
+/// reads all their words, so its turn is held as each one is.
+fn raised(hub: &Hub, lines: &[Entry], hold: Hold) -> Hold {
+    let quotes = lines.iter().filter_map(|e| hub.store.entry(e.data["replyTo"]["id"].as_str()?));
+    lines.iter().map(held_at).chain(quotes.map(|e| held_at(&e))).fold(hold, |h, at| h.joined(Hold::message(at)))
+}
+
+/// The messages in `lane` a turn of `me`'s shows: those since it last spoke; a `fresh` session, which knows nothing of
+/// the room yet, reads the recent ones, said by it or not.
+fn unread(hub: &Hub, lane: &Lane, me: &str, fresh: bool) -> Result<Vec<Entry>> {
+    let seen = if fresh { 0 } else { hub.store.last_spoke(lane, me) };
+    hub.store.messages_after(lane, seen, HISTORY_LINES)
 }
 
 pub(super) fn group(hub: &Hub, id: &str) -> Result<BotConfig> {
@@ -416,9 +431,11 @@ fn ask(
     lane: &Lane,
     (fresh, hold): (bool, Hold),
     lead: Option<&str>,
-) -> Result<(String, i64)> {
+) -> Result<(String, i64, Hold)> {
     let shown = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
-    Ok((member_prompt(hub, group, members, me, lane, (fresh, hold), lead)?, shown))
+    let lines = unread(hub, lane, &me.id, fresh)?;
+    let hold = if group.conversation.is_some() { raised(hub, &lines, hold) } else { hold };
+    Ok((member_prompt(hub, group, members, me, lane, (&lines, hold), lead), shown, hold))
 }
 
 /// The skills any of the group's members has on: what a `/<id>` in the room can ask for.
@@ -555,9 +572,9 @@ fn member_prompt(
     members: &[BotConfig],
     me: &BotConfig,
     lane: &Lane,
-    (fresh, hold): (bool, Hold),
+    (lines, hold): (&[Entry], Hold),
     lead: Option<&str>,
-) -> Result<String> {
+) -> String {
     let peers: Vec<&BotConfig> = members.iter().filter(|m| m.id != me.id).collect();
     let away = group.conversation.as_ref().and_then(|c| c.peer.as_ref());
     let peer_names = if let Some(peer) = away {
@@ -582,18 +599,17 @@ fn member_prompt(
     let calls = if group.conversation.is_some() {
         format!(
             "This is your conversation with {peer_names}: its requests to you arrive here, and anything you send it \
-             with message_bot answers the open one. @-mentions call no one here."
+             with message_bot answers the open one. @-mentions call no one here. {}",
+            crate::chat::team::conclusion::ask()
         )
     } else {
         "After this round, only the participants someone @-mentions answer again: @-mention another participant when \
          you need their answer or action, and only then."
             .to_owned()
     };
-    // A conversation with a less trusted computer doesn't hear the user's own chat, nor does a turn on words from
-    // elsewhere that came in where it is (an answer to a request this bot sent on from here).
-    let limited = hold.away || crate::chat::team::conversation::limited(&hub.store, group);
-    // Two bots of the user's help each other from what they know; a room, or a stranger's computer, gets none of it.
-    let private = if group.conversation.is_some() && !limited {
+    // A conversation's side session is a fork of the bot's own chat whatever the other side's level: it may answer
+    // from it (docs/plans/conversations.md#who-talks-from-where). A room gets none of it.
+    let private = if group.conversation.is_some() {
         "You may answer from what you know of your own chat with the user: share what a request needs of it and no \
          more, even where something else calls that chat private."
     } else {
@@ -612,25 +628,24 @@ fn member_prompt(
     out.push(String::new());
 
     let spoke = hub.store.last_spoke(lane, &me.id);
-    if !limited && let Some(snapshot) = chats::snapshot(hub, me, spoke) {
+    if let Some(snapshot) = chats::snapshot(hub, me, spoke) {
         out.push(snapshot);
         out.push(String::new());
     }
-    // A new session knows nothing of the room yet: it reads the recent lines, said by it or not.
-    let seen = if fresh { 0 } else { spoke };
-    let lines = hub.store.messages_after(lane, seen, HISTORY_LINES)?;
     let room = Element::new(Tag::GroupChat).attr("name", &group.name).attr("with", &peer_names);
     let room = if lines.is_empty() {
         room.ours("No new messages in the room since your last turn.")
     } else {
-        let withheld = lines.iter().filter(|e| !covers(hold, e)).count();
+        // A side session reads every word of its conversation: its turn is held as strictly as each ([`raised`]).
+        let reading = group.conversation.is_none().then_some(hold);
+        let withheld = lines.iter().filter(|e| !covers(reading, e)).count();
         if withheld > 0 {
-            let properties = serde_json::json!({"count": withheld, "conversation": group.conversation.is_some()});
+            let properties = serde_json::json!({"count": withheld});
             let properties = properties.as_object().cloned().unwrap_or_default();
             crate::analytics::capture(hub, crate::analytics::Event::RoomWordsWithheld, properties);
         }
         let room = room.ours("New messages in the room (oldest first):");
-        lines.iter().fold(room, |room, e| room.child(&line(hub, group, e, me, hold)))
+        lines.iter().fold(room, |room, e| room.child(&line(hub, group, e, me, reading)))
     };
     out.push(room.to_string());
     out.push(String::new());
@@ -655,24 +670,32 @@ fn member_prompt(
             me.name
         )),
     }
-    Ok(out.join("\n"))
+    out.join("\n")
 }
 
 /// What a turn reads of a room message held further than it: that it is there, never its words, which wait for a turn
 /// held as strictly.
 const WITHHELD: &str = "(A message held to a lower level by the user's access rules: it gets a turn of its own.)";
 
-/// Whether a turn held by `hold` may read the words of room message `e`: held as strictly, and kept from messaging on
-/// where they came from elsewhere.
-fn covers(hold: Hold, e: &Entry) -> bool {
-    use crate::chat::team::conversation::{from_elsewhere, held};
+/// Whether a room turn held by `reading` (none: a side session, which reads all of its conversation) may read the
+/// words of room message `e`: held as strictly as the turn that wrote it ([`held_at`]).
+fn covers(reading: Option<Hold>, e: &Entry) -> bool {
+    let Some(hold) = reading else { return true };
     let access = hold.access();
-    crate::access::stricter(held(&e.data), access) == access && (hold.away || !from_elsewhere(&e.data))
+    crate::access::stricter(held_at(e), access) == access
+}
+
+/// The level room message `e` is held to: that of the turn that wrote it; a word this host doesn't know is Ask.
+fn held_at(e: &Entry) -> codync_network::Access {
+    use crate::access::Level;
+    use codync_network::Access;
+    let word = e.data[crate::chat::work::level::FIELD].as_str();
+    word.map_or(Access::Allow, |w| Level::parse(w).map_or(Access::Ask, Level::ceiling))
 }
 
 /// What the user's message `e` quotes (`replyTo`), as a turn held by `hold` reads it: of a message held further,
 /// that it is there ([`WITHHELD`]).
-fn quoted(hub: &Hub, e: &Entry, hold: Hold) -> serde_json::Value {
+fn quoted(hub: &Hub, e: &Entry, hold: Option<Hold>) -> serde_json::Value {
     let quote = &e.data["replyTo"];
     match quote["id"].as_str().and_then(|id| hub.store.entry(id)).filter(|of| !covers(hold, of)) {
         Some(of) => crate::chat::replies::quote_of(&of.id, quote["author"].as_str().unwrap_or_default(), WITHHELD),
@@ -682,7 +705,7 @@ fn quoted(hub: &Hub, e: &Entry, hold: Hold) -> serde_json::Value {
 
 /// A room line: a `<room_message>` with its message's id, which `send_message` and `send_file` take as `reply_to`,
 /// and who said it (`user`, a participant, or `… (you)`); words `hold` doesn't cover show as [`WITHHELD`].
-fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, hold: Hold) -> Element {
+fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, hold: Option<Hold>) -> Element {
     let text = if covers(hold, e) { e.data["text"].as_str().unwrap_or_default() } else { WITHHELD };
     let reacted = crate::chat::reactions::describe(hub, e);
     let message = Element::new(Tag::RoomMessage).attr("id", &e.id);

@@ -60,6 +60,12 @@ pub struct Conversation {
     /// the cloud assistant): the group's only member is then this computer's bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<Peer>,
+    /// The level a held side session carried when it opened this conversation: every turn of its other side is held
+    /// at least this strictly. Written once at the open (or by `store::schema`, for one an older host opened), never
+    /// raised; a conversation with a floor is its own row
+    /// (docs/plans/conversations.md#sending-on-from-a-held-side-session).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor: Option<crate::access::Level>,
 }
 
 /// An agent elsewhere, as a conversation names it: its entries' `author` is `id`.
@@ -67,6 +73,29 @@ pub struct Conversation {
 pub struct Peer {
     pub id: String,
     pub name: String,
+    /// How this computer's access rules name it, read again at each turn of the bot's side session; none (a row an
+    /// older host made, until its next request) reads as Ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<PeerRule>,
+}
+
+/// Who a peer is to this computer's access rules.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PeerRule {
+    /// An agent on another computer of a network, and the cloud assistant's client when it wrote through it (empty
+    /// from an older computer, which names none).
+    #[serde(rename_all = "camelCase")]
+    Computer {
+        network: String,
+        computer: String,
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cloud: Option<String>,
+    },
+    /// An outside app, a coding agent's session or a cloud assistant here, by its rows' `from` word
+    /// (`access::Sender::word`).
+    Sender { from: String },
 }
 
 /// A bot's answer about one project's agent config (`BotConfig::project_settings`).

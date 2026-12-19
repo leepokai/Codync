@@ -200,6 +200,10 @@ pub enum Event {
     /// A turn failed where the chain couldn't move on for Codync's own lack (`cause`): nothing of the turn to send
     /// again, or a turn of the agent's own that didn't say why it failed.
     FallbackMissed,
+    /// The line of a move to the bot's next agent couldn't say why it left the one before (`tell_switch`).
+    FallbackReasonMissing,
+    /// A thread found at host start on fallbacks its bot no longer has (`chat::work::align_threads`, which fixes it).
+    ThreadFallbacksStale,
     /// The user picked an agent, login or model in a bot chat's message box (`setChatModel`, `chat::chat_model`):
     /// `agent`, and `onFallback` when the bot ran on a fallback then.
     ChatModelPicked,
@@ -319,6 +323,18 @@ pub enum Event {
     /// A bot's session in a two-bot conversation opened (`start`: [`ConversationStart`](super::ConversationStart),
     /// `agent`).
     ConversationSessionStarted,
+    /// A conversation between two sides opened (`kind`: `bot_bot`; `other`: `local`, `computer`, `app`, `session`,
+    /// `cloud`; `level`: what its first side session runs at) (`team::conversation::between`).
+    ConversationStarted,
+    /// A conversation settled and a side handed its conclusion home (`kind`, `level`, `conclusion`: `written`,
+    /// `last_message`) (`team::conclusion`).
+    ConversationSettled,
+    /// A home session's turn read the conclusions handed to it (`home`: `chat`; `level`).
+    ConclusionRead,
+    /// A conversation settled and its side had nothing to hand home (`kind`): must stay rare (Bug fixes dashboard).
+    ConclusionLost,
+    /// A side session's turn began (`kind`, `level`, `round`: 1, 2, 3, `4-9`, `10+`; `by`: `message`, `user`, `self`).
+    ConversationTurn,
     /// `message_bot` was refused because too many requests already waited to start (`queue`:
     /// `chat::team::requests::Full`, `agent`).
     BotMessageQueueFull,
@@ -514,12 +530,9 @@ pub enum Event {
     /// (`spoke`, `silent`, `failed`, `dropped`, `left`), `fellBack` (a report that went to the bot's own chat
     /// instead), `asked` (the members its words @-mentioned, each asked once).
     GroupSpoke,
-    /// A turn in a room was shown that messages held further than it are there, not their words (`count`,
-    /// `conversation`: two bots' conversation) (`group::member_prompt`).
+    /// A turn in a room was shown that messages held further than it are there, not their words (`count`)
+    /// (`group::member_prompt`).
     RoomWordsWithheld,
-    /// A request from elsewhere kept no level, so a host restart held its turn as Ask (`step`: `request`, `answer`)
-    /// (`team::restart`).
-    HeldLevelLost,
     /// A bot called `message_bot` in a group chat, which refused it (it @-mentions there instead).
     GroupMessageBotRefused,
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
@@ -691,6 +704,14 @@ pub enum Event {
     NetworkChanged,
     /// A network step failed (`NetworkStage`): starting a node, a letter, or a `network*` call.
     NetworkFailed,
+    /// Stop took back a request still waiting for a computer that is away, so it never went.
+    NetworkLetterTakenBack,
+    /// A bot's tool called another of the user's computers (`network::calls::ask`): `op`, `outcome`, how long, how much.
+    RemoteCall,
+    /// Another computer's call was answered here (`remote_work`): `op`, `outcome`, `sandboxed`.
+    RemoteCallServed,
+    /// What a bot of another computer may do here changed (`remote_work::grants`): which grants, how many folders.
+    RemoteGrantChanged,
     /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
     /// A session opened on its agent's default model, the bot's stored one being refused and no longer listed; the
@@ -837,6 +858,8 @@ impl Event {
             Self::TurnFinished => "turn_finished",
             Self::AgentFellBack => "agent_fell_back",
             Self::FallbackMissed => "fallback_missed",
+            Self::FallbackReasonMissing => "fallback_reason_missing",
+            Self::ThreadFallbacksStale => "thread_fallbacks_stale",
             Self::ChatModelPicked => "chat_model_picked",
             Self::AgentReturned => "agent_returned",
             Self::FallbackFlapped => "fallback_flapped",
@@ -888,6 +911,11 @@ impl Event {
             Self::BotRoundsLimited => "bot_rounds_limited",
             Self::ConversationMessaged => "conversation_messaged",
             Self::ConversationSessionStarted => "conversation_session_started",
+            Self::ConversationStarted => "conversation_started",
+            Self::ConversationTurn => "conversation_turn",
+            Self::ConversationSettled => "conversation_settled",
+            Self::ConclusionRead => "conclusion_read",
+            Self::ConclusionLost => "conclusion_lost",
             Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
@@ -967,7 +995,6 @@ impl Event {
             Self::GroupTurnLimited => "group_turn_limited",
             Self::GroupSpoke => "group_spoke",
             Self::RoomWordsWithheld => "room_words_withheld",
-            Self::HeldLevelLost => "held_level_lost",
             Self::GroupMessageBotRefused => "group_message_bot_refused",
             Self::BackgroundWaited => "background_waited",
             Self::DevServerStarted => "dev_server_started",
@@ -1066,6 +1093,10 @@ impl Event {
             Self::NetworkJoined => "network_joined",
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
+            Self::NetworkLetterTakenBack => "network_letter_taken_back",
+            Self::RemoteCall => "remote_call",
+            Self::RemoteCallServed => "remote_call_served",
+            Self::RemoteGrantChanged => "remote_grant_changed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::BotModelDropped => "bot_model_dropped",
             Self::QueuedMessageRestored => "queued_message_restored",

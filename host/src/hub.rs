@@ -70,9 +70,17 @@ pub struct Runtime {
     /// What a thread's agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): its task waits
     /// on it.
     pub background: Vec<BackgroundTask>,
+    /// When the turn that ended last began ([`Hub::mark_turn_ended`]).
+    pub(crate) ended: Option<i64>,
 }
 
 impl Runtime {
+    /// Whether the turn the status still shows has ended: what it came to goes out before the status changes, so who
+    /// reads it may look meanwhile.
+    pub fn turn_ended(&self) -> bool {
+        self.ended.is_some() && self.ended == self.started_at
+    }
+
     /// Whether a turn runs: working, or waiting on the user within it. A chat whose turn ended with its card open
     /// needs the user too, with no turn running (`started_at` cleared).
     pub fn turn_runs(&self) -> bool {
@@ -177,6 +185,8 @@ pub struct Hub {
     pub groups: crate::chat::group::Rooms,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
+    /// What the sides of conversations that haven't settled yet last said (`chat::team::conclusion`).
+    pub(crate) unsettled: crate::chat::team::conclusion::Unsettled,
     /// The user's other computers (codync-network), once this one is in a network.
     pub network: crate::network::Network,
     /// Requests this computer's bots sent to bots on the other computers, until they're answered.
@@ -280,6 +290,7 @@ impl Hub {
             work: crate::chat::work::Work::default(),
             groups: crate::chat::group::Rooms::default(),
             conversations: Mutex::new(()),
+            unsettled: crate::chat::team::conclusion::Unsettled::default(),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
             assistant: crate::chat::team::assistant::Replies::default(),
@@ -347,6 +358,7 @@ impl Hub {
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
         crate::chat::team::restart::restore(self);
+        crate::chat::team::conclusion::restore(self);
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);
         crate::workflows::start(self);
@@ -603,6 +615,14 @@ impl Hub {
 
     pub fn runtime(&self, id: &str) -> Runtime {
         self.runtime.locked().get(id).cloned().unwrap_or_default()
+    }
+
+    /// `id`'s running turn ended, though its status shows it until its end is written down. Marked before anything it
+    /// came to goes out ([`Runtime::turn_ended`]).
+    pub fn mark_turn_ended(&self, id: &str) {
+        if let Some(runtime) = self.runtime.locked().get_mut(id) {
+            runtime.ended = runtime.started_at;
+        }
     }
 
     /// The runtimes of the bots whose id `keep` picks, with their ids.

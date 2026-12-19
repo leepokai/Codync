@@ -36,7 +36,16 @@ test('a chat or a new thread runs on installed agents and signed-in logins, and 
   assert.deepEqual(keys({ backend: 'gemini' }), ['claude/w', 'gemini/'])
   assert.deepEqual(keys({ backend: 'claude', loginProfile: 'x' }), ['claude/w', 'claude/x'])
   assert.deepEqual(keys({ backend: 'kiro' }), ['claude/w', 'kiro/'])
-  assert.deepEqual(keys({ backend: 'claude', loginProfile: 'w' }, false), ['claude/w', 'gemini/'])
+  assert.deepEqual(keys({ backend: 'claude', loginProfile: 'w' }, false), ['claude/w'])
+})
+
+test('an agent without a login has no seat, unless it is the one in use', () => {
+  const dirac = agent('dirac', { defaultLogin: false, loginProfiles: [] })
+  const keyed = agent('goose', { available: false, defaultLogin: false, loginProfiles: [{ id: 'k', kind: 'apiKey', name: 'Key', signedIn: true }] })
+  const keys = (backend: string) => loginSeats({ backends: [claude, dirac, keyed], on: { backend }, tr, pick: () => {} }).map((s) => s.key)
+  assert.deepEqual(keys('claude'), ['claude/', 'claude/w', 'goose/k'])
+  assert.deepEqual(keys('dirac'), ['claude/', 'claude/w', 'dirac/', 'goose/k'])
+  assert.deepEqual(readySeats({ backends: [claude, dirac], on: { backend: 'claude' }, tr, pick: () => {}, profiles: false }).map((s) => s.key), ['claude/'])
 })
 
 test('an agent that is not installed says so', () => {

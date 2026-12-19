@@ -1,11 +1,13 @@
-//! A two-bot conversation's session begins as a fork of the bot's own chat (`session/fork`), so the bot answers
-//! knowing what it has been doing. Groups of any other kind start new, and so does a conversation whose other side
-//! this computer doesn't fully trust: the copy would put the user's chat within its reach.
+//! A conversation's side session begins as a fork of the bot's own chat (`session/fork`), so the bot answers knowing
+//! what it has been doing, whatever level the other side is at: the user decided the shared prefix (and its prompt
+//! cache) is worth that a less-trusted side may hear of the chat (docs/plans/conversations.md#who-talks-from-where).
+//! Groups of any other kind start new. The side session runs every turn at the level its conversation reads from the
+//! rules ([`Actor::side_hold`]).
 
 use super::Actor;
 use crate::analytics::{self, ConversationStart};
 use crate::chat::group::chats;
-use crate::chat::team::conversation;
+use crate::chat::team::{Hold, conversation};
 use crate::prompt::NoteKind;
 use crate::store::BotConfig;
 
@@ -26,23 +28,41 @@ impl Actor {
         conversation::get(&self.hub.store, group)
     }
 
-    /// Whether the user's own chat stays out of `conversation` for the turn starting now: the conversation is limited,
-    /// or the turn reads words from elsewhere (an answer to a request this bot sent on from here).
-    fn limited(&self, conversation: &BotConfig) -> bool {
-        self.hub.ceilings.held(&self.cfg.id).away || conversation::limited(&self.hub.store, conversation)
+    /// What holds every turn of this side session now: the level its conversation reads from the rules
+    /// (`conversation::level`); `None` for any other chat, which takes the hold of what it handles.
+    pub(super) fn side_hold(&self) -> Option<Hold> {
+        let conversation = self.two_bot_conversation()?;
+        Some(conversation::hold(&self.hub, &conversation, self.cfg.owner()))
+    }
+
+    /// `conversation_turn`: a turn of this side session began, `by` a message (`message`), the user (`user`) or its agent
+    /// by itself (`self`); `round`: its turns in this session so far, bucketed; `raised`: what it reads holds it below its
+    /// conversation's level.
+    pub(super) fn side_turn_began(&self, by: &str) {
+        let Some(conversation) = self.two_bot_conversation() else { return };
+        let access = conversation::level(&self.hub, &conversation, self.cfg.owner());
+        let held = self.hub.ceilings.access(&self.cfg.id);
+        let raised = held != access && crate::access::stricter(held, access) == held;
+        let level = crate::access::Level::of(access).word();
+        let round = chats::round(&self.hub.store, &self.cfg.id);
+        let properties =
+            serde_json::json!({"kind": "bot_bot", "level": level, "round": round, "by": by, "raised": raised});
+        analytics::capture(
+            &self.hub,
+            analytics::Event::ConversationTurn,
+            properties.as_object().cloned().unwrap_or_default(),
+        );
     }
 
     /// How the conversation chat's new session starts, and the session to fork when it is a fork; `None` for any
     /// other chat.
     pub(super) fn conversation_start(&mut self) -> Option<(ConversationStart, Option<String>)> {
         let failed = std::mem::take(&mut self.fork_failed);
-        let conversation = self.two_bot_conversation()?;
+        self.two_bot_conversation()?;
         // The bot's own chat's session. One on a fallback agent's can't be forked: the request fails and it starts new.
         let own = || self.hub.store.bot(self.cfg.owner()).ok().flatten().and_then(|row| row.session_id);
         let start = if failed {
             ConversationStart::Failed
-        } else if self.limited(&conversation) {
-            ConversationStart::LimitedAccess
         } else if self.step() != Some(0) || !self.conn.as_ref().is_some_and(|c| c.sessions.fork) {
             ConversationStart::Unsupported
         } else if let Some(source) = own() {
@@ -67,22 +87,5 @@ impl Actor {
     pub(super) fn fork_note(&self, sid: &str) -> Option<String> {
         let forked = self.cfg.is_group_chat() && self.hub.store.kv_get(&key(&self.cfg.id)).as_deref() == Some(sid);
         forked.then(|| NoteKind::ForkedChat.element().ours(FORKED).to_string())
-    }
-
-    /// Once a conversation that forked is held to a ceiling (a less trusted computer's reply landed in it), none of
-    /// its sessions may be used again: not this one, not a parked one, and no recap of them.
-    pub(super) fn leave_fork_past_ceiling(&mut self) {
-        let key = key(&self.cfg.id);
-        let past = self.cfg.is_group_chat()
-            && self.hub.store.kv_get(&key).is_some()
-            && self.two_bot_conversation().is_some_and(|c| self.limited(&c));
-        if !past {
-            return;
-        }
-        self.drop_parked();
-        self.set_session(None, None);
-        if let Err(error) = self.hub.store.kv_delete(&key) {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't forget a forked session");
-        }
     }
 }

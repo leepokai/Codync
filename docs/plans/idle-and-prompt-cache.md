@@ -5,7 +5,8 @@ and an agent with an idle compaction ahead waits for it ([recommendation](#recom
 Threads' grace, a field for whether the first turn after a reopen read the cache, and the other agents'
 measurements are still proposed. The owner
 asked (2026-12-03) to redesign the fixed 30-minute idle stop around how long each model provider keeps a prompt
-cached.
+cached. The TTL read per turn and per session, which this stop will key off, and the rebase that replaces idle
+compaction (run while idle, before the cache expires), are in [warm patch and rebase](cold-rebase.md).
 
 ## What ran before
 
@@ -179,6 +180,8 @@ a warm one as a write the size of the new message.
   turn. The compaction turn doesn't reset the stop's clock (`turn.rs`; the session isn't loaded again for it), so the agent stops at its next check. Compacting at the 10-minute stop
   instead was rejected: the cache still has 50 minutes and a reopen reads it, so the lossy summary would save
   nothing.
+  Being replaced by the rebase ([warm patch and rebase](cold-rebase.md#the-rule)): the same moment, also for a
+  pending change, with the latest instructions and servers, and an agent already stopped is started for it.
 - **Adopted agents** (`agent/bot/adopt.rs`): an agent the next host takes over keeps its last turn's end as its last
   use and start, so a host restart doesn't give it a new wait.
 - **Analytics**: `agent_retired` with `reason: idle` carries `timer` and `idle_minutes`.

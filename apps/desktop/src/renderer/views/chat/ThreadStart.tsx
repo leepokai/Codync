@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AUTO_MODE } from '@shared/agent-mode'
+import { plainLogin } from '@shared/fallbacks'
 import { folderName, type Bot } from '@shared/models'
 import { withLastChoice, type ThreadPlace, type ThreadSetup } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -83,13 +84,13 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   }, [store, bot])
   const [failed, setFailed] = useState('')
   const [browsing, setBrowsing] = useState(false)
-  const ready = (store.hello?.backends ?? []).filter((b) => b.available && b.signedIn !== false)
-  const backend = setup.backend ?? bot?.backend ?? ready.find((b) => b.id === 'claude')?.id ?? ready[0]?.id ?? ''
-  // Another agent than the bot's starts on its default login.
-  const loginProfile = setup.loginProfile !== undefined ? setup.loginProfile || null : backend === bot?.backend ? bot.loginProfile ?? null : null
-  const models = useAgentModels(backend, loginProfile, bot?.id ?? null)
   // A host that can't start a thread on a login is sent none: each agent stays on its default login, the bot's on its own.
   const logins = store.startsThreadsOnLogins
+  const first = bot ?? plainLogin(store.hello?.backends ?? [], logins)
+  const backend = setup.backend ?? first.backend
+  // Another agent than the one it starts on (the bot's, or `plainLogin`'s) starts on its default login.
+  const loginProfile = setup.loginProfile !== undefined ? setup.loginProfile || null : backend === first.backend && (bot || !setup.backend) ? first.loginProfile ?? null : null
+  const models = useAgentModels(backend, loginProfile, bot?.id ?? null)
   const seats = readySeats({
     backends: store.hello?.backends ?? [], on: { backend, loginProfile }, tr, profiles: logins,
     pick: (b, id) => change({ backend: b.id, ...(logins ? { loginProfile: id ?? '' } : {}), ...(b.id === backend ? {} : { model: undefined, approval: undefined }) }),
@@ -160,7 +161,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
     setFailed('')
     // Without a bot, all it runs on goes with it: there is no bot's setup to fall back on.
     const asked = sentSetup(
-      { ...base, ...(own ? setup : bot ? { ...setup, model, approval } : { ...setup, backend, approval }) },
+      { ...base, ...(own ? setup : bot ? { ...setup, model, approval } : { ...setup, backend, ...(logins ? { loginProfile: loginProfile ?? '' } : {}), approval }) },
       { offered: placeOn, plain: !bot, home, hostChooses: !!folder || ownFolders },
     )
     return store.startThread(bot?.id ?? null, text, asked, files).then(

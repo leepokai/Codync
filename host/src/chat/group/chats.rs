@@ -65,8 +65,19 @@ pub fn member_of(hub: &Hub, group: &str, bot: &str) -> bool {
     has_member(&hub.store, group, bot)
 }
 
-pub(super) fn turns_key(chat: &str) -> String {
+pub(crate) fn turns_key(chat: &str) -> String {
     format!("group.chat.turns.{chat}")
+}
+
+/// The analytics bucket of how many turns the side session `chat` has taken: `1`, `2`, `3`, `4-9`, `10+`.
+pub(crate) fn round(store: &Store, chat: &str) -> &'static str {
+    match store.kv_get(&turns_key(chat)).and_then(|t| t.parse::<u32>().ok()).unwrap_or(1) {
+        0..=1 => "1",
+        2 => "2",
+        3 => "3",
+        4..=9 => "4-9",
+        _ => "10+",
+    }
 }
 
 /// The chat of `member` in `group`, ready for a room turn: its row follows the member's setup (sent to its

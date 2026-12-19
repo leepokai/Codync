@@ -169,6 +169,49 @@ async fn a_move_past_an_agent_that_cant_start_is_told_once_from_the_first_agent(
     assert_eq!(lines[0]["data"]["agentSwitch"]["from"], "custom");
 }
 
+/// A bot that skips an agent another bot found out of usage says so, though that rest ends while the next agent starts.
+#[tokio::test]
+async fn a_move_past_a_resting_agent_keeps_its_reason_while_the_next_one_starts() {
+    let host = Host::start().await;
+    // The fallback starts once `go` exists, as a slow one would.
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relay_agent.py");
+    let (script, starting, go) = (host.home.join("slow.py"), host.home.join("starting"), host.home.join("go"));
+    let slow = format!(
+        "import os, runpy, time\nopen({starting:?}, 'w').close()\nwhile not os.path.exists({go:?}):\n    time.sleep(0.02)\nrunpy.run_path({fixture:?}, run_name='__main__')\n"
+    );
+    std::fs::write(&script, slow).expect("write the test file");
+    let standin = format!("{} standin", common::python_agent(&script));
+    let mut bots = Vec::new();
+    for name in ["First", "Second"] {
+        let bot = json!({"name": name, "backend": "custom", "command": agent("primary"), "connectors": [],
+            "notify": false, "fallbacks": [{"backend": "codex", "command": standin}]});
+        bots.push(host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned());
+    }
+    let (first, second) = (&bots[0], &bots[1]);
+    std::fs::write(&go, "").expect("write the test file");
+    std::fs::write(host.workspace(first).join("primary.limit"), "").expect("write the test file");
+    host.reply(first, "Fix the login tests").await;
+    std::fs::remove_file(&go).expect("remove the test file");
+    std::fs::remove_file(&starting).expect("remove the test file");
+
+    host.call("send", json!({"botId": second, "text": "Fix the signup tests"})).await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !starting.exists() {
+        assert!(Instant::now() < deadline, "the fallback never started");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    host.call("switchBack", json!({"botId": first})).await;
+    wait_for(&host, first, "back line", |e| e["data"]["text"] == "Back on Custom command.").await;
+    assert_eq!(bot_value(&host, second).await["resting"], json!([]), "the login's rest is over");
+    std::fs::write(&go, "").expect("write the test file");
+
+    let line = wait_for(&host, second, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    assert_eq!(line["data"]["text"], "Custom command reached its usage limit (resets in 1 h). Codex carried on.");
+    let switch = &line["data"]["agentSwitch"];
+    assert_eq!(switch["reason"], "usageLimit");
+    assert!(switch["resetsAt"].is_number(), "{switch}");
+}
+
 /// #783: a move that never reached a started agent, whose next turn comes back round to the agent it left, says
 /// nothing: the bot is where it was.
 #[tokio::test]
@@ -910,10 +953,11 @@ mod other_logins {
         assert!(done["data"]["agentSwitch"]["resumed"].is_null(), "{done}");
     }
 
-    /// A thread of a bot on Gemini CLI that worked in its own folder and is done, moved by the user to a login profile of
-    /// Gemini CLI (`setThreadModel`). The bot, its task and that folder.
-    async fn a_thread_on_another_login(host: &Host) -> (String, Value, PathBuf) {
-        let bot = json!({"name": "Relay", "backend": "gemini", "connectors": [], "notify": false});
+    /// A bot on Gemini CLI with `fallbacks`, and a thread of it that worked in its own folder and is done: the bot, the
+    /// thread's task and that folder.
+    async fn a_done_thread(host: &Host, fallbacks: Value) -> (String, Value, PathBuf) {
+        let bot = json!({"name": "Relay", "backend": "gemini", "connectors": [], "notify": false,
+            "fallbacks": fallbacks});
         let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
         let folder = host.home.join("project");
         std::fs::create_dir_all(&folder).expect("create the test folder");
@@ -930,9 +974,21 @@ mod other_logins {
             assert!(Instant::now() < deadline, "the thread never finished: {work}");
             tokio::time::sleep(Duration::from_millis(50)).await;
         };
+        (bot, task, folder)
+    }
+
+    /// A new login profile of Gemini CLI, with a key.
+    async fn gemini_profile(host: &Host) -> String {
         let added = host.call("addLoginProfile", json!({"backend": "gemini", "kind": "apiKey"})).await;
         let profile = added["loginProfile"]["id"].as_str().expect("id is a string").to_owned();
         host.call("setLoginProfileKeys", json!({"loginProfile": profile, "vars": {"GEMINI_API_KEY": "key"}})).await;
+        profile
+    }
+
+    /// `a_done_thread`, moved by the user to a login profile of Gemini CLI (`setThreadModel`).
+    async fn a_thread_on_another_login(host: &Host) -> (String, Value, PathBuf) {
+        let (bot, task, folder) = a_done_thread(host, json!([])).await;
+        let (id, profile) = (&task["id"], gemini_profile(host).await);
         let model = json!({"id": null, "options": {}});
         let picked = json!({"botId": bot, "taskId": id, "model": model, "backend": "gemini", "loginProfile": profile});
         let switched = host.call("setThreadModel", picked).await;
@@ -974,6 +1030,32 @@ mod other_logins {
             assert!(Instant::now() < deadline, "the agent got {} prompts", asked.len());
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+
+    /// The bot moves to another login while a thread of it runs on the user's pick: the pick's limit hands the thread
+    /// to the bot's new login, not the one it left.
+    #[tokio::test]
+    async fn a_thread_falls_back_to_the_login_its_bot_moved_to() {
+        let host = gemini_host().await;
+        let standin = json!([{"backend": "codex", "command": agent("standin")}]);
+        let (bot, task, folder) = a_done_thread(&host, standin).await;
+        let pick = json!({"botId": bot, "taskId": task["id"], "model": {"id": null, "options": {}},
+            "backend": "codex", "loginProfile": null});
+        host.call("setThreadModel", pick).await;
+        let profile = gemini_profile(&host).await;
+        host.call("updateBot", json!({"id": bot, "loginProfile": profile})).await;
+
+        std::fs::write(folder.join("standin.limit"), "").expect("write the test file");
+        tell(&host, &bot, &task, "And the signup tests").await;
+        let moved = |e: &Value| e["data"]["agentSwitch"]["reason"] == "usageLimit";
+        let line = in_thread(&host, &bot, &task, "fallback line", moved).await;
+        let text = line["data"]["text"].as_str().expect("text is a string");
+        assert!(text.starts_with("Codex reached its usage limit"), "{text}");
+        assert!(text.contains("Gemini CLI (") && text.ends_with("carried on."), "on the bot's new login: {text}");
+        let work = bot_value(&host, &bot).await["work"].clone();
+        let row = work.as_array().expect("a list").iter().find(|t| t["id"] == task["id"]).expect("its row");
+        assert_eq!((&row["runsOn"], &row["loginProfile"]), (&json!("gemini"), &json!(profile)), "{row}");
+        assert_eq!((&row["pinned"], &row["fallback"]["head"]["agent"]), (&json!(true), &json!("codex")), "{row}");
     }
 
     #[tokio::test]
@@ -1274,4 +1356,158 @@ async fn a_model_the_agent_no_longer_offers_gives_way_to_its_default() {
     let saved = bot_value(&host, &bot).await;
     assert!(saved["model"].is_null(), "the refused model is cleared: {saved}");
     assert_eq!(saved["modelOptions"], json!({}), "with its options: {saved}");
+}
+
+#[tokio::test]
+async fn antigravity_end_turn_individual_quota_falls_back_with_reset_duration() {
+    let host = Host::start().await;
+    let bot = json!({
+        "name": "Agy", "backend": "antigravity", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}],
+    });
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    std::fs::write(host.workspace(&bot).join("primary.agy_quota"), "").unwrap();
+
+    let before_ms = chrono::Utc::now().timestamp_millis();
+    host.reply(&bot, "Check PR status").await;
+    let reply = wait_for(&host, &bot, "fallback reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "standin answered", "{reply}");
+
+    let line = wait_for(&host, &bot, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    let switch = &line["data"]["agentSwitch"];
+    assert_eq!((switch["from"].as_str(), switch["to"].as_str()), (Some("antigravity"), Some("codex")));
+    assert_eq!(switch["reason"], "usageLimit");
+    let resets_at = switch["resetsAt"].as_i64().expect("resetsAt parsed from Resets in 3h50m12s");
+    let wait_ms = resets_at - before_ms;
+    assert!(
+        wait_ms > (3 * 3600 + 45 * 60) * 1000 && wait_ms < 4 * 3600 * 1000,
+        "rest should match 3h50m12s, not default 1h: {wait_ms}ms ({line})"
+    );
+
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    assert!(
+        !entries.iter().any(|e| e["kind"] == "agent"
+            && e["data"]["text"].as_str().is_some_and(|t| t.contains("Individual quota reached"))),
+        "quota notice must not be saved as an agent reply: {history}"
+    );
+    let resting = &bot_value(&host, &bot).await["resting"][0];
+    assert_eq!(resting["reason"], "usageLimit");
+    assert_eq!(resting["until"].as_i64(), Some(resets_at));
+}
+
+#[tokio::test]
+async fn antigravity_mid_turn_individual_quota_hands_over_work_without_leaking_notice() {
+    let host = Host::start().await;
+    let bot = json!({
+        "name": "AgyMid", "backend": "antigravity", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}],
+    });
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    std::fs::write(host.workspace(&bot).join("primary.agy_quota_mid"), "").unwrap();
+
+    let before_ms = chrono::Utc::now().timestamp_millis();
+    host.reply(&bot, "Finish PR checks").await;
+    let reply = wait_for(&host, &bot, "fallback reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "standin answered", "{reply}");
+
+    let line = wait_for(&host, &bot, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    assert_eq!(line["data"]["agentSwitch"]["reason"], "usageLimit");
+    let resets_at = line["data"]["agentSwitch"]["resetsAt"].as_i64().expect("resetsAt parsed from 3h35m26s");
+    let wait_ms = resets_at - before_ms;
+    assert!(
+        wait_ms > (3 * 3600 + 30 * 60) * 1000 && wait_ms < (3 * 3600 + 45 * 60) * 1000,
+        "rest should match 3h35m26s: {wait_ms}ms"
+    );
+
+    let prompt = last_prompt(&host, &bot, "standin");
+    assert!(prompt.contains("partway through this turn"), "{prompt}");
+    assert!(prompt.contains("Files changed:\n- a.txt (created)"), "{prompt}");
+    assert!(prompt.contains("CI checks still running."), "prior progress note kept: {prompt}");
+    assert!(!prompt.contains("Individual quota reached"), "quota notice must not leak into takeover: {prompt}");
+
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    assert!(
+        !entries.iter().any(|e| e["kind"] == "agent"
+            && e["data"]["text"].as_str().is_some_and(|t| t.contains("Individual quota reached"))),
+        "quota notice must not pollute the prior text entry: {history}"
+    );
+}
+
+#[tokio::test]
+async fn antigravity_prose_quoting_quota_notice_does_not_trigger_fallback() {
+    let host = Host::start().await;
+    let bot = json!({
+        "name": "AgyProse", "backend": "antigravity", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}],
+    });
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    std::fs::write(host.workspace(&bot).join("primary.agy_quota_prose"), "").unwrap();
+
+    host.reply(&bot, "Explain the quota bug").await;
+    let reply = wait_for(&host, &bot, "normal reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    let text = reply["data"]["text"].as_str().expect("reply text");
+    assert!(text.contains("Individual quota reached"), "quoted chunk preserved: {text}");
+    assert!(text.contains("This reply only quotes it."), "trailing prose preserved: {text}");
+
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    assert!(!entries.iter().any(|e| e["data"]["agentSwitch"].is_object()), "no false fallback: {history}");
+    assert_eq!(bot_value(&host, &bot).await["resting"], json!([]), "antigravity must not rest");
+}
+
+#[tokio::test]
+async fn antigravity_end_turn_quota_without_fallback_fails_turn_instead_of_finishing() {
+    let host = Host::start().await;
+    let bot = json!({
+        "name": "AgySolo", "backend": "antigravity", "command": agent("primary"), "connectors": [],
+        "notify": false,
+    });
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    std::fs::write(host.workspace(&bot).join("primary.agy_quota"), "").unwrap();
+
+    host.call("send", json!({"botId": bot, "text": "Check status"})).await;
+    let notice = wait_for(&host, &bot, "error notice", |e| e["data"]["style"] == "error").await;
+    assert!(
+        notice["data"]["text"].as_str().is_some_and(|t| t.contains("Individual quota reached")),
+        "error notice names quota failure: {notice}"
+    );
+    assert_eq!(notice["data"]["addFallback"], true, "offers adding a fallback: {notice}");
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    assert!(
+        !entries.iter().any(|e| e["kind"] == "agent" && e["data"]["final"] == true),
+        "must not emit a final agent reply: {history}"
+    );
+}
+
+#[tokio::test]
+async fn antigravity_thread_mid_turn_quota_falls_back_to_codex_instead_of_finishing_task() {
+    let host = Host::start().await;
+    let proj = host.home.join("proj-agy");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::write(proj.join("primary.agy_quota_mid"), "").unwrap();
+
+    let bot = json!({
+        "name": "AgyThread", "backend": "antigravity", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}],
+    });
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let started =
+        host.call("startThread", json!({"botId": bot, "text": "Wait for CI and merge", "setup": {"cwd": proj}})).await;
+    let task_id = started["taskId"].clone();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let task = loop {
+        let work = bot_value(&host, &bot).await["work"].clone();
+        if let Some(t) = work.as_array().unwrap().iter().find(|t| t["id"] == task_id && t["status"] == "done") {
+            break t.clone();
+        }
+        assert!(Instant::now() < deadline, "thread never finished: {work}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(task["result"].as_str(), Some("standin answered"), "task report must come from Codex: {task}");
+    let standin_log = std::fs::read_to_string(proj.join("standin.jsonl")).expect("codex ran");
+    assert!(standin_log.contains("CI checks still running."), "{standin_log}");
+    assert!(!standin_log.contains("Individual quota reached"), "{standin_log}");
 }

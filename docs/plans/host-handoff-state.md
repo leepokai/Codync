@@ -375,8 +375,9 @@ Each phase is its own PR into `dev`, through after-code-change.
    The shim keeps an agent on a crash ([decision 1](#decisions)). Three pull requests:
    (a) the mechanism with today's behavior, (b) the crash take-over, (c) bot-to-bot requests carried across it.
    **(a) Built** (`host/src/store/durable.rs`, `host/crates/handoff-derive`):
-   - The `durable` table and `Durable` trait; `Kept` is the `actor` kind and the turn mark the `turn` kind, each at
-     version 1 with a stored sample (`host/tests/fixtures/durable/<kind>/v1.json`) read back whole by a test.
+   - The `durable` table and `Durable` trait; `Kept` is the `actor` kind and the turn mark the `turn` kind, each
+     version with a stored sample (`host/tests/fixtures/durable/<kind>/v<N>.json`) read back whole by a test (`turn` is
+     at version 2, without version 1's `hold.away`).
    - Older hosts' kv rows become version 0 rows as the database opens (a range over the kv key, so it costs nothing
      when there are none) and the kv rows go; the upgrade arms read them on the first start after the update.
    - A row that doesn't read is reported (`handoff_restore_failed`) and let go, its agent stopped; a newer host's row
@@ -391,7 +392,7 @@ Each phase is its own PR into `dev`, through after-code-change.
    - The shim keeps its agent on any disconnect, not only `Detach`, for 10 minutes ([decision 1](#decisions)); only a
      `Kill` frame stops it. A host's link dropped without letting the agent go sends `Kill` (else a host's own drop
      would leave the agent running 10 minutes).
-   - The actor row (`actor` version 2; version 1 upgrades with `running: false`) is written as it changes: at the 300
+   - The actor row (`actor` version 3; version 1 upgrades with `running: false`, version 2 with no limit notice held back) is written as it changes: at the 300
      ms tick, after a line or command that changes its shape (tie, tools, segment, plan, cards, sent messages, last
      text), before and after a prompt goes out, as a turn ends (before the bot reads as idle), and when a turn is
      cancelled. Only after the write does the host `ack` the shim, so the row always covers every line acked. While a
@@ -424,8 +425,8 @@ Each phase is its own PR into `dev`, through after-code-change.
    level model it is built on. A turn of a bot-to-bot request is never taken over until then (`Tie::NotResumable`: no
    row, so the agent is stopped and the request handled as today). What (c) does: take over a conversation session's
    turn after a crash, working its level out again from the rule and the conversation's `floor`, and stop the agent
-   when that level is freer than the turn ran under. #1247 removes `Inflight.hold`, which `adopt_turn`'s `RowLowered`
-   check reads; until (c) lands, a held turn is stopped and resumed rather than taken over.
+   when that level is freer than the turn ran under. `Inflight.hold`, which `adopt_turn`'s `RowLowered` check reads,
+   stays for the turns that are taken over (a bot's own chat, a thread): `Actor::hold_turn` puts it on them again.
 4. **Everything else**, kind by kind: ceilings, remote waits, assistant replies, memory write credit, the network
    outbox and dedupe, sign-ins in progress (short-lived, with expiry), the remaining kv families onto `Durable`. The
    repo lint for hub service state turns on once the table of registered types is complete.

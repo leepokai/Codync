@@ -53,10 +53,10 @@ open is closed at start.
 - Longer work goes to `add_task` from the conversation: the request stays open until the thread's report comes back.
 - The reply reaches the sender where it asked from, as a turn of its own: its own chat (a `<bot_reply from="Owen" request="<id>" outcome="replied">` saying `Owen replied to your message_bot request <id> ("<request>"):`, quoting the first 1,000 bytes of the request) or, when it asked from a conversation, that conversation, or, when a [thread](work.md#asking-another-bot) asked, that thread. Replies that arrive while the sender is busy are taken together. A reply turn isn't the user speaking: memory doesn't take it as your words.
 - **Your messages**: in a conversation of two bots here, `@name` picks who answers, otherwise both answer in turn. Whoever is speaking finishes its turn, then yours is next, ahead of requests and reports that haven't started; those still run afterwards. @-mentions between the two call no one: only a request wakes the other.
-- The recipient's own chat is told, with its next turn there, what it was asked since (up to the 5 newest, one line each).
+- **Conclusions go home.** A conversation settles when no request in it is open, no side session's turn runs and no card waits (`chat/team/conclusion.rs`). Each side session of this computer that spoke then hands its bot's chat a conclusion: what it wrote between `<conclusion>` tags at the end of its last turn (the conversation's prompt asks for one), else its last message there. The chat gets a notice of its own, "Settled with Owen: …" (`data.conclusion {conversation, from, text, level}`, apart from the link rows, which the clients fold into one line per run), and a turn of its own that reads `<conclusion from="Owen" level="allow">…</conclusion>`; its reply goes to the user. A conclusion from a side session below `allow` wakes the chat too, at the chat's own mode, marked as the other party's words (a `conversations` note), never as an order. A later message reopens the conversation, and it hands on a new conclusion when it settles again. A conclusion not yet read survives a restart, and one handed on is never handed on again (the newest entry it covered is kept per side session).
 - In a group, bots talk in the open: a member's chat in a group refuses `message_bot` (`work::acting_as`, analytics `group_message_bot_refused`), telling it to @-mention the bot instead ([groups](groups-and-replies.md#how-a-group-answers-hostsrcchatgrouprs-grok-bots-design)). A conversation doesn't.
 - Native Claude Code/Codex subagents remain managed by the harness. Codync does not turn them into permanent bots or override their delegation settings.
-- A request or reply from a computer whose network rule is `auto` or `ask` holds its turn to a [ceiling](codync-network.md#ceilings-auto-and-ask); such a turn calls no `message_bot`, so its last words are the reply.
+- A request or reply from a computer whose network rule is `auto` or `ask` holds every turn of the bot's side session in that conversation to a [ceiling](codync-network.md#ceilings-auto-and-ask); the bot's chat is never held.
 
 The team tools add no task scheduler or isolated worktrees. Give bots explicit file ownership when they share a working directory.
 
@@ -66,7 +66,10 @@ Each bot's session in a two-bot conversation opens as a fork of its own chat's (
 `host/src/agent/bot/fork.rs`), so it answers knowing what the bot has been doing. That is every time such a session
 opens: the first request, the other bot's first turn there, and again after the rollover at 60 turns or a session that
 was lost. The first message says it is a copy and that anything unfinished in it stays the chat's. In a conversation (not a
-group, and not under a ceiling) the bot may answer from its chat with you, sharing what a request needs of it. The chat goes on
+group) the bot may answer from its chat with you, sharing what a request needs of it, whatever the other side's level:
+you decided the shared prefix (and the prompt cache it keeps warm) is worth that a less-trusted side may hear of your
+chat ([conversations](../plans/conversations.md#who-talks-from-where)). To keep a computer or an app from it, lower or
+deny its rule. The chat goes on
 untouched, also when it is in the middle of a turn. Every conversation therefore carries the chat's context, and costs
 more usage than a session that starts empty.
 
@@ -74,7 +77,6 @@ It starts new instead (with the chat's latest lines, as a [group](groups-and-rep
 
 | Why (`conversation_session_started.start`) | |
 | --- | --- |
-| `limited_access` | The other side is held to a [ceiling](codync-network.md#ceilings-auto-and-ask), or is elsewhere and nothing has come in from it yet: it gets neither a copy of the chat nor its latest lines. When the ceiling comes after a fork, the next turn starts a new session and drops every other one the chat had (those parked for a fallback agent, and any recap of them) |
 | `unsupported` | The agent doesn't offer `sessionCapabilities.fork` ([which do](../upstream-agents/acp-protocol.md#fork)), or the conversation chat is running on a fallback agent |
 | `no_source` | The bot's own chat has no session yet (a new bot, or right after `/new`) |
 | `failed` | The agent refused the fork, as when the chat is on a fallback agent and its session is that agent's |
@@ -85,7 +87,7 @@ A group that isn't a two-bot conversation always starts new.
 
 - Every request that returned `queued` ends with its sender hearing how: a reply, a failure or a cancellation comes back as a reply turn (`couldn't finish …`), and nothing leaves a request waiting forever.
 - Accepted requests survive the sender's completion, Stop, disconnection and deletion. Stop on the sender drops replies still queued for it; a deleted sender's replies are dropped (the conversation still shows the outcome).
-- **Stop in the conversation** cancels its open requests, and each sender is woken with the cancellation; a request stopped on another computer comes back the same way. That includes a request its recipient is taking up at that moment: `Requests::begin` marks it started while it stays among the open requests, and hands its turn nothing to run once a Stop ended it meanwhile (analytics `bot_request_stopped_starting`). Stop in a bot's own chat stops only that chat's turn. Deleting either bot deletes their conversation and cancels what was open.
+- **Stop in the conversation** cancels its open requests, and each sender is woken with the cancellation; a request stopped on another computer comes back the same way. A reply still waiting for its turn there goes to its sender's own chat, unless it is [held](codync-network.md#ceilings-auto-and-ask) below `allow`, as it came or by a rule lowered meanwhile: then it stays in the conversation (`team::reply_home`). That includes a request its recipient is taking up at that moment: `Requests::begin` marks it started while it stays among the open requests, and hands its turn nothing to run once a Stop ended it meanwhile (analytics `bot_request_stopped_starting`). Stop in a bot's own chat stops only that chat's turn. Deleting either bot deletes their conversation and cancels what was open.
 - Recipient startup failures, crashes, refusals and empty replies mark the request failed and come back to the sender as a failed reply.
 - Host restart (`host/src/chat/team/restart.rs`): a request between this computer's bots that hadn't started is sent again; one that had started stays open while tasks it added are unfinished, and otherwise fails with "Interrupted by host restart", since its work may be half done. Requests to or from another computer, or the cloud assistant, fail at start. A reply its sender's turn hadn't taken (`relaying`) is sent again, whole.
 

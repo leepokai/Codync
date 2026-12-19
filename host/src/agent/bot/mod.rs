@@ -60,7 +60,7 @@ pub use commands::{
     remark_saved as remark_agent_skills,
 };
 pub use compaction::{agents_own_size, offers_threshold};
-pub(crate) use fallback::{context_window, kept_step, leave_fallback, on_fallback, owe_move, owe_switch};
+pub(crate) use fallback::{context_window, kept_step, leave_fallback, lost_step, on_fallback, owe_move, owe_switch};
 pub use handover::{Handed, Handover, hand_over};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};
@@ -176,6 +176,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         host_turn: None,
         question: None,
         reports: Vec::new(),
+        conclusions: Vec::new(),
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
@@ -203,13 +204,17 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         exit_tail: None,
         agent_error: None,
         agent_text: String::new(),
+        pending_limit_notice: None,
+        last_chunk_unrecognized_limit: false,
         refusal_mentions_limit: false,
+        end_turn_mentions_limit: false,
         restart_before_turn: false,
         restart_when_free: false,
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
         own_turn_due: None,
+        own_turn_unheld: false,
         detached_checked: Instant::now(),
         row: None,
         relay: fallback::Relay::default(),
@@ -329,6 +334,10 @@ impl Conn {
 
     pub(crate) fn adapter(&self) -> Adapter {
         self.sessions.adapter
+    }
+
+    pub(crate) fn adapter_name(&self) -> Option<&str> {
+        self.sessions.name.as_deref()
     }
 
     /// An OpenCode older than 2, which never ends a turn its model refused: `start_first` keeps it as a last resort.
@@ -500,7 +509,7 @@ struct Actor {
     #[handoff(derived = "the thread's task (`work::source_of`), read as the turn is taken over")]
     task_source: crate::chat::work::Source,
     /// The hold from the messages this turn handles (or restored across a restart from `Inflight`), combined with
-    /// the thread's own ceiling in `hold_to_ceiling`.
+    /// the thread's own ceiling in `hold_turn`.
     #[handoff(durable)]
     turn_carried: Option<crate::chat::team::Hold>,
     /// The running turn handles a message between this computer's own bots and threads (`Inflight::own_row`).
@@ -523,6 +532,11 @@ struct Actor {
         derived = "not handed over: the task box delivers a report again until it is answered (`work::pick_up`)"
     )]
     reports: Vec<crate::chat::work::Report>,
+    /// The conclusions the running turn of them reads: cleared once it answered (`team::conclusion::read`).
+    #[handoff(
+        derived = "not handed over: their rows stay until a turn read them to its end (`team::conclusion::restore`)"
+    )]
+    conclusions: Vec<String>,
     /// The call the next host-started turn opens (`Cmd::Prompt`), whose replies are that call's.
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     prompt_call: Option<String>,
@@ -615,9 +629,20 @@ struct Actor {
     /// with a limit notice can be told from a real one.
     #[handoff(durable)]
     agent_text: String,
+    /// An Antigravity `"\n⚠ <limit>\n"` chunk held until the turn ends: flushed as ordinary text if more content
+    /// arrives, or turned into a limit [`RpcError`](codync_agent::acp::RpcError) when `end_turn` follows immediately.
+    #[handoff(durable)]
+    pending_limit_notice: Option<acp::refusal::LimitNotice>,
+    /// The latest content chunk was an unrecognized Antigravity `"\n⚠ <quota/limit>\n"` notice; cleared by any
+    /// subsequent content event and copied into `end_turn_mentions_limit` if the turn still ends `end_turn`.
+    #[handoff(durable)]
+    last_chunk_unrecognized_limit: bool,
     /// The turn ended in a refusal that stayed one though its text names a limit (`turn_finished`).
     #[handoff(derived = "set and read as a turn ends")]
     refusal_mentions_limit: bool,
+    /// An Antigravity turn ended `end_turn` after a final `"\n⚠ …\n"` chunk naming a limit that wasn't recognized.
+    #[handoff(derived = "set and read as a turn ends")]
+    end_turn_mentions_limit: bool,
     /// The agent's process is stale (its tools changed, or the grants or sign-in it started with are gone): a new one
     /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
@@ -639,6 +664,10 @@ struct Actor {
     /// report unless the agent begins a turn by itself first (`background_tasks::own_turn_wait`).
     #[handoff(derived = "not handed over: the thread is asked for its report through its task (`work::pick_up`)")]
     own_turn_due: Option<Instant>,
+    /// The agent began a turn by itself on a held side session: its live session takes the hold before anything else
+    /// is handled (`background_tasks::hold_own_turn`).
+    #[handoff(derived = "set and read while one update is handled, before a hand-over can come")]
+    own_turn_unheld: bool,
     /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
     #[handoff(derived = "this process's clock")]
     detached_checked: Instant,
@@ -691,11 +720,22 @@ impl Actor {
         }
         // Checkpoint updates drained above before async turn-end checks; the prompt answer stays held until finish_turn.
         self.keep_row().await;
-        // A refusal that streamed a limit notice is the fallback chain's limit error, not a decline.
+        // A refusal that streamed a limit notice (or an Antigravity `end_turn` right after its `"\n⚠ <limit>\n"` chunk)
+        // is the fallback chain's limit error, not a decline or a completed reply.
         let text = std::mem::take(&mut self.agent_text);
-        let done = done.and_then(|result| acp::refusal::prompt_result(result, &text));
+        let pending = self.pending_limit_notice.take();
+        let unrecognized_end_turn = std::mem::take(&mut self.last_chunk_unrecognized_limit);
+        let done = done.and_then(|result| match pending {
+            Some(notice) => acp::refusal::end_turn_limit_result(result, notice).map(|(result, raw)| {
+                self.record_text(&raw);
+                result
+            }),
+            None => acp::refusal::prompt_result(result, &text),
+        });
         self.refusal_mentions_limit =
             done.as_ref().is_ok_and(|r| r["stopReason"] == "refusal") && acp::refusal::mentions_limit(&text);
+        self.end_turn_mentions_limit =
+            done.as_ref().is_ok_and(|r| r["stopReason"] == "end_turn") && unrecognized_end_turn;
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         if let Err(error) = &done
@@ -729,6 +769,8 @@ impl Actor {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
+        // A side session is held from the start, between its turns too (what its agent asks outside a turn).
+        self.hold_turn();
         self.reopen_card();
         if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
@@ -865,13 +907,12 @@ impl Actor {
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
         }
-        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld.
+        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. In a
+        // conversation this computer's own row holds each turn by itself, so what it says doesn't carry it.
         let held = self.hub.ceilings.held(&self.cfg.id);
-        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.access().is_ceiling() {
-            crate::chat::work::level::stamp(data, held.access());
-            if held.away {
-                data[crate::chat::work::level::ELSEWHERE] = true.into();
-            }
+        let held = if self.side_hold().is_some() { held.without_row() } else { held.access() };
+        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
+            crate::chat::work::level::stamp(data, held);
         }
     }
 
@@ -1107,6 +1148,7 @@ for line in sys.stdin:
             host_turn: None,
             question: None,
             reports: Vec::new(),
+            conclusions: Vec::new(),
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
@@ -1135,13 +1177,17 @@ for line in sys.stdin:
             exit_tail: None,
             agent_error: None,
             agent_text: String::new(),
+            pending_limit_notice: None,
+            last_chunk_unrecognized_limit: false,
             refusal_mentions_limit: false,
+            end_turn_mentions_limit: false,
             restart_before_turn: false,
             restart_when_free: false,
             restart_after_turn: false,
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),
             own_turn_due: None,
+            own_turn_unheld: false,
             detached_checked: std::time::Instant::now(),
             row: None,
             relay: super::fallback::Relay::default(),

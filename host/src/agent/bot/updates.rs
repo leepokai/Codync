@@ -64,6 +64,7 @@ impl Actor {
             },
             Some(Incoming::Request(request)) => self.answer_outside_turn(request).await,
         }
+        self.hold_own_turn().await;
     }
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
@@ -101,19 +102,32 @@ impl Actor {
                     self.agent_error = Some(error.to_owned());
                     return;
                 }
-                self.unheard.clear();
-                if self.agent_text.len() < AGENT_TEXT_KEPT {
-                    self.agent_text.push_str(&text);
+                if let Some(limit) =
+                    codync_agent::acp::refusal::antigravity_limit_chunk(&self.cfg.backend, self.adapter_name(), &text)
+                {
+                    self.flush_pending_limit_notice();
+                    self.last_chunk_unrecognized_limit = false;
+                    self.pending_limit_notice = Some(limit);
+                    return;
                 }
-                self.append(SegKind::Text, &text);
-                self.set_activity("Writing a reply…");
+                self.flush_pending_limit_notice();
+                self.last_chunk_unrecognized_limit = codync_agent::acp::refusal::antigravity_unrecognized_limit_chunk(
+                    &self.cfg.backend,
+                    self.adapter_name(),
+                    &text,
+                );
+                self.record_text(&text);
             }
             Event::Thought { text } => {
+                self.flush_pending_limit_notice();
+                self.last_chunk_unrecognized_limit = false;
                 self.append(SegKind::Thought, &text);
                 self.set_activity("Thinking…");
             }
             Event::ToolStarted(call) => {
                 let call = *call;
+                self.flush_pending_limit_notice();
+                self.last_chunk_unrecognized_limit = false;
                 self.unheard.clear();
                 self.close_seg();
                 let tool_id = call.id;
@@ -139,6 +153,8 @@ impl Actor {
             }
             Event::ToolUpdated(call) => {
                 let call = *call;
+                self.flush_pending_limit_notice();
+                self.last_chunk_unrecognized_limit = false;
                 let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
                 let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
                 for (value, key) in [(call.title, "title"), (call.kind, "toolKind"), (call.status, "status")] {
@@ -461,18 +477,38 @@ impl Actor {
         }
     }
 
+    /// Appends ordinary reply text to the turn's buffer and visible segment.
+    pub(super) fn record_text(&mut self, text: &str) {
+        self.unheard.clear();
+        if self.agent_text.len() < AGENT_TEXT_KEPT {
+            self.agent_text.push_str(text);
+        }
+        self.append(SegKind::Text, text);
+        self.set_activity("Writing a reply…");
+    }
+
+    /// A held Antigravity `"\n⚠ <limit>\n"` chunk wasn't the turn's end after all: emit its raw text before the next
+    /// content event so ordinary prose is never dropped.
+    fn flush_pending_limit_notice(&mut self) {
+        if let Some(notice) = self.pending_limit_notice.take() {
+            self.record_text(&notice.raw);
+        }
+    }
+
     /// Persists streamed text at most every 300 ms (or immediately with `force`).
     pub(super) fn flush(&mut self, force: bool) {
-        let author = self.author().to_owned();
-        if let Seg::Open { kind, entry_id, buf, flushed, dirty } = &mut self.seg
+        if let Seg::Open { entry_id, buf, flushed, dirty, .. } = &mut self.seg
             && *dirty
             && (force || flushed.elapsed() >= Duration::from_millis(300))
         {
-            let data = match kind {
-                SegKind::Text => json!({"text": buf, "final": false, "author": author}),
-                SegKind::Thought => json!({"text": buf, "author": author}),
-            };
-            self.hub.set_entry(entry_id, &data);
+            // Only its text: what `Actor::add` marked it with (a held turn's level, its call) stays.
+            let saved = self.hub.edit_entry(entry_id, |e| {
+                e.data["text"] = buf.as_str().into();
+                Ok(true)
+            });
+            if let Err(error) = saved {
+                tracing::warn!(entry = %entry_id, error = format!("{error:#}"), "couldn't save streamed text");
+            }
             *flushed = Instant::now();
             *dirty = false;
         }

@@ -282,6 +282,8 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
     public var curated: Bool?
     /// Missing when the host can't tell.
     public var signedIn: Bool?
+    /// Whether the computer's own login of it is there to run on (`hasDefaultLogin`); nil from older hosts.
+    public var defaultLogin: Bool?
     public var canInstall: Bool?
     /// Only for an agent that runs on Node.js, on a computer without its own: Codync's copy
     /// is `missing` or `added`.

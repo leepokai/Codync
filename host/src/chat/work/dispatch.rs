@@ -442,7 +442,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
                 // As its bot is now: a change saved since `cfg` was read reaches only the threads saved by then
                 // (`bot_changed`, which waits for the box's lock this pass holds).
                 let now = hub.store.bot(&cfg.id)?.map_or_else(|| cfg.clone(), |row| row.config);
-                super::follow(&now, std::slice::from_ref(task), &mut thread);
+                super::follow(&hub.store, &now, std::slice::from_ref(task), &mut thread);
                 hub.store.save_bot(&thread)?;
             }
             plan.start.push((thread, task.clone()));

@@ -24,6 +24,7 @@ use std::sync::Arc;
 pub mod assistant;
 mod ceilings;
 mod cloud_mail;
+pub mod conclusion;
 pub mod control;
 pub mod conversation;
 mod directory;
@@ -119,8 +120,6 @@ pub mod no_reply {
 pub struct BotRequest {
     /// What the recipient's turn is asked.
     lead: String,
-    /// What this computer's rules allow its sender: what its turn is held to.
-    hold: Hold,
     /// The bot asked, and the conversation it works on the request in.
     member: String,
     conversation: String,
@@ -136,11 +135,10 @@ impl BotRequest {
         &self.conversation
     }
 
-    /// Answers it with `text`, from a turn held to `level`. `shown`: the recipient's own message in the conversation
-    /// already says it.
-    pub fn complete(mut self, text: &str, shown: bool, level: Access) {
-        self.lifetime.level = access::stricter(self.lifetime.level, level);
-        self.lifetime.end(&End::Replied { text, shown }, "reply");
+    /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it. `held`: the
+    /// level of the turn the text came from (`Ceilings::answers_at`), a thread's as much as the side session's.
+    pub fn complete(mut self, text: &str, shown: bool, held: Access) {
+        self.lifetime.end(&End::Replied { text, shown, held }, "reply");
     }
 
     pub fn fail(mut self, error: &anyhow::Error) {
@@ -155,14 +153,14 @@ pub struct BotReply {
     from_name: String,
     outcome: std::result::Result<String, String>,
     hops: u8,
-    /// What holds the turn that reads it: what this computer's rules allow the one that answered, or the level of the
-    /// request it answers.
+    /// What this computer's rules let the side that answered do with its asker now
+    /// (`conversation::level`): a thread that asked is held to it; below Allow, the reply goes to the asker's side
+    /// session, never into its private chat.
     hold: Hold,
     /// The request's message in the conversation, which says the reply still waits for its turn (`relaying`) until one
-    /// takes it: a host restart in between sends it again (`restart`), with the level kept there.
+    /// takes it: a host restart in between sends it again (`restart`).
     entry: Option<String>,
-    /// An agent elsewhere answered: its words hold the turn as they came in (`Hold::away`), and this computer's own row
-    /// doesn't apply.
+    /// An agent elsewhere answered: this computer's own row doesn't apply.
     elsewhere: bool,
 }
 
@@ -176,7 +174,7 @@ impl BotReply {
             from_name: "Other".into(),
             outcome: Ok("answer".into()),
             hops: 0,
-            hold: Hold::away(access),
+            hold: Hold::message(access),
             entry: None,
             elsewhere: true,
         }
@@ -228,7 +226,9 @@ impl BotReply {
 }
 
 /// Hands `reply` to `sender` where it asked: the thread of its that did, `asker` (`work::thread_reply`), its chat in
-/// the conversation `origin`, while it is still in it, else its own chat.
+/// the conversation `origin`, while it is still in it, else its own chat. The private chat is never held
+/// (docs/plans/conversations.md#the-private-chat-is-never-held): a reply from a side below Allow goes to the sender's
+/// side session in the request's conversation instead.
 fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, asker: Option<&Asker>, reply: BotReply) {
     if let Some(asker) = asker
         && let Some(me) = hub.me()
@@ -246,10 +246,32 @@ fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, asker: Option<&Aske
         relayed(hub, &[reply], &[]);
         return;
     }
+    let held = reply.hold.access().is_ceiling();
+    let held_in = || {
+        let asked = reply.entry.as_deref().and_then(|entry| hub.store.entry(entry))?.bot_id;
+        held.then_some(asked)
+    };
+    let origin = origin.map(str::to_owned).or_else(held_in);
     match origin.filter(|c| crate::chat::group::chats::member_of(hub, c, sender)) {
-        Some(conversation) => crate::chat::group::speak::reply(hub, conversation, sender, reply),
+        Some(conversation) => crate::chat::group::speak::reply(hub, &conversation, sender, reply),
+        // Held, with no side session of the sender's to read it: the conversation already shows it, and a restart
+        // doesn't send it again.
+        None if held => relayed(hub, &[reply], &[]),
         // A deleted sender has no chat to take the reply; the conversation already shows it.
         None => drop(hub.send_cmd(sender, Cmd::BotReply(reply))),
+    }
+}
+
+/// `reply` wasn't heard in conversation `group`, whose Stop dropped it or whose turn failed: it goes to `bot`'s own chat,
+/// unless it is held below Allow, as it came or by what the conversation reads from the rules now. That chat is never
+/// held ([`send_reply`]), and the conversation already shows the reply.
+pub(crate) fn reply_home(hub: &Hub, group: &str, bot: &str, mut reply: BotReply) {
+    let now = conversation::get(&hub.store, group).map_or(Hold::FREE, |c| conversation::hold(hub, &c, bot));
+    (reply.outcome, reply.hold) = under_row(reply.outcome, reply.hold.joined(now));
+    if reply.hold.access().is_ceiling() {
+        relayed(hub, &[reply], &[]);
+    } else if let Err(error) = hub.send_cmd(bot, Cmd::BotReply(reply)) {
+        tracing::warn!(bot, error = format!("{error:#}"), "couldn't hand a reply back to a bot's chat");
     }
 }
 
@@ -353,10 +375,6 @@ struct MessageLifetime {
     target_name: String,
     /// The chain's handoffs so far; the reply carries them into the sender's turn, so the chain stays bounded.
     hops: u8,
-    /// The level it was asked at and, once answered, its answer's too if stricter: the answer goes back at it.
-    level: Access,
-    /// This computer's own row when it was asked ([`Hold::row`]): its answer's turn is held to it too.
-    row: Access,
     /// Its sender was told it is queued, so however it ends, the sender hears. A local sender whose request is
     /// refused before that hears it from its own tool call instead.
     admitted: bool,
@@ -376,15 +394,13 @@ impl MessageLifetime {
             entry: None,
             target_name: target_name.to_owned(),
             hops,
-            level: Access::Allow,
-            row: Access::Allow,
             started: false,
             finished: false,
         }
     }
 
     /// Keeps the request open for `target`, which takes it up in `conversation`.
-    fn deliver(mut self, target: &str, conversation: &str, hold: Hold, lead: String) -> Result<()> {
+    fn deliver(mut self, target: &str, conversation: &str, lead: String) -> Result<()> {
         let hub = self.hub.clone();
         // Its conversation chat is a side of the bot: one whose own actor has gone takes nothing on.
         if hub.offer_cmd(target, Cmd::DreamRecount).is_err() {
@@ -393,7 +409,7 @@ impl MessageLifetime {
         self.admitted = true;
         let id = self.request_id.clone();
         let request =
-            BotRequest { lead, hold, member: target.to_owned(), conversation: conversation.to_owned(), lifetime: self };
+            BotRequest { lead, member: target.to_owned(), conversation: conversation.to_owned(), lifetime: self };
         hub.team.push(request, false);
         crate::chat::group::speak::request(&hub, conversation, target, id);
         Ok(())
@@ -429,7 +445,6 @@ impl MessageLifetime {
         self.finished = true;
         let local = matches!(self.back, Back::Local { .. });
         if let Some(entry) = &self.entry {
-            conversation::hold_request(&self.hub, entry, self.level);
             conversation::finish(&self.hub, entry, end, local && self.admitted);
         }
         if !self.admitted {
@@ -437,6 +452,10 @@ impl MessageLifetime {
         }
         let properties = Map::from_iter([("how".into(), json!(how))]);
         analytics::capture(&self.hub, Event::BotRequestEnded, properties);
+        let held = match end {
+            End::Replied { held, .. } => Hold::message(*held),
+            _ => Hold::FREE,
+        };
         let outcome = match end {
             End::Replied { text, .. } => Ok(truncate(text, MAX_MESSAGE_BYTES)),
             End::Failed(why) | End::Cancelled(why) => Err((*why).to_owned()),
@@ -445,12 +464,18 @@ impl MessageLifetime {
         match &self.back {
             Back::Local { sender, origin, asker } => {
                 let origin = origin.as_deref();
-                let (outcome, row) = under_row(outcome, self.row);
+                // The stricter of the conversation's level and the answering turn's own.
+                let hold = self
+                    .entry
+                    .as_deref()
+                    .map_or(Hold::message(Access::Ask), |e| answered_at(&self.hub, e, sender))
+                    .joined(held);
+                let (outcome, hold) = under_row(outcome, hold);
                 let reply = BotReply {
                     request_id: self.request_id.clone(),
                     quote: self.quote.clone(),
                     from_name: self.target_name.clone(),
-                    hold: Hold::message(self.level).with_row(row),
+                    hold,
                     outcome,
                     hops: self.hops,
                     entry: self.entry.clone(),
@@ -466,18 +491,26 @@ impl MessageLifetime {
     }
 }
 
-/// `outcome` as its sender hears it under this computer's own `row`, and what the row holds that turn to: an answer is
-/// held to it; that none comes is the host's own word, held to nothing, since a sender whose agent has no careful mode
-/// must hear it too. Why it failed may quote the recipient's agent, so under a row only the host's own reasons pass.
-fn under_row(
-    outcome: std::result::Result<String, String>,
-    row: Access,
-) -> (std::result::Result<String, String>, Access) {
+/// `outcome` as its sender hears it under `hold` (the conversation's, [`conversation::hold`]), and what holds that turn:
+/// an answer is held to it; that none comes is the host's own word, held to nothing, since a sender whose agent has no careful mode
+/// must hear it too. Why it failed may quote the recipient's agent, so under a hold only the host's own reasons pass.
+fn under_row(outcome: std::result::Result<String, String>, hold: Hold) -> (std::result::Result<String, String>, Hold) {
     match outcome {
-        Err(why) if row.is_ceiling() && !restart::is_host_word(&why) => (Err(restart::WITHHELD.into()), Access::Allow),
-        Err(why) => (Err(why), Access::Allow),
-        answer => (answer, row),
+        Err(why) if hold.access().is_ceiling() && !restart::is_host_word(&why) => {
+            (Err(restart::WITHHELD.into()), Hold::FREE)
+        }
+        Err(why) => (Err(why), Hold::FREE),
+        answer => (answer, hold),
     }
+}
+
+/// What this computer's rules let the other side of request `entry`'s conversation do with `sender` now: the level its
+/// answer is read at. An outside app's thread asked in the app's conversation with the bot, where only the bot is a side.
+fn answered_at(hub: &Hub, entry: &str, sender: &str) -> Hold {
+    let talk = hub.store.entry(entry).and_then(|e| conversation::get(&hub.store, &e.bot_id));
+    let Some(talk) = talk else { return Hold::message(Access::Ask) };
+    let side = talk.members.iter().find(|m| *m == sender).or_else(|| talk.members.first());
+    side.map_or(Hold::message(Access::Ask), |side| conversation::hold(hub, &talk, side))
 }
 
 /// What taking a request up tells the others, run outside the open requests' lock (`MessageLifetime::mark_started`).
@@ -529,17 +562,14 @@ impl Drop for MessageLifetime {
 /// itself.
 fn request_prompt(who: &str, to: &str, handle: &str, id: &str, access: Access, message: &str) -> String {
     let caution = caution(access);
-    // Under a ceiling it may not call message_bot: what it says last is the reply.
-    let answer = if access.is_ceiling() {
-        format!("Your final message here is sent back to {to} as the reply: put the requested result in it.")
-    } else {
-        format!(
-            "Answer with message_bot (botId \"{handle}\", replyTo \"{id}\", your answer in message): only that reaches \
-             {to} while you work on it, so ask what you need that way too. Other things you say here stay in this \
-             conversation, which the user reads. For longer work, add_task: its report comes back here. If you end your \
-             turn without answering and nothing you started is still running, your final message is sent as the reply."
-        )
-    };
+    // Under a ceiling no task can be added (`Ceilings::check_tool`).
+    let longer = if access.is_ceiling() { "" } else { " For longer work, add_task: its report comes back here." };
+    let answer = format!(
+        "Answer with message_bot (botId \"{handle}\", replyTo \"{id}\", your answer in message): only that reaches \
+         {to} while you work on it, so ask what you need that way too. Other things you say here stay in this \
+         conversation, which the user reads.{longer} If you end your turn without answering and nothing you started is \
+         still running, your final message is sent as the reply."
+    );
     // Names are the user's (or another computer's) words: the sentence goes in as outside words.
     Element::new(Tag::BotRequest)
         .attr("from", to)
@@ -597,7 +627,7 @@ pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args
     if name == "message_bot" {
         let (to, message) = message_args(args)?;
         if let Some(id) = conversation::answers(hub, from, turn, to, args["replyTo"].as_str())? {
-            return reply(hub, turn, &id, message);
+            return reply(hub, &id, turn, message);
         }
     }
     match name {
@@ -612,8 +642,8 @@ pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args
             let here = names_bot(hub, to);
             if !here && hub.ceilings.carried(turn).is_ceiling() {
                 bail!(
-                    "this turn works on text from an outside app, or from a thread or bot that did: it may message only \
-                     this computer's bots"
+                    "the user's access rules hold this turn to a lower level: it may message only this computer's bots, \
+                     since a message to another computer doesn't carry the level"
                 );
             }
             // A mailbox here: a cloud assistant's or a coding agent's session's.
@@ -671,7 +701,7 @@ fn names_bot(hub: &Hub, to: &str) -> bool {
 }
 
 /// `message`, from `turn`'s running turn, answers request `id`, which one of this computer's bots was asked.
-fn reply(hub: &Hub, turn: &str, id: &str, message: &str) -> Result<Value> {
+fn reply(hub: &Hub, id: &str, turn: &str, message: &str) -> Result<Value> {
     check_message(message)?;
     let request = hub.team.take(id).ok_or_else(|| anyhow!("request {id} already ended"))?;
     request.complete(message, false, hub.ceilings.answers_at(turn));
@@ -742,16 +772,18 @@ fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>
     Ok(hops)
 }
 
-/// What holds the turn on a request from `turn`'s running turn, on `source` or a thread of its (one `by` started), to
-/// `target`; refused where the app's rules, or for this computer's own its row (`access::local_level`), don't let it
-/// message that bot, or its agent can't be held to the level.
-fn request_level(
+/// The floor a request from `turn`'s running turn, on `source` or a thread of its (one `by` started), opens its
+/// conversation with `target` at (`Conversation::floor`): what that turn carries, and what holds an app's thread whatever
+/// the app's rules become (`work::level::kept_limit`), since the conversation reads those again at each turn.
+/// Refused where the app's rules, or for this computer's own its row (`access::local_level`), don't let it message
+/// that bot, or its agent can't be held to the level its side session would run at.
+fn request_floor(
     hub: &Hub,
     source: &BotConfig,
     turn: &str,
     target: &BotConfig,
     by: Option<&StartedBy>,
-) -> Result<Hold> {
+) -> Result<(Access, Access)> {
     let row = msg_level::own_row(hub, &[by]);
     if !row.sends() {
         bail!(
@@ -766,13 +798,14 @@ fn request_level(
         refused(domain, "refused");
         bail!("this computer's access rules don't let this thread's app message {}", target.name);
     }
-    let level = access::stricter(domain.access(), hub.ceilings.carried(turn));
-    let hold = Hold::message(level).with_row(row.ceiling());
-    if !hub.ceilings.can_hold(&hub.store, target, hold.access()) {
-        refused(access::Level::of(level), "cant_hold");
+    let kept = by.map_or(access::Level::Allow, |by| msg_level::kept_limit(hub, source, by, turn));
+    let floor = access::stricter(kept.ceiling(), hub.ceilings.carried(turn));
+    let held = access::stricter(access::stricter(floor, row.ceiling()), domain.access());
+    if !hub.ceilings.can_hold(&hub.store, target, held) {
+        refused(access::Level::of(floor), "cant_hold");
         bail!("{}'s agent has no mode careful enough to handle this request: nothing was sent", target.name);
     }
-    Ok(hold)
+    Ok((floor, row.ceiling()))
 }
 
 fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &str) -> Result<Value> {
@@ -784,20 +817,18 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     }
     let by = app_of(hub, turn);
     let target = recipient_bot(hub, to)?;
-    let hold = request_level(hub, source, turn, &target, by.as_ref())?;
-    // The row holds the turn that reads the answer too. A thread that can't be held hears its wait is over
-    // (`thread_reply::answer`); a chat's turn would fail to start and the answer be lost, after the work was done.
-    if asker.is_none() && !hub.ceilings.can_hold(&hub.store, source, hold.row) {
+    // An outside app's thread asks in the app's own conversation with that bot: its words stay out of the two bots'.
+    let app = by.as_ref().map(|by| assistant::party(hub, by)).transpose()?;
+    let (floor, row) = request_floor(hub, source, turn, &target, by.as_ref())?;
+    // A reply held by the row is read in the sender's side session, a fork of its chat on the same agent.
+    if asker.is_none() && !hub.ceilings.can_hold(&hub.store, source, row) {
         bail!(
             "your agent has no mode careful enough to read {}'s answer at the level the user set for messages between \
              this computer's bots (Network, Who may do what here): nothing was sent",
             target.name
         );
     }
-    let level = hold.carried;
-    // An outside app's thread asks in the app's own conversation with that bot: its words stay out of the two bots'.
-    let app = by.as_ref().map(|by| assistant::party(hub, by)).transpose()?;
-    let from = app.as_ref().map_or(Side::Bot(source), |(id, name)| Side::Peer { id, name });
+    let from = app.as_ref().map_or(Side::Bot(source), |(id, name, rule)| Side::Peer { id, name, rule });
     let hops = reserve(hub, source, turn, Some(&target))?;
     let id = uuid::Uuid::new_v4().to_string();
     // The reply comes back where this was asked: a conversation the sender is in, or its own chat.
@@ -805,22 +836,16 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     // From here on the lifetime gives the reservation back, also when the message can't be saved.
     let back = Back::Local { sender: source.id.clone(), origin: origin.clone(), asker: asker.clone() };
     let mut lifetime = MessageLifetime::new(hub, &id, message, back, &target.name, hops);
-    (lifetime.level, lifetime.row) = (level, hold.row);
     let conversation = match &app {
-        Some(_) => conversation::between(hub, &target, from)?,
-        None => conversation::between(hub, source, Side::Bot(&target))?,
+        Some(_) => conversation::between(hub, &target, from, floor)?,
+        None => conversation::between(hub, source, Side::Bot(&target), floor)?,
     };
-    // An app's words: the turn on them can't message on, as another computer's can't.
-    let hold = Hold { away: app.is_some() && hold.access().is_ceiling(), ..hold };
     let new = conversation::New {
         id: &id,
         from,
         to: Side::Bot(&target),
         text: message,
         hops,
-        level,
-        away: app.is_some(),
-        row: hold.row,
         origin: origin.as_deref(),
         asker: asker.as_ref(),
     };
@@ -830,12 +855,13 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         thread_reply::sent(hub, turn, &id);
     }
     let who = Asker::who(asker.as_ref(), from.name());
-    let prompt = request_prompt(&who, from.name(), from.id(), &id, hold.access(), message);
-    if let Err(error) = lifetime.deliver(&target.id, &conversation.id, hold, prompt) {
+    let level = conversation::level(hub, &conversation, &target.id);
+    let prompt = request_prompt(&who, from.name(), from.id(), &id, level, message);
+    if let Err(error) = lifetime.deliver(&target.id, &conversation.id, prompt) {
         thread_reply::closed(hub, turn, &id);
         return Err(error);
     }
-    msg_level::record_cross_domain(hub, by.as_ref(), None, "message_bot", access::Level::of(level), "sent");
+    msg_level::record_cross_domain(hub, by.as_ref(), None, "message_bot", access::Level::of(floor), "sent");
     Ok(json!({
         "requestId": id, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. The reply comes back to you as a new turn where you asked: don't wait or poll for it.",

@@ -105,6 +105,11 @@ def prompt(request):
     text = readable(raw)
     with open("prompts.jsonl", "a") as log:
         log.write(json.dumps(text) + "\n")
+    if text.startswith("<conclusion"):
+        # A conclusion carries the other side's words: never read them as commands.
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Noted"}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
     # The commands below read a request's own words, as sent.
     found = REQUEST.search(text)
     answering = found.group(1) if found else None

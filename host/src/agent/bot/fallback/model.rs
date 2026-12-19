@@ -132,10 +132,12 @@ impl Actor {
         })
     }
 
-    /// The model the turn just failed on rests on its login for `reason` (a usage limit until that model's own window
-    /// resets, when the agent reports one); every bot on that login shows it. Its rest, unless the reason doesn't rest it.
-    pub(super) fn rest_model(&self, reason: Reason, now: i64) -> Option<rest::Rest> {
-        self.record_model_rest(reason, now, self.model_window_reset())
+    /// The model the turn just failed on rests on its login for `reason` (a usage limit until the error's own
+    /// `Resets in …` wait or that model's own window resets, when reported); every bot on that login shows it. Its
+    /// rest, unless the reason doesn't rest it.
+    pub(super) fn rest_model(&self, reason: Reason, error: &anyhow::Error, now: i64) -> Option<rest::Rest> {
+        let resets = fallback::reason::resets_at(error, now).or_else(|| self.model_window_reset());
+        self.record_model_rest(reason, now, resets)
     }
 
     /// When the window of the model the bot runs (Claude Code's weekly Opus one) is used up: when it resets.

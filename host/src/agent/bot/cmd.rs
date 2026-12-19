@@ -90,6 +90,8 @@ pub enum Cmd {
     },
     /// How a request this bot sent came out: a turn of its own, with any others that arrive meanwhile.
     BotReply(crate::chat::team::BotReply),
+    /// Conclusions of its conversations wait for the bot's chat (`team::conclusion`): a turn of their own, never held.
+    Conclusions,
     /// A turn the host starts in the bot's own chat, with no message of the user's (the lead opening a call): its
     /// reply is that call's (`chat::calls`).
     Prompt {
@@ -224,6 +226,7 @@ pub(super) enum Queued {
         text: String,
     },
     BotReply(crate::chat::team::BotReply),
+    Conclusions,
     Prompt {
         text: String,
         call: Option<String>,
@@ -253,13 +256,16 @@ pub(super) enum HostTurn {
     /// A thread's answer to the bot's question (`tell_thread`'s `reply`), or a thread's question (`ask_chat`)
     /// (`Cmd::TaskAnswer`): the bot acts on it, which alerts like a reply. A restart doesn't resume it.
     TaskAnswer,
+    /// The conclusions of the bot's conversations (`Cmd::Conclusions`): the bot carries on with them, which alerts like a
+    /// reply. A restart doesn't resume it: they were taken as it began.
+    Conclusions,
 }
 
 impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::TaskReport | Self::Watchdog | Self::TaskAnswer => false,
+            Self::Opening | Self::TaskReport | Self::Watchdog | Self::TaskAnswer | Self::Conclusions => false,
             Self::FollowUp => true,
         }
     }
@@ -268,14 +274,14 @@ impl HostTurn {
     pub(super) fn alerts(self) -> bool {
         match self {
             Self::Opening => false,
-            Self::FollowUp | Self::TaskReport | Self::Watchdog | Self::TaskAnswer => true,
+            Self::FollowUp | Self::TaskReport | Self::Watchdog | Self::TaskAnswer | Self::Conclusions => true,
         }
     }
 
     /// What `turn_finished` reports as its source.
     pub(super) fn source(self) -> TurnSource {
         match self {
-            Self::Opening | Self::TaskReport | Self::TaskAnswer => TurnSource::Host,
+            Self::Opening | Self::TaskReport | Self::TaskAnswer | Self::Conclusions => TurnSource::Host,
             Self::FollowUp => TurnSource::FollowUp,
             Self::Watchdog => TurnSource::Watchdog,
         }

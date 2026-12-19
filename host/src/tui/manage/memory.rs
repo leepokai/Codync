@@ -317,7 +317,7 @@ impl App {
         self.sheet("updateBot", patch, Reply::MemorySaved(m.bot.clone()));
     }
 
-    /// `g`, `d`, `e`, `i`, `b`: dreaming's next agent (the bot's, then each agent on its default login), model (the
+    /// `g`, `d`, `e`, `i`, `b`: dreaming's next agent (the bot's, then each agent on its first login), model (the
     /// fixed agent's, else the rule), the model for the bot's agent under Per agent, quiet time or messages a run.
     /// Nothing while Codync's memory is off, as the bot doesn't dream.
     fn dream_setting(&mut self, m: &mut MemorySheet, key: KeyCode) {
@@ -326,7 +326,9 @@ impl App {
         let patch = match key {
             KeyCode::Char('g') => {
                 let own = (bot.backend.as_str(), bot.login_profile.as_deref());
-                json!({"id": m.bot, "dreamAgent": next_dream_agent(bot.dream_agent.as_ref(), own, self.step_agents())})
+                let on = bot.dream_agent.as_ref().map_or(own.0, |agent| &agent.backend);
+                let agents = self.step_agents(on).into_iter().map(|a| (self.first_login(&a), a)).collect();
+                json!({"id": m.bot, "dreamAgent": next_dream_agent(bot.dream_agent.as_ref(), own, agents)})
             }
             KeyCode::Char('d') if bot.dream_agent.is_some() => {
                 let mut step = bot.dream_agent.clone().unwrap_or_default();
@@ -436,14 +438,18 @@ fn next(choices: &[u64], now: u64) -> u64 {
     choices.iter().copied().find(|c| *c > now).unwrap_or(choices[0])
 }
 
-/// Dreaming's agent after `now` (none: the bot's) in the bot's, then each of `agents`, back to the bot's: on its
-/// cheapest model, the bot's own agent (`own`: it and its login) keeping its login.
-fn next_dream_agent(now: Option<&Fallback>, own: (&str, Option<&str>), agents: Vec<String>) -> Option<Fallback> {
-    let mut cycle: Vec<Option<String>> = vec![None];
+/// Dreaming's agent after `now` (none: the bot's) in the bot's, then each of `agents` (with the login it starts on),
+/// back to the bot's: on its cheapest model, the bot's own agent (`own`: it and its login) keeping its login.
+fn next_dream_agent(
+    now: Option<&Fallback>,
+    own: (&str, Option<&str>),
+    agents: Vec<(Option<String>, String)>,
+) -> Option<Fallback> {
+    let mut cycle = vec![None];
     cycle.extend(agents.into_iter().map(Some));
-    let at = cycle.iter().position(|a| a.as_deref() == now.map(|f| f.backend.as_str())).unwrap_or(0);
-    cycle.swap_remove((at + 1) % cycle.len()).map(|backend| {
-        let login_profile = (backend == own.0).then(|| own.1.map(str::to_owned)).flatten();
+    let at = cycle.iter().position(|a| a.as_ref().map(|(_, id)| id) == now.map(|f| &f.backend)).unwrap_or(0);
+    cycle.swap_remove((at + 1) % cycle.len()).map(|(first, backend)| {
+        let login_profile = if backend == own.0 { own.1.map(str::to_owned) } else { first };
         let model = codync_agent::models_chain::cheapest_model(codync_agent::backends::agent_id(&backend));
         Fallback { backend, login_profile, model: model.map(str::to_owned), ..Fallback::default() }
     })
@@ -455,7 +461,7 @@ mod tests {
 
     #[test]
     fn g_steps_dreamings_agent_through_the_agents_and_back_to_the_bots() {
-        let agents = || vec!["claude".to_owned(), "codex".to_owned()];
+        let agents = || vec![(None, "claude".to_owned()), (Some("c1".to_owned()), "codex".to_owned())];
         let own = ("claude", Some("work"));
         let first = next_dream_agent(None, own, agents()).expect("the first agent");
         assert_eq!(
@@ -464,7 +470,11 @@ mod tests {
             "the bot's own agent keeps its login, on its cheapest model"
         );
         let second = next_dream_agent(Some(&first), own, agents()).expect("the next agent");
-        assert_eq!((second.backend.as_str(), second.login_profile.as_deref()), ("codex", None));
+        assert_eq!(
+            (second.backend.as_str(), second.login_profile.as_deref()),
+            ("codex", Some("c1")),
+            "its first login"
+        );
         assert_eq!(next_dream_agent(Some(&second), own, agents()), None, "back to the bot's");
     }
 

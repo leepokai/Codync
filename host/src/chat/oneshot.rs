@@ -166,6 +166,8 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         // A side question's cards; a background job asks nobody (its requests are refused).
         let mut cards = profile.map(|_| Waiting::new(hub));
         let mut out = String::new();
+        let mut pending_limit = None;
+        let adapter_name = conn.adapter_name().map(str::to_owned);
         let answer = loop {
             let card_waits = cards.as_ref().is_some_and(Waiting::any);
             tokio::select! {
@@ -185,7 +187,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
                             cards.ask(cfg, request, &permission)?;
                         }
                         (inc, _, _) => {
-                            if !collect(inc, &mut out) {
+                            if !collect(inc, &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit) {
                                 bail!("the background job's agent exited");
                             }
                         }
@@ -197,9 +199,9 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         };
         // Text sent just before the answer is still queued; the refusal check reads it too.
         while let Ok(inc) = conn.rx.try_recv() {
-            collect(Some(inc), &mut out);
+            collect(Some(inc), &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit);
         }
-        reply(answer, out)
+        reply(answer, out, pending_limit)
     }
     .await;
     if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {
@@ -312,20 +314,50 @@ async fn forget(acp: &Acp, bot: &str, sid: &str) {
     }
 }
 
-/// The job's reply `out`, or the error its prompt `answer` ended in: also a refusal that carried `CodeBuddy`'s error
-/// or streamed a limit notice (`acp::refusal`).
-fn reply(answer: Result<Value>, out: String) -> Result<String> {
-    answer.and_then(acp::codebuddy::prompt_result).and_then(|result| acp::refusal::prompt_result(result, &out))?;
+/// The job's reply `out`, or the error its prompt `answer` ended in: also a refusal that carried `CodeBuddy`'s error,
+/// streamed a limit notice (`acp::refusal`), or an Antigravity `end_turn` right after its `"\n⚠ <limit>\n"` chunk.
+fn reply(answer: Result<Value>, mut out: String, pending_limit: Option<acp::refusal::LimitNotice>) -> Result<String> {
+    answer.and_then(acp::codebuddy::prompt_result).and_then(|result| match pending_limit {
+        Some(notice) => acp::refusal::end_turn_limit_result(result, notice).map(|(result, raw)| {
+            out.push_str(&raw);
+            result
+        }),
+        None => acp::refusal::prompt_result(result, &out),
+    })?;
     Ok(out)
 }
 
 /// Keeps reply text; refuses anything else the agent asks of us (a request dropped unanswered refuses itself): a
 /// side question's permission requests are cards instead (`job`). False once the agent is gone.
-fn collect(inc: Option<Incoming>, out: &mut String) -> bool {
+fn collect(
+    inc: Option<Incoming>,
+    backend: &str,
+    adapter: Option<&str>,
+    out: &mut String,
+    pending_limit: &mut Option<acp::refusal::LimitNotice>,
+) -> bool {
     match inc {
         None | Some(Incoming::Closed { .. }) => false,
         Some(Incoming::Update(Update { event: Event::Text { text, .. }, .. })) => {
+            if let Some(limit) = acp::refusal::antigravity_limit_chunk(backend, adapter, &text) {
+                if let Some(prev) = pending_limit.replace(limit) {
+                    out.push_str(&prev.raw);
+                }
+                return true;
+            }
+            if let Some(prev) = pending_limit.take() {
+                out.push_str(&prev.raw);
+            }
             out.push_str(&text);
+            true
+        }
+        Some(Incoming::Update(Update {
+            event: Event::Thought { .. } | Event::ToolStarted(_) | Event::ToolUpdated(_),
+            ..
+        })) => {
+            if let Some(prev) = pending_limit.take() {
+                out.push_str(&prev.raw);
+            }
             true
         }
         Some(_) => true,
@@ -390,15 +422,42 @@ mod tests {
     #[test]
     fn a_quota_notice_in_a_refusal_fails_the_job_as_a_usage_limit() {
         let refusal = json!({"stopReason": "refusal"});
-        let error = reply(Ok(refusal.clone()), "Usage Limit Reached\nYou have reached your current quota.".into())
-            .expect_err("a usage limit");
+        let error =
+            reply(Ok(refusal.clone()), "Usage Limit Reached\nYou have reached your current quota.".into(), None)
+                .expect_err("a usage limit");
         let rpc = error.downcast_ref::<RpcError>().expect("an RpcError");
         assert_eq!(rpc.kind.as_deref(), Some("usage_limit_exceeded"));
         assert_eq!(
-            reply(Ok(refusal), "I can't help with that.".into()).ok().as_deref(),
+            reply(Ok(refusal), "I can't help with that.".into(), None).ok().as_deref(),
             Some("I can't help with that.")
         );
         let done = json!({"stopReason": "end_turn"});
-        assert_eq!(reply(Ok(done), "Usage Limit Reached".into()).ok().as_deref(), Some("Usage Limit Reached"));
+        assert_eq!(
+            reply(Ok(done.clone()), "Usage Limit Reached".into(), None).ok().as_deref(),
+            Some("Usage Limit Reached")
+        );
+
+        // Antigravity's `end_turn` right after `"\n⚠ Individual quota reached..."` fails the job instead of returning it.
+        let mut out = String::new();
+        let mut pending = None;
+        let chunk = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n";
+        let update = |text: &str| {
+            Some(Incoming::Update(Update::parse(&json!({
+                "sessionId": "s1",
+                "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}},
+            }))))
+        };
+        assert!(collect(update(chunk), "antigravity", None, &mut out, &mut pending));
+        let error = reply(Ok(done.clone()), out, pending).expect_err("end_turn quota notice fails");
+        let rpc = error.downcast_ref::<RpcError>().expect("an RpcError");
+        assert_eq!(rpc.kind.as_deref(), Some("usage_limit_exceeded"));
+
+        // If prose follows the chunk, it stays ordinary reply text.
+        let mut out = String::new();
+        let mut pending = None;
+        assert!(collect(update(chunk), "antigravity", None, &mut out, &mut pending));
+        assert!(collect(update("That was the error."), "antigravity", None, &mut out, &mut pending));
+        let text = reply(Ok(done), out, pending).expect("prose followed");
+        assert!(text.contains("Individual quota reached") && text.ends_with("That was the error."), "{text}");
     }
 }

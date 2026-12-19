@@ -3062,5 +3062,10 @@
   "trusts": "信任",
   "The answer didn't reach the computer. Try again.": "回答沒有送到電腦。請再試一次。",
   "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Windows 已關閉 Codync 的通知，所以不會跳出。請在 Windows 設定中開啟。",
-  "Open Windows Settings": "開啟 Windows 設定"
+  "Open Windows Settings": "開啟 Windows 設定",
+  "Compact while idle": "閒置時壓縮",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "建議開啟。在快取過期前先壓縮長對話，下一則訊息就更省。",
+  "Keep the cache warm": "保持快取",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "建議關閉。agent 會自己送出請求讓快取不過期，這會用掉你的方案額度。",
+  "From your agent's settings": "來自你的 agent 設定"
 }

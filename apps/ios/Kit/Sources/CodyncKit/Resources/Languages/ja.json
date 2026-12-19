@@ -3062,5 +3062,10 @@
   "trusts": "信頼する",
   "The answer didn't reach the computer. Try again.": "回答がコンピュータに届きませんでした。もう一度お試しください。",
   "Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.": "Codync の Windows 通知がオフのため、通知は表示されません。Windows の設定でオンにしてください。",
-  "Open Windows Settings": "Windows の設定を開く"
+  "Open Windows Settings": "Windows の設定を開く",
+  "Compact while idle": "アイドル中に要約",
+  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "おすすめ。キャッシュが切れる前に長いチャットを要約し、次のメッセージを安くします。",
+  "Keep the cache warm": "キャッシュを保つ",
+  "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "オフ推奨。エージェントがキャッシュを切らさないよう自分でリクエストを送り、プランの利用枠を使います。",
+  "From your agent's settings": "エージェントの設定から"
 }

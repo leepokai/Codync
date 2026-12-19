@@ -53,7 +53,8 @@ for all its bots, and what it gives:
 - Folders are checked when set: full paths of folders that exist here, kept canonical (symlinks followed), at most 32.
   Files and shell need at least one.
 - A computer that leaves the network loses its grants here at once (`remote_work::prune` on every roster change,
-  and when this computer leaves a network).
+  and when this computer leaves a network). Pruning is per network: a network still starting (no members read yet)
+  never drops another network's grants.
 - What each grant was used for is kept here 30 days (`remote_activity`, `store/remote_activity.rs`: time, computer,
   bot, op, path or command, outcome), never sent anywhere.
 
@@ -66,6 +67,22 @@ be `name.network`).
 The terminal: `codync-host network grants` lists them, `grants set <computer> <bot> --files --shell --screen --folder
 <path>` sets one (no flags revokes), `grants ask <computer> <bot>` asks another computer what it lets this one's bot
 do, `grants activity` shows what other computers' bots did here.
+
+## Limits (A1)
+
+- **Nothing uses a grant yet.** The `remote` tools come with A2; until then a grant is only stored, listed and asked
+  for, and no app shows grants (the methods and `codync-host network grants` only).
+- **The activity list stays empty for now.** Only a `revoke` call writes a row (an asked `grants` isn't recorded), and
+  nothing in the apps or the CLI sends `revoke` yet; the host test `network::calls` covers the row.
+- **An away computer takes up to `AWAY_WITHIN` (24 s) to show as away**, not an instant failure: a kept connection
+  gets 4 s to answer `Started` (else it is stale and dropped), then one new dial of up to 10 s and 10 s to open the
+  stream. Measured on two hosts on one Mac: 10 s with no kept connection, 14 s right after a call kept one.
+  `remoteGrantsThere` waits 30 s (`ASK_GRANTS_FOR`, tested to stay above `AWAY_WITHIN`), the CLI 5 s more.
+- **Saved grants that can't be read grant nothing and block changes**: every bot reads no grant, and every
+  `setRemoteGrants`, a bot's revoke and pruning are refused, so what was saved is never written over. Nothing
+  in the apps or the CLI clears it; the kv value `remote_grants` has to be fixed or removed by hand.
+- **A retry with the id of a call still running is refused** ("a call with this id is already running"); finished
+  answers aren't kept yet (A.9 of the plan).
 
 ## Analytics
 

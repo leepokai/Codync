@@ -119,7 +119,8 @@ the design says **"Letters, not calls: the sender goes on at once and the reply 
 ([design](../design/codync-network.md#letters-quiet-by-design)). A tool call has to wait for its result, and a
 screenshot or a file is bigger than a letter.
 
-**Proposed**: a second kind of traffic beside letters, **calls**, in the crate:
+**Built** (A1, as [remote computers](../features/remote-computers.md#calls) describes; differences below and in the
+[answered decisions](#decisions-for-the-owner)): a second kind of traffic beside letters, **calls**, in the crate:
 
 - `Request::Call {id, caller: {agent, session}, op, args}` opens its own bidirectional QUIC stream on the connection
   the two computers already keep. The answer is a sequence of frames (`Response::Chunk {seq, data}` … then
@@ -129,11 +130,11 @@ screenshot or a file is bigger than a letter.
   and hands the call to the host with the caller's **authenticated** computer (its endpoint's roster entry, never a
   field of the body). `caller.agent` and `caller.session` are what the home host says; the remote can't check them,
   so a grant to one bot is only as strict as that computer is honest ([A.3](#a3-the-grant-on-the-remote-computer)).
-- No outbox, no hop count, no budget of letters: a call to a computer that is away fails at once with "vps is away",
-  and the agent decides what to do.
+- No outbox, no hop count, no budget of letters: a call to a computer that is away fails after one try (within 24 s,
+  [limits](../features/remote-computers.md#limits-a1)) with "vps is away", and the agent decides what to do.
 - A call doesn't start a turn on the remote: nothing runs there but the host's own code for that op.
-- The ALPN stays `codync-network/0`; an older remote answers a `Call` with its usual refusal for an unknown request
-  (to check in phase 0), and the home host shows "vps's Codync is too old for remote work".
+- The ALPN stays `codync-network/0`; an older remote reads a `Call` it doesn't know and closes the stream with no
+  answer (checked in phase 0), which the home host shows as "too old" (`CallError::TooOld`).
 
 This reverses a recorded design decision for one purpose (tools, not agents), so it is the owner's
 [decision 1](#decisions-for-the-owner). The crate's version gets a minor bump.
@@ -147,7 +148,9 @@ on for this bot (its last known grant), then makes the call; the remote checks t
 
 Adding a computer to a network lets its bots *message* this computer's bots, each turn held to an access level
 ([access rules](../features/codync-network.md#access-rules)). A remote call is not a turn: it acts as the remote
-host's OS user with no agent in between, so no ceiling holds it. **Proposed**: a grant of its own, kept on the remote,
+host's OS user with no agent in between, so no ceiling holds it. **Built in A1** (storage, `setRemoteGrants`, the
+`grants` op, pruning, the activity list: [the grant](../features/remote-computers.md#the-grant); the grant request, its
+Allow and `grants approve`, and revoking that stops jobs come with A2): a grant of its own, kept on the remote,
 per bot of another computer, **off by default**:
 
 | Grant | Allows | Implies |
@@ -504,7 +507,7 @@ Each part is built whole: every phase of A, or none; every phase of B, or none.
 | Phase | What | Needs |
 |---|---|---|
 | 0 | Spikes: an older host's answer to an unknown request; call stream throughput and latency over a public relay and directly (a 3 MB screenshot, a 100 MB copy); sandbox wrapping a single command on the three OSes | decisions 1–2 |
-| A1 | crate: `Call` / `Chunk` / `Done` / `Cancel`; host: call dispatch, `remote_grants`, `setRemoteGrants`, activity, `grants` op | 0 |
+| A1 (**Built**) | crate: `Call` / `Chunk` / `Done` / `Cancel`; host: call dispatch, `remote_grants`, `setRemoteGrants`, activity, `grants` op | 0 |
 | A2 | `remote` MCP server with the file and shell tools, jobs, sandbox profile, `<computers>` and instruction-file prompt blocks, the bot's Other computers, project and thread folders on them, the grant request and its Allow card, the remote worktree op, every client's UI, manual | A1, decisions 3, 4, 6 |
 | A3 | remote screen: `screen` grant, lock holder from elsewhere, image sizing, every client's grant UI | A2, decision 5 |
 | B1 | `remoteMembers`, the remote's Allow, group letters and their budget, writing from member computers and its queue, reading through the owner, every client | decisions 8, 12; A1's calls with one copy on the owner |

@@ -151,7 +151,7 @@ A computer in several networks runs one node per network, each with its own key,
   [remote computers](../features/remote-computers.md)). A call opens its own stream on the connection the two computers
   keep: the request, then length-prefixed frames (`Started`, `Chunk`s of at most 512 KiB, then `Done` with the SHA-256
   of every chunk, or `Failed`), so an answer of any size goes in pieces within the 1 MiB frame. No outbox: a call to a
-  computer that is away fails at once. `Cancel {id}` stops one, as does the caller stopping to read. The network
+  computer that is away fails after one try (within 24 s, `AWAY_WITHIN`), never waits for it. `Cancel {id}` stops one, as does the caller stopping to read. The network
   only checks the caller is a member and hands the call to the app with the caller's key; the app decides what each
   `op` does and who may. A computer from before calls can't read one and closes the stream with no answer, which
   the caller reads as "too old". A connection a letter finds stale stays open while calls run on it.

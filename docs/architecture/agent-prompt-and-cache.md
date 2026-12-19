@@ -133,7 +133,8 @@ It is **one action, the same for every agent**, always the same sequence, with n
    `codync_agent::compaction::command`) in the session as it opened. The keep-list sent with it, and also in the
    opening for agents whose command takes no text, tells the summary to leave out what Codync's own tags hold
    (`codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`, `memory_update`,
-   `agent_profile_update`, `codync_note`), since Codync gives them again.
+   `agent_profile_update`; `chat::context::keep_list`), since Codync gives them again. `codync_note` is not in the
+   list: most notes are said once and aren't sent again.
 2. **Stop the agent process.**
 3. **Start it with the current launch settings** (the current MCP server set, the latest instructions on the agent's
    system channel) and **resume** the session (`session/resume`, else `session/load`).

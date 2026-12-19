@@ -204,6 +204,8 @@ impl Actor {
                     || cfg.manage_team != self.cfg.manage_team
                     // Claude Code reads its session settings when it starts (`agent::session_messaging`).
                     || cfg.agent_messaging != self.cfg.agent_messaging
+                    // So do the agent's own keep-warm pings (`agent::warming`).
+                    || cfg.cache_warming != self.cfg.cache_warming
                     // The project's agent config is read when the agent starts (`agent::project_settings`).
                     || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
                     || memory_changed

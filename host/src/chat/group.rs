@@ -619,7 +619,6 @@ fn member_prompt(
     ));
     out.push(String::new());
 
-    let spoke = hub.store.last_spoke(lane, &me.id);
     if let Some(work) = chats::work(hub, me) {
         out.push(work);
         out.push(String::new());

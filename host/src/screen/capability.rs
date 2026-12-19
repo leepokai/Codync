@@ -8,8 +8,10 @@ use crate::LockExt;
 use crate::hub::Hub;
 use codync_screen_protocol::{PROTOCOL, PortalGrant, Status};
 use serde::Serialize;
+use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::broadcast::{Receiver, error::RecvError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -249,23 +251,44 @@ const SETTLED: Duration = Duration::from_secs(30);
 /// Reports each capability once it settled at something else (`computer_capability`).
 pub async fn watch(hub: Arc<Hub>) {
     let mut events = hub.screen.events.subscribe();
+    let current = || hub.screen.capabilities();
     let mut reported: Option<[Capability; 2]> = None;
-    loop {
-        tokio::time::sleep(SETTLED).await;
-        let now = hub.screen.capabilities();
+    while let Some(now) = settled(&mut events, SETTLED, current).await {
         for (i, capability) in now.iter().enumerate() {
             if reported.as_ref().is_none_or(|before| before[i] != *capability) {
                 crate::analytics::computer_capability(&hub, capability);
             }
         }
+        if !changed(&mut events, current, &now).await {
+            return;
+        }
         reported = Some(now);
-        // The next change of the screen's state; whatever else was sent or missed meanwhile doesn't matter.
-        loop {
-            match events.recv().await {
-                Ok(event) if event["type"] != "screen" => {}
-                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => break,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+    }
+}
+
+/// The capabilities once they stayed the same for `settled`; none when the host stops.
+async fn settled<T: PartialEq>(events: &mut Receiver<Value>, settled: Duration, current: impl Fn() -> T) -> Option<T> {
+    loop {
+        let now = current();
+        match tokio::time::timeout(settled, changed(events, &current, &now)).await {
+            Ok(true) => {}
+            Ok(false) => return None,
+            Err(_) => return Some(now),
+        }
+    }
+}
+
+/// Waits until a change of the screen's state makes them something else than `now`; false when the host stops.
+async fn changed<T: PartialEq>(events: &mut Receiver<Value>, current: impl Fn() -> T, now: &T) -> bool {
+    loop {
+        match events.recv().await {
+            Ok(event) if event["type"] != "screen" => {}
+            Ok(_) | Err(RecvError::Lagged(_)) => {
+                if current() != *now {
+                    return true;
+                }
             }
+            Err(RecvError::Closed) => return false,
         }
     }
 }
@@ -380,5 +403,20 @@ mod tests {
                 {"feature": "remoteScreen", "level": "unsupported", "reason": "helperMissing"},
             ])
         );
+    }
+
+    #[tokio::test]
+    async fn a_brief_failure_is_not_what_it_settled_at() {
+        let (sender, mut events) = tokio::sync::broadcast::channel(8);
+        for kind in ["screen", "bot", "screen"] {
+            sender.send(serde_json::json!({ "type": kind })).unwrap();
+        }
+        // Read at the start, at each change of the screen, and when the wait starts over.
+        let states = std::cell::RefCell::new(vec!["working", "working", "failed", "failed", "working"]);
+        let current = || states.borrow_mut().pop().unwrap();
+        assert_eq!(settled(&mut events, Duration::ZERO, current).await, Some("working"));
+        assert!(states.borrow().is_empty(), "the failure started the wait over");
+        drop(sender);
+        assert_eq!(settled(&mut events, SETTLED, || "working").await, None);
     }
 }

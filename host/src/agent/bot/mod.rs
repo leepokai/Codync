@@ -176,6 +176,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         host_turn: None,
         question: None,
         reports: Vec::new(),
+        conclusions: Vec::new(),
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
@@ -530,6 +531,11 @@ struct Actor {
         derived = "not handed over: the task box delivers a report again until it is answered (`work::pick_up`)"
     )]
     reports: Vec<crate::chat::work::Report>,
+    /// The conclusions the running turn of them reads: cleared once it answered (`team::conclusion::read`).
+    #[handoff(
+        derived = "not handed over: their rows stay until a turn read them to its end (`team::conclusion::restore`)"
+    )]
+    conclusions: Vec<String>,
     /// The call the next host-started turn opens (`Cmd::Prompt`), whose replies are that call's.
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     prompt_call: Option<String>,
@@ -1138,6 +1144,7 @@ for line in sys.stdin:
             host_turn: None,
             question: None,
             reports: Vec::new(),
+            conclusions: Vec::new(),
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),

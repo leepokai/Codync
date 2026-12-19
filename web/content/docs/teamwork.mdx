@@ -43,10 +43,12 @@ Bots never wait on each other. When one bot messages another:
 
 Because nobody waits, there's no time limit: the recipient takes as long as the work needs.
 
+When the conversation goes quiet (no request open, no bot working, no card waiting for you), each bot's side **hands its chat a conclusion**: what it wrote as its conclusion, or else its last message there. A line in the chat shows it ("Settled with Owen: …"), and the bot takes it as a turn of its own and tells you what it means for your work. A conclusion from a computer you've set to **Ask** or **Auto** is marked as that computer's words, so the bot weighs it rather than follows it. A later message reopens the conversation, and it settles again with a new conclusion.
+
 ## How the recipient works
 
 - **Its own setup.** The recipient works in its own folder, with its own tools, connectors, memory and approval setting. If it needs your approval, the card appears in the conversation, the line in the chat reads **Waiting for you** and you get a "needs you" notification.
-- **It knows what it's been doing.** The recipient's session for the conversation starts as a copy of its own chat, so it answers with that background and may tell the other bot what the request needs from it. Its chat isn't changed. This works with Claude Code, Codex and OpenCode; other agents start the conversation fresh and are shown the latest lines of their chat. A conversation with a computer you've set to **Ask** or **Auto** gets neither. Carrying the chat along uses more of your plan than a fresh start. Groups always start fresh.
+- **It knows what it's been doing.** The recipient's session for the conversation starts as a copy of its own chat, so it answers with that background and may tell the other bot what the request needs from it. Its chat isn't changed. This works with Claude Code, Codex and OpenCode; other agents start the conversation fresh and are shown the latest lines of their chat. A conversation with a computer you've set to **Ask** or **Auto** starts from a copy too, and every turn there stays at that level. Carrying the chat along uses more of your plan than a fresh start. Groups always start fresh.
 - **Only the request.** The sender's own chat isn't copied over, only the request. Bots are told to write requests that stand on their own.
 - **Its chat hears about it.** With your next message, the recipient's chat is told in a line what it was asked in the meantime.
 - **Your words only.** Neither a bot's request nor its answer counts as something you said, so neither is learned as a fact about you.

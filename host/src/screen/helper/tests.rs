@@ -389,6 +389,14 @@ fn a_helper_of_another_protocol_has_no_grants() {
 }
 
 #[test]
+fn a_helper_showing_the_x_display_needs_no_portal_package() {
+    let status = |capture, portal| Status { capture, portal, ..Status::default() };
+    assert!(on_x11(&status(true, None)));
+    assert!(!on_x11(&status(true, Some(codync_screen_protocol::PortalGrant::Remembered))));
+    assert!(!on_x11(&status(false, None)), "nothing shown yet: the check finds out itself");
+}
+
+#[test]
 fn a_helper_that_cant_run_says_what_is_missing() {
     let because = |stdout: &str, stderr: &str| {
         let problem = explain(stdout, stderr);

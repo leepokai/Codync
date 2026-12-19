@@ -66,6 +66,11 @@ impl Actor {
                 }
             }
             Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,
+            Cmd::Conclusions => {
+                if !self.queue.iter().any(|q| matches!(q, Queued::Conclusions)) {
+                    self.enqueue(Queued::Conclusions, done_tx).await;
+                }
+            }
             Cmd::Prompt { text, call } => self.enqueue(Queued::Prompt { text, call }, done_tx).await,
             // Each is claimed first: one whose call gave up waiting was told it failed, and never happens.
             Cmd::SendToUser { text, quote, reply } => {
@@ -488,6 +493,19 @@ impl Actor {
                     }
                     continue;
                 }
+                Some(Queued::Conclusions) => {
+                    self.queue.pop_front();
+                    // Another turn took them, or none are left: nothing to read.
+                    let Some((prompt, keys)) = crate::chat::team::conclusion::take(&self.hub, &self.cfg.id) else {
+                        continue;
+                    };
+                    self.conclusions = keys;
+                    self.host_turn = Some(HostTurn::Conclusions);
+                    if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
+                        self.start_error(e, done_tx).await;
+                    }
+                    continue;
+                }
                 Some(Queued::Watchdog(_)) => {
                     let Some(Queued::Watchdog(stuck)) = self.queue.pop_front() else {
                         unreachable!("front is the watchdog's")
@@ -703,6 +721,13 @@ impl Actor {
                     work::ask_chat::unheard(&self.hub, &question);
                 }
             }
+            // Read to its end, they are handed on; else they wait for the chat's next turn of conclusions, or a restart.
+            Some(HostTurn::Conclusions) => {
+                let keys = std::mem::take(&mut self.conclusions);
+                if answered {
+                    crate::chat::team::conclusion::read(&self.hub, &self.cfg.id, &keys);
+                }
+            }
             Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::TaskAnswer) | None => {}
         }
         ended
@@ -740,6 +765,7 @@ impl Actor {
 
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
+            self.hub.mark_turn_ended(&self.cfg.id);
             self.hub.work.answered(&self.cfg.id);
             let card_open = self.open_card.is_some();
             // A request whose turn still waits here is answered by that turn, not by this one's end.
@@ -753,6 +779,9 @@ impl Actor {
                 .collect();
             let owner = self.cfg.owner();
             crate::chat::team::conversation::turn_ended(&self.hub, owner, &turn, &result, card_open, &waiting);
+            let said = result.as_ref().ok().and_then(Option::as_deref);
+            let group = &turn.lane.chat;
+            crate::chat::team::conclusion::turn_ended(&self.hub, owner, group, said, card_open, &waiting);
             let _ = turn.reply.send(result);
         }
     }

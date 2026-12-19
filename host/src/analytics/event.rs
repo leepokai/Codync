@@ -299,6 +299,13 @@ pub enum Event {
     /// A conversation between two sides opened (`kind`: `bot_bot`; `other`: `local`, `computer`, `app`, `session`,
     /// `cloud`; `level`: what its first side session runs at) (`team::conversation::between`).
     ConversationStarted,
+    /// A conversation settled and a side handed its conclusion home (`kind`, `level`, `conclusion`: `written`,
+    /// `last_message`) (`team::conclusion`).
+    ConversationSettled,
+    /// A home session's turn read the conclusions handed to it (`home`: `chat`; `level`).
+    ConclusionRead,
+    /// A conversation settled and its side had nothing to hand home (`kind`): must stay rare (Bug fixes dashboard).
+    ConclusionLost,
     /// A side session's turn began (`kind`, `level`, `round`: 1, 2, 3, `4-9`, `10+`; `by`: `message`, `user`, `self`).
     ConversationTurn,
     /// `message_bot` was refused because too many requests already waited to start (`queue`:
@@ -851,6 +858,9 @@ impl Event {
             Self::ConversationSessionStarted => "conversation_session_started",
             Self::ConversationStarted => "conversation_started",
             Self::ConversationTurn => "conversation_turn",
+            Self::ConversationSettled => "conversation_settled",
+            Self::ConclusionRead => "conclusion_read",
+            Self::ConclusionLost => "conclusion_lost",
             Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",

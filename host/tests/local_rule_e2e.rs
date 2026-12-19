@@ -110,8 +110,12 @@ async fn at_allow_messages_between_this_computers_bots_and_threads_run_as_before
         let lowered: Vec<_> = host.log(bot, "modes.jsonl").into_iter().filter(|m| m["mode"] != BYPASS).collect();
         assert!(lowered.is_empty(), "no turn was lowered: {lowered:?}");
         let heard = host.log(bot, "prompts.jsonl");
-        let held = |p: &&Value| p["text"].as_str().is_some_and(|t| t.contains("lower level") || t.contains("level=\""));
-        assert!(heard.iter().find(held).is_none(), "no prompt says a level");
+        // A conclusion always says its level, here Allow.
+        let held = |p: &&Value| {
+            let text = p["text"].as_str().unwrap_or_default().replace("level=\"allow\"", "");
+            text.contains("lower level") || text.contains("level=\"")
+        };
+        assert!(heard.iter().find(held).is_none(), "no prompt says a lower level");
     }
 }
 
@@ -236,18 +240,22 @@ async fn a_held_turn_goes_on_held_after_a_host_restart_or_crash() {
     }
 }
 
-/// The user lowers the row while a turn on such a message runs at Allow, then the host restarts: the turn goes on under the
+/// The user lowers the row while a turn on such a message runs at Allow, then the host restarts or crashes: the turn goes on under the
 /// row as it is now, also where its agent worked on in its shim.
 #[tokio::test]
-async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart() {
+async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart_or_crash() {
     // Windows has no shim (docs/architecture/agent-shim.md): its agent always ends with the host.
-    let shims: &[&str] = if cfg!(windows) { &["off"] } else { &["off", "on"] };
-    for &shims in shims {
+    let cases: &[(&str, bool)] =
+        if cfg!(windows) { &[("off", false)] } else { &[("off", false), ("on", false), ("on", true)] };
+    for &(shims, crash) in cases {
         let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
         let mika = cut_in_a_held_turn(&host, "allow").await;
         let before = modes(&host, &mika, "HOLD:cut");
         assert_eq!(before.last().unwrap(), BYPASS);
         set(&host, "ask").await;
+        if crash {
+            host.crash();
+        }
         // Two hours in: a turn its agent still worked on goes on however old it is.
         host.restart(|home| {
             if shims == "on" {
@@ -260,6 +268,6 @@ async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart() {
         })
         .await;
         let after = finish_cut_turn(&host, &mika, before.len()).await;
-        assert_eq!(after.first().map(String::as_str), Some("default"), "shims {shims}: {after:?}");
+        assert_eq!(after.first().map(String::as_str), Some("default"), "shims {shims}, crash {crash}: {after:?}");
     }
 }

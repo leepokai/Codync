@@ -41,6 +41,20 @@ If you open one:
 Every pull request and issue gets a security check first, then we read it and decide whether to build our own version
 ([how we review](docs/guides/issue-pr-review.md)).
 
+## Codync Dev accounts
+
+Signing in to a development build (Codync Dev) makes an account in our development environment, which is only for
+testing and holds few accounts. **A Codync Dev account nobody has used for 30 days is deleted automatically**, without a
+notice. Signing in, using a Codync Dev app, and a computer connected to the development cloud all count as use.
+
+With the account go its email address, its signed-in devices and their access to your computers, the computers
+listed in it, its cloud assistants, and the provider keys saved for Codync Cloud: a cloud computer is stopped but
+stays in your provider account, and the secrets stored on it can't be opened again. Bots and chats on your own
+computer stay there.
+
+To come back, sign in again: you get a new, empty account. Accounts of the released Codync app are separate and never
+touched by this.
+
 ## Build and dependency changes
 
 A pull request from outside the project can't change what runs while Codync is installed or built, its

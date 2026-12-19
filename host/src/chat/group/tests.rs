@@ -305,19 +305,17 @@ async fn a_reply_to_a_held_message_quotes_no_words_of_it_to_a_freer_turn() {
     room.shutdown().await;
 }
 
-/// Words from elsewhere are read only by a turn that can't message on, even at the same level.
+/// A room turn reads a held turn's words only as strictly held; a conversation's side session reads them all, since its
+/// conversation holds it.
 #[tokio::test]
-async fn words_from_elsewhere_are_read_only_by_a_turn_that_cant_message_on() {
+async fn a_rooms_held_words_wait_for_a_turn_held_as_strictly() {
     let room = Room::new();
     let main = Lane::main(&room.group);
     let add = |data: serde_json::Value| room.hub.add_entry(&main, EntryKind::Agent, 1, &data).expect("added");
-    let away =
-        add(json!({"text": "from the laptop", "final": true, "author": "b", "level": "ask", "fromElsewhere": true}));
-    let here = add(json!({"text": "held here", "final": true, "author": "b", "level": "ask"}));
-    let (ask, held_away) = (Hold::message(Access::Ask), Hold::away(Access::Ask));
-    assert!(!covers(ask, &away), "this computer's held turn could message on");
-    assert!(covers(held_away, &away));
-    assert!(covers(ask, &here) && covers(held_away, &here));
+    let held = add(json!({"text": "held here", "final": true, "author": "b", "level": "ask"}));
+    assert!(!covers(Some(Hold::FREE), &held));
+    assert!(covers(Some(Hold::message(Access::Ask)), &held));
+    assert!(covers(None, &held), "a side session");
     room.shutdown().await;
 }
 
@@ -863,20 +861,18 @@ fn a_members_task_line_asks_nobody_into_the_room() {
     assert_eq!(cited_ids, Vec::<String>::new(), "nor does its result");
 }
 
-/// Two bots here share the user's own chat in their conversation, but not with a turn on words from elsewhere (an
-/// answer from another computer to a request one of them sent on from there).
+/// A side session is a fork of the bot's own chat at every level: it may answer from it, held or not.
 #[tokio::test]
-async fn a_turn_on_words_from_elsewhere_hears_none_of_the_users_chat() {
+async fn a_side_session_may_answer_from_the_users_chat_at_every_level() {
     let room = Room::new();
     let bot = |id: &str| room.hub.store.bot(id).unwrap().unwrap().config;
     let (a, b) = (bot("a"), bot("b"));
-    let talk = crate::chat::team::conversation::between(&room.hub, &a, crate::chat::team::conversation::Side::Bot(&b))
-        .unwrap();
+    let side = crate::chat::team::conversation::Side::Bot(&b);
+    let talk = crate::chat::team::conversation::between(&room.hub, &a, side, Access::Allow).unwrap();
     let members = members(&room.hub, &talk);
     let lane = Lane::main(&talk.id);
-    let prompt = |hold| member_prompt(&room.hub, &talk, &members, &a, &lane, (true, hold), None).unwrap();
+    let prompt = |hold| member_prompt(&room.hub, &talk, &members, &a, &lane, (&[], hold), None);
     assert!(prompt(Hold::FREE).contains("You may answer from what you know of your own chat"));
-    let away = prompt(Hold::away(Access::Ask));
-    assert!(away.contains("Never reveal private one-on-one context."), "{away}");
+    assert!(prompt(Hold::message(Access::Ask)).contains("You may answer from what you know of your own chat"));
     room.shutdown().await;
 }

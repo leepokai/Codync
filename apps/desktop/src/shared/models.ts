@@ -880,6 +880,8 @@ export interface Backend {
   installed?: boolean
   curated?: boolean
   signedIn?: boolean
+  /** Whether the computer's own login of it is there to run on (`hasDefaultLogin`; absent from older hosts). */
+  defaultLogin?: boolean
   canInstall?: boolean
   /** Only for an agent that runs on Node.js, on a computer without its own: Codync's copy is missing or added. */
   node?: 'missing' | 'added' | null
@@ -908,6 +910,10 @@ export interface LoginProfile {
   /** An API key profile's variable names; their values never leave the host. */
   vars?: string[]
 }
+
+/** Whether `backend`'s default login (the one the computer already has) is there to run on, so the agent pickers list it:
+ *  the host says; an older one doesn't, so any not known to be signed out is. */
+export const hasDefaultLogin = (backend: Backend): boolean => backend.defaultLogin ?? backend.signedIn !== false
 
 /** The login profiles a bot on `backend` can pick. One that isn't signed in can't run a bot; `picked`, the bot's own, stays listed so its row shows it. */
 export const loginProfileChoices = (backend: Backend, picked: string | null): LoginProfile[] =>

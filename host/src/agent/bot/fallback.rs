@@ -492,11 +492,12 @@ impl Actor {
         self.hub.store.kv_get(&park::fresh_key(&self.base.id)).and_then(|v| v.parse().ok()).unwrap_or(0)
     }
 
-    /// The main chat's messages after `after`, without the running turn's own.
+    /// The main chat's messages after `after` that an agent has heard: not the running turn's own, nor those still
+    /// waiting for a turn of theirs or that never got one.
     fn main_messages(&self, after: i64) -> Option<Vec<Entry>> {
         let current = self.relay.attempt.as_ref().map(|a| a.entries.as_slice()).unwrap_or_default();
         let mut entries = self.hub.store.messages_after(&Lane::main(&self.base.id), after, READ).ok()?;
-        entries.retain(|e| !current.contains(&e.id));
+        entries.retain(|e| !current.contains(&e.id) && !unheard(e));
         Some(entries)
     }
 
@@ -889,6 +890,11 @@ impl Actor {
     }
 }
 
+/// Whether the message `e` hasn't reached an agent: it waits in the queue, or was dropped from it.
+fn unheard(e: &Entry) -> bool {
+    e.kind == EntryKind::User.as_str() && matches!(e.data["status"].as_str(), Some("queued" | "cancelled" | "failed"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -923,6 +929,27 @@ mod tests {
         let mut next = fallback::effective(&sonnet, 0);
         keep_settled_model(&old, &sonnet, &on_opus, &mut next);
         assert_eq!(next.model.as_deref(), Some("sonnet"), "the user picked another model");
+    }
+
+    /// A message still waiting used to be told in a recap and then again in its own turn.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_recap_leaves_out_messages_no_agent_has_heard() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-recap-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = turbo_cfg("recaps", &dir, None, false);
+        let fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        for status in ["sent", "queued", "cancelled", "failed"] {
+            let data = json!({"text": format!("message {status}"), "status": status});
+            hub.add_entry(&fixture.actor.lane, EntryKind::User, 1, &data).expect("a message");
+        }
+        let (recap, _) = fixture.actor.recap_text("claude", None, None, Change::Agent).expect("a recap");
+        assert!(recap.contains("message sent"), "{recap}");
+        for status in ["queued", "cancelled", "failed"] {
+            assert!(!recap.contains(&format!("message {status}")), "{recap}");
+        }
     }
 
     /// A host killed between a failed turn's notice and the turn's end used to resume the turn and send it again too.

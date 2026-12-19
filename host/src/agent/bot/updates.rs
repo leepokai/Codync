@@ -70,6 +70,8 @@ impl Actor {
             && self.tracks_deferred_background_repair()
             && self.runs_in_background();
         let handled = self.on_session_wide(update).await;
+        // Failed-reopen inbox drains can start an own turn through this path too.
+        self.hold_own_turn().await;
         if was_working && !self.runs_in_background() {
             // Repair at the observed completion, not at a later idle check.
             self.restore_deferred_reopen_locks(LockRestoreReason::FailedReopenWorkEnded).await;
@@ -508,16 +510,18 @@ impl Actor {
 
     /// Persists streamed text at most every 300 ms (or immediately with `force`).
     pub(super) fn flush(&mut self, force: bool) {
-        let author = self.author().to_owned();
-        if let Seg::Open { kind, entry_id, buf, flushed, dirty } = &mut self.seg
+        if let Seg::Open { entry_id, buf, flushed, dirty, .. } = &mut self.seg
             && *dirty
             && (force || flushed.elapsed() >= Duration::from_millis(300))
         {
-            let data = match kind {
-                SegKind::Text => json!({"text": buf, "final": false, "author": author}),
-                SegKind::Thought => json!({"text": buf, "author": author}),
-            };
-            self.hub.set_entry(entry_id, &data);
+            // Only its text: what `Actor::add` marked it with (a held turn's level, its call) stays.
+            let saved = self.hub.edit_entry(entry_id, |e| {
+                e.data["text"] = buf.as_str().into();
+                Ok(true)
+            });
+            if let Err(error) = saved {
+                tracing::warn!(entry = %entry_id, error = format!("{error:#}"), "couldn't save streamed text");
+            }
             *flushed = Instant::now();
             *dirty = false;
         }

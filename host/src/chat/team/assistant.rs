@@ -49,16 +49,21 @@ fn cloud_id(client: &str) -> String {
 
 /// How the outside party `by`, whose thread messages a bot, is shown and kept as a conversation's other side: the one
 /// its own messages to that bot are in.
-pub(super) fn party(hub: &Hub, by: &crate::chat::work::external::StartedBy) -> Result<(String, String)> {
+pub(super) fn party(
+    hub: &Hub,
+    by: &crate::chat::work::external::StartedBy,
+) -> Result<(String, String, crate::store::PeerRule)> {
     let sender = by.sender().ok_or_else(|| anyhow!("the app that started this thread isn't known any more"))?;
-    Ok(match &sender {
+    let rule = crate::store::PeerRule::Sender { from: sender.word() };
+    let (id, name) = match &sender {
         Sender::Cloud(client) => (cloud_id(client), by.label.clone()),
         Sender::Session(address) => {
             let key = hub.network.sessions.by_address(&hub.store, address).map(|s| s.key);
             (format!("session:{}", key.as_deref().unwrap_or(address)), format!("{address} (this computer)"))
         }
         Sender::App(_) => (sender.word(), by.label.clone()),
-    })
+    };
+    Ok((id, name, rule))
 }
 
 /// Requests still running at a time.
@@ -578,17 +583,15 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     let back = Back::Assistant { request: request.clone() };
     let mut lifetime = MessageLifetime::new(hub, &request, message, back, &target.name, 1);
     let (source, name) = (asker.id.as_str(), asker.name.as_str());
-    let other = Side::Peer { id: source, name };
-    let conversation = super::conversation::between(hub, &target, other)?;
+    let rule = crate::store::PeerRule::Sender { from: asker.sender.word() };
+    let other = Side::Peer { id: source, name, rule: &rule };
+    let conversation = super::conversation::between(hub, &target, other, Access::Allow)?;
     let new = super::conversation::New {
         id: &request,
         from: other,
         to: Side::Bot(&target),
         text: message,
         hops: 1,
-        level: access,
-        away: true,
-        row: Access::Allow,
         origin: None,
         asker: None,
     };
@@ -597,7 +600,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     let reply = Reply::queued(&asker.id, &asker.mailbox.key, &request, &target.name, &from, message);
     remote::keep_reply(hub, reply)?;
     let prompt = request_prompt(&asker.who, name, source, &request, access, message);
-    lifetime.deliver(&target.id, &conversation.id, super::Hold::away(access), prompt)?;
+    lifetime.deliver(&target.id, &conversation.id, prompt)?;
     Ok(json!({
         "requestId": request, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. Bots can take minutes: the reply comes to your inbox (check_inbox), with replyTo = this requestId.",

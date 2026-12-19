@@ -1,5 +1,5 @@
 import type { Login } from '../../../shared/fallbacks.ts'
-import { loginProfileChoices, type Backend } from '../../../shared/models.ts'
+import { hasDefaultLogin, loginProfileChoices, type Backend } from '../../../shared/models.ts'
 
 /** One entry of the model panel's rail: an agent on one of its logins, named on hover, its login's initials on a badge.
  *  `login`: its login profile's name, for a login beside the agent's default one; `note`: why it can't answer now
@@ -12,7 +12,8 @@ export const initials = (name: string) => name.split(/[\s@._-]+/).filter(Boolean
 /**
  * Every login of `backends` as the rail's seats, `on` the one in use: each agent's default login, then its login
  * profiles. `logins`: the ones of an agent that can be picked (`null` its default login), when not all can; by default
- * (or when it answers none) the default login and the signed-in profiles, with the one in use.
+ * (or when it answers none) the default login while it's there (`hasDefaultLogin`) and the signed-in profiles, with the
+ * one in use. An agent without a login has no seat: Extensions lists it, to sign in to.
  */
 export function loginSeats({ backends, on, pick, tr, logins, note }: {
   backends: Backend[]
@@ -25,7 +26,7 @@ export function loginSeats({ backends, on, pick, tr, logins, note }: {
 }): Seat[] {
   return backends.flatMap((b) => {
     const current = b.id === on.backend ? on.loginProfile ?? null : undefined
-    const ids = logins?.(b) ?? [null, ...loginProfileChoices(b, current ?? null).map((p) => p.id)]
+    const ids = logins?.(b) ?? [...(current === null || hasDefaultLogin(b) ? [null] : []), ...loginProfileChoices(b, current ?? null).map((p) => p.id)]
     const agent = b.available ? b.name : tr(`${b.name} (not installed)`)
     return ids.map((id) => {
       const login = id
@@ -56,10 +57,9 @@ export function readySeats({ backends, on, pick, tr, note, profiles = true }: Om
   return loginSeats({
     backends: backends.filter((b) => b.available || b.id === on.backend), on, pick, tr, note,
     logins: (b) => {
-      const current = b.id === on.backend ? on.loginProfile ?? null : undefined
-      if (!profiles) return [current ?? null]
-      // A default login waiting on a sign-in is left out, unless it's the one in use.
-      return b.signedIn === false && current !== null ? loginProfileChoices(b, current ?? null).map((p) => p.id) : undefined
+      if (profiles) return undefined
+      if (b.id === on.backend) return [on.loginProfile ?? null]
+      return hasDefaultLogin(b) ? [null] : []
     },
   })
 }

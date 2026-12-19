@@ -1,8 +1,9 @@
 # Conversations
 
-**Status: decided, not built** (2026-12-18): the owner answered every question of the drafts the same day.
+**Status: being built** (2026-12-18): the owner answered every question of the drafts the same day. PR 1 (side
+sessions and the conversation's level) is built; PRs 2 to 5 follow.
 Points the owner decided are marked **decided**; the rest is **proposed**, this plan's own, open to change while it
-is built. Once built, this page supersedes [trust domains § only the turn](trust-domains.md#conversations-with-other-computers-only-the-turn) and
+is built. Once built, this page supersedes [trust domains § only the turn](trust-domains.md#conversations-with-other-computers) and
 the per-turn rules of that page, the round limits in [bot messaging limits](bot-messaging-limits.md), the task and
 question plumbing of [work](../features/work.md) (`add_task`'s brief, reports, `steer_task`, `tell_thread`,
 `ask_chat` / `answer_thread`), and the unmerged branch `feat/turn-background-held`.
@@ -39,9 +40,9 @@ other, § Asking another bot, § Asking and sharing from a thread), [groups and 
   assistant ⇄ a bot or thread. A bot handing a thread its task, the thread reporting back, the bot steering it and the
   thread asking it are messages of the one conversation between that bot and that thread, not separate mechanisms.
 - **Talk happens in side sessions** (decided): each side talks from a **side session** apart from its own **home
-  session** (a bot's private chat, or the thread's own session): a fork of it when the other side is at Allow, a fresh
-  session below, so a less-trusted party never gets the home's context. Only the side session is held; the home
-  session keeps its own mode.
+  session** (a bot's private chat, or the thread's own session): always a fork of it, whatever the other side's level
+  (decided 2026-12-18, [below](#who-talks-from-where)). Only the side session is held; the home session keeps its own
+  mode.
 - **The level belongs to the side session** (decided): it runs, for every turn of its life, at the level the access
   rules give the other side. A rule change applies from the side session's next turn, looser or stricter (decided:
   no Start over).
@@ -60,7 +61,7 @@ other, § Asking another bot, § Asking and sharing from a thread), [groups and 
 | **Conversation** | Two sides talking; one row per unordered pair of sides | "the two bots' conversation" (bot pairs and outside parties only) |
 | **Side** | One end: a bot, a thread, or a party elsewhere (another computer's bot, an app, a session, a cloud assistant) | `members` + `peer` |
 | **Home session** | A side's own session: the bot's private chat, or the thread's own session | the chat; the thread |
-| **Side session** | The session that talks for a side of this computer in one conversation: a fork of its home session at Allow, a fresh one below | `groupchat-<conv>.<bot>` (bots only) |
+| **Side session** | The session that talks for a side of this computer in one conversation: a fork of its home session | `groupchat-<conv>.<bot>` (bots only) |
 | **Held level** | The level a side session runs at | per turn: `Hold`, reset to `FREE` each queue item |
 | **Conclusion** | What a side session hands its home session when the conversation settles | `take_news` (Allow only), `TaskReport` |
 | **Capsule** | The one UI element that shows a conversation | conversation line, `threadAsk` row, told line |
@@ -85,7 +86,7 @@ thread rows                      a thread whose task came from a conversation is
 
 - `Conversation { peer }` becomes `Conversation { sides, origin }`; `Elsewhere` replaces `Peer` and keeps its kind
   (`computer`, `app`, `session`, `cloud`) for the capsule and analytics.
-- `conversation::between` keys one row per unordered pair of sides and floor (decided in trust domains: one
+- `conversation::between` keys one row per unordered pair of sides (each client of a cloud assistant its own) and floor (decided in trust domains: one
   conversation a pair; a floor only comes from a held sender passing words on). A bot and its thread
   have one conversation for the thread's life: the brief, steers, questions, answers and the report are all in it.
 - **The held level is read, not stored.** It comes from the access rules at each side-session turn (see
@@ -100,13 +101,20 @@ thread rows                      a thread whose task came from a conversation is
 
 ## Who talks from where
 
-**Decided**: every side talks from a side session of its own, apart from its home session. It is a **fork** of the
-home session when the other side is at Allow, and a **fresh** session when it is below (as `conversation_start` does
-today with `conversation::limited`): a fork would hand a less-trusted party the private chat's, or the thread's,
-whole context, which a held level doesn't stop the agent from quoting back. This is a security boundary and stays
-hard. A rule raised to Allow later doesn't turn a fresh side session into a fork; a rule lowered below Allow ends a
-forked one (`fork::leave_fork_past_ceiling`, as today), and the next turn starts fresh. Two cases have no fork to
-make:
+**Decided**: every side talks from a side session of its own, apart from its home session, and it is always a **fork**
+of the home session, whatever level the other side is at. The drafts started a fresh session below Allow, so a
+less-trusted party never got the home's context; the owner reversed that on 2026-12-18 (「我覺得不需要處理把私聊內容傳給
+不受限制的一方這種事情，就是保持原有的 fork 就好，而且這樣應該也比較能夠 prompt cache hit」), for three reasons:
+
+- the owner's call: keeping the private chat's context from a held party isn't worth a second kind of side session;
+- the bitter lesson: a held side session still runs at its level, and what it shares of the chat is the agent's
+  judgement, guided by its prompt, not a fence the host builds;
+- the prompt cache: a fork shares the home session's prefix, so its first turn reads it from the cache instead of
+  paying for a cold session.
+
+**Accepted trade-off**: a side session held to Ask may tell the other party what is in the private chat (or the
+thread). A user who wants a computer or an app kept from it lowers or denies that party's rule. Two cases have no fork
+to make:
 
 - **A thread born of a conversation is its side session.** `add_task` opens the (bot, new thread) conversation; the
   brief is its first message; the new thread has no earlier session to fork, so the thread itself is the side. Its
@@ -165,7 +173,7 @@ How the host does it: `next_in_queue` resets the hold to `FREE` before each item
 resets to `Hold::conversation(held)` read from the rules instead. Every turn of that row, whatever starts it (a
 message, the user, the agent waking after its background work), is held the same, so the per-turn machinery goes for
 side sessions: batching replies only at equal holds, `Steer::Held`, `join_hold`, `Hold::away`, the `Inflight` hold
-mark, `conversation::limited` (which reads levels off messages; the fork-or-fresh choice reads the rule instead).
+mark, `conversation::limited` (which read levels off messages to choose fork or fresh; a side session always forks).
 
 | Conversation | Side session of this computer | Held to |
 | --- | --- | --- |
@@ -197,6 +205,8 @@ Scout's side session runs at Ask on every turn, its self-woken ones and those af
 the rule between two bots of this computer is Allow; laptop's words can't reach a Bypass session through Reviewer.
 The floor is set only at the open and never raised; a conversation with a floor is a different row from the two
 bots' own (Reviewer ⇄ Scout opened from Reviewer's chat has none), so the floor never lowers their direct talk.
+A host before 2.65.0 kept the level on each request instead; the first start after the update makes the strictest one
+its conversation's floor (`store::schema`, schema 19), and the two bots' next direct message opens a new one.
 
 ### The private chat is never held
 
@@ -213,6 +223,10 @@ held for every turn, not per turn. An app's own thread still drops to Ask where 
 
 **Decided**: the user's words in a conversation are a turn of the side session they write to, held like the rest. The
 composer there says so under the box ("You type at Ask here") with a link to the bot's private chat.
+
+A message in the conversation may itself be held further than the conversation is: its writer's turn had read a third
+party's words under Ask. It keeps that level, and the turn that reads or quotes it, the user's own included, is held to
+it and reads every word. An answer by `replyTo` carries the level of the turn that gave it, a thread's included.
 
 ## Conclusions
 
@@ -256,7 +270,7 @@ agent's own judgement.
   "Cursor asked to delete the fixtures"; "Fix login" (Bypass) reads it as Cursor's words and decides itself whether
   that fits its task, with no card.
 - A user who wants a boundary there gives that bot or thread a careful mode, or lowers the other party's rule (which
-  also keeps the side session from forking the home's context).
+  which also keeps the party out of the conversation).
 
 ## Round limits
 
@@ -360,7 +374,7 @@ No compatibility layer (「非必要不要做 backward capability」):
 - Existing conversation rows get `sides` from `members` + `peer`. Open tasks finish under the old plumbing only if the
   release can't avoid it; otherwise a running task's thread gets its (bot, thread) conversation on the new host's
   first start, and its brief becomes the first message.
-- Deleted in the PR that replaces them: `Hold::away`, `conversation::limited` (the fork-or-fresh choice reads the rule), `Record.away` / `level` / `answer`,
+- Deleted in the PR that replaces them: `Hold::away`, `conversation::limited` (a side session always forks), `Record.away` / `level` / `answer`,
   `Inflight`'s hold for group turns, `Steer::Held` for side sessions, `MESSAGING_UNDER_CEILING`, `answer_thread`,
   `tell_thread`'s `reply`, `Work::questions`, the `threadAsk` notice, `Cmd::TaskReport`, `Cmd::TaskAnswer`,
   `limits.botRounds` (renamed), `limits.threadMessages`, `guard::MAX_HOPS`, and their events. Stored values of the
@@ -376,23 +390,26 @@ No compatibility layer (「非必要不要做 backward capability」):
 Each PR goes through [after-code-change](../guides/after-code-change.md) into `dev` with its docs; the plan is built
 whole (AGENTS.md). Stacked PRs, merged in order.
 
-1. **Host: side sessions and the conversation's level.** `Conversation { sides, origin }` and its migration; bot side
-   sessions (a fork of the chat at Allow, fresh below), the conversation's `floor`; the level read from the rules at each side-session turn;
+1. **Host: side sessions and the conversation's level** (built). Bot side sessions (always a fork of the chat), the
+   conversation's `floor`, the peer's rule kept on the conversation (`Peer::rule`) so the level is read again; the level read from the rules at each side-session turn;
    delete `Hold::away`, `conversation::limited`, the record level fields, the per-turn steer and batch rules and the
    messaging block; bot ⇄ bot here and elsewhere, apps, sessions, cloud assistants. Host e2e (`network_e2e`,
    `team_e2e`, `mcp_access_e2e`): a held side's self-woken turn stays held, the chat is never held, a rule raised or
    lowered mid-conversation applies at the next turn, a held side session messaging a Bypass bot holds that bot's
    side session. Deletes the background branch.
-2. **Host: conclusions.** Settling, the conclusion turn and its fallback, delivery home at Allow, the below-Allow rules
+2. **Host: conclusions** (built). Settling, the conclusion turn and its fallback, delivery home at Allow, the below-Allow rules
    (it wakes its home, framed and shown, never held), `settled` across restarts. Host e2e with the
    force-push example.
-3. **Host: threads are sides.** Thread side sessions; `add_task` opens the (bot, thread) conversation; report,
+3. **Host: threads are sides.** `Conversation { sides, origin }` and its migration (moved here from PR 1: a side is
+   only ever a bot until threads are sides); thread side sessions; `add_task` opens the (bot, thread) conversation; report,
    `tell_thread` (with `now`), `ask_chat` and thread ⇄ thread `tell_thread` become its messages; `steer_task`'s
    `replace` opens a new conversation and `stop` settles one; delete `answer_thread`, `tell_thread`'s `reply`,
    `Work::questions`, `TaskReport`, `TaskAnswer`, `threadAsk`. Host e2e in
    `work_e2e`. Docs: work, conversation runtime, permissions.
 4. **Host: limits as guidance.** `conversationRounds` (rename and widen `botRounds`), delete `threadMessages` and
-   `MAX_HOPS`, the guidance paragraph, the rewritten tool descriptions. Docs: usage limits, bot messaging limits.
+   `MAX_HOPS`; the floor travels with a letter to another computer (decided 2026-12-18: the receiving computer holds the
+   side session to the stricter of its rule for the sender and the level the letter carries, which can only make it
+   stricter), so a held side session may message other computers too, `minHost` raised if needed; the guidance paragraph, the rewritten tool descriptions. Docs: usage limits, bot messaging limits.
 5. **Clients: the capsule.** iOS, Android, desktop and the terminal UI in one PR (cross-platform rule): the capsule, the
    header capsule, the conclusion under it, the composer caption, the Limits rows; the website's demo and mock-ups;
    `MIN_APP` raised. Playwright (`conversation.spec.ts`, `thread-sources.spec.ts`, `work.spec.ts`), Maestro

@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentBackend
-import com.codync.android.core.readyLogins
 import com.codync.android.core.AgentModels
 import com.codync.android.core.Bot
 import com.codync.android.core.chainModel
@@ -189,5 +188,5 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
 
 /** The logins a chat's box can switch to (iOS `BotStore.readySeats`, the desktop's `readySeats`): the installed agents and the one [on]. */
 @Composable internal fun readySeats(state: AppState, on: Login): List<LoginSeat> =
-    pickerSeats(agentBackends(state).filter { it.available || it.id == on.backend }, on) { it.readyLogins(on) }
+    pickerSeats(agentBackends(state).filter { it.available || it.id == on.backend }, on)
 

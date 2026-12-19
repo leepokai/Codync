@@ -352,7 +352,7 @@ public extension BotDraft {
             return
         }
         if backend == "custom" {
-            guard let first = backends.first(where: \.available) ?? backends.first else { return }
+            guard let first = backends.first(where: { $0.available && !$0.stepLogins.isEmpty }) ?? backends.first else { return }
             threadAgent = BotFallback.on(first, taken: [])
             threadFallbacks = []
         } else {

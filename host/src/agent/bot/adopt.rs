@@ -394,10 +394,7 @@ impl Actor {
 
     /// The turn as the last host left it, for what the agent says next to land on it.
     fn restore_turn(&mut self, lane: &Lane, kept: &Kept, (prompt, turn): (i64, i64), marked: &Inflight) {
-        if let Some(hold) = marked.hold {
-            self.turn_carried = Some(hold);
-            self.hub.ceilings.hold(&self.cfg.id, hold);
-        }
+        self.turn_carried = marked.hold;
         self.own_row = marked.own_row;
         self.begin_task_source();
         if let Some(chain) = marked.follow_up {
@@ -2153,7 +2150,7 @@ mod tests {
     #[test]
     fn every_durable_field_has_its_place_in_a_row() {
         let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
-        let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v1.json"));
+        let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v2.json"));
         let mut durable: Vec<&str> = Actor::HANDOFF_DURABLE.iter().chain(Conn::HANDOFF_DURABLE).copied().collect();
         let mut mapped: Vec<&str> = STORED.iter().map(|(field, _)| *field).collect();
         durable.sort_unstable();
@@ -2192,6 +2189,36 @@ mod tests {
         assert_eq!(actor.turn_all_entries, ["entry-user-1", "entry-run-1"]);
         assert_eq!(actor.turn_call.as_deref(), Some("call-1"));
         assert_eq!((actor.prompt_id, actor.turn), (Some(7), Some(3)));
+    }
+
+    /// A held turn a host takes over is held in this host too: its tools and cards are checked against the hold, whatever
+    /// mode its agent still runs in. Once the user lowered the row that holds it, its agent isn't taken over at all.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_taken_over_turn_is_held_as_it_was_and_never_freer_than_the_row_now() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::chat::team::Hold;
+        use codync_network::Access;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-held-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-held", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let mut kept: Kept =
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v3.json")).unwrap();
+        let lane = actor.lane.clone();
+        let marked = Inflight { started: 1, follow_up: None, hold: Some(Hold::message(Access::Ask)), own_row: false };
+        actor.restore_turn(&lane, &kept, (7, 3), &marked);
+        assert_eq!(hub.ceilings.access(&actor.cfg.id), Access::Ask);
+
+        kept.backend.clone_from(&actor.cfg.backend);
+        let free = Inflight { hold: None, own_row: true, ..marked };
+        hub.store.put(&actor.cfg.id, Some(&free)).expect("saved");
+        crate::access::api::set(&hub, &Value::Null, &"ask".into()).await.expect("lowered");
+        let (done_tx, _done) = mpsc::unbounded_channel();
+        let refused = actor.adopt_turn(&lane, &kept, &done_tx).await;
+        assert!(matches!(refused, Err(Unkept::RowLowered)), "{refused:?}");
     }
 
     #[test]

@@ -14,6 +14,7 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Fallback
 import com.codync.android.core.Login
 import com.codync.android.core.WireJson
+import com.codync.android.core.stepLoginIds
 import com.codync.android.design.*
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -73,9 +74,9 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
     row {
         SettingRow("Agent") {
             ChoicePicker(fixed != null, listOf(false to tr("Same as this bot"), true to tr("Pick one")), { pick ->
-                // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here.
+                // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here with a login.
                 val start = backends.firstOrNull { it.id == bot.backend }?.let { Login(it.id, bot.loginProfile) }
-                    ?: backends.firstOrNull { it.available }?.let { Login(it.id) }
+                    ?: backends.firstOrNull { it.available && it.stepLoginIds.isNotEmpty() }?.let { Login(it.id, it.stepLoginIds.first()) }
                 fix(if (pick) start?.let(picked) else null)
             })
         }

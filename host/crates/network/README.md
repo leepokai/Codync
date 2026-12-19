@@ -44,7 +44,13 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   each pair of agents gets a burst of 5 messages and then one every 2 minutes, and the same words twice within 10
   minutes are refused. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes
-  out when that computer answers again.
+  out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes.
+- **Calls, for the app's own code.** Beside letters, one computer can ask another to do something and wait for the
+  answer (`Node::call`, answered from `Node::calls`): the request and its answer, of any size, travel on a stream of
+  their own as frames within 1 MiB, checked by a SHA-256 at the end. A call to a computer that is away fails after one
+  try (within 24 s, `AWAY_WITHIN`; no outbox), and the caller can cancel it. The network checks only that the caller is a member and hands the
+  call over with the caller's key; the app decides what each `op` does and who may. A computer from before calls
+  closes the stream without an answer, which the caller reads as too old.
 - **One connection per pair, used both ways.** Two computers keep the connection either one opened and ask each
   other over it; a computer with none open to another tries again every 30 seconds, and one that wakes from sleep
   opens new ones within seconds. Each listens on the same UDP port across restarts (kept in its state folder).
@@ -148,7 +154,7 @@ It builds iroh on rustls with ring. An app that already uses rustls with aws-lc-
 aren't built in together (rustls then can't pick a provider by itself):
 
 ```toml
-codync-network = { version = "0.5", default-features = false, features = ["tls-aws-lc-rs"] }
+codync-network = { version = "0.6", default-features = false, features = ["tls-aws-lc-rs"] }
 ```
 
 Only aws-lc-rs has the hybrid post-quantum key exchange: with `tls-aws-lc-rs` computers agree on `X25519MLKEM768`,

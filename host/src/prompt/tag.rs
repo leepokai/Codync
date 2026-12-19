@@ -47,6 +47,8 @@ tags! {
     ThreadMessage => "thread_message",
     /// Another bot's reply to `message_bot`.
     BotReply => "bot_reply",
+    /// What a side session concluded of its conversation, handed to its home session (`team::conclusion`).
+    Conclusion => "conclusion",
     /// Another bot's request, through a workflow.
     BotRequest => "bot_request",
     /// A group's room, holding its `RoomMessage`s.
@@ -117,9 +119,8 @@ impl Tag {
     }
 }
 
-#[cfg(test)]
 impl Tag {
-    /// The tag's opening, `<name>`, for tests that look for it in a prompt.
+    /// The tag's opening, `<name>`: for an agent asked to write one (a conclusion), and tests that look for it.
     pub fn open(self) -> String {
         format!("<{}>", self.name())
     }

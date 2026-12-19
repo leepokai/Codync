@@ -21,6 +21,7 @@ mod lifecycle;
 mod link_failure;
 mod observe;
 mod refused;
+mod remote_work;
 pub mod reported;
 mod sandbox;
 mod session;
@@ -43,6 +44,7 @@ pub use lifecycle::{
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
+pub use remote_work::{remote_call, remote_call_served, remote_grant_changed};
 pub use reported::track;
 pub use sandbox::{LockRestoreReason, app_thread_held_to_ask, sandbox_failed, sandbox_lock_restored, sandbox_started};
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
@@ -82,6 +84,9 @@ pub enum NetworkStage {
     Reply,
     /// A letter from another computer couldn't be taken in.
     Receive,
+    /// An answer came to a request whose letter Stop took back before it went to a computer that was away: it went
+    /// after all.
+    TakenBackAnswered,
     /// A turn under a rule's ceiling (`auto`, `ask`) didn't start: the bot's agent has no mode careful enough.
     Ceiling,
     /// A network saved before the `auto` default couldn't keep the computers already in it at `allow`.
@@ -103,6 +108,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Send => "send",
         NetworkStage::Reply => "reply",
         NetworkStage::Receive => "receive",
+        NetworkStage::TakenBackAnswered => "taken_back_answered",
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
         NetworkStage::CloudInvite => "cloud_invite",
@@ -180,6 +186,9 @@ pub enum ApprovalsStage {
     /// A bot's stored mode was an agent's that its new agent lacks, and it was rewritten to the stand-in it runs in, so
     /// every client shows the mode in effect.
     StandIn,
+    /// The agent began a turn by itself on a side session its conversation holds, and its session didn't take the hold
+    /// in time: the turn was stopped.
+    OwnTurn,
 }
 
 /// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
@@ -217,6 +226,7 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Save => "save",
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
+        ApprovalsStage::OwnTurn => "own_turn",
     };
     p.insert("stage".into(), stage.into());
     capture(hub, Event::ApprovalsSyncFailed, p);

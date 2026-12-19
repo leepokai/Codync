@@ -14,11 +14,13 @@ import time
 import os
 import sys
 
-# Set only for a login profile, with its data folder in XDG_DATA_HOME (`codync_agent::accounts`: `devin`).
+# Set only for a login profile: an account's has its data folder in XDG_DATA_HOME (`codync_agent::accounts`: `devin`),
+# an API key's has none, so it has no login file.
 PROFILE = os.environ.get("CODYNC_AGENT_ACCOUNT")
 # The login file of that login profile. None on the computer's own login, whose files the stand-in never reads or
 # writes: a real Devin's login there must not count.
-LOGIN = os.path.join(os.environ["XDG_DATA_HOME"], "devin", "credentials.toml") if PROFILE else None
+DATA = os.environ.get("XDG_DATA_HOME") if PROFILE else None
+LOGIN = os.path.join(DATA, "devin", "credentials.toml") if DATA else None
 # A number of models to list, written there by a spec.
 MANY_MODELS = os.path.join(os.path.dirname(LOGIN), "many-models") if LOGIN else None
 

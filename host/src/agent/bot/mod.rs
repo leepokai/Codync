@@ -181,6 +181,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         host_turn: None,
         question: None,
         reports: Vec::new(),
+        conclusions: Vec::new(),
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
@@ -218,6 +219,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
+        own_turn_unheld: false,
         detached_checked: Instant::now(),
         row: None,
         relay: fallback::Relay::default(),
@@ -533,10 +535,10 @@ struct Actor {
     held_done: Option<Done>,
     /// A thread's running turn works a task that came from here (`chat::work`): a routine's run and another bot's
     /// request keep their own rules. Anything else: the bot's own.
-    #[handoff(derived = "the thread's task (`work::source_of`), read as the turn is taken over")]
+    #[handoff(derived = "the thread's task (`work::source_at_turn_start`), read as the turn is taken over")]
     task_source: crate::chat::work::Source,
     /// The hold from the messages this turn handles (or restored across a restart from `Inflight`), combined with
-    /// the thread's own ceiling in `hold_to_ceiling`.
+    /// the thread's own ceiling in `hold_turn`.
     #[handoff(durable)]
     turn_carried: Option<crate::chat::team::Hold>,
     /// The running turn handles a message between this computer's own bots and threads (`Inflight::own_row`).
@@ -559,6 +561,11 @@ struct Actor {
         derived = "not handed over: the task box delivers a report again until it is answered (`work::pick_up`)"
     )]
     reports: Vec<crate::chat::work::Report>,
+    /// The conclusions the running turn of them reads: cleared once it answered (`team::conclusion::read`).
+    #[handoff(
+        derived = "not handed over: their rows stay until a turn read them to its end (`team::conclusion::restore`)"
+    )]
+    conclusions: Vec<String>,
     /// The call the next host-started turn opens (`Cmd::Prompt`), whose replies are that call's.
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     prompt_call: Option<String>,
@@ -685,6 +692,9 @@ struct Actor {
     /// When idle sessions and agents were last looked for.
     #[handoff(derived = "this process's clock")]
     idle_checked: Instant,
+    /// The agent's own turn needs its live session put under the hold before another update is handled.
+    #[handoff(derived = "set and read while one update is handled, before a hand-over can come")]
+    own_turn_unheld: bool,
     /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
     #[handoff(derived = "this process's clock")]
     detached_checked: Instant,
@@ -807,6 +817,8 @@ impl Actor {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
+        // A side session is held from the start, between its turns too (what its agent asks outside a turn).
+        self.hold_turn();
         self.reopen_card();
         if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
@@ -942,13 +954,12 @@ impl Actor {
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
         }
-        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld.
+        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. In a
+        // conversation this computer's own row holds each turn by itself, so what it says doesn't carry it.
         let held = self.hub.ceilings.held(&self.cfg.id);
-        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.access().is_ceiling() {
-            crate::chat::work::level::stamp(data, held.access());
-            if held.away {
-                data[crate::chat::work::level::ELSEWHERE] = true.into();
-            }
+        let held = if self.side_hold().is_some() { held.without_row() } else { held.access() };
+        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
+            crate::chat::work::level::stamp(data, held);
         }
     }
 
@@ -1184,6 +1195,7 @@ for line in sys.stdin:
             host_turn: None,
             question: None,
             reports: Vec::new(),
+            conclusions: Vec::new(),
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
@@ -1222,6 +1234,7 @@ for line in sys.stdin:
             restart_after_turn: false,
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),
+            own_turn_unheld: false,
             detached_checked: std::time::Instant::now(),
             row: None,
             relay: super::fallback::Relay::default(),

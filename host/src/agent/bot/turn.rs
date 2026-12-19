@@ -8,6 +8,7 @@ use crate::LockExt;
 use crate::analytics::{self, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
+use crate::chat::team::Hold;
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
 use crate::prompt::{Element, NoteKind, Tag, note};
@@ -128,12 +129,6 @@ impl Actor {
         for reminder in reminders {
             prompt = format!("{prompt}\n\n{reminder}");
         }
-        if own_chat
-            && known
-            && let Some(news) = crate::chat::team::conversation::take_news(&self.hub.store, &self.cfg.id)
-        {
-            prompt = format!("{news}\n\n{prompt}");
-        }
         // Its box, so it can say what it is doing and place more work without asking. Where `EACH_TURN` goes: a
         // custom command gets the message as written.
         if own_chat
@@ -152,9 +147,6 @@ impl Actor {
         self.task_source = work::source_at_turn_start(&self.hub, &self.cfg);
         if self.cfg.is_thread() {
             *self.thread_turn.locked() = Some(Arc::new(()));
-            if self.hold_to_ceiling() {
-                analytics::app_thread_held_to_ask(&self.hub, &self.cfg.backend);
-            }
             // A run worked as a thread: its session's setup ends by the routine's time limit too, where the box's
             // timer (`work::sources::watch`) only reaches a turn that began. Any other task has none.
             self.routine_deadline = match &self.task_source {
@@ -162,27 +154,55 @@ impl Actor {
                 _ => None,
             };
         }
+        if self.hold_turn() {
+            analytics::app_thread_held_to_ask(&self.hub, &self.cfg.backend);
+        }
     }
 
-    /// Holds an app's thread to its ceiling (`work::ceiling_of`) combined with the level of the messages this turn
-    /// handles (`self.turn_carried`), for the agent and folder it has now; whether it was held to Ask for want of the
-    /// sandbox. A group chat's ceiling is its room turn's (another computer's request), set as the queue took the
-    /// turn: not overwritten here.
-    pub(super) fn hold_to_ceiling(&self) -> bool {
-        if !self.cfg.is_thread() || self.cfg.is_group_chat() {
-            return false;
-        }
-        let (own, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
-        let entries = self.turn_carried.unwrap_or(crate::chat::team::Hold::FREE);
-        let hold = work::level::for_thread(own, entries);
+    /// Holds the turn to all that holds it: what it was queued with (`turn_carried`), the room lines its prompt shows
+    /// (`active_group`), what its conversation reads from the rules now (`side_hold`) and, for an app's thread, its own
+    /// ceiling (`work::ceiling_of`) with the agent and folder it has now. The one place these meet: whatever brings a
+    /// turn words says so in one of them, and `start_turn` holds the turn once more when its prompt is settled, before
+    /// its session takes a mode. Whether a thread was held to Ask for want of the sandbox.
+    pub(super) fn hold_turn(&self) -> bool {
+        let read = self.active_group.as_ref().map(|turn| turn.asked.hold);
+        let brought = [self.turn_carried, read, self.side_hold()];
+        let hold = brought.into_iter().flatten().fold(Hold::FREE, Hold::joined);
+        let (hold, held_to_ask) = if self.cfg.is_thread() && !self.cfg.is_group_chat() {
+            let (own, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
+            (work::level::for_thread(own, hold), held_to_ask)
+        } else {
+            (hold, false)
+        };
         self.hub.ceilings.hold(&self.cfg.id, hold);
         held_to_ask
     }
 
+    /// The turn's session is live and its prompt settled. A session that had to start new reads its room again
+    /// (`room_prompt_for_new_session`), which may hold the turn further than it was: then an agent process started
+    /// freer is replaced before it hears anything. The rebuilt prompt, if it was.
+    async fn settle_session(&mut self) -> Result<Option<String>> {
+        let slot = self.slot();
+        let mut rebuilt = None;
+        loop {
+            self.ensure_turn_session(slot.as_deref()).await?;
+            rebuilt = self.room_prompt_for_new_session().or(rebuilt);
+            let before = self.hub.ceilings.held(&self.cfg.id);
+            self.hold_turn();
+            if self.hub.ceilings.held(&self.cfg.id) == before {
+                return Ok(rebuilt);
+            }
+            self.enforce_turn_turbo_boundary().await;
+            if self.conn.is_some() {
+                return Ok(rebuilt);
+            }
+        }
+    }
+
     /// Computes the hold required by `entry_ids` on this thread (`Hold::FREE` for non-threads or group chats).
-    pub(super) fn entries_hold(&self, entry_ids: &[String]) -> crate::chat::team::Hold {
+    pub(super) fn entries_hold(&self, entry_ids: &[String]) -> Hold {
         if !self.cfg.is_thread() || self.cfg.is_group_chat() {
-            return crate::chat::team::Hold::FREE;
+            return Hold::FREE;
         }
         let by = work::external::of_thread(&self.hub.store, &self.cfg);
         let entries: Vec<Entry> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
@@ -214,8 +234,7 @@ impl Actor {
             self.own_row = self.takes_own(entry_ids);
         }
         self.begin_task_source();
-        // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
-        // The queue also checks before group turns and bot replies, where the ceiling comes with the queued item.
+        // What holds the turn is known now: a privileged process goes before any of its setup or prompt.
         self.enforce_turn_turbo_boundary().await;
         let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
             // A resumed turn (hidden) carries on in the one that was cut off.
@@ -275,12 +294,10 @@ impl Actor {
         // Memory files changed since (in an editor, say) reach the opening or the next notice.
         let (hub, cfg) = (self.hub.clone(), self.cfg.as_owner());
         let _ = tokio::task::spawn_blocking(move || memory::files::scan(&hub, &cfg)).await;
-        let slot = self.slot();
-        self.ensure_turn_session(slot.as_deref()).await?;
+        let rebuilt = self.settle_session().await?;
         if !hidden {
             self.tell_moved();
         }
-        let rebuilt = self.room_prompt_for_new_session();
         let text = rebuilt.as_deref().unwrap_or(text);
         self.note_detached().await;
         let (written, users) = self.written_to_thread(entry_ids);
@@ -683,6 +700,7 @@ impl Actor {
         if waits && let Some(Left::Detached(running)) = left {
             self.note_left_detached(running.clone());
         }
+        self.keep_background_hold();
         self.turn = None;
         self.turn_carried = None;
         self.reply_hops = None;
@@ -1000,7 +1018,7 @@ const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
         Some(HostTurn::TaskReport) => AlertSource::Report,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
         Some(HostTurn::Watchdog) => AlertSource::Watchdog,
-        Some(HostTurn::TaskAnswer) => AlertSource::Continuation,
+        Some(HostTurn::TaskAnswer | HostTurn::Conclusions) => AlertSource::Continuation,
     }
 }
 

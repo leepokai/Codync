@@ -308,7 +308,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   - **Agent**: Same as this bot (`dreamAgent` null, the default: the bot's agent and login, followed when the bot
     changes agent) or Pick one (`dreamAgent`, a step like Thread settings' agent: agent, login and model, run alone,
     with no fallbacks and no Fast mode; the apps start it on the bot's agent and login and that agent's cheapest
-    model, and show it in the same agent row as Thread settings, `AgentStepRow`).
+    model (a bot on a custom command: on the first agent here with a login; with none it stays Same as this bot), and
+    show it in the same agent row as Thread settings, `AgentStepRow`).
   - **Model**, only while it follows the bot (`dreamModelRule`): Same as the bot (its model and options), Cheapest
     (the default: `codync_agent::models_chain::cheapest_model`, an alias the agent moves to its newest release; today
     only Claude's `haiku`, so Codex, Gemini and the rest run the bot's model and the picker says so; behind a gateway,
@@ -321,7 +322,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   Nothing here resets when the bot changes agent or login; `dreamModels` stays under the other rules (an agent gone
   from the computer drops out of it on the bot's next save). The usage brake, the sign-in pause and the rest shown
   under Dreaming's agent (`resting`) go by the agent dreaming runs on. The terminal UI steps them with `g` (agent: the bot's, then
-  each agent), `d` (the fixed agent's model, else the rule), `e` (under Per agent, the model for the bot's current
+  each agent with a login, on its first one), `d` (the fixed agent's model, else the rule), `e` (under Per agent, the model for the bot's current
   agent), `i` and `b` in the Dreams section; `p` toggles Remember things about you in "About you", and `c` toggles Codync's
   memory in "This bot". While Codync's memory
   is off the section says dreaming is off in place of the pickers.
@@ -404,6 +405,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   - while idle, with a one-hour cache and over 100k in use, five minutes before the cache expires, once per stretch
     of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
     it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
+    Being replaced by the rebase, which also folds in what changed since the session opened
+    ([warm patch and rebase](../plans/cold-rebase.md#the-rule)).
 
   It runs as a hidden turn: dreaming first, then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose
   keep-list is its

@@ -29,6 +29,7 @@ mod network_cli;
 mod pair_cli;
 mod prompt;
 mod remote;
+mod remote_work;
 mod routines;
 mod sandbox;
 mod screen;

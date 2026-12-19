@@ -8,12 +8,13 @@ use atspi::connection::AccessibilityConnection;
 use atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
 use atspi::proxy::proxy_ext::ProxyExt;
 use atspi::{CoordType, State};
+use codync_screen_protocol::UiTreeReply;
 use serde_json::{Map, Value, json};
 
 const MAX_NODES: usize = 600;
 const MAX_DEPTH: usize = 30;
 
-pub async fn frontmost(d: &Display) -> Result<Value> {
+pub async fn frontmost(d: &Display) -> Result<UiTreeReply> {
     let a11y = AccessibilityConnection::new()
         .await
         .context("AT-SPI (accessibility) isn't running")?;
@@ -36,9 +37,11 @@ pub async fn frontmost(d: &Display) -> Result<Value> {
                 let tree = Box::pin(node(conn, &win, 0, &mut budget, d))
                     .await
                     .unwrap_or(Value::Null);
-                return Ok(
-                    json!({"app": app.name().await.unwrap_or_default(), "tree": tree, "truncated": budget == 0}),
-                );
+                return Ok(UiTreeReply {
+                    app: app.name().await.unwrap_or_default(),
+                    tree,
+                    truncated: budget == 0,
+                });
             }
         }
     }

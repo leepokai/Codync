@@ -10,33 +10,9 @@
 //! the user and bots. Bots act through the computer-use driver (`cua.rs`), which Codync Screen
 //! starts on macOS and the host starts on Windows and Linux.
 //!
-//! Helper protocol: newline-delimited JSON-RPC 2.0 over the socket, and only with the helper Codync
-//! ships: each side checks who the other is before a byte is read ([`peer`]).
-//! - helper → host notifications
-//!   - `status` [`HelperStatus`]
-//!   - `session {session, state: "connected" | "closed"}`
-//!   - `candidate {session, candidate}`: ordered ICE candidates and completion for trickle sessions
-//!   - `refused {reason, count}`: right after connecting, the hosts it refused since the last report
-//!     ([`peer::Refusal`]), for `screen_peer_refused`
-//!   - `stats {session, localType, localAddress, localProtocol, remoteType, remoteAddress, rttMs, fractionLost,
-//!     packetsLost, packetsSent, availableBitrate, fps, width, height, qualityLimitation, pli, keyframes}`, every
-//!     field optional: at ICE connected and every few seconds after ([`quality::Sample`])
-//! - host → helper requests
-//!   - `answer {session, sdp, trickle?, display?, iceServers, maxBitrateBps, maxFramerate, maxLongEdge}`
-//!     → `{sdp}`: incremental ICE when negotiated by `screenPrepare`, complete SDP otherwise.
-//!   - `tune {session, maxBitrateBps, maxFramerate, maxLongEdge}` → `{}`: the encoding for the session's path and
-//!     bandwidth ([`quality::Profile`]; `maxLongEdge` 0 = no cap)
-//!   - `candidate {session, candidate}` → `{}`: apply one candidate after answering.
-//!   - `close {session}`, `closeAll {}`
-//!   - macOS: `focusedField {pid?}` → `{app, pid, url?, secure}`: the focused control of that app
-//!     (the frontmost one by default), for `type_login` (Linux and Windows read it in the host:
-//!     `focus_linux.rs`, `focus_windows.rs`)
-//!   - macOS: `driverTools {}` → `{tools}` and `driverCall {name, arguments}` → MCP `CallToolResult`: the
-//!     computer-use driver's MCP `tools/list` and `tools/call`, which Codync Screen runs on a pipe only it holds
-//!   - Linux, for bots on desktops the driver doesn't support (`helper_tools.rs`):
-//!     `screenshot {display, width, height}` → `{data}` (base64 JPEG, exactly that size);
-//!     `input {display, event}` → `{}` (display points); `uiTree {display}` → `{app, tree}`;
-//!     `openApp {name}` → `{}`
+//! What the host and a helper say to each other is `codync-screen-protocol` (`host/crates/screen-protocol`), and only
+//! with the helper Codync ships: each side checks who the other is before a byte is read ([`peer`]). `type_login` reads
+//! the focused control through Codync Screen on macOS, and in the host on Linux and Windows (`codync-computer`).
 //!
 //! The phone's input travels straight to the helper over WebRTC data channels
 //! (`input-fast` unordered for moves and scrolls, `input` reliable): `move`, `click`, `drag`, `scroll`,
@@ -44,12 +20,6 @@
 
 mod computer;
 mod cua;
-#[cfg(target_os = "linux")]
-mod focus_linux;
-#[cfg(any(target_os = "linux", test))]
-mod focus_tree;
-#[cfg(windows)]
-mod focus_windows;
 mod helper;
 #[cfg(target_os = "linux")]
 mod helper_tools;
@@ -58,7 +28,6 @@ mod login;
 #[cfg(unix)]
 mod peer;
 mod permissions;
-mod protocol;
 #[cfg_attr(all(windows, not(test)), expect(dead_code, reason = "Windows has no screen helper to report stats yet"))]
 mod quality;
 mod signaling;
@@ -72,14 +41,14 @@ pub use helper::serve_helpers;
 pub use helper::supervise_linux_helper;
 pub use lock::WAIT;
 pub use login::Outcome as LoginOutcome;
-#[cfg(unix)]
-pub use peer::Refusal as PeerRefusal;
 pub use viewer::{IceConfig, watch_viewer};
 
 use crate::LockExt;
 use anyhow::{Result, anyhow, bail};
+use codync_screen_protocol::Status;
+#[cfg(unix)]
+use codync_screen_protocol::{Refusal, StreamFailure};
 use helper::{Link, graphical_session};
-use protocol::HelperStatus;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -90,7 +59,7 @@ use tokio::sync::{broadcast, watch};
 
 /// Reports a refused peer on `screen.sock`: which side refused, why, how many times.
 #[cfg(unix)]
-type RefusalReport = Box<dyn Fn(PeerSide, peer::Refusal, u64) + Send + Sync>;
+type RefusalReport = Box<dyn Fn(PeerSide, Refusal, u64) + Send + Sync>;
 
 /// Lets the UI react to an action before the follow-up screenshot.
 #[cfg(target_os = "linux")]
@@ -122,15 +91,13 @@ pub enum ScreenError {
     Pipeline,
 }
 
-impl ScreenError {
-    /// The kind the Linux helper's `session` notice names (`apps/screen-linux/src/bus.rs`); one it doesn't know is
-    /// the stream's.
-    #[cfg(unix)]
-    fn from_helper(kind: Option<&str>) -> Self {
-        match kind {
-            Some("capture") => Self::Capture,
-            Some("encode") => Self::Encode,
-            _ => Self::Pipeline,
+#[cfg(unix)]
+impl From<StreamFailure> for ScreenError {
+    fn from(failure: StreamFailure) -> Self {
+        match failure {
+            StreamFailure::Capture => Self::Capture,
+            StreamFailure::Encode => Self::Encode,
+            StreamFailure::Pipeline => Self::Pipeline,
         }
     }
 }
@@ -233,12 +200,13 @@ pub struct Screen {
     enabled: Mutex<Option<bool>>,
     events: broadcast::Sender<Value>,
     link: Mutex<Option<Arc<Link>>>,
-    status: Mutex<HelperStatus>,
+    status: Mutex<Status>,
     control: Mutex<Control>,
     sessions: Mutex<HashMap<String, Viewer>>,
     /// Sessions that ended, until `watch_viewer` reports them.
     ended: Mutex<HashMap<String, EndedViewer>>,
-    driver: cua::Driver,
+    #[cfg(not(target_os = "macos"))]
+    driver: codync_computer::cua::Daemon,
     #[cfg_attr(windows, expect(dead_code, reason = "Windows has no screen helper yet"))]
     next_link: AtomicU64,
     #[cfg_attr(windows, expect(dead_code, reason = "Windows has no screen helper yet"))]
@@ -251,7 +219,7 @@ pub struct Screen {
     on_refused: std::sync::OnceLock<RefusalReport>,
     /// The peers this host refused, by reason, so a retrying one is reported now and then.
     #[cfg(unix)]
-    refusals: Mutex<HashMap<peer::Refusal, helper::RefusalTally>>,
+    refusals: Mutex<HashMap<Refusal, helper::RefusalTally>>,
 }
 
 impl Screen {
@@ -265,7 +233,8 @@ impl Screen {
             control: Mutex::default(),
             sessions: Mutex::default(),
             ended: Mutex::default(),
-            driver: cua::Driver::default(),
+            #[cfg(not(target_os = "macos"))]
+            driver: cua::daemon(),
             next_link: AtomicU64::new(1),
             helper_generation,
             #[cfg(target_os = "linux")]
@@ -332,7 +301,7 @@ impl Screen {
     }
 
     #[cfg(target_os = "linux")]
-    fn display(&self, id: Option<u32>) -> Result<protocol::Display> {
+    fn display(&self, id: Option<u32>) -> Result<codync_screen_protocol::Display> {
         let st = self.status.locked();
         let found = match id {
             Some(id) => st.displays.iter().find(|d| d.id == id),
@@ -344,9 +313,9 @@ impl Screen {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::*;
+    use codync_screen_protocol::Display;
 
-    pub(super) fn retina() -> protocol::Display {
-        protocol::Display { id: 1, name: "Built-in".into(), width: 1512.0, height: 982.0, main: true }
+    pub(super) fn retina() -> Display {
+        Display { id: 1, name: "Built-in".into(), width: 1512.0, height: 982.0, main: true }
     }
 }

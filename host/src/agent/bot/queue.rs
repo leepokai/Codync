@@ -680,6 +680,7 @@ impl Actor {
     /// the tasks a bot added in the turn may start. Whether the thread's task goes on with what the turn left running
     /// instead, which then stays as it is ([`work::finished`]).
     pub(super) fn turn_over(&mut self, outcome: Outcome) -> bool {
+        self.hub.mark_turn_ended(&self.cfg.id);
         if self.cfg.is_thread() {
             let goes_on = work::finished(&self.hub, &self.cfg, outcome);
             if !goes_on {
@@ -697,6 +698,7 @@ impl Actor {
         if let Some(turn) = self.active_group.take() {
             // How far into its chain the turn was, for its conclusion to carry on.
             let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
+            self.hub.mark_turn_ended(&self.cfg.id);
             self.hub.work.answered(&self.cfg.id);
             let card_open = self.open_card.is_some();
             // A request whose turn still waits here is answered by that turn, not by this one's end.

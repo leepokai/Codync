@@ -169,11 +169,10 @@ pub(super) fn held(hub: &Hub, task: &Task) -> bool {
 }
 
 /// Whether the turn `id`'s status still shows has ended: `over`'s, whose end this pass looks from, or one whose own
-/// pass went before ([`run`]). A turn's pass comes before its status changes, so two turns that end at once would each
+/// pass went before ([`Hub::mark_turn_ended`]). A turn's pass comes before its status changes, so two turns that end at once would each
 /// find the other's still running, and neither would start what waits.
 fn turn_ended(hub: &Hub, id: &str, over: Option<&str>) -> bool {
-    let shown = || hub.runtime(id).started_at;
-    over == Some(id) || hub.work.over.locked().get(id).is_some_and(|ended| shown() == Some(*ended))
+    over == Some(id) || hub.runtime(id).turn_ended()
 }
 
 /// Whether a turn of `id` runs. `over`: the actor whose turn is ending as this is asked.
@@ -295,12 +294,6 @@ pub fn dispatch(hub: &Arc<Hub>, bot: &str) {
 /// [`dispatch`], from the end of `over`'s turn (the bot's own, or one of its threads').
 pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
     let Some(cfg) = hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted).map(|r| r.config) else { return };
-    // Before the pass takes the box's lock: of two turns ending at once, the second pass finds both over.
-    if let Some(over) = over
-        && let Some(started) = hub.runtime(over).started_at
-    {
-        hub.work.over.locked().insert(over.to_owned(), started);
-    }
     let plan = match tasks::change(hub, bot, |tasks| plan(hub, &cfg, tasks, over)) {
         Ok(plan) => plan,
         Err(error) => {
@@ -997,6 +990,7 @@ mod tests {
             let json = serde_json::to_string(&box_).expect("json");
             hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json).expect("saved");
 
+            hub.mark_turn_ended(first);
             run(&hub, "b1", Some(first));
             assert_eq!(tasks::load(&hub.store, "b1")[1].status, Status::Waiting, "{second} still runs");
             let p = super::capacity(&hub, &cfg, &box_, Some(second));

@@ -177,6 +177,9 @@ impl Actor {
         hidden: bool,
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
+        // Drop any idle actor row before async session/mode setup begins, so a crash mid-setup stops the agent instead
+        // of adopting a stale idle row.
+        self.forget_row();
         if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
             self.turn_carried = Some(self.entries_hold(entry_ids));
             self.own_row = self.takes_own(entry_ids);

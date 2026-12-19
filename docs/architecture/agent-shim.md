@@ -125,8 +125,8 @@ only as it stops, so the next host takes the agent over however this one ended:
   a crash finds what it made rather than making it again;
 - the shim is told a line was handled only after the row holding its effect is written. Lines are numbered under the
   lock they reach the inbox under, so the row's `ack` is exact;
-- a prompt's answer that arrived before the turn's end went through moves neither the row nor the shim, so a crash
-  there leaves the answer to the next host;
+- a prompt's answer that arrived before the turn's end went through holds back only its own line: earlier updates are
+  still recorded and confirmed, while the prompt answer stays held in the shim until `finish_turn` clears the turn;
 - while something ties the agent to this host (`shim::Tie`: a stop the agent hasn't answered, a steer, a compaction, a
   turn of the agent's own, a group or workflow turn, a switch, keeper grants, a plan thread's sandbox, a ceiling over an
   idle agent, a prompt not out yet) there is no row: the next host stops the agent as one no row names, and resumes

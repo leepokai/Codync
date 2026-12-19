@@ -156,7 +156,8 @@ impl Actor {
                 entry_id: open.entry,
                 buf: open.text,
                 flushed: Instant::now(),
-                dirty: false,
+                // Restored text may be ahead of the entry if the previous host crashed before flushing it.
+                dirty: true,
             };
         }
         self.prompt_id = Some(prompt);
@@ -364,21 +365,26 @@ impl Actor {
     /// Writes (or forgets) the actor row synchronously, returning the last line number it recorded so [`Self::keep_row`]
     /// can acknowledge it to the shim. `None` when nothing should be acknowledged yet.
     pub(super) fn sync_row(&mut self) -> Option<u64> {
-        let Some(conn) = &self.conn else {
-            self.forget_row();
-            return None;
+        let hold = self.turn.and(self.prompt_id);
+        let (handled, socket, tied) = {
+            let Some(conn) = &self.conn else {
+                self.forget_row();
+                return None;
+            };
+            let Some(handled) = conn.acp.handled(&conn.rx, hold) else {
+                self.forget_row();
+                return None;
+            };
+            let socket = conn.acp.socket().expect("a link that counts lines has a shim").to_owned();
+            (handled, socket, self.tie(conn).is_err())
         };
-        let Some(handled) = conn.acp.handled(&conn.rx) else {
+        if tied {
             self.forget_row();
-            return None;
-        };
-        // The prompt's answer arrived and the turn's end isn't through: neither the row nor the shim moves past it, so
-        // a crash before the end leaves the answer for the next host to read.
-        if self.turn.is_some() && self.prompt_id.is_some_and(|id| !conn.acp.owes(id)) {
-            return None;
+            return Some(handled);
         }
-        let socket = conn.acp.socket().expect("a link that counts lines has a shim").to_owned();
-        let kept = self.tie(conn).ok().and_then(|()| self.kept(conn, socket, handled));
+        // Any buffered text this row records and acknowledges must be in its chat entry too.
+        self.flush(true);
+        let kept = self.conn.as_ref().and_then(|conn| self.kept(conn, socket, handled));
         match kept {
             Some(kept) => {
                 let row = serde_json::to_string(&kept).expect("the actor row is plain JSON");
@@ -656,5 +662,32 @@ mod tests {
         fixture.actor.restore_conn(conn, &kept);
         fixture.actor.forget_row();
         assert!(!shim::left_running(&hub.store, &fixture.actor.cfg.id), "the previous host's row is gone");
+    }
+
+    /// Text checkpointed into `Kept::seg` before it reached the chat entry is flushed when the restored segment closes,
+    /// even if the agent sends no further chunks before finishing the turn.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_restored_open_segment_flushes_its_text_before_the_turn_ends() {
+        use crate::agent::bot::SegKind;
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::store::EntryKind;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-seg-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-seg", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let lane = fixture.actor.lane.clone();
+        let entry = hub
+            .add_entry(&lane, EntryKind::Agent, 3, &json!({"text": "Half", "final": false, "author": "bot"}))
+            .expect("entry created");
+        let mut kept: Kept =
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v2.json")).unwrap();
+        kept.seg = Some(OpenSeg { kind: SegKind::Text, entry: entry.id.clone(), text: "Half a sentence".into() });
+        let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
+        fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
+        fixture.actor.close_seg();
+        let stored = hub.store.entry(&entry.id).expect("entry exists");
+        assert_eq!(stored.data["text"], "Half a sentence");
     }
 }

@@ -167,8 +167,18 @@ impl Log {
                 self.pending.insert(id, None);
                 self.next_id = self.next_id.max(id + 1);
             }
-        } else {
-            self.asked.remove(&id.to_string());
+        } else if let Some((seq, _)) = self.asked.remove(&id.to_string()) {
+            // Already answered: never replay it from `held` if the app crashes before acknowledging `seq`.
+            self.drop_held(seq);
+        }
+    }
+
+    /// Removes a single held line by its number (an agent request already answered before its number was acknowledged).
+    fn drop_held(&mut self, seq: u64) {
+        if let Some(pos) = self.held.iter().position(|(s, _)| *s == seq)
+            && let Some((_, line)) = self.held.remove(pos)
+        {
+            self.held_bytes = self.held_bytes.saturating_sub(line.len());
         }
     }
 
@@ -467,5 +477,27 @@ mod tests {
             .collect();
         assert_eq!(again.len(), 1, "{again:?}");
         assert_eq!(again[0]["params"]["toolCall"]["kind"], "edit");
+    }
+
+    /// An agent request the app already answered isn't replayed when the next app attaches with an earlier `ack`.
+    #[test]
+    fn an_answered_request_is_not_replayed_when_the_app_reattaches_before_its_ack() {
+        let mut log = Log::default();
+        let update = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s", "update": {}}});
+        log.agent_line(update.to_string(), true);
+        let asked = json!({"jsonrpc": "2.0", "id": 9, "method": crate::acp::PERMISSION, "params": {"sessionId": "s"}});
+        log.agent_line(asked.to_string(), true);
+        log.agent_line(update.to_string(), true);
+        log.app_line(&json!({"jsonrpc": "2.0", "id": 9, "result": {"outcome": {"outcome": "selected"}}}).to_string());
+        log.ack(1);
+        let seqs: Vec<u64> = log
+            .replay(1, 1)
+            .into_iter()
+            .filter_map(|msg| match msg {
+                FromShim::Line { seq, .. } => Some(seq),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(seqs, [3], "only the unanswered update replays, never the answered request");
     }
 }

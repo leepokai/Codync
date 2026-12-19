@@ -38,7 +38,7 @@ impl Acp {
         None
     }
 
-    pub fn handled(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>) -> Option<u64> {
+    pub fn handled(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>, _hold: Option<i64>) -> Option<u64> {
         None
     }
 

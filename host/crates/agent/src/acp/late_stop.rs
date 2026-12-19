@@ -48,8 +48,7 @@ impl Acp {
         });
     }
 
-    /// Whether the agent still owes the answer to request `id`.
-    pub fn owes(&self, id: i64) -> bool {
+    fn owes(&self, id: i64) -> bool {
         self.pending.locked().contains_key(&id)
     }
 

@@ -395,7 +395,8 @@ Each phase is its own PR into `dev`, through after-code-change.
      ms tick, after a line or command that changes its shape (tie, tools, segment, plan, cards, sent messages, last
      text), before and after a prompt goes out, as a turn ends (before the bot reads as idle), and when a turn is
      cancelled. Only after the write does the host `ack` the shim, so the row always covers every line acked. While a
-     turn's prompt is answered but its end isn't written, neither happens, so a replayed line makes its entries once.
+     turn's prompt is answered but its end isn't written, earlier updates still checkpoint and ack while the prompt
+     answer line itself stays held in the shim until `finish_turn`.
    - A tied agent has no row (not a tie stored in the row): the next host finds none and stops it the way #1189 does,
      then resumes the turn. A steer deletes the row before it sends; a crash in that moment stops the agent and resumes.
    - The shim's `Hello` carries `acked`, how far the last host acked; a row behind it isn't adopted (the agent is

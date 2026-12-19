@@ -1,12 +1,14 @@
 //! An agent a shim holds ([`crate::shim`]): reached on the shim's socket instead of its own stdio, so the app can
 //! [`detach`](Acp::detach) and leave it running, and a later app [`attach`](Acp::attach) to it again.
 
-use super::{Acp, Answer, Attached, Incoming, Owner, Pending, STARTED, Sink, Writer, calls, dispatch, exit};
+use super::{
+    Acp, Answer, Attached, Dispatched, Incoming, Owner, Pending, STARTED, Sink, Writer, calls, dispatch, exit,
+};
 use crate::LockExt;
 use crate::shim::record;
 use crate::shim::{ANSWER, FromShim, ToShim, VERSION, frame, stop_grace};
 use anyhow::{Context, Result};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
@@ -75,29 +77,44 @@ struct Numbers {
     /// One per inbox message, oldest first: its line's number, or `None` for one sent again (an agent's request
     /// the app before this one never answered, which the shim sends to every app until one does).
     queued: VecDeque<Option<u64>>,
+    /// Pending request answers whose line hasn't been acknowledged yet: request id → its response line number.
+    answered: HashMap<i64, u64>,
 }
 
 impl Numbers {
-    fn read(&mut self, seq: u64, queued: bool) {
+    fn read(&mut self, seq: u64, dispatched: Dispatched) {
         self.last = self.last.max(seq);
-        if queued {
-            self.queued.push_back((seq > 0).then_some(seq));
-            if self.queued.len() > NUMBERED {
-                self.queued.pop_front();
+        match dispatched {
+            Dispatched::Queued => {
+                self.queued.push_back((seq > 0).then_some(seq));
+                if self.queued.len() > NUMBERED {
+                    self.queued.pop_front();
+                }
             }
+            Dispatched::Answered(id) if seq > 0 => {
+                self.answered.insert(id, seq);
+            }
+            Dispatched::Answered(_) | Dispatched::None => {}
         }
     }
 
-    /// The last line handled, with `unread` messages still in the inbox: the line before the first of those.
-    fn handled(&self, unread: usize) -> u64 {
+    /// The last line handled, with `unread` messages still in the inbox: the line before the first of those, and
+    /// before `hold`'s answer line once that arrived, so the shim keeps that answer for a later app until the caller
+    /// finishes with it.
+    fn handled(&self, unread: usize, hold: Option<i64>) -> u64 {
         let skip = self.queued.len().saturating_sub(unread);
-        self.queued.iter().skip(skip).flatten().next().map_or(self.last, |seq| seq - 1)
+        let handled = self.queued.iter().skip(skip).flatten().next().map_or(self.last, |seq| seq - 1);
+        match hold.and_then(|id| self.answered.get(&id).copied()) {
+            Some(seq) => handled.min(seq - 1),
+            None => handled,
+        }
     }
 
     /// `handled`, when it moved past what the shim was last told.
     fn advance(&mut self, handled: u64) -> Option<u64> {
         (handled > self.acked).then(|| {
             self.acked = handled;
+            self.answered.retain(|_, seq| *seq > handled);
             handled
         })
     }
@@ -261,7 +278,7 @@ impl Acp {
             reader.abort();
             let _ = reader.await;
         }
-        let ack = link.numbers.locked().handled(inbox.len());
+        let ack = link.numbers.locked().handled(inbox.len(), None);
         // Read before the reader stopped, if not already.
         let detached =
             if answered() { Err(anyhow::anyhow!("its answer arrived")) } else { self.writer.detach(ack).await };
@@ -274,13 +291,13 @@ impl Acp {
         Some((link.socket.clone(), ack))
     }
 
-    /// The last line handled so far, `inbox`'s unread messages aside: what [`ack`](Self::ack) may tell the shim once
-    /// the app recorded what those lines did. `None` without a shim.
-    pub fn handled(&self, inbox: &mpsc::UnboundedReceiver<Incoming>) -> Option<u64> {
+    /// The last line handled so far, `inbox`'s unread messages and `hold`'s answer line aside: what
+    /// [`ack`](Self::ack) may tell the shim once the app recorded what those lines did. `None` without a shim.
+    pub fn handled(&self, inbox: &mpsc::UnboundedReceiver<Incoming>, hold: Option<i64>) -> Option<u64> {
         let Owner::Shim(link) = &self.owner else { return None };
         // The inbox is counted under the lock the reader queues under.
         let numbers = link.numbers.locked();
-        Some(numbers.handled(inbox.len()))
+        Some(numbers.handled(inbox.len(), hold))
     }
 
     /// Tells the shim every line up to `handled` was handled (from [`handled`](Self::handled)), so it lets go of what
@@ -313,8 +330,8 @@ fn read_shim(
                     // Numbered under the lock it reaches the inbox in: what `handled` counts is exact, so a record
                     // never holds a line's effect with an earlier number, which a later app would replay.
                     let mut numbers = numbers.locked();
-                    let queued = dispatch(&line, &mut calls, &inbox, &pending, &writer);
-                    numbers.read(seq, queued);
+                    let dispatched = dispatch(&line, &mut calls, &inbox, &pending, &writer);
+                    numbers.read(seq, dispatched);
                 }
                 Ok(FromShim::Stderr { line }) => {
                     tracing::debug!(target: "agent", stderr = %line);
@@ -337,42 +354,58 @@ fn read_shim(
 
 #[cfg(test)]
 mod tests {
-    use super::Numbers;
+    use super::{Dispatched, Numbers};
 
     #[test]
     fn the_last_line_handled_is_the_one_before_the_first_unread_message() {
         let mut numbers = Numbers::default();
-        numbers.read(1, true);
+        numbers.read(1, Dispatched::Queued);
         // A response: it reached its waiter, not the inbox.
-        numbers.read(2, false);
-        numbers.read(3, true);
-        numbers.read(4, true);
-        assert_eq!(numbers.handled(0), 4);
-        assert_eq!(numbers.handled(1), 3);
-        assert_eq!(numbers.handled(2), 2);
-        assert_eq!(numbers.handled(3), 0);
+        numbers.read(2, Dispatched::None);
+        numbers.read(3, Dispatched::Queued);
+        numbers.read(4, Dispatched::Queued);
+        assert_eq!(numbers.handled(0, None), 4);
+        assert_eq!(numbers.handled(1, None), 3);
+        assert_eq!(numbers.handled(2, None), 2);
+        assert_eq!(numbers.handled(3, None), 0);
     }
 
     #[test]
     fn an_app_that_attaches_starts_from_what_the_one_before_it_handled() {
         let mut numbers = Numbers { last: 57, acked: 57, ..Numbers::default() };
         // The agent's request the last app never answered, sent again: it reads no further.
-        numbers.read(0, true);
-        assert_eq!(numbers.handled(1), 57);
-        assert_eq!(numbers.handled(0), 57);
-        assert_eq!(numbers.advance(numbers.handled(0)), None, "the shim knows that much already");
-        numbers.read(58, true);
-        assert_eq!(numbers.advance(numbers.handled(0)), Some(58));
+        numbers.read(0, Dispatched::Queued);
+        assert_eq!(numbers.handled(1, None), 57);
+        assert_eq!(numbers.handled(0, None), 57);
+        assert_eq!(numbers.advance(numbers.handled(0, None)), None, "the shim knows that much already");
+        numbers.read(58, Dispatched::Queued);
+        assert_eq!(numbers.advance(numbers.handled(0, None)), Some(58));
     }
 
     #[test]
     fn a_request_sent_again_doesnt_hold_back_what_was_handled() {
         let mut numbers = Numbers::default();
-        numbers.read(0, true);
-        numbers.read(5, true);
-        assert_eq!(numbers.handled(2), 4);
-        numbers.read(6, false);
-        assert_eq!(numbers.handled(1), 4);
-        assert_eq!(numbers.handled(0), 6);
+        numbers.read(0, Dispatched::Queued);
+        numbers.read(5, Dispatched::Queued);
+        assert_eq!(numbers.handled(2, None), 4);
+        numbers.read(6, Dispatched::None);
+        assert_eq!(numbers.handled(1, None), 4);
+        assert_eq!(numbers.handled(0, None), 6);
+    }
+
+    /// Consumed updates before a prompt's answer still advance `handled`, while the answer line itself stays unacked
+    /// until the caller stops holding that prompt id.
+    #[test]
+    fn handled_holds_back_an_answered_request_while_checkpointing_earlier_updates() {
+        let mut numbers = Numbers::default();
+        numbers.read(10, Dispatched::Queued);
+        numbers.read(11, Dispatched::Queued);
+        numbers.read(12, Dispatched::Answered(7));
+        assert_eq!(numbers.handled(2, Some(7)), 9);
+        assert_eq!(numbers.handled(1, Some(7)), 10);
+        assert_eq!(numbers.handled(0, Some(7)), 11, "held before the prompt's answer line");
+        assert_eq!(numbers.advance(11), Some(11));
+        assert_eq!(numbers.handled(0, None), 12, "advances once the turn ends");
+        assert_eq!(numbers.advance(12), Some(12));
     }
 }

@@ -268,12 +268,12 @@ impl Actor {
         let acp = self.conn.as_ref().filter(|c| c.turbo != wanted).map(|c| c.acp.clone());
         if let Some(acp) = acp {
             tracing::info!(bot = %self.cfg.id, current, wanted, "retiring an agent process across a Turbo boundary");
+            self.forget_row();
             let sid = self.turn_session.clone().or_else(|| self.session_id.clone());
             if let Some(sid) = sid.as_deref() {
                 self.close_reopenable(sid).await;
             }
             self.restart_before_turn = true;
-            self.forget_row();
             acp.kill().await;
             self.background_lost();
             self.conn = None;

@@ -681,9 +681,12 @@ impl Actor {
         }
         // One of those began a turn of the agent's own: this one goes on with it (`turn_ended`).
         if self.agent_turn.is_some() {
+            self.forget_row();
             self.held_done = Some(done);
             return;
         }
+        // Checkpoint updates drained above before async turn-end checks; the prompt answer stays held until finish_turn.
+        self.keep_row().await;
         // A refusal that streamed a limit notice is the fallback chain's limit error, not a decline.
         let text = std::mem::take(&mut self.agent_text);
         let done = done.and_then(|result| acp::refusal::prompt_result(result, &text));
@@ -740,7 +743,13 @@ impl Actor {
                         self.keep_row().await;
                     }
                 }
-                Some(file) = self.files.rx.recv() => self.finish_file(file),
+                Some(file) = self.files.rx.recv() => {
+                    let shape = self.row_shape();
+                    self.finish_file(file);
+                    if self.row_shape() != shape {
+                        self.keep_row().await;
+                    }
+                }
                 inc = recv_incoming(&mut self.conn) => {
                     let shape = self.row_shape();
                     self.on_incoming(inc).await;

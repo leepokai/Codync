@@ -66,7 +66,7 @@ pub fn all(hub: &Hub) -> Vec<Grant> {
 
 /// The saved grants, or why they can't be read: a change never writes over grants it couldn't read.
 fn saved(hub: &Hub) -> Result<Vec<Grant>> {
-    let Some(text) = hub.store.kv_get(KV) else { return Ok(Vec::new()) };
+    let Some(text) = hub.store.kv_read(KV).context("couldn't read the saved grants")? else { return Ok(Vec::new()) };
     serde_json::from_str(&text).context("the saved grants don't read")
 }
 

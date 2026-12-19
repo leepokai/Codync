@@ -155,12 +155,13 @@ data class LoginSeat(val login: Login, val name: String)
  * Every login of these agents as picker rows: each agent's default login, then its login profiles. [logins]: the ones of an
  * agent that can be picked (null its default login), when not all can; by default the default login while it's there
  * ([AgentBackend.hasDefaultLogin]) and the signed-in profiles, with [on]'s. An agent without a login has no row:
- * Extensions lists it, to sign in to. The default login is named only on an agent that has login profiles ([default] until the user
- * names it); [unnamed] is a profile without a name.
+ * Extensions lists it, to sign in to. The default login is named only on an agent that has login profiles ([default]
+ * until the user names it); [unnamed] is a profile without a name.
  */
 fun List<AgentBackend>.loginSeats(on: Login, default: String, unnamed: String, logins: ((AgentBackend) -> List<String?>?)? = null): List<LoginSeat> =
     flatMap { backend ->
-        val ids = logins?.invoke(backend) ?: ((if (on == Login(backend.id)) listOf(null) else backend.ownLogin) + backend.loginProfileChoices(on.loginProfile.takeIf { on.backend == backend.id }).map { it.id })
+        val own = if (on == Login(backend.id)) listOf(null) else backend.ownLogin
+        val ids = logins?.invoke(backend) ?: (own + backend.loginProfileChoices(on.loginProfile.takeIf { on.backend == backend.id }).map { it.id })
         ids.map { id ->
             val login = if (id != null) backend.loginProfiles?.firstOrNull { it.id == id }?.name ?: unnamed
                 else if (backend.loginProfiles != null) backend.defaultLoginProfile?.name ?: default else null

@@ -34,7 +34,12 @@ import kotlin.time.TimeSource
     /** The variable names its API key usually goes in, to start an API key profile's form with. */
     val loginKeys: List<String> = emptyList(),
     /** True when the host lists this agent's MCP servers per login (`agentMcp`). False on older hosts. */
-    val agentMcp: Boolean = false) {
+    val agentMcp: Boolean = false,
+    /** Whether the computer's own login of it is there to run on ([hasDefaultLogin]); null from older hosts. */
+    val defaultLogin: Boolean? = null) {
+    /** Whether the default login (the one the computer already has) is there to run on, so the agent pickers list it: the
+     *  host says; an older one doesn't, so any not known to be signed out is. */
+    val hasDefaultLogin: Boolean get() = defaultLogin ?: (signedIn != false)
     /** Runs on Node.js and the computer has none yet. */
     val needsNode: Boolean get() = node == "missing"
     /** Its login profiles sign in through the agent, in a browser on the computer: no terminal opens. */

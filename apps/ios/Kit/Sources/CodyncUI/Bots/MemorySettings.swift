@@ -89,10 +89,10 @@ struct DreamSettings: View {
     private var pickers: some View {
         VStack(spacing: 8) {
             row("Agent", ChoicePicker(selection: Binding(get: { bot.dreamAgent != nil }, set: { pick in
-                // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here.
+                // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here with a login.
                 let own = backends.first { $0.id == bot.backend }
                 let start = own.map { AgentLogin(backend: $0.id, loginProfile: bot.loginProfile) }
-                    ?? backends.first { $0.available }.map { AgentLogin(backend: $0.id, loginProfile: nil) }
+                    ?? backends.first { $0.available && !$0.stepLogins.isEmpty }.map { AgentLogin(backend: $0.id, loginProfile: $0.stepLogins[0]) }
                 fix(pick ? start.map(picked) : nil)
             }), options: [(false, L10n.tr("Same as this bot")), (true, L10n.tr("Pick one"))]))
             if let fixed = bot.dreamAgent {

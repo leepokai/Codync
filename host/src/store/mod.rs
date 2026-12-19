@@ -15,6 +15,7 @@ mod limits;
 mod memory;
 mod model;
 mod plans;
+mod remote_activity;
 mod schema;
 mod workspaces;
 
@@ -32,6 +33,7 @@ pub use model::{
     run_session_key,
 };
 pub use plans::Plan;
+pub use remote_activity::RemoteActivity;
 pub use schema::SCHEMA;
 
 use crate::LockExt;

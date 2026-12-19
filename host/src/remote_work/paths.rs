@@ -1,0 +1,151 @@
+//! Where another computer's bot may reach on this one: inside the folders its grant names, never into Codync's data
+//! folder or the user's credentials, and never out through a symlink. File ops run in the host's own process, so
+//! this check is their only fence ([the grant](../../../docs/features/remote-computers.md#the-grant)).
+
+use super::grants::Grant;
+use anyhow::{Result, bail};
+use std::path::{Component, Path, PathBuf};
+
+/// A path a remote file op may use: the real one (links resolved as far as it exists) and the granted folder it is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inside {
+    pub path: PathBuf,
+    pub folder: PathBuf,
+}
+
+/// Why a path was refused: counted (`remote_call_served`'s `failure`) and said to the agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// Not a full path, or it has `..`.
+    NotFull,
+    /// Outside every granted folder (also through a link).
+    Outside,
+    /// Codync's data folder, or the user's credentials.
+    Private,
+}
+
+impl Refusal {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotFull => "not_full",
+            Self::Outside => "outside_folder",
+            Self::Private => "private",
+        }
+    }
+}
+
+/// `path` checked against `grant`'s folders and this computer's private places.
+pub fn inside(grant: &Grant, path: &str) -> Result<Inside, (Refusal, String)> {
+    let given = Path::new(path.trim());
+    if !given.is_absolute() || given.components().any(|c| c == Component::ParentDir) {
+        return Err((Refusal::NotFull, format!("{path} isn't a full path without `..`")));
+    }
+    let real = real(given);
+    let folder = grant.folders.iter().map(PathBuf::from).find(|f| real.starts_with(f));
+    let Some(folder) = folder else {
+        let folders = grant.folders.join(", ");
+        return Err((Refusal::Outside, format!("{path} is outside the folders granted here ({folders})")));
+    };
+    if private(&real) {
+        return Err((Refusal::Private, format!("{path} is in Codync's data or the user's credentials, never reachable")));
+    }
+    Ok(Inside { path: real, folder })
+}
+
+/// A path `walk` found (glob, grep, copy): inside the folder by name and by where it really is.
+pub fn still_inside(folder: &Path, found: &Path) -> bool {
+    let real = real(found);
+    real.starts_with(folder) && !private(&real)
+}
+
+/// Codync's data folder and the credentials the sandbox hides (`sandbox::policy`), wherever a grant reaches.
+fn private(real: &Path) -> bool {
+    let home = dirs::home_dir().unwrap_or_default();
+    let data = self::real(&crate::service::data_dir());
+    real.starts_with(&data) || crate::sandbox::private_paths(&home).iter().any(|p| real.starts_with(self::real(p)))
+}
+
+/// `path` with links resolved as far as it exists, the rest appended as named (a file about to be written).
+pub fn real(path: &Path) -> PathBuf {
+    for above in path.ancestors() {
+        if let (Ok(found), Ok(rest)) = (dunce::canonicalize(above), path.strip_prefix(above)) {
+            return if rest.as_os_str().is_empty() { found } else { found.join(rest) };
+        }
+    }
+    path.to_path_buf()
+}
+
+/// `computer:path`, how a remote place is written wherever the model reads it.
+pub fn named(computer: &str, path: &Path) -> String {
+    format!("{computer}:{}", path.display())
+}
+
+/// Refuses a path that names a computer (`vps:/srv/app`): the computer goes in its own argument.
+pub fn plain(path: &str) -> Result<&str> {
+    let looks_named = path.split_once(':').is_some_and(|(before, _)| {
+        // `C:` is a Windows drive, not a computer.
+        before.len() > 1 && !before.contains(['/', '\\'])
+    });
+    if looks_named {
+        bail!("`{path}` names a computer: pass the computer as `computer` and the path alone as `path`");
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grant(folder: &Path) -> Grant {
+        Grant { files: true, folders: vec![real(folder).to_string_lossy().into_owned()], ..Grant::default() }
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("codync-paths-{name}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("made");
+        dir
+    }
+
+    #[test]
+    fn a_path_stays_inside_the_granted_folders() {
+        let (granted, other) = (temp("granted"), temp("other"));
+        let g = grant(&granted);
+        let file = granted.join("src/a.rs");
+        assert_eq!(inside(&g, &file.to_string_lossy()).expect("inside").path, real(&file), "a file not made yet");
+        assert_eq!(inside(&g, &other.to_string_lossy()).map_err(|e| e.0), Err(Refusal::Outside));
+        assert_eq!(inside(&g, "relative/a.rs").map_err(|e| e.0), Err(Refusal::NotFull));
+        let up = format!("{}/../{}", granted.display(), other.file_name().expect("a name").to_string_lossy());
+        assert_eq!(inside(&g, &up).map_err(|e| e.0), Err(Refusal::NotFull));
+        let _ = (std::fs::remove_dir_all(granted), std::fs::remove_dir_all(other));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_out_of_the_folder_is_refused() {
+        let (granted, other) = (temp("link"), temp("target"));
+        std::fs::write(other.join("secret"), "x").expect("written");
+        std::os::unix::fs::symlink(&other, granted.join("out")).expect("linked");
+        let g = grant(&granted);
+        let through = granted.join("out/secret");
+        assert_eq!(inside(&g, &through.to_string_lossy()).map_err(|e| e.0), Err(Refusal::Outside));
+        assert!(!still_inside(&real(&granted), &through), "a walk doesn't follow it out either");
+        let _ = (std::fs::remove_dir_all(granted), std::fs::remove_dir_all(other));
+    }
+
+    #[test]
+    fn codyncs_data_folder_is_never_reachable_even_inside_a_granted_one() {
+        let data = crate::service::data_dir();
+        std::fs::create_dir_all(&data).expect("made");
+        let above = data.parent().expect("a parent");
+        let g = grant(above);
+        let token = data.join("token");
+        assert_eq!(inside(&g, &token.to_string_lossy()).map_err(|e| e.0), Err(Refusal::Private));
+    }
+
+    #[test]
+    fn a_path_naming_a_computer_is_refused_with_how_to_call() {
+        assert!(plain("vps:/srv/app").is_err());
+        assert_eq!(plain("/srv/app").expect("plain"), "/srv/app");
+        assert_eq!(plain("C:/Users/me").expect("a drive"), "C:/Users/me");
+    }
+}

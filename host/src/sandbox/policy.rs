@@ -85,6 +85,14 @@ const SHELL_RC: &[&str] = &[
     "Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1",
 ];
 
+/// What no sandboxed agent, and no other computer's bot (`remote_work::paths`), may read under `home`: the
+/// credentials and the shell startup files.
+pub(crate) fn private_paths(home: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = CREDENTIALS.iter().map(|p| home.join(p)).collect();
+    paths.extend(shell_rc(home, dirs::document_dir(), std::env::var_os("ZDOTDIR")));
+    paths
+}
+
 /// Where `SHELL_RC` is: under `home`, PowerShell's profiles also under the real Documents folder `documents` (`OneDrive`
 /// can move it out of the home), zsh's files also under `zdotdir` (`ZDOTDIR`) when set.
 fn shell_rc(home: &Path, documents: Option<PathBuf>, zdotdir: Option<std::ffi::OsString>) -> Vec<PathBuf> {

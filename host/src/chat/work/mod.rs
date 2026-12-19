@@ -324,6 +324,27 @@ fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig
     thread.mode = tasks::approval_of(cfg, tasks, thread).mode;
 }
 
+/// Thread `was`, which no actor runs, as `follow` gave it chain `now`: the fallback its main session is on (`from`)
+/// with the thread it leaves for, when `now` no longer has that step.
+fn lost(store: &Store, was: &BotConfig, now: &BotConfig) -> Option<(BotConfig, BotConfig)> {
+    let step = crate::agent::bot::lost_step(store, was, now)?;
+    Some((crate::agent::fallback::effective(was, step), now.clone()))
+}
+
+/// Each thread `lost` found goes back to its head as a switch while no actor runs does (`thread_model::switch`):
+/// the agent it left doesn't reopen another's session, and its next message carries the conversation. Outside the
+/// emit lock, which writing the handoff's line takes.
+fn hand_off_lost(hub: &Hub, lost: Vec<(BotConfig, BotConfig)>) {
+    for (from, to) in lost {
+        let session = hub.store.bot(&to.id).ok().flatten().and_then(|row| row.session_id);
+        let left = crate::agent::bot::leave_fallback(hub, &to)
+            .and_then(|()| crate::agent::bot::owe_switch(hub, &from, &to, session));
+        if let Err(error) = left {
+            tracing::warn!(thread = %to.id, error = format!("{error:#}"), "couldn't move a thread off a fallback it lost");
+        }
+    }
+}
+
 /// `cfg`'s own agent, login, command or model, fallbacks, computer use, Manage the team, the agent's own session
 /// messaging, compaction, memory switches or mode changed: its threads fall back the same way from their next agent
 /// on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
@@ -332,15 +353,21 @@ fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig
 /// meanwhile is lost and a later change reaches it after this one.
 pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     let _boxes = hub.work.boxes.locked();
-    let _g = hub.emit_lock.locked();
+    let g = hub.emit_lock.locked();
     // The bot as saved now, not as this caller saved it: two changes at once reach the threads in the order they
     // were saved, the later one last.
     let saved = hub.store.bot(&cfg.id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
     let cfg = saved.as_ref().unwrap_or(cfg);
     let mut threads = of(&hub.store, &cfg.id);
     let tasks = tasks::load(&hub.store, &cfg.id);
+    let mut lost_steps = Vec::new();
     for thread in &mut threads {
+        let was = thread.clone();
         follow(&hub.store, cfg, &tasks, thread);
+        // A running thread moves off it itself (`Cmd::Reconfigure`).
+        if !hub.has_actor(&thread.id) {
+            lost_steps.extend(lost(&hub.store, &was, thread));
+        }
     }
     if let Err(error) = hub.store.save_bots(&threads) {
         tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't give its threads the bot's settings");
@@ -353,18 +380,24 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
             tracing::warn!(thread = %id, error = format!("{error:#}"), "couldn't give a thread its bot's settings");
         }
     }
+    drop(g);
+    hand_off_lost(hub, lost_steps);
 }
 
 /// Thread `thread` of `bot`'s, saved as it follows its bot now (`follow`; `tasks`: the box, held under its lock): a
 /// thread back from the archive missed every change while it was parked.
 fn follow_now(hub: &Hub, bot: &str, tasks: &[Task], thread: &str) {
-    let _g = hub.emit_lock.locked();
+    let g = hub.emit_lock.locked();
     let (Ok(Some(cfg)), Ok(Some(mut row))) = (hub.store.bot(bot), hub.store.bot(thread)) else { return };
+    let was = row.config.clone();
     follow(&hub.store, &cfg.config, tasks, &mut row.config);
     if let Err(error) = hub.store.save_bot(&row.config) {
         tracing::warn!(thread, error = format!("{error:#}"), "couldn't give a thread its bot's settings");
         analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Save);
+        return;
     }
+    drop(g);
+    hand_off_lost(hub, lost(&hub.store, &was, &row.config).into_iter().collect());
 }
 
 /// At host start, before threads resume (`pick_up` starts their actors from their rows): each thread takes from its bot what `bot_changed` keeps
@@ -373,7 +406,8 @@ fn follow_now(hub: &Hub, bot: &str, tasks: &[Task], thread: &str) {
 /// room turn). A thread found stale is reported (`approvals_sync_failed` `stale`); a group chat isn't, as that wait is
 /// by design.
 fn align_threads(hub: &Hub) {
-    let _g = hub.emit_lock.locked();
+    let g = hub.emit_lock.locked();
+    let mut lost_steps = Vec::new();
     // Each bot and its box, read once for all its threads.
     let mut bots: HashMap<String, Option<(BotConfig, Vec<Task>)>> = HashMap::new();
     let aligned: Vec<BotConfig> = hub
@@ -395,6 +429,7 @@ fn align_threads(hub: &Hub) {
             }
             let mut aligned = was.clone();
             follow(&hub.store, cfg, tasks, &mut aligned);
+            lost_steps.extend(lost(&hub.store, &was, &aligned));
             let stale = was.mode != aligned.mode;
             if stale {
                 let asks_nothing = |c: &BotConfig| codync_agent::modes::asks_nothing(c.mode.as_deref());
@@ -413,7 +448,10 @@ fn align_threads(hub: &Hub) {
     if let Err(error) = hub.store.save_bots(&aligned) {
         tracing::warn!(error = format!("{error:#}"), "couldn't give threads their bots' settings");
         analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Save);
+        return;
     }
+    drop(g);
+    hand_off_lost(hub, lost_steps);
 }
 
 /// What other bots and threads are told `cfg` is when its turn holds something they wait for: its bot's name, said
@@ -1330,6 +1368,40 @@ mod tests {
         assert_eq!((row.backend.as_str(), row.model.as_deref()), ("codex", Some("o4")), "its head stays");
         let stale = hub.analytics.take_events().into_iter().filter(|e| e["event"] == "thread_fallbacks_stale").count();
         assert_eq!(stale, 1, "put right once");
+    }
+
+    /// A thread whose main session was on a fallback its chain no longer has goes back to its head through a handoff:
+    /// the old agent's session isn't reopened on the head's agent, and the next message carries the conversation.
+    #[test]
+    fn a_thread_on_a_fallback_its_chain_lost_hands_off_to_its_head_at_host_start() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { login_profile: Some("new".into()), ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let old = crate::store::Fallback {
+            backend: cfg.backend.clone(),
+            login_profile: Some("old".into()),
+            ..Default::default()
+        };
+        let thread = BotConfig {
+            id: "thread-1".into(),
+            thread_of: Some("b1".into()),
+            backend: "codex".into(),
+            login_profile: None,
+            fallbacks: vec![old],
+            ..cfg
+        };
+        hub.store.save_bot(&thread).expect("saved");
+        let on = crate::agent::fallback::key(&thread, 1);
+        hub.store.kv_set("fallback.on.thread-1", &on).expect("on its old login");
+        hub.store.set_session("thread-1", Some("old-login-session")).expect("its session");
+
+        align_threads(&hub);
+
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread");
+        assert!(hub.store.kv_get("fallback.on.thread-1").is_none(), "back on its head");
+        assert_eq!(row.session_id, None, "Codex doesn't reopen the old login's session");
+        assert!(hub.store.kv_get("fallback.handoff.thread-1").is_some(), "its next message carries the conversation");
     }
 
     /// A group chat follows its member as `group::chats::sync` gives it, not Thread settings: at host start it kept

@@ -95,7 +95,9 @@ What their issues taught, and the answer here:
   (`setThreadModel` with `follow`) drops the pick. A thread whose head the chain doesn't have carries the whole chain
   behind it. The bot's changes, its own login, model and command included, reach every thread at once, its head kept
   (`work::bot_changed`): a thread with no pick stays on the login it runs on, the bot's new one behind it. A thread back
-  from the archive takes the chain as it is then, and every thread does at host start (`work::follow`).
+  from the archive takes the chain as it is then, and every thread does at host start (`work::follow`). A thread no
+  actor runs whose main session is on a fallback the new chain dropped goes back to its head as a switch does: that
+  agent's session isn't reopened on the head's, and its next message carries the conversation (`work::hand_off_lost`).
 
 ## When the bot moves on (`fallback::reason`)
 

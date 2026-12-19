@@ -37,17 +37,21 @@ pub fn wire(store: &Store, cfg: &BotConfig) -> (Value, Value) {
 }
 
 /// Reads what the user's own agent config sets, before a launch, for [`own`] and the agent's options.
+/// An agent without one of its own (the bot moved to it from one with) leaves nothing read.
 pub async fn read(hub: &Hub, cfg: &BotConfig, env: &[(String, String)]) {
-    if idle_compaction::native(&cfg.backend).is_none() {
-        return;
-    }
-    let claude = crate::agent::project_settings::claude_home(&hub.store, cfg);
-    let (backend, cwd, env) = (cfg.backend.clone(), cfg.cwd.clone(), env.to_vec());
-    let read = tokio::task::spawn_blocking(move || {
-        idle_compaction::users_own(&backend, &env, std::path::Path::new(&cwd), claude.as_ref())
-    })
-    .await;
-    let saved = match read.ok().flatten() {
+    let read = if idle_compaction::native(&cfg.backend).is_none() {
+        None
+    } else {
+        let claude = crate::agent::project_settings::claude_home(&hub.store, cfg);
+        let (backend, cwd, env) = (cfg.backend.clone(), cfg.cwd.clone(), env.to_vec());
+        tokio::task::spawn_blocking(move || {
+            idle_compaction::users_own(&backend, &env, std::path::Path::new(&cwd), claude.as_ref())
+        })
+        .await
+        .ok()
+        .flatten()
+    };
+    let saved = match read {
         Some(on) => hub.store.kv_set(&own_key(&cfg.id), &on.to_string()),
         None => hub.store.kv_delete(&own_key(&cfg.id)),
     };

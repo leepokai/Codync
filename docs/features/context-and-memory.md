@@ -438,7 +438,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   idle compaction keeps the next turn cheap instead. Off is set per process, never in the user's files: pi through
   Codync's pi extension (`cache_warming_decision` → `stop`), oh-my-pi through an overlay (`PI_CONFIG_FILES`) that
   turns `providers.cacheWarming` and `providers.anthropic.cacheKeepalive` off; OpenCode's are off already, and On sets
-  `warming` through `OPENCODE_CONFIG_CONTENT`. Droid's default is undocumented, so Codync only reads it; Hermes and
+  `warming` through `OPENCODE_CONFIG_CONTENT`; both overlays go after or into the user's own values of those variables.
+  These routes are read from each agent's source and unit-tested, not yet run against the agents (unverified until
+  a cloud CI scenario runs them). Droid's default is undocumented, so Codync only reads it; Hermes and
   Devin have no setting to turn theirs off ([upstream rows](../upstream-agents/README.md)). What the user set in the
   agent's own config wins and shows read-only, `cacheWarmingFrom: "agent"`. A change restarts the agent before its
   next turn, into the same session.

@@ -46,11 +46,16 @@ pub fn wire(store: &Store, cfg: &BotConfig) -> (Value, Value) {
 /// Sets the pings for one launch through the agent's environment `env`, by the bot's switch unless the user's own
 /// agent config sets them, and records what it read for [`wire`]. A failure leaves the agent's own default.
 pub async fn apply(hub: &Hub, cfg: &BotConfig, env: &mut Vec<(String, String)>) {
-    let Some(control) = warming::control(&cfg.backend) else { return };
-    let (backend, cwd, on, owned) = (cfg.backend.clone(), cfg.cwd.clone(), cfg.cache_warming, std::mem::take(env));
+    let Some(control) = warming::control(&cfg.backend) else {
+        // An agent without pings (the bot moved to it from one with) leaves nothing read.
+        if let Err(error) = hub.store.kv_delete(&own_key(&cfg.id)) {
+            tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't forget the agent's own pings");
+        }
+        return;
+    };
+    let (backend, cwd, on, mut owned) = (cfg.backend.clone(), cfg.cwd.clone(), cfg.cache_warming, env.clone());
     let dir = crate::service::data_dir().join("agents");
     let joined = tokio::task::spawn_blocking(move || {
-        let mut owned = owned;
         let own = warming::users_own(&backend, &owned, std::path::Path::new(&cwd));
         let result = match (control, own) {
             (Control::Switch, None) => warming::apply(&backend, on, crate::agent::APP, &mut owned, &dir),
@@ -59,7 +64,13 @@ pub async fn apply(hub: &Hub, cfg: &BotConfig, env: &mut Vec<(String, String)>) 
         (owned, own, result)
     })
     .await;
-    let Ok((owned, own, result)) = joined else { return };
+    let (owned, own, result) = match joined {
+        Ok(read) => read,
+        Err(error) => {
+            tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't read the agent's own pings");
+            return;
+        }
+    };
     *env = owned;
     let saved = match own {
         Some(on) => hub.store.kv_set(&own_key(&cfg.id), &on.to_string()),

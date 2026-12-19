@@ -9,6 +9,7 @@
 //! bot requests (`chat::team::remote`).
 
 mod api;
+pub mod calls;
 mod handles;
 pub(crate) mod saved;
 pub mod sessions;
@@ -388,17 +389,22 @@ fn take_in(
     let (id, name, connector) = (saved.id.clone(), saved.name.clone(), saved.connector.clone());
     let slot = Slot { id, name, connector, node: Arc::new(node) };
     hub.network.slots.locked().push(slot.clone());
-    tokio::spawn(watch(hub.clone(), slot.node.changes()));
+    tokio::spawn(watch(hub.clone(), slot.id.clone(), slot.node.changes()));
     publish(hub);
     tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), inbox));
+    calls::serve(hub, &slot);
     tracing::info!(network = slot.name, computer = slot.node.name().as_deref().unwrap_or("(none yet)"), "network on");
     slot
 }
 
 /// Tells this computer's apps and paired phones what the networks look like now, after every
 /// change a node reports. Ends when the node goes (leaving the network).
-async fn watch(hub: Arc<Hub>, mut changes: tokio::sync::watch::Receiver<()>) {
+async fn watch(hub: Arc<Hub>, network: String, mut changes: tokio::sync::watch::Receiver<()>) {
     while changes.changed().await.is_ok() {
+        // Its slot, looked up each time: holding it would keep the node, and this loop, alive after leaving.
+        if let Ok(slot) = hub.network.slot(Some(&network)) {
+            crate::remote_work::prune(&hub, &network, Some(&slot));
+        }
         emit(&hub);
     }
 }

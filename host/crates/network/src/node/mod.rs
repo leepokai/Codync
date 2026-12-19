@@ -1,5 +1,6 @@
 //! One computer on the network: its iroh endpoint, its roster and the agents it offers.
 
+mod calls;
 mod conns;
 mod directory;
 mod endpoint;
@@ -23,6 +24,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
+
+pub use calls::{AWAY_WITHIN, Call, CallError, Calling, Frame, IncomingCall};
 
 /// How long an invite stays good.
 pub const INVITE_FOR: Duration = Duration::from_hours(1);
@@ -74,6 +77,12 @@ struct Inner {
     reply_command: Mutex<String>,
     /// What the app calls this network; invites carry it (`set_network_name`).
     network_name: Mutex<Option<String>>,
+    /// Where calls from other computers go, once the app takes them ([`Node::calls`]).
+    calls: Mutex<Option<mpsc::Sender<IncomingCall>>>,
+    /// The calls running here, by caller and id, each with its cancel switch.
+    running: Mutex<HashMap<(EndpointId, String), watch::Sender<bool>>>,
+    /// Calls going either way on each connection (by its stable id), which a stale letter doesn't close.
+    live_calls: Mutex<HashMap<usize, usize>>,
     /// Ticks when the members, their roles or names, or what the others offer or whether they
     /// answer, change.
     changed: watch::Sender<()>,
@@ -116,6 +125,9 @@ impl Node {
             lanes: Mutex::default(),
             reply_command: Mutex::new("codync-network".into()),
             network_name: Mutex::default(),
+            calls: Mutex::default(),
+            running: Mutex::default(),
+            live_calls: Mutex::default(),
             changed: watch::Sender::new(()),
         });
         let router = Router::builder(endpoint).accept(ALPN, inbound::Handler(inner.clone())).spawn();

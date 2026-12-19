@@ -286,6 +286,39 @@ async fn a_stopped_or_failed_request_ends_the_senders_notice() {
     assert_eq!(finals, 4, "two requests and two reply turns");
 }
 
+/// A request stopped while its computer was away never reaches it: when the desk is back, only what the lead asked
+/// after the stop arrives, so the reviewer never works on a request nobody waits for.
+#[tokio::test]
+async fn a_request_stopped_while_its_computer_is_away_never_reaches_it() {
+    let (mut desk, laptop, reviewer, lead) = two_computers().await;
+    laptop.call("networkPeers", json!({})).await;
+    common::stop(&mut desk.child);
+    // Once the laptop knows the desk is away, a letter to it waits at the laptop at once.
+    tokio::time::timeout(Duration::from_mins(2), async {
+        while computer(&laptop.call("networkPeers", json!({})).await, "desk")["online"] != false {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("the laptop never saw the desk go");
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk TAKEN_BACK"})).await;
+    let asked = laptop.wait_for(&lead, |e| is_final(e) && e["data"]["text"] == "Message queued").await;
+    let row = laptop.wait_for(&lead, |e| e["kind"] == "notice" && e["data"]["conversation"]["id"].is_string()).await;
+    assert!(asked["seq"].as_i64() > row["seq"].as_i64(), "the turn ended after the request opened");
+    laptop.call("stop", json!({"botId": row["data"]["conversation"]["id"]})).await;
+    laptop.wait_for(&lead, exchange("cancelled")).await;
+
+    (desk.child, desk.base) = common::serve(&desk.home).await;
+    desk.rules().await;
+    // Letters reach a computer in the order they were sent: had the stopped one still waited, it would come first.
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk AFTER_STOP"})).await;
+    let taken = desk.wait_for(&reviewer, exchange("completed")).await;
+    let said = desk.conversation(&taken).await;
+    assert!(said.iter().any(|e| e.to_string().contains("AFTER_STOP")), "{said:?}");
+    let everything = common::snapshot(&desk.base, &desk.token).await;
+    assert!(!everything.to_string().contains("TAKEN_BACK"), "the stopped request reached the desk");
+}
+
 /// The first `network` event on the host's stream that `predicate` accepts. The stream is open
 /// once this returns its future's first poll; the caller gives it a moment before changing things.
 async fn network_event(base: String, token: String, predicate: impl Fn(&Value) -> bool) -> Value {

@@ -66,6 +66,8 @@ struct Inner {
     conns: Mutex<HashMap<EndpointId, Connection>>,
     /// One connection attempt at a time per computer.
     dialing: Mutex<HashMap<EndpointId, Arc<tokio::sync::Mutex<()>>>>,
+    /// Held while the letters waiting for a computer go, so two flushes never send them at once ([`outbox`]).
+    lanes: Mutex<HashMap<EndpointId, Arc<tokio::sync::Mutex<()>>>>,
     /// The command an agent the network knocks on runs to answer.
     reply_command: Mutex<String>,
     /// What the app calls this network; invites carry it (`set_network_name`).
@@ -108,6 +110,7 @@ impl Node {
             inbox: tx,
             conns: Mutex::default(),
             dialing: Mutex::default(),
+            lanes: Mutex::default(),
             reply_command: Mutex::new("codync-network".into()),
             network_name: Mutex::default(),
             changed: watch::Sender::new(()),
@@ -357,15 +360,24 @@ impl Node {
             remember(&mut locked(&self.inner.asked), (envelope.id.clone(), id, envelope.from.clone()), HEARD_MAX);
         }
         let name = |id: &EndpointId| roster.as_ref().map_or_else(|| "this computer".into(), |r| r.name(id));
-        let answer = if local {
-            Ok(self.inner.take(id, envelope.clone()).await)
-        } else {
-            self.inner.call(id, &Request::Deliver { envelope: envelope.clone() }).await
-        };
-        match answer {
+        if local {
+            return match self.inner.take(id, envelope).await {
+                Response::Stored => Ok(Sent::Delivered),
+                Response::Refused { reason } => bail!("{} refused it: {reason}", name(&id)),
+                Response::Later { reason } => bail!("{reason}"),
+                _ => bail!("{} gave an unexpected answer", name(&id)),
+            };
+        }
+        // After the letters still waiting for that computer, never before them: it waits with them, and they go now
+        // if that computer answers.
+        if self.inner.waits_for(id) {
+            self.inner.queue(id, envelope)?;
+            self.inner.clone().flush(id);
+            return Ok(Sent::Queued);
+        }
+        match self.inner.call(id, &Request::Deliver { envelope: envelope.clone() }).await {
             Ok(Response::Stored) => Ok(Sent::Delivered),
             Ok(Response::Refused { reason }) => bail!("{} refused it: {reason}", name(&id)),
-            Ok(Response::Later { reason }) if local => bail!("{reason}"),
             Ok(Response::Later { reason }) => {
                 tracing::debug!(to = %name(&id), reason, "queued for a computer that is starting");
                 self.inner.queue(id, envelope)?;
@@ -378,6 +390,12 @@ impl Node {
                 Ok(Sent::Queued)
             }
         }
+    }
+
+    /// Takes back letter `id` while it still waits for a computer that is away: what it asked was given up. False when
+    /// it isn't waiting (it went). One being sent at this moment, as that computer answers again, may still arrive.
+    pub fn forget(&self, id: &str) -> bool {
+        self.inner.unqueue(id)
     }
 
     /// Stops answering and closes the endpoint (leaving a network, or quitting).

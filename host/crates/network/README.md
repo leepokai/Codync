@@ -44,7 +44,7 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   each pair of agents gets a burst of 5 messages and then one every 2 minutes, and the same words twice within 10
   minutes are refused. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes
-  out when that computer answers again.
+  out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes.
 - **One connection per pair, used both ways.** Two computers keep the connection either one opened and ask each
   other over it; a computer with none open to another tries again every 30 seconds, and one that wakes from sleep
   opens new ones within seconds. Each listens on the same UDP port across restarts (kept in its state folder).

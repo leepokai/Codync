@@ -47,7 +47,9 @@ the bill (the 2026-10-17 incident).
 2. **Through an iroh relay** when no direct path works. Traffic stays end-to-end encrypted between the two
    computers; iroh can start on the relay and move to a direct path once one opens.
 3. **Later**: a letter for a computer that's off waits in the sender's outbox for up to 24 hours, retried every
-   30 seconds; a computer that comes back says hello and gets it. Rosters are compared every 6 hours.
+   30 seconds; a computer that comes back says hello and gets it, in the order they were sent (a new letter goes after
+   the ones still waiting for that computer). The app can take a waiting letter back (`Node::forget`). Rosters are
+   compared every 6 hours.
 
 Two computers keep one connection open (iroh's 5 s keep-alive) and use it both ways, whichever opened it
 (`node/conns.rs`). A computer keeps a connection another one opened once that one is a member, checked when it

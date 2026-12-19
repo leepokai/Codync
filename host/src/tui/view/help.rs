@@ -118,8 +118,8 @@ const HELP: [(&str, &str, &str); 95] = [
 /// The keys; `work`: some bot has a live or waiting task or an open plan, so `E` has a page to open.
 pub(super) fn help(buf: &mut Buffer, area: Rect, filter: &Editor, work: bool) {
     let t = theme();
-    // Two columns fit everything from 42 rows up; shorter windows get a third.
-    let r = centered(area, if area.height >= 42 { 80 } else { 120 }, 40);
+    // Two columns fit everything from 43 rows up; shorter windows get a third.
+    let r = centered(area, if area.height >= 43 { 80 } else { 120 }, 41);
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Keys").as_ref(), t.text)));
     field_line(buf, inner, inner.y, filter, "filter actions and keys", true);
     let q = filter.text.to_lowercase();

@@ -530,6 +530,7 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     match end {
         End::Replied { text, shown: false, held } => {
             let mut data = json!({"text": text, "final": true, "author": record.to});
+            work::thread_reply::sign(hub, &record.to, &mut data);
             // Whoever reads it there later is held as the turn it came from was (`group::raised`).
             if held.is_ceiling() {
                 work::level::stamp(&mut data, *held);

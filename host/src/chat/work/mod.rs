@@ -68,10 +68,12 @@ pub use tasks::{
 };
 pub use tasks::{rewrite_approvals, task_title, thread_ended_by, thread_of_task, thread_works};
 pub use tell::{Passed, tell_choice};
+pub(crate) use thread::send_cmd_to_thread;
 pub use thread::{
-    Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, users_words, wake, went_on,
-    written,
+    Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, upload_root, users_words,
+    wake, went_on, written,
 };
+pub(super) use thread::{reopen_approved_plan_for_queue, reopen_plan_for_queue, restore_plan_feedback};
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
@@ -222,6 +224,8 @@ pub struct Work {
     added: Mutex<HashMap<String, Vec<String>>>,
     /// Held across each change to a box (`tasks::change`).
     boxes: Mutex<()>,
+    /// Saved typed choices whose Plan actors accepted a gated send; changed under `boxes`.
+    start_choice_handoffs: Mutex<HashMap<String, tokio::sync::oneshot::Sender<()>>>,
     /// Bot → its box's next hourly look (`sweep`), while the box holds work.
     sweeps: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
     /// What the watchdog remembers of the threads it looks at (`watch`).
@@ -979,8 +983,9 @@ pub fn forget(hub: &Hub, bot: &str) {
 fn age(hub: &Hub, bot: &str) {
     let now = now_ms();
     let aged = tasks::change(hub, bot, |tasks| {
-        // An open plan stays until the user starts work from it or ends it.
-        let old = |i: &Task| !plan::is_open(i) && i.ended_at.is_some_and(|at| now - at > KEEP_MS);
+        let old = |i: &Task| {
+            i.ended_at.is_some_and(|at| now - at > KEEP_MS) && !plan::is_open(i) && !plan::awaits_start(&hub.store, i)
+        };
         if !tasks.iter().any(old) {
             return Ok(());
         }
@@ -1009,8 +1014,8 @@ pub fn reported(hub: &Hub, bot: &str, delivered: &[String]) {
     }
 }
 
-/// At host start: old tasks go, and the others pick up where the last process left them.
-pub fn restore(hub: &Arc<Hub>) {
+/// At host start: tasks pick up where the last process left them, then their actors can take saved messages.
+pub fn restore(hub: &Arc<Hub>, queued: &[Entry], deferred_cards: &HashSet<String>) {
     watch::start(hub);
     archive::move_old_past(hub);
     let lives = |bot: &str| hub.store.bot(bot).ok().flatten().is_some_and(|r| !r.deleted);
@@ -1032,10 +1037,14 @@ pub fn restore(hub: &Arc<Hub>) {
     for bot in &bots {
         if !lives(bot) {
             forget(hub, bot);
-        } else if let Err(error) = pick_up(hub, bot, &asked) {
+        } else if let Err(error) = pick_up(hub, bot, deferred_cards, &asked) {
             host_error!(hub, "couldn't pick up a bot's work", error: &error, bot);
         }
     }
+    let deferred_threads: HashSet<_> =
+        deferred_cards.iter().filter_map(|card| hub.store.entry(card).map(|entry| entry.bot_id)).collect();
+    let ready = queued.iter().filter(|entry| !deferred_threads.contains(&entry.bot_id) || hub.has_actor(&entry.bot_id));
+    crate::chat::messages::hand_on_queued(hub, ready);
     sources::settle_runs(hub);
     worktree::tidy(hub);
     archive::prune(hub);
@@ -1043,25 +1052,27 @@ pub fn restore(hub: &Arc<Hub>) {
 }
 
 /// `bot`'s box at host start: its threads resume the turns the last process cut off, a task whose thread can't ends,
-/// and the reports that never arrived are sent again. `asked`: the tasks whose thread waits for another bot's answer.
-fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
+/// and the reports that never arrived are sent again.
+fn pick_up(hub: &Arc<Hub>, bot: &str, deferred_cards: &HashSet<String>, asked: &HashSet<String>) -> Result<()> {
     age(hub, bot);
     let (resumed, idle, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
         let recheck = worktree::recheck(tasks);
         // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
-        // the background, which the task waits on), or waits on for another bot's answer (`team::restart`); when it
-        // won't, nothing of the thread runs.
-        let working = tasks.iter().filter(|i| i.status == Status::Working && i.thread.is_some());
-        let (resumed, cut_off): (Vec<&Task>, Vec<&Task>) = working.partition(|i| {
-            let thread = i.thread.as_deref().unwrap_or_default();
-            asked.contains(&i.id)
+        // the background, which the task waits on), or waits for another bot's answer.
+        let (mut resumed, mut cut_off) = (Vec::new(), Vec::new());
+        for task in tasks.iter().filter(|i| i.status == Status::Working) {
+            let Some(thread) = task.thread.as_ref() else { continue };
+            let deferred = task.start_card.as_ref().is_some_and(|card| deferred_cards.contains(card));
+            if asked.contains(&task.id)
                 || crate::agent::bot::resumable(&hub.store, thread)
                 || crate::agent::shim::left_running(&hub.store, thread)
-        });
-        let threads = |of: Vec<&Task>| of.into_iter().filter_map(|i| i.thread.clone()).collect::<Vec<_>>();
-        let (resumed, cut_off) = (threads(resumed), threads(cut_off));
-        // Every thread no actor starts for here: cut off, or its task ended (a plan thread left open); read
-        // before a cut-off task that starts again is set aside, which takes its thread off it.
+            {
+                resumed.push(thread.clone());
+            } else if !deferred {
+                cut_off.push(thread.clone());
+            }
+        }
+        // Read threads with no actor starting here before ending any cut-off tasks, which may clear their thread.
         let mut idle: Vec<String> =
             tasks.iter().filter_map(|i| i.thread.clone()).filter(|thread| !resumed.contains(thread)).collect();
         idle.sort();
@@ -1179,7 +1190,7 @@ mod tests {
         let tasks = json!([ended("old", 8), ended("new", 1)]);
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
 
-        pick_up(&hub, "b1", &HashSet::new()).expect("picked up");
+        pick_up(&hub, "b1", &HashSet::new(), &HashSet::new()).expect("picked up");
         let ids = |tasks: Vec<Task>| tasks.into_iter().map(|i| i.id).collect::<Vec<_>>();
         assert_eq!(ids(tasks::load(&hub.store, "b1")), ["new"]);
         assert_eq!(ids(archive::recent(&hub.store, "b1", 0, 10)), ["old"]);
@@ -1190,6 +1201,7 @@ mod tests {
     #[test]
     fn at_host_start_a_card_of_a_thread_whose_task_ended_expires() {
         use crate::chat::calls::context::tests::{bot, hub};
+        use crate::store::{EntryKind, Lane};
         let hub = hub();
         let cfg = bot("b1", "Mika", "/tmp");
         hub.store.save_bot(&cfg).expect("saved");
@@ -1200,10 +1212,10 @@ mod tests {
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
         let card = json!({"decision": true, "text": "Pick?", "choices": ["A", "B"], "status": "pending",
             "asker": "tool"});
-        let lane = crate::store::Lane { chat: "thread-1".into() };
-        let card = hub.add_entry(&lane, crate::store::EntryKind::Notice, 1, &card).expect("card");
+        let lane = Lane { chat: "thread-1".into() };
+        let card = hub.add_entry(&lane, EntryKind::Notice, 1, &card).expect("card");
 
-        pick_up(&hub, "b1", &HashSet::new()).expect("picked up");
+        pick_up(&hub, "b1", &HashSet::new(), &HashSet::new()).expect("picked up");
         assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired");
     }
 

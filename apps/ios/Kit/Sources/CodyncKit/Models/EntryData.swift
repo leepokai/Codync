@@ -35,8 +35,12 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var status: String?
     /// user: taken back while it waited (`unqueue`): it never went out, and no view reads it (`BotStore.chat`).
     public var removed: Bool?
+    /// user: the host's timestamp when a queued message was brought back to edit.
+    public var recalled: JSONValue?
     /// user: a queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait.
     public var steering: Bool?
+    public var planFeedback: JSONValue?
+    public var planFeedbackSending: Bool?
     public var clientNonce: String?
     public var title: String?
     public var toolKind: String?

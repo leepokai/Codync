@@ -194,7 +194,8 @@ mod tests {
         let f = press(&mut app, f, "node_modules".chars().map(KeyCode::Char).chain([KeyCode::Enter]));
         assert_eq!(f.changes(), json!({}), "back as opened");
         assert!(
-            app.form_key(f, KeyEvent::from(KeyCode::Enter)).is_some_and(|o| matches!(o, Overlay::Form(f) if f.saving))
+            app.form_key(f, KeyEvent::from(KeyCode::Enter))
+                .is_some_and(|o| matches!(o, Overlay::Form(f) if f.saving.is_some()))
         );
     }
 

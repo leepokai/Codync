@@ -121,9 +121,12 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::app::{Confirm, ConfirmAct, Msg, test_app};
+    use std::time::Duration;
+
+    use super::super::super::app::{Confirm, ConfirmAct, Editor, Focus, Msg, next_request, recording_host, test_app};
     use super::super::work::tests::key;
     use super::*;
+    use crossterm::event::{KeyEventKind, KeyModifiers};
     use serde_json::{Value, json};
 
     /// Bot `id` at roster place `position` with these tasks (id, status).
@@ -178,6 +181,40 @@ mod tests {
         key(&mut app, 'E');
         assert!(app.overlays.is_empty());
         assert_eq!(app.hint.take().map(|(text, _)| text).as_deref(), Some("No work"));
+    }
+
+    #[tokio::test]
+    async fn holding_enter_after_go_to_keeps_the_chat_draft() {
+        let mut app = test_app();
+        bot(&mut app, "a", 1, &[("a1", "working")]);
+        bot(&mut app, "b", 2, &[]);
+        app.drafts.insert("b".into(), Editor::with("Saved chat draft"));
+        key(&mut app, 'E');
+        key(&mut app, 'j');
+        enter(&mut app);
+        assert!(matches!(app.overlays.as_slice(), [Overlay::AllWork(_), Overlay::Thread(_)]));
+
+        bot(&mut app, "a", 1, &[("a1", "done")]);
+        assert!(matches!(app.overlays.as_slice(), [Overlay::Thread(_)]));
+        app.on_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+        key(&mut app, 'b');
+        enter(&mut app);
+        assert!(app.overlays.is_empty() && app.typing && app.focus == Focus::Chat);
+        assert_eq!(app.selected.as_deref(), Some("b"));
+
+        let (url, mut requests) = recording_host().await;
+        app.client = crate::tui::net::Client::new(&url, Some("test"));
+        app.on_key(KeyEvent::new_with_kind(KeyCode::Enter, KeyModifiers::NONE, KeyEventKind::Repeat));
+        assert!(tokio::time::timeout(Duration::from_millis(500), requests.recv()).await.is_err());
+        assert_eq!(app.drafts["b"].text, "Saved chat draft");
+
+        enter(&mut app);
+        let request = next_request(&mut requests).await;
+        let (headers, body) = request.split_once("\r\n\r\n").expect("an HTTP request");
+        assert!(headers.starts_with("POST /api/send "));
+        let sent: Value = serde_json::from_str(body).expect("a JSON body");
+        assert_eq!(sent["botId"], "b");
+        assert_eq!(sent["text"], "Saved chat draft");
     }
 
     #[tokio::test]

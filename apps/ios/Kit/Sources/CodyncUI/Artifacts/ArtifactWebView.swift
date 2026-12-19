@@ -29,7 +29,7 @@ struct ArtifactWebView: UIViewRepresentable {
         coordinator.interactive = interactive
         view.isUserInteractionEnabled = interactive
         let origin = Self.origin(artifactId)
-        let shown = "\(artifactId)@\(html.updatedAt)"
+        let shown = "\(artifactId)@\(html.updatedAt)@\(html.sha256)"
         guard coordinator.shown != shown else { return }
         coordinator.shown = shown
         coordinator.origin = origin?.host

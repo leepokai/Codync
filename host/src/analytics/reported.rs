@@ -2,7 +2,7 @@
 //! events and values get through (docs/reference/analytics-events.md): the host reads the body
 //! into these types and builds the properties from them, so no client text can slip in.
 
-use super::{Event, capture};
+use super::{Event, EventStamp, prepare_with_stamp};
 use crate::hub::Hub;
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,27 @@ pub enum Reported {
         /// How many of its files were left out (0: the whole store of kept files couldn't be read).
         files: u32,
     },
+    ThreadRetryBlocked {
+        stage: ThreadRetryStage,
+        reason: ThreadRetryBlock,
+    },
+    TuiLegacyToastSuppressed,
+    TuiCatchUpToastSuppressed,
+    TuiNotificationHelloRetried {
+        notification_support_known: bool,
+    },
+    TuiStaleToastSuppressed,
+    TuiLibraryRestoreDetected,
+    LibraryTitleRevisionRegressed,
+    ArtifactOfflineExportUsed,
+    ThreadSendRetainedAfterCursor,
+    ThreadSendReplySupersededByRemoval,
+    ThreadRecallSettledPendingSend,
+    ThreadRecallRecoveredAfterReconnect,
+    TuiParkedThreadDraftRetainedAfterRestore,
+    TuiRestoredThreadDraftDeliveryBlocked,
+    RestoredThreadDraftDeliveryBlocked,
+    MovedThreadEditOpened,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -276,6 +297,14 @@ pub enum Reported {
     },
     WhatsNewShown,
     IslandCompositionReset,
+    IslandStaleAwayReplyBlocked,
+    IslandReplayedCompletionConfirmed,
+    IslandQueuedReplyExpired,
+    IslandRemovedCompletionDiscarded,
+    IslandBufferedHideCompletionDiscarded,
+    IslandDirectFailureRetained,
+    IslandRemovedDirectFailureDiscarded,
+    StaleBotRemovedAfterDeletion,
     /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
     /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
     MessageCopied {
@@ -386,6 +415,25 @@ pub enum Reported {
 }
 
 // Value lists. A value a newer client adds arrives as `other` instead of being refused.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadRetryStage {
+    Upload,
+    Send,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadRetryBlock {
+    UnsupportedHost,
+    Refused,
+    ConnectionUnavailable,
+    #[serde(other)]
+    Other,
+}
 
 /// Which alert a desktop notification showed (`remote::push::AlertKind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1116,8 +1164,31 @@ impl Track {
 /// `track`: an event the computer's own app reports (app opened, signed in, …).
 pub fn track(hub: &Hub, b: &Value) -> Result<()> {
     let (event, properties) = read(b)?;
-    capture(hub, event, properties);
+    let stamp = if event == Event::IslandBufferedHideCompletionDiscarded
+        && properties.get("app").and_then(Value::as_str) == Some("desktop")
+    {
+        b.get("report").map(read_stamp).transpose()?
+    } else {
+        None
+    };
+    if let Some(pending) = prepare_with_stamp(hub, event, properties, stamp) {
+        pending.send();
+    }
     Ok(())
+}
+
+#[derive(Deserialize)]
+struct ReportMetadata {
+    uuid: String,
+    timestamp: String,
+}
+
+fn read_stamp(b: &Value) -> Result<EventStamp> {
+    let report = ReportMetadata::deserialize(b).context("invalid report metadata")?;
+    let uuid = uuid::Uuid::parse_str(&report.uuid).context("invalid report UUID")?;
+    let timestamp =
+        chrono::DateTime::parse_from_rfc3339(&report.timestamp).context("invalid report timestamp")?.to_utc();
+    Ok(EventStamp { uuid, timestamp })
 }
 
 /// The event and its properties, rebuilt from the typed body.
@@ -1135,6 +1206,171 @@ mod tests {
 
     fn read_json(b: &Value) -> Option<(Event, Value)> {
         read(b).ok().map(|(e, p)| (e, Value::Object(p)))
+    }
+
+    #[test]
+    fn a_blocked_thread_retry_reports_only_its_stage_and_reason() {
+        let b = json!({"event": "thread_retry_blocked", "app": "tui", "stage": "upload", "reason": "refused",
+            "text": "draft text", "name": "draft file", "expectedThreadId": "thread"});
+        assert_eq!(
+            read_json(&b),
+            Some((Event::ThreadRetryBlocked, json!({"app": "tui", "stage": "upload", "reason": "refused"})))
+        );
+        let disconnected = json!({"event": "thread_retry_blocked", "app": "tui", "stage": "send",
+            "reason": "connection_unavailable", "text": "draft text", "name": "draft file"});
+        assert_eq!(
+            read_json(&disconnected),
+            Some((
+                Event::ThreadRetryBlocked,
+                json!({"app": "tui", "stage": "send", "reason": "connection_unavailable"}),
+            ))
+        );
+        let events = crate::analytics::tests::queued(|hub| {
+            hub.analytics.set_enabled(&hub.store, false).unwrap();
+            track(hub, &b).unwrap();
+        });
+        assert_eq!(events, [] as [Value; 0]);
+    }
+
+    #[test]
+    fn recovering_thread_drafts_reports_no_draft_data() {
+        for (name, event, app) in [
+            ("thread_recall_settled_pending_send", Event::ThreadRecallSettledPendingSend, "tui"),
+            ("thread_recall_recovered_after_reconnect", Event::ThreadRecallRecoveredAfterReconnect, "tui"),
+            ("tui_parked_thread_draft_retained_after_restore", Event::TuiParkedThreadDraftRetainedAfterRestore, "tui"),
+            ("tui_restored_thread_draft_delivery_blocked", Event::TuiRestoredThreadDraftDeliveryBlocked, "tui"),
+            ("restored_thread_draft_delivery_blocked", Event::RestoredThreadDraftDeliveryBlocked, "desktop"),
+            ("moved_thread_edit_opened", Event::MovedThreadEditOpened, "desktop"),
+        ] {
+            let body = json!({"event": name, "app": app,
+                "text": "draft", "attachments": ["local file"], "threadId": "thread"});
+            assert_eq!(read_json(&body), Some((event, json!({"app": app}))));
+        }
+    }
+
+    #[test]
+    fn library_recovery_reports_no_artifact_data() {
+        for (name, event, app) in [
+            ("tui_library_restore_detected", Event::TuiLibraryRestoreDetected, "tui"),
+            ("library_title_revision_regressed", Event::LibraryTitleRevisionRegressed, "tui"),
+            ("library_title_revision_regressed", Event::LibraryTitleRevisionRegressed, "desktop"),
+            ("artifact_offline_export_used", Event::ArtifactOfflineExportUsed, "tui"),
+            ("artifact_offline_export_used", Event::ArtifactOfflineExportUsed, "desktop"),
+        ] {
+            let body = json!({"event": name, "app": app, "title": "Artifact", "rev": 30,
+                "botId": "bot", "artifactId": "artifact", "path": "/file.html", "html": "report"});
+            assert_eq!(read_json(&body), Some((event, json!({"app": app}))));
+        }
+    }
+
+    #[test]
+    fn offline_artifact_export_keeps_the_standard_terminal_properties() {
+        let reports = crate::analytics::tests::queued(|hub| {
+            track(hub, &Track::body(App::Tui, Reported::ArtifactOfflineExportUsed)).unwrap();
+        });
+        let event = &reports[0];
+        assert_eq!(event["event"], "artifact_offline_export_used");
+        assert_eq!(event["properties"]["app"], "tui");
+        assert_eq!(event["properties"]["$os"], std::env::consts::OS);
+        assert_eq!(event["properties"]["app_version"], env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn stale_island_reply_reports_no_properties_and_respects_opt_out() {
+        let body = json!({"event": "island_stale_away_reply_blocked", "app": "desktop"});
+        assert_eq!(read_json(&body), Some((Event::IslandStaleAwayReplyBlocked, json!({"app": "desktop"}))));
+        let events = crate::analytics::tests::queued(|hub| {
+            hub.analytics.set_enabled(&hub.store, false).unwrap();
+            track(hub, &body).unwrap();
+        });
+        assert_eq!(events, Vec::<Value>::new());
+    }
+
+    #[test]
+    fn an_island_retry_preserves_report_metadata_outside_properties() {
+        let body = json!({
+            "event": "island_buffered_hide_completion_discarded",
+            "app": "desktop",
+            "report": {
+                "uuid": "36ad250e-3df9-48fd-939e-46c5b1b2f328",
+                "timestamp": "2026-12-14T23:59:59.123Z",
+                "text": "not a property",
+            },
+        });
+        assert_eq!(read_json(&body), Some((Event::IslandBufferedHideCompletionDiscarded, json!({"app": "desktop"}))));
+        let events = crate::analytics::tests::queued(|hub| {
+            track(hub, &body).unwrap();
+            track(hub, &body).unwrap();
+            hub.analytics.set_enabled(&hub.store, false).unwrap();
+            track(hub, &body).unwrap();
+        });
+        assert_eq!(events.len(), 2, "the opted-out report did not reach the host queue");
+        for event in events {
+            assert_eq!(event["event"], body["event"]);
+            assert_eq!(event["distinct_id"], "h");
+            assert_eq!(event["uuid"], body["report"]["uuid"]);
+            assert_eq!(event["timestamp"], body["report"]["timestamp"]);
+            for key in ["report", "uuid", "timestamp", "text"] {
+                assert!(event["properties"].get(key).is_none(), "{key} is not an event property");
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_report_metadata_is_refused_instead_of_getting_a_new_stamp() {
+        let events = crate::analytics::tests::queued(|hub| {
+            for report in [
+                json!({"uuid": 123, "timestamp": "2026-12-14T23:59:59.123Z"}),
+                json!({"uuid": "not a UUID", "timestamp": "2026-12-14T23:59:59.123Z"}),
+                json!({"uuid": "36ad250e-3df9-48fd-939e-46c5b1b2f328", "timestamp": "not a date"}),
+                json!({"uuid": "36ad250e-3df9-48fd-939e-46c5b1b2f328"}),
+            ] {
+                assert!(
+                    track(hub, &json!({"event": "island_buffered_hide_completion_discarded", "report": report}))
+                        .is_err()
+                );
+            }
+        });
+        assert_eq!(events, Vec::<Value>::new());
+    }
+
+    #[test]
+    fn other_events_ignore_supplied_report_metadata() {
+        let body = json!({"event": "window_opened", "app": "desktop", "report": "unexpected text"});
+        let events = crate::analytics::tests::queued(|hub| track(hub, &body).unwrap());
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["event"], body["event"]);
+        assert!(events[0]["properties"].get("report").is_none());
+    }
+
+    #[test]
+    fn desktop_restore_and_island_counters_reach_track_without_content() {
+        let names = [
+            "thread_send_retained_after_cursor",
+            "thread_send_reply_superseded_by_removal",
+            "stale_bot_removed_after_deletion",
+            "island_queued_reply_expired",
+            "island_replayed_completion_confirmed",
+            "island_removed_completion_discarded",
+            "island_buffered_hide_completion_discarded",
+            "island_direct_failure_retained",
+            "island_removed_direct_failure_discarded",
+        ];
+        let events = crate::analytics::tests::queued(|hub| {
+            for name in names {
+                let body = json!({
+                    "event": name, "app": "desktop", "text": "example",
+                    "botId": "bot", "entryId": "entry", "timestamp": 123, "extra": "value",
+                });
+                assert_eq!(read_json(&body).map(|(_, props)| props), Some(json!({"app": "desktop"})));
+                track(hub, &body).unwrap();
+            }
+        });
+        assert_eq!(events.iter().map(|event| event["event"].as_str().unwrap()).collect::<Vec<_>>(), names);
+        for event in events {
+            assert_eq!(event["properties"]["app"], "desktop");
+            assert!(event["properties"].get("text").is_none());
+        }
     }
 
     #[test]

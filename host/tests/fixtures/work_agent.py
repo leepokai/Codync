@@ -83,6 +83,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 if pathlib.Path("no-start").exists():
     sys.exit(1)
 
+LOG_DIR = os.getenv("CODYNC_TEST_PLAN_LOG_DIR", ".")
 CAN_LOAD = "no-load" not in sys.argv
 CAN_STEER = "steer" in sys.argv
 # Like Claude's adapter, it reports its background work to a host that asks (`asyncTasks`).
@@ -133,7 +134,7 @@ def send(value):
 def log(name, value):
     # A plan thread in the OS sandbox can't write its folder: the log goes to a temp folder of its own then.
     try:
-        f = open(name, "a", encoding="utf-8")
+        f = open(pathlib.Path(LOG_DIR, name), "a", encoding="utf-8")
     except OSError:
         folder = pathlib.Path(tempfile.gettempdir(), "codync-work-agent", hashlib.sha256(os.getcwd().encode()).hexdigest()[:16])
         folder.mkdir(parents=True, exist_ok=True)
@@ -630,6 +631,10 @@ def plan(text, session):
             notes.append(said(chat_tool("propose_start_work", {}), "Proposed: "))
         elif step == "ask":
             notes.append(ask())
+        elif step == "gate":
+            hold(text, "GATE")
+        elif step == "wait":
+            hold(text, "PAUSE")
     return "Plan: " + "; ".join(notes)
 
 
@@ -727,6 +732,31 @@ def prompt(request):
         running -= 1
 
 
+def break_next_prompt_write(request):
+    fd = sys.stdin.fileno()
+    if sys.platform != "linux":
+        os.close(fd)
+        prompt(request)
+        threading.Event().wait()
+        return
+
+    from array import array
+    import fcntl
+    import termios
+
+    # Bubblewrap's supervisors keep stdin open; exit with the oversized next write still blocked.
+    get_pipe_size = getattr(fcntl, "F_GETPIPE_SZ", 1032)  # Linux exposes this on older Python too.
+    capacity = fcntl.fcntl(fd, get_pipe_size)
+    log("stdin.jsonl", {"capacity": capacity})
+    prompt(request)
+    buffered = array("i", [0])
+    while True:
+        fcntl.ioctl(fd, termios.FIONREAD, buffered)
+        if buffered[0] == capacity:
+            sys.exit(0)
+        time.sleep(0.01)
+
+
 def respond(request):
     session = request["params"]["sessionId"]
     text = check(request["params"]["prompt"][0]["text"])
@@ -801,6 +831,8 @@ for line in sys.stdin:
         cancel.clear()
         permission.clear()
         joined.clear()
+        if prompted == 1 and "break-prompt-write" in sys.argv:
+            break_next_prompt_write(message)
         threading.Thread(target=prompt, args=(message,), daemon=True).start()
     elif method == "_session/steering" and CAN_STEER:
         # The user's words, inside Codync's tags (their message's, and a thread's note after it).

@@ -1,6 +1,7 @@
 package com.codync.android
 
 import java.io.IOException
+import java.util.UUID
 import com.codync.android.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -103,10 +104,10 @@ fun AppStore.connect() {
                     }
                     launch {
                         active.state.collectLatest { link ->
-                            val iconEpoch = if (link is LinkState.Ready) {
+                            val connectionEpoch = if (link is LinkState.Ready) {
                                 withContext(Dispatchers.IO) { requireNotNull(database).beginIconConnection() }
                             } else null
-                            showConnection(link)
+                            showConnection(link, connectionEpoch)
                             if (link is LinkState.ComputerOffline) {
                                 reconcileMailbox(active)
                             }
@@ -116,7 +117,7 @@ fun AppStore.connect() {
                                 val hello = active.call("hello").jsonObject
                                 // This phone's picks (color, route, push) may have changed during those calls.
                                 changeComputer { current -> if (current.id == fromHost.id) fromHost.keepingDevicePicks(current) else current }
-                                adoptHello(active, hello, requireNotNull(iconEpoch))
+                                adoptHello(active, hello, requireNotNull(connectionEpoch))
                                 refresh()
                                 backoff = 1_000
                                 reconcileMailbox(active)
@@ -124,9 +125,8 @@ fun AppStore.connect() {
                                 syncPush()
                                 while (isActive) {
                                     if (state.value.mismatch != null) { awaitUpdate(active); continue }
-                                    val cursor = withContext(Dispatchers.IO) { requireNotNull(database).revision() }
                                     try {
-                                        consumeEvents(active, cursor)
+                                        consumeEvents(link, active::events)
                                     } catch (_: Resync) { /* The cursor remains the last committed event. */ }
                                 }
                             }
@@ -137,6 +137,7 @@ fun AppStore.connect() {
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
                 if (BuildConfig.DEBUG) android.util.Log.d("CodyncSync", "Sync failed: ${error.javaClass.simpleName}")
+                if (error is SecurityException || error is HostError && error.status == 403) resetArtifacts()
                 showConnection(LinkState.Failed.of(error))
                 if (error is VersionRefused && error.refusal != reportedRefusal) {
                     reportedRefusal = error.refusal
@@ -161,14 +162,21 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
     val mirror = requireNotNull(database)
     val hostVersion = hello.text("version")
     val versions = BuildConfig.VERSION_NAME + "/" + hostVersion.orEmpty()
-    val (dropped, otherHost) = withContext(Dispatchers.IO) {
-        val changed = mirror.setStamp(requireNotNull(hello.text("hostId")), conversationStamp(hello), hostVersion)
+    commitMirrorUpdate {
+        val (dropped, otherHost) = withContext(Dispatchers.IO) {
+            val changed = mirror.setStamp(requireNotNull(hello.text("hostId")), conversationStamp(hello), hostVersion)
+            changed to mirror.tookReset()
+        }
+        if (dropped) {
+            resetArtifacts()
+            resetThreadHistoryIfNeeded()
+        }
+        if (otherHost) mutableState.update { it.forgettingOlderThreads() }
+    }
+    withContext(Dispatchers.IO) {
         mirror.applyIconReply(MirrorEvent.Icons(hello["icons"]?.let(::decodeCustomIcons).orEmpty(),
             hello["iconsRevision"]?.jsonPrimitive?.longOrNull ?: 0), iconEpoch)
-        changed to mirror.tookReset()
     }
-    // Dropped chats page their earlier messages again; another host's older threads go.
-    mutableState.update { it.copy(historyEnd = if (dropped) emptyMap() else it.historyEnd).let { s -> if (otherHost) s.forgettingOlderThreads() else s } }
     noteHello(hello)
     // The event catch-up is ordered by revision; bot revisions can follow hundreds of historical entries. Load the
     // current roster without moving the event cursor before consuming that stream. After an app or host update
@@ -181,41 +189,107 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
     mutableState.update { it.copy(rosterLoaded = true) }
 }
 
+internal suspend fun AppStore.consumeEvents(link: LinkState.Ready? = null, events: (Long) -> Flow<JsonObject>) {
+    // A history reply after subscribing can be newer than a healthy stream's opening hello.
+    val checkpoint = withContext(Dispatchers.IO) { requireNotNull(database).checkpoint() }
+    val knownThreadRevision = state.value.threadRevisionForHello
+    var hostId: String? = null
+    try {
+        collectMirrorEvents(events(checkpoint.since), ::decode, caughtUp = {
+            val stream = UUID.randomUUID()
+            historyLink = link
+            mutableState.update { it.copy(historyStream = stream, historyHostId = hostId) }
+        }, apply = { batch ->
+            batch.filterIsInstance<MirrorEvent.Hello>().lastOrNull()?.let { hostId = it.hostId }
+            applyEventBatch(batch, checkpoint.historyRevision, knownThreadRevision)
+        })
+    } finally {
+        historyLink = null
+        mutableState.update { it.copy(historyStream = null, historyHostId = null) }
+    }
+}
+
+private suspend fun AppStore.applyEventBatch(batch: List<MirrorEvent>, knownHistoryRevision: Long, knownThreadRevision: Long): Boolean {
+    val rewound = applyMirrorBatch(batch, knownHistoryRevision, knownThreadRevision)
+    forgetSeenThreads(batch)
+    // A reset emptied the roster. Check whether the open chat still exists before publishing it.
+    if (rewound && state.value.selectedBot != null) loadRoster() else refresh()
+    receiveArtifacts(batch, capture = if (state.value.historyStream == null) Analytics::capture else null)
+    receiveNetwork(batch)
+    receiveSetups(batch)
+    receiveModels(batch)
+    receiveThreads(batch)
+    batch.filterIsInstance<MirrorEvent.Name>().lastOrNull()?.let { setHostName(it.name) }
+    batch.filterIsInstance<MirrorEvent.AutoOrder>().lastOrNull()?.let { showAutoOrder(it.enabled) }
+    batch.filterIsInstance<MirrorEvent.BotThreadStatus>().lastOrNull()?.let { showBotThreadStatus(it.enabled) }
+    batch.filterIsInstance<MirrorEvent.AutoResend>().lastOrNull()?.let { showAutoResend(it.enabled) }
+    batch.filterIsInstance<MirrorEvent.ThreadKeepDays>().lastOrNull()?.let { heardThreadKeepDays(it.days) }
+    receiveWorkflows(batch)
+    hearCalls(batch)
+    acknowledgeVisible(readAfter(batch, reading))
+    readChats(batch, NotificationDisplay.alertKinds(application, local.referenceId, id)).forEach { NotificationDisplay.cancelAlert(application, local.referenceId, id, it) }
+    return rewound
+}
+
+internal suspend fun AppStore.applyMirrorBatch(
+    batch: List<MirrorEvent>,
+    knownHistoryRevision: Long? = null,
+    knownThreadRevision: Long? = null,
+    capture: (AnalyticsEvent) -> Unit = { Analytics.capture(it) },
+): Boolean = commitMirrorUpdate {
+    val (reset, startedOver) = withContext(Dispatchers.IO) {
+        requireNotNull(database).run { apply(batch, knownHistoryRevision) to tookReset() }
+    }
+    val rewound = reset != MirrorReset.None
+    if (reset == MirrorReset.ChatPageRestore) capture(AnalyticsEvent.ChatPageRestoreReset)
+    if (startedOver) mutableState.update { it.forgettingOlderThreads() }
+    val hello = batch.filterIsInstance<MirrorEvent.Hello>().lastOrNull()
+    if (rewound || hello != null && state.value.artifacts.details.values.any { it.rev > hello.rev }) resetArtifacts()
+    if (rewound || hello != null) resetThreadHistoryIfNeeded(if (rewound) null else hello?.rev, knownThreadRevision, capture)
+    rewound
+}
+
+// Publish the reset epoch even if the link is cancelled while SQLite commits the reset.
+private suspend fun <T> AppStore.commitMirrorUpdate(commit: suspend () -> T): T = historyChanges.withLock {
+    currentCoroutineContext().ensureActive()
+    withContext(NonCancellable) { commit() }
+}
+
 /** Drain available catch-up in bounded transactions, without delaying a lone live event. */
-private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Long): Unit = coroutineScope {
-    val source = active.events(cursor).produceIn(this)
+internal suspend fun collectMirrorEvents(
+    events: Flow<JsonObject>,
+    decode: suspend (JsonObject) -> MirrorEvent?,
+    caughtUp: () -> Unit = {},
+    apply: suspend (List<MirrorEvent>) -> Boolean,
+): Unit = coroutineScope {
+    val source = events.produceIn(this)
+    var catchUpLeft: Long? = null
     try {
         while (isActive) {
             val batch = mutableListOf<MirrorEvent>()
             var next: JsonObject? = source.receiveCatching().getOrThrow()
             var resync = false
             while (next != null && batch.size < 64) {
+                // Count wire events, even those this client does not apply.
+                catchUpLeft = catchUpLeft?.let { (it - 1).coerceAtLeast(0) }
                 when (val event = decode(next)) {
                     null -> {}
                     MirrorEvent.Resync -> { resync = true; break }
+                    is MirrorEvent.Hello -> {
+                        catchUpLeft = next["catchUp"]?.jsonPrimitive?.longOrNull ?: 0L
+                        batch.add(event)
+                        break
+                    }
                     else -> batch.add(event)
                 }
                 next = if (batch.size < 64) source.tryReceive().getOrNull() else null
             }
-            val startedOver = withContext(Dispatchers.IO) { requireNotNull(database).run { apply(batch); tookReset() } }
-            if (startedOver) mutableState.update { it.forgettingOlderThreads() }
-            forgetSeenThreads(batch)
-            refresh()
-            receiveArtifacts(batch)
-            receiveNetwork(batch)
-            receiveSetups(batch)
-            receiveModels(batch)
-            receiveThreads(batch)
-            batch.filterIsInstance<MirrorEvent.Name>().lastOrNull()?.let { setHostName(it.name) }
-            batch.filterIsInstance<MirrorEvent.AutoOrder>().lastOrNull()?.let { showAutoOrder(it.enabled) }
-            batch.filterIsInstance<MirrorEvent.BotThreadStatus>().lastOrNull()?.let { showBotThreadStatus(it.enabled) }
-            batch.filterIsInstance<MirrorEvent.AutoResend>().lastOrNull()?.let { showAutoResend(it.enabled) }
-            batch.filterIsInstance<MirrorEvent.ThreadKeepDays>().lastOrNull()?.let { heardThreadKeepDays(it.days) }
-            receiveWorkflows(batch)
-            hearCalls(batch)
-            acknowledgeVisible(readAfter(batch, reading))
-            readChats(batch, NotificationDisplay.alertKinds(application, local.referenceId, id)).forEach { NotificationDisplay.cancelAlert(application, local.referenceId, id, it) }
-            if (resync) throw Resync()
+            val rewound = apply(batch)
+            if (rewound || resync) return@coroutineScope
+            if (catchUpLeft == 0L) {
+                caughtUp()
+                catchUpLeft = null
+            }
         }
     } finally { source.cancel() }
     throw IOException("The event subscription ended.")
@@ -289,8 +363,8 @@ internal fun canJoinAccount(hello: JsonObject?): Boolean = hello?.get("canJoinAc
 internal fun canAddToAccount(signedIn: Boolean, state: AppState): Boolean =
     signedIn && state.connection is LinkState.Ready && canJoinAccount(state.hello)
 
-private fun AppStore.showConnection(link: LinkState) {
-    mutableState.update { it.copy(actualConnection = link) }
+private fun AppStore.showConnection(link: LinkState, connectionEpoch: Long? = null) {
+    mutableState.update { it.copy(actualConnection = link, connectionEpoch = connectionEpoch ?: it.connectionEpoch) }
     val immediate = link is LinkState.Ready || link is LinkState.Failed && link.isTerminal
     if (immediate) {
         graceJob?.cancel()

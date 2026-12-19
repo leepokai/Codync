@@ -14,6 +14,25 @@ pub enum Event {
     ComposerPageupScrolledChat,
     /// A desktop or terminal UI draft came back without some of its files (`reported::Reported`).
     DraftFilesRestoreFailed,
+    /// A guarded terminal retry could not complete a thread write (`reported::Reported`).
+    ThreadRetryBlocked,
+    TuiLegacyToastSuppressed,
+    TuiCatchUpToastSuppressed,
+    TuiNotificationHelloRetried,
+    TuiStaleToastSuppressed,
+    TuiLibraryRestoreDetected,
+    LibraryTitleRevisionRegressed,
+    ArtifactOfflineExportUsed,
+    /// The desktop kept a thread send the caught-up event cursor could not confirm.
+    ThreadSendRetainedAfterCursor,
+    /// The desktop kept a retry copy after a live removal superseded a thread send reply.
+    ThreadSendReplySupersededByRemoval,
+    ThreadRecallSettledPendingSend,
+    ThreadRecallRecoveredAfterReconnect,
+    TuiParkedThreadDraftRetainedAfterRestore,
+    TuiRestoredThreadDraftDeliveryBlocked,
+    RestoredThreadDraftDeliveryBlocked,
+    MovedThreadEditOpened,
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
@@ -123,10 +142,20 @@ pub enum Event {
     PlanUnavailable,
     /// A plan thread's agent proposed starting work (`version`, `parts`).
     PlanWorkProposed,
+    /// A plan thread's proposal was refused (`reason`).
+    PlanWorkProposalRefused,
+    /// A saved typed choice could not be safely applied (`reason`).
+    PlanStartChoiceUnapplied,
+    /// Startup couldn't settle a saved Start Work choice and kept it for another attempt.
+    PlanStartChoiceRecoveryDeferred,
+    /// A nonce retry released a live Start Work handoff, or the actor closed before release (`outcome`).
+    PlanStartChoiceHandoff,
     /// A start card ended (`outcome`).
     PlanWorkAnswered,
     /// Work started from a plan (`via`, `threads`, `version`).
     PlanWorkStarted,
+    /// A plan start action reached the box lock after the task moved to a different thread (`via`).
+    PlanWorkThreadChanged,
     /// A `/side` question ran off to the side (`chat::side`).
     SideAsked,
     /// A `/side` question ended: the side agent answered, a card it asked about expired, or it failed.
@@ -264,6 +293,7 @@ pub enum Event {
     RoutineToggled,
     RoutineDeleted,
     RoutineRun,
+    RoutineCompletionPreviewSuppressed,
     RoutineRetried,
     /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
     RoutineWebhookRefused,
@@ -612,6 +642,14 @@ pub enum Event {
     WhatsNewShown,
     /// The desktop's notch message field lost an IME composition to a stale re-render (#761).
     IslandCompositionReset,
+    IslandStaleAwayReplyBlocked,
+    IslandReplayedCompletionConfirmed,
+    IslandQueuedReplyExpired,
+    IslandRemovedCompletionDiscarded,
+    IslandBufferedHideCompletionDiscarded,
+    IslandDirectFailureRetained,
+    IslandRemovedDirectFailureDiscarded,
+    StaleBotRemovedAfterDeletion,
     /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
     MessageCopied,
     /// The desktop's details panel was split into two panes or joined, and took the conversation's place or gave
@@ -689,6 +727,22 @@ impl Event {
             Self::WindowOpened => "window_opened",
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
+            Self::ThreadRetryBlocked => "thread_retry_blocked",
+            Self::TuiLegacyToastSuppressed => "tui_legacy_toast_suppressed",
+            Self::TuiCatchUpToastSuppressed => "tui_catch_up_toast_suppressed",
+            Self::TuiNotificationHelloRetried => "tui_notification_hello_retried",
+            Self::TuiStaleToastSuppressed => "tui_stale_toast_suppressed",
+            Self::TuiLibraryRestoreDetected => "tui_library_restore_detected",
+            Self::LibraryTitleRevisionRegressed => "library_title_revision_regressed",
+            Self::ArtifactOfflineExportUsed => "artifact_offline_export_used",
+            Self::ThreadSendRetainedAfterCursor => "thread_send_retained_after_cursor",
+            Self::ThreadSendReplySupersededByRemoval => "thread_send_reply_superseded_by_removal",
+            Self::ThreadRecallSettledPendingSend => "thread_recall_settled_pending_send",
+            Self::ThreadRecallRecoveredAfterReconnect => "thread_recall_recovered_after_reconnect",
+            Self::TuiParkedThreadDraftRetainedAfterRestore => "tui_parked_thread_draft_retained_after_restore",
+            Self::TuiRestoredThreadDraftDeliveryBlocked => "tui_restored_thread_draft_delivery_blocked",
+            Self::RestoredThreadDraftDeliveryBlocked => "restored_thread_draft_delivery_blocked",
+            Self::MovedThreadEditOpened => "moved_thread_edit_opened",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::RelayConnectionDead => "relay_connection_dead",
@@ -754,8 +808,13 @@ impl Event {
             Self::PlanSaved => "plan_saved",
             Self::PlanUnavailable => "plan_unavailable",
             Self::PlanWorkProposed => "plan_work_proposed",
+            Self::PlanWorkProposalRefused => "plan_work_proposal_refused",
+            Self::PlanStartChoiceUnapplied => "plan_start_choice_unapplied",
+            Self::PlanStartChoiceRecoveryDeferred => "plan_start_choice_recovery_deferred",
+            Self::PlanStartChoiceHandoff => "plan_start_choice_handoff",
             Self::PlanWorkAnswered => "plan_work_answered",
             Self::PlanWorkStarted => "plan_work_started",
+            Self::PlanWorkThreadChanged => "plan_work_thread_changed",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
             Self::SideUnavailable => "side_unavailable",
@@ -817,6 +876,7 @@ impl Event {
             Self::RoutineToggled => "routine_toggled",
             Self::RoutineDeleted => "routine_deleted",
             Self::RoutineRun => "routine_run",
+            Self::RoutineCompletionPreviewSuppressed => "routine_completion_preview_suppressed",
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::WorkflowScriptFailed => "workflow_script_failed",
@@ -975,6 +1035,14 @@ impl Event {
             Self::MemoryBothOnAnswered => "memory_both_on_answered",
             Self::WhatsNewShown => "whats_new_shown",
             Self::IslandCompositionReset => "island_composition_reset",
+            Self::IslandStaleAwayReplyBlocked => "island_stale_away_reply_blocked",
+            Self::IslandReplayedCompletionConfirmed => "island_replayed_completion_confirmed",
+            Self::IslandQueuedReplyExpired => "island_queued_reply_expired",
+            Self::IslandRemovedCompletionDiscarded => "island_removed_completion_discarded",
+            Self::IslandBufferedHideCompletionDiscarded => "island_buffered_hide_completion_discarded",
+            Self::IslandDirectFailureRetained => "island_direct_failure_retained",
+            Self::IslandRemovedDirectFailureDiscarded => "island_removed_direct_failure_discarded",
+            Self::StaleBotRemovedAfterDeletion => "stale_bot_removed_after_deletion",
             Self::MessageCopied => "message_copied",
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",

@@ -117,13 +117,15 @@ import kotlinx.coroutines.delay
     var find by remember(bot.id) { mutableStateOf<ConversationFind?>(null) }
     var findStep by remember(bot.id) { mutableIntStateOf(0) }
     val reveal = { id: String -> findStep++; revealed = id to findStep }
-    // A needs-you row (the details', or the view of all bots' work) asked for its card: brought into view once this chat
-    // holds it, paged back for while the rows loaded don't (iOS `card(for:in:)`), again once a page the chat asked for
-    // itself lands.
-    val asked = state.cardRequest?.takeIf { it.first == bot.id }?.second
-    val askedCard = asked?.let { task -> pendingCard(state.entries.filter { it.botId == bot.id }, task) }
-    LaunchedEffect(askedCard?.id) { if (askedCard != null && store.takeCardRequest(bot.id, found = true)) { details = null; reveal(askedCard.id) } }
-    LaunchedEffect(asked, historyKey(bot.id) in state.busy) { if (asked != null && askedCard == null) store.pageToCard(bot.id, asked) }
+    // A needs-you row jumps to its card once the chat holds it.
+    val asked = state.cardRequest?.takeIf { it.botId == bot.id }
+    val askedCard = asked?.let(state::requestedCard)
+    LaunchedEffect(asked, askedCard?.id, state.historySnapshotEpoch, historyKey(bot.id) in state.busy) {
+        if (asked != null) {
+            if (askedCard == null) store.pageToCard(asked)
+            else if (store.takeCardRequest(asked, found = true)) { details = null; reveal(askedCard.id) }
+        }
+    }
     val routineRuns by RoutineRuns.enabled.collectAsStateWithLifecycle()
     val matches = find?.let { ConversationFind.matches(findable(chatState.chatItems(bot, routineRuns)), it.query) }.orEmpty()
     // A card or quote brought into view since find's last step is what the chat shows, without find's match.
@@ -325,7 +327,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     var settled by remember { mutableStateOf(false) }
-    val paging = remember { EarlierPaging() }
+    val paging = remember(state.threadHistoryEpoch) { EarlierPaging() }
     // Pull to refresh reconnects, like Reconnect in the roster's computer menu, until the link is back.
     // Find's shown match, else the card or quoted message brought into view: its row, after the earlier-messages row when
     // there is one. `revealed` is an entry id, and a user row is keyed by its nonce.

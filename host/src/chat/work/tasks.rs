@@ -671,6 +671,10 @@ pub(super) fn load(store: &Store, bot: &str) -> Vec<Task> {
     store.kv_get(&key(bot)).map(|json| decode(&json)).unwrap_or_default()
 }
 
+pub(super) fn read(store: &Store, bot: &str) -> Result<Vec<Task>> {
+    Ok(store.kv_read(&key(bot))?.as_deref().map(decode).unwrap_or_default())
+}
+
 /// One task at a time: one this host can't read (a source it no longer has) goes, not the whole box with it.
 fn decode(json: &str) -> Vec<Task> {
     let all: Vec<Value> = serde_json::from_str(json)
@@ -693,6 +697,10 @@ fn decode(json: &str) -> Vec<Task> {
 // ponytail: one lock for every bot's box; a lock per bot if boxes ever change often enough to wait on each other.
 pub(super) fn change<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
     let _g = hub.work.boxes.locked();
+    change_locked(hub, bot, change)
+}
+
+pub(super) fn change_locked<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
     let mut tasks = load(&hub.store, bot);
     let out = change(&mut tasks)?;
     hub.store.kv_set(&key(bot), &serde_json::to_string(&tasks)?)?;

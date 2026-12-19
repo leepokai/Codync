@@ -14,9 +14,12 @@ The artifact opens full size over the chat. Its page runs under the title bar an
 
 - **Close artifact** (the X) goes back to the chat; on the desktop, so does Escape. On the desktop an artifact you leave open is still there when you switch to another bot or thread and come back, until you close it or quit the app; new messages under it stay unread until then. In a thread opened as a tab of the details panel or beside a workflow, the artifact closes when you leave the thread.
 - The title at the top renames it: click or tap it, type the new name (**Rename artifact**).
-- **Share artifact**: on the desktop, **Save as HTML** saves the file and **Open in browser** opens it in your default browser. On the iPhone, the share sheet gives you `<title>.html`.
+- To share an artifact on desktop, use **Save as HTML** or **Open in browser**. On iPhone and Android, the share sheet gives you `<title>.html`.
 - Links in an artifact open in your browser. Its scripts run on their own, apart from Codync, and it keeps its own saved state (a tracker's ticks stay ticked).
 - **Terminal UI:** pick the card (`v`), then `o` opens it in your browser and `f` saves `<title>.html` to Downloads.
+
+You can export the current version offline after opening it. If the terminal receives a new title
+while the HTML stays the same, your offline export uses that title. Reconnect to load and export updated HTML.
 
 An artifact can be up to 5 MB.
 
@@ -47,5 +50,8 @@ Where to find it:
 - **Terminal UI:** press `L` for the bot's Library tab. `Enter` or `o` opens an artifact in your browser, `f` saves any row to Downloads, and `r` renames an artifact.
 
 The Library looks through the bot's newest 500 messages with files.
+
+If the terminal detects a computer backup restore on reconnect, it reloads the open Library. On any app,
+reopen the Library after reconnecting to refresh a title there and on its chat card.
 
 Artifacts are kept on your computer, in Codync's data folder. Deleting the bot deletes them.

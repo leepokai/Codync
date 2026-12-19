@@ -29,12 +29,15 @@ class AppStore internal constructor(
     internal val opened: (AppStore) -> Unit,
     /** A usage read finished (the account refreshes the Usage widget). */
     internal val usageRead: suspend (AppStore) -> Unit = {},
+    internal val historyQuery: suspend AppStore.(JsonObject) -> JsonElement = { ready().call("history", it) },
 ) {
     val id: String = computer.id
     private val job = SupervisorJob(parent)
     internal val contextScope = CoroutineScope(job + Dispatchers.Main.immediate)
     /** One change to this computer's saved copy at a time (`changeComputer`). */
     internal val computerChanges = Mutex()
+    // Mirror resets and history page commits publish their state before the other may run.
+    internal val historyChanges = Mutex()
     internal val screenTakeovers = Mutex()
     internal val attachments = AttachmentFiles(application, local.directory)
     internal val downloadLocks = ConcurrentHashMap<String, Mutex>()
@@ -49,6 +52,7 @@ class AppStore internal constructor(
     internal var connectionJob: Job? = null
     internal var graceJob: Job? = null
     internal var channel: EncryptedChannel? = null
+    internal var historyLink: LinkState.Ready? = null
     internal var foreground = false
     internal val foregroundState = MutableStateFlow(false)
     internal val setupTerminals = mutableMapOf<String, SetupTerminalSession>()
@@ -81,6 +85,8 @@ class AppStore internal constructor(
     @Volatile internal var heldChat: String? = null
     /** The thread chats composed, and which of them are on screen: a thread is read only while on screen. */
     internal val threadViews = ThreadViews()
+    // Remove requests whose retained queue rows may still need confirmation on a later stream.
+    internal val threadUnqueues = mutableMapOf<String, ThreadUnqueue>()
     /** Threads seen here that the mirror may still show a white or red dot for: the state leaves the dot out until the
      *  thread's bot changes again (`withSeenThreads`). */
     internal val seenThreads: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -111,8 +117,10 @@ class AppStore internal constructor(
             savedDrafts = restored.associateBy { it.botId }
             val threads = mirror.threadList()
             mutableState.update {
-                it.copy(drafts = restored.associateBy { draft -> draft.botId }, cachedBotThreadStatus = threads.botThreadStatus, olderThreads = threads.olderThreads)
+                it.copy(drafts = savedDrafts, cachedBotThreadStatus = threads.botThreadStatus, olderThreads = threads.olderThreads)
+                    .restoringThreadAttempts()
             }
+            state.value.threadSends.values.flatten().forEach { _ -> Analytics.capture(AnalyticsEvent.ThreadEditOutboxRestored) }
         }
         draftBook = book
         keepThreadList()
@@ -159,10 +167,11 @@ class AppStore internal constructor(
         // A cancelled section move never heard back: it would lie over the next mirror for good.
         pendingSectionMoves.clear(); mirrorBots = emptyList(); seenThreads.clear()
         pendingRemovals.clear()
+        threadUnqueues.clear()
         pluginsRefreshAgain = false
         rewoundFor = null
         draftWriter = null; draftBook = null; savedDrafts = emptyMap()
-        published = null; windows.clear(); floors.clear()
+        heldChat = null; published = null; windows.clear(); floors.clear()
         withContext(Dispatchers.IO) { feed.clear(); database?.close(); database = null }
     }
 
@@ -203,6 +212,7 @@ class AppStore internal constructor(
 
     private suspend fun publishSnapshot() {
         val mirror = database ?: return
+        val epoch = state.value.threadHistoryEpoch
         val wanted = residency()
         val snapshot = try {
             withContext(Dispatchers.IO) { mirror.snapshot(wanted) }
@@ -212,26 +222,28 @@ class AppStore internal constructor(
             windows.clear()
             return
         }
-        // Updated in place, never emptied, so a page loading meanwhile doesn't read a chat as having no oldest row.
         val oldest = snapshot.entries.groupBy { it.botId }.mapValues { (_, rows) -> rows.minOf { it.seq } }
-        floors.keys.retainAll(oldest.keys)
-        floors.putAll(oldest)
-        published = wanted
         // Rows the window no longer reaches are paged back from the phone again, even after the host had nothing older.
         val open = state.value.selectedBot
-        val stranded = open != null && state.value.historyEnd[open] == HistoryEnd.Complete && floors[open]?.let { withContext(Dispatchers.IO) { mirror.hasOlder(open, it) } } == true
+        val stranded = open != null && state.value.historyEnd[open] == HistoryEnd.Complete && oldest[open]?.let { withContext(Dispatchers.IO) { mirror.hasOlder(open, it) } } == true
+        if (state.value.threadHistoryEpoch != epoch) return
         val retainedDraftFiles = state.value.drafts.values.flatMap { it.files }.map { it.path }.toSet()
         val retired = state.value.pending.filter { old -> snapshot.pending.none { it.nonce == old.nonce } }.flatMap { it.files }.filter { it.path !in retainedDraftFiles }
         withContext(Dispatchers.IO) { retired.forEach(attachments::discard) }
         // Like iOS, a screen state this app can't read is a host without remote screen.
         val screen = snapshot.screen?.let { runCatching { ScreenState.decode(it) }.getOrNull() }
+        // Publish the cursor with its snapshot; a pre-reset read cannot make the restored history look ready.
+        if (state.value.threadHistoryEpoch != epoch) return
+        floors.keys.retainAll(oldest.keys)
+        floors.putAll(oldest)
+        published = wanted
         mirrorBots = snapshot.bots
         mutableState.update { current -> current.copy(bots = withSeenThreads(withMoves(snapshot.bots, pendingSectionMoves), seenThreads), entries = withRemovals(snapshot.entries, pendingRemovals),
             // An ended thread that leaves its bot's work stays among the older threads listed.
             olderThreads = current.olderThreads?.let { older ->
                 snapshot.bots.fold(older) { o, bot -> o.keep(bot.id, current.bots.firstOrNull { it.id == bot.id }?.work.orEmpty(), bot.work) }
             },
-            pending = snapshot.pending, usage = snapshot.usage, screen = screen, mirrorRevision = snapshot.rev, icons = snapshot.icons,
+            pending = snapshot.pending, usage = snapshot.usage, screen = screen, mirrorRevision = snapshot.rev, icons = snapshot.icons, historySnapshotEpoch = epoch,
             historyEnd = if (stranded) current.historyEnd - open else current.historyEnd,
             selectedBot = current.selectedBot?.takeIf { id -> snapshot.bots.any { it.id == id } }) }
         if (voiceBinding != null && snapshot.bots.none { it.id == voiceBinding?.botId && !it.deleted }) endVoice("Voice chat ended because its bot was removed.")
@@ -246,12 +258,14 @@ class AppStore internal constructor(
 
     /** The ready channel, waiting briefly for a reconnect or a cloud computer the relay is waking; a timeout is an error
      * the action shows. */
-    internal suspend fun ready(): EncryptedChannel = withTimeoutOrNull(20_000) {
+    internal suspend fun ready(): EncryptedChannel = waitForReady { channel, _ -> channel }
+
+    internal suspend fun <T : Any> waitForReady(accept: (EncryptedChannel, LinkState.Ready) -> T?): T = withTimeoutOrNull(20_000) {
         while (true) {
             val active = channel
             // The live link, not the shown one the drop grace holds back.
             val link = active?.state?.value
-            if (link is LinkState.Ready) return@withTimeoutOrNull active
+            if (active != null && link is LinkState.Ready) accept(active, link)?.let { return@withTimeoutOrNull it }
             cantWait(link)?.let { throw it }
             delay(100)
         }

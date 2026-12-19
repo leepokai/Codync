@@ -158,7 +158,7 @@ pub(crate) trait Durable: Serialize + DeserializeOwned {
    same way, before its turn resumes.
 4. **Stored actions.** Re-open the cards of actions still `pending` (new: instead of `expire_pending` expiring them).
    `approved` actions that never reached `done` are resumed per the [execution rules](#approval-cards-as-stored-actions).
-5. **Queues.** Queued user messages stay `queued` and are handed to their actor (new: instead of `failed`).
+5. **Queues.** Queued user messages and unattempted typed plan feedback are handed to their actor in entry order.
 6. **Services** that already restore themselves: routines, workflows `recover`, dev servers `scan::resume`, work
    `pick_up`, team `restart`, calls `rewatch`.
 7. **Actors**, each taking its row (`take_over`, `take_idle`) or resuming as today.

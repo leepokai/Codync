@@ -3,7 +3,10 @@
 //! (`recallQueued`). Right after a Stop, ↑ in the empty box brings back the message the Stop interrupted
 //! (`recallStopped`).
 
-use super::{After, App, Entry, Kind};
+use std::collections::HashMap;
+
+use super::{After, App, Entry, Kind, ThreadRecall};
+use crate::analytics::reported::Reported;
 use serde_json::{Value, json};
 
 /// What `S` and `D` do to a waiting message.
@@ -13,6 +16,18 @@ pub enum Queued {
     SendNow,
     /// `D`: the last one is taken back.
     Remove,
+}
+
+#[derive(Default)]
+pub(super) struct PendingThreadRecalls {
+    requests: HashMap<String, uuid::Uuid>,
+    deferred: Vec<DeferredRecall>,
+}
+
+struct DeferredRecall {
+    to: Value,
+    recall: ThreadRecall,
+    answer: Value,
 }
 
 /// The first host that sends a queued message now and takes one back.
@@ -60,14 +75,14 @@ impl App {
     pub(super) fn steer_next(&mut self) {
         let Some(bot) = self.selected.clone() else { return };
         let next = self.queued(&bot).first().map(|e| e.id.clone());
-        self.on_queued(Queued::SendNow, json!({"botId": bot}), next);
+        self.on_queued(Queued::SendNow, json!({"botId": bot}), next.as_deref());
     }
 
     /// `D`: the last queued message never goes out.
     pub(super) fn unqueue_last(&mut self) {
         let Some(bot) = self.selected.clone() else { return };
         let last = self.queued(&bot).last().map(|e| e.id.clone());
-        self.on_queued(Queued::Remove, json!({"botId": bot}), last);
+        self.on_queued(Queued::Remove, json!({"botId": bot}), last.as_deref());
     }
 
     /// Whether the host brings a queued message back to the box.
@@ -95,7 +110,7 @@ impl App {
         let Some(bot) = self.selected.clone() else { return };
         let draft = self.has_draft(&bot);
         let to = json!({"botId": bot});
-        self.call("recallStopped", json!({"botId": bot, "draftMerged": draft}), After::Recalled(to));
+        self.call("recallStopped", json!({"botId": bot, "draftMerged": draft}), After::Recalled(to, None));
     }
 
     /// `Y` or ↑: the last queued message comes back to the box; again, the one before it.
@@ -103,7 +118,7 @@ impl App {
         let Some(bot) = self.selected.clone() else { return };
         let last = self.queued(&bot).last().map(|e| e.id.clone());
         let draft = self.has_draft(&bot);
-        self.recall(json!({"botId": bot}), last, draft);
+        self.recall(json!({"botId": bot}), last, draft, None);
     }
 
     /// `bot`'s box holds a draft: words or files.
@@ -115,40 +130,153 @@ impl App {
 
     /// Asks the host for the queued message `id` of the chat or thread `to` names; its words fill the box once it
     /// answers (`recalled`). `draft`: the box already holds one (for analytics).
-    pub(in crate::tui) fn recall(&mut self, mut to: Value, id: Option<String>, draft: bool) {
+    pub(in crate::tui) fn recall(
+        &mut self,
+        mut to: Value,
+        id: Option<String>,
+        draft: bool,
+        thread: Option<ThreadRecall>,
+    ) -> bool {
         let Some(id) = id else {
             self.flash("No message waiting");
-            return;
+            return false;
         };
         if self
             .host_supports(RECALL_SINCE, "Update Codync on {host}: editing a queued message needs {version} or newer.")
-            && self.answering.insert(id.clone(), "edit".into()).is_none()
+            && !self.answering.contains_key(&id)
         {
-            to["entryId"] = id.into();
+            self.answering.insert(id.clone(), "edit".into());
+            to["entryId"] = id.as_str().into();
             to["via"] = "key".into();
             to["draftMerged"] = draft.into();
-            self.call("recallQueued", to.clone(), After::Recalled(to));
+            if let Some(recall) = thread {
+                self.pending_thread_recalls.requests.insert(id, recall.request);
+                to["expectedThreadId"] = recall.thread.as_str().into();
+                self.client.spawn_thread_recall(
+                    self.thread_write_link(recall.connection),
+                    to.clone(),
+                    After::Recalled(to, Some(recall)),
+                    self.tx.clone(),
+                );
+            } else {
+                self.call("recallQueued", to.clone(), After::Recalled(to, None));
+            }
+            true
+        } else {
+            false
         }
     }
 
-    /// The host's answer to a recall: too late, or the message for the box of the chat or thread it waited in.
-    pub(super) fn recalled(&mut self, to: &Value, v: &Value) {
+    pub(super) fn discard_pending_thread_recalls(&mut self) {
+        for (entry, _) in self.pending_thread_recalls.requests.drain() {
+            self.answering.remove(&entry);
+        }
+        self.pending_thread_recalls.deferred.clear();
+        self.thread_edits.clear();
+    }
+
+    pub(super) fn resume_thread_recalls(&mut self) {
+        for DeferredRecall { to, recall, answer } in std::mem::take(&mut self.pending_thread_recalls.deferred) {
+            self.recalled_thread(to, recall, answer);
+        }
+    }
+
+    fn pending_thread_recall(&self, id: &str, recall: &ThreadRecall) -> bool {
+        self.pending_thread_recalls.requests.get(id) == Some(&recall.request)
+            && !self.pending_thread_recalls.deferred.iter().any(|reply| reply.recall.request == recall.request)
+            && self.accepts_mirror_reply(recall.epoch)
+    }
+
+    fn finish_thread_recall(&mut self, id: &str) {
+        self.pending_thread_recalls.requests.remove(id);
+        self.answering.remove(id);
+    }
+
+    pub(super) fn recall_failed(&mut self, to: &Value, thread: Option<&ThreadRecall>, error: &str) {
         if let Some(id) = to["entryId"].as_str() {
+            if let Some(recall) = thread {
+                if !self.pending_thread_recall(id, recall) {
+                    return;
+                }
+                self.finish_thread_recall(id);
+                self.thread_recall_answered(recall, id, false);
+            } else {
+                self.answering.remove(id);
+            }
+        }
+        self.flash(error);
+    }
+
+    fn recalled_thread(&mut self, to: Value, recall: ThreadRecall, answer: Value) {
+        let Some(id) = to["entryId"].as_str() else { return };
+        if !self.pending_thread_recall(id, &recall) {
+            return;
+        }
+        let refused = answer["refused"].as_str();
+        let Some((text, files)) =
+            answer["text"].as_str().zip(answer["attachments"].as_array()).filter(|_| refused.is_none())
+        else {
+            let current = self.send_receipts.is_current(recall.connection);
+            self.finish_thread_recall(id);
+            self.thread_recall_answered(&recall, id, current && refused.is_some());
+            if current {
+                self.flash(
+                    refused.map_or("Couldn't read the recalled message.", |reason| recall_refusal(reason, true)),
+                );
+            }
+            return;
+        };
+        // Across connections, wait for hello and let catch-up show whether the task changed threads.
+        let Some(connection) = self.rpc_mirror_connection().filter(|&connection| {
+            self.send_receipt_ready
+                && (connection == recall.connection || self.catch_up_left.is_none() || self.thread_drafts_confirmed())
+        }) else {
+            self.pending_thread_recalls.deferred.push(DeferredRecall { to, recall, answer });
+            return;
+        };
+        self.finish_thread_recall(id);
+        let host = recall.host.as_ref().map(|(host, computer)| (host.as_str(), computer.as_deref()));
+        if host != self.thread_draft_host()
+            || connection != recall.connection && (host.is_none() || self.replay_rev.is_none())
+        {
+            self.thread_recall_answered(&recall, id, true);
+            return;
+        }
+        if let (Some(bot), Some(task)) = (to["botId"].as_str(), to["taskId"].as_str())
+            && self.bots.contains_key(bot)
+        {
+            let settled_by_reply = self.thread_recalled(bot, task, &recall, id, text, files.clone());
+            let settled_by_stream = self.thread_recall_answered(&recall, id, true);
+            if settled_by_reply || settled_by_stream {
+                self.track(Reported::ThreadRecallSettledPendingSend);
+            }
+            if connection != recall.connection {
+                self.track(Reported::ThreadRecallRecoveredAfterReconnect);
+            }
+            let open = self.overlays.iter().any(|overlay| {
+                matches!(overlay, crate::tui::app::Overlay::Thread(sheet)
+                    if sheet.bot == bot && sheet.task == task && sheet.thread == recall.thread)
+            });
+            self.flash(if open { "Back in the message box to edit" } else { "Draft kept in the original thread" });
+        }
+    }
+
+    /// The host's answer to a recall: too late, or the message for the box it waited in.
+    pub(super) fn recalled(&mut self, to: Value, thread: Option<ThreadRecall>, v: Value) {
+        if let Some(recall) = thread {
+            return self.recalled_thread(to, recall, v);
+        }
+        let entry = to["entryId"].as_str();
+        if let Some(id) = entry {
             self.answering.remove(id);
         }
-        match v["refused"].as_str() {
-            Some("sent") => return self.flash("Already handed to the bot, too late to edit."),
-            Some("sending") => return self.flash("Handing it to the bot. Try again in a moment."),
-            Some(_) if to["entryId"].is_null() => return self.flash("Nothing stopped to bring back."),
-            Some(_) => return self.flash("That message isn't waiting anymore."),
-            None => {}
+        if let Some(reason) = v["refused"].as_str() {
+            return self.flash(recall_refusal(reason, entry.is_some()));
         }
         let text = v["text"].as_str().unwrap_or_default();
         let files = v["attachments"].as_array().cloned().unwrap_or_default();
         let Some(bot) = to["botId"].as_str() else { return };
-        if let Some(task) = to["taskId"].as_str() {
-            self.thread_recalled(task, text, files);
-        } else {
+        if to["taskId"].as_str().is_none() {
             let draft = self.drafts.get(bot).map(|d| d.text.clone()).unwrap_or_default();
             let filled = refilled(text, &draft);
             self.recalled_text.insert(bot.to_owned(), filled.clone());
@@ -167,22 +295,33 @@ impl App {
     }
 
     /// `act` on the queued message `id` of the chat or thread `to` names (`botId`, and a `taskId` for a thread).
-    pub(in crate::tui) fn on_queued(&mut self, act: Queued, mut to: Value, id: Option<String>) {
+    pub(in crate::tui) fn on_queued(&mut self, act: Queued, mut to: Value, id: Option<&str>) -> bool {
         let Some(id) = id else {
             self.flash("No message waiting");
-            return;
+            return false;
         };
-        if self
+        if !self
             .host_supports(STEER_SINCE, "Update Codync on {host}: sending now and taking back need {version} or newer.")
         {
-            to["entryId"] = id.into();
-            let (method, done) = match act {
-                Queued::SendNow => ("steer", "Sending now…"),
-                Queued::Remove => ("unqueue", "Removed"),
-            };
-            self.call(method, to, After::Nothing);
-            self.flash(done);
+            return false;
         }
+        to["entryId"] = id.into();
+        let (method, done) = match act {
+            Queued::SendNow => ("steer", "Sending now…"),
+            Queued::Remove => ("unqueue", "Removed"),
+        };
+        self.call(method, to, After::Queued(self.mirror_epoch));
+        self.flash(done);
+        true
+    }
+}
+
+fn recall_refusal(reason: &str, queued: bool) -> &'static str {
+    match reason {
+        "sent" => "Already handed to the bot, too late to edit.",
+        "sending" => "Handing it to the bot. Try again in a moment.",
+        _ if queued => "That message isn't waiting anymore.",
+        _ => "Nothing stopped to bring back.",
     }
 }
 
@@ -285,11 +424,11 @@ mod tests {
         let to = json!({"botId": "a", "entryId": "q2", "via": "key"});
         let back = json!({"text": "two", "attachments": [{"id": "u1", "name": "a.png", "size": 3}]});
         app.drafts.insert("a".into(), super::super::Editor::with("draft"));
-        app.on_msg(Msg::Reply(After::Recalled(to.clone()), Ok(back)));
+        app.on_msg(Msg::Reply(After::Recalled(to.clone(), None), Ok(back)));
         assert_eq!(app.drafts["a"].text, "two\n\ndraft", "the recalled words go first, the draft after");
         assert_eq!(upload_ids(app.uploaded.get("a")), [json!("u1")], "its file goes again by id");
         assert!(app.answering.is_empty());
-        app.on_msg(Msg::Reply(After::Recalled(to), Ok(json!({"refused": "sent"}))));
+        app.on_msg(Msg::Reply(After::Recalled(to, None), Ok(json!({"refused": "sent"}))));
         assert_eq!(app.hint.take().map(|(t, _)| t).unwrap_or_default(), "Already handed to the bot, too late to edit.");
         assert_eq!(app.drafts["a"].text, "two\n\ndraft", "a refusal leaves the box as it was");
         // ↑ in a box the last recall filled asks for the one before; once typed in, it moves the caret again.
@@ -320,9 +459,9 @@ mod tests {
         assert!(!app.recalls_stopped("a"), "an older host keeps ↑ for scrolling");
         app.host_version = "2.63.0".into();
         assert!(app.recalls_stopped("a"));
-        app.on_msg(Msg::Reply(After::Recalled(json!({"botId": "a"})), Ok(json!({"text": "two\n\nthree"}))));
+        app.on_msg(Msg::Reply(After::Recalled(json!({"botId": "a"}), None), Ok(json!({"text": "two\n\nthree"}))));
         assert_eq!(app.drafts["a"].text, "two\n\nthree");
-        app.on_msg(Msg::Reply(After::Recalled(json!({"botId": "a"})), Ok(json!({"refused": "gone"}))));
+        app.on_msg(Msg::Reply(After::Recalled(json!({"botId": "a"}), None), Ok(json!({"refused": "gone"}))));
         assert_eq!(app.hint.take().map(|(t, _)| t).unwrap_or_default(), "Nothing stopped to bring back.");
         entry(&mut app, "m2", 4, &json!({"text": "four", "status": "sent"}));
         assert!(!app.recalls_stopped("a"), "a message after the Stop ends the moment");

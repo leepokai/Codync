@@ -149,7 +149,7 @@ export function send(command: WindowCommand, show = true) {
 }
 
 function registerIPC(tray: Tray) {
-  registerHostProxy()
+  registerHostProxy(host)
   ipcMain.on('app:hostPort', (e) => (e.returnValue = identity.port))
   ipcMain.on('app:name', (e) => (e.returnValue = app.getName()))
   ipcMain.on('app:scheme', (e) => (e.returnValue = identity.scheme))

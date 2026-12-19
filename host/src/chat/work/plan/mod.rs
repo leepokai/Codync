@@ -378,29 +378,29 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
 }
 
 /// A message the user writes to plan `task_id` of `bot` (`thread::message`): `/start` starts work from the latest plan
-/// without reaching the agent (answered here); anything else ends the open start card (`changes`, or the option it
-/// names), then goes to the agent as usual (`None`).
-/// `nonce`: the client's, so a `/start` sent twice starts work once.
-pub fn on_message(hub: &Arc<Hub>, bot: &str, task_id: &str, text: &str, nonce: &str) -> Result<Option<Value>> {
+/// without reaching the agent. For other messages, pass the card open on arrival to `send`.
+pub(super) fn on_message(
+    hub: &Arc<Hub>,
+    bot: &str,
+    task_id: &str,
+    expected: Option<&str>,
+    text: &str,
+    nonce: &str,
+    send: impl FnOnce(Option<&str>) -> Result<Value>,
+) -> Result<Value> {
     let Some(task) = plan_task(&hub.store, bot, task_id) else {
-        return Ok(None);
+        return send(None);
     };
+    if expected.is_some() {
+        super::thread::write_target(&task, expected)?;
+    }
     if parse_start(text) {
-        let thread = task.thread.clone().context("the plan thread hasn't started yet")?;
-        if let Some(sent) = Some(nonce).filter(|n| !n.is_empty()).and_then(|n| hub.store.find_by_nonce(&thread, n)) {
-            return Ok(Some(json!({"entry": sent, "reopened": null, "queued": null})));
-        }
-        let data = json!({"text": text.trim(), "status": "sent", "planCommand": "start", "clientNonce": nonce});
-        let entry = hub
-            .add_entry(&Lane::main(&thread), EntryKind::User, hub.store.live_turn(&thread), &data)
-            .ok_or_else(|| anyhow!("couldn't save the message"))?;
-        start::by_command(hub, bot, &task);
-        return Ok(Some(json!({"entry": entry, "reopened": false, "queued": false})));
+        return match start::by_command(hub, bot, task_id, expected, text, nonce)? {
+            Some(receipt) => Ok(receipt),
+            None => send(None),
+        };
     }
-    if let Some(card) = task.start_card.as_deref() {
-        start::typed(hub, bot, task_id, card, text);
-    }
-    Ok(None)
+    send(open_start_card(&hub.store, &task).as_ref().map(|card| card.id.as_str()))
 }
 
 /// The latest plan of plan task `task` of `bot`, or the version asked (`readPlan`): its text with every version listed.

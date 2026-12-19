@@ -53,10 +53,12 @@ public final class AccountStore {
     }
 
     public var onBotUpdated: (@MainActor (BotReference, Bot) -> Void)?
+    /// The bot's computer confirmed it is gone, including after a completed restore.
+    public var onBotDeleted: (@MainActor (BotReference) -> Void)?
     public var onConnected: (@MainActor (BotStore) -> Void)?
     public var onSent: (@MainActor (BotReference, Bot, SendProgress) -> Void)?
-    /// The combined roster changed: a bot came, changed or went, a computer did, or one's catch-up finished.
-    public var onRosterChanged: (@MainActor ([RosterItem]) -> Void)?
+    /// Reports visible roster changes; emptiness is confirmed only when all stores are current and have no bots.
+    public var onRosterChanged: (@MainActor (_ roster: [RosterItem], _ isConfirmedEmpty: Bool) -> Void)?
 
     let cloud: CloudClient?
     private let computerOrder: ComputerOrderStore
@@ -124,6 +126,8 @@ public final class AccountStore {
     /// Computers whose roster may still trail the host: the icon badge goes by their latest alert instead.
     public var computersBehind: Set<ComputerID> { Set(stores.filter { !$0.value.rosterIsCurrent }.keys) }
 
+    public var hasRestoringRoster: Bool { stores.values.contains { $0.restoringRoster != nil } }
+
     public func store(for id: ComputerID) -> BotStore? { stores[id] }
 
     // MARK: computers
@@ -132,7 +136,7 @@ public final class AccountStore {
         saved.removeAll { $0.id == id }
         persist()
         close(id)
-        storage.eraseDraftFiles(id)
+        storage.eraseDrafts(id)
         accessPolls.removeValue(forKey: id)?.cancel()
         setPending(id, nil)
         if selection?.computerId == id { selection = nil }
@@ -424,6 +428,7 @@ public final class AccountStore {
         for poll in accessPolls.values { poll.cancel() }
         accessPolls = [:]
         onBotUpdated = nil
+        onBotDeleted = nil
         onConnected = nil
         onSent = nil
         onRosterChanged = nil
@@ -492,15 +497,17 @@ public final class AccountStore {
         rosterChanged()
     }
 
-    /// The open chat's bot is gone: back to the list, as Android does, not an empty page with no name.
     private func botDeleted(_ botId: String, on computerId: ComputerID, elsewhere: Bool) {
-        guard !retired, let open = selection, open.computerId == computerId, open.botId == botId else { return }
-        selection = nil
-        if elsewhere { Analytics.shared.capture(.openChatBotDeleted) }
+        guard !retired else { return }
+        if let open = selection, open.computerId == computerId, open.botId == botId {
+            selection = nil
+            if elsewhere { Analytics.shared.capture(.openChatBotDeleted) }
+        }
+        onBotDeleted?(BotReference(accountId: accountId, computerId: computerId, botId: botId))
     }
 
     private func rosterChanged() {
-        guard !retired else { return }
-        onRosterChanged?(roster)
+        guard !retired, let onRosterChanged else { return }
+        onRosterChanged(roster, stores.values.allSatisfy { $0.rosterIsCurrent && $0.bots.isEmpty })
     }
 }

@@ -62,6 +62,13 @@ pub enum Cmd {
         entry_id: String,
         text: String,
     },
+    /// Waits for the host's typed plan choice attempt before handling the send.
+    SendWhen {
+        lane: Lane,
+        entry_id: String,
+        text: String,
+        ready: tokio::sync::oneshot::Receiver<()>,
+    },
     /// The user wants a queued message of theirs handled now (`steer`).
     Steer {
         entry_id: String,

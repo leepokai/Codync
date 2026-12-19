@@ -754,6 +754,120 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn paired_device_thread_writes_require_the_expected_target() {
+        use crate::chat::calls::context::tests::bot;
+
+        let hub = temp_hub();
+        let key = paired_phone(&hub).await;
+        let mut phone = Phone::direct(&hub, key);
+        assert!(matches!(phone.hello(&hub, false).await, Out::Msg(v) if v["t"] == "welcome"));
+        let owner = bot("guarded-owner", "Mika", "/tmp");
+        let thread =
+            crate::store::BotConfig { thread_of: Some(owner.id.clone()), ..bot("guarded-thread", "Mika", "/tmp") };
+        hub.store.save_bot(&owner).unwrap();
+        hub.store.save_bot(&thread).unwrap();
+        crate::chat::work::put_working_for_test(&hub.store, &owner.id, &thread.id);
+        let mut actor = hub.attach_bot_for_test(&thread.id);
+        let rev = hub.store.current_rev();
+        let upload_id = uuid::Uuid::new_v4().to_string();
+        let mut upload = json!({"botId": owner.id, "taskId": "i1", "uploadId": upload_id, "name": "test.txt",
+                                "data": "YQ==", "offset": 0, "done": true});
+        let mut send = json!({"botId": owner.id, "taskId": "i1", "text": "Hello", "clientNonce": "test"});
+        for (method, body) in [(api::SEND_TO_EXPECTED_THREAD, &mut send), (api::UPLOAD_TO_EXPECTED_THREAD, &mut upload)]
+        {
+            let missing = phone.call(1, method, body.clone()).await;
+            assert_eq!(missing["err"]["status"], 400, "{method}: {missing}");
+            assert_eq!(missing["err"]["message"], "`expectedThreadId` is required");
+            body["expectedThreadId"] = "unknown".into();
+            let unknown = phone.call(2, method, body.clone()).await;
+            assert_eq!(unknown["err"]["status"], 400, "{method}: {unknown}");
+            assert!(unknown["err"]["message"].as_str().unwrap().contains("changed threads"));
+            body["expectedThreadId"] = json!(thread.id);
+        }
+        assert_eq!(hub.store.current_rev(), rev);
+        assert!(actor.try_recv().is_err());
+        assert!(crate::chat::uploads::resolve(&crate::chat::uploads::root(&thread), &upload_id).is_err());
+
+        let uploaded = phone.call(3, api::UPLOAD_TO_EXPECTED_THREAD, upload).await;
+        assert_eq!(uploaded["ok"]["attachment"]["id"], upload_id, "{uploaded}");
+        send["attachments"] = json!([upload_id]);
+        let sent = phone.call(4, api::SEND_TO_EXPECTED_THREAD, send.clone()).await;
+        assert_eq!(sent["ok"]["entry"]["botId"], thread.id, "{sent}");
+        assert_eq!(sent["ok"]["entry"]["data"]["attachments"][0]["name"], "test.txt");
+        assert!(actor.try_recv().is_ok());
+        let repeat = phone.call(5, api::SEND_TO_EXPECTED_THREAD, send).await;
+        assert_eq!(repeat["ok"]["entry"]["id"], sent["ok"]["entry"]["id"]);
+        assert!(actor.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn paired_device_recall_for_edit_checks_the_thread_before_mailbox_acceptance() {
+        use crate::agent::bot::{Cmd, RecallRefused, RecallVia};
+        use crate::chat::calls::context::tests::bot;
+
+        let hub = temp_hub();
+        let key = paired_phone(&hub).await;
+        let mut phone = Phone::direct(&hub, key);
+        assert!(matches!(phone.hello(&hub, false).await, Out::Msg(v) if v["t"] == "welcome"));
+        let owner = bot("recall-owner", "Mika", "/tmp");
+        let thread =
+            crate::store::BotConfig { thread_of: Some(owner.id.clone()), ..bot("replacement", "Mika", "/tmp") };
+        hub.store.save_bot(&owner).unwrap();
+        hub.store.save_bot(&thread).unwrap();
+        crate::chat::work::put_working_for_test(&hub.store, &owner.id, &thread.id);
+        let (observed, mut commands) = mpsc::unbounded_channel();
+        hub.observe_send_for_test(move |_, bot, cmd| {
+            if matches!(cmd, Cmd::Recall { .. }) {
+                let _ = observed.send(bot.to_owned());
+            }
+        });
+        let body = json!({"botId": owner.id, "taskId": "i1", "entryId": "queued", "via": "key", "draftMerged": true});
+        let method = api::RECALL_QUEUED_FOR_EDIT;
+        let missing = phone.call(1, method, body.clone()).await;
+        assert_eq!(missing["err"]["status"], 400);
+        assert_eq!(missing["err"]["message"], "`expectedThreadId` is required");
+        let mut invalid = body.clone();
+        invalid["expectedThreadId"] = json!(" ");
+        let invalid = phone.call(2, method, invalid).await;
+        assert_eq!(invalid["err"]["status"], 400);
+        assert!(invalid["err"]["message"].as_str().unwrap().contains("non-empty"));
+        let mut moved = body.clone();
+        moved["expectedThreadId"] = json!("original");
+        let moved = phone.call(3, method, moved).await;
+        assert_eq!(moved["err"]["status"], 400);
+        assert!(moved["err"]["message"].as_str().unwrap().contains("changed threads"));
+
+        let mut checked = body.clone();
+        checked["expectedThreadId"] = json!(thread.id);
+        let mut missing_task = checked.clone();
+        missing_task.as_object_mut().unwrap().remove("taskId");
+        let missing_task = phone.call(4, method, missing_task).await;
+        assert_eq!(missing_task["err"]["status"], 400);
+        assert!(missing_task["err"]["message"].as_str().unwrap().contains("requires"));
+        let denied = Caller::Device { key: phone.dk(), scopes: vec![Scope::Screen] };
+        let denied = api::dispatch(&hub, &denied, method, checked.clone()).await.unwrap_err();
+        assert_eq!(api::error_status(&denied).0.as_u16(), 403);
+        assert!(commands.try_recv().is_err(), "no refused request may reach the mailbox");
+
+        let mut actor = hub.attach_bot_for_test(&thread.id);
+        for (method, body) in [(method, checked), ("recallQueued", body)] {
+            let respond = async {
+                let Some(Cmd::Recall { entry_id, ask, reply }) = actor.recv().await else { panic!("expected Recall") };
+                assert_eq!(entry_id, "queued");
+                assert_eq!(ask.via, RecallVia::Key);
+                assert!(ask.draft_merged);
+                reply.send(Err(RecallRefused::Sending)).unwrap();
+            };
+            let (result, ()) =
+                timeout(Duration::from_secs(5), async { tokio::join!(phone.call(5, method, body), respond) })
+                    .await
+                    .expect("the actor answers the recall");
+            assert_eq!(result["ok"], json!({"refused": "sending"}));
+            assert_eq!(commands.try_recv().unwrap(), thread.id);
+        }
+    }
+
+    #[tokio::test]
     async fn pair_hello_without_a_code_is_refused_before_any_crypto() {
         let hub = temp_hub();
         let (tx, incoming) = mpsc::channel(4);

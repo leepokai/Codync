@@ -92,6 +92,13 @@ export type AnalyticsEvent =
   | { event: 'composer_pageup_scrolled_chat' }
   /** A draft came back without `files` of its files (0: none of the kept files could be read). */
   | { event: 'draft_files_restore_failed'; files: number }
+  | { event: 'library_title_revision_regressed' }
+  | { event: 'artifact_offline_export_used' }
+  | { event: 'thread_send_retained_after_cursor' }
+  | { event: 'thread_send_reply_superseded_by_removal' }
+  | { event: 'thread_recall_recovered_after_reconnect' }
+  | { event: 'restored_thread_draft_delivery_blocked' }
+  | { event: 'moved_thread_edit_opened' }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */
@@ -169,6 +176,14 @@ export type AnalyticsEvent =
   | { event: 'whats_new_shown' }
   /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
   | { event: 'island_composition_reset' }
+  | { event: 'island_stale_away_reply_blocked' }
+  | { event: 'island_replayed_completion_confirmed' }
+  | { event: 'island_queued_reply_expired' }
+  | { event: 'island_removed_completion_discarded' }
+  | { event: 'island_buffered_hide_completion_discarded' }
+  | { event: 'island_direct_failure_retained' }
+  | { event: 'island_removed_direct_failure_discarded' }
+  | { event: 'stale_bot_removed_after_deletion' }
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
   | { event: 'message_copied'; part: 'selection' | 'whole' }
   | { event: 'panel_split'; on: boolean }

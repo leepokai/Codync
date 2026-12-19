@@ -7,6 +7,14 @@ use super::{After, App, Entry, Focus, Item, Msg, TraceMode, Width, copy, group};
 use crate::analytics::reported::Reported;
 
 impl App {
+    pub(super) fn go_to_bot(&mut self, id: &str) -> bool {
+        if self.keep_thread_overlays() {
+            return false;
+        }
+        self.select(id);
+        true
+    }
+
     /// `bot`'s chat on screen with the keys, at its newest message, `pick` picked (an entry's id).
     pub(in crate::tui) fn show_chat(&mut self, bot: &str, pick: Option<String>) {
         self.select(bot);

@@ -25,6 +25,7 @@ import time
 
 STARTED = time.time()
 NAME = sys.argv[1]
+LOG_DIR = os.getenv("CODYNC_TEST_PLAN_LOG_DIR", ".")
 if os.path.exists(f"{NAME}.nostart"):
     sys.exit("Error: Authentication required")
 LIMIT = {
@@ -56,9 +57,13 @@ for line in sys.stdin:
     method, params = message.get("method"), message.get("params") or {}
     if "id" not in message or method is None:
         continue
-    with open(f"{NAME}.jsonl", "a", encoding="utf-8") as log:
+    with open(os.path.join(LOG_DIR, f"{NAME}.jsonl"), "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params}) + "\n")
     if method == "initialize":
+        while os.path.exists(f"{NAME}.hold-init"):
+            time.sleep(0.01)
+        if os.path.exists(f"{NAME}.fail-init"):
+            sys.exit(1)
         # Both ways to reopen a session, like codex-acp; only `session/load` is answered, as the host should prefer it.
         capabilities = {"loadSession": True, "sessionCapabilities": {"resume": {}}}
         send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": capabilities}})

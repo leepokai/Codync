@@ -137,6 +137,28 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case fallbackReordered(via: ReorderVia)
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     case needsYouOpened(NeedsYouTarget)
+    case chatHistoryPageDiscardedAfterReset
+    case chatPageRestoreReset
+    case chatStreamRestoreRestart
+    case libraryTitleRevisionRegressed
+    case botRosterPrunedAfterRestore
+    case botLiveActivityEndDeferredForRestore
+    case threadSendHistoryObservationReset
+    case threadSendReplyDiscardedAfterReset
+    case threadSendReceiptRevoked
+    case threadSendReplySupersededByRemoval
+    case threadRecallSettledPendingSend
+    case threadRecallRecoveredAfterReconnect
+    case threadEditSendRecoveredAfterReconnect
+    case archivedThreadComposerRecovered
+    case threadEditOutboxRestored
+    case threadEditOutboxReceiptRecovered
+    case movedThreadEditOpened
+    case restoredThreadDraftDeliveryBlocked
+    case threadResendAfterRemoval
+    case threadEditResendAfterFailure
+    case threadHistoryAheadOfHello
+    case threadResendUnsupported
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
     case outsideThreadOpened(OutsideThread)
     /// A plan thread's plan was shown (its sheet, or another version picked in it): which version, never its text.
@@ -516,6 +538,28 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .routineRunsShown: "routine_runs_shown"
         case .fallbackReordered: "fallback_reordered"
         case .needsYouOpened: "needs_you_opened"
+        case .chatHistoryPageDiscardedAfterReset: "chat_history_page_discarded_after_reset"
+        case .chatPageRestoreReset: "chat_page_restore_reset"
+        case .chatStreamRestoreRestart: "chat_stream_restore_restart"
+        case .libraryTitleRevisionRegressed: "library_title_revision_regressed"
+        case .botRosterPrunedAfterRestore: "bot_roster_pruned_after_restore"
+        case .botLiveActivityEndDeferredForRestore: "bot_live_activity_end_deferred_for_restore"
+        case .threadSendHistoryObservationReset: "thread_send_history_observation_reset"
+        case .threadSendReplyDiscardedAfterReset: "thread_send_reply_discarded_after_reset"
+        case .threadSendReceiptRevoked: "thread_send_receipt_revoked"
+        case .threadSendReplySupersededByRemoval: "thread_send_reply_superseded_by_removal"
+        case .threadRecallSettledPendingSend: "thread_recall_settled_pending_send"
+        case .threadRecallRecoveredAfterReconnect: "thread_recall_recovered_after_reconnect"
+        case .threadEditSendRecoveredAfterReconnect: "thread_edit_send_recovered_after_reconnect"
+        case .archivedThreadComposerRecovered: "archived_thread_composer_recovered"
+        case .threadEditOutboxRestored: "thread_edit_outbox_restored"
+        case .threadEditOutboxReceiptRecovered: "thread_edit_outbox_receipt_recovered"
+        case .movedThreadEditOpened: "moved_thread_edit_opened"
+        case .restoredThreadDraftDeliveryBlocked: "restored_thread_draft_delivery_blocked"
+        case .threadResendAfterRemoval: "thread_resend_after_removal"
+        case .threadEditResendAfterFailure: "thread_edit_resend_after_failure"
+        case .threadHistoryAheadOfHello: "thread_history_ahead_of_hello"
+        case .threadResendUnsupported: "thread_resend_unsupported"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planLinkOpened: "plan_link_opened"
         case .planViewed: "plan_viewed"
@@ -546,13 +590,21 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return p
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened, .openChatBotDeleted,
-             .detailsPageOutOfView, .composerCameraOpened: return [:]
+             .detailsPageOutOfView, .libraryTitleRevisionRegressed, .composerCameraOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found),
              let .conversationOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
+        case .chatHistoryPageDiscardedAfterReset, .chatPageRestoreReset, .chatStreamRestoreRestart, .botRosterPrunedAfterRestore,
+             .botLiveActivityEndDeferredForRestore, .threadSendHistoryObservationReset,
+             .threadSendReplyDiscardedAfterReset, .threadSendReceiptRevoked,
+             .threadSendReplySupersededByRemoval, .threadRecallSettledPendingSend, .threadRecallRecoveredAfterReconnect,
+             .threadEditSendRecoveredAfterReconnect, .archivedThreadComposerRecovered, .threadEditOutboxRestored,
+             .threadEditOutboxReceiptRecovered, .movedThreadEditOpened, .restoredThreadDraftDeliveryBlocked,
+             .threadResendAfterRemoval, .threadEditResendAfterFailure, .threadHistoryAheadOfHello,
+             .threadResendUnsupported: return [:]
         case let .planViewed(version): return ["version": .int(version)]
         case let .planUnavailable(reason, at): return ["reason": .string(reason), "at": .string(at.rawValue)]
         case let .routineNoticeOpened(count): return ["count": .int(count)]

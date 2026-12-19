@@ -47,6 +47,7 @@ pub use fields::{handoff_fields, name_fields};
 pub use gear::{Gear, GearRow};
 pub use gear_mcp::{Mcp, McpState, ago};
 pub use icons::icon_fields;
+pub(in crate::tui) use library::ArtifactExports;
 pub use library::{ArtifactTitles, LibraryItem};
 pub use login_keys::KeyImport;
 pub(in crate::tui) use market::{choice_label, missing_runtime};
@@ -65,7 +66,9 @@ pub use pages::Page;
 pub use plan::{PlanFetched, PlanLink, PlanRead, PlanSheet};
 pub use scroll::Scroll;
 pub use skill::SkillSheet;
+pub(super) use threads::ThreadNavigationBlock;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
+pub(in crate::tui) use threads::{MovedThreadDraft, ThreadDraft, ThreadDraftKey, ThreadEdit};
 pub use when::complete_zone;
 pub use work::{CutIn, DetailRow, DetailSection, Offers, WorkAct, giving_way};
 pub(in crate::tui) use workflow_edit::{Lane, step_rows};
@@ -113,7 +116,11 @@ pub enum Reply {
     FollowUpCancelled(String),
     RoutineSaved,
     /// A bot's Library (`library {botId}`).
-    Library(String),
+    Library {
+        bot: String,
+        epoch: u64,
+        connection: Option<u64>,
+    },
     /// What an agent brings on its own (`agentGear`), for its sign-in sheet.
     Gear(String),
     /// What one login of an agent brings in MCP servers (`agentMcp`): the agent and the login asked for.
@@ -122,13 +129,30 @@ pub enum Reply {
     Webhook,
     /// A voice call's own messages, by call id.
     CallEntries(String),
-    /// A thread's transcript (`threadEntries`), by thread id.
-    ThreadEntries(String),
-    /// `readPlan` for a plan thread's sheet, by the plan's task id.
+    ThreadEntries {
+        bot: String,
+        thread: String,
+        epoch: u64,
+        connection: u64,
+    },
+    ThreadSent {
+        request: uuid::Uuid,
+        epoch: u64,
+        connection: Option<u64>,
+    },
+    ThreadSendChecked {
+        request: uuid::Uuid,
+        epoch: u64,
+        connection: u64,
+    },
+    ThreadDraftChecked {
+        request: uuid::Uuid,
+        epoch: u64,
+        connection: u64,
+        recalled: bool,
+    },
+    /// `readPlan` for a plan thread’s sheet, by the plan’s task id.
     Plan(String),
-    /// `send` to a task's thread (the task's id; its thread may change meanwhile): its draft leaves the composer once
-    /// the host has the message.
-    ThreadSent(String),
     /// A registry page: the search it lists and the cursor it was asked at (`None`: the first page).
     Registry {
         search: String,
@@ -437,11 +461,12 @@ impl App {
 
     /// `f` while a download runs: stops it.
     fn cancel_download(&mut self) -> bool {
-        let running = self.download.take().is_some();
-        if running {
+        if let Some(job) = self.download.take() {
+            self.finish_artifact_export(&job.id);
             self.flash("Download cancelled · f retries");
+            return true;
         }
-        running
+        false
     }
 
     /// Saves a message's files, or its artifact, to Downloads.

@@ -46,6 +46,16 @@ test('a closed thread keeps only the messages that never reached it', () => {
   assert.deepEqual(unsentEntries(held).map((e) => e.id), ['local-n1', 'local-n2'], 'the host\'s entries and a deleted one go')
 })
 
+test('a removed host row and its older live copy leave the local thread send retryable', () => {
+  const local: Entry = { ...entry(localEntryId('n1'), Number.MAX_SAFE_INTEGER, 0), kind: 'user',
+    data: { text: 'hello', status: 'failed', clientNonce: 'n1' } }
+  const live: Entry = { ...entry('e9', 2, 9), kind: 'user', data: { text: 'hello', clientNonce: 'n1' } }
+  const removed: Entry = { ...live, rev: 10, data: { ...live.data, removed: true } }
+  assert.deepEqual(mergeThreadEntries([local], [removed]), [removed, local])
+  assert.deepEqual(mergeThreadEntries([removed, local], [live]), [removed, local])
+  assert.deepEqual(mergeThreadEntries([removed, local], [{ ...live, rev: 11 }]), [{ ...live, rev: 11 }])
+})
+
 const same = (s: string) => s
 const line = (data: Entry['data']) => toldLine({ ...entry('a', 1, 1), kind: 'user', data: { text: 'hi', ...data } }, same)
 

@@ -61,6 +61,38 @@ class MirrorDatabaseTest {
         assertTrue(mirror.icons().isEmpty())
     }
 
+    @Test fun theReplayedHelloReportsARestoredDatabase() {
+        val hello = MirrorEvent.Hello("same-host", 20, JsonObject(emptyMap()), null)
+        assertFalse(mirror.apply(hello))
+        mirror.apply(MirrorEvent.EntryChanged(entry(20)))
+
+        assertEquals(MirrorReset.Other, mirror.apply(listOf(hello.copy(rev = 7), MirrorEvent.EntryChanged(entry(7, "from backup")))))
+        assertEquals("from backup", mirror.snapshot().entries.single().text)
+        assertFalse(mirror.apply(hello.copy(rev = 7)))
+    }
+
+    @Test fun theAcceptedPageFloorSurvivesReopeningWithoutMovingTheCursor() {
+        val hello = MirrorEvent.Hello("same-host", 90, JsonObject(emptyMap()), null)
+        mirror.setStamp(hello.hostId, "schema 8")
+        mirror.apply(MirrorEvent.BotChanged(Bot("bot", "Bot", rev = 50)))
+        val beforePage = mirror.checkpoint()
+        mirror.receiveHistory("bot", listOf(entry(91)), complete = true)
+        assertEquals("an older hello from a healthy stream does not rewind a newer page", MirrorReset.None,
+            mirror.apply(listOf(hello), beforePage.historyRevision))
+        mirror.close()
+        mirror = MirrorDatabase(context, directory, computer)
+        assertEquals(50L, mirror.revision())
+        assertTrue(mirror.historyComplete("bot"))
+        mirror.save(PendingSend("unsent", "bot", text = "message", createdAt = 1))
+        assertEquals(MirrorReset.ChatPageRestore, mirror.apply(listOf(hello)))
+        val restored = mirror.snapshot()
+        assertEquals(0L, restored.rev)
+        assertTrue(restored.entries.isEmpty())
+        assertEquals("unsent", restored.pending.single().nonce)
+        assertFalse(mirror.historyComplete("bot"))
+        assertFalse(mirror.apply(hello))
+    }
+
     @Test fun rpcRepliesAndHelloCannotCheckpointPastUnseenEvents() {
         mirror.apply(MirrorEvent.Hello("database", 100, JsonObject(emptyMap()), null))
         mirror.receive(listOf(entry(90)))
@@ -110,7 +142,7 @@ class MirrorDatabaseTest {
         assertFalse(mirror.setStamp("old", "schema 7"))
         mirror.apply(MirrorEvent.EntryChanged(entry(9)))
         mirror.save(PendingSend("unsent", "bot", text = "message", createdAt = 1))
-        mirror.finishHistory("bot")
+        mirror.receiveHistory("bot", emptyList(), complete = true)
         assertFalse(mirror.setStamp("old", "schema 7"))
         assertEquals(1, mirror.snapshot().entries.size)
         // The new host removed "message": the catch-up from 0 brings only what it still has.

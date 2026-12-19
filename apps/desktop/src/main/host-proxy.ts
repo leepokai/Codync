@@ -1,6 +1,7 @@
 import { app, ipcMain, type WebContents } from 'electron'
 import type { CallError } from '../shared/ipc'
 import { noteHostAnswer } from './analytics'
+import { baseURL, type HostController } from './host-controller'
 import { streamStamp } from './stream-stamp'
 
 // Loopback HTTP + SSE for the renderer. The host has no CORS (it's a loopback API for local
@@ -40,10 +41,7 @@ async function call(baseURL: string, token: string, method: string, body: unknow
     } catch {}
     throw { status: res.status, message } satisfies CallError
   }
-  const value: unknown = text ? JSON.parse(text) : {}
-  // The main process keeps the analytics setting and host id for when there's no host (`host_setup_failed`).
-  noteHostAnswer(baseURL, method, value)
-  return value
+  return text ? JSON.parse(text) as unknown : {}
 }
 
 function close(key: string) {
@@ -110,13 +108,20 @@ function stream(sender: WebContents, id: string, url: string, token: string) {
   })()
 }
 
-export function registerHostProxy() {
-  ipcMain.handle('host:call', (_e, baseURL: string, token: string, method: string, body: unknown, timeoutMs: number) =>
-    call(baseURL, token, method, body, timeoutMs).then(
-      (value) => ({ ok: true, value }),
+export function registerHostProxy(host: HostController) {
+  let settingRevision = 0
+  ipcMain.handle('host:call', (_e, url: string, token: string, method: string, body: unknown, timeoutMs: number) => {
+    const revision = settingRevision
+    return call(url, token, method, body, timeoutMs).then(
+      (value) => {
+        if (url === baseURL && method === 'setAnalytics') settingRevision++
+        // A hello already in flight must not undo a newer local setting.
+        noteHostAnswer(host, url, method, value, method === 'hello' && revision !== settingRevision)
+        return { ok: true, value }
+      },
       (error: CallError) => ({ ok: false, error }),
-    ),
-  )
+    )
+  })
   ipcMain.on('host:stream:open', (e, id: string, url: string, token: string) => stream(e.sender, id, url, token))
   ipcMain.on('host:stream:close', (e, id: string) => close(`${e.sender.id}:${id}`))
   app.on('render-process-gone', (_e, contents) => closePage(contents))

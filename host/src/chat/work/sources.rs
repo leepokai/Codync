@@ -325,15 +325,27 @@ fn routine_result(hub: &Hub, bot: &str, task: &Task, run: &str) -> Result<()> {
         }
         (_, _, Some(Err(why))) => (Run::Failed, Some(routines::did_not_finish(why)), None),
     };
-    if let Some(text) = &text {
+    let reply = if let Some(text) = &text {
         let line = hub.store.entry(&routines::notice_id(run));
         let turn = line.map_or_else(|| hub.store.max_turn(bot), |line| line.turn);
         let data = json!({"text": text, "final": true, "author": bot});
         // Once: a host restart between this and the run's saved outcome sends the result again.
-        hub.add_entry_once(&routines::reply_id(run), &Lane::main(bot), EntryKind::Agent, turn, &data)?;
-    }
+        let (reply, inserted) =
+            hub.add_entry_once(&routines::reply_id(run), &Lane::main(bot), EntryKind::Agent, turn, &data)?;
+        Some((reply.id, inserted))
+    } else {
+        None
+    };
     let ran = routines::Ran { timed_out: task.failure == Some(Failure::TimedOut), thread: task.thread.as_deref() };
-    hub.routines.complete(hub, run, status, detail, text, &ran)
+    let saved_status = hub.routines.complete(hub, run, status, detail, text, &ran)?;
+    if let Some((reply, inserted)) = reply {
+        if saved_status == Run::Succeeded {
+            hub.set_runtime(bot, |runtime| runtime.completion_reply_id = Some(reply));
+        } else if inserted {
+            analytics::capture(hub, Event::RoutineCompletionPreviewSuppressed, serde_json::Map::new());
+        }
+    }
+    Ok(())
 }
 
 /// Try again on an ended `task` that isn't the bot's own: a routine runs again, as a new run and a new task.
@@ -369,7 +381,9 @@ pub(super) fn settle_runs(hub: &Arc<Hub>) {
             hub.routines.unbox(&hub.store, &run)
         } else {
             let ran = routines::Ran { timed_out: false, thread: None };
-            hub.routines.complete(hub, &run, routines::Status::Interrupted, Some(super::CUT_OFF.into()), None, &ran)
+            hub.routines
+                .complete(hub, &run, routines::Status::Interrupted, Some(super::CUT_OFF.into()), None, &ran)
+                .map(|_| ())
         };
         if let Err(error) = settled {
             host_error!(hub, "couldn't settle a routine run the box lost", error: &error, run);
@@ -444,6 +458,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_routine_report_only_sets_a_completion_id_for_a_succeeded_run() {
+        use super::super::Outcome;
+        use crate::chat::calls::context::tests::{bot, hub};
+        use std::time::Duration;
+
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).unwrap();
+        let routine = json!({"id": "r", "botId": "b1", "name": "Check", "instruction": "x", "triggers": [],
+            "enabled": true, "createdAt": 0, "updatedAt": 0, "nextRuns": [], "webhookKey": "k", "deleted": false});
+        let runs = ["success", "interrupted"].map(|id| {
+            json!({"id": id, "routineId": "r", "botId": "b1",
+            "status": "pending", "createdAt": 0, "event": null, "boxed": true})
+        });
+        hub.store.kv_set("routines.v1", &json!({"routines": [routine], "runs": runs}).to_string()).unwrap();
+        hub.routines.restore(&hub.store).unwrap();
+
+        for (run, status) in [("success", "succeeded"), ("interrupted", "interrupted")] {
+            let mut task = Task {
+                source: Source::Routine { id: "r".into(), run: run.into() },
+                ..Task::waiting("Check", "", None, None, 0)
+            };
+            assert!(matches!(begin(&hub, "b1", &mut task).unwrap(), Begin::Go));
+            task.status = Status::Working;
+            task.thread = Some("t1".into());
+            put(&hub, "b1", task).unwrap();
+            let text = format!("Report from {run}");
+            let task = tasks::change(&hub, "b1", |tasks| Ok(end(tasks, "t1", Outcome::Done(Some(text.clone())))))
+                .unwrap()
+                .unwrap();
+            if run == "interrupted" {
+                // Startup can see the resumed task end before its report reaches the routine.
+                settle_runs(&hub);
+            }
+            ended(&hub, "b1", &task);
+
+            let notice = hub.store.entry(&routines::notice_id(run)).unwrap();
+            let reply = hub.store.entry(&routines::reply_id(run)).unwrap();
+            assert_eq!((reply.turn, &reply.data["text"]), (notice.turn, &json!(text)));
+            assert!(notice.rev < reply.rev);
+            let saved = json!(hub.routines.run(run).unwrap());
+            assert_eq!(saved["status"], status);
+            assert!(deliver(&hub, "b1", &task));
+            assert_eq!(hub.store.entry(&reply.id).unwrap().rev, reply.rev, "replay keeps the same reply");
+            assert_eq!(json!(hub.routines.run(run).unwrap()), saved, "replay keeps the saved outcome");
+            assert_eq!(hub.bot_value_for_test("b1")["completionReplyId"], routines::reply_id("success"), "{run}");
+        }
+        let events = hub.analytics.take_events();
+        let suppressed = events.iter().filter(|event| event["event"] == "routine_completion_preview_suppressed");
+        assert_eq!(suppressed.count(), 1, "only the first conflicting reply counts");
+
+        routines::start(&hub);
+        let failure = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(notice) = hub.store.entry("routine-result-interrupted") {
+                    break notice;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the interrupted run still publishes its failure notice");
+        assert!(failure.data["text"].as_str().unwrap().contains(super::super::CUT_OFF));
+    }
+
+    #[tokio::test]
     async fn a_runs_result_notes_what_the_user_wrote_to_it_while_it_ran() {
         let hub = crate::chat::calls::context::tests::hub();
         hub.store.save_bot(&crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp")).expect("saved");
@@ -468,6 +547,11 @@ mod tests {
         let posted = hub.store.entry(&routines::reply_id("run")).expect("its result in the chat");
         let text = posted.data["text"].as_str().unwrap_or_default();
         assert!(text.ends_with("Three new issues.") && text.contains("> skip staging"), "{text}");
+        let stored: serde_json::Value =
+            serde_json::from_str(&hub.store.kv_read("routines.v1").expect("read").expect("state")).expect("json");
+        assert_eq!(stored["runs"][0]["status"], "succeeded");
+        assert_eq!(stored["runs"][0]["result"], text, "the notification keeps the same result until publication");
+        assert_eq!(stored["runs"][0]["reportPending"], true);
     }
 
     #[test]

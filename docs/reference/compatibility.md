@@ -1,6 +1,6 @@
 # Client and host compatibility
 
-Clients (iPhone, desktop app on macOS, Linux and Windows, terminal client) and the host update on
+Clients (iPhone, Android, desktop app on macOS, Linux and Windows, terminal client) and the host update on
 different schedules: the iPhone app waits for App Review, the desktop app and standalone hosts
 update when their owner (or the automatic updater, on by default for hosts that update themselves) installs a release. Any client can
 meet an older or a newer host.
@@ -83,6 +83,15 @@ Files in a message to a thread add only: `taskId` on `upload` and `readUpload`, 
 `taskId`, and `work[].talkFiles`. A host from before it sends no `talkFiles`, so a newer app shows no + (and takes no
 drop or paste) in a thread's box; an app from before it never attaches there. It raises no floor.
 
+Task writes can carry an optional `expectedThreadId` on `send` and `upload`. A host that supports it checks the
+task's thread before writing, including for archived tasks. Clients that omit it continue to write by task ID.
+Older hosts ignore the field and can write to the task's current thread even when the client supplied a different
+one. Desktop, iPhone, Android and the terminal use `sendToExpectedThread` for Resend and for sending a
+recalled thread edit, and `uploadToExpectedThread` for each file chunk in those sends. These methods enforce the
+original thread during the write and use the same caller permissions as `send` and `upload`. If the Host lacks
+these methods or refuses the target, the app keeps the text and files it holds. Ordinary new sends still
+use the original methods. A restored edit checks its original before writing.
+
 Apps older than 2.39.0 don't read `removed`: a queued message taken back on a newer client (`unqueue`) stays in their
 chat as *Not sent — stopped*. Nothing breaks and the message never went out, so it raises no floor.
 
@@ -91,8 +100,12 @@ refuses the save with "a bot has at most 3 fallbacks", which the settings form s
 kept, so nothing is dropped unseen; an older app on a newer host shows and saves every step it gets, only its + stops at
 three. It raises no floor.
 
-`recallQueued` (2.59.1) is a new method: clients show Edit on a queued message only on a host at 2.59.1 or newer, and
-the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, `recalled`. It raises no floor.
+`recallQueued` (2.59.1) serves chat Edit and older apps. Desktop, iPhone, Android and the terminal use
+`recallQueuedForEdit` for thread Edit and for taking back an original that a restore put back in the queue.
+The method requires `botId`, `taskId` and `expectedThreadId`. The host checks the current thread before asking
+its actor to recall the message. The permissions and reply are the same as for `recallQueued`, including
+the `removed` tombstone with its `recalled` timestamp on success. An older host returns `unknown method`
+before changing the queue, and the app asks for a host update. The method is an additive change.
 
 `recallStopped` (2.63.0) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.63.0
 or newer (older: ↑ keeps its old meaning). The entries it takes back are a rewind's. It raises no floor.
@@ -215,6 +228,10 @@ floor. `null` fields match any type. Not covered: subtrees that depend on the ma
 than the code (`backends`, `screen`, `urls`, `usage`, including asynchronous usage events), fields the sample turn doesn't produce
 (replies, group chats, routines and other method responses), and what the host
 accepts in requests. Changes there still follow the rule by review.
+
+On a `bot` event, optional top-level `completionPublished` is true only when that live event
+publishes the reply named by `bot.completionReplyId`. Catch-up and metadata changes send false
+even when their bot row still names a reply. Older hosts omit the flag.
 
 ## Floor history
 

@@ -1,5 +1,7 @@
 import Foundation
 
+public struct ThreadWriteLinkChanged: Error {}
+
 // MARK: calls and streams
 
 extension ChannelTransport {
@@ -53,18 +55,25 @@ extension ChannelTransport {
         }
     }
 
-    func perform(_ method: String, body: Data, timeout: TimeInterval) async throws -> Data {
-        try await ready(within: timeout)
+    func threadWriteGeneration() throws -> Int {
+        guard !closed, case .ready = state, let link, link.sealer != nil else { throw ThreadWriteLinkChanged() }
+        return link.generation
+    }
+
+    func perform(_ method: String, body: Data, timeout: TimeInterval, threadWriteLink: Int? = nil) async throws -> Data {
+        if threadWriteLink == nil { try await ready(within: timeout) }
         let b: Any = body.isEmpty ? NSNull() : try JSONSerialization.jsonObject(with: body, options: .fragmentsAllowed)
         let id = nextId()
         let payload = try JSONSerialization.data(withJSONObject: ["id": id, "m": method, "b": b] as [String: Any])
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Data, Error>) in
-                calls[id] = c
                 do {
+                    if let threadWriteLink, try threadWriteGeneration() != threadWriteLink { throw ThreadWriteLinkChanged() }
+                    calls[id] = c
                     try sendInner(payload)
                 } catch {
-                    calls.removeValue(forKey: id)?.resume(throwing: error)
+                    calls.removeValue(forKey: id)
+                    c.resume(throwing: error)
                     return
                 }
                 Task {

@@ -10,6 +10,15 @@ use crate::analytics::reported::{ConnectFailure, ConnectOutcome, ConnectorFrom, 
 
 impl App {
     pub(in crate::tui) fn on_sheet_reply(&mut self, r: Reply, res: Result<Value, String>) {
+        if let Reply::Library { epoch, .. }
+        | Reply::ThreadEntries { epoch, .. }
+        | Reply::ThreadSent { epoch, .. }
+        | Reply::ThreadSendChecked { epoch, .. }
+        | Reply::ThreadDraftChecked { epoch, .. } = &r
+            && !self.accepts_mirror_reply(*epoch)
+        {
+            return;
+        }
         let v = match res {
             Ok(v) => v,
             Err(e) => {
@@ -81,9 +90,17 @@ impl App {
             Reply::CallEntries(call) => {
                 self.call_entries.insert(call, entries_of(&v));
             }
-            Reply::ThreadEntries(thread) => self.thread_fetched(&thread, Ok(&v)),
+            Reply::ThreadEntries { bot, thread, connection, .. } => {
+                self.thread_fetched(&bot, &thread, connection, Ok(&v));
+            }
+            Reply::ThreadSent { request, connection, .. } => self.thread_sent(request, connection, Ok(&v)),
+            Reply::ThreadSendChecked { request, connection, .. } => {
+                self.thread_send_checked(request, connection, Ok(&v));
+            }
+            Reply::ThreadDraftChecked { request, connection, recalled, .. } => {
+                self.thread_draft_checked(request, connection, recalled, Ok(&v));
+            }
             Reply::Plan(task) => self.plan_read(&task, Ok(&v)),
-            Reply::ThreadSent(task) => self.thread_sent(&task, Ok(())),
             Reply::DevServerLogs(id) => {
                 let text = v["text"].as_str().unwrap_or_default().to_owned();
                 self.dev_server_logs(&id, Ok(text));
@@ -111,7 +128,7 @@ impl App {
             }
             Reply::OlderThreads(bot, asked) => self.older_threads(&bot, asked, Some(&v)),
             Reply::FindThread { bot, task, asked } => self.thread_looked_for(&bot, &task, asked, &v),
-            Reply::Library(bot) => self.library_loaded(&bot, v["items"].as_array().map_or(&[], Vec::as_slice)),
+            Reply::Library { bot, connection, .. } => self.library_loaded(&bot, connection, &v),
             Reply::Gear(backend) => {
                 let lists = super::gear::GearLists {
                     skills: super::gear::items(&v["skills"]),
@@ -398,9 +415,17 @@ impl App {
                 self.unfolded.retain(|id| !lines.contains(id));
                 self.flash(&e);
             }
-            Reply::ThreadEntries(thread) => self.thread_fetched(thread, Err(e)),
+            Reply::ThreadEntries { bot, thread, connection, .. } => {
+                self.thread_fetched(bot, thread, *connection, Err(&e));
+            }
+            Reply::ThreadSent { request, connection, .. } => self.thread_sent(*request, *connection, Err(e)),
+            Reply::ThreadSendChecked { request, connection, .. } => {
+                self.thread_send_checked(*request, *connection, Err(&e));
+            }
+            Reply::ThreadDraftChecked { request, connection, recalled, .. } => {
+                self.thread_draft_checked(*request, *connection, *recalled, Err(&e));
+            }
             Reply::Plan(task) => self.plan_read(task, Err(&e)),
-            Reply::ThreadSent(task) => self.thread_sent(task, Err(e)),
             Reply::DevServerLogs(id) => self.dev_server_logs(id, Err(e)),
             Reply::SkillDetails(id) => {
                 for o in &mut self.overlays {
@@ -411,7 +436,7 @@ impl App {
                     }
                 }
             }
-            Reply::Library(bot) => {
+            Reply::Library { bot, .. } => {
                 for o in &mut self.overlays {
                     if let Overlay::Library(l) = o
                         && l.bot == *bot
@@ -507,7 +532,7 @@ impl App {
                     calls.push(("routines", json!({"botId": l.bot}), After::Sheet(Reply::Routines(l.bot.clone()))));
                 }
                 Overlay::Library(l) => {
-                    calls.push(("library", json!({"botId": l.bot}), After::Sheet(Reply::Library(l.bot.clone()))));
+                    calls.push(("library", json!({"botId": l.bot}), After::Sheet(self.library_reply(&l.bot))));
                 }
                 Overlay::Gear(gear) => gear_ids.push(gear.backend.clone()),
                 Overlay::Market(_) | Overlay::Form(_) => {

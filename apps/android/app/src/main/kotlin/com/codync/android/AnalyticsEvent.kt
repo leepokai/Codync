@@ -61,6 +61,24 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("chats" to JsonPrimitive(chats), "paged" to JsonPrimitive(paged))
     }
     data object ComputerFoundOnNetwork : AnalyticsEvent("computer_found_on_network")
+    data object ChatHistoryPageDiscardedAfterReset : AnalyticsEvent("chat_history_page_discarded_after_reset")
+    data object ChatPageRestoreReset : AnalyticsEvent("chat_page_restore_reset")
+    data object LibraryTitleRevisionRegressed : AnalyticsEvent("library_title_revision_regressed")
+    data object ArtifactOfflineExportUsed : AnalyticsEvent("artifact_offline_export_used")
+    data object ThreadSendHistoryObservationReset : AnalyticsEvent("thread_send_history_observation_reset")
+    data object ThreadSendReplyDiscardedAfterReset : AnalyticsEvent("thread_send_reply_discarded_after_reset")
+    data object ThreadSendReceiptRevoked : AnalyticsEvent("thread_send_receipt_revoked")
+    data object ThreadSendReplySupersededByRemoval : AnalyticsEvent("thread_send_reply_superseded_by_removal")
+    data object ThreadRecallSettledPendingSend : AnalyticsEvent("thread_recall_settled_pending_send")
+    data object ThreadRecallRecoveredAfterReconnect : AnalyticsEvent("thread_recall_recovered_after_reconnect")
+    data object ThreadEditOutboxRestored : AnalyticsEvent("thread_edit_outbox_restored")
+    data object ThreadEditSendRecoveredAfterReconnect : AnalyticsEvent("thread_edit_send_recovered_after_reconnect")
+    data object MovedThreadEditOpened : AnalyticsEvent("moved_thread_edit_opened")
+    data object ThreadEditOlderHostSettledPendingSend : AnalyticsEvent("thread_edit_older_host_settled_pending_send")
+    data object RestoredThreadDraftDeliveryBlocked : AnalyticsEvent("restored_thread_draft_delivery_blocked")
+    data object ThreadResendAfterRemoval : AnalyticsEvent("thread_resend_after_removal")
+    data object ThreadEditResendAfterFailure : AnalyticsEvent("thread_edit_resend_after_failure")
+    data object ThreadHistoryAheadOfHello : AnalyticsEvent("thread_history_ahead_of_hello")
     /** A computer turned this app's channel version away (iOS `channelVersionRefused`): which side has to update. */
     data class ChannelVersionRefused(val needs: UpdateSide) : AnalyticsEvent("channel_version_refused") {
         override val properties get() = mapOf("needs" to needs.json)
@@ -362,6 +380,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {
         override val properties get() = mapOf("target" to target.json)
     }
+    data object NeedsYouHistoryReset : AnalyticsEvent("needs_you_history_reset")
+    data object ThreadApprovalHistoryInterrupted : AnalyticsEvent("thread_approval_history_interrupted")
     /** A row of a bot's threads outside its seats was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
      *  group chat. */
     data class OutsideThreadOpened(val kind: OutsideThreadKind) : AnalyticsEvent("outside_thread_opened") {

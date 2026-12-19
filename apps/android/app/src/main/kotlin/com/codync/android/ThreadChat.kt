@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -115,16 +117,16 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     if (task == null) return
     val threadId = task.thread
     val live = task.status.live
+    val needsYou = task.status == WorkStatus.NeedsYou
     val online = state.actualConnection is LinkState.Ready
     ReadsInstalledSkills(state, store)
-    var loaded by remember(threadId) { mutableStateOf(threadId == null) }
-    var error by remember(threadId) { mutableStateOf<String?>(null) }
+    var loaded by remember(store, bot.id, threadId, state.threadHistoryEpoch) { mutableStateOf(threadId == null) }
+    var error by remember(store, bot.id, threadId, state.threadHistoryEpoch) { mutableStateOf<String?>(null) }
     var attempt by remember(threadId) { mutableIntStateOf(0) }
-    // Read again when the link comes back (its catch-up carries no thread entries), when its hello says another host
-    // version (the transcript is asked for by it) and when the thread's turn ends (its last rows).
-    LaunchedEffect(threadId, attempt, online, state.hello?.text("version"), live) {
+    // Read again after reconnecting, restoring history, or the thread's turn ending.
+    LaunchedEffect(store, bot.id, threadId, attempt, online, state.hello?.text("version"), live, state.threadHistoryEpoch, state.threadRetrySync()) {
         if (threadId == null) return@LaunchedEffect
-        try { store.loadThread(bot.id, threadId); loaded = true; error = null }
+        try { store.loadThread(bot.id, threadId, onLoaded = { loaded = true; error = null }) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { error = failure.message ?: "Couldn't complete the action." }
     }
@@ -154,23 +156,25 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         store.showThread(threadId)
         onDispose { store.hideThread(threadId) }
     }
-    // What it put in the bot's chat, and the card it waits on, maybe further back than the rows loaded.
-    val needsYou = task.status == WorkStatus.NeedsYou
-    // Again once the chat's own paging (or the app's loading) ends: [holdChat] doesn't start while it runs.
-    // Again as its tab shows once more: a chat opened on the Bots tab meanwhile took its place in memory.
-    var held by remember(bot.id, needsYou, onScreen) { mutableStateOf(false) }
-    LaunchedEffect(bot.id, needsYou, onScreen, state.loading, historyKey(bot.id) in state.busy) { if (onScreen && !held) held = store.holdChat(bot.id, task.takeIf { needsYou }) }
-    val all = state.threadEntries[threadId].orEmpty()
+    LaunchedEffect(store, bot.id, task.id, onScreen) {
+        if (onScreen) store.holdChat(bot.id, task.id)
+    }
+    val all = state.visibleThreadEntries(bot.id, taskId, threadId)
     val thread = threadTranscript(all)
     // As in a chat: while the thread's turn runs, what the user wrote waits over the composer, not among the rows.
     val queued = thread.queue(live)
-    val items = threadChatItems(all, state.entries.filter { it.botId == bot.id }, threadId, state.threadSends[taskId].orEmpty(), live)
+    val items = threadChatItems(all, state.entries.filter { it.botId == bot.id }, threadId, state.visibleThreadSends(bot.id, taskId, threadId), live)
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     var confirming by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<WorkQuestion?>(null) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     var showingUsage by remember { mutableStateOf(false) }
+    var reviewingEdits by remember(store, bot.id, taskId, threadId) { mutableStateOf<MovedThreadEditScope?>(null) }
+    val recovery = threadId?.takeIf { online && onScreen }?.let { state.movedThreadEditScope(bot.id, taskId, it) }
+    val movedEdits = recovery?.let(state::movedThreadEdits).orEmpty()
+    val reviewing = reviewingEdits?.takeIf { it == recovery && movedEdits.isNotEmpty() }
+    LaunchedEffect(reviewing) { if (reviewing == null) reviewingEdits = null }
     // The plan sheet, on a version (null: the latest).
     var planShown by remember { mutableStateOf<PlanOpen?>(null) }
     var headerHeight by remember { mutableIntStateOf(0) }
@@ -215,7 +219,11 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
-            ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }
+            if (movedEdits.isNotEmpty()) MovedThreadEditNotice {
+                reviewingEdits = recovery
+                Analytics.capture(AnalyticsEvent.MovedThreadEditOpened)
+            }
+            ThreadFooter(bot, task, state, store, threadId, queued, online) { confirming = true }
         }
     }) {
             // In the thread's own chat, the "Work · <title>" line under its cards says nothing new (iOS `WorkThreadLine`).
@@ -239,7 +247,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                             is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, addFallback, openArtifact, rewind) {
                                 planShown = PlanOpen(it)
                             }
-                            is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
+                            is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.retryThreadSend(taskId, item.send) },
                                 discard = { store.discardThreadSend(taskId, item.send.nonce) })
                             is ChatItem.Conversation -> ConversationLinkRow(bot.id, item.entries, state, store)
                         }
@@ -259,31 +267,82 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     WorkQuestionDialogs(question) { question = null }
     NameDialog(naming, "Thread name", { naming = null })
     CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state) }
+    CodyncSheet(reviewing != null, { reviewingEdits = null }) {
+        if (reviewing != null) MovedThreadEditsSheet(reviewing, movedEdits, store)
+    }
     CodyncSheet(planShown, { planShown = null }) { PlanSheet(bot.id, task.id, it.version, task.planDoc?.version, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
 }
 
+@Composable private fun MovedThreadEditNotice(open: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(Modifier.testTag("moved-thread-edit").plainButton(action = open).padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Symbol("doc.text", size = 15.dp, tint = Palette.secondary)
+            Text(tr("Draft kept"), style = Type.footnote, color = Palette.secondary)
+        }
+    }
+}
+
+private data class MovedEditFile(val nonce: String, val key: String)
+
+@Composable private fun MovedThreadEditsSheet(scope: MovedThreadEditScope, drafts: List<ComposerDraft>, store: AppStore) {
+    var deleting by remember(scope) { mutableStateOf<String?>(null) }
+    var sharing by remember(scope) { mutableStateOf<MovedEditFile?>(null) }
+    var shareFailed by remember(scope) { mutableStateOf(false) }
+    LaunchedEffect(scope, sharing) {
+        val request = sharing ?: return@LaunchedEffect
+        try { store.shareMovedThreadEditFile(scope, request.nonce, request.key) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { shareFailed = true }
+        finally { sharing = null }
+    }
+    Column(Modifier.fillMaxSize()) {
+        ModalHeader("Draft kept")
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            for (draft in drafts) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (draft.text.isNotEmpty()) SelectionContainer { Text(draft.text, style = Type.body, color = Palette.text) }
+                for (file in draft.files) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(file.name, Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary)
+                    val request = MovedEditFile(draft.nonce, file.key)
+                    if (sharing == request) Spinner(20.dp)
+                    else IconButton(translator()("Share") + " " + file.name, "square.and.arrow.up", enabled = sharing == null) { sharing = request }
+                }
+                IconButton("Delete", "trash") { deleting = draft.nonce }
+            }
+        }
+    }
+    val nonce = deleting?.takeIf { id -> drafts.any { it.nonce == id } }
+    ConfirmationDialog("Discard the draft and its attachments?", nonce != null, { deleting = null }) {
+        listOfNotNull(nonce?.let { DialogAction("Delete", destructive = true) { store.discardMovedThreadEdit(scope, it) } })
+    }
+    NoticeDialog("Couldn't read this file", shareFailed, { shareFailed = false })
+}
+
 /**
- * Under the thread: what its agent runs in the background, then the chat's composer writing to it ([talks]), with the
+ * Under the thread: what its agent runs in the background, then the chat's composer writing to it, with the
  * agent it runs on and where it works; else, for a routine's run or another bot's request, why it is read only, and Stop
  * while it runs. [stop] asks first.
  */
-@Composable private fun ThreadFooter(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
+@Composable private fun ThreadFooter(bot: Bot, task: WorkTask, state: AppState, store: AppStore, threadId: String?, queued: List<Entry>,
     online: Boolean, stop: () -> Unit) = Column {
     BackgroundCapsule(task)
-    ThreadBox(bot, task, state, store, talks, queued, online, stop)
+    ThreadBox(bot, task, state, store, threadId, queued, online, stop)
 }
 
-@Composable private fun ThreadBox(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
+@Composable private fun ThreadBox(bot: Bot, task: WorkTask, state: AppState, store: AppStore, threadId: String?, queued: List<Entry>,
     online: Boolean, stop: () -> Unit) {
     val live = task.status.live
     val readOnly = readOnlyLine(task, state.routineRunsTalk)
     val draftKey = threadDraftKey(bot.id, task.id)
-    if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
+    if (task.talk && threadId != null) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, edit = { store.recallQueued(it, draftKey, bot.id, task.id) },
         working = live, stop = stop,
-        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
+        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear ->
+        store.sendToThread(bot.id, task.id, threadId, draftKey, message, onQueued = clear)
+    }
     else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         Text(tr(readOnly), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
@@ -344,7 +403,9 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
     val own = listOfNotNull(thread.told) + thread.hidingQueue(live)
     val shown = if (threadId == null) own else sharing(own, chat.filterNot { it.isRemoved }, threadId)
     // A send whose message arrived shows as that message, wherever it is (waiting above the composer too).
-    return chatItems(shown.filter { it.isChat }, sends.filter { send -> entries.none { it.clientNonce == send.nonce } })
+    return chatItems(shown.filter { it.isChat }, sends.filter { send ->
+        entries.none { it.confirmsThreadSend(send.expectedThreadId ?: threadId, send.nonce) }
+    })
 }
 
 /**

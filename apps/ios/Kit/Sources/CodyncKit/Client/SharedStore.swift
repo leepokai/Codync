@@ -2,6 +2,14 @@ import CryptoKit
 import Foundation
 import os
 
+public struct SavedThreadEditProof: Codable, Equatable, Sendable {
+    public let source: ThreadDraftRecall
+    public var repaired: [String: String]?
+    public var removed: [String: String] = [:]
+
+    public init(source: ThreadDraftRecall) { self.source = source }
+}
+
 private let log = Logger(subsystem: "com.pokai.Codync", category: "Account")
 
 /// Values shared between the app, its widgets and its notification extension through the App Group,
@@ -10,6 +18,9 @@ public enum SharedStore {
     public static let appGroup = AppEnvironment.current.appGroup
     /// The APNs push relay (relay/ in this repo).
     public static let relayURL = "https://push.codync.dev"
+
+    package static let recalledThreadSendPrefix = "/recalled-thread-send/"
+    package static let movedThreadRecallPrefix = recalledThreadSendPrefix + "moved-recall/"
 
     /// The App Group's shared defaults, read by the app, its widgets and its notification extension alike.
     public static var defaults: UserDefaults { UserDefaults(suiteName: appGroup) ?? .standard }
@@ -49,7 +60,8 @@ public enum SharedStore {
             self.suite = suite
         }
 
-        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "composerDraftFiles", "computerOrder", "shortcutLeadComputer",
+        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "composerDraftFiles",
+                                        "composerDraftRecalls", "threadEditRetries", "threadEditProofs", "computerOrder", "shortcutLeadComputer",
                                         "shareRecipients"]
         /// One key per computer (`pushedWaiting.<id>`), so the app and the notification extension never write over
         /// each other's: each sets or removes only its own.
@@ -106,6 +118,20 @@ public enum SharedStore {
             get { read([ComputerID: [String: [SavedDraftFile]]].self, "composerDraftFiles") ?? [:] }
             nonmutating set { write(newValue, "composerDraftFiles") }
         }
+        public var composerDraftRecalls: [ComputerID: [String: [ThreadDraftRecall]]] {
+            get { read([ComputerID: [String: [ThreadDraftRecall]]].self, "composerDraftRecalls") ?? [:] }
+            nonmutating set { write(newValue, "composerDraftRecalls") }
+        }
+
+        public var threadEditRetries: [ComputerID: [String: SavedThreadEditRetry]] {
+            get { read([ComputerID: [String: SavedThreadEditRetry]].self, "threadEditRetries") ?? [:] }
+            nonmutating set { write(newValue, "threadEditRetries") }
+        }
+
+        public var threadEditProofs: [ComputerID: [String: SavedThreadEditProof]] {
+            get { read([ComputerID: [String: SavedThreadEditProof]].self, "threadEditProofs") ?? [:] }
+            nonmutating set { write(newValue, "threadEditProofs") }
+        }
 
         /// Where the copies of a computer's draft files are: in the caches, which iOS may empty when space runs short
         /// (the draft then comes back without them).
@@ -114,9 +140,19 @@ public enum SharedStore {
         }
         fileprivate static var draftFilesRoot: URL { URL.cachesDirectory.appending(path: "codync-draft-files") }
 
-        /// A forgotten computer's draft files, references and copies.
-        public func eraseDraftFiles(_ computer: ComputerID) {
+        /// A forgotten computer's draft files and edits tied to its Host.
+        public func eraseDrafts(_ computer: ComputerID) {
+            if let drafts = composerDrafts[computer] {
+                let recalls = composerDraftRecalls[computer]
+                // Older moved recalls may have been saved without a recall index.
+                composerDrafts[computer] = drafts.filter { key, _ in
+                    recalls?[key] == nil && !key.hasPrefix(SharedStore.movedThreadRecallPrefix)
+                }
+            }
             composerDraftFiles[computer] = nil
+            composerDraftRecalls[computer] = nil
+            threadEditRetries[computer] = nil
+            threadEditProofs[computer] = nil
             try? FileManager.default.removeItem(at: draftFilesFolder(computer))
         }
 

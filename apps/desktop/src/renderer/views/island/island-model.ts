@@ -1,8 +1,9 @@
 import {
-  FINISHED_MS, focusOf, inTurn, isActive, islandFrame, islandMode, islandRect, othersOf, stopsDictation, transitions,
-  type IslandBot, type IslandNotice, type IslandPermission, type IslandScreen, type IslandSummary, type IslandTab,
+  FINISHED_MS, focusOf, inTurn, isActive, islandFrame, islandMode, islandRect, nextTurnStates, othersOf, stopsDictation, transitions,
+  type BotTurnState, type IslandBot, type IslandNotice, type IslandPermission, type IslandScreen, type IslandSummary, type IslandTab,
 } from '@shared/island'
 import { VOICE_SHORTCUT_KEYS, type VoiceKey, type VoiceShortcut } from '@shared/voice-shortcut'
+import { parseRef } from '../../lib/bot-ref'
 import { Observable } from '../../lib/observable'
 import { pref, prefs } from '../../lib/prefs'
 import { Dictation } from '../chat/dictation'
@@ -18,13 +19,14 @@ export const PINNED_LEAVE_MS = 10_000
 /** Set once the voice input shortcut has been used; until then the message field shows how. */
 const voiceShortcutUsed = pref('islandVoiceShortcutUsed', false)
 
+type QueuedNotice = { notice: IslandNotice; expiresAt?: number }
+
 /** The island window's state: the chat window's summary, the pointer, the header's tab and what was put off. */
 export class IslandModel extends Observable {
   summary: IslandSummary = { bots: [], permissions: [], usage: [] }
   screen: IslandScreen = { notch: null }
   open = false
   tab: IslandTab = 'auto'
-  notice: IslandNotice | null = null
   /** Counting down to fold after the pointer left a pinned island. */
   closing = false
   /** The bot the message field writes to. */
@@ -41,7 +43,9 @@ export class IslandModel extends Observable {
   private pinned = false
   private hovering = false
   private deferred = new Set<string>()
-  private statuses: Map<string, string> | null = null
+  private activeNotice: QueuedNotice | undefined
+  private pendingNotices: QueuedNotice[] = []
+  private turnStates: Map<string, BotTurnState> | null = null
   private hoverTimer: ReturnType<typeof setTimeout> | undefined
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
   private shape = { width: 0, height: 0 }
@@ -95,6 +99,10 @@ export class IslandModel extends Observable {
 
   get activeCount() {
     return this.summary.bots.filter(isActive).length
+  }
+
+  get notice(): IslandNotice | null {
+    return this.activeNotice?.notice ?? null
   }
 
   bot(ref: string | null) {
@@ -196,9 +204,30 @@ export class IslandModel extends Observable {
     this.close()
   }
 
-  dismissNotice() {
-    clearTimeout(this.noticeTimer)
-    this.update(() => (this.notice = null))
+  openNotice(notice: IslandNotice) {
+    if (this.notice === notice && this.available(notice)) this.openBot(notice.roomRef ?? notice.ref)
+  }
+
+  dismissNotice(notice = this.notice) {
+    if (notice !== this.notice) return
+    this.update(() => this.showNextNotice())
+  }
+
+  private available(notice: IslandNotice) {
+    const bot = this.bot(notice.ref)
+    if (!bot) return false
+    if (notice.replyId !== undefined && bot.hiddenCompletionIds?.includes(notice.replyId)) return false
+    if (this.completionRemoved(notice) || this.directFailureRemoved(notice)) return false
+    if (notice.roomRef) return this.summary.roomRefs?.includes(notice.roomRef) ?? bot.roomFailures?.some((failure) => failure.roomRef === notice.roomRef) ?? false
+    return notice.kind === 'finished' || notice.entryId != null || !inTurn(bot.chat)
+  }
+
+  private completionRemoved(notice: IslandNotice) {
+    return notice.replyId !== undefined && this.bot(notice.ref)?.removedCompletionIds?.includes(notice.replyId)
+  }
+
+  private directFailureRemoved(notice: IslandNotice) {
+    return notice.entryId !== undefined && this.bot(notice.ref)?.removedDirectFailureIds?.includes(notice.entryId)
   }
 
   close() {
@@ -235,25 +264,88 @@ export class IslandModel extends Observable {
   }
 
   private apply(summary: IslandSummary) {
-    const changes = this.statuses ? transitions(this.statuses, summary.bots) : []
-    this.statuses = new Map(summary.bots.map((b) => [b.ref, b.chat]))
+    const reset = new Set<string>()
+    for (const [id, epoch] of Object.entries(summary.mirrorEpochs ?? {})) {
+      const previous = this.summary.mirrorEpochs?.[id]
+      if (previous !== undefined && previous !== epoch) reset.add(id)
+    }
+    const fromReset = (ref: string) => reset.size > 0 && reset.has(parseRef(ref)?.computerId ?? '')
+    const before = this.turnStates
+    if (before && reset.size) {
+      for (const ref of before.keys()) if (fromReset(ref)) before.delete(ref)
+    }
+    const changes = before ? transitions(before, summary.bots) : []
+    this.turnStates = nextTurnStates(before, summary.bots)
     this.update(() => {
       this.summary = summary
       // Answered and expired cards leave the put-off set.
       for (const id of this.deferred) if (!summary.permissions.some((p) => p.entryId === id)) this.deferred.delete(id)
-      // A failed bot that works again no longer needs the notice.
-      const shown = this.notice ? summary.bots.find((b) => b.ref === this.notice?.ref) : undefined
-      if (shown && inTurn(shown.chat)) this.notice = null
-      const next = changes.at(-1)
-      if (next) this.showNotice(next)
+      const now = Date.now()
+      const incoming: QueuedNotice[] = changes.reverse().filter((notice) => this.available(notice))
+        .map((notice) => ({ notice, expiresAt: notice.kind === 'finished' ? now + FINISHED_MS : undefined }))
+      const discardedHideGroups = new Set<string[]>()
+      const stillAvailable = ({ notice, expiresAt }: QueuedNotice, queued: boolean) => {
+        if (fromReset(notice.ref)) return false
+        if (expiresAt !== undefined && expiresAt <= now) {
+          if (queued) window.codync.island.track({ event: 'island_queued_reply_expired' })
+          return false
+        }
+        if (this.completionRemoved(notice)) {
+          window.codync.island.track({ event: 'island_removed_completion_discarded' })
+          return false
+        }
+        if (this.directFailureRemoved(notice)) {
+          window.codync.island.track({ event: 'island_removed_direct_failure_discarded' })
+          return false
+        }
+        const available = this.available(notice)
+        const { replyId } = notice
+        if (!available && replyId !== undefined) {
+          const group = this.bot(notice.ref)?.bufferedHideCompletionGroups?.find((ids) => ids.includes(replyId))
+          if (group) discardedHideGroups.add(group)
+        }
+        return available
+      }
+      const active = this.activeNotice && stillAvailable(this.activeNotice, false) ? this.activeNotice : undefined
+      const pending = this.pendingNotices.filter((item) => stillAvailable(item, true))
+      discardedHideGroups.forEach(() => window.codync.island.track({ event: 'island_buffered_hide_completion_discarded' }))
+      if (incoming.length && active && (active.notice.kind === 'finished' || active.notice.roomRef || active.notice.entryId)) {
+        pending.unshift(active)
+      }
+      this.pendingNotices = [...incoming, ...pending]
+      if (incoming.length || !active) this.showNextNotice()
+      if (before && !reset.size) this.reportStaleAwayPreview(before)
     })
   }
 
-  /** Done fades after a moment; failed stays until dismissed. */
-  private showNotice(notice: IslandNotice) {
+  private reportStaleAwayPreview(before: ReadonlyMap<string, BotTurnState>) {
+    // The old Island replaced even an open banner with the last status-only completion in the summary.
+    const bot = this.summary.bots.findLast(({ ref, rosterChat, chat }) => {
+      const previous = before.get(ref)
+      const status = rosterChat ?? chat
+      return (status === 'idle' || status === 'failed') && inTurn(previous?.rosterChat ?? previous?.chat ?? null)
+    })
+    const stale = bot?.staleAwayPreview
+    if (!bot || !stale || stale.fromRev !== before.get(bot.ref)?.awayRev || Date.now() >= stale.expiresAt) return
+    const notice = { kind: 'finished', ref: bot.ref } as const
+    if (islandMode(this.summary, { open: this.open, peek: this.peek, tab: this.tab, deferred: this.deferred, notice }) === 'finished') {
+      window.codync.island.track({ event: 'island_stale_away_reply_blocked' })
+    }
+  }
+
+  private showNextNotice() {
     clearTimeout(this.noticeTimer)
-    this.notice = notice
-    if (notice.kind === 'finished') this.noticeTimer = setTimeout(() => this.update(() => (this.notice = null)), FINISHED_MS)
+    const now = Date.now()
+    let next = this.pendingNotices.shift()
+    while (next?.expiresAt !== undefined && next.expiresAt <= now) {
+      window.codync.island.track({ event: 'island_queued_reply_expired' })
+      next = this.pendingNotices.shift()
+    }
+    this.activeNotice = next
+    if (next?.expiresAt !== undefined) {
+      const { notice, expiresAt } = next
+      this.noticeTimer = setTimeout(() => this.dismissNotice(notice), expiresAt - now)
+    }
   }
 
   private hover(inside: boolean) {

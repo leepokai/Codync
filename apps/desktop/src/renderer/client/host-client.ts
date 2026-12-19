@@ -138,8 +138,8 @@ const channelError = (e: CallError, method: string | null = null) => new HostErr
 export type HostEvent =
   | { type: 'icons'; iconsRevision: number; icons: import('@shared/custom-icons').CustomIcons }
   /** `network` is null from hosts before the network view, `agentSetups` from hosts before background installs. `catchUp` events follow before the live ones (null from hosts before 2.32.0). `workflows` is absent on older hosts. */
-  | { type: 'hello'; hostId: string; rev: number; usage: Usage; screen: ScreenState | null; network: NetworkView | null; agentSetups: AgentSetup[] | null; icons?: import('@shared/custom-icons').CustomIcons; catchUp: number | null; workflows?: boolean }
-  | { type: 'bot'; bot: Bot }
+  | { type: 'hello'; hostId: string; computerId?: string; rev: number; usage: Usage; screen: ScreenState | null; network: NetworkView | null; agentSetups: AgentSetup[] | null; icons?: import('@shared/custom-icons').CustomIcons; catchUp: number | null; workflows?: boolean }
+  | { type: 'bot'; bot: Bot; completionPublished?: boolean }
   /** Live only: a bot is done, needs you or failed (never replayed in a catch-up). */
   | { type: 'alert'; alert: HostAlert }
   | { type: 'botDeleted'; id: string; rev: number }
@@ -194,6 +194,7 @@ export function parseEvent(line: string): HostEvent | null {
       return {
         type,
         hostId: (raw.hostId as string) ?? '',
+        ...(typeof raw.computerId === 'string' && raw.computerId ? { computerId: raw.computerId } : {}),
         rev: (raw.rev as number) ?? 0,
         usage: (raw.usage as Usage) ?? { providers: [] },
         screen: normalizeScreen(raw.screen as ScreenState | undefined),
@@ -207,7 +208,7 @@ export function parseEvent(line: string): HostEvent | null {
       const bot = raw.bot as (Bot & { deleted?: boolean }) | undefined
       if (!bot || typeof bot.id !== 'string') return { type: 'undecodable', kind: 'bot' }
       if (bot.deleted) return { type: 'botDeleted', id: bot.id, rev: bot.rev ?? 0 }
-      return { type, bot: normalizeBot(bot) }
+      return { type, bot: normalizeBot(bot), completionPublished: typeof raw.completionPublished === 'boolean' ? raw.completionPublished : undefined }
     }
     case 'entry': {
       const entry = raw.entry as Entry | undefined
@@ -280,6 +281,12 @@ export function parseEvent(line: string): HostEvent | null {
   }
 }
 
+export interface ThreadUploadTarget {
+  taskId: string
+  expectedThreadId: string
+  guarded?: boolean
+}
+
 /** Typed host calls (host/src/api/); anything else goes through `call`. */
 export class HostClient {
   readFile(entryId: string, fileId: string, offset: number): Promise<{ data: string; size: number }> {
@@ -348,20 +355,25 @@ export class HostClient {
 
   /** One file for a message, in chunks: to `botId`'s chat, or with `taskId` to the thread of that task of the bot's;
    *  with no `botId` (''), for a thread starting without a bot. */
-  async upload(botId: string, uploadId: string, name: string, data: Uint8Array, taskId?: string) {
+  async upload(botId: string, uploadId: string, name: string, data: Uint8Array, thread?: ThreadUploadTarget, checkActive?: () => void) {
+    const { guarded, ...target } = thread ?? {}
+    const method = guarded ? 'uploadToExpectedThread' : 'upload'
     let offset = 0
     do {
+      checkActive?.()
       const end = Math.min(offset + HostClient.uploadChunk, data.length)
-      await this.call('upload', { ...(botId ? { botId } : {}), ...(taskId ? { taskId } : {}), uploadId, name, data: toBase64(data.subarray(offset, end)), offset, done: end === data.length }, 60_000)
+      await this.call(method, { ...(botId ? { botId } : {}), ...target, uploadId, name, data: toBase64(data.subarray(offset, end)), offset, done: end === data.length }, 60_000)
       offset = end
     } while (offset < data.length)
   }
 
-  async readUpload(botId: string, uploadId: string) {
+  async readUpload(botId: string, uploadId: string, checkActive?: () => void) {
     const parts: Uint8Array[] = []
     let size = 0
     for (;;) {
+      checkActive?.()
       const res = await this.call<{ data: string; size: number }>('readUpload', { botId, uploadId, offset: size }, 60_000)
+      checkActive?.()
       const chunk = fromBase64(res.data)
       if (!chunk.length) break
       parts.push(chunk)

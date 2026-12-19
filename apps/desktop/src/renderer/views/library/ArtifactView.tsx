@@ -29,8 +29,9 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
   const artifact = store.artifacts.byId.get(artifactId)
   const html = store.artifacts.html.get(artifactId)
   const failed = store.artifacts.failed.get(artifactId)
-  const newest = artifact?.updatedAt
-  useEffect(() => store.artifacts.load(store.client, botId, artifactId), [store, store.client, botId, artifactId, newest])
+  const newest = artifact?.sha256
+  const connection = store.artifacts.connection
+  useEffect(() => store.artifacts.load(store.client, botId, artifactId), [store, store.client, botId, artifactId, newest, connection])
   useScreenViewed('artifact', artifactId)
   return (
     <div ref={back} tabIndex={-1} className={cameBack ? 'artifact-layer' : 'artifact-layer fade-in'} onKeyDown={(e) => {

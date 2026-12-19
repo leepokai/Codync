@@ -5,6 +5,14 @@ a plan, a comparison, a tracker, a dashboard (Grok Bot's Pages, on the user's ow
 the host keeps it; every app shows it as a card in the chat and opens it full size. A chat's **Library** (Grok Bot's)
 holds everything made or shared there: its artifacts, the files and images the bot shared, and the ones the user sent.
 Asked to change an artifact, the bot publishes it again under the same id, and every open copy shows the new one.
+When the terminal detects a backup restore on reconnect, it reloads the open Library, even if it saw a
+discarded rename only in a Library reply and not yet in the event stream. On the terminal, desktop,
+iPhone, and Android, reconnect catch-up or a fresh Library read can refresh artifact titles and their
+cards when the restored host's event cursor has already caught up.
+The terminal, desktop, iPhone, and Android can export a loaded copy offline when it matches the
+known version. When the terminal receives a new title for the same verified HTML, it uses that
+title on offline exports. Android also checks the publish time on the card that opened the viewer.
+Reconnecting refreshes artifact details before exporting updated HTML.
 
 ## Bots
 

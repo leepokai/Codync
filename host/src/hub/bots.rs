@@ -272,7 +272,7 @@ impl Hub {
                 let rev = self.store.delete_bot(id)?;
                 // No client ever listed a thread bot, so none hears it go.
                 if !crate::store::is_side_id(id) {
-                    let deleted = json!({"type": "bot", "rev": rev, "bot": {"id": id, "deleted": true, "rev": rev}});
+                    let deleted = Self::bot_event(&json!({"id": id, "deleted": true, "rev": rev}), false);
                     let _ = self.events.send(deleted);
                 }
             }

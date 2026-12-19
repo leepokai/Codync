@@ -7,6 +7,7 @@ import { RecordingPill } from '../../components/RecordingPill'
 import { Dialog, Sheet, usePresence } from '../../components/Overlay'
 import { VoiceChatSettingsView } from '../settings/VoiceChatSettingsView'
 import { HStack, VStack } from '../../components/Stack'
+import { Text } from '../../components/Text'
 import { useModel } from '../../lib/observable'
 import type { OutgoingFile } from '../../store/outgoing-files'
 import { useTr } from '../../lib/use-language'
@@ -18,7 +19,7 @@ import { replaceOffsets } from './capsule-editor'
 import { BotRunOptions } from './RunOptions'
 import { CommandMenu, MentionMenu, useComposerMenu } from './ComposerMenu'
 import { ComposerAttachment } from './ComposerAttachment'
-import { useComposerFiles } from './use-composer-files'
+import { useComposerFiles, type ComposerFileDraft } from './use-composer-files'
 import { QuoteRow } from './ChatRows'
 import { useDictation } from './dictation-platform'
 import { DictationEngineMenu } from './DictationEngineMenu'
@@ -38,9 +39,9 @@ export interface ThreadBox {
   working: boolean
   /** It takes files with a message too, as the chat does (a thread's first one too, where the host can). */
   files?: boolean
-  /** The key its files are kept by, in place of `draftKey`: a new thread's box keeps them as its bot changes. */
-  keepFiles?: string
-  /** A promise makes the box wait, and keep the words when it fails. */
+  draftFiles?: ComposerFileDraft
+  status?: string
+  /** A promise makes the box wait; a refusal or false keeps the draft. */
   send: (text: string, files: OutgoingFile[]) => void | Promise<unknown>
   stop?: () => void
   /** What the thread runs on, as chips in the box's row (the bot's chat shows its own). */
@@ -98,14 +99,16 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const working = thread ? thread.working : !!bot && isWorkingIn(bot, botId)
   // A thread says itself whether it takes files: one about to start may have no bot yet.
   const canAttach = thread ? !!thread.files : !!bot
-  const attach = useComposerFiles(canAttach, thread?.keepFiles ?? draftKey)
+  const attach = useComposerFiles(canAttach, thread?.draftFiles ?? { owner: store.draftFiles, key: draftKey })
+  const discardEmptyRecall = () => { if (thread) void store.forgetEmptyThreadDraft(draftKey) }
   const files = attach.files
   const empty = !draft.trim() && !files.length
   // A thread's first message waits for the computer's answer (`ThreadBox.send`).
   const [starting, setStarting] = useState(false)
-  /** Why Plan can't run here, shown once the unavailable Plan item is picked (the host's words). */
+  // The host's reason appears when the unavailable Plan item is picked.
   const [planWhy, setPlanWhy] = useState<string | null>(null)
-  const canSend = !empty && !starting && (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
+  const canSend = !empty && !starting && (canAttach || !files.length) &&
+    (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
 
   const members = bot && isGroup(bot) ? store.members(bot) : []
 
@@ -185,16 +188,19 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
     const sent = () => {
       cancelReply?.()
       pasted.current = []
-      setDraft('')
+      if (thread) store.takeRecalledPasted(draftKey)
+      if (drafts.get(draftKey) === draft && draft) setDraft('')
       attach.clear()
       field.current?.focus()
     }
-    const allPasted = [...store.takeRecalledPasted(draftKey), ...pasted.current]
-    if (!thread) store.send(draft, botId, { files, pasted: allPasted, replyTo: reply ?? (about && artifactQuote(about)) })
+    if (!thread) {
+      const allPasted = [...store.takeRecalledPasted(draftKey), ...pasted.current]
+      store.send(draft, botId, { files, pasted: allPasted, replyTo: reply ?? (about && artifactQuote(about)) })
+    }
     const waits = thread?.send(draft, files)
     if (!waits) return sent()
     setStarting(true)
-    void waits.then(sent, () => {}).finally(() => setStarting(false))
+    void waits.then((result) => { if (result !== false) sent() }, () => {}).finally(() => setStarting(false))
   }
   const submitLater = useSubmitAfterRender(submit)
   useVoiceShortcut(dictation, draft, submitLater, () => field.current?.focus())
@@ -222,8 +228,11 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
               </HStack>
             ) : null}
           </ComposerReveal>
+          <ComposerReveal open={!!thread?.status}>
+            <Text as="div" size="footnote" tone="secondary" role="status" className="work-thread-note">{thread?.status}</Text>
+          </ComposerReveal>
           <RecallFlash draftKey={draftKey} />
-          <ComposerFiles files={files} remove={attach.remove} />
+          <ComposerFiles files={files} remove={(id) => { attach.remove(id); discardEmptyRecall() }} />
           <div className="composer-box">
             {/* The field on top; under it a row of what it sends with: files, what the bot runs on, the mic and send /
                 stop / call. */}
@@ -238,6 +247,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
                 const removed = removedCapsule(draft, text, capsules)
                 if (removed) analytics.track({ event: 'skill_chip_removed', place: removed })
                 setDraft(text)
+                if (!text) discardEmptyRecall()
                 setCaret(at)
                 // Starting a command: list the computer's skills again.
                 if (bot && at && slashTrigger(text, at.end)?.query === '') void plugins.refresh()

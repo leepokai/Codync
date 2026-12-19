@@ -18,7 +18,7 @@ impl App {
             shape: n / COLORS.len(),
             field: NewBotField::Name,
             error: None,
-            saving: false,
+            saving: None,
         }));
     }
 
@@ -44,12 +44,13 @@ impl App {
     }
 
     fn create_bot(&mut self, n: &mut NewBot) {
-        if n.saving {
+        if n.saving.is_some() {
             return;
         }
-        n.saving = true;
+        let request = uuid::Uuid::new_v4();
+        n.saving = Some(request);
         n.error = None;
-        self.call("createBot", n.body(), After::Saved);
+        self.call("createBot", n.body(), After::Saved(self.bot_save(request)));
     }
 }
 
@@ -102,21 +103,27 @@ mod tests {
         assert!(body["backend"].is_null(), "the host picks the agent");
         assert!(body["connectors"].is_null() && body["skills"].is_null(), "the host turns every one on");
         let Some(Overlay::NewBot(n)) = app.new_bot_key(n, KeyEvent::from(KeyCode::Enter)) else { panic!("saving") };
-        assert!(n.saving);
+        assert!(n.saving.is_some());
     }
 
     #[tokio::test]
     async fn a_created_bot_opens_and_a_refusal_stays_in_the_dialog() {
         let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type": "hello", "rev": 0, "catchUp": 0})));
         app.new_bot();
+        let request = uuid::Uuid::new_v4();
         if let Some(Overlay::NewBot(n)) = app.overlays.last_mut() {
-            n.saving = true;
+            n.saving = Some(request);
         }
-        app.on_msg(Msg::Reply(After::Saved, Err("No agent".into())));
+        app.on_msg(Msg::Reply(After::Saved(app.bot_save(request)), Err("No agent".into())));
         let n = top(&mut app);
-        assert_eq!((n.saving, n.error.as_deref()), (false, Some("No agent")));
+        assert_eq!((n.saving, n.error.as_deref()), (None, Some("No agent")));
         app.overlays.push(Overlay::NewBot(n));
-        app.on_msg(Msg::Reply(After::Saved, Ok(json!({"bot": {"id": "b", "name": "Rex"}}))));
+        let request = uuid::Uuid::new_v4();
+        if let Some(Overlay::NewBot(n)) = app.overlays.last_mut() {
+            n.saving = Some(request);
+        }
+        app.on_msg(Msg::Reply(After::Saved(app.bot_save(request)), Ok(json!({"bot": {"id": "b", "name": "Rex"}}))));
         assert!(app.overlays.is_empty());
         assert_eq!(app.selected.as_deref(), Some("b"));
         assert!(app.typing);

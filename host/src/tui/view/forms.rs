@@ -703,7 +703,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             put_line(buf, inner.x, by.saturating_sub(u(shown.len() - j)), inner.width, l);
         }
     }
-    let save = if f.saving {
+    let save = if f.saving.is_some() {
         " … Saving "
     } else if app.custom_icons {
         " ↵ Save · ^O Icon "
@@ -845,7 +845,7 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
             t.dim.patch(t.panel),
         );
     }
-    let save = if g.saving {
+    let save = if g.saving.is_some() {
         " … Saving "
     } else if about {
         " ↵ Save "

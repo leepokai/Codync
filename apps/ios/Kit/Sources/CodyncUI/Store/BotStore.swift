@@ -43,11 +43,14 @@ public final class BotStore {
     /// The first catch-up has arrived: everything up to the host's rev when this app connected.
     public internal(set) var caughtUp = false
     var catchUpRev = Int64.max
-    /// This events stream has delivered its whole catch-up; false again as soon as the stream stops or is replaced.
-    var streamCaughtUp = false
+    /// The current events subscription once its hello identifies the host, including during catch-up.
+    var eventStream: UUID?
+    /// The stream that delivered its whole catch-up; nil while it is catching up or has stopped.
+    var historyStream: UUID?
+    var historyLinkGeneration: Int?
     /// Online and caught up on this stream: the roster matches the host, so the icon badge stops using
     /// the computer's alert counts.
-    var rosterIsCurrent: Bool { connection == .online && streamCaughtUp }
+    var rosterIsCurrent: Bool { connection == .online && historyStream != nil }
     /// The `since` this connection's events stream was opened with; the `hello` that opens its
     /// catch-up reads it (after a mirror reset `rev` no longer says what was requested).
     var requestedSince: Int64 = 0
@@ -84,6 +87,15 @@ public final class BotStore {
     public internal(set) var entries: [String: [Entry]] = [:]
     /// Threads' transcripts as they come in, by thread id: never part of a chat, and gone with the thread.
     public internal(set) var threadEntries: [String: [Entry]] = [:]
+    var threadHistoryEpoch = 0
+    @ObservationIgnored var threadHistoryRevision: Int64 = 0
+    @ObservationIgnored var pendingThreadRemovals: [String: ThreadQueueRemoval] = [:]
+    @ObservationIgnored var threadSendEvidence: [String: ThreadSendEvidence] = [:]
+    @ObservationIgnored var threadRecallSends: [String: ThreadRecallSend] = [:]
+    var recalledThreadSends: [String: RecalledThreadSend] = [:]
+    @ObservationIgnored var checkingRecalledThreadReplies: Set<String> = []
+    // Thread removals outlive the transcript while there are sends to settle.
+    @ObservationIgnored var threadSendRemovals: [String: [String: Int64]] = [:]
     /// Ended threads older than the bots' `work` carries, as far as the Threads list paged them (`BotStore+OlderThreads`).
     public internal(set) var olderThreads = OlderThreadList()
     /// Moved on when the older threads start over (a new `hello`, another keep choice): a page asked before is dropped.
@@ -121,15 +133,23 @@ public final class BotStore {
     /// Bots whose older history has been fully paged in.
     public internal(set) var historyComplete: Set<String> = []
     var composerDrafts: [String: String] = [:]
+    @ObservationIgnored var composerDraftRecalls: [String: [ThreadDraftRecall]] = [:]
+    var threadEditProofs: [String: SavedThreadEditProof] = [:]
+    @ObservationIgnored var checkedDraftRecalls: [ThreadDraftRecall: RecalledDraftEvidence] = [:]
+    var submittingThreadDrafts: Set<WorkThread> = []
+    @ObservationIgnored var recalledDraftVersions: [String: UUID] = [:]
     /// Files going out with each draft's next message (`BotStore+DraftFiles`).
     var composerFiles: [String: [OutgoingFile]] = [:]
+    @ObservationIgnored var missingRepairedDraftFiles: [String: [UUID: SavedDraftFile]] = [:]
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
     @ObservationIgnored var composerPasted: [String: [String]] = [:]
     public let fileDownloads = FileDownloads()
     var artifacts = ArtifactCache()
+    var artifactEpoch = 0
     /// The agents' model lists this computer gave (`models(for:)`): a model panel opens on one at once.
     private var modelLists: [AgentLogin: AgentModels] = [:]
-    public var lastError: String?
+    @ObservationIgnored var recalledDraftErrorKey: String?
+    public var lastError: String? { didSet { recalledDraftErrorKey = nil } }
     /// The open conversation (navigation path).
     public var selection: String?
     /// The remote screen viewer (iPhone); `codync://screen` opens it.
@@ -139,8 +159,8 @@ public final class BotStore {
     /// by it.
     public internal(set) var detailsRequest: (botId: String, tab: DetailsTab)?
 
-    /// A task whose card its bot's conversation should bring into view, consumed by it.
-    public internal(set) var cardRequest: (botId: String, task: WorkTask)?
+    /// A task whose card its bot's conversation should bring into view, consumed after its search settles.
+    var cardRequest: CardRequest?
 
     /// A Shortcuts request, consumed by the matching conversation.
     public internal(set) var voiceCallRequest: String?
@@ -167,6 +187,7 @@ public final class BotStore {
     public let storage: SharedStore.Context
     /// Opens a channel to the computer as it is now: its route, and the addresses and keys merged since.
     let makeTransport: @MainActor (Computer) async throws -> any HostTransport
+    let captureAnalytics: @MainActor (AnalyticsEvent) -> Void
     var transport: (any HostTransport)?
     var retired = false
     /// Files of messages not delivered yet (by client nonce), kept for a retry.
@@ -177,10 +198,10 @@ public final class BotStore {
     @ObservationIgnored var pendingSectionMoves: [SectionMove] = []
 
     var rev: Int64 = 0
+    @ObservationIgnored var chatHistoryRevision: Int64 = 0
     var hostId: String?
     var streamTask: Task<Void, Never>?
-    /// Replacing or dropping it clears `streamCaughtUp`: no new stream has caught up yet.
-    var eventsTask: Task<Void, Never>? { didSet { streamCaughtUp = false } }
+    var eventsTask: Task<Void, Never>? { didSet { clearEventStream() } }
     var isActive = true
     /// A call's audio: what the computer tells its voice (`CallCue`), and its end.
     struct VoiceCall {
@@ -197,6 +218,8 @@ public final class BotStore {
     var rewound = false
     /// While everything is fetched again (`refetchAll`): the entries the computer has sent since it began.
     var refetched: Set<String>?
+    /// Before a confirmed restore: bot ids to reconcile after a complete replay from zero.
+    var restoringRoster: Set<String>?
     /// Events stayed undecodable after the rewind.
     var unreadable = false
     /// This app's marketing version, compared with the host's `minApp`.
@@ -226,14 +249,20 @@ public final class BotStore {
 
     init(computer: Computer, storage: SharedStore.Context,
          appVersion: String = AppVersion.current,
+         captureAnalytics: @escaping @MainActor (AnalyticsEvent) -> Void = { Analytics.shared.capture($0) },
          transport: @escaping @MainActor (Computer) async throws -> any HostTransport) {
         self.appVersion = appVersion
         self.computer = computer
         self.storage = storage
+        self.captureAnalytics = captureAnalytics
         makeTransport = transport
         usage = storage.usage[computer.id] ?? Usage()
         composerDrafts = Self.chatDrafts(storage.composerDrafts[computer.id] ?? [:])
-        restoreComposerFiles()
+        composerDraftRecalls = storage.composerDraftRecalls[computer.id] ?? [:]
+        threadEditProofs = storage.threadEditProofs[computer.id] ?? [:]
+        let savedDraftFiles = storage.composerDraftFiles[computer.id] ?? [:]
+        let incomplete = restoreComposerFiles(savedDraftFiles)
+        restoreRecalledThreadOutbox(incomplete: incomplete, savedDraftFiles: savedDraftFiles)
         loadCache()
     }
 

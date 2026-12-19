@@ -2,24 +2,33 @@
 
 use crate::agent::bot::Cmd;
 use crate::analytics;
+use crate::analytics::errors::host_error;
 use crate::chat::work::peer;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Entry, EntryKind, Lane};
-use anyhow::{Result, anyhow};
+use crate::store::{BotConfig, Entry, Lane};
+use anyhow::{Context, Result};
 use serde_json::Value;
+use std::borrow::Borrow;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Posts `data` (the message's text and what it carries) as the user's newest message in `cfg`'s chat and hands it
 /// on: to the bot's agent, or to a group's members.
 pub fn post(hub: &Arc<Hub>, cfg: &BotConfig, data: Value) -> Result<Entry> {
-    let e = save(hub, cfg, data)?;
-    hand_on(hub, cfg, &e)?;
+    let (e, added) = save_once(hub, cfg, data)?;
+    if added {
+        hand_on(hub, cfg, &e)?;
+    }
     Ok(e)
 }
 
 /// [`post`]'s first half, `data` saved as the user's newest message in `cfg`'s chat: for a caller to whom a message
 /// that was never saved differs from one that was saved and not taken.
-pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
+pub fn save(hub: &Hub, cfg: &BotConfig, data: Value) -> Result<Entry> {
+    save_once(hub, cfg, data).map(|(entry, _)| entry)
+}
+
+pub(super) fn save_once(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<(Entry, bool)> {
     // `/side` is answered by a throwaway agent, not a turn of the bot's own: it isn't queued behind one. Only the
     // user's own typing in a bot's or group's chat: what the host, a call or a card passes on (`from`) and a thread's
     // messages (its brief, words that reopen it) are never a command.
@@ -36,21 +45,31 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
     data["status"] = (if cfg.is_group() || aside { "sent" } else { "queued" }).into();
     // An aside takes the turn the chat is on: a new one would read as the running turn to every client.
     let turn = if aside { hub.store.live_turn(&cfg.id) } else { hub.store.max_turn(&cfg.id) + 1 };
-    let e = hub
-        .add_entry(&Lane::main(&cfg.id), EntryKind::User, turn, &data)
-        .ok_or_else(|| anyhow!("couldn't save the message"))?;
+    let received_since = data["mcp"].is_object().then(|| crate::store::now_ms() - crate::chat::work::external::KEPT_MS);
+    let (entry, added) =
+        hub.add_user_entry(&Lane::main(&cfg.id), turn, &data, received_since).context("couldn't save the message")?;
     // Before the turn starts, so its reply lands unread. Not a thread's: a message to one is posted under its box's
     // lock, which marking it seen takes (`work::mark_seen`); the app showing the thread marks it.
-    if !cfg.is_thread()
+    if added
+        && !cfg.is_thread()
         && let Err(error) = hub.mark_read(&cfg.id)
     {
         tracing::warn!(error = format!("{error:#}"), bot = %cfg.id, "couldn't mark bot read after send");
     }
-    Ok(e)
+    Ok((entry, added))
 }
 
 /// [`post`]'s second half: the saved message `e` goes to the bot's agent, or to a group's members.
 pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
+    hand_on_when(hub, cfg, e, None)
+}
+
+pub(super) fn hand_on_when(
+    hub: &Arc<Hub>,
+    cfg: &BotConfig,
+    e: &Entry,
+    ready: Option<tokio::sync::oneshot::Receiver<()>>,
+) -> Result<()> {
     // `/side <question>`: answered off to the side, never as a turn the bot's queue has to run.
     if e.data["side"] == true {
         crate::chat::side::handle(hub, cfg, e);
@@ -68,7 +87,12 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     } else {
         // `/skill …` reaches the agent as "read this skill first"; the chat keeps what was typed.
         let prompt = crate::chat::prompt::of_entry(hub, cfg, e);
-        hub.send_cmd(&cfg.id, Cmd::Send { lane, entry_id: e.id.clone(), text: prompt })?;
+        let entry_id = e.id.clone();
+        let cmd = match ready {
+            Some(ready) => Cmd::SendWhen { lane, entry_id, text: prompt, ready },
+            None => Cmd::Send { lane, entry_id, text: prompt },
+        };
+        hub.send_cmd(&cfg.id, cmd)?;
     }
     Ok(())
 }
@@ -77,19 +101,45 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
 /// turn. Read this early so a message this host posts and queues itself as it starts (a waiting task's opening
 /// message) isn't handed on a second time by [`hand_on_queued`].
 pub fn left_queued(hub: &Hub) -> Vec<Entry> {
-    hub.store.queued_at_start().unwrap_or_else(|error| {
+    let mut queued = hub.store.queued_at_start().unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't read the queued messages");
         Vec::new()
-    })
+    });
+    match hub.store.pending_plan_feedback() {
+        Ok(feedback) => queued.extend(feedback),
+        Err(error) => host_error!(hub, "couldn't recover plan feedback", error = format!("{error:#}")),
+    }
+    queued.sort_unstable_by_key(|e| e.seq);
+    queued
 }
 
 /// At host start, once the bots' actors run: the messages [`left_queued`] read go to their bots again, oldest first,
-/// each behind whatever its bot takes over or resumes. One with no chat to run in (its bot gone, a thread whose task
-/// ended) is marked failed, and a thread that sent it hears so.
-pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
+/// each behind what its bot takes over or resumes. Plan feedback has its own handoff. A message with no chat left to
+/// run in is marked failed, and the thread that sent it hears so.
+pub fn hand_on_queued(hub: &Arc<Hub>, queued: impl IntoIterator<Item = impl Borrow<Entry>>) {
+    let queued: Vec<_> = queued.into_iter().collect();
+    let queued = queued.iter().map(Borrow::<Entry>::borrow);
+    let mut feedback_by_thread = HashMap::<&str, Vec<&Entry>>::new();
+    for entry in queued.clone().filter(|e| e.pending_plan_feedback().is_some()) {
+        feedback_by_thread.entry(&entry.bot_id).or_default().push(entry);
+    }
     for e in queued {
-        let outcome = hand_on_again(hub, &e);
-        if !matches!(outcome, analytics::QueuedRestore::Sent) {
+        if e.is_plan_feedback() {
+            crate::chat::work::restore_plan_feedback(hub, e);
+            continue;
+        }
+        let mut outcome = hand_on_again(hub, e);
+        if matches!(outcome, analytics::QueuedRestore::TaskEnded)
+            && feedback_by_thread.get(e.bot_id.as_str()).is_some_and(|feedback| {
+                feedback.iter().any(|later| later.seq > e.seq && crate::chat::work::reopen_plan_for_queue(hub, later))
+            })
+        {
+            outcome = match hand_on_again(hub, e) {
+                analytics::QueuedRestore::Sent => analytics::QueuedRestore::PlanOrderRecovered,
+                failed => failed,
+            };
+        }
+        if !matches!(outcome, analytics::QueuedRestore::Sent | analytics::QueuedRestore::PlanOrderRecovered) {
             let mut data = e.data.clone();
             data["status"] = "failed".into();
             hub.set_entry(&e.id, &data);
@@ -99,12 +149,15 @@ pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
     }
 }
 
-/// [`hand_on_queued`] for one message.
-fn hand_on_again(hub: &Hub, e: &Entry) -> analytics::QueuedRestore {
+/// [`hand_on_queued`] for one ordinary message.
+fn hand_on_again(hub: &Arc<Hub>, e: &Entry) -> analytics::QueuedRestore {
     let Some(cfg) = hub.store.bot(&e.bot_id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) else {
         return analytics::QueuedRestore::NoBot;
     };
-    if cfg.is_thread() && crate::chat::work::card_task(&hub.store, &cfg).is_none() {
+    if cfg.is_thread()
+        && crate::chat::work::card_task(&hub.store, &cfg).is_none()
+        && !crate::chat::work::reopen_approved_plan_for_queue(hub, &cfg)
+    {
         return analytics::QueuedRestore::TaskEnded;
     }
     let prompt = crate::chat::prompt::of_entry(hub, &cfg, e);
@@ -144,7 +197,10 @@ fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+    use crate::remote::identity::Identity;
+    use crate::store::{EntryKind, Store};
     use serde_json::json;
+    use std::sync::Barrier;
 
     /// A message left queued whose chat can't take it any more (its bot gone, a thread whose task ended, a bot whose
     /// actor doesn't run) doesn't wait for ever: it reads failed, as every queued message did after a restart.
@@ -161,7 +217,7 @@ mod tests {
         };
         let ids = [queued("gone"), queued("thread-1"), queued("b1")];
 
-        hand_on_queued(&hub, left_queued(&hub));
+        hand_on_queued(&hub, left_queued(&hub).iter());
         for id in &ids {
             assert_eq!(hub.store.entry(id).expect("still there").data["status"], "failed", "{id}");
         }
@@ -178,7 +234,74 @@ mod tests {
         let data = json!({"text": "opening", "status": "queued"});
         let id = hub.add_entry(&Lane::main("b1"), EntryKind::User, 1, &data).expect("added").id;
 
-        hand_on_queued(&hub, left);
+        hand_on_queued(&hub, left.iter());
         assert_eq!(hub.store.entry(&id).expect("still there").data["status"], "queued");
+    }
+    #[tokio::test]
+    async fn sends_that_both_missed_the_nonce_check_post_once() {
+        let dir = std::env::temp_dir().join(format!("codync-send-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hub = Hub::new(
+            Store::open(std::path::Path::new(":memory:")).unwrap(),
+            "test".into(),
+            Identity::load_or_create(&dir).unwrap(),
+            "token".into(),
+            0,
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+        let bot = |id: &str| {
+            let cfg =
+                serde_json::from_value(json!({"id": id, "name": id, "cwd": "/tmp", "backend": "custom"})).unwrap();
+            hub.store.save_bot(&cfg).unwrap();
+            cfg
+        };
+        let a = bot("a");
+        let b = bot("b");
+        let mut actor = hub.attach_bot_for_test("a");
+        let mut other_actor = hub.attach_bot_for_test("b");
+        let mut events = hub.events.subscribe();
+        let both_checked = Barrier::new(2);
+        let send =
+            |cfg: &BotConfig, nonce: &str| post(&hub, cfg, json!({"text": "hello", "clientNonce": nonce})).unwrap();
+        let attempt = || {
+            let previous = hub.store.find_by_nonce("a", "same");
+            both_checked.wait();
+            assert!(previous.is_none());
+            send(&a, "same")
+        };
+        let (first, duplicate) = std::thread::scope(|scope| {
+            let first = scope.spawn(attempt);
+            let duplicate = attempt();
+            (first.join().unwrap(), duplicate)
+        });
+        assert_eq!(first.id, duplicate.id);
+        let different = send(&a, "unique");
+        let other = send(&b, "same");
+        let empty = send(&a, "");
+        let also_empty = send(&a, "");
+        assert_ne!(empty.id, also_empty.id);
+        assert_ne!(first.id, other.id);
+
+        let main = [&first.id, &different.id, &empty.id, &also_empty.id];
+        let stored = hub.store.history("a", i64::MAX, 10).unwrap();
+        assert!(stored.iter().map(|e| &e.id).eq(main));
+        let broadcasts = std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|v| v["type"] == "entry")
+            .map(|v| v["entry"]["id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert!(broadcasts.iter().eq([&first.id, &different.id, &other.id, &empty.id, &also_empty.id]));
+        let delivered = std::iter::from_fn(|| actor.try_recv().ok()).filter_map(|cmd| match cmd {
+            Cmd::Send { entry_id, .. } => Some(entry_id),
+            _ => None,
+        });
+        assert!(delivered.eq(main.into_iter().cloned()));
+        assert!(matches!(other_actor.try_recv().unwrap(), Cmd::Send { entry_id, .. } if entry_id == other.id));
+        assert!(other_actor.try_recv().is_err());
+        let legacy = hub
+            .store
+            .insert_entry(&Lane::main("b"), EntryKind::User, 2, &json!({"text": "before", "clientNonce": "legacy"}))
+            .unwrap();
+        assert_eq!(send(&b, "legacy").id, legacy.id);
+        assert!(other_actor.try_recv().is_err());
     }
 }

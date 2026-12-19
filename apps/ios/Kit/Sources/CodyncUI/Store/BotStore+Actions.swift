@@ -14,12 +14,13 @@ extension BotStore {
     /// The client once the link is up. A reconnect in progress, or a cloud computer the relay is waking, is waited
     /// out (headers show it, see `shownConnection`), and an unreachable computer gets one fresh attempt first. A
     /// computer that is off or refusing this device throws at once; so does a wait that outlasts `deadline`.
-    func ready(until deadline: ContinuousClock.Instant = .now + BotStore.actionPatience) async throws -> HostClient {
+    func ready(until deadline: ContinuousClock.Instant = .now + BotStore.actionPatience,
+               requiringEventStream: Bool = false) async throws -> HostClient {
         var counted = false
         var retried = false
         defer { if counted { Motion.animate { waiting -= 1 } } }
         while !retired {
-            if let live { return live }
+            if let live, !requiringEventStream || eventStream != nil { return live }
             switch connection {
             case .online, .connecting: break
             case .computerOffline where isWaking: break
@@ -44,10 +45,11 @@ extension BotStore {
 
     /// Runs `op` once the link is up. With `replay`, only for calls the computer can safely get
     /// twice, a call the link dropped under is tried again after the reconnect.
-    func withLink<T>(replay: Bool = false, _ op: @MainActor (HostClient) async throws -> T) async throws -> T {
+    func withLink<T>(replay: Bool = false, requiringEventStream: Bool = false,
+                     _ op: @MainActor (HostClient) async throws -> T) async throws -> T {
         let deadline = ContinuousClock.now + Self.actionPatience
         while true {
-            let client = try await ready(until: deadline)
+            let client = try await ready(until: deadline, requiringEventStream: requiringEventStream)
             do {
                 return try await op(client)
             } catch let error as HostError where replay && error.isTransient && ContinuousClock.now < deadline {
@@ -187,22 +189,26 @@ extension BotStore {
         answer(entry, "steer") { try await $0.steer(botId: thread?.botId ?? entry.botId, entryId: entry.id, taskId: thread?.taskId) }
     }
 
-    /// Takes back a queued message, which never goes out: gone at once, back if the computer refuses.
+    /// Takes back a queued message. A thread row leaves only when the computer says it was removed.
     public func unqueue(_ entry: Entry, in thread: WorkThread? = nil) {
-        let mark = { (removed: Bool?) in
-            if let thread {
-                var taken = entry
-                taken.data.removed = removed
-                Motion.animate { self.putThreadEntry(taken, thread: thread.threadId) }
-                return
+        if let thread {
+            guard entry.botId == thread.threadId, entry.isQueued, entry.data.removed != true,
+                  !entry.isToldToThread, !entry.id.isEmpty, entry.seq > 0, entry.seq < .max,
+                  let hostId, !hostId.isEmpty else { return }
+            let epoch = threadHistoryEpoch
+            answer(entry, "unqueue", replay: false) { _ in
+                try await self.removeQueuedThreadEntry(entry, in: thread, host: hostId, epoch: epoch)
             }
+            return
+        }
+        let mark = { (removed: Bool?) in
             guard let i = self.entries[entry.botId]?.firstIndex(where: { $0.id == entry.id }) else { return }
             Motion.animate { self.entries[entry.botId]?[i].data.removed = removed }
         }
         mark(true)
         Task {
             await attempt(undo: { mark(nil) }) {
-                try await $0.unqueue(botId: thread?.botId ?? entry.botId, entryId: entry.id, taskId: thread?.taskId)
+                try await $0.unqueue(botId: entry.botId, entryId: entry.id)
             }
         }
     }
@@ -212,24 +218,123 @@ extension BotStore {
     /// quote back to the chat's box (`lastRecall`). Too late or gone, the box stays and the reason shows. Its row's
     /// buttons wait meanwhile. Only this device's box gets it.
     public func recallQueued(_ entry: Entry, in thread: WorkThread? = nil) {
+        guard !retired, answering[entry.id] == nil else { return }
         let key = thread?.draftKey ?? entry.botId
+        let source: ThreadDraftRecall?
+        if let thread {
+            guard entry.botId == thread.threadId, entry.isQueued, !entry.isToldToThread,
+                  !entry.id.isEmpty, entry.seq > 0, entry.seq < Int64.max, let hostId,
+                  !threadDraftBusy(thread),
+                  (composerDraftRecalls[key] ?? []).allSatisfy({ matchesRecallScope($0, thread: thread) }) else { return }
+            source = ThreadDraftRecall(computerId: computer.id, hostId: hostId, thread: thread, entryId: entry.id, seq: entry.seq)
+        } else {
+            source = nil
+        }
         let merged = !composerDraft(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composerFiles(for: key).isEmpty
+        let hold = thread == nil ? nil : holdThreadSendForRecall(entry)
+        let nonce = hold?.nonce
+        let epoch = threadHistoryEpoch
         // Never replayed after a reconnect: the host took it out once, and a second ask answers `gone`.
         answer(entry, "edit", replay: false) { client in
-            let back = try await client.recallQueued(botId: thread?.botId ?? entry.botId, entryId: entry.id,
-                                                     taskId: thread?.taskId, draftMerged: merged)
+            let back: RecallAnswer
+            let reconnected: Bool
+            let moved: Bool
+            let confirmedLink: ThreadWriteLink?
+            if let source {
+                let thread = source.thread
+                @MainActor func checkMirror() throws {
+                    guard !self.retired, self.matchesRecallScope(source, thread: thread),
+                          self.threadHistoryEpoch == epoch else { throw HostError.unreachable }
+                }
+                @MainActor func checkTarget() throws {
+                    guard self.isCurrentDraftTarget(thread),
+                          (self.composerDraftRecalls[key] ?? []).allSatisfy({ self.matchesRecallScope($0, thread: thread) }) else {
+                        throw HostError.unreachable
+                    }
+                }
+                let link = try await self.readyForThreadWrite()
+                try checkMirror()
+                try checkTarget()
+                do {
+                    back = try await self.recallThreadForEdit(thread, entryId: entry.id, draftMerged: merged, link: link)
+                } catch RecalledDraftBlock.hostNeedsUpdate {
+                    if let hold, !hold.previouslyHeld, let local = self.localThreadSend(hold.nonce, thread: thread.threadId) {
+                        self.releaseRefusedThreadRecall(local, nonce: hold.nonce)
+                    }
+                    self.blockRecalledDraft(.hostNeedsUpdate)
+                    return
+                }
+                try checkMirror()
+                // A new stream may confirm the same mirror; its generation is not the reply's identity.
+                let current = try await self.readyForThreadWrite()
+                try checkMirror()
+                moved = self.bots[thread.botId] != nil && !self.isCurrentDraftTarget(thread)
+                if !moved { try checkTarget() }
+                reconnected = current.stream != link.stream
+                confirmedLink = current
+            } else {
+                back = try await client.recallQueued(botId: entry.botId, entryId: entry.id, draftMerged: merged)
+                reconnected = false
+                moved = false
+                confirmedLink = nil
+            }
+            guard !self.retired else { return }
+            let local: Entry? = nonce.flatMap { nonce in
+                guard self.threadRecallSends[nonce]?.entryId == entry.id else { return nil }
+                return self.localThreadSend(nonce, thread: entry.botId)
+            }
+            if !moved, nonce != nil, local == nil { return }
             if let refused = back.refused {
+                if let local, let hold, !hold.previouslyHeld { self.releaseRefusedThreadRecall(local, nonce: hold.nonce) }
                 self.lastError = refused.message
                 return
             }
-            // What was pasted stays marked; the recalled words themselves are the user's own.
-            let pasted = self.composerPasted[key] ?? []
-            self.setComposerDraft(refill(back.text, keeping: self.composerDraft(for: key)), for: key)
-            self.composerPasted[key] = pasted + back.pasted
-            let files = back.files(cached: Self.cachedAttachment)
-            // Before the files already in the box, as its words go before the draft.
-            self.addComposerFiles(files, for: key, first: true)
-            Motion.animate { self.lastRecall = Recall(draftKey: key, reply: thread == nil ? back.replyTo : nil) }
+            if source != nil, !back.hasPayload {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Incomplete recalled draft"))
+            }
+            let keptKey: String?
+            if let source, moved {
+                keptKey = try self.keepMovedThreadRecall(back, source: source, original: entry)
+            } else {
+                keptKey = nil
+                let verifiedOn = reconnected ? nil : confirmedLink?.draftStamp
+                let alreadyInDraft = source.map { self.composerDraftRecalls[key]?.contains($0) == true } ?? false
+                if !alreadyInDraft {
+                    var files = back.files(cached: Self.cachedAttachment)
+                    if let local, let nonce {
+                        files = try self.threadRecallFiles(files, text: back.text, local: local, nonce: nonce)
+                    }
+                    if let source { self.rememberDraftRecall(source, verifiedOn: verifiedOn) }
+                    // What was pasted stays marked; the recalled words themselves are the user's own.
+                    let pasted = self.composerPasted[key] ?? []
+                    self.addComposerFiles(files, for: key, first: true)
+                    self.setComposerDraft(refill(back.text, keeping: self.composerDraft(for: key)), for: key)
+                    self.composerPasted[key] = pasted + back.pasted
+                } else if let source {
+                    self.rememberDraftRecall(source, verifiedOn: verifiedOn)
+                }
+                Motion.animate { self.lastRecall = Recall(draftKey: key, reply: thread == nil ? back.replyTo : nil) }
+            }
+            if let local, let nonce {
+                self.settleThreadRecall(local, nonce: nonce, entryId: entry.id)
+                Analytics.shared.capture(.threadRecallSettledPendingSend)
+            }
+            if reconnected { self.captureAnalytics(.threadRecallRecoveredAfterReconnect) }
+            if let keptKey, let confirmedLink {
+                await self.snapshotMovedThreadRecallFiles(keptKey, link: confirmedLink)
+            }
+        }
+    }
+
+    private func threadRecallFiles(_ files: [OutgoingFile], text: String, local: Entry, nonce: String) throws -> [OutgoingFile] {
+        guard files.count == (local.data.attachments?.count ?? 0),
+              local.data.text?.isEmpty != false || !text.isEmpty else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Incomplete recalled draft"))
+        }
+        let originals = outgoingFiles[nonce] ?? []
+        return files.enumerated().map { index, file in
+            guard file.data.isEmpty, originals.indices.contains(index) else { return file }
+            return OutgoingFile(id: file.id, name: file.name, data: originals[index].data, uploaded: true, size: file.size)
         }
     }
 
@@ -583,7 +688,23 @@ extension BotStore {
 
     /// A thread's transcript, for its page in the details. Never `upsert`ed: a thread's entries stay out of chats.
     public func fetchThreadEntries(_ botId: String, thread: String) async throws -> [Entry] {
-        try await withLink(replay: true) { try await $0.threadEntries(botId: botId, threadId: thread) }
+        let epoch = threadHistoryEpoch
+        let (page, accepted) = try await withLink(replay: true) { client in
+            let stamp = acceptedDraftStamp
+            let generation = historyLinkGeneration
+            let page = try await client.threadEntries(botId: botId, threadId: thread, threadWriteLink: stamp == nil ? nil : generation)
+            if let stamp {
+                guard try await client.threadWriteGeneration() == generation, acceptedDraftStamp == stamp else { throw CancellationError() }
+            }
+            return (page, stamp)
+        }
+        try Task.checkCancellation()
+        guard !retired, epoch == threadHistoryEpoch else { throw CancellationError() }
+        let rows = page.filter { $0.botId == thread && !threadEntryWasRemoved($0) }
+        threadHistoryRevision = max(threadHistoryRevision, rows.map(\.rev).max() ?? 0)
+        observeThreadHistory(rows, thread: thread)
+        if let accepted { reconcileRestoredThreadSends(page, botId: botId, thread: thread, on: accepted) }
+        return rows
     }
 
     /// Has the bot's conversation open its details on `tab` once it is on screen.
@@ -594,29 +715,6 @@ extension BotStore {
         guard let request = detailsRequest, request.botId == botId else { return nil }
         detailsRequest = nil
         return request.tab
-    }
-
-    /// Has the bot's conversation show the card `task` waits on once it is on screen.
-    public func requestCard(of botId: String, task: WorkTask) { cardRequest = (botId, task) }
-
-    /// Consumed once, including when the conversation was already on screen.
-    func takeCardRequest(for botId: String) -> WorkTask? {
-        guard let request = cardRequest, request.botId == botId else { return nil }
-        cardRequest = nil
-        return request.task
-    }
-
-    /// The card in the bot's chat that `task` waits on, read from the computer when this device doesn't hold it
-    /// yet: up to five pages of earlier messages. Nil when it isn't there.
-    public func card(for task: WorkTask, in botId: String) async -> Entry? {
-        // None named (nothing waits in the chat, or an older host): no earlier page holds it.
-        guard task.card != nil else { return nil }
-        for _ in 0..<5 {
-            if let card = chat(botId).card(for: task) { return card }
-            guard canLoadOlder(botId) else { return nil }
-            await loadOlder(botId)
-        }
-        return chat(botId).card(for: task)
     }
 
     /// Stops one working task of the bot's, or all of them (nil).
@@ -764,12 +862,26 @@ extension BotStore {
     /// failed).
     @discardableResult
     public func loadOlder(_ botId: String) async -> Bool {
+        await loadOlder(botId) { !Task.isCancelled }
+    }
+
+    func loadOlder(_ botId: String, whileCurrent: () -> Bool) async -> Bool {
         // Held while everything is fetched again, like `canLoadOlder`.
-        guard let client, refetched == nil, !historyComplete.contains(botId) else { return false }
+        guard whileCurrent(), !retired, let client, refetched == nil, !historyComplete.contains(botId) else { return false }
+        let epoch = threadHistoryEpoch
         let first = chat(botId).first { $0.seq > 0 && $0.seq != Int64.max }?.seq ?? Int64.max
         guard let older = try? await client.history(botId: botId, beforeSeq: first, limit: 100) else { return false }
+        guard epoch == threadHistoryEpoch else {
+            Analytics.shared.capture(.chatHistoryPageDiscardedAfterReset)
+            return false
+        }
+        guard whileCurrent(), !retired, refetched == nil else { return false }
         if older.count < 100 { historyComplete.insert(botId) }
-        for e in older { upsert(e) }
+        for e in older {
+            upsert(e)
+            if !e.id.hasPrefix("local-") { chatHistoryRevision = max(chatHistoryRevision, e.rev) }
+        }
+        if !older.isEmpty { scheduleSave() }
         return !older.isEmpty
     }
 }

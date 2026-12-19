@@ -7,6 +7,8 @@ extension BotStore {
         var stamp: String?
         var hostId: String?
         var rev: Int64
+        var chatHistoryRevision: Int64?
+        var restoringRoster: Set<String>?
         var bots: [Bot]
         var entries: [Entry]
         var icons: [String: CustomIcon]?
@@ -41,6 +43,9 @@ extension BotStore {
         cacheStamp = cache.stamp ?? ""
         hostId = cache.hostId
         rev = cache.rev
+        chatHistoryRevision = cache.chatHistoryRevision ?? 0
+        restoringRoster = cache.restoringRoster
+        if restoringRoster != nil { refetched = [] }
         bots = Dictionary(cache.bots.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         entries = Dictionary(grouping: cache.entries.map(Self.afterRelaunch), by: \.botId)
         applyIcons(cache.icons ?? [:])
@@ -75,9 +80,11 @@ extension BotStore {
         // Saved partway through a refetch, the cache says so: the next launch begins it again.
         let stamp = refetched == nil ? cacheStamp ?? "" : ""
         let (hostId, rev, icons, botThreadStatus, olderThreads) = (hostId, rev, icons, knownBotThreadStatus, olderThreads.shown)
+        let (historyRevision, roster) = (chatHistoryRevision, restoringRoster)
         let url = cacheURL
         BackgroundWrite.enqueue("Save chats") {
-            let cache = Cache(stamp: stamp, hostId: hostId, rev: rev, bots: cachedBots, entries: Self.kept(entries), icons: icons,
+            let cache = Cache(stamp: stamp, hostId: hostId, rev: rev, chatHistoryRevision: historyRevision,
+                              restoringRoster: roster, bots: cachedBots, entries: Self.kept(entries), icons: icons,
                               botThreadStatus: botThreadStatus, olderThreads: olderThreads)
             if let data = try? JSONEncoder().encode(cache) {
                 try? data.write(to: url, options: .atomic)

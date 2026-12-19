@@ -15,6 +15,7 @@ mod network;
 mod remote;
 mod workflows;
 
+pub(crate) use events::CATCH_UP_PER_BOT;
 pub use events::{events_stream, term_events};
 pub use http::router;
 
@@ -26,6 +27,10 @@ use axum::http::StatusCode;
 use serde_json::Value;
 use std::ops::ControlFlow;
 use std::sync::Arc;
+
+pub(crate) const SEND_TO_EXPECTED_THREAD: &str = "sendToExpectedThread";
+pub(crate) const UPLOAD_TO_EXPECTED_THREAD: &str = "uploadToExpectedThread";
+pub(crate) const RECALL_QUEUED_FOR_EDIT: &str = "recallQueuedForEdit";
 
 /// `POST /api/<method>` with a method this host doesn't know (404, not 400).
 #[derive(Debug)]
@@ -58,8 +63,16 @@ fn str_arg<'a>(b: &'a Value, k: &str) -> Result<&'a str> {
 }
 
 /// Runs one API method for `caller` (permissions per spec §6.6).
-pub async fn dispatch(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value) -> Result<Value> {
+pub async fn dispatch(hub: &Arc<Hub>, caller: &Caller, requested: &str, b: Value) -> Result<Value> {
+    let method = match requested {
+        SEND_TO_EXPECTED_THREAD => "send",
+        UPLOAD_TO_EXPECTED_THREAD => "upload",
+        method => method,
+    };
     devices::permit(caller, method)?;
+    if method != requested && b.get("expectedThreadId").is_none() {
+        return Err(anyhow!("`expectedThreadId` is required"));
+    }
     // Beside `a bot's agent changed`: which client asked for that change.
     if matches!(method, "updateBot" | "setChatModel")
         && let Some(backend) = b["backend"].as_str()

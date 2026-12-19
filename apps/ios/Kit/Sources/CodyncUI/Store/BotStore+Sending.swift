@@ -11,6 +11,7 @@ extension BotStore {
 
     func setComposerDraft(_ text: String, for botId: String) {
         guard !retired else { return }
+        if text != composerDraft(for: botId) { noteRecalledDraftChange(botId) }
         if text.isEmpty {
             composerPasted[botId] = nil
         } else if let pasted = pastedInsertion(from: composerDrafts[botId] ?? "", to: text) {
@@ -18,6 +19,7 @@ extension BotStore {
         }
         composerDrafts[botId] = text.isEmpty ? nil : text
         persistComposerDrafts()
+        pruneEmptyDraftRecalls(botId)
     }
 
     /// Drafts saved before 2.20.1 were keyed `["<bot>",null]`; a thread's (`["<bot>","<root>"]`) is dropped.
@@ -37,10 +39,16 @@ extension BotStore {
 
     /// The chat's draft, and the drafts of its artifacts (`artifactDraftKey`) and threads, files included.
     func removeComposerDrafts(for botId: String) {
-        let gone = { (key: String) in key == botId || key.hasPrefix("\(botId)/") }
+        removeRecalledOutboxes(for: botId)
+        let gone = { (key: String) in
+            (key == botId || key.hasPrefix("\(botId)/"))
+                && !self.hasHeldEdit(forDraftKey: key)
+                && self.composerDraftRecalls[key]?.contains { $0.hostId != self.hostId || $0.computerId != self.computer.id } != true
+        }
         composerDrafts = composerDrafts.filter { !gone($0.key) }
         persistComposerDrafts()
         removeComposerFiles(where: gone)
+        removeDraftRecalls(where: gone)
     }
 
     /// An artifact viewer's message box keeps its own draft, apart from the chat's.
@@ -54,18 +62,34 @@ extension BotStore {
     func sendComposerDraft(to botId: String, draft key: String? = nil, replyTo: ReplyQuote? = nil,
                            thread: WorkThread? = nil) -> Bool {
         let key = key ?? botId
+        guard !retired else { return false }
+        if let thread, botId != thread.botId || key != thread.draftKey || threadDraftBusy(thread) { return false }
         let text = composerDraft(for: key)
         let files = composerFiles(for: key)
-        guard !retired, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return false }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return false }
+        let recalls = composerDraftRecalls[key] ?? []
+        if !recalls.isEmpty || threadEditProofs[key] != nil {
+            if let thread, !recalls.isEmpty {
+                submitRecalledDraft(text, files: files, thread: thread, recalls: recalls)
+            } else {
+                blockRecalledDraft(.unconfirmed)
+            }
+            return false
+        }
         let pasted = composerPasted[key] ?? []
         if let thread {
+            guard isCurrentDraftTarget(thread) else { return false }
             send(text, to: thread, files: files)
         } else {
             send(text, to: botId, replyTo: replyTo, nonce: UUID().uuidString, files: files, pasted: pasted)
         }
+        clearComposerDraft(key)
+        return true
+    }
+
+    func clearComposerDraft(_ key: String) {
         setComposerDraft("", for: key)
         removeComposerFiles { $0 == key }
-        return true
     }
 
     public func send(_ text: String, to botId: String, files: [OutgoingFile] = []) {
@@ -267,27 +291,33 @@ extension BotStore {
 
     /// Uploads the files kept for the message `nonce` (to the thread of `taskId` when given), each cached as sent: their
     /// upload ids, nil for a message without files.
-    func uploadOutgoing(_ nonce: String, botId: String, taskId: String? = nil, with client: HostClient) async throws -> [String]? {
+    func uploadOutgoing(_ nonce: String, botId: String, taskId: String? = nil, expectedThreadId: String? = nil,
+                        guarded: Bool = false, threadWriteLink: Int? = nil, with client: HostClient,
+                        beforeChunk: (@MainActor @Sendable () throws -> Void)? = nil) async throws -> [String]? {
         guard let files = outgoingFiles[nonce] else { return nil }
-        let ids = try await client.upload(botId: botId, taskId: taskId, files: files)
+        let ids = try await client.upload(botId: botId, taskId: taskId, expectedThreadId: expectedThreadId, files: files,
+                                          guarded: guarded, threadWriteLink: threadWriteLink, beforeChunk: beforeChunk)
         // A recalled message's file stayed on the computer: this device may not have its bytes.
         for (id, file) in zip(ids, files) where !file.uploaded { Self.cacheAttachment(id, file.data) }
         return ids
     }
 
-    /// Files are kept only in memory: a message whose files went with the app can't go again, or it would go half sent.
+    /// A retry must have every attachment, even after reopening a saved thread edit.
     private func filesGone(_ entry: Entry) -> Bool {
         entry.data.attachments?.isEmpty == false && entry.data.clientNonce.flatMap { outgoingFiles[$0] } == nil
     }
 
-    public func retry(_ entry: Entry, in thread: WorkThread? = nil) {
+    func filesForRetry(_ entry: Entry) -> [OutgoingFile]? {
         guard !filesGone(entry) else {
             lastError = "This message's files aren't on this device anymore. Delete it and attach them again."
-            return
+            return nil
         }
-        let files = entry.data.clientNonce.flatMap { outgoingFiles[$0] } ?? []
-        if let thread { return resend(entry, to: thread, files: files) }
-        guard let text = entry.data.text, !text.isEmpty || !files.isEmpty else { return }
+        return entry.data.clientNonce.flatMap { outgoingFiles[$0] } ?? []
+    }
+
+    public func retry(_ entry: Entry, in thread: WorkThread? = nil) {
+        if let thread { return resend(entry, to: thread) }
+        guard let files = filesForRetry(entry), let text = entry.data.text, !text.isEmpty || !files.isEmpty else { return }
         entries[entry.botId]?.removeAll { $0.id == entry.id }
         // The same clientNonce: if the computer got it after all, it won't run twice (the host
         // skips a nonce it has). Every seal still takes a fresh encapsulation (§6.4).
@@ -330,7 +360,13 @@ extension BotStore {
     }
 
     public func discard(_ entry: Entry, in thread: WorkThread? = nil) {
-        if let nonce = entry.data.clientNonce { outgoingFiles[nonce] = nil }
+        if let nonce = entry.data.clientNonce {
+            if let attempt = recalledThreadSends[nonce] {
+                guard entry.id == Entry.localId(nonce), thread == attempt.thread else { return }
+                releaseRecalledComposer(attempt)
+            }
+            outgoingFiles[nonce] = nil
+        }
         if let thread { return dropThreadEntry(entry.id, thread: thread.threadId) }
         entries[entry.botId]?.removeAll { $0.id == entry.id }
         scheduleSave()

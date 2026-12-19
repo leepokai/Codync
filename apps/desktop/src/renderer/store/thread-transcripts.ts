@@ -28,10 +28,38 @@ export class ThreadTranscripts {
     return this.held.get(threadId) ?? []
   }
 
+  transcripts(): Iterable<Entry[]> {
+    return this.held.values()
+  }
+
   /** More of a thread's transcript (fetched, or a live `threadEntry`); dropped when nothing holds the thread. */
   merge(threadId: string, entries: Entry[]) {
     const held = this.held.get(threadId)
     if (held) this.hold(threadId, mergeThreadEntries(held, entries))
+  }
+
+  keepLocal(entry: Entry, replaces?: string) {
+    const held = this.of(entry.botId)
+    this.hold(entry.botId, mergeThreadEntries(replaces ? held.filter((e) => e.id !== replaces) : held, [entry]))
+  }
+
+  latestHostRevision(): number {
+    let latest = 0
+    for (const entries of this.held.values()) {
+      for (const entry of entries) {
+        if (!entry.id.startsWith('local-')) latest = Math.max(latest, entry.rev)
+      }
+    }
+    return latest
+  }
+
+  clearHostEntries() {
+    for (const [threadId, entries] of this.held) {
+      const unsent = unsentEntries(entries).map((entry): Entry => entry.data.status === 'sending'
+        ? { ...entry, data: { ...entry.data, status: 'failed' } }
+        : entry)
+      this.hold(threadId, unsent)
+    }
   }
 
   /** All of a watched thread's transcript; of a closed one, only its unsent messages. */

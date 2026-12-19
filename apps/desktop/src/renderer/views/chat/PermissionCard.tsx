@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Entry, EntryData, FileDiff, PermissionOption } from '@shared/models'
+import type { Entry, EntryData, FileDiff } from '@shared/models'
 import { Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
@@ -8,35 +8,11 @@ import './permission-card.css'
 import { useTr } from '../../lib/use-language'
 import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
-import { permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams } from './requests'
+import { permissionHeadline, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, sortedOptions } from './requests'
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
 import { runMark, toolParams, toolTitle } from './tool-labels'
 
-
-/** What the agent wants, from the tool's kind (also the notch island's headline). */
-export const permissionHeadline = (toolKind?: string) => {
-  switch (toolKind) {
-    case 'execute':
-      return trNow('Wants to run a command')
-    case 'edit':
-    case 'delete':
-    case 'move':
-      return trNow('Wants to change files')
-    case 'fetch':
-      return trNow('Wants to access the web')
-    case 'read':
-    case 'search':
-      return trNow('Wants to read files')
-    default:
-      return trNow('Wants to use a tool')
-  }
-}
-
-const rank: Record<string, number> = { allow_once: 0, allow_always: 1, reject_once: 2, reject_always: 3 }
-
-/** Allow before deny, once before always. */
-export const sortedOptions = (options: PermissionOption[]) => [...options].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9))
 
 /** How a request reads: the host's sentence for an MCP tool, else its own title as `requestName` reads it. */
 function requestWords(d: EntryData, tr: (s: string) => string): { name: string; source: string | null; literal: boolean } {
@@ -117,7 +93,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           {/* What asks (its kind, or the server a tool comes from), then the request itself, then where it runs. */}
           <HStack gap={6}>
             <ToolMark data={d} size={12} fallback={requestIcon(d.toolKind, d.title)} />
-            <Text size="caption" tone="secondary" truncate grow>{source ?? permissionHeadline(d.toolKind)}</Text>
+            <Text size="caption" tone="secondary" truncate grow>{source ?? permissionHeadline(d.toolKind, trNow)}</Text>
           </HStack>
           <VStack gap={2}>
             {literal ? (

@@ -82,6 +82,33 @@ async fn incremental_sync_replays_deletions_only_after_the_saved_cursor() {
 }
 
 #[tokio::test]
+async fn only_the_matching_live_bot_event_publishes_its_completion() {
+    use crate::store::{EntryKind, Lane};
+    let f = Fixture::new();
+    let cursor = f.add_bot("b");
+    let reply =
+        f.hub.add_entry(&Lane::main("b"), EntryKind::Agent, 1, &json!({"text": "The report", "final": true})).unwrap();
+    let mut live = f.hub.events.subscribe();
+    f.hub.set_runtime("b", |r| r.completion_reply_id = Some(reply.id.clone()));
+    f.hub.emit_bot_with_completion("b", Some("superseded"));
+    f.hub.mark_read("b").unwrap();
+
+    let published = live.try_recv().unwrap();
+    let superseded = live.try_recv().unwrap();
+    let read = live.try_recv().unwrap();
+    assert_eq!(published["completionPublished"], true);
+    assert_eq!(superseded["completionPublished"], false);
+    assert_eq!(read["completionPublished"], false);
+    assert_eq!(read["bot"]["unread"], 0);
+    for event in [&published, &superseded, &read] {
+        assert_eq!(event["type"], "bot");
+        assert_eq!(event["bot"]["completionReplyId"], reply.id);
+    }
+    let replay = f.catch_up(cursor).await.into_iter().find(|e| e["type"] == "bot").unwrap();
+    assert_eq!(replay, read, "replay has the same row as the metadata-only live event");
+}
+
+#[tokio::test]
 async fn catch_up_brings_an_artifact_renamed_while_the_client_was_offline() {
     let f = Fixture::new();
     f.add_bot("b");

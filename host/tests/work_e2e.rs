@@ -2416,11 +2416,16 @@ async fn a_message_to_a_working_thread_waits_its_turn_and_the_task_reports_once_
     );
 }
 
+fn thread_upload(bot: &str, task: &Value, name: &str) -> Value {
+    let upload = uuid::Uuid::new_v4().to_string();
+    json!({"botId": bot, "taskId": task["id"], "uploadId": upload, "name": name, "offset": 0,
+        "data": "aGk=", "done": true})
+}
+
 /// Uploads a small file for a message to the thread of `task`: its upload id.
 async fn upload_to_thread(host: &Host, bot: &str, task: &Value, name: &str) -> String {
-    let upload = uuid::Uuid::new_v4().to_string();
-    let chunk = json!({"botId": bot, "taskId": task["id"], "uploadId": upload, "name": name, "offset": 0,
-        "data": "aGk=", "done": true});
+    let chunk = thread_upload(bot, task, name);
+    let upload = chunk["uploadId"].as_str().expect("the generated upload id").to_owned();
     host.call("upload", chunk).await;
     upload
 }
@@ -2472,6 +2477,231 @@ async fn files_sent_to_a_thread_are_its_own_and_go_with_it() {
     assert!(uploads.join(&upload).exists(), "{}", uploads.display());
     host.call("dropWork", json!({"botId": bot, "taskId": done["id"]})).await;
     wait("the thread's files to go with it", async || (!uploads.exists()).then_some(())).await;
+}
+
+async fn replaced_task(host: &Host, bot: &str) -> (Value, Value) {
+    host.reply(bot, "ADD Move|HOLD:old").await;
+    let old = task(host, bot, "Move", "working").await;
+    host.reply(bot, "STEER replace|Move|new brief").await;
+    let current = task(host, bot, "Move", "done").await;
+    assert_eq!(current["id"], old["id"]);
+    assert_ne!(current["thread"], old["thread"]);
+    (old, current)
+}
+
+#[tokio::test]
+async fn expected_task_thread_rejects_writes_to_a_replaced_thread() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    let (old, current) = replaced_task(&host, &bot).await;
+
+    let stale = "message for the old thread";
+    let mut message = json!({"botId": bot, "taskId": old["id"], "expectedThreadId": old["thread"],
+        "text": stale, "clientNonce": "before-move"});
+    let (sent, answer) = host.post("send", &message).await;
+    if sent {
+        assert_eq!(answer["entry"]["botId"], current["thread"]);
+        thread_status(&host, &bot, &current, &answer["entry"]["id"], "sent").await;
+        result(&host, &bot, "Move", &format!("Thread {stale}:")).await;
+    }
+    let mut chunk = thread_upload(&bot, &old, "move.txt");
+    chunk["expectedThreadId"] = old["thread"].clone();
+    let upload = chunk["uploadId"].as_str().unwrap().to_owned();
+    let (uploaded, upload_answer) = host.post("upload", &chunk).await;
+    let read = json!({"botId": current["thread"], "uploadId": upload});
+    let (readable, _) = host.post("readUpload", &read).await;
+    let saved = transcript(&host, &bot, &current)
+        .await
+        .into_iter()
+        .filter(|e| e["data"]["clientNonce"] == "before-move")
+        .count();
+    let delivered = thread_prompts(&host, &bot).iter().filter(|p| p["text"].as_str().unwrap().contains(stale)).count();
+    let file = host.home.join("bots").join(current["thread"].as_str().unwrap()).join("uploads").join(&upload);
+    eprintln!(
+        "task {} moved {} -> {}: send={sent} saved={saved} delivered={delivered}; upload={uploaded} file={} readUpload={readable}",
+        old["id"],
+        old["thread"],
+        current["thread"],
+        file.exists()
+    );
+    assert!(!sent && !uploaded, "stale send: {answer}; stale upload: {upload_answer}");
+    assert_eq!(answer["error"], "\"Move\" changed threads: refresh the task before writing to it");
+    assert_eq!(upload_answer["error"], answer["error"]);
+    assert_eq!((saved, delivered, file.exists(), readable), (0, 0, false, false));
+    assert_eq!(host.refused("sendToExpectedThread", message.clone()).await, answer["error"]);
+    assert_eq!(host.refused("uploadToExpectedThread", chunk.clone()).await, answer["error"]);
+    assert!(!file.exists());
+
+    chunk["expectedThreadId"] = current["thread"].clone();
+    chunk["done"] = json!(false);
+    assert!(host.call("upload", chunk.clone()).await["attachment"].is_null());
+    chunk["offset"] = json!(2);
+    chunk["data"] = json!("IQ==");
+    chunk["done"] = json!(true);
+    assert_eq!(host.call("uploadToExpectedThread", chunk).await["attachment"]["id"], upload);
+    assert_eq!(host.call("readUpload", read).await["data"], "aGkh");
+
+    let matching = "message for the current thread";
+    message["text"] = json!(matching);
+    message["attachments"] = json!([upload]);
+    message["expectedThreadId"] = current["thread"].clone();
+    let written = host.call("send", message.clone()).await;
+    let again = host.call("sendToExpectedThread", message.clone()).await;
+    assert_eq!(written["entry"]["botId"], current["thread"]);
+    assert_eq!(again["entry"]["id"], written["entry"]["id"]);
+    assert!(again["reopened"].is_null() && again["queued"].is_null());
+    thread_status(&host, &bot, &current, &written["entry"]["id"], "sent").await;
+
+    message["expectedThreadId"] = old["thread"].clone();
+    assert_eq!(host.refused("send", message.clone()).await, answer["error"]);
+    message["clientNonce"] = json!("never-sent");
+    message["attachments"] = json!([uuid::Uuid::new_v4().to_string()]);
+    assert_eq!(host.refused("send", message).await, answer["error"]);
+
+    let legacy = "message without the field";
+    let legacy_upload = upload_to_thread(&host, &bot, &current, "legacy.txt").await;
+    let body = json!({"botId": bot, "taskId": current["id"], "text": legacy, "attachments": [legacy_upload]});
+    let legacy_sent = host.call("send", body).await;
+    thread_status(&host, &bot, &current, &legacy_sent["entry"]["id"], "sent").await;
+    result(&host, &bot, "Move", &format!("Thread {legacy}:")).await;
+    let entries = transcript(&host, &bot, &current).await;
+    assert_eq!(entries.iter().filter(|e| e["data"]["clientNonce"] == "before-move").count(), 1);
+    let prompts = thread_prompts(&host, &bot);
+    for text in [matching, legacy] {
+        let delivered = prompts.iter().filter(|p| p["text"].as_str().unwrap().contains(text)).count();
+        assert_eq!(delivered, 1, "{text}");
+        eprintln!("{text}: ACP deliveries={delivered}");
+    }
+}
+
+#[tokio::test]
+async fn expected_task_thread_requires_a_nonempty_id_and_a_task_request() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Quick|look around").await;
+    let done = task(&host, &bot, "Quick", "done").await;
+    let send = json!({"botId": bot, "taskId": done["id"], "text": "invalid target"});
+    let upload = thread_upload(&bot, &done, "invalid.txt");
+    assert_eq!(host.refused("sendToExpectedThread", send.clone()).await, "`expectedThreadId` is required");
+    assert_eq!(host.refused("uploadToExpectedThread", upload.clone()).await, "`expectedThreadId` is required");
+    for (method, body) in [("send", send), ("upload", upload)] {
+        for malformed in [Value::Null, json!(4), json!(false), json!([]), json!({}), json!(""), json!("  ")] {
+            let mut body = body.clone();
+            body["expectedThreadId"] = malformed;
+            assert_eq!(host.refused(method, body).await, "`expectedThreadId` must be a non-empty string");
+        }
+        for key in ["botId", "taskId"] {
+            let mut body = body.clone();
+            body["expectedThreadId"] = done["thread"].clone();
+            body.as_object_mut().unwrap().remove(key);
+            assert_eq!(host.refused(method, body.clone()).await, "`expectedThreadId` requires `botId` and `taskId`");
+            for invalid in [Value::Null, json!(4), json!(""), json!("  ")] {
+                body[key] = invalid;
+                assert_eq!(
+                    host.refused(method, body.clone()).await,
+                    "`expectedThreadId` requires `botId` and `taskId`"
+                );
+            }
+        }
+    }
+}
+
+async fn archive_on_restart(host: &mut Host, bot: &str) {
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the test database");
+        let key = format!("work.{bot}");
+        let updated = db
+            .execute(
+                "UPDATE kv SET v = (SELECT json_group_array(json_set(value, '$.endedAt', (unixepoch() - 8 * 86400) * 1000))
+                 FROM json_each(v)) WHERE k = ?1",
+                [key],
+            )
+            .expect("age the task rows");
+        assert_eq!(updated, 1);
+    })
+    .await;
+}
+
+fn archive_rows(host: &Host, bot: &str, task: &Value) -> (bool, bool) {
+    let db =
+        rusqlite::Connection::open_with_flags(host.home.join("codync.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .expect("open the test database for reading");
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM thread_archive WHERE bot = ?1 AND task = ?2),
+                EXISTS(SELECT 1 FROM parked_threads WHERE bot = ?1 AND id = ?3)",
+        [bot, id(task), task["thread"].as_str().expect("the task's thread id")],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .expect("read the archive and parked thread rows")
+}
+
+#[tokio::test]
+async fn expected_task_thread_checks_archived_writes_before_unparking() {
+    let mut host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    let (old, current) = replaced_task(&host, &bot).await;
+    let upload = upload_to_thread(&host, &bot, &current, "parked.txt").await;
+    archive_on_restart(&mut host, &bot).await;
+    assert_eq!(archive_rows(&host, &bot, &current), (true, true));
+
+    let read = json!({"botId": current["thread"], "uploadId": upload});
+    assert_eq!(host.call("readUpload", read).await["data"], "aGk=");
+    let before = transcript(&host, &bot, &current).await;
+    let mut message = json!({"botId": bot, "taskId": current["id"], "expectedThreadId": old["thread"],
+        "text": "resume the archived thread", "attachments": [upload]});
+    let mut chunk = thread_upload(&bot, &current, "stale.txt");
+    chunk["expectedThreadId"] = old["thread"].clone();
+    let (sent, send_answer) = host.post("send", &message).await;
+    let (uploaded, upload_answer) = host.post("upload", &chunk).await;
+    let rows = archive_rows(&host, &bot, &current);
+    eprintln!("stale archived send={sent} upload={uploaded} archived={} parked={}", rows.0, rows.1);
+    assert!(!sent && !uploaded, "{send_answer}; {upload_answer}");
+    assert_eq!(send_answer["error"], "\"Move\" changed threads: refresh the task before writing to it");
+    assert_eq!(upload_answer["error"], send_answer["error"]);
+    assert_eq!(rows, (true, true));
+    assert_eq!(transcript(&host, &bot, &current).await, before);
+    let read = json!({"botId": current["thread"], "uploadId": chunk["uploadId"]});
+    assert!(!host.post("readUpload", &read).await.0);
+
+    message["expectedThreadId"] = current["thread"].clone();
+    let restored = host.call("send", message).await;
+    assert_eq!(restored["reopened"], true);
+    assert_eq!(restored["entry"]["botId"], current["thread"]);
+    let after = result(&host, &bot, "Move", "Thread resume the archived thread:").await;
+    assert_eq!(after["result"], "Thread resume the archived thread: same session");
+    assert_eq!(archive_rows(&host, &bot, &current), (false, false));
+    eprintln!("matching archived send: reopened same session");
+}
+
+#[tokio::test]
+async fn expected_task_thread_keeps_a_restored_task_when_a_message_file_is_missing() {
+    let mut host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Retry|quick").await;
+    let retry = task(&host, &bot, "Retry", "done").await;
+    host.reply(&bot, "ADD Upload|quick").await;
+    let upload = task(&host, &bot, "Upload", "done").await;
+    archive_on_restart(&mut host, &bot).await;
+    assert_eq!(archive_rows(&host, &bot, &retry), (true, true));
+    assert_eq!(archive_rows(&host, &bot, &upload), (true, true));
+
+    let mut send = json!({"botId": bot, "taskId": retry["id"], "expectedThreadId": retry["thread"],
+        "text": "try again", "attachments": [uuid::Uuid::new_v4().to_string()], "clientNonce": "restored"});
+    let error = host.refused("send", send.clone()).await;
+    assert!(error.starts_with("unknown upload"), "{error}");
+    assert_eq!(archive_rows(&host, &bot, &retry), (false, false));
+    assert!(transcript(&host, &bot, &retry).await.iter().all(|e| e["data"]["clientNonce"] != "restored"));
+    send["attachments"] = json!([]);
+    assert_eq!(host.call("send", send).await["reopened"], true);
+    result(&host, &bot, "Retry", "Thread try again:").await;
+
+    let mut chunk = thread_upload(&bot, &upload, "restored.txt");
+    chunk["expectedThreadId"] = upload["thread"].clone();
+    let saved = host.call("upload", chunk).await;
+    assert_eq!(archive_rows(&host, &bot, &upload), (false, false));
+    let read = json!({"botId": upload["thread"], "uploadId": saved["attachment"]["id"]});
+    assert_eq!(host.call("readUpload", read).await["data"], "aGk=");
+    eprintln!("matched archive: the failed send kept a task that reopened on retry and the uploaded file was readable");
 }
 
 #[tokio::test]
@@ -3567,17 +3797,22 @@ async fn a_group_or_a_message_not_in_the_chat_is_not_rewound() {
 /// A test host whose agents run in the OS sandbox where the computer has one (the test host's own default is off),
 /// with a home outside the temporary folders (the build's own), which the sandbox needs.
 async fn sandboxed_host() -> Host {
+    sandboxed_host_with(&[]).await
+}
+
+async fn sandboxed_host_with(env: &[(&str, &OsStr)]) -> Host {
     let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("home-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&home).expect("create the test home");
     // A plan's copies outside the temporary folders too, as in the user's cache folder: the sandbox leaves those
     // writable, so it holds no agent there.
     let copies = home.join("plan-copies");
-    Host::start_with(&[
+    let mut settings = vec![
         ("CODYNC_SANDBOX", OsStr::new("on")),
         ("HOME", home.as_os_str()),
         ("CODYNC_PLAN_COPIES", copies.as_os_str()),
-    ])
-    .await
+    ];
+    settings.extend_from_slice(env);
+    Host::start_with(&settings).await
 }
 
 /// A bot like [`bot_with`]'s whose project is outside the temporary folders (the build's own), and that folder: a plan
@@ -3687,6 +3922,11 @@ async fn a_plan_thread_runs_in_the_os_sandbox_keeps_its_plan_and_starts_work_onl
     assert_eq!(done["seat"], false, "a plan takes no seat");
     let start_card = wait_for_row(&host, &bot, PLAN_TOPIC, |r| r["status"] == "needsYou").await;
     assert_eq!(start_card["startCard"], true);
+    for text in ["/start", "revise the plan"] {
+        let stale = json!({"botId": bot, "taskId": started["id"], "expectedThreadId": "replaced", "text": text, "clientNonce": "stale-plan"});
+        assert!(host.refused("send", stale).await.contains("changed threads"));
+    }
+    assert!(work(&host, &bot).await.iter().any(|row| row["id"] == started["id"] && row["startCard"] == true));
 
     let plan = host.call("readPlan", json!({"botId": bot, "taskId": started["id"]})).await;
     assert_eq!((&plan["title"], &plan["version"]), (&json!("Fix the login"), &json!(1)));
@@ -3712,6 +3952,318 @@ async fn a_plan_thread_runs_in_the_os_sandbox_keeps_its_plan_and_starts_work_onl
     .await;
     result(&host, &bot, "Fix the login", "Report Fix the login").await;
     let _ = std::fs::remove_dir_all(project);
+}
+
+struct PlanDelivery {
+    host: Host,
+    bot: String,
+    scratch: PlanDeliveryScratch,
+}
+
+struct PlanDeliveryScratch {
+    project: PathBuf,
+    logs: PathBuf,
+}
+
+impl Drop for PlanDeliveryScratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.project);
+        let _ = std::fs::remove_dir_all(&self.logs);
+    }
+}
+
+async fn plan_delivery(args: &str) -> Option<PlanDelivery> {
+    let id = uuid::Uuid::new_v4();
+    let scratch = PlanDeliveryScratch {
+        project: Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("plan-delivery-{id}")),
+        logs: std::env::temp_dir().join(format!("codync-plan-logs-{id}")),
+    };
+    std::fs::create_dir_all(&scratch.project).expect("create the read-only plan project");
+    std::fs::create_dir(&scratch.logs).expect("create the writable fixture log folder");
+    let host = sandboxed_host_with(&[("CODYNC_TEST_PLAN_LOG_DIR", scratch.logs.as_os_str())]).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", args).await;
+    host.call("updateBot", json!({"id": bot, "maxThreads": 1, "cwd": scratch.project})).await;
+    if let Some(unavailable) = plan_unavailable(&host, &bot).await {
+        assert_eq!(unavailable["reason"], "computer", "invalid test project or agent: {unavailable}");
+        eprintln!("skipped: no plan mode on this computer: {unavailable}");
+        return None;
+    }
+    Some(PlanDelivery { host, bot, scratch })
+}
+
+#[tokio::test]
+async fn a_typed_plan_start_reaches_the_plan_agent_and_dispatches_linked_work() {
+    let Some(PlanDelivery { host, bot, scratch: _scratch }) = plan_delivery("").await else { return };
+    let title = "Login PLAN:save PLAN:propose";
+    host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
+    let plan = result(&host, &bot, title, "Plan: Saved").await;
+    let start = json!({"botId": bot, "taskId": plan["id"], "expectedThreadId": plan["thread"],
+        "text": "Start working", "clientNonce": "start"});
+    let sent = host.call("send", start.clone()).await;
+    result(&host, &bot, title, "Thread Start working:").await;
+    let work = result(&host, &bot, "Fix the login", "Report Fix the login").await;
+    assert_eq!(work["fromPlan"], json!({"task": plan["id"], "version": 1}));
+    assert_eq!(work["origin"], "bot");
+    let duplicate = host.call("send", start).await;
+    assert_eq!(duplicate["entry"]["id"], sent["entry"]["id"]);
+    let entries = transcript(&host, &bot, &plan).await;
+    let card = entries.iter().find(|e| e["data"]["planStart"]["version"] == 1).unwrap();
+    assert_eq!(card["data"]["selected"], "Start working");
+}
+
+#[tokio::test]
+async fn a_typed_plan_choice_stays_unapplied_if_reopening_fails_after_handoff() {
+    let Some(PlanDelivery { host, bot, scratch: _scratch }) = plan_delivery("").await else { return };
+    let title = "Login PLAN:save PLAN:propose";
+    host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
+    let plan = result(&host, &bot, title, "Plan: Saved").await;
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the test database");
+    db.execute_batch(
+        "CREATE TRIGGER reject_reopen BEFORE UPDATE ON kv WHEN OLD.k GLOB 'work.*'
+         BEGIN SELECT RAISE(ABORT, 'fixture reopen failure'); END;",
+    )
+    .unwrap();
+
+    let start = json!({"botId": bot, "taskId": plan["id"], "expectedThreadId": plan["thread"],
+        "text": "Start working", "clientNonce": "start"});
+    let error = host.refused("send", start.clone()).await;
+    assert!(error.contains("fixture reopen failure"), "{error}");
+    db.execute_batch("DROP TRIGGER reject_reopen;").unwrap();
+
+    let entries = transcript(&host, &bot, &plan).await;
+    let card = entries.iter().find(|e| e["data"]["planStart"]["version"] == 1).unwrap();
+    assert_eq!(card["data"]["status"], "pending");
+    let saved = entries.iter().find(|e| e["data"]["clientNonce"] == "start").unwrap();
+    assert_eq!(saved["data"]["status"], "failed");
+    assert_eq!(saved["data"]["planStartChoice"]["outcome"], "unapplied");
+    assert_eq!(saved["data"]["planStartChoice"]["reason"], "handoff_failed");
+    let duplicate = host.call("send", start).await;
+    assert_eq!(duplicate["entry"]["id"], saved["id"]);
+    assert_eq!(duplicate["entry"]["data"]["status"], "failed");
+    assert!(duplicate["reopened"].is_null() && duplicate["queued"].is_null());
+
+    host.call(
+        "send",
+        json!({"botId": bot, "taskId": plan["id"], "expectedThreadId": plan["thread"],
+        "text": "Review the form", "clientNonce": "feedback"}),
+    )
+    .await;
+    result(&host, &bot, title, "Thread Review the form:").await;
+    let entries = transcript(&host, &bot, &plan).await;
+    assert_eq!(entries.iter().filter(|e| e["data"]["clientNonce"] == "start").count(), 1);
+    assert!(!entries.iter().any(|e| {
+        e["kind"] == "agent" && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Thread Start working:"))
+    }));
+    assert!(!work(&host, &bot).await.iter().any(|row| row["fromPlan"]["task"] == plan["id"]));
+}
+
+#[tokio::test]
+async fn retrying_a_plan_message_keeps_the_start_card_it_produced() {
+    let Some(PlanDelivery { host, bot, scratch: _scratch }) = plan_delivery("").await else { return };
+    let title = "Login PLAN:save";
+    host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
+    let task = result(&host, &bot, title, "Plan: Saved").await;
+    let send = json!({"botId": bot, "taskId": task["id"], "expectedThreadId": task["thread"],
+        "text": "PLAN:propose", "clientNonce": "proposal"});
+    let first = host.call("send", send.clone()).await;
+    wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
+    let repeated = host.call("send", send).await;
+    assert_eq!(repeated["entry"]["id"], first["entry"]["id"]);
+    assert!(work(&host, &bot).await.iter().any(|row| row["id"] == task["id"] && row["startCard"] == true));
+}
+
+#[tokio::test]
+async fn plan_feedback_waiting_at_restart_reaches_the_plan_agent_once() {
+    let Some(PlanDelivery { mut host, bot, scratch: _scratch }) = plan_delivery("").await else { return };
+    let title = "Login PLAN:save PLAN:propose PLAN:wait PAUSE:old-plan";
+    host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
+    let task = wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
+    let send = json!({"botId": bot, "taskId": task["id"], "expectedThreadId": task["thread"],
+        "text": "Revise PLAN:save PLAN:propose", "clientNonce": "feedback"});
+    let first = host.call("send", send.clone()).await;
+    assert_eq!(first["queued"], true, "the old agent is blocked after posting its card");
+    let read = json!({"botId": bot, "taskId": task["id"]});
+    assert_eq!(host.call("readPlan", read.clone()).await["version"], 1);
+    host.crash();
+    host.restart(|_| {}).await;
+
+    wait("the recovered feedback to save the next version", async || {
+        let plan = host.call("readPlan", read.clone()).await;
+        (plan["version"] == 2).then_some(())
+    })
+    .await;
+    let next = wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
+    assert!(next["started"].as_array().is_none_or(Vec::is_empty));
+    let (again, concurrent) = tokio::join!(host.call("send", send.clone()), host.call("send", send.clone()));
+    for retry in [again, concurrent] {
+        assert_eq!(retry["entry"]["id"], first["entry"]["id"]);
+        assert_eq!(retry["entry"]["data"]["status"], "sent");
+        assert!(retry["queued"].is_null() && retry["reopened"].is_null());
+    }
+    assert!(work(&host, &bot).await.iter().any(|row| row["id"] == task["id"] && row["startCard"] == true));
+    assert_eq!(host.call("readPlan", read).await["version"], 2);
+    let transcript = host.call("threadEntries", json!({"botId": bot, "threadId": task["thread"]})).await;
+    let entries = transcript["entries"].as_array().unwrap();
+    assert_eq!(entries.iter().filter(|e| e["data"]["clientNonce"] == "feedback").count(), 1);
+    assert_eq!(entries.iter().filter(|e| e["data"]["planStart"].is_object()).count(), 2);
+    let mut not_yet = send;
+    not_yet["text"] = "Not yet".into();
+    not_yet["clientNonce"] = "not-yet".into();
+    host.call("send", not_yet).await;
+    let after = wait_for_row(&host, &bot, title, |row| row["startCard"] != true).await;
+    assert!(after["started"].as_array().is_none_or(Vec::is_empty));
+}
+
+#[tokio::test]
+async fn restart_delivers_queued_plan_messages_in_entry_order() {
+    queued_plan_messages_after_restart(false).await;
+}
+
+#[tokio::test]
+async fn restart_delivers_queued_plan_messages_when_the_previous_turn_is_stale() {
+    queued_plan_messages_after_restart(true).await;
+}
+
+async fn queued_plan_messages_after_restart(stale: bool) {
+    let Some(PlanDelivery { mut host, bot, scratch }) = plan_delivery("").await else { return };
+    let title = "Login PLAN:save PLAN:gate PLAN:propose PLAN:wait GATE:before PAUSE:after";
+    host.call("send", json!({"botId": bot, "text": format!("/plan {title}")})).await;
+    let plan = task(&host, &bot, title, "working").await;
+    wait("the plan agent to start before proposing", async || {
+        (!logged(&scratch.logs, "prompts.jsonl").is_empty()).then_some(())
+    })
+    .await;
+    let send = |text, nonce| {
+        json!({"botId": bot, "taskId": plan["id"], "expectedThreadId": plan["thread"], "text": text,
+            "clientNonce": nonce})
+    };
+    let first = host.call("send", send("Allow guest login", "ordinary")).await;
+    assert_eq!(first["queued"], true);
+    assert!(first["entry"]["data"]["planFeedback"].is_null());
+
+    std::fs::write(scratch.project.join("release-before"), "").expect("release the plan fixture");
+    wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
+    let second = host.call("send", send("Keep guest login disabled instead", "feedback")).await;
+    assert_eq!(second["queued"], true);
+    assert_eq!(second["entry"]["data"]["planFeedback"]["taskId"], plan["id"]);
+
+    host.crash();
+    host.restart(|home| {
+        if stale {
+            let db = rusqlite::Connection::open(home.join("codync.db")).expect("test database");
+            let thread = plan["thread"].as_str().expect("the plan thread ID");
+            assert_eq!(
+                db.execute(
+                    "UPDATE durable SET value = json_set(value, '$.started', 1) WHERE kind = 'turn' AND key = ?1",
+                    [thread]
+                )
+                .expect("age the previous turn"),
+                1
+            );
+            let key = format!("work.{bot}");
+            assert_eq!(
+                db.execute("UPDATE kv SET v = json_set(v, '$[0].restarted', json('true')) WHERE k = ?1", [key])
+                    .expect("mark the plan as reopened"),
+                1
+            );
+        }
+    })
+    .await;
+    let finished = result(&host, &bot, title, "Thread ").await;
+    assert_eq!(finished["thread"], plan["thread"]);
+    let wanted = [id(&first["entry"]), id(&second["entry"])];
+    let entries = transcript(&host, &bot, &plan).await;
+    assert!(wanted.iter().all(|id| entries.iter().any(|e| e["id"] == *id && e["data"]["status"] == "sent")));
+    let prompts = logged(&scratch.logs, "prompts.jsonl");
+    let received: Vec<_> = prompts
+        .iter()
+        .flat_map(|prompt| prompt["text"].as_str().expect("logged prompt text").split("<user_message id=\"").skip(1))
+        .filter_map(|user| user.split_once('"').map(|(id, _)| id))
+        .filter(|id| wanted.contains(id))
+        .collect();
+    assert_eq!(received, wanted);
+}
+
+#[cfg(unix)]
+async fn plan_feedback_after_failed_write(fallback_starts: bool) {
+    let Some(PlanDelivery { host, bot, scratch }) = plan_delivery("no-load break-prompt-write").await else { return };
+    host.call("updateBot", json!({"id": bot, "fallbacks": [{"backend": "codex", "command": relay_agent("standin")}]}))
+        .await;
+    let title = "Login PLAN:save PLAN:propose PLAN:wait PAUSE:oldplan";
+    host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
+    let task = wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
+    let hold = scratch.project.join("standin.hold-init");
+    std::fs::write(&hold, "").expect("hold the fallback's initialization");
+    let words = "Keep the sign-in form on one page";
+    let feedback = if cfg!(target_os = "linux") {
+        let pipe = logged(&scratch.logs, "stdin.jsonl").pop().expect("the opening prompt logged its pipe capacity");
+        let capacity = usize::try_from(pipe["capacity"].as_u64().expect("pipe capacity is in bytes"))
+            .expect("pipe capacity fits in usize");
+        format!("{words}\n{}", "x".repeat(capacity))
+    } else {
+        words.to_owned()
+    };
+    let send = json!({"botId": bot, "taskId": task["id"], "expectedThreadId": task["thread"],
+        "text": feedback, "clientNonce": "feedback"});
+    let first = host.call("send", send.clone()).await;
+    assert_eq!(first["queued"], true, "the old agent is blocked after posting its card");
+    std::fs::write(scratch.project.join("release-oldplan"), "").expect("finish the opening plan turn");
+
+    let requests = || logged(&scratch.logs, "standin.jsonl");
+    wait("the fallback's blocked initialize request", async || {
+        requests().iter().any(|r| r["method"] == "initialize").then_some(())
+    })
+    .await;
+    let retry = host.call("send", send.clone()).await;
+    assert_eq!(retry["entry"]["id"], first["entry"]["id"]);
+    assert_eq!(retry["entry"]["data"]["status"], "failed", "the fallback hasn't written a prompt yet");
+    assert!(retry["queued"].is_null() && retry["reopened"].is_null());
+    assert!(!requests().iter().any(|r| r["method"] == "session/prompt"));
+    if !fallback_starts {
+        std::fs::write(scratch.project.join("standin.fail-init"), "")
+            .expect("make the fallback fail during initialization");
+    }
+    std::fs::remove_file(hold).expect("release the fallback's initialization");
+
+    if fallback_starts {
+        wait("the fallback's reply in the plan thread", async || {
+            transcript(&host, &bot, &task)
+                .await
+                .iter()
+                .any(|e| e["kind"] == "agent" && e["data"]["final"] == true && e["data"]["text"] == "standin answered")
+                .then_some(())
+        })
+        .await;
+    } else {
+        wait_for_row(&host, &bot, title, |row| row["status"] == "failed").await;
+    }
+    let prompts: Vec<Value> = requests().into_iter().filter(|r| r["method"] == "session/prompt").collect();
+    assert_eq!(prompts.len(), usize::from(fallback_starts), "{prompts:?}");
+    if let Some(prompt) = prompts.first() {
+        let text = prompt["params"]["prompt"][0]["text"].as_str().expect("the fallback received a text prompt");
+        assert_eq!(text.matches(words).count(), 1, "{text}");
+    }
+    let entries = transcript(&host, &bot, &task).await;
+    let feedback: Vec<_> = entries.iter().filter(|e| e["data"]["clientNonce"] == "feedback").collect();
+    assert_eq!(feedback.len(), 1);
+    let status = if fallback_starts { "sent" } else { "failed" };
+    assert_eq!(feedback[0]["data"]["status"], status);
+    assert_eq!(feedback[0]["data"]["planFeedbackSending"], false);
+    let cards: Vec<_> = entries.iter().filter(|e| e["data"]["planStart"].is_object()).collect();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0]["data"]["status"], "expired");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn plan_feedback_fallback_marks_sent_only_after_its_prompt_write() {
+    plan_feedback_after_failed_write(true).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn plan_feedback_fallback_start_failure_never_marks_sent() {
+    plan_feedback_after_failed_write(false).await;
 }
 
 #[tokio::test]

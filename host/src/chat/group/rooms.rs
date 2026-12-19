@@ -38,6 +38,7 @@ struct Room {
     running: Option<u64>,
     /// The oldest late answer (its `seq`) no room turn has followed up yet.
     pending: Option<i64>,
+    completion_reply_id: Option<String>,
     /// Late room turns since the user's last message.
     late_turns: u32,
     /// Members waiting to speak up by themselves, first come first.
@@ -157,6 +158,23 @@ impl Rooms {
         room.next()
     }
 
+    pub(super) fn record_completion(&self, lane: &Lane, epoch: u64, reply_id: &str) -> bool {
+        let mut rooms = self.rooms.locked();
+        let Some(room) = rooms.get_mut(&lane.chat).filter(|room| room.epoch == epoch && room.running == Some(epoch))
+        else {
+            return false;
+        };
+        if room.completion_reply_id.as_deref() == Some(reply_id) {
+            return false;
+        }
+        room.completion_reply_id = Some(reply_id.to_owned());
+        true
+    }
+
+    pub(crate) fn completion_reply_id(&self, group: &str) -> Option<String> {
+        self.rooms.locked().get(group).and_then(|room| room.completion_reply_id.clone())
+    }
+
     #[cfg(all(test, unix))]
     pub(crate) fn start_test_epoch(&self, lane: &Lane) -> u64 {
         self.start(lane, false).0.expect("a new group room turn").epoch
@@ -191,6 +209,23 @@ impl Rooms {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_current_room_turn_can_publish_its_reply() {
+        let rooms = Rooms::default();
+        let lane = Lane::main("g");
+        let (first, _) = rooms.start(&lane, false);
+        let first = first.expect("a new room turn");
+        let (second, _) = rooms.start(&lane, false);
+        let second = second.expect("a new room turn");
+        assert!(!rooms.record_completion(&lane, first.epoch, "superseded"));
+        assert_eq!(rooms.completion_reply_id("g"), None);
+        assert!(rooms.record_completion(&lane, second.epoch, "current"));
+        assert!(!rooms.record_completion(&lane, second.epoch, "current"));
+        assert!(rooms.stop("g").is_some());
+        assert!(!rooms.record_completion(&lane, second.epoch, "stopped"));
+        assert_eq!(rooms.completion_reply_id("g").as_deref(), Some("current"));
+    }
 
     /// Late answers wait for the room turn that runs, start a few late turns per message of the user's at most,
     /// and none after Stop.

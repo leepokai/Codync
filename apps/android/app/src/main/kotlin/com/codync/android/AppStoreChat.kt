@@ -5,6 +5,7 @@ import java.util.UUID
 import com.codync.android.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
 // Conversations: opening a bot, history, sending and its retries.
@@ -14,15 +15,14 @@ fun AppStore.openBot(id: String?) {
     if (id == null && state.value.selectedBot == null) return
     // Leaving a chat drops the call "Talk to Codync" asked for there, waiting or not (iOS `cancelVoiceCallRequest`).
     val leaving = id != state.value.selectedBot
-    if (leaving) callWait?.cancel()
-    // The chat left gives its extra rows back, so it pages its earlier ones again if opened later; so does one held for a thread.
+    val left = if (leaving) setOfNotNull(state.value.selectedBot, heldChat) else emptySet()
     if (leaving) {
-        val left = setOfNotNull(state.value.selectedBot, heldChat)
+        callWait?.cancel()
+        // Both chats give back their extra rows, so they page them in again if reopened.
         windows.keys.removeAll(left)
-        mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
         heldChat = null
     }
-    mutableState.update { it.copy(selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
+    mutableState.update { it.copy(selectedBot = id, historyEnd = it.historyEnd - left, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
         detailsRequest = it.detailsRequest.takeUnless { leaving }, cardRequest = it.cardRequest.takeUnless { leaving }) }
     if (id != null) { opened(this); acknowledgeVisible() }
     // The open chat swaps its preview for its window.
@@ -68,43 +68,117 @@ internal fun AppStore.takeDetailsRequest(botId: String): DetailsRequest? {
 /** Opens [botId]'s chat at the card its [task] waits on (iOS `requestCard`); the chat takes the request (`takeCardRequest`). */
 internal fun AppStore.openCard(botId: String, task: WorkTask) {
     openBot(botId)
-    mutableState.update { it.copy(cardRequest = botId to task) }
+    mutableState.update { it.copy(cardRequest = CardRequest(botId, task)) }
 }
 
 /** Once, counting whether the chat [found] the card. */
-internal fun AppStore.takeCardRequest(botId: String, found: Boolean): Boolean {
-    if (state.value.cardRequest?.first != botId) return false
+internal fun AppStore.takeCardRequest(request: CardRequest, found: Boolean): Boolean {
+    val current = state.value
+    if (current.cardRequest !== request || found && current.requestedCard(request) == null) return false
     mutableState.update { it.copy(cardRequest = null) }
     Analytics.capture(AnalyticsEvent.NeedsYouOpened(if (found) NeedsYouTarget.Card else NeedsYouTarget.NoCard))
     return true
 }
 
-/**
- * Pages [botId]'s open chat back for the card its [task] waits on while the rows loaded don't hold it (iOS
- * `card(for:in:)`); the chat takes the request once it holds the card. One it can't find drops the request, and the
- * chat stays where it was.
- */
-internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(historyKey(botId)) {
-    val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
-    try {
-        // None named (nothing waits in the chat, or an older host): no earlier page holds it.
-        pageUntil(found, more = { task.card != null && state.value.selectedBot == botId && botId !in state.value.historyEnd }) { pageHistory(botId) }
-    } finally {
-        if (!found() && state.value.cardRequest == (botId to task)) takeCardRequest(botId, found = false)
+private val AppState.hasCurrentHistory: Boolean get() = historySnapshotEpoch == threadHistoryEpoch
+
+private fun AppState.isLookingFor(request: CardRequest) = cardRequest === request && selectedBot == request.botId
+
+internal fun AppState.requestedCard(request: CardRequest): Entry? =
+    if (hasCurrentHistory && isLookingFor(request)) pendingCard(entries.filter { it.botId == request.botId }, request.task) else null
+
+/** The chat consumes the jump when its card is in the current snapshot. A miss or failure leaves the chat in place. */
+internal fun AppStore.pageToCard(request: CardRequest) {
+    if (!state.value.isLookingFor(request)) return
+    action(historyKey(request.botId)) {
+        try { findRequestedCard(request) }
+        finally { if (state.value.requestedCard(request) == null) takeCardRequest(request, found = false) }
     }
 }
 
-/**
- * Keeps [botId]'s chat in memory while one of its threads is open outside it, for what the thread put there, and pages
- * it back for the card [task] waits on (null: none) while the rows loaded don't hold it (desktop `cardOf`, iOS
- * `card(for:in:)`).
- */
-internal fun AppStore.holdChat(botId: String, task: WorkTask?) = action(historyKey(botId)) {
-    heldChat = botId
-    refresh()
-    if (task?.card == null) return@action
-    val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
-    pageUntil(found, more = { botId !in state.value.historyEnd }) { pageHistory(botId) }
+private suspend fun AppStore.findRequestedCard(request: CardRequest) {
+    val botId = request.botId
+    while (state.value.isLookingFor(request)) {
+        val current = awaitHistory { it.hasCurrentHistory || !it.isLookingFor(request) }
+        if (!current.isLookingFor(request)) return
+        val epoch = current.threadHistoryEpoch
+        try {
+            pageUntil(found = { state.value.requestedCard(request) != null }, more = {
+                val live = state.value
+                request.task.card != null && live.isLookingFor(request) && botId !in live.historyEnd
+            }) { pageHistory(botId, epoch) }
+            checkHistoryEpoch(epoch)
+            return
+        } catch (_: HistoryReset) {
+            currentCoroutineContext().ensureActive()
+            if (state.value.isLookingFor(request)) Analytics.capture(AnalyticsEvent.NeedsYouHistoryReset)
+        }
+    }
+}
+
+private suspend fun AppStore.awaitHistory(ready: (AppState) -> Boolean): AppState =
+    withTimeoutOrNull(20_000) { state.first(ready) } ?: throw waitedTooLong(channel?.state?.value)
+
+private data class ThreadCardTarget(val threadId: String?, val cardId: String)
+private data class ThreadCardLookup(val target: ThreadCardTarget, val stream: UUID, val epoch: Int)
+
+private fun AppState.threadCardTarget(botId: String, taskId: String): ThreadCardTarget? {
+    val task = bots.firstOrNull { it.id == botId && !it.deleted }?.work
+        ?.firstOrNull { it.id == taskId && it.status == WorkStatus.NeedsYou } ?: return null
+    return task.card?.let { ThreadCardTarget(task.thread, it.id) }
+}
+
+private fun AppState.threadCardLookup(botId: String, taskId: String): ThreadCardLookup? {
+    val stream = historyStream ?: return null
+    val target = threadCardTarget(botId, taskId) ?: return null
+    return if (!loading && hasCurrentHistory) ThreadCardLookup(target, stream, threadHistoryEpoch) else null
+}
+
+/** Loads a shown thread's parent chat and looks up its approval once per target and caught-up stream. */
+internal suspend fun AppStore.holdChat(botId: String, taskId: String) {
+    runHistoryAction(botId, { true }) {
+        val left = heldChat?.takeUnless { it == botId || it == state.value.selectedBot }
+        heldChat = botId
+        if (left != null) {
+            windows.remove(left)
+            mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
+        }
+        refresh()
+    }
+    state.map { it.threadCardLookup(botId, taskId).takeIf { heldChat == botId } }.distinctUntilChanged().collectLatest { lookup ->
+        if (lookup != null) findThreadCard(botId, taskId, lookup)
+    }
+}
+
+private suspend fun AppStore.findThreadCard(botId: String, taskId: String, lookup: ThreadCardLookup) {
+    fun current() = heldChat == botId && state.value.threadCardLookup(botId, taskId) == lookup
+    fun found() = state.value.entries.any { it.botId == botId && it.id == lookup.target.cardId && !it.isRemoved }
+    fun more() = current() && botId !in state.value.historyEnd
+    runHistoryAction(botId, ::current) {
+        if (!more() || found()) return@runHistoryAction
+        try { pageUntil(::found, ::more) { pageHistory(botId, lookup.epoch, ::current) } }
+        catch (error: CancellationException) { throw error }
+        catch (error: Exception) {
+            checkHistoryTarget(::current)
+            throw error
+        }
+        finally {
+            val live = state.value
+            if ((live.historyStream != lookup.stream || live.threadHistoryEpoch != lookup.epoch) &&
+                live.threadCardTarget(botId, taskId) == lookup.target) {
+                Analytics.capture(AnalyticsEvent.ThreadApprovalHistoryInterrupted)
+            }
+        }
+    }
+}
+
+private suspend fun AppStore.runHistoryAction(botId: String, whileCurrent: () -> Boolean, operation: suspend () -> Unit) {
+    val key = historyKey(botId)
+    state.first { !whileCurrent() || (!it.loading && key !in it.busy) }
+    if (!whileCurrent() || !action(key, operation)) return
+    val paging = actions[key] ?: return
+    try { paging.join() }
+    finally { if (!currentCoroutineContext().isActive) paging.cancel() }
 }
 
 /** How many older pages opening a task's card loads to find it, like the iPhone. */
@@ -222,44 +296,76 @@ fun AppStore.loadHistory(failed: () -> Unit = {}) {
     if (!started) failed()
 }
 
-private suspend fun AppStore.pageHistory(id: String) {
+private class HistoryReset : CancellationException("Conversation history was reset")
+
+private fun AppStore.checkHistoryEpoch(epoch: Int) {
+    if (state.value.threadHistoryEpoch != epoch) throw HistoryReset()
+}
+
+private suspend fun checkHistoryTarget(whileCurrent: () -> Boolean) {
+    currentCoroutineContext().ensureActive()
+    if (!whileCurrent()) throw CancellationException("Approval lookup is no longer current")
+}
+
+private fun AppStore.isResidentChat(id: String) = state.value.selectedBot == id || heldChat == id
+
+private suspend fun AppStore.pageHistory(id: String, epoch: Int = state.value.threadHistoryEpoch, whileCurrent: () -> Boolean = { true }) {
+    awaitHistory { it.hasCurrentHistory || it.threadHistoryEpoch != epoch }
+    checkHistoryEpoch(epoch)
+    checkHistoryTarget(whileCurrent)
     // beforeSeq is the open window's oldest row, not the preview from before this chat was resident. When that
     // read already reached further back, stop; the screen asks again only while its earlier row is still showing.
     val last = published
     if (last == null || id !in last.full || last.limit(id) != residency().limit(id)) {
         val loadedFrom = floors[id]
         refresh()
+        checkHistoryEpoch(epoch)
         if (floors[id] != loadedFrom) return
     }
     // The oldest row SQLite handed the window, counting rows a queued removal hides from the screen.
     val before = floors[id] ?: Long.MAX_VALUE
     // Older rows the phone already stored come from SQLite before the computer is asked for a page of them.
-    if (!withContext(Dispatchers.IO) { requireNotNull(database).hasOlder(id, before) } && !fetchHistoryPage(id, before)) return
+    val held = withContext(Dispatchers.IO) { requireNotNull(database).hasOlder(id, before) }
+    if (!held && !fetchHistoryPage(id, before, epoch, whileCurrent)) return
     // The older rows are on the phone now. The window grows over them whatever they hold, so a page of only tool or
     // thought rows moves the chat too.
-    // ponytail: a thread's chat held outside it ([holdChat]) keeps its widened window until another chat opens; drop it as the thread closes if memory shows.
-    windows[id] = residency().widened(id)
+    historyChanges.withLock {
+        checkHistoryEpoch(epoch)
+        checkHistoryTarget(whileCurrent)
+        if (!isResidentChat(id)) return
+        windows[id] = residency().widened(id)
+    }
     refresh()
+    checkHistoryEpoch(epoch)
+    checkHistoryTarget(whileCurrent)
     // The window grew and the same rows came back: this chat's memory budget is spent.
-    if (floors[id] == before) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.MemoryFull)) }
+    if (isResidentChat(id) && floors[id] == before) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.MemoryFull)) }
 }
 
 /** Stores the computer's page of [id]'s rows older than [before]. Whether it held any. */
-private suspend fun AppStore.fetchHistoryPage(id: String, before: Long): Boolean {
+private suspend fun AppStore.fetchHistoryPage(id: String, before: Long, epoch: Int, whileCurrent: () -> Boolean): Boolean {
     val mirror = requireNotNull(database)
-    if (withContext(Dispatchers.IO) { mirror.historyComplete(id) }) {
-        mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.Complete)) }
-        return false
+    val heldComplete = withContext(Dispatchers.IO) { mirror.historyComplete(id) }
+    checkHistoryEpoch(epoch)
+    checkHistoryTarget(whileCurrent)
+    val response = if (heldComplete) null else historyQuery(buildJsonObject { put("botId", id); put("beforeSeq", before); put("limit", 100) })
+    return historyChanges.withLock {
+        if (state.value.threadHistoryEpoch != epoch) {
+            if (!heldComplete) Analytics.capture(AnalyticsEvent.ChatHistoryPageDiscardedAfterReset)
+            throw HistoryReset()
+        }
+        checkHistoryTarget(whileCurrent)
+        val entries = response?.jsonObject?.getValue("entries")?.jsonArray?.map { Entry.decode(it.jsonObject) }.orEmpty()
+        val complete = entries.size < 100
+        if (!heldComplete) withContext(Dispatchers.IO) {
+            mirror.receiveHistory(id, entries, complete)
+        }
+        // A reply for the chat just left is cached but doesn't mark it complete on screen.
+        if ((heldComplete && isResidentChat(id)) || (complete && state.value.selectedBot == id)) {
+            mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.Complete)) }
+        }
+        entries.isNotEmpty()
     }
-    val response = ready().call("history", buildJsonObject { put("botId", id); put("beforeSeq", before); put("limit", 100) })
-    val entries = response.jsonObject.getValue("entries").jsonArray.map { Entry.decode(it.jsonObject) }
-    withContext(Dispatchers.IO) {
-        mirror.receive(entries)
-        if (entries.size < 100) mirror.finishHistory(id)
-    }
-    // The reader may have gone to another chat while the computer answered: its rows are kept, but nothing here is theirs now.
-    if (entries.size < 100 && state.value.selectedBot == id) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.Complete)) }
-    return entries.isNotEmpty()
 }
 
 /** The earlier row pages only once it is actually on screen, and only when that page would move the chat. */
@@ -344,7 +450,7 @@ internal suspend fun AppStore.deliver(send: PendingSend) {
         }
         val connection = ready()
         val total = send.files.sumOf { it.size }
-        val ids = uploadFiles(connection, send) { sent ->
+        val ids = HostFiles(connection).uploadMessageFiles(send, attachments::cache) { sent ->
             val percent = if (total == 0L) 100 else (sent * 100 / total).toInt()
             mutableState.update { it.copy(uploadProgress = it.uploadProgress + (send.nonce to percent)) }
         }
@@ -368,23 +474,6 @@ internal suspend fun AppStore.deliver(send: PendingSend) {
     } finally {
         sends.remove(send.nonce)
         mutableState.update { it.copy(uploadProgress = it.uploadProgress - send.nonce) }
-    }
-}
-
-/**
- * Uploads [send]'s files for its `send` (to [taskId]'s thread when given), each cached as sent: their upload ids. Each
- * attempt takes new ids, so a retry never appends to a half-sent file. [progress] hears the bytes of all of them sent so far.
- */
-internal suspend fun AppStore.uploadFiles(connection: EncryptedChannel, send: PendingSend, taskId: String? = null,
-    progress: (Long) -> Unit = {}): List<String> {
-    var completed = 0L
-    return send.files.map { file ->
-        // A recalled message's file is on the computer already.
-        file.upload ?: UUID.randomUUID().toString().also { id ->
-            HostFiles(connection).upload(send.botId, id, file, taskId) { offset -> progress(completed + offset) }
-            completed += file.size
-            withContext(Dispatchers.IO) { attachments.cache(id, file) }
-        }
     }
 }
 

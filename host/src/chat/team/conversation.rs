@@ -8,7 +8,7 @@
 use super::{RequestStatus, no_reply};
 use crate::LockExt;
 use crate::access::Level;
-use crate::chat::group::{GroupTurn, TurnKind, chats};
+use crate::chat::group::{GroupReply, GroupTurn, TurnKind, chats};
 use crate::chat::work::{self, peer::FROM, thread_reply::Asker};
 use crate::hub::Hub;
 use crate::prompt::NoteKind;
@@ -578,7 +578,7 @@ pub fn turn_ended(
     hub: &Hub,
     bot: &str,
     turn: &GroupTurn,
-    result: &Result<Option<String>>,
+    result: &Result<Option<GroupReply>>,
     card_open: bool,
     waiting: &[&str],
 ) {
@@ -601,7 +601,7 @@ pub fn turn_ended(
     if (result.is_ok() || report.is_some()) && (card_open || busy(hub, bot, conversation)) {
         return;
     }
-    let said = result.as_ref().ok().and_then(Option::as_deref);
+    let said = result.as_ref().ok().and_then(|reply| reply.as_ref()).map(|reply| reply.text.as_str());
     let level = hub.ceilings.answers_at(&chats::id(conversation, bot));
     for id in started {
         let Some(request) = hub.team.take(&id) else { continue };

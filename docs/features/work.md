@@ -274,9 +274,9 @@ The user writes to the thread that works, or worked, one of the bot's **own** ta
 thread is a bot with an actor, so the message is a user entry in the thread's own transcript and goes through the
 chat's own queue: nothing here is a second copy of it.
 
-- **`send {botId, taskId, text, attachments?, clientNonce?}`** → `{entry, reopened, queued}`. The caller names the bot and its
-  task, never a thread: the task must be in that bot's box, and `send`, `steer` and `unqueue` refuse a thread's own id
-  as `botId` (`unknown bot`). Files go as in a chat: each is first sent with `upload {botId, taskId, …}`, which
+- **`send {botId, taskId, text, attachments?, clientNonce?, expectedThreadId?}`** → `{entry, reopened, queued}`. The
+  task must belong to the named bot. `send`, `steer` and `unqueue` refuse a thread's own id as `botId` (`unknown bot`).
+  Each file is first sent with `upload {botId, taskId, expectedThreadId?, …}`, which
   puts it in the thread's own uploads (`uploads::root` of the thread bot, under the host's data folder, never in a
   worktree, and deleted with the thread bot), and the thread's agent gets their paths. `readUpload` reads one back by
   the entry's `botId` (the thread's); the task's report and a session that picks the task up name the files after
@@ -284,11 +284,49 @@ chat's own queue: nothing here is a second copy of it.
   drops and pastes) only then. No quote or call (`a thread takes no quotes or calls`). `entry`
   is the message as the transcript holds it (`botId` is the thread's id); the same `clientNonce` again answers the
   same entry, with `reopened` and `queued` null.
+- **Writing to the thread shown by the client.** A client can pass the task's observed `thread` as
+  `expectedThreadId` on `send` and each `upload` chunk. It must be a non-empty string and requires
+  `botId` and `taskId`. The host refuses a mismatch before looking up a prior send by nonce, resolving its
+  files, or restoring an archived task. Each accepted upload chunk uses the root of the thread it checked.
+  Omitting the field targets the thread the task has when the host handles the write. Older hosts ignore the field.
+  All clients retry an unconfirmed send in its original thread and keep its nonce while delivery is uncertain.
+  An explicit retry uses a new nonce when the current, caught-up connection still confirms the original entry
+  was removed. After a reconnect, a remembered removal needs confirmation from current history.
+  They use the [strict methods](../reference/compatibility.md) for the send and every upload chunk. If the task moved
+  or the host doesn't support safe retries, the text and files stay with the failed message (in the terminal, in the
+  composer). An edited draft is a new send.
+  The original text and attachments stay available when a removal supersedes a send reply. Thread history omits
+  removed entries, so an absent entry alone is inconclusive. A removal event or a matching removed send reply can
+  confirm the removal.
+- **Starting work from a plan.** The host handles `/start` without sending it to the agent. Under the box lock it
+  uses the plan task's current thread, checks any `expectedThreadId`, and picks that thread's latest plan and the
+  task's working folder. A changed thread returns an error before the host saves the command or queues work. A
+  Start Work card answer stays tied to the card's thread and saved plan version.
 - **While the thread's turn runs** the entry is `status: queued`, as in a chat, and leaves as `threadEntry` events like
   the rest of the transcript. **`steer {botId, taskId, entryId}`** sends it now: into the running turn where the
   agent can (`_session/steering`), else the turn is stopped for it. **`unqueue {botId, taskId, entryId}`** takes it
-  back (`status: cancelled`, `removed: true`; `threadEntries` no longer lists it), and **`recallQueued {botId, taskId,
-  entryId}`** brings it back to the thread's box to edit, as in a chat ([turns](context-and-memory.md#turns)). With no turn running the message
+  back (`status: cancelled`, `removed: true`; `threadEntries` no longer lists it), and
+  **`recallQueuedForEdit {botId, taskId, expectedThreadId, entryId}`** brings it back to the thread's box to edit.
+  If the task changed threads, the Host refuses it before touching the queue. An older Host that doesn't know
+  the method leaves the original queued and the app asks for an update. Sending a recalled edit uses guarded
+  uploads and send even on the original connection; a refusal keeps the text and files on the device.
+  On desktop and in the terminal, when a task moves and leaves a recalled edit behind, **Draft kept** in the
+  replacement opens the edit separately from the composer, even on a read-only thread. Recalled files are read
+  from the original thread, not from the task's new thread; the user can save available files or discard a
+  selected edit without sending anything. In the terminal, press `V` to review it. The terminal keeps local
+  attachments by path, not by copying their bytes: a deleted or moved file, a non-regular file (including a
+  symbolic link), or a recalled upload no longer on the host can't be saved.
+  On the phones, a successful reply can fill the original draft after a stream reconnect, once the new stream
+  confirms the same host and mirror. The app does not ask a second time or fill from a reply predating a restore or replacement.
+  On iPhone and Android, an explicit **Resend** of an edit starts a new send only if the accepted thread confirms a failed
+  or removed entry. If delivery is uncertain, the retry keeps its message ID. If a restore brings back a queued or sent copy
+  from an earlier attempt, the app settles the edit from that copy without sending it again.
+  The Host returns the failed row for its nonce; that does not prove the agent did no work before the failure.
+  Failed plan feedback remains inconclusive while its task can still hand it to a fallback.
+  The terminal keeps the queue entry's identity with an Edit draft. After a backup restore, Enter first checks
+  the original thread on the same computer. If the original is queued again, the host takes that exact entry back
+  before the draft can send. If it was sent or cannot be confirmed, the draft stays in the composer without sending.
+  With no turn running the message
   starts one. The statuses are the chat's: `queued`, `sent`, `cancelled`, `failed`.
 - **What the chat passes on** (`tell_thread`) is a message in the thread too, the host's (`from: host`, `relay: true`):
   the thread reads it marked as passed on from its chat, and it never counts as the user's own words in the task's
@@ -737,7 +775,8 @@ bot can tell the user. Analytics: `usage_guard` (`action` `held` once a task, ke
 The apps show the `Work · <title>` line on the sign-in card and on the failure, and a needs-you row reads the card's ask
 (`Needs <agent> sign-in`) and opens its thread, which shows the card, as for an approval or a resend waiting for a
 limit's reset (which has no card in the chat: only its thread's notice and Cancel); a needs-you task without a thread
-opens the chat at its card (`needs_you_opened`). When the turn left its agent signed
+opens the chat at its card (`needs_you_opened`). On desktop an open thread resumes an interrupted search
+for its older card when the chat history stream returns. When the turn left its agent signed
 out and a fallback was signed out too, there are two cards: the row names (and a task without a thread opens) the one that holds the task's
 message (`connectionRequest.entryIds`), whose sign-in is what sends the work again; an approval or choice newer than
 it comes first, as what the running turn waits on. In the task's
@@ -1277,7 +1316,8 @@ only recalled, never listed.
   launch opens with them in place (`OlderThreadList.stale` on iOS, `OlderThreads.stale` on Android and the desktop).
 - **Opened and written to** as any thread: `threadEntries` and `readUpload` read a parked thread, and `send`,
   `upload` (with `taskId`), `retryWork` and `dropWork` on an archived task first bring it back into its box with its
-  thread bot (`archive::bring_back`, under the box's lock: the dispatcher never sees the thread without its task).
+  thread bot under the box's lock. If a task write supplies `expectedThreadId`, it must match the archived task's
+  thread before either record comes back.
 - **A deleted bot** takes its archive and parked threads with it.
 - Analytics: `setting_changed` (`thread_keep_days`, `days`), `threads_deleted` (`count`, `days`, `default`: the user never chose),
   `older_threads_listed` (`count`, `more`, `first`); a failed archive is a host error.
@@ -1443,7 +1483,7 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   again as its box allows; Copy title, and where it works (its worktree's branch, else its folder) over Copy path,
   a tap copying the full path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
   `hello.renameThreads`) names the bot's own work and the user's threads, one line, at most 80 characters; a routine's
-  run keeps the name its owner gave (`read_only`). Event: `thread_renamed` (`outcome`,
+  run can be renamed too. Event: `thread_renamed` (`outcome`,
   `length`, when failed `error`: `empty`, `too_long`, `read_only`, `other`). The Threads row's long press has
   Rename too (a waiting task has no page yet). An older thread, past the day its bot's `work` carries, gets no row
   from sync: each client names it in its paged older threads itself once the computer saved it (`retitle`).
@@ -1677,7 +1717,7 @@ beside another in a repository working in its worktree, an untouched one removed
 kept and named in the report, the switch off, a project folder that is no repository and a bot's own folder (a
 repository, never a worktree); a message to a working thread
 queued, sent twice as one, removed, delivered in the thread's session and in the task's one report, the refusals of a
-thread's own id, another bot's task, a waiting task and a routine's run; Send now stopping the turn for the message
+thread's own id, another bot's task and a waiting task, plus a message to a routine's run; Send now stopping the turn for the message
 and joining it where the agent steers; a message to an ended task reopening it past the ceiling, `add_task` still
 refused there, its second report, and a new session told the work where the agent can't load one; a message
 waiting behind a thread's card without answering it; Stop dropping what waited; a host restart failing it and the

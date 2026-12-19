@@ -154,14 +154,34 @@ enum class NewSessionVia(val wire: String) {
 fun AppStore.newSession(bot: Bot, via: NewSessionVia = NewSessionVia.Menu) =
     command("newSession", body("botId" to bot.id, "via" to via.wire), "newSession:" + bot.id)
 
-fun AppStore.deleteBot(bot: Bot, onDeleted: () -> Unit) = action("delete:" + bot.id) {
-    val active = ready()
-    active.call("deleteBot", body("botId" to bot.id))
-    mutableState.update { it.copy(selectedBot = it.selectedBot.takeUnless { id -> id == bot.id },
-        // Its chat's draft, its artifacts' (`artifactDraftKey`) and its threads' (`threadDraftKey`).
-        drafts = it.drafts.filterKeys { key -> key != bot.id && !key.startsWith("${bot.id}/") }) }
+internal fun AppStore.deleteBot(bot: Bot, request: suspend (String) -> String? = { confirmBotDeletion(it) },
+    onDeleted: () -> Unit,
+) = action("delete:" + bot.id) {
+    val host = request(bot.id)
+    updateThreadReceipts { now ->
+        val remaining = if (host == null) now else now.deletingBotThreadAttempts(id, host, bot.id)
+        remaining.copy(selectedBot = remaining.selectedBot.takeUnless { it == bot.id },
+            drafts = remaining.drafts.filterValues { it.threadSendAt != null ||
+                it.botId != bot.id && !it.botId.startsWith("${bot.id}/") })
+    }
     persistDrafts()
     onDeleted()
+}
+
+internal data class BotDeletionScope(val hostId: String?)
+
+internal fun AppStore.botDeletionScope(botId: String, link: LinkState.Ready): BotDeletionScope? {
+    val now = state.value
+    val bound = now.historyHostId?.takeIf { historyLink === link }
+    return if (bound == null && now.hasSavedThreadEdit(id, botId)) null else BotDeletionScope(bound)
+}
+
+private suspend fun AppStore.confirmBotDeletion(botId: String): String? {
+    val (active, ready, host) = waitForReady { channel, link ->
+        botDeletionScope(botId, link)?.let { Triple(channel, link, it.hostId) }
+    }
+    active.callOnLink("deleteBot", ready, 20_000) { body("botId" to botId) }
+    return host ?: state.value.historyHostId?.takeIf { historyLink === ready }
 }
 
 /** A refusal shows; the bot's next update shows the rest. */

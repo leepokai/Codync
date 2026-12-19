@@ -7,6 +7,10 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 impl Hub {
+    pub(crate) fn bot_event(bot: &Value, completion_published: bool) -> Value {
+        json!({"type": "bot", "rev": bot["rev"], "bot": bot, "completionPublished": completion_published})
+    }
+
     pub fn bot_json(&self, row: &BotRow) -> Value {
         let cfg = &row.config;
         let mut v = serde_json::to_value(cfg).expect("BotConfig is plain data and always serializes");
@@ -74,6 +78,11 @@ impl Hub {
         v["startedAt"] = rt.started_at.into();
         v["workingChat"] = rt.lane.as_ref().map(|l| l.chat.clone()).into();
         v["fastModeSupport"] = rt.fast_mode.as_str().into();
+        v["completionReplyId"] = if cfg.is_group() {
+            json!(self.groups.completion_reply_id(&cfg.id))
+        } else {
+            json!(rt.completion_reply_id)
+        };
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
             v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, rt.agent(cfg)));

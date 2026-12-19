@@ -2,16 +2,21 @@
 //! Downloads or opened in this computer's browser. Progress and the outcome come as `Msg::FileDownload`.
 
 use super::Client;
-use super::files::{Download, Partial, decode_chunk, downloads, place};
-use crate::chat::artifacts::MAX_ARTIFACT;
+use super::files::{Download, Partial, decode_chunk, place};
+use crate::chat::artifacts::{Artifact, MAX_ARTIFACT};
 use crate::chat::files::digest_hex;
 use crate::tui::app::Msg;
 use anyhow::{Result, anyhow, ensure};
+use reqwest::StatusCode;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::io::AsyncWriteExt as _;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::{mpsc::UnboundedSender, oneshot};
+
+pub(in crate::tui) const CONNECT_TO_OPEN: &str = "Connect to this computer to open the artifact";
 
 /// Where an artifact's HTML goes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,39 +25,109 @@ pub enum ArtifactTo {
     Browser,
 }
 
+#[derive(Clone)]
+pub struct ArtifactCopy {
+    pub artifact: Artifact,
+    identity: Option<(String, String)>,
+    html: Arc<[u8]>,
+    token_hash: [u8; 32],
+}
+
+impl ArtifactCopy {
+    pub(in crate::tui) fn identity(&self) -> Option<(&str, &str)> {
+        self.identity.as_ref().map(|(host, computer)| (host.as_str(), computer.as_str()))
+    }
+}
+
+#[derive(Clone, Default)]
+pub(in crate::tui) struct ExportPermit(Arc<AtomicBool>);
+
+impl ExportPermit {
+    pub(in crate::tui) fn revoke(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    fn check(&self) -> Result<()> {
+        ensure!(!self.0.load(Ordering::Relaxed), "The artifact changed or the computer disconnected; try again");
+        Ok(())
+    }
+}
+
+pub(super) fn access_refused(status: StatusCode) -> bool {
+    matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+}
+
 impl Client {
-    pub fn fetch_artifact(&self, bot: String, artifact: String, to: ArtifactTo, tx: UnboundedSender<Msg>) -> Download {
-        let (client, progress) = (self.clone(), tx.clone());
-        Download::spawn(tx, move |id| async move { deliver(&client, &bot, &artifact, to, &id, &progress).await })
+    pub(in crate::tui) fn fetch_artifact(
+        &self,
+        bot: String,
+        artifact: String,
+        to: ArtifactTo,
+        permit: ExportPermit,
+        tx: UnboundedSender<Msg>,
+    ) -> Download {
+        let (client, updates) = (self.clone(), tx.clone());
+        Download::spawn(tx, move |id| async move {
+            let copy = read(&client, &bot, &artifact, &id, &updates).await?;
+            let (accept, accepted) = oneshot::channel();
+            updates
+                .send(Msg::ArtifactRead { id: id.clone(), copy: Arc::clone(&copy), accept })
+                .map_err(|_| anyhow!("The terminal has closed"))?;
+            ensure!(accepted.await?, "The artifact changed or the computer disconnected; try again");
+            deliver(&client, &copy, to, &id, permit).await
+        })
+    }
+
+    pub(in crate::tui) fn export_cached_artifact(
+        &self,
+        copy: Arc<ArtifactCopy>,
+        to: ArtifactTo,
+        permit: ExportPermit,
+        tx: UnboundedSender<Msg>,
+    ) -> Download {
+        let (client, updates) = (self.clone(), tx.clone());
+        Download::spawn(tx, move |id| async move {
+            if client.token().is_none_or(|token| token_hash(&token) != copy.token_hash) {
+                let _ = updates.send(Msg::ArtifactAccessRefused);
+                return Err(anyhow!(CONNECT_TO_OPEN));
+            }
+            let outcome = deliver(&client, &copy, to, &id, permit).await?;
+            if let Some((host, computer)) = copy.identity() {
+                let _ = updates.send(Msg::OfflineArtifactExported { host: host.into(), computer: computer.into() });
+            }
+            Ok(outcome)
+        })
     }
 }
 
 async fn deliver(
     client: &Client,
-    bot: &str,
-    artifact: &str,
+    copy: &Arc<ArtifactCopy>,
     to: ArtifactTo,
     id: &str,
-    tx: &UnboundedSender<Msg>,
+    permit: ExportPermit,
 ) -> Result<String> {
-    let (title, html) = read(client, bot, artifact, id, tx).await?;
-    let name = file_name(&title);
+    let title = &copy.artifact.title;
+    let name = file_name(title);
+    let html = &copy.html;
     match to {
         ArtifactTo::Downloads => {
-            let dir = downloads()?;
+            let dir = client.export_downloads()?;
             let partial = Partial(dir.join(format!(".codync-{id}.partial")));
             let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&partial.0).await?;
-            file.write_all(&html).await?;
+            file.write_all(html).await?;
             file.sync_all().await?;
             drop(file);
+            permit.check()?;
             Ok(format!("Saved {}", place(&partial, &dir, &name).await?.display()))
         }
         ArtifactTo::Browser => {
-            let temp = std::env::temp_dir().join("codync-artifacts");
+            let (temp, open) = artifact_browser(client);
             let id = id.to_owned();
+            let copy = Arc::clone(copy);
             let (path, opened) = tokio::task::spawn_blocking(move || -> Result<(PathBuf, bool)> {
-                let path = write_temp(&temp, &name, &id, &html)?;
-                let opened = crate::service::open(path.as_os_str());
+                let path = stage_temp(&temp, &name, &id, &copy.html, || permit.check())?;
+                let opened = open && crate::service::open(path.as_os_str());
                 Ok((path, opened))
             })
             .await??;
@@ -65,42 +140,77 @@ async fn deliver(
     }
 }
 
-/// The artifact's title and whole HTML, checked against its size and SHA-256.
+fn artifact_browser(
+    #[cfg_attr(not(test), expect(unused_variables, reason = "test destination"))] client: &Client,
+) -> (PathBuf, bool) {
+    #[cfg(test)]
+    if let Some(dir) = &client.artifact_export_dir {
+        return (dir.join("browser"), false);
+    }
+    (std::env::temp_dir().join("codync-artifacts"), true)
+}
+
+/// The whole HTML, checked against the same computer, Host, revision and SHA-256 throughout the read.
 async fn read(
     client: &Client,
     bot: &str,
     artifact: &str,
     id: &str,
     tx: &UnboundedSender<Msg>,
-) -> Result<(String, Vec<u8>)> {
+) -> Result<Arc<ArtifactCopy>> {
+    let token = client.token().ok_or_else(|| anyhow!(super::NOT_INSTALLED))?;
     let mut html: Vec<u8> = Vec::new();
-    // The size and hash of the version being read: a publish meanwhile changes them.
-    let mut version: Option<(u64, String)> = None;
+    let mut version = None;
     loop {
         let offset = html.len() as u64;
         let body = json!({"botId": bot, "artifactId": artifact, "offset": offset});
-        let response = client.call("readArtifact", &body).await.map_err(|e| anyhow!(e))?;
-        let size = response["size"].as_u64().ok_or_else(|| anyhow!("invalid artifact"))?;
-        let sha = response["artifact"]["sha256"].as_str().unwrap_or_default().to_owned();
-        ensure!(size <= MAX_ARTIFACT && sha.len() == 64, "invalid artifact");
-        let (want_size, want_sha) = version.get_or_insert_with(|| (size, sha.clone()));
-        ensure!(*want_size == size && *want_sha == sha, "the artifact changed while loading; try again");
-        html.extend_from_slice(&decode_chunk(&response, size, offset)?);
-        let title = response["artifact"]["title"].as_str().unwrap_or_default();
-        if html.len() as u64 == size {
-            ensure!(digest_hex(&Sha256::digest(&html)) == sha, "artifact integrity check failed; try again");
-            return Ok((title.to_owned(), html));
+        let method = "readArtifact";
+        let res = client
+            .request(crate::http(), method, &token, &body)
+            .send()
+            .await
+            .map_err(|e| anyhow!(client.post_error(&e)))?;
+        if access_refused(res.status()) {
+            let _ = tx.send(Msg::ArtifactAccessRefused);
+        } else if res.status().is_client_error() {
+            let _ = tx.send(Msg::ArtifactReadRefused(id.to_owned()));
         }
-        let status = Ok(format!("Loading {title}: {}/{size} bytes · f cancels", html.len()));
+        let response = client.read_reply(method, token.clone(), res).await.map_err(|e| anyhow!(e))?;
+        let size = response["size"].as_u64().ok_or_else(|| anyhow!("invalid artifact"))?;
+        let meta: Artifact = serde_json::from_value(response["artifact"].clone())?;
+        ensure!(
+            size <= MAX_ARTIFACT && meta.size == size && meta.id == artifact && meta.sha256.len() == 64,
+            "invalid artifact"
+        );
+        let identity = response["hostId"].as_str().zip(response["computerId"].as_str());
+        let identity = identity.map(|(host, computer)| (host.to_owned(), computer.to_owned()));
+        let (want, want_identity) = version.get_or_insert_with(|| (meta.clone(), identity.clone()));
+        ensure!(*want == meta && *want_identity == identity, "the artifact changed while loading; try again");
+        html.extend_from_slice(&decode_chunk(&response, size, offset)?);
+        if html.len() as u64 == size {
+            ensure!(digest_hex(&Sha256::digest(&html)) == meta.sha256, "artifact integrity check failed; try again");
+            return Ok(Arc::new(ArtifactCopy {
+                artifact: meta,
+                identity,
+                html: html.into(),
+                token_hash: token_hash(&token),
+            }));
+        }
+        let status = Ok(format!("Loading {}: {}/{size} bytes · f cancels", meta.title, html.len()));
         let _ = tx.send(Msg::FileDownload { id: id.to_owned(), status, done: false });
     }
 }
 
+fn token_hash(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes()).into()
+}
+
 /// Blocking: writes `html` as `dir/name`, replacing the copy an earlier `o` left.
-fn write_temp(dir: &Path, name: &str, id: &str, html: &[u8]) -> Result<PathBuf> {
+fn stage_temp(dir: &Path, name: &str, id: &str, html: &[u8], check: impl FnOnce() -> Result<()>) -> Result<PathBuf> {
     private_dir(dir)?;
     let partial = Partial(dir.join(format!(".{id}.partial")));
     std::fs::write(&partial.0, html)?;
+    check()?;
     let path = dir.join(name);
     // A rename replaces whatever is there (even a link) instead of writing through it.
     std::fs::rename(&partial.0, &path)?;
@@ -156,6 +266,7 @@ mod tests {
     #[test]
     fn temp_copies_replace_the_last_one_where_only_the_owner_writes() {
         use std::os::unix::fs::PermissionsExt as _;
+        let write_temp = |dir: &Path, name: &str, id: &str, html: &[u8]| stage_temp(dir, name, id, html, || Ok(()));
         let root = std::env::temp_dir().join(format!("codync-artifacts-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&root).expect("test folder");
         let dir = root.join("codync-artifacts");

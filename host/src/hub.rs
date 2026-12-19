@@ -7,7 +7,7 @@ use crate::remote::identity::Identity;
 use crate::remote::push;
 use crate::screen::Screen;
 use crate::service;
-use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, Put, Store};
 use crate::usage::Usage;
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -54,6 +54,8 @@ pub struct Runtime {
     pub status: BotStatus,
     pub activity: String,
     pub started_at: Option<i64>,
+    /// The reply left by a successful completion in this bot's own chat.
+    pub completion_reply_id: Option<String>,
     /// Where the running turn talks: its own chat or a group.
     pub lane: Option<Lane>,
     /// The user's message that started the running turn, typed in the bot's own chat; `None` for a turn a routine,
@@ -134,6 +136,9 @@ impl AgentStep {
     }
 }
 
+#[cfg(test)]
+type SendObserver = Box<dyn Fn(&Hub, &str, &Cmd) + Send + Sync>;
+
 /// A bot's actor that doesn't run, so a command couldn't reach it ([`Hub::send_cmd`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActorGone {
@@ -192,6 +197,8 @@ pub struct Hub {
     /// (`hub::bots`): the two never cross, so a deleted bot is never started again.
     actors: Mutex<()>,
     bots: Mutex<HashMap<String, BotHandle>>,
+    #[cfg(test)]
+    before_send_for_test: Mutex<Option<SendObserver>>,
     /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
     stopping: AtomicBool,
     /// Turns the last host left running in their agents' shims, until each bot takes its own.
@@ -285,6 +292,8 @@ impl Hub {
             emit_lock: Mutex::new(()),
             actors: Mutex::new(()),
             bots: Mutex::default(),
+            #[cfg(test)]
+            before_send_for_test: Mutex::default(),
             runtime: Mutex::default(),
             outside: Mutex::default(),
             phone_clients: AtomicUsize::new(0),
@@ -308,9 +317,11 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
-        // Cards from a previous run nobody can answer any more close (`Store::expire_pending_but`); queued messages go on
-        // below. A kept agent's cards stay open for its requests to come back to.
-        let expired = self.store.expire_pending_but(&self.adoptions.cards())?;
+        let deferred_cards = crate::chat::work::plan::start::restore_typed_choices(self)?;
+        let mut kept_cards = self.adoptions.cards();
+        kept_cards.extend(deferred_cards.iter().cloned());
+        // Close cards nobody can answer and uncertain plan sends before replaying queued messages.
+        let expired = self.store.expire_pending_but(&kept_cards)?;
         let resume = crate::actions::restore(self);
         let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {
@@ -331,8 +342,7 @@ impl Hub {
             }
         }
         crate::chat::work::ask_chat::expire(self);
-        crate::chat::work::restore(self);
-        crate::chat::messages::hand_on_queued(self, left_queued);
+        crate::chat::work::restore(self, &left_queued, &deferred_cards);
         crate::agent::fallback::resend::arm_all(self);
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
@@ -400,6 +410,13 @@ impl Hub {
         self.bots.locked().contains_key(bot_id)
     }
 
+    pub(crate) fn forget_closed_actor(&self, bot_id: &str) {
+        let mut bots = self.bots.locked();
+        if bots.get(bot_id).is_some_and(|handle| handle.tx.is_closed()) {
+            bots.remove(bot_id);
+        }
+    }
+
     /// Stops `bot_id`'s actor, and so its agent process; its row and transcript stay.
     pub(crate) fn stop_actor(&self, bot_id: &str) {
         if let Some(handle) = self.bots.locked().remove(bot_id) {
@@ -415,6 +432,10 @@ impl Hub {
 
     /// Hands `cmd` to `bot_id`'s actor; fails with [`ActorGone`] when it doesn't run (never started, or ended).
     pub fn send_cmd(&self, bot_id: &str, cmd: Cmd) -> Result<()> {
+        #[cfg(test)]
+        if let Some(observe) = self.before_send_for_test.locked().as_ref() {
+            observe(self, bot_id, &cmd);
+        }
         let bots = self.bots.locked();
         let h = bots.get(bot_id).ok_or(ActorGone::Unknown)?;
         Ok(h.tx.send(cmd).map_err(|_| ActorGone::Stopped)?)
@@ -456,7 +477,7 @@ impl Hub {
         let _g = self.emit_lock.locked();
         self.store.mark_read(id)?;
         if let Some(v) = self.bot_value(id) {
-            let _ = self.events.send(json!({"type": "bot", "rev": v["rev"], "bot": v}));
+            let _ = self.events.send(Self::bot_event(&v, false));
         }
         Ok(())
     }
@@ -472,6 +493,11 @@ impl Hub {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         self.bots.locked().insert(id.into(), BotHandle { tx, task: tokio::spawn(async {}) });
         rx
+    }
+
+    #[cfg(test)]
+    pub fn observe_send_for_test(&self, observe: impl Fn(&Self, &str, &Cmd) + Send + Sync + 'static) {
+        *self.before_send_for_test.locked() = Some(Box::new(observe));
     }
 
     /// This hub, while it lives.
@@ -493,16 +519,24 @@ impl Hub {
     /// Bumps the bot's rev and broadcasts its current state. A thread bot isn't a bot to any client: its bot's state,
     /// which lists it, goes out instead.
     pub fn emit_bot(&self, id: &str) {
+        self.emit_bot_with_completion(id, None);
+    }
+
+    pub(crate) fn emit_bot_with_completion(&self, id: &str, expected_reply: Option<&str>) {
         let thread = crate::store::is_side_id(id);
         let owner = if thread { self.store.bot(id).ok().flatten().and_then(|b| b.config.thread_of) } else { None };
         let Some(id) = owner.as_deref().or((!thread).then_some(id)) else {
             return; // a thread bot that is gone
         };
         // A reading that lands while the bot goes out moves a ring it carries: it goes out again, at most twice more.
-        for _ in 0..3 {
+        for attempt in 0..3 {
             let g = self.emit_lock.locked();
             let Some(v) = self.store.touch_bot(id).ok().and_then(|_| self.bot_value(id)) else { return };
-            let _ = self.events.send(json!({"type": "bot", "rev": v["rev"], "bot": v}));
+            let published = attempt == 0
+                && !thread
+                && v["deleted"] == false
+                && expected_reply.is_some_and(|id| v["completionReplyId"].as_str() == Some(id));
+            let _ = self.events.send(Self::bot_event(&v, published));
             drop(g);
             if !crate::chat::work::plan_ring::broadcast(self, id, &v["work"]) {
                 return;
@@ -520,12 +554,17 @@ impl Hub {
         };
         if before.status != after.status
             || before.activity != after.activity
+            || before.completion_reply_id != after.completion_reply_id
             || before.lane != after.lane
             || before.fast_mode != after.fast_mode
             || before.agent_step != after.agent_step
             || before.background != after.background
         {
-            self.emit_bot(id);
+            let expected_reply = after
+                .completion_reply_id
+                .as_deref()
+                .filter(|_| before.completion_reply_id != after.completion_reply_id);
+            self.emit_bot_with_completion(id, expected_reply);
             // A group shows what its busy member is doing.
             for lane in [&before.lane, &after.lane].into_iter().flatten() {
                 if lane.chat != id {
@@ -609,21 +648,8 @@ impl Hub {
     /// Persists and broadcasts a new transcript entry. A failed write is logged here
     /// (once) and yields `None`: the conversation goes on without that line.
     pub fn add_entry(&self, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Option<Entry> {
-        let e = self.insert_entry(lane, kind, turn, data)?;
-        self.order_on_message(&e);
-        if e.waits_on_user() {
-            self.cards_changed(&e.bot_id);
-        }
-        Some(e)
-    }
-
-    fn insert_entry(&self, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Option<Entry> {
-        let _g = self.emit_lock.locked();
-        match self.store.insert_entry(lane, kind, turn, data) {
-            Ok(e) => {
-                let _ = self.events.send(entry_event(&e));
-                Some(e)
-            }
+        match self.add_entry_with(|store| Ok((store.insert_entry(lane, kind, turn, data)?, true))) {
+            Ok((e, _)) => Some(e),
             Err(error) => {
                 tracing::error!(
                     error = format!("{error:#}"),
@@ -634,6 +660,37 @@ impl Hub {
                 None
             }
         }
+    }
+
+    pub fn add_user_entry(
+        &self,
+        lane: &Lane,
+        turn: i64,
+        data: &Value,
+        received_since: Option<i64>,
+    ) -> Result<(Entry, bool)> {
+        self.add_entry_with(|store| store.insert_user_entry(lane, turn, data, received_since))
+    }
+
+    pub(crate) fn add_plan_feedback(
+        &self,
+        lane: &Lane,
+        turn: i64,
+        data: &Value,
+        card: &Entry,
+        work_box: (&str, &str),
+    ) -> Result<(Entry, bool)> {
+        let entry = {
+            let _g = self.emit_lock.locked();
+            let (entry, closed) = self.store.insert_plan_feedback(lane, turn, data, card, work_box)?;
+            let Some(closed) = closed else { return Ok((entry, false)) };
+            let _ = self.events.send(entry_event(&entry));
+            let _ = self.events.send(entry_event(&closed));
+            entry
+        };
+        self.order_on_message(&entry);
+        self.cards_changed(&card.bot_id);
+        Ok((entry, true))
     }
 
     pub(crate) fn emit_workflow(&self, body: Value) {
@@ -649,9 +706,13 @@ impl Hub {
         turn: i64,
         data: &Value,
     ) -> Result<(Entry, bool)> {
+        self.add_entry_with(|store| store.insert_entry_once(id, lane, kind, turn, data))
+    }
+
+    fn add_entry_with(&self, insert: impl FnOnce(&Store) -> Result<(Entry, bool)>) -> Result<(Entry, bool)> {
         let (entry, added) = {
             let _guard = self.emit_lock.locked();
-            let (entry, added) = self.store.insert_entry_once(id, lane, kind, turn, data)?;
+            let (entry, added) = insert(&self.store)?;
             if added {
                 let _ = self.events.send(entry_event(&entry));
             }
@@ -659,6 +720,9 @@ impl Hub {
         };
         if added {
             self.order_on_message(&entry);
+            if entry.waits_on_user() {
+                self.cards_changed(&entry.bot_id);
+            }
         }
         Ok((entry, added))
     }
@@ -706,21 +770,40 @@ impl Hub {
 
     /// Updates entries, kv rows and durable rows in one write ([`Store::update_entries_kv`]) and broadcasts the entries;
     /// a failure (nothing written) is logged here, like [`Self::set_entry`].
-    pub(crate) fn set_entries_with_kv(
+    pub(crate) fn set_entries_with_kv(&self, entries: &[(String, Value)], delete: &[String], put: &[Put]) {
+        let _g = self.emit_lock.locked();
+        if let Err(error) = self.write_entries_with_kv(entries, delete, &[], put, &[]) {
+            tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries");
+        }
+    }
+
+    /// Writes and broadcasts with the caller holding the emission lock.
+    pub(crate) fn write_entries_with_kv(
         &self,
         entries: &[(String, Value)],
         delete: &[String],
-        put: &[crate::store::Put],
-    ) {
-        let _g = self.emit_lock.locked();
-        match self.store.update_entries_kv(entries, delete, &[], put) {
-            Ok(updated) => {
-                for e in &updated {
-                    let _ = self.events.send(entry_event(e));
-                }
-            }
-            Err(error) => tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries"),
+        set: &[(String, String)],
+        put: &[Put],
+        notices: &[(&str, Value)],
+    ) -> Result<Vec<Entry>> {
+        let updated = self.store.update_entries_kv_with_notices(entries, delete, set, put, notices)?;
+        for entry in &updated {
+            let _ = self.events.send(entry_event(entry));
         }
+        Ok(updated)
+    }
+
+    pub(crate) fn mark_plan_feedback_handoff(
+        &self,
+        ids: &[String],
+        state: crate::store::PlanFeedbackHandoff,
+        inflight: Option<&Put>,
+    ) -> Result<()> {
+        let _g = self.emit_lock.locked();
+        for e in &self.store.mark_plan_feedback_handoff(ids, state, inflight)? {
+            let _ = self.events.send(entry_event(e));
+        }
+        Ok(())
     }
 
     /// A card in `chat` began or stopped waiting on the user: its bot's dot, count, task rows and Live Activity follow.

@@ -6,6 +6,10 @@ The iPhone app stays native SwiftUI; its package moved from `kit/` into `apps/io
 
 The desktop, iPhone and terminal clients page a conversation's history on their own;
 reaching the end of a history response determines when there are no earlier messages.
+On desktop, revisions in the accepted chat mirror count when checking for a restored
+backup, even if they arrived on a history page. Only events advance the resume cursor.
+If an older deletion needs confirmation, the desktop saves it with the cursor so it can
+finish checking with the same host after a restart. A newer bot event wins.
 
 ## Why
 
@@ -47,8 +51,9 @@ with Try again, and report it as `host_setup_failed` with the check that failed 
 Unsent composer text is kept per computer, separately for every bot, and saved to
 `localStorage`, so switching conversations or restarting the app restores the exact text; the draft's attached files
 are kept in IndexedDB the same way ([draft lifetime](../guides/composer.md#draft-lifetime)). Submitting clears only that conversation's draft. Drafts are
-cleared when the host identity changes or the bot is deleted. iOS and the TUI keep drafts the
-same way; the shared desktop behavior covers macOS and Linux.
+cleared when the host identity changes or the bot is deleted. If the desktop has to check an older
+deletion because a restore may have discarded a newer bot row, it keeps the local draft even when
+the check removes the cached bot. iOS and the TUI also keep local drafts.
 
 When several computers are selected, the sidebar groups bots by computer, with connection
 status and update notices in each section. Drag a heading or press Alt+Up/Down on the

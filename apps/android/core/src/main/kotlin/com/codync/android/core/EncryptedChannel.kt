@@ -259,17 +259,27 @@ class EncryptedChannel internal constructor(
 
     suspend fun call(method: String, body: JsonElement = JsonNull, timeoutMillis: Long = 20_000): JsonElement {
         awaitReady(timeoutMillis)
+        return callOn(method, timeoutMillis, null) { body }
+    }
+
+    /** A guarded thread write must not wait for the next handshake. */
+    suspend fun callOnLink(method: String, expected: LinkState.Ready, timeoutMillis: Long, body: () -> JsonElement): JsonElement =
+        callOn(method, timeoutMillis, expected, body)
+
+    private suspend fun callOn(method: String, timeoutMillis: Long, expected: LinkState.Ready?, body: () -> JsonElement): JsonElement {
         require(!pairing || method == "pair") { "A pairing channel only accepts pair" }
         val id = nextId()
         val result = CompletableDeferred<JsonElement>()
         calls[id] = result
+        var dispatched = false
         try {
-            val request = buildJsonObject { put("id", id); put("m", method); put("b", body) }
-            sendInner(request)
+            sendInner(expected) {
+                buildJsonObject { put("id", id); put("m", method); put("b", body()) }.also { dispatched = true }
+            }
             val response = deadline(timeoutMillis, "The computer didn't respond in time. Check the result before retrying.") { result.await() }
             return response
         } finally {
-            if (calls.remove(id) != null) cancelRemote(id)
+            if (calls.remove(id) != null && dispatched) cancelRemote(id)
         }
     }
 
@@ -331,11 +341,14 @@ class EncryptedChannel internal constructor(
         return id
     }
 
-    private suspend fun sendInner(message: JsonObject) {
+    private suspend fun sendInner(message: JsonObject) = sendInner(null) { message }
+
+    private suspend fun sendInner(expected: LinkState.Ready?, message: () -> JsonObject) {
         writer.withLock {
             if (closed) throw IOException("Connection to the computer ended.")
             val current = sealer ?: throw IOException("The computer isn't connected.")
-            val frames = current.seal(message.toString().toByteArray())
+            if (expected != null && state.value !== expected) throw IOException("The computer connection changed. Retry the action.")
+            val frames = current.seal(message().toString().toByteArray())
             try {
                 for (frame in frames) socket.send(buildJsonObject {
                     put("t", "f"); put("c", frame.counter); put("d", frame.data.base64Url())

@@ -4,6 +4,11 @@ import SwiftUI
 /// A chat's Library (the details sheet's Library tab): the artifacts its bot published and the files shared in it,
 /// grouped by when. A row does what tapping it in the chat does; an artifact's menu also renames or shares it.
 struct LibraryView: View {
+    private struct Request: Equatable {
+        let botId: String
+        let stream: UUID?
+    }
+
     let botId: String
     /// Opens an artifact in the chat's viewer (the details sheet closes first).
     let openArtifact: (ArtifactTarget) -> Void
@@ -38,9 +43,12 @@ struct LibraryView: View {
         }
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: loaded)
         .tracked(.screenViewed(.library))
-        .task(id: botId) {
+        .task(id: Request(botId: botId, stream: model.eventStream)) {
             do {
                 files = try await model.loadLibrary(botId)
+                error = nil
+            } catch is CancellationError {
+                return
             } catch {
                 self.error = error.localizedDescription
             }

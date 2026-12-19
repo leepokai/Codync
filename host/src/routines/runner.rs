@@ -176,6 +176,7 @@ impl Routines {
         Ok(Some(prepared))
     }
 
+    /// Returns the saved outcome, even if the run was already finalized.
     pub fn complete(
         &self,
         hub: &Hub,
@@ -184,11 +185,11 @@ impl Routines {
         detail: Option<String>,
         text: Option<String>,
         ran: &Ran,
-    ) -> Result<()> {
+    ) -> Result<Status> {
         let failed = matches!(status, Status::Failed | Status::Interrupted);
         // A run that hit its time limit could hold the bot that long again.
         let safe = failed && !ran.timed_out && !retry::acted(hub, id, ran.thread);
-        let withdrawn = self.change(&hub.store, |s| {
+        let (saved_status, withdrawn) = self.change(&hub.store, |s| {
             let i = s.runs.iter().position(|r| r.id == id).context("routine run not found")?;
             let mut withdrawn = Vec::new();
             let r = &mut s.runs[i];
@@ -208,10 +209,10 @@ impl Routines {
                     s.runs[i].event = Value::Null;
                 }
             }
-            Ok(withdrawn)
+            Ok((s.runs[i].status, withdrawn))
         })?;
         retry::withdraw(hub, &withdrawn);
-        Ok(())
+        Ok(saved_status)
     }
 
     pub fn disable_bot(&self, store: &Store, bot: &str) -> Result<()> {

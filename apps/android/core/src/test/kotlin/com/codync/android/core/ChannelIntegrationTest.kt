@@ -1,8 +1,11 @@
 package com.codync.android.core
 
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import java.io.IOException
+import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -20,6 +23,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -31,6 +35,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,13 +47,15 @@ class ChannelIntegrationTest {
     private val cid = RelayCrypto.computerId(hostKey)
     private val pairBody = AtomicReference<JsonObject>()
     private val cancelled = AtomicReference<Long>()
+    private val retryNeedsUpdate = "Update Codync on that computer."
 
     private fun computer(): Computer = Computer(cid, "Computer", hostKey.base64Url(), urls = listOf(server.url("/").toString()))
     private fun identity(): DeviceIdentity = DeviceIdentity(ByteArray(32) { 3 }, ByteArray(32) { 12 })
 
     private fun enqueueHost(forgeSignature: Boolean = false, holdCalls: Boolean = false, burst: Int = 0, welcomeDelay: Long = 0,
         snapshotHead: Int = 5, reject: String? = null, screenBurst: Int = 0, helloUrls: List<String> = emptyList(),
-        refusal: VersionRefusal? = null, closeOnHello: Int? = null, asRelay: Boolean = false) {
+        refusal: VersionRefusal? = null, closeOnHello: Int? = null, asRelay: Boolean = false,
+        threadDestination: (() -> String)? = null, threadWrite: ((JsonObject) -> JsonObject)? = null) {
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             private lateinit var opener: FrameOpener
             private lateinit var sealer: FrameSealer
@@ -118,9 +125,17 @@ class ChannelIntegrationTest {
                         }) }
                         return
                     }
-                    send(webSocket, buildJsonObject { put("id", id); put("ev", buildJsonObject { put("type", "hello"); put("rev", snapshotHead) }) })
                     send(webSocket, buildJsonObject { put("id", id); put("ev", buildJsonObject {
-                        put("type", "bot"); put("rev", 4); put("bot", buildJsonObject { put("id", "bot-1"); put("name", "Reviewer"); put("rev", 4) })
+                        put("type", "hello"); put("rev", snapshotHead)
+                        if (threadDestination != null) put("catchUp", 1)
+                    }) })
+                    send(webSocket, buildJsonObject { put("id", id); put("ev", buildJsonObject {
+                        put("type", "bot"); put("rev", 4); put("bot", buildJsonObject {
+                            put("id", if (threadDestination == null) "bot-1" else "bot"); put("name", "Reviewer"); put("rev", 4)
+                            threadDestination?.let {
+                                put("work", WireJson.encodeToJsonElement(listOf(WorkTask("task", status = WorkStatus.Done, thread = it(), talk = true))))
+                            }
+                        })
                     }) })
                 } else if (request.text("m") == "pair") {
                     val body = request.getValue("b").jsonObject
@@ -131,6 +146,9 @@ class ChannelIntegrationTest {
                         body["claim"]?.let { put("claim", buildJsonObject { put("computerId", cid); put("sig", "signed") }) }
                     }) })
                     webSocket.close(4100, "paired")
+                } else if (threadWrite != null && request.text("m") in
+                    listOf("send", "upload", "sendToExpectedThread", "uploadToExpectedThread")) {
+                    send(webSocket, JsonObject(threadWrite(request) + ("id" to JsonPrimitive(id))))
                 } else {
                     send(webSocket, buildJsonObject { put("id", id); put("ok", buildJsonObject {
                         put("computerId", cid); put("signKey", hostKey.base64Url())
@@ -144,6 +162,166 @@ class ChannelIntegrationTest {
                 }
             }
         }))
+    }
+
+    @Test fun `a thread retry cannot prepare a send on a different handshake`() = runBlocking {
+        val writes = CopyOnWriteArrayList<JsonObject>()
+        enqueueHost(threadWrite = { request -> writes.add(request); buildJsonObject { put("ok", buildJsonObject {}) } })
+        val channel = HostConnector.connect(computer(), identity())
+        try {
+            val ready = channel.state.value as LinkState.Ready
+            val pending = PendingSend("original", "bot", "Original draft", 1, expectedThreadId = "thread")
+            val outcome = deliverThreadMessage(pending, "task", ThreadDelivery.Retry, ready = { channel },
+                write = { method, timeout, body -> channel.callOnLink(method, ready.copy(), timeout, body) },
+                beforeSend = { error("The previous handshake must not be allowed to choose a nonce") },
+                cache = { _, _ -> })
+            assertTrue(outcome is ThreadSendOutcome.Failed)
+            assertEquals("The computer connection changed. Retry the action.", (outcome as ThreadSendOutcome.Failed).send.error)
+            assertTrue(writes.isEmpty())
+        } finally {
+            channel.close()
+        }
+    }
+
+    @Test fun `unconfirmed thread writes never fall back when the host cannot retry`() = runBlocking {
+        val supportsRetry = AtomicBoolean(false)
+        val dropFirstReply = AtomicBoolean(true)
+        val writes = CopyOnWriteArrayList<JsonObject>()
+        enqueueHost(threadWrite = { request ->
+            writes.add(request)
+            val method = request.text("m").orEmpty()
+            val body = request.getValue("b").jsonObject
+            if (method.endsWith("ToExpectedThread") && !supportsRetry.get()) {
+                Json.parseToJsonElement("""{"err":{"status":404,"message":"unknown method"}}""").jsonObject
+            } else if (method == "send" && dropFirstReply.getAndSet(false)) {
+                Json.parseToJsonElement("""{"err":{"status":503,"message":"not confirmed"}}""").jsonObject
+            } else if (method.startsWith("upload")) {
+                buildJsonObject { put("ok", buildJsonObject {}) }
+            } else {
+                buildJsonObject {
+                    put("ok", buildJsonObject {
+                        put("entry", buildJsonObject {
+                            put("id", "sent"); put("botId", body.text("expectedThreadId"))
+                            put("seq", 1); put("rev", 1); put("kind", "user")
+                            put("data", buildJsonObject { put("text", body.text("text")); put("clientNonce", body.text("clientNonce")) })
+                        })
+                    })
+                }
+            }
+        })
+        val channel = HostConnector.connect(computer(), identity())
+        val source = File.createTempFile("thread-attachment", ".bin")
+        try {
+            val bytes = ByteArray(HostFiles.CHUNK_BYTES + 3) { (it % 251).toByte() }
+            source.writeBytes(bytes)
+            val file = OutgoingFile(source.path, "report.bin", bytes.size.toLong())
+            val pending = PendingSend("original-nonce", "bot", "Original draft", 1, files = listOf(file), expectedThreadId = "original")
+            suspend fun deliver(send: PendingSend, delivery: ThreadDelivery) =
+                deliverThreadMessage(send, "task", delivery, { channel }) { _, _ -> }
+            val unconfirmed = (deliver(pending, ThreadDelivery.New) as ThreadSendOutcome.Failed).send
+            assertEquals(pending.copy(status = SendStatus.Failed, error = "not confirmed"), unconfirmed)
+            val refusedFile = (deliver(unconfirmed, ThreadDelivery.Retry) as ThreadSendOutcome.Failed).send
+            val refusedText = (deliver(unconfirmed.copy(files = emptyList()), ThreadDelivery.Retry) as ThreadSendOutcome.Failed).send
+            assertEquals(unconfirmed.copy(error = retryNeedsUpdate), refusedFile)
+            assertEquals(refusedFile.copy(files = emptyList()), refusedText)
+            assertEquals(listOf("upload", "upload", "send", "uploadToExpectedThread", "sendToExpectedThread"), writes.map { it.text("m") })
+            assertTrue(source.readBytes().contentEquals(bytes))
+
+            supportsRetry.set(true)
+            val sent = (deliver(refusedFile, ThreadDelivery.Retry) as ThreadSendOutcome.Sent).entry
+            assertEquals("original", sent.botId)
+            assertEquals(pending.nonce, sent.clientNonce)
+            val retry = writes.takeLast(3)
+            assertEquals(listOf("uploadToExpectedThread", "uploadToExpectedThread", "sendToExpectedThread"), retry.map { it.text("m") })
+            val chunks = retry.take(2).map { it.getValue("b").jsonObject }
+            assertEquals(listOf("0", HostFiles.CHUNK_BYTES.toString()), chunks.map { it.text("offset") })
+            for (request in retry) {
+                val body = request.getValue("b").jsonObject
+                assertEquals("task", body.text("taskId"))
+                assertEquals("original", body.text("expectedThreadId"))
+            }
+            val edited = pending.copy(nonce = "new-nonce", text = "Edited draft", expectedThreadId = "replacement", files = emptyList())
+            assertEquals("replacement", (deliver(edited, ThreadDelivery.New) as ThreadSendOutcome.Sent).entry.botId)
+            assertEquals("send", writes.last().text("m"))
+            assertEquals("new-nonce", writes.last().getValue("b").jsonObject.text("clientNonce"))
+        } finally {
+            source.delete()
+            channel.close()
+        }
+    }
+
+    @Test(timeout = 10_000) fun `a thread retry after failing before readiness stays guarded regardless of the roster`() = runBlocking {
+        val destination = AtomicReference("original")
+        val supportsRetry = AtomicBoolean(false)
+        val writes = CopyOnWriteArrayList<JsonObject>()
+        enqueueHost(threadDestination = destination::get, threadWrite = { request ->
+            writes.add(request)
+            val method = request.text("m").orEmpty()
+            val body = request.getValue("b").jsonObject
+            if (!method.endsWith("ToExpectedThread")) {
+                Json.parseToJsonElement("""{"err":{"status":400,"message":"Unexpected ordinary thread write"}}""").jsonObject
+            } else if (!supportsRetry.get()) {
+                Json.parseToJsonElement("""{"err":{"status":404,"message":"unknown method"}}""").jsonObject
+            } else buildJsonObject {
+                put("ok", buildJsonObject {
+                    if (method == "sendToExpectedThread") {
+                        val data = buildJsonObject { put("text", body.text("text")); put("clientNonce", body.text("clientNonce")) }
+                        put("entry", WireJson.encodeToJsonElement(Entry("sent", 1, requireNotNull(body.text("expectedThreadId")), 5, "user", data = data)))
+                    }
+                })
+            }
+        })
+        val channel = HostConnector.connect(computer(), identity())
+        val source = File.createTempFile("thread-attachment", ".bin")
+        try {
+            val bytes = byteArrayOf(0, 65, -1)
+            source.writeBytes(bytes)
+            val file = OutgoingFile(source.path, "report.bin", bytes.size.toLong())
+            val pending = PendingSend("original-nonce", "bot", "Original draft", 1, files = listOf(file), expectedThreadId = "original")
+            suspend fun beforeReady(): PendingSend {
+                val failure = deliverThreadMessage(pending, "task", ThreadDelivery.New, { throw IOException("Not yet connected") }) { _, _ -> }
+                return (failure as ThreadSendOutcome.Failed).send
+            }
+            suspend fun retry(send: PendingSend) =
+                deliverThreadMessage(send, "task", ThreadDelivery.Retry, { channel }) { _, _ -> }
+            val rosters = listOf(
+                Triple("matching", "original", "original"),
+                Triple("changed", "replacement", "replacement"),
+                Triple("lagging", "original", "replacement"),
+            )
+            val refused = rosters.map { (label, shown, current) ->
+                destination.set(shown)
+                assertEquals(shown, HostClient.bots(channel).single().work.single().thread)
+                destination.set(current)
+                val before = writes.size
+                val failed = beforeReady()
+                assertEquals(pending.copy(status = SendStatus.Failed, error = "Not yet connected"), failed)
+                assertEquals(before, writes.size)
+                val held = (retry(failed) as ThreadSendOutcome.Failed).send
+                assertEquals(label, failed.copy(error = retryNeedsUpdate), held)
+                val request = writes.drop(before).single()
+                assertEquals(label, "uploadToExpectedThread", request.text("m"))
+                assertEquals("original", request.getValue("b").jsonObject.text("expectedThreadId"))
+                assertTrue(source.readBytes().contentEquals(bytes))
+                held
+            }
+
+            destination.set("original")
+            supportsRetry.set(true)
+            val sent = (retry(refused.first()) as ThreadSendOutcome.Sent).entry
+            assertEquals("original", sent.botId)
+            assertEquals(pending.text, sent.text)
+            assertEquals(pending.nonce, sent.clientNonce)
+            val retry = writes.drop(rosters.size)
+            assertEquals(listOf("uploadToExpectedThread", "sendToExpectedThread"), retry.map { it.text("m") })
+            val upload = retry.first().getValue("b").jsonObject
+            assertEquals(file.name, upload.text("name"))
+            assertEquals(Base64.getEncoder().encodeToString(bytes), upload.text("data"))
+            assertEquals(pending.body(listOf(requireNotNull(upload.text("uploadId"))), "task"), retry.last().getValue("b").jsonObject)
+        } finally {
+            source.delete()
+            channel.close()
+        }
     }
 
     @Test fun `an address found on the network is dialed when none saved answers`() = runBlocking {

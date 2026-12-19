@@ -13,6 +13,7 @@ extension BotStore {
         // The account's files may be erased next (account switched, Start over): no write of this store lands after.
         BackgroundWrite.flush()
         retired = true
+        resetArtifacts()
         fileDownloads.retire()
         for call in calls { call.end() }
         saveTask?.cancel()
@@ -99,6 +100,7 @@ extension BotStore {
         streamTask = nil
         eventsTask?.cancel()
         eventsTask = nil
+        historyStream = nil
         dropTimer?.cancel()
         dropTimer = nil
         heldDrop = nil
@@ -222,6 +224,7 @@ extension BotStore {
     private func stopEvents() {
         eventsTask?.cancel()
         eventsTask = nil
+        historyStream = nil
         setHostRoute(nil)
     }
 

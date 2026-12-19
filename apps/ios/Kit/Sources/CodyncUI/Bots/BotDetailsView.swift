@@ -191,6 +191,7 @@ struct BotDetailsView: View {
             BotComputerPage(botId: botId)
         case .library:
             LibraryView(botId: botId, openArtifact: openArtifact)
+                .id(model.artifactEpoch)
         case .memory:
             MemoryCard(botId: botId, memory: $memory, section: $memorySection)
         case .settings:

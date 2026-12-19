@@ -83,7 +83,8 @@ Each row has icon-only Edit (`pencil`), Send now (`arrow.turn.down.right`) and R
 brings it back if the host refuses. While Send now waits on the agent (the entry's `steering`), the desktop, iPhone
 and Android grey all three on that row. What each does on the host: [turns](../features/context-and-memory.md#turns).
 
-**Edit** (`recallQueued`) brings the message back to this device's box to change and send again. The row's buttons
+**Edit** (`recallQueued` in chat, `recallQueuedForEdit` in a thread) brings the message back to this device's box
+to change and send again. The row's buttons
 wait (greyed) until the host answers, and nothing is filled in before then, so a message the agent took meanwhile never
 shows twice: the host answers `{text, attachments, replyTo?, pasted?}`, or `{refused: "sent" | "sending" | "gone"}`
 (the agent has it, Send now still waits on the agent, or it is gone), which shows as an error with the box left as it
@@ -96,6 +97,18 @@ holds what that ↑ left: the one before; once typed in, ↑ moves the caret). A
 hold the message (size, file count) before asking, and the terminal keeps a thread's recalled message for its page if
 it closed before the answer. The draft is this device's alone; other devices see the row leave.
 
+If Edit succeeds while the connection is recovering, the client restores the text and files after
+confirming the original computer, Host and thread.
+
+Thread Edit checks the original thread when taking back the queued message and again for every upload
+and the send. If the Host doesn't support the guarded recall, it leaves the queued message and current draft alone
+and the app asks for an update.
+
+If a host restore may have undone an **Edit** in a thread, the client checks the original on the same
+computer before sending. It takes back an original that is queued again and keeps the edited draft
+ready for another Send. If the original was already sent or its status is uncertain, the draft
+and its attachments stay available.
+
 Right after a Stop, ↑ in the empty box of a bot's own chat with no queued message brings back the message the Stop
 interrupted (`recallStopped`, desktop and terminal): a [rewind](../features/rewind.md#up-after-a-stop) that answers
 like `recallQueued` and fills the box the same way.
@@ -105,6 +118,7 @@ like `recallQueued` and fills the box the same way.
 Text is saved exactly, including leading/trailing whitespace, blank lines and emoji.
 Each chat has its own draft. Switching chats or reopening the client restores its
 text and its attached files. Deleting a bot removes its drafts, files included.
+On iPhone, replaying a confirmed backup restore is not a deletion request: drafts and attachments stay on the phone.
 
 Desktop stores text in a versioned localStorage record per account context and
 computer, independently of transcript caches. iOS uses its account-scoped
@@ -118,6 +132,12 @@ Its existing send flow keeps a draft until delivery succeeds and preserves newer
 text if an earlier send finishes later. Save failures leave text in the session
 and display an error. Desktop/iOS submission transfers the text to their existing
 message/outbox flow and clears only that destination's draft.
+On iPhone, a recalled edit handed to the outbox keeps its files, original thread and send identifier
+across a relaunch. It isn't resent automatically or transferred to a replacement thread.
+Desktop keeps a submitted thread edit and its files across a relaunch until it can confirm delivery.
+A failed edit stays available for Resend. When the Host confirms Remove or Stop, Desktop clears the
+saved attempt. After a Host backup restore, Desktop checks earlier attempts before sending the edit
+again.
 
 Drafts are local to each client, not synchronized between devices.
 
@@ -136,6 +156,7 @@ when they are removed from the box, or with the draft:
 
 A kept file that is gone at the next start (iOS emptied its caches, the terminal's file was moved) or can't be read
 is left out of its draft, and `draft_files_restore_failed` counts it ([analytics events](../reference/analytics-events.md)).
+An iPhone outbox edit with a missing file cannot be retried with only the surviving files.
 
 ## Verification
 

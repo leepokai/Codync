@@ -269,9 +269,13 @@ pub async fn api(hub: &Arc<Hub>, method: &str, b: &Value) -> Result<Value> {
             let path = html_path(&artifact.bot_id, id)?;
             let size = artifact.size;
             let data = tokio::task::spawn_blocking(move || read(&path, size, offset)).await??;
-            Ok(
-                json!({"data": base64::engine::general_purpose::STANDARD.encode(data), "size": size, "artifact": artifact}),
-            )
+            Ok(json!({
+                "data": base64::engine::general_purpose::STANDARD.encode(data),
+                "size": size,
+                "artifact": artifact,
+                "hostId": hub.host_id,
+                "computerId": hub.identity.computer_id(),
+            }))
         }
         "renameArtifact" => {
             artifact.title = title(b["title"].as_str().unwrap_or_default())?;

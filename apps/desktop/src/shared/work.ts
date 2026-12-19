@@ -826,6 +826,34 @@ export function canCutIn(work: WorkTask[], maxThreads: MaxThreads): boolean {
   return !!first && !held && work.some(givesWay) && full
 }
 
+/** A card of a thread's waiting in the chat for the user: an approval, a choice, or a sign-in its agent needs. */
+function isPendingCard(e: Entry): boolean {
+  const request = e.data.connectionRequest
+  if (request) return request.kind === 'agent' && request.status === 'pending'
+  return (e.kind === 'permission' || !!e.data.decision) && e.data.status === 'pending'
+}
+
+/** A sign-in card that holds messages: signing in there is what sends them again. */
+function holdsMessages(e: Entry): boolean {
+  const held = e.data.connectionRequest?.entryIds
+  return Array.isArray(held) && held.length > 0
+}
+
+/** On hosts without a task card ID, infer the task's card from the transcript: its thread's newest pending one, or, when
+ * that is a sign-in and another (the agent the turn left signed out, while its fallback was too) holds the task's
+ * message, that one, whose sign-in sends it again. */
+export function pendingCards(entries: Entry[]): Map<string, Entry> {
+  const newest = new Map<string, Entry>()
+  const holding = new Map<string, Entry>()
+  for (const e of entries) {
+    const task = e.data.task
+    if (!task || e.data.removed || !isPendingCard(e)) continue
+    newest.set(task, e)
+    if (holdsMessages(e)) holding.set(task, e)
+  }
+  return new Map([...newest].map(([task, e]) => [task, (e.data.connectionRequest && holding.get(task)) || e]))
+}
+
 /** What a task's card asks: which agent to sign in to, an approval's tool sentence or title, a choice's question. */
 export function cardAsk(card: TaskCard, tr: Translate): string {
   if (card.agent) return fill(tr('Needs {agent} sign-in'), { agent: card.agent })

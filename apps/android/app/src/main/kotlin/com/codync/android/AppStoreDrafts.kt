@@ -34,10 +34,57 @@ fun AppStore.removeDraftFile(botId: String, file: OutgoingFile) = action("draft-
     if (state.value.pending.none { send -> send.files.any { it.path == file.path } }) withContext(Dispatchers.IO) { attachments.discard(file) }
 }
 
-internal fun AppStore.updateDraft(draft: ComposerDraft) {
+internal fun AppStore.removeMissingThreadEditFile(key: String, name: String?) {
+    val draft = state.value.drafts[key] ?: return
+    if (state.value.loading || name !in draft.missingThreadEditFiles) return
+    updateDraft(draft.copy(missingThreadEditFiles = draft.missingThreadEditFiles - name))
+    mutableState.update { now ->
+        now.copy(threadDraftNotice = now.threadDraftNotice?.takeUnless {
+            it.key == key && it.message == THREAD_DRAFT_MISSING_FILES
+        })
+    }
+}
+
+internal fun AppState.repairedThreadComposer(key: String): ComposerDraft? = drafts[key]?.takeIf { draft ->
+    val original = draft.threadRecalls.firstOrNull()?.target ?: return@takeIf false
+    draft.repairedThreadEdit && draft.threadSendAt == null && original.computerId == computer.id && original.draftKey == key
+}
+
+internal fun AppState.canDiscardRepairedThreadEdit(key: String): Boolean =
+    !loading && threadDraftSendKey(key) !in busy && "attachments" !in busy
+
+internal fun AppStore.discardRepairedThreadEdit(expected: ComposerDraft) {
+    val key = expected.botId
+    val before = state.value
+    if (!before.canDiscardRepairedThreadEdit(key) || before.repairedThreadComposer(key) != expected) return
+    action(threadDraftSendKey(key)) {
+        historyChanges.withLock {
+            val now = state.value
+            if (now.loading || "attachments" in now.busy || now.repairedThreadComposer(key) != expected) return@action
+            mutableState.update {
+                it.copy(drafts = it.drafts - key, lastRecall = it.lastRecall?.takeUnless { recall -> recall.draftKey == key },
+                    threadDraftNotice = it.threadDraftNotice?.takeUnless { notice -> notice.key == key })
+            }
+            persistDrafts()
+            draftWriter?.join()
+            if (savedDrafts[key]?.nonce == expected.nonce) {
+                mutableState.update { current ->
+                    if (current.loading || key in current.drafts) current else current.copy(drafts = current.drafts + (key to expected),
+                        lastRecall = current.lastRecall ?: now.lastRecall?.takeIf { it.draftKey == key },
+                        threadDraftNotice = current.threadDraftNotice ?: now.threadDraftNotice?.takeIf { it.key == key })
+                }
+                return@action
+            }
+        }
+        if (expected.files.isNotEmpty()) discardUnownedThreadFiles(expected.files)
+    }
+}
+
+internal fun AppStore.updateDraft(draft: ComposerDraft, slot: DraftBook.RecallSlot? = null) {
     val book = draftBook ?: return
-    val drafts = if (draft.text.isEmpty() && draft.files.isEmpty()) state.value.drafts - draft.botId else state.value.drafts + (draft.botId to draft)
-    book.validate(drafts.values, checkPaths = false)
+    val drafts = if (draft.shouldKeepRecord) state.value.drafts + (draft.botId to draft) else state.value.drafts - draft.botId
+    book.validateUpdate(drafts.values, using = slot)
+    if (slot != null) book.releaseRecall(slot)
     mutableState.update { it.copy(drafts = drafts) }
     persistDrafts()
 }

@@ -3,6 +3,48 @@ import Testing
 @testable import CodyncKit
 @testable import CodyncUI
 
+@MainActor @Test(arguments: ["original", "moved", "other-bot"])
+func anOpenArchivedThreadRefreshesItsOwnTaskAfterPageOneReplacesTheList(_ answer: String) async throws {
+    let (storage, suite) = context()
+    defer { storage.erase(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let fake = FakeRemote(.ready(.relay))
+    await fake.setHello(#"{"hostId":"h1","name":"Mac","version":"3.0.0","os":"macos","backends":[],"rev":1,"threadKeepDays":30}"#)
+    let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in fake }
+    defer { store.retire() }
+    let target = WorkThread(botId: "b1", taskId: "t2", threadId: "th-2")
+    let archived = WorkTask(id: "t2", title: "Old", status: .done, thread: "th-2", endedAt: 3, talk: true, talkFiles: true)
+    store.olderThreads.add(OlderThreadsPage(threads: [OlderThread(botId: "b1", task: archived)], more: false))
+    store.setActive(true)
+    try #require(await until { await fake.subscribed })
+    await fake.emit(#"{"type":"hello","hostId":"h1","rev":1,"catchUp":1}"#)
+    await fake.emit(botEvent("b1", name: "Bot", rev: 1))
+    try #require(await until { store.acceptedDraftStamp != nil })
+    store.loadFirstOlderThreads()
+    try #require(await until { store.olderThreads.rows.map(\.task.id) == ["t1"] })
+    #expect(!store.isCurrentDraftTarget(target))
+
+    let bot = answer == "other-bot" ? "b2" : "b1"
+    let id = answer == "moved" ? "th-3" : "th-2"
+    await fake.setScopedOlderThreads(#"{"threads":[{"botId":"\#(bot)","id":"t2","title":"Old","status":"done","thread":"\#(id)","endedAt":3,"talk":true,"talkFiles":true}],"more":false}"#)
+    try await store.refreshOlderThread(target, endedAt: 3)
+    let body = try #require(await fake.rawBodies["olderThreads"])
+    let request = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+    #expect(request["botId"] as? String == "b1")
+    #expect(request["before"] as? Int == 4)
+    #expect(store.olderThreads.rows.map(\.task.id) == ["t1"])
+    #expect(store.olderThreads.cursor == 5)
+    #expect(store.isCurrentDraftTarget(target) == (answer == "original"))
+    store.setComposerDraft("A message from archive", for: target.draftKey)
+    #expect(store.sendComposerDraft(to: target.botId, draft: target.draftKey, thread: target) == (answer == "original"))
+    if answer == "original" {
+        #expect(store.currentDraftTask(target)?.talkFiles == true)
+        #expect(await until { await fake.sent == ["A message from archive"] })
+        #expect(await fake.bodies["send"]?["expectedThreadId"] == target.threadId)
+    } else {
+        #expect(await fake.sent.isEmpty)
+    }
+}
+
 @MainActor @Test func olderThreadsPageInAndStartOverWhenTheKeepChoiceChanges() async throws {
     let (storage, suite) = context()
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }

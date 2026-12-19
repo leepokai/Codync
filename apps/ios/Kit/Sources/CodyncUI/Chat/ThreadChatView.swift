@@ -97,14 +97,21 @@ struct ThreadChatView: View {
     var showsDetails = true
     @Environment(BotStore.self) private var model
     /// The thread's transcript as the computer has it; nil while it loads.
-    @State private var fetched: [Entry]?
+    @State private var fetchedHistory: (epoch: Int, thread: String?, entries: [Entry])?
+    private var fetched: [Entry]? {
+        guard let fetchedHistory, fetchedHistory.epoch == model.threadHistoryEpoch,
+              fetchedHistory.thread == current.thread else { return nil }
+        return fetchedHistory.entries
+    }
     @State private var error: String?
+    @State private var archiveError: String?
     @State private var attempt = 0
     @State private var confirmingStop = false
     /// The message of the user's a rewind waits to be confirmed for.
     @State private var rewinding: RewindTarget?
     @State private var question: WorkQuestion?
     @State private var showingUsage = false
+    @State private var showingMovedEdits = false
     @State private var renaming: ThreadRename?
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
@@ -125,19 +132,29 @@ struct ThreadChatView: View {
     @State private var shownPull: (answer: ShownPull, asked: PullRequest?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// What reads the transcript again: Try again, a thread taking the task, the task ending, and the link coming back
-    /// (its catch-up carries no thread entries).
+    // Reading again is needed on a reconnect because the catch-up carries no thread entries.
     private struct Load: Hashable {
         var attempt: Int
         var thread: String?
         var live: Bool
         var online: Bool
+        var epoch: Int
+        var acceptedStream: UUID?
+    }
+
+    private struct RefreshArchive: Equatable {
+        var stamp: ThreadDraftStamp?
+        var generation: Int
+        var attempt: Int
     }
 
     var body: some View {
         let task = current
         let live = task.status.isLive
-        let entries = (fetched ?? []).mergingThreadEntries(task.thread.flatMap { model.threadEntries[$0] } ?? [])
+        let cardLookup = model.threadCardLookup(botId: botId, taskId: task.id)
+        let loadKey = Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online,
+                           epoch: model.threadHistoryEpoch, acceptedStream: model.acceptedDraftStamp?.stream)
+        let entries = model.visibleThreadEntries(in: task.thread, fetched: fetched ?? [])
         let transcript = entries.threadTranscript
         ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following)
             .background(Palette.background)
@@ -145,7 +162,17 @@ struct ThreadChatView: View {
             .environment(\.workThread, task.workThread(of: botId))
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
             .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
-            .task(id: Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online)) { await load(task.thread) }
+            .task(id: loadKey) { await load(loadKey) }
+            .task(id: RefreshArchive(stamp: model.acceptedDraftStamp, generation: model.olderThreadsGeneration, attempt: attempt)) {
+                archiveError = nil
+                guard let target = task.workThread(of: botId), let endedAt = task.endedAt else { return }
+                do {
+                    try await model.refreshOlderThread(target, endedAt: endedAt)
+                } catch is CancellationError {
+                } catch {
+                    if !Task.isCancelled { archiveError = error.localizedDescription }
+                }
+            }
             // Its pull request is looked up again as it shows, and every two minutes while it does.
             .task(id: task.thread) {
                 guard let thread = task.thread else { return }
@@ -162,10 +189,13 @@ struct ThreadChatView: View {
             .readsInstalledSkills()
             // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it. A
             // plan's start card is in its own transcript.
-            .task(id: task.status == .needsYou) { if task.status == .needsYou, !task.isPlan { _ = await model.card(for: task, in: botId) } }
+            .task(id: cardLookup) { if let cardLookup { await model.findThreadCard(cardLookup) } }
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }
             .workQuestion($question)
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
+            .codyncSheet(isPresented: $showingMovedEdits) {
+                if let replacement = task.workThread(of: botId) { MovedThreadEditsView(replacement: replacement) }
+            }
             .codyncSheet(item: $plan) { PlanSheet(botId: botId, target: $0) }
             // A pushed destination doesn't inherit this view's environment objects: the store goes along (as
             // `threadChat` gives it), and the tab bar stays hidden.
@@ -303,7 +333,7 @@ struct ThreadChatView: View {
         let live = task.status.isLive
         let items = ChatItem.thread(transcript, chat: model.chat(botId), threadId: task.thread, working: live)
         var rows: [ConversationRow] = []
-        if error != nil || fetched == nil || items.isEmpty {
+        if error != nil || archiveError != nil || fetched == nil || items.isEmpty {
             rows.append(ConversationRow("state") { state.frame(maxWidth: .infinity).padding(.vertical, 14) })
         }
         rows += items.map { item in
@@ -373,7 +403,7 @@ struct ThreadChatView: View {
     }
 
     @ViewBuilder private var state: some View {
-        if let error {
+        if let error = error ?? archiveError {
             VStack(spacing: 8) {
                 Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
                 Button(L10n.tr("Try again")) { attempt += 1 }
@@ -393,6 +423,18 @@ struct ThreadChatView: View {
     /// Stop while it runs.
     @ViewBuilder private func footer(_ task: WorkTask, queued: [Entry]) -> some View {
         VStack(spacing: 6) {
+            if let replacement = task.workThread(of: botId), !model.movedThreadEdits(for: replacement).isEmpty {
+                Button {
+                    showingMovedEdits = true
+                    model.captureAnalytics(.movedThreadEditOpened)
+                } label: {
+                    Label(L10n.tr("Draft kept"), systemImage: "doc.text")
+                }
+                .buttonStyle(PressScale())
+                .font(.footnote)
+                .foregroundStyle(Palette.secondary)
+                .accessibilityIdentifier("moved-thread-edit")
+            }
             if let label = task.backgroundLabel {
                 BackgroundCapsule(label: label)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -405,6 +447,7 @@ struct ThreadChatView: View {
     @ViewBuilder private func composer(_ task: WorkTask, queued: [Entry]) -> some View {
         if takesMessages(task) {
             Composer(botId: botId, replyingTo: .constant(nil), queued: queued, stopThread: { confirmingStop = true })
+                .id(task.thread)
                 .disabled(model.isOffline)
         } else if let line = task.readOnlyLine(routineRunsTalk: model.routineRunsTalk) {
             HStack(spacing: 8) {
@@ -420,16 +463,20 @@ struct ThreadChatView: View {
         }
     }
 
-    private func load(_ thread: String?) async {
+    private func load(_ key: Load) async {
+        guard !Task.isCancelled, key.epoch == model.threadHistoryEpoch else { return }
         error = nil
-        guard let thread else {
-            fetched = []
+        guard let thread = key.thread else {
+            fetchedHistory = (key.epoch, nil, [])
             return
         }
         do {
-            fetched = try await model.fetchThreadEntries(botId, thread: thread)
+            let entries = try await model.fetchThreadEntries(botId, thread: thread)
+            guard !Task.isCancelled, key.epoch == model.threadHistoryEpoch else { return }
+            fetchedHistory = (key.epoch, thread, entries)
         } catch is CancellationError {
         } catch {
+            guard !Task.isCancelled, key.epoch == model.threadHistoryEpoch else { return }
             self.error = error.localizedDescription
         }
     }

@@ -34,9 +34,13 @@ impl Actor {
             Cmd::TaskAnswer { prompt, hops, hold, question } => {
                 self.enqueue(Queued::TaskAnswer { prompt, hops, hold, question }, done_tx).await;
             }
-            Cmd::Send { lane, entry_id, mut text } => {
-                // What the user writes where a card waits answers it (a thread's too): the agent reads it.
-                if !self.try_decision_message(&lane, &entry_id, &mut text) {
+            Cmd::Send { lane, entry_id, text } => self.on_send(lane, entry_id, text, done_tx).await,
+            Cmd::SendWhen { lane, entry_id, text, ready } => {
+                if ready.await.is_ok()
+                    && self.hub.store.entry(&entry_id).is_some_and(|entry| entry.queued_applied_plan_start_choice())
+                    && self.queued_at(&entry_id).is_none()
+                {
+                    // Only the live send echoes the reply; it cannot answer one of the agent's cards.
                     self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
                 }
             }
@@ -257,6 +261,31 @@ impl Actor {
             Cmd::Shutdown => return false,
         }
         true
+    }
+
+    async fn on_send(&mut self, lane: Lane, entry_id: String, mut text: String, done_tx: &mpsc::UnboundedSender<Done>) {
+        if self.cfg.plan
+            && let Some(entry) = self.hub.store.entry(&entry_id)
+        {
+            if entry.is_plan_start_choice() {
+                return;
+            }
+            if entry.data["planFeedback"].is_object() {
+                // A retry must not answer a different card that appeared after the feedback was saved.
+                if entry.pending_plan_feedback().is_some_and(|(owner, _)| owner == self.cfg.owner())
+                    && entry.bot_id == self.cfg.id
+                    && lane.chat == self.cfg.id
+                    && self.queued_at(&entry_id).is_none()
+                {
+                    self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
+                }
+                return;
+            }
+        }
+        // What the user writes where a card waits answers it (a thread's too): the agent reads it.
+        if !self.try_decision_message(&lane, &entry_id, &mut text) {
+            self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
+        }
     }
 
     /// A turbo process is a permission boundary: a turn may only reuse it while the bot's mode and this turn's
@@ -622,9 +651,17 @@ impl Actor {
                 && *l == lane
                 && self.entries_hold(std::slice::from_ref(next_id)) == first_hold
             {
-                if let Some(Queued::User { entry_id, text, .. }) = self.queue.pop_front() {
+                if let Some(Queued::User { entry_id, text, .. }) = self.queue.pop_front()
+                    && (!self.cfg.plan
+                        || self.hub.store.entry(&entry_id).is_none_or(|entry| {
+                            !entry.is_plan_start_choice() || entry.queued_applied_plan_start_choice()
+                        }))
+                {
                     batch.push((entry_id, text));
                 }
+            }
+            if batch.is_empty() {
+                continue;
             }
             let ids: Vec<String> = batch.iter().map(|(id, _)| id.clone()).collect();
             let text = batch.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n\n");
@@ -640,6 +677,12 @@ impl Actor {
     }
 
     pub(super) fn start_failed(&mut self, e: &anyhow::Error) {
+        for id in &self.turn_entries {
+            if let Some(mut entry) = self.hub.store.entry(id).filter(|e| e.pending_plan_feedback().is_some()) {
+                entry.data["status"] = "failed".into();
+                self.hub.set_entry(id, &entry.data);
+            }
+        }
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
@@ -740,7 +783,7 @@ impl Actor {
         }
     }
 
-    pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
+    pub(super) fn complete_group(&mut self, result: Result<Option<crate::chat::group::GroupReply>>) {
         if let Some(turn) = self.active_group.take() {
             self.hub.work.answered(&self.cfg.id);
             let card_open = self.open_card.is_some();
@@ -906,6 +949,66 @@ mod turbo_tests {
 
     fn pid(fixture: &TurboFixture) -> u32 {
         fixture.actor.conn.as_ref().and_then(|c| c.acp.pid()).expect("the fixture process has a pid")
+    }
+
+    #[tokio::test]
+    async fn only_a_live_applied_plan_start_choice_joins_the_next_turn() {
+        use crate::store::EntryKind;
+        use tokio::sync::oneshot;
+
+        crate::agent::init_runtime();
+        let dir = fixture_dir("typed-plan-start");
+        let mut cfg = turbo_cfg("plan-choice", &dir, None, true);
+        cfg.mode = None;
+        let hub = hub();
+        hub.store.save_bot(&cfg).unwrap();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let lane = actor.lane.clone();
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        actor.turn = Some(1);
+        let save = |data| hub.store.insert_entry(&lane, EntryKind::User, 2, &data).unwrap();
+        let mut accepted = None;
+        for (outcome, text, status, release) in [
+            ("unapplied", "stale-choice", "failed", true),
+            ("pending", "pending-choice", "queued", true),
+            ("applied", "unreleased-choice", "queued", false),
+            ("applied", "old-choice", "sent", true),
+            ("applied", "accepted-choice", "queued", true),
+        ] {
+            let entry = save(json!({"text": text, "status": status, "planStartChoice": {"outcome": outcome}}));
+            for _ in 0..if text == "accepted-choice" { 2 } else { 1 } {
+                let (tx, ready) = oneshot::channel();
+                if release {
+                    tx.send(()).unwrap();
+                } else {
+                    drop(tx);
+                }
+                let cmd = Cmd::SendWhen { lane: lane.clone(), entry_id: entry.id.clone(), text: text.into(), ready };
+                assert!(actor.on_cmd(cmd, &done_tx).await);
+            }
+            if text == "accepted-choice" {
+                accepted = Some(entry.id);
+            }
+        }
+        let ordinary = save(json!({"text": "ordinary-message", "status": "queued"}));
+        let cmd = Cmd::Send { lane, entry_id: ordinary.id.clone(), text: "ordinary-message".into() };
+        assert!(actor.on_cmd(cmd, &done_tx).await);
+        let queued: Vec<_> = actor
+            .queue
+            .iter()
+            .map(|item| match item {
+                Queued::User { entry_id, text, .. } => (entry_id.as_str(), text.as_str()),
+                _ => panic!("only user messages were sent"),
+            })
+            .collect();
+        let accepted = accepted.unwrap();
+        assert_eq!(queued, [(accepted.as_str(), "accepted-choice"), (ordinary.id.as_str(), "ordinary-message")]);
+
+        // The sandboxed integration test checks actual delivery; the unit binary can only select the batch.
+        actor.turn = None;
+        actor.next_in_queue(&done_tx).await;
+        assert_eq!(actor.turn_entries, [accepted, ordinary.id]);
     }
 
     fn reply(access: Access) -> crate::chat::team::BotReply {

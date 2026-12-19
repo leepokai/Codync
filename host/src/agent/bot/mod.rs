@@ -186,6 +186,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         last_text: None,
         turn_notes: Vec::new(),
         sent: Vec::new(),
+        completion_reply_id: None,
         reacted: Reacted::No,
         joined: false,
         unheard: Vec::new(),
@@ -553,6 +554,9 @@ struct Actor {
     /// Messages the bot sent the user this turn (`send_message`); none: its last text is the reply.
     #[handoff(durable)]
     sent: Vec<String>,
+    /// Final reply entry id saved in this process for the current turn's banner preview.
+    #[handoff(derived = "not handed over: a final reply before a restart is already saved in chat history")]
+    completion_reply_id: Option<String>,
     /// The bot's `react` this turn; with no message sent, it is the reply.
     #[handoff(derived = "not handed over: a reaction before the restart doesn't stand in for the reply")]
     reacted: Reacted,
@@ -1114,6 +1118,7 @@ for line in sys.stdin:
             last_text: None,
             turn_notes: Vec::new(),
             sent: Vec::new(),
+            completion_reply_id: None,
             reacted: super::Reacted::No,
             joined: false,
             unheard: Vec::new(),

@@ -78,7 +78,16 @@ mod tests {
 
     #[test]
     fn with_routine_runs_hidden_a_routine_leaves_only_what_the_user_needs() {
-        let entry = |kind, data| Entry { id: String::new(), seq: 0, turn: 0, kind, data, created_at: 0 };
+        let entry = |kind, data| Entry {
+            id: String::new(),
+            seq: 0,
+            rev: None,
+            turn: 0,
+            kind,
+            data,
+            created_at: 0,
+            updated_at: None,
+        };
         let entries = [
             entry(Kind::Notice, json!({"text": "Created routine: A", "routineId": "a", "style": "info"})),
             entry(Kind::Notice, json!({"text": "Routine · A", "routineId": "a", "runId": "r", "style": "info"})),
@@ -120,8 +129,16 @@ mod tests {
     #[test]
     fn a_twice_daily_routines_runs_days_apart_are_one_row() {
         const HOUR: i64 = 3_600_000;
-        let notice =
-            |data, created_at| Entry { id: String::new(), seq: 0, turn: 0, kind: Kind::Notice, data, created_at };
+        let notice = |data, created_at| Entry {
+            id: String::new(),
+            seq: 0,
+            rev: None,
+            turn: 0,
+            kind: Kind::Notice,
+            data,
+            created_at,
+            updated_at: None,
+        };
         let run = |at| notice(json!({"text": "Routine · Check in", "routineId": "c", "runId": "r"}), at);
         // 5 PM and 2 AM for six days, then a change to the routine, then one more run.
         let mut entries: Vec<Entry> = (0..13).map(|i| run((i + 1) / 2 * 9 * HOUR + i / 2 * 15 * HOUR)).collect();
@@ -143,10 +160,12 @@ mod tests {
         let asked = |conversation: &str| Entry {
             id: String::new(),
             seq: 0,
+            rev: None,
             turn: 0,
             kind: Kind::Notice,
             data: json!({"text": "Review it", "conversation": {"id": conversation, "name": "Dex", "status": "sent"}}),
             created_at: 0,
+            updated_at: None,
         };
         let entries = [asked("dex"), asked("dex"), asked("owen"), asked("dex")];
         let refs: Vec<&Entry> = entries.iter().collect();

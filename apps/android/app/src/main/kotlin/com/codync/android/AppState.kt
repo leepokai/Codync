@@ -1,6 +1,7 @@
 package com.codync.android
 
 import com.codync.android.core.*
+import java.util.UUID
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -90,6 +91,9 @@ data class AccountContext(
     internal fun cloudOf(computerId: String?): CloudPlacement? = cloudComputers.firstOrNull { it.computerId == computerId }?.cloud
 }
 
+/** A single jump, distinct even if the user taps the same card again. */
+class CardRequest internal constructor(val botId: String, val task: WorkTask)
+
 /** One computer as the UI renders it (iOS `BotStore`); its `AppStore` owns the only writer. */
 data class AppState(
     val computer: Computer,
@@ -110,6 +114,7 @@ data class AppState(
     val hello: JsonObject? = null,
     val connection: LinkState = LinkState.Connecting,
     val actualConnection: LinkState = LinkState.Connecting,
+    internal val connectionEpoch: Long = 0,
     /** The chat open on this computer; at most one computer has one (`AccountStore.openBot`). */
     val selectedBot: String? = null,
     /** The chat a conversation between bots was opened from: where back goes. */
@@ -119,7 +124,7 @@ data class AppState(
     /** A bot whose details open over its chat once it shows, and on which page: a heading or a row of the view of all bots' work. */
     val detailsRequest: Pair<String, DetailsTab>? = null,
     /** A bot and the task of its whose card its chat brings into view once it holds it (a needs-you row of the view of all bots' work). */
-    val cardRequest: Pair<String, WorkTask>? = null,
+    val cardRequest: CardRequest? = null,
     /** Workflows open between the roster and a chat: the list, or one workflow and an optional run. */
     val workflow: WorkflowRoute? = null,
     val workflows: List<WorkflowSummary> = emptyList(),
@@ -135,9 +140,15 @@ data class AppState(
     val busy: Set<String> = emptySet(),
     /** Chats that page back no further, and why: their earlier row is dropped. */
     val historyEnd: Map<String, HistoryEnd> = emptyMap(),
+    /** The history epoch of the last published mirror snapshot. */
+    val historySnapshotEpoch: Int = 0,
+    /** Identifies the event stream once its catch-up is published; null while catching up or disconnected. */
+    internal val historyStream: UUID? = null,
+    internal val historyHostId: String? = null,
     val routines: Map<String, RoutineListing> = emptyMap(),
     /** The computer's artifacts this phone has seen, with the HTML of the ones shown. */
     val artifacts: ArtifactCache = ArtifactCache(),
+    val artifactEpoch: Int = 0,
     /** The agents' model lists this computer gave, by [modelListKey]: a model panel opens on one at once. */
     val modelLists: Map<String, AgentModels> = emptyMap(),
     /** Each agent login's MCP servers as last read, by [modelListKey] (this computer's own, like [modelLists]). */
@@ -146,7 +157,17 @@ data class AppState(
     val library: Map<String, List<LibraryItem>> = emptyMap(),
     /** The transcripts of the threads that are open, by thread id; never part of [entries]. */
     val threadEntries: Map<String, List<Entry>> = emptyMap(),
-    /** The user's messages to a thread on their way or refused, by task id, until the thread's transcript has them; in memory only, like the transcript. */
+    val threadHistoryEpoch: Int = 0,
+    internal val threadHistoryRevision: Long = 0,
+    internal val threadSendEvidence: Map<String, ThreadSendEvidence> = emptyMap(),
+    internal val threadDraftNotice: ThreadDraftNotice? = null,
+    // The queued action key holding each local retry copy until Edit applies or the user resolves it.
+    internal val threadEdits: Map<String, ThreadEditHold> = emptyMap(),
+    // Thread removals outlive the transcript while there are sends to settle.
+    internal val threadSendRemovals: Map<String, Map<String, Long>> = emptyMap(),
+    // Exact history can disprove a queued copy without confirming or rejecting a send.
+    internal val threadQueueAbsences: Map<String, Map<String, Long>> = emptyMap(),
+    /** The user's messages to a thread awaiting delivery, by task id. Recalled edits also have a durable draft copy. */
     val threadSends: Map<String, List<PendingSend>> = emptyMap(),
     /** The computer's ended threads past the day its bots' `work` keeps, as far as the Threads list has read them; null until it does. */
     val olderThreads: OlderThreads? = null,

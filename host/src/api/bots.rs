@@ -1,7 +1,7 @@
 //! Bot and chat methods: roster, messages, uploads, memory, artifacts, routines and the bots' own MCP calls.
 
 use super::devices::Caller;
-use super::str_arg;
+use super::{RECALL_QUEUED_FOR_EDIT, str_arg};
 use crate::agent::bot::Cmd;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
@@ -43,6 +43,17 @@ fn tab_arg(b: &Value) -> Result<Option<&str>> {
 
 fn attachment_ids(b: &Value) -> Vec<&str> {
     b["attachments"].as_array().into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
+fn expected_thread_arg(b: &Value) -> Result<Option<&str>> {
+    let Some(value) = b.get("expectedThreadId") else { return Ok(None) };
+    let Some(expected) = value.as_str().filter(|id| !id.trim().is_empty()) else {
+        return Err(work::ThreadRefused::error("invalid_target", "`expectedThreadId` must be a non-empty string"));
+    };
+    if ["botId", "taskId"].iter().any(|key| b[*key].as_str().is_none_or(|id| id.trim().is_empty())) {
+        return Err(work::ThreadRefused::error("invalid_target", "`expectedThreadId` requires `botId` and `taskId`"));
+    }
+    Ok(Some(expected))
 }
 
 /// What the user does to a task of a bot's box.
@@ -304,11 +315,24 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "history" => {
             let bot = str_arg(&b, "botId")?;
-            let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
-            let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
-            json!({"entries": hub.store.history(bot, before, limit)?})
+            let entries = if let Some(id) = b["entryId"].as_str() {
+                hub.store.read_entry(id)?.filter(|e| e.bot_id == bot && e.data["removed"] != true).into_iter().collect()
+            } else {
+                let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
+                let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
+                hub.store.history(bot, before, limit)?
+            };
+            json!({"entries": entries})
         }
-        // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
+        "getBot" => {
+            let id = str_arg(&b, "botId")?.to_owned();
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || {
+                let bot = hub.store.bot(&id)?.filter(|row| !row.deleted).map(|row| hub.bot_json(&row));
+                anyhow::Ok(json!({"hostId": hub.host_id, "bot": bot}))
+            })
+            .await??
+        }
         "createBot" => {
             let mut b = b;
             // Only a bot's `create_bot` records who made one.
@@ -428,22 +452,23 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         // One chunk of a file for a later `send` (`attachments`); base64 `data` at `offset`.
         "upload" => {
             use base64::Engine as _;
+            let expected = expected_thread_arg(&b)?.map(str::to_owned);
             // Without a bot: a file a thread without one starts with, in the computer's box of them.
             let bot = match b["botId"].as_str() {
                 Some(bot) => bot.to_owned(),
                 None => work::plain::owner(hub).await?,
             };
-            // A file for an archived thread's message: the thread comes back first, as the message brings it.
-            if let Some(task) = b["taskId"].as_str() {
-                work::archive::bring_back(hub, &bot, task)?;
-            }
-            let root = uploads_root(hub, &bot, b["taskId"].as_str())?;
-            let (id, name) = (str_arg(&b, "uploadId")?.to_owned(), str_arg(&b, "name")?.to_owned());
-            let data =
-                base64::engine::general_purpose::STANDARD.decode(str_arg(&b, "data")?).context("invalid data")?;
-            let (offset, done) = (b["offset"].as_u64().unwrap_or(0), b["done"] == true);
+            let hub = hub.clone();
             let attachment = tokio::task::spawn_blocking(move || {
-                crate::chat::uploads::append(&root, &id, &name, offset, &data, done)
+                let root = match b["taskId"].as_str() {
+                    Some(task) => work::upload_root(&hub, &bot, task, expected.as_deref())?,
+                    None => uploads_root(&hub, &bot, None)?,
+                };
+                let (id, name) = (str_arg(&b, "uploadId")?, str_arg(&b, "name")?);
+                let data =
+                    base64::engine::general_purpose::STANDARD.decode(str_arg(&b, "data")?).context("invalid data")?;
+                let (offset, done) = (b["offset"].as_u64().unwrap_or(0), b["done"] == true);
+                crate::chat::uploads::append(&root, id, name, offset, &data, done)
             })
             .await??;
             json!({"attachment": attachment})
@@ -460,6 +485,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"data": base64::engine::general_purpose::STANDARD.encode(data), "size": size})
         }
         "send" => {
+            let expected = expected_thread_arg(&b)?;
             let bot = str_arg(&b, "botId")?;
             let text = b["text"].as_str().unwrap_or_default().trim();
             let uploads = attachment_ids(&b);
@@ -474,9 +500,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 }
                 let hub = hub.clone();
                 let (bot, task, text, nonce) = (bot.to_owned(), task.to_owned(), text.to_owned(), nonce.to_owned());
+                let expected = expected.map(str::to_owned);
                 let uploads: Vec<String> = uploads.into_iter().map(str::to_owned).collect();
-                let sent =
-                    tokio::task::spawn_blocking(move || work::message(&hub, &bot, &task, &text, &uploads, &nonce));
+                let sent = tokio::task::spawn_blocking(move || {
+                    work::message(&hub, &bot, &task, expected.as_deref(), &text, &uploads, &nonce)
+                });
                 return Ok(ControlFlow::Break(sent.await??));
             }
             if !nonce.is_empty()
@@ -586,18 +614,31 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         // Edit on a queued message: it comes back for the message box, unless the agent has it (`refused`). The bot's
         // actor decides, so a message its turn takes meanwhile is never both sent and recalled.
-        "recallQueued" => {
+        "recallQueued" | RECALL_QUEUED_FOR_EDIT => {
+            let expected = if method == RECALL_QUEUED_FOR_EDIT {
+                Some(expected_thread_arg(&b)?.ok_or_else(|| anyhow!("`expectedThreadId` is required"))?)
+            } else {
+                None
+            };
             let (bot, entry_id) = (str_arg(&b, "botId")?, str_arg(&b, "entryId")?.to_owned());
-            let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
-            if thread.is_none() && crate::store::is_side_id(bot) {
-                bail!("unknown bot");
-            }
+            let task = b["taskId"].as_str();
             let ask = crate::agent::bot::RecallAsk {
                 via: serde_json::from_value(b["via"].clone()).unwrap_or_default(),
                 draft_merged: b["draftMerged"] == true,
             };
             let (reply, answer) = tokio::sync::oneshot::channel();
-            let sent = hub.send_cmd(thread.as_deref().unwrap_or(bot), Cmd::Recall { entry_id, ask, reply });
+            let cmd = Cmd::Recall { entry_id, ask, reply };
+            let sent = if let Some(expected) = expected {
+                let task = str_arg(&b, "taskId")?.to_owned();
+                let (hub, bot, expected) = (hub.clone(), bot.to_owned(), expected.to_owned());
+                tokio::task::spawn_blocking(move || work::send_cmd_to_thread(&hub, &bot, &task, &expected, cmd)).await?
+            } else {
+                let thread = task.map(|task| work::thread_of(hub, bot, task)).transpose()?;
+                if thread.is_none() && crate::store::is_side_id(bot) {
+                    bail!("unknown bot");
+                }
+                hub.send_cmd(thread.as_deref().unwrap_or(bot), cmd)
+            };
             let answer = match sent {
                 Ok(()) => answer.await.map_err(|_| anyhow!("the bot stopped before it answered")),
                 Err(error) => Err(error),
@@ -610,7 +651,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                         hub,
                         crate::analytics::Recall::Failed,
                         0,
-                        thread.is_some(),
+                        task.is_some(),
                         ask,
                     );
                     return Err(error);
@@ -729,4 +770,41 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         _ => return Ok(ControlFlow::Continue(b)),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Caller, call};
+    use crate::hub::Hub;
+    use crate::remote::identity::Identity;
+    use crate::store::Store;
+    use serde_json::json;
+    use std::ops::ControlFlow;
+
+    #[tokio::test]
+    async fn single_entry_history_distinguishes_missing_entries_from_read_errors() {
+        let temp = std::env::temp_dir().join(format!("codync-history-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&temp).unwrap();
+        let path = temp.join("test.db");
+        let hub = Hub::new(
+            Store::open(&path).unwrap(),
+            "host".into(),
+            Identity::load_or_create(&temp).unwrap(),
+            "token".into(),
+            0,
+        );
+        let request = json!({"botId": "bot", "entryId": "missing"});
+        let missing = call(&hub, &Caller::Local, "history", request.clone()).await;
+
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute("ALTER TABLE entries RENAME TO unavailable_entries", []).unwrap();
+        let failed = call(&hub, &Caller::Local, "history", request).await;
+
+        drop(db);
+        drop(hub);
+        common::remove_dir(&temp);
+        assert_eq!(missing.unwrap(), ControlFlow::Break(json!({"entries": []})));
+        let error = failed.expect_err("single-entry history should report a failed read");
+        assert!(error.downcast_ref::<rusqlite::Error>().is_some(), "{error:#}");
+    }
 }

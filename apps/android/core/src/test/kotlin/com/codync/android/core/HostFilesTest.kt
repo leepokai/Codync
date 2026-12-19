@@ -32,14 +32,19 @@ class HostFilesTest {
         } finally { root.deleteRecursively() }
     }
 
-    @Test fun `a file for a thread names its task`() = runBlocking {
-        val source = Files.createTempFile("codync-files", ".png").toFile().apply { writeBytes(byteArrayOf(1)) }
+    @Test fun `every chunk of a thread file names its displayed thread and task`() = runBlocking {
+        val size = HostFiles.CHUNK_BYTES + 1
+        val source = Files.createTempFile("codync-files", ".png").toFile().apply { writeBytes(ByteArray(size)) }
         try {
-            val tasks = mutableListOf<String?>()
-            val files = HostFiles { _, body, _ -> tasks += body["taskId"]?.jsonPrimitive?.content; JsonObject(emptyMap()) }
-            files.upload("bot", "u1", OutgoingFile(source.path, "shot.png", 1), taskId = "t1")
-            files.upload("bot", "u2", OutgoingFile(source.path, "shot.png", 1))
-            assertEquals(listOf("t1", null), tasks)
+            val targets = mutableListOf<Pair<String?, String?>>()
+            val files = HostFiles { _, body, _ ->
+                targets += body["taskId"]?.jsonPrimitive?.content to body["expectedThreadId"]?.jsonPrimitive?.content
+                JsonObject(emptyMap())
+            }
+            val file = OutgoingFile(source.path, "shot.png", size.toLong())
+            files.upload("bot", "u1", file, taskId = "t1", expectedThreadId = "thread-1")
+            files.upload("bot", "u2", file)
+            assertEquals(listOf("t1" to "thread-1", "t1" to "thread-1", null to null, null to null), targets)
         } finally { source.delete() }
     }
 

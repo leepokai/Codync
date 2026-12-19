@@ -177,7 +177,7 @@ async fn statusline(
 
 async fn command(
     State(hub): State<Arc<Hub>>,
-    Path(method): Path<String>,
+    Path(requested): Path<String>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Bytes,
@@ -194,10 +194,10 @@ async fn command(
         serde_json::from_slice(&body).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?
     };
     let body = match sandboxed {
-        Some(grant) => scoped(&grant, &method, body)?,
+        Some(grant) => scoped(&grant, &requested, body)?,
         None => body,
     };
-    dispatch(&hub, &Caller::Local, &method, body).await.map(Json).map_err(|e| {
+    dispatch(&hub, &Caller::Local, &requested, body).await.map(Json).map_err(|e| {
         let (status, message) = error_status(&e);
         ApiError(status, message)
     })

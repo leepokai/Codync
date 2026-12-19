@@ -92,6 +92,81 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   commit in its description. The bug is gone when the fixed versions stop showing it; if they don't,
   reopen the issue.
 
+For the thread retries in #606, use two *Bug fixes* insights with `env = main` and daily unique users
+by `app_version`. Name them **Fixed in 2.63.0: Desktop retry copy lost after removal** for
+`thread_send_reply_superseded_by_removal` filtered to `app = desktop`, and
+**Fixed in 2.63.0: Terminal replay after a lost connection** for `thread_retry_blocked` filtered to
+`app = tui`, `stage = send` and `reason = connection_unavailable`. Reference the retry fix
+`20063e7cff0dabe1c0cfee74781d69c92a200135` in the insight descriptions.
+
+For the queued thread edit race in #606, name the *Bug fixes* insight
+**Fixed in 2.63.0: Queued edit left a second thread draft**. Count daily unique users (UTC) of
+`thread_recall_settled_pending_send` in `env = main` by `app_version`. The event counts edits that
+restored one draft and settled the matching unconfirmed send.
+The description links the [Android](https://github.com/leepokai/Codync/commit/9dadda00373697d561df7e3d6142e735a09e86d8) and
+[iPhone and terminal](https://github.com/leepokai/Codync/commit/2c47a3d48020ed119ae68edf7c2127b41a880679) fixes.
+
+For queued edits across reconnects in #606, use **Fixed in 2.63.0: Queued thread edit lost on
+reconnect** in *Bug fixes*. Count daily unique users (UTC) of `thread_recall_recovered_after_reconnect`
+in `env = main`, broken down by `app` and `app_version`. It counts a successful reply that restores
+or parks a draft after the accepted stream confirms its original computer, Host and thread.
+
+For #606's iPhone Edit sends, name the *Bug fixes* insight
+**Fixed in 2.63.0: Queued thread edit send stayed unconfirmed after reconnect**. Count daily unique
+users (UTC) of `thread_edit_send_recovered_after_reconnect` with `env = main` and `$lib = codync-ios`, broken
+down by `app_version`. A later accepted stream must confirm the attempted send in its original
+thread and settle the local pending message. Count this once per settled send, not for a recovered
+recall or an unverified reply. Include the fix commit in the insight description.
+
+For #606's archive and saved-edit fixes, use daily unique users (UTC) in `env = main` on the
+*Bug fixes* dashboard, broken down by `app_version` and by client for shared events.
+Use the iPhone and Android fix commits in the insight descriptions.
+
+| Insight | Event | When it counts |
+| --- | --- | --- |
+| Fixed in 2.63.0: Archived thread composer stayed locked | `archived_thread_composer_recovered` | The iPhone refreshes the exact archive row on its accepted connection and restores the draft target. |
+| Fixed in 2.63.0: Unconfirmed edited messages disappeared on relaunch | `thread_edit_outbox_restored` | The app restores an edited send from its saved outbox. |
+| Fixed in 2.63.0: Delivered edit appeared failed after relaunch | `thread_edit_outbox_receipt_recovered` on iPhone, `thread_edit_send_recovered_after_reconnect` on Android | The current accepted Host confirms the original send and its local retry copy is cleared. |
+| Fixed in 2.63.0: A moved task hid its saved edit | `moved_thread_edit_opened` | On iPhone, Android and desktop, the user opens a saved edit from the replacement thread. |
+| Fixed in 2.63.0: Refused Edit left a message sending | `thread_edit_older_host_settled_pending_send` | Android clears the held local send after an older Host refuses Edit and the matching receipt is still valid. |
+| Fixed in 2.63.0: Resend kept returning a failed edit | `thread_edit_resend_after_failure` | An explicit iPhone or Android retry uses a new message ID after confirming the prior send failed. |
+
+These events use standard analytics properties. The insights still need to be published to the project dashboard.
+
+For #606's parked terminal drafts, name the insight **Fixed in 2.63.0: Restoring a backup hid a
+parked thread draft**. Count daily unique users (UTC) of `tui_parked_thread_draft_retained_after_restore`
+in `env = main` and `app = tui`, broken down by `app_version`. The event counts a confirmed restore
+that kept at least one parked draft available.
+
+For #606's restored Edit drafts, use **Fixed in 2.63.0: Restored thread edit could duplicate a send**
+in *Bug fixes*. Count daily unique users (UTC) in `env = main` by `app` and `app_version` for
+`restored_thread_draft_delivery_blocked` and `tui_restored_thread_draft_delivery_blocked`.
+The terminal counts a confirmed earlier delivery. The other apps also report when the delivery check cannot complete.
+
+For #606's routine preview, name the insight **Fixed in 2.63.0: Routine preview showed after an
+unsuccessful run**. Count daily unique production users (UTC) of `routine_completion_preview_suppressed`
+by `app_version`. For typed Start Work choices, use **Fixed in 2.63.0: Typed Start Work choice went
+unapplied** with `plan_start_choice_unapplied` and break the same count down by `reason`.
+
+For [the terminal Library restore in #606](https://github.com/leepokai/Codync/pull/606#discussion_r4918531046),
+name the *Bug fixes* insight **Fixed in 2.63.0: Terminal Library kept a discarded title**. Count daily
+unique users (UTC) of `tui_library_restore_detected` filtered to `env = main` and `app = tui`, broken
+down by `app_version`. This counts restores caught only by a Library reply: the same host's new head
+is below an accepted artifact revision but not below the prior stream or other RPC evidence.
+It counts the handled case, not a title that remained stale after recovery.
+
+For the Library reconnect correction, name the *Bug fixes* insight
+**Fixed in 2.63.0: Library kept a title from the previous connection**. Count daily unique
+users (UTC) of `library_title_revision_regressed` for `env = main`, broken down by `app` and
+`app_version`. Reconnect catch-up or a fresh read counts when it first replaces an earlier connection's
+cached title with a different title at a lower, nonzero artifact revision.
+[Review in #606](https://github.com/leepokai/Codync/pull/606#discussion_r4920831719).
+
+Name the *Bug fixes* insight **Fixed in 2.63.0: Loaded artifact could not be exported offline**.
+Count daily unique users (UTC) of `artifact_offline_export_used` with `env = main`, broken down by
+`app` and `app_version`. Desktop, Android, and the terminal record the event after a successful
+export from a matching offline copy. [Review in #606](https://github.com/leepokai/Codync/pull/606#discussion_r4921904123)
+
 ## Where events come from
 
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to
@@ -113,8 +188,13 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
 - **Desktop and terminal UI** report app-level events (opening, onboarding, sign-in, screens,
   the star ask, links) through the loopback-only `track` method, which accepts only the
   catalog's events and properties. `codync-host` commands report theirs the same way with `app` =
-  `cli`, not counted when the host isn't running. The desktop app queues them until the host answers; when it
-  can't get a working host at all, its main process reports `host_setup_failed` straight to
+  `cli`, not counted when the host isn't running. The desktop app queues chat-window events and buffered Island
+  hide discards in memory and retries them through the local host. The Island queue stops collecting at a known
+  opt-out, clears pending reports and cancels its outstanding request when the local host says sharing is off.
+  A request the host has already received is still subject to the host's own setting. Temporary failures retry
+  on recovery; refused events (for example, an event an older host doesn't know) are dropped. Other main-process
+  `track` reports are best effort.
+  When the app can't get a working host at all, its main process reports `host_setup_failed` straight to
   PostHog, only while the host's last answer said sharing is on (or on a first install, before
   the host stored any setting), and `host_setup_recovered` at the host's next `hello`, as the same
   person; `host_install_slow` the same way when an install worked but took a minute or more. It sends them as the host's install id (`hello`'s `hostId`, kept in `host-prefs.json`),

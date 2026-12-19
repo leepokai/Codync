@@ -85,6 +85,17 @@ public struct HostClient: Sendable {
         return try Self.decoder.decode(T.self, from: data)
     }
 
+    public func threadWriteGeneration() async throws -> Int? {
+        try await (transport as? ChannelTransport)?.threadWriteGeneration()
+    }
+
+    private func threadWrite<T: Decodable>(_ method: String, _ body: some Encodable, timeout: TimeInterval = 20,
+                                          link: Int?) async throws -> T {
+        guard let link, let channel = transport as? ChannelTransport else { return try await call(method, body, timeout: timeout) }
+        let data = try await channel.perform(method, body: try Self.encoder.encode(body), timeout: timeout, threadWriteLink: link)
+        return try Self.decoder.decode(T.self, from: data)
+    }
+
     /// Catch-up since `since`, then live updates.
     public func events(since: Int64, client: String) -> AsyncThrowingStream<HostEvent, Error> {
         // One this app has no use for still counts toward the catch-up `hello` announced.
@@ -239,10 +250,16 @@ public extension HostClient {
         return try await transport.call("joinAccount", body: try Self.encoder.encode(body), timeout: 120)
     }
 
-    func history(botId: String, beforeSeq: Int64, limit: Int = 100) async throws -> [Entry] {
+    func history(botId: String, beforeSeq: Int64, limit: Int = 100, threadWriteLink: Int? = nil) async throws -> [Entry] {
         struct Body: Encodable { var botId: String; var beforeSeq: Int64; var limit: Int }
         struct Res: Decodable { var entries: [Entry] }
-        let res: Res = try await call("history", Body(botId: botId, beforeSeq: beforeSeq, limit: limit))
+        let res: Res = try await threadWrite("history", Body(botId: botId, beforeSeq: beforeSeq, limit: limit), link: threadWriteLink)
+        return res.entries
+    }
+
+    func history(botId: String, entryId: String, threadWriteLink: Int?) async throws -> [Entry] {
+        struct Res: Decodable { var entries: [Entry] }
+        let res: Res = try await threadWrite("history", ["botId": botId, "entryId": entryId], link: threadWriteLink)
         return res.entries
     }
 
@@ -254,9 +271,9 @@ public extension HostClient {
     }
 
     /// A thread's transcript (the newest 500 entries, oldest first), ended or not: by a task's `thread`.
-    func threadEntries(botId: String, threadId: String) async throws -> [Entry] {
+    func threadEntries(botId: String, threadId: String, threadWriteLink: Int? = nil) async throws -> [Entry] {
         struct Res: Decodable { var entries: [Entry] }
-        let res: Res = try await call("threadEntries", ["botId": botId, "threadId": threadId])
+        let res: Res = try await threadWrite("threadEntries", ["botId": botId, "threadId": threadId], link: threadWriteLink)
         return res.entries
     }
 
@@ -422,25 +439,28 @@ public extension HostClient {
     /// `taskId`: the bot's task whose thread it is for (no quote or call); the entry that comes back is in that thread's
     /// transcript.
     func send(botId: String, text: String, clientNonce: String, replyTo: String? = nil, replyPart: String? = nil,
-              attachments: [String]? = nil, pasted: [String]? = nil, call: String? = nil, taskId: String? = nil) async throws -> Entry {
+              attachments: [String]? = nil, pasted: [String]? = nil, call: String? = nil, taskId: String? = nil,
+              expectedThreadId: String? = nil, guarded: Bool = false, threadWriteLink: Int? = nil) async throws -> Entry {
         struct Body: Encodable {
             var botId: String; var text: String; var clientNonce: String; var replyTo: String?; var replyPart: String?
-            var attachments: [String]?; var pasted: [String]?; var call: String?; var taskId: String?
+            var attachments: [String]?; var pasted: [String]?; var call: String?; var taskId: String?; var expectedThreadId: String?
         }
         struct Res: Decodable { var entry: Entry }
         let body = Body(botId: botId, text: text, clientNonce: clientNonce, replyTo: replyTo, replyPart: replyPart, attachments: attachments,
-                        pasted: pasted?.isEmpty == false ? pasted : nil, call: call, taskId: taskId)
-        let res: Res = try await self.call("send", body)
+                        pasted: pasted?.isEmpty == false ? pasted : nil, call: call, taskId: taskId, expectedThreadId: expectedThreadId)
+        let res: Res = try await threadWrite(guarded ? "sendToExpectedThread" : "send", body, link: threadWriteLink)
         return res.entry
     }
 
-    /// Bytes per `upload` call: base64 of it stays well under the channel's 1 MiB message.
+    /// Bytes per `upload` or `readUpload` chunk: base64 of it stays well under the channel's 1 MiB message.
     static let uploadChunk = 384 * 1024
 
     /// Uploads a message's `files` for its `send`: their upload ids, in order. Each attempt takes fresh ids, so a retry never
     /// appends to a half-sent file. `sent` hears the bytes of all of them sent so far. `taskId`: for the thread of that
     /// task of the bot's instead of its chat.
-    func upload(botId: String, taskId: String? = nil, files: [OutgoingFile], sent: @Sendable (Int) -> Void = { _ in }) async throws -> [String] {
+    func upload(botId: String, taskId: String? = nil, expectedThreadId: String? = nil, files: [OutgoingFile], guarded: Bool = false,
+                threadWriteLink: Int? = nil, beforeChunk: (@MainActor @Sendable () throws -> Void)? = nil,
+                sent: @Sendable (Int) -> Void = { _ in }) async throws -> [String] {
         var ids: [String] = []
         var done = 0
         for file in files {
@@ -451,7 +471,8 @@ public extension HostClient {
             }
             let id = UUID().uuidString
             let before = done
-            try await upload(botId: botId, taskId: taskId, id: id, name: file.name, data: file.data) { sent(before + $0) }
+            try await upload(botId: botId, taskId: taskId, expectedThreadId: expectedThreadId, id: id, name: file.name,
+                             data: file.data, guarded: guarded, threadWriteLink: threadWriteLink, beforeChunk: beforeChunk) { sent(before + $0) }
             done += file.data.count
             ids.append(id)
         }
@@ -459,30 +480,56 @@ public extension HostClient {
     }
 
     /// Sends one file in chunks for a later `send`; `id` names the upload there. `sent` hears the bytes sent so far.
-    private func upload(botId: String, taskId: String?, id: String, name: String, data: Data, sent: @Sendable (Int) -> Void) async throws {
-        struct Body: Encodable { var botId: String; var taskId: String?; var uploadId, name, data: String; var offset: Int; var done: Bool }
+    private func upload(botId: String, taskId: String?, expectedThreadId: String?, id: String, name: String, data: Data, guarded: Bool,
+                        threadWriteLink: Int?, beforeChunk: (@MainActor @Sendable () throws -> Void)?, sent: @Sendable (Int) -> Void) async throws {
+        struct Body: Encodable {
+            var botId: String; var taskId: String?; var expectedThreadId: String?; var uploadId, name, data: String; var offset: Int; var done: Bool
+        }
         var offset = 0
         repeat {
+            try await beforeChunk?()
             let end = min(offset + Self.uploadChunk, data.count)
             let chunk = data.subdata(in: offset..<end).base64EncodedString()
-            let _: Empty = try await call("upload", Body(botId: botId, taskId: taskId, uploadId: id, name: name, data: chunk, offset: offset, done: end == data.count), timeout: 60)
+            let body = Body(botId: botId, taskId: taskId, expectedThreadId: expectedThreadId, uploadId: id, name: name,
+                            data: chunk, offset: offset, done: end == data.count)
+            let _: Empty = try await threadWrite(guarded ? "uploadToExpectedThread" : "upload", body, timeout: 60, link: threadWriteLink)
             offset = end
             sent(offset)
         } while offset < data.count
     }
 
     /// A sent file, fetched back in chunks.
-    func readUpload(botId: String, id: String) async throws -> Data {
-        struct Body: Encodable { var botId, uploadId: String; var offset: Int }
-        struct Res: Decodable { var data: String; var size: Int }
+    func readUpload(botId: String, id: String, threadWriteLink: Int? = nil) async throws -> Data {
         var out = Data()
         repeat {
-            let res: Res = try await call("readUpload", Body(botId: botId, uploadId: id, offset: out.count), timeout: 60)
+            let res = try await readUploadChunk(botId: botId, id: id, offset: out.count, threadWriteLink: threadWriteLink)
             guard let chunk = Data(base64Encoded: res.data), !chunk.isEmpty else { break }
             out.append(chunk)
-            if out.count >= res.size { break }
+            if Int64(out.count) >= res.size { break }
         } while true
         return out
+    }
+
+    /// Fetches a recalled attachment in full on the confirmed link, or rejects it without returning partial bytes.
+    func readUpload(botId: String, id: String, threadWriteLink: Int?, expectedSize: Int64) async throws -> Data {
+        guard (0...Int64(OutgoingFile.maxSize)).contains(expectedSize) else { throw FileDownloadError.invalidMetadata }
+        let size = Int(expectedSize)
+        var out = Data()
+        repeat {
+            try Task.checkCancellation()
+            let res = try await readUploadChunk(botId: botId, id: id, offset: out.count, threadWriteLink: threadWriteLink)
+            try Task.checkCancellation()
+            let count = min(Self.uploadChunk, size - out.count)
+            guard res.size == expectedSize, res.data.utf8.count == ((count + 2) / 3) * 4,
+                  let chunk = Data(base64Encoded: res.data), chunk.count == count else { throw FileDownloadError.invalidChunk }
+            out.append(chunk)
+        } while out.count < size
+        return out
+    }
+
+    private func readUploadChunk(botId: String, id: String, offset: Int, threadWriteLink: Int?) async throws -> FileChunk {
+        struct Body: Encodable { var botId, uploadId: String; var offset: Int }
+        return try await threadWrite("readUpload", Body(botId: botId, uploadId: id, offset: offset), timeout: 60, link: threadWriteLink)
     }
 
     /// The user's name for this computer, empty for its hostname; answers the name every app shows now.
@@ -512,9 +559,9 @@ public extension HostClient {
 
     /// A page of the ended threads of `botId` (of every bot when nil) that ended before `before` (the newest when nil),
     /// newest first.
-    func olderThreads(before: Int64?, of botId: String? = nil) async throws -> OlderThreadsPage {
+    func olderThreads(before: Int64?, of botId: String? = nil, threadWriteLink: Int? = nil) async throws -> OlderThreadsPage {
         struct Body: Encodable { var before: Int64?, botId: String? }
-        return try await self.call("olderThreads", Body(before: before, botId: botId))
+        return try await threadWrite("olderThreads", Body(before: before, botId: botId), link: threadWriteLink)
     }
 
     /// The user makes this bot the lead, in place of the one before.
@@ -615,9 +662,23 @@ public extension HostClient {
 
     /// Edit on a queued message: back for the message box with its files still on the computer, unless the agent has
     /// it (`refused`) (host 2.59.1). `via` and `draftMerged` are for analytics only.
-    func recallQueued(botId: String, entryId: String, taskId: String? = nil, draftMerged: Bool) async throws -> RecallAnswer {
-        struct Body: Encodable { var botId, entryId: String; var taskId: String?; var via = "button"; var draftMerged: Bool }
-        return try await call("recallQueued", Body(botId: botId, entryId: entryId, taskId: taskId, draftMerged: draftMerged))
+    func recallQueued(botId: String, entryId: String, draftMerged: Bool) async throws -> RecallAnswer {
+        try await call("recallQueued", QueuedEdit(botId: botId, entryId: entryId, draftMerged: draftMerged))
+    }
+
+    func recallQueuedForEdit(_ thread: WorkThread, entryId: String, draftMerged: Bool,
+                             threadWriteLink: Int?) async throws -> RecallAnswer {
+        let body = QueuedEdit(botId: thread.botId, entryId: entryId, taskId: thread.taskId,
+                              expectedThreadId: thread.threadId, draftMerged: draftMerged)
+        return try await threadWrite("recallQueuedForEdit", body, link: threadWriteLink)
+    }
+
+    private struct QueuedEdit: Encodable {
+        var botId, entryId: String
+        var taskId: String?
+        var expectedThreadId: String?
+        var via = "button"
+        var draftMerged: Bool
     }
 
     private struct QueuedMessage: Encodable {

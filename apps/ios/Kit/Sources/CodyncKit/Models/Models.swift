@@ -35,19 +35,6 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
         self.updatedAt = updatedAt
     }
 
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        seq = try c.decode(Int64.self, forKey: .seq)
-        botId = try c.decode(String.self, forKey: .botId)
-        rev = try c.decode(Int64.self, forKey: .rev)
-        kind = try c.decode(String.self, forKey: .kind)
-        turn = try c.decode(Int64.self, forKey: .turn)
-        data = try c.decode(EntryData.self, forKey: .data)
-        createdAt = try c.decode(Int64.self, forKey: .createdAt)
-        updatedAt = try c.decode(Int64.self, forKey: .updatedAt)
-    }
-
     /// Chat-visible (Grok Bot model): user messages, final replies, approval cards, notices. Of memory and context,
     /// only a fresh conversation gets a line: memory lives in the bot's memory settings, a summary keeps the same
     /// conversation going, and a kept handoff changed nothing.

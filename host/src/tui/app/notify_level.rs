@@ -92,7 +92,11 @@ impl App {
             return;
         }
         let title = alert["title"].as_str().unwrap_or_default();
-        let name = self.bots.get(bot).map_or(title, |b| b.name.as_str()).to_owned();
+        let name = if alert["workflowId"].is_string() && !title.is_empty() {
+            title
+        } else {
+            self.bots.get(bot).map_or(title, |b| b.name.as_str())
+        };
         match alert["kind"].as_str() {
             Some("needsInput") => self.toast(format!("{name} needs you"), true),
             Some("done") => self.toast(format!("{name} is done"), false),

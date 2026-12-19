@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import type { Link, Screen, SetupTerminalFailure } from '@shared/analytics'
-import { AnalyticsQueue } from '../lib/analytics-queue'
+import { AnalyticsQueue } from '../../shared/analytics-queue.ts'
 
 /** This window's app-level analytics; `AppModel` connects it to this computer's host once it answers. */
 export const analytics = new AnalyticsQueue()

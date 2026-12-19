@@ -129,6 +129,8 @@ export interface Bot {
   status: BotStatus | string
   activity: string
   startedAt?: number | null
+  /** The successful turn's reply entry, null when empty, absent on older hosts. */
+  completionReplyId?: string | null
   workingChat?: string | null
   /** Its box (`work.ts`): the live and waiting tasks in dispatch order, then those ended in the last day; none from
    * a host before the box. */
@@ -265,6 +267,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     status: botStatus(raw.status),
     activity: raw.activity ?? '',
     startedAt: raw.startedAt ?? null,
+    completionReplyId: raw.completionReplyId,
     workingChat: raw.workingChat ?? null,
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
@@ -644,6 +647,8 @@ export interface EntryData {
   status?: string
   /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`withoutRemoved`). */
   removed?: boolean
+  /** When a queued message came back to the composer (`recallQueued`), in milliseconds. */
+  recalled?: number
   /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
   steering?: boolean
   clientNonce?: string
@@ -688,6 +693,8 @@ export interface EntryData {
   entries?: PlanItem[]
   /** notice: info | error */
   style?: string
+  /** notice: a background /side answer, not an outcome of the bot's turn. */
+  side?: boolean
   author?: string
   /** user: the message this one replies to. */
   replyTo?: ReplyQuote

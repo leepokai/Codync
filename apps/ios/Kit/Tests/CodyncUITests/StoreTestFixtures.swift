@@ -48,16 +48,139 @@ actor FakeRemote: RemoteTransport {
 
     func setReadFailure(_ fail: Bool) { failReadReceipts = fail }
     private(set) var calls: [String] = []
-    /// What the newest call of each method carried, where it was all text.
+    /// The string fields of each method's latest request.
     private(set) var bodies: [String: [String: String]] = [:]
     /// What the newest call of each method carried, as sent.
     private(set) var rawBodies: [String: Data] = [:]
+    private(set) var uploadBodies: [Data] = []
     /// A method the computer refuses, with its sentence.
-    private var refusals: [String: String] = [:]
-    func refuse(_ method: String, _ sentence: String?) { refusals[method] = sentence }
+    private var refusals: [String: HostError] = [:]
+    func refuse(_ method: String, _ sentence: String?, status: Int = 400) {
+        refusals[method] = sentence.map { .http(status, $0) }
+    }
     private var failures: [String: Int] = [:]
     /// The next `count` calls of `method` fail as if the link dropped under them.
     func fail(_ method: String, times count: Int) { failures[method] = count }
+    private var historyToHold = 0
+    private(set) var historyRequests: [Int64] = []
+    private var heldHistory: [Int: CheckedContinuation<Data, Never>] = [:]
+
+    func holdHistory(_ count: Int) { historyToHold = count }
+
+    func answerHistory(_ index: Int, with json: String) {
+        heldHistory.removeValue(forKey: index)?.resume(returning: Data(json.utf8))
+    }
+
+    private func readHistory(_ body: Data) async throws -> Data {
+        let reply = try respond("history", body)
+        let params = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let index = historyRequests.count
+        historyRequests.append(params?["beforeSeq"] as? Int64 ?? -1)
+        guard historyToHold > 0 else { return reply }
+        historyToHold -= 1
+        return await withCheckedContinuation { heldHistory[index] = $0 }
+    }
+
+    private var library = #"{"items":[]}"#
+    private var holdsLibrary = false
+    private var heldLibrary: CheckedContinuation<Data, Never>?
+    var hasHeldLibrary: Bool { heldLibrary != nil }
+
+    func setLibrary(_ json: String) { library = json }
+    func holdNextLibrary() { holdsLibrary = true }
+    func answerLibrary(_ json: String) {
+        heldLibrary?.resume(returning: Data(json.utf8))
+        heldLibrary = nil
+    }
+
+    private func readLibrary(_ body: Data) async throws -> Data {
+        let reply = try respond("library", body)
+        guard holdsLibrary else { return reply }
+        holdsLibrary = false
+        return await withCheckedContinuation { heldLibrary = $0 }
+    }
+
+    private var holdsThreadSend = false
+    private var heldThreadSend: CheckedContinuation<Data, Error>?
+    var hasHeldThreadSend: Bool { heldThreadSend != nil }
+    private var threadEntries = #"{"entries":[]}"#
+    private var holdsThreadEntries = false
+    private var heldThreadEntries: CheckedContinuation<Data, Never>?
+    var hasHeldThreadEntries: Bool { heldThreadEntries != nil }
+    private var scopedOlderThreads: String?
+    private var recallAnswer = "{}"
+    private var holdsRecall = false
+    private var heldRecall: CheckedContinuation<Data, Error>?
+    var hasHeldRecall: Bool { heldRecall != nil }
+
+    func holdNextThreadSend() { holdsThreadSend = true }
+    func setThreadEntries(_ json: String) { threadEntries = json }
+    func holdNextThreadEntries() { holdsThreadEntries = true }
+    func answerThreadEntries(_ json: String) {
+        let reply = heldThreadEntries
+        heldThreadEntries = nil
+        reply?.resume(returning: Data(json.utf8))
+    }
+    private func readThreadEntries(_ body: Data) async throws -> Data {
+        let reply = try respond("threadEntries", body)
+        guard holdsThreadEntries else { return reply }
+        holdsThreadEntries = false
+        return await withCheckedContinuation { heldThreadEntries = $0 }
+    }
+    private var readUploadAnswer = "{}"
+    func setReadUpload(_ json: String) { readUploadAnswer = json }
+    func setScopedOlderThreads(_ json: String) { scopedOlderThreads = json }
+    func setRecallAnswer(_ json: String) { recallAnswer = json }
+    func holdNextRecall() { holdsRecall = true }
+    func answerRecall(_ result: Result<String, HostError>) {
+        let reply = heldRecall
+        heldRecall = nil
+        reply?.resume(with: result.map { Data($0.utf8) }.mapError { $0 as Error })
+    }
+    func answerThreadSend(_ json: String) {
+        answerThreadSend(.success(json))
+    }
+    func answerThreadSend(_ result: Result<String, HostError>) {
+        let reply = heldThreadSend
+        heldThreadSend = nil
+        reply?.resume(with: result.map { Data($0.utf8) }.mapError { $0 as Error })
+    }
+
+    func refuseThreadSendBeforeWrite() {
+        let reply = heldThreadSend
+        heldThreadSend = nil
+        reply?.resume(throwing: ThreadWriteLinkChanged())
+    }
+
+    private func sendMessage(_ method: String, _ body: Data) async throws -> Data {
+        let reply = try respond(method, body)
+        guard holdsThreadSend else { return reply }
+        holdsThreadSend = false
+        return try await withCheckedThrowingContinuation { heldThreadSend = $0 }
+    }
+
+    private func recallMessage(_ method: String, _ body: Data) async throws -> Data {
+        let reply = try respond(method, body)
+        guard holdsRecall else { return reply }
+        holdsRecall = false
+        return try await withCheckedThrowingContinuation { heldRecall = $0 }
+    }
+
+    private var holdsThreadUpload = false
+    private var heldThreadUpload: CheckedContinuation<Void, Never>?
+    var hasHeldThreadUpload: Bool { heldThreadUpload != nil }
+    func holdNextThreadUpload() { holdsThreadUpload = true }
+    func answerThreadUpload() { heldThreadUpload?.resume(); heldThreadUpload = nil }
+
+    private func uploadToThread(_ method: String, _ body: Data) async throws -> Data {
+        let reply = try respond(method, body)
+        if holdsThreadUpload {
+            holdsThreadUpload = false
+            await withCheckedContinuation { heldThreadUpload = $0 }
+        }
+        return reply
+    }
+
     private(set) var enqueued: [String] = []
     /// Each `setUsageOrder`'s ids, in order.
     private(set) var usageOrders: [[String]] = []
@@ -129,9 +252,11 @@ actor FakeRemote: RemoteTransport {
         guard !isShutdown else { throw HostError.unreachable }
         calls.append(method)
         record(.called(method))
-        bodies[method] = (try? JSONSerialization.jsonObject(with: body)) as? [String: String]
+        let fields = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        bodies[method] = fields?.compactMapValues { $0 as? String }
         rawBodies[method] = body
-        if let sentence = refusals[method] { throw HostError.http(400, sentence) }
+        if method == "upload" || method == "uploadToExpectedThread" { uploadBodies.append(body) }
+        if let error = refusals[method] { throw error }
         if let left = failures[method], left > 0 {
             failures[method] = left - 1
             throw HostError.unreachable
@@ -143,17 +268,27 @@ actor FakeRemote: RemoteTransport {
             return Data(#"{"term":"t1"}"#.utf8)
         case "hello":
             return Data(hello.utf8)
+        case "history":
+            return Data(#"{"entries":[]}"#.utf8)
+        case "library":
+            return Data(library.utf8)
+        case "threadEntries":
+            return Data(threadEntries.utf8)
+        case "readUpload":
+            return Data(readUploadAnswer.utf8)
+        case "recallQueued", "recallQueuedForEdit":
+            return Data(recallAnswer.utf8)
         case "markRead":
             readAttempts += 1
             if failReadReceipts { throw HostError.unreachable }
             readReceipts.append(body)
             return Data("{}".utf8)
-        case "send":
-            let b = (try JSONSerialization.jsonObject(with: body) as? [String: String]) ?? [:]
+        case "send", "sendToExpectedThread":
+            let b = ((try JSONSerialization.jsonObject(with: body)) as? [String: Any])?.compactMapValues { $0 as? String } ?? [:]
             sent.append(b["text"] ?? "")
             replyTos.append(b["replyTo"])
             replyParts.append(b["replyPart"])
-            let entry = #"{"id":"e\#(sent.count)","seq":\#(sent.count),"botId":"\#(b["botId"] ?? "")","rev":\#(sent.count),"kind":"user","turn":1,"data":{"text":"\#(b["text"] ?? "")","clientNonce":"\#(b["clientNonce"] ?? "")"},"createdAt":1,"updatedAt":1}"#
+            let entry = #"{"id":"e\#(sent.count)","seq":\#(sent.count),"botId":"\#(b["expectedThreadId"] ?? b["botId"] ?? "")","rev":\#(sent.count),"kind":"user","turn":1,"data":{"text":"\#(b["text"] ?? "")","clientNonce":"\#(b["clientNonce"] ?? "")"},"createdAt":1,"updatedAt":1}"#
             return Data(#"{"entry":\#(entry)}"#.utf8)
         case "startCall":
             // A fresh credential per provider session, so a test can tell a replaced session from the first.
@@ -169,6 +304,10 @@ actor FakeRemote: RemoteTransport {
             mcpApps.removeAll { $0 == id }
             return Data("{}".utf8)
         case "olderThreads":
+            if let scopedOlderThreads,
+               (try JSONSerialization.jsonObject(with: body) as? [String: Any])?["botId"] != nil {
+                return Data(scopedOlderThreads.utf8)
+            }
             let row = #"{"botId":"b1","id":"t1","title":"Old","status":"done","thread":"th-1","createdAt":1,"endedAt":5}"#
             return Data(#"{"threads":[\#(row)],"more":false}"#.utf8)
         case "createBot", "updateBot":
@@ -183,6 +322,12 @@ actor FakeRemote: RemoteTransport {
     nonisolated func call(_ method: String, body: Data, timeout: TimeInterval) async throws -> Data {
         if method == "setUsageOrder" { await receiveUsageOrder(body) }
         if method == "mcpClients" { return try await readMcpApps(body) }
+        if method == "history" { return try await readHistory(body) }
+        if method == "library" { return try await readLibrary(body) }
+        if method == "threadEntries" { return try await readThreadEntries(body) }
+        if method == "recallQueued" || method == "recallQueuedForEdit" { return try await recallMessage(method, body) }
+        if method == "send" || method == "sendToExpectedThread" { return try await sendMessage(method, body) }
+        if method == "upload" || method == "uploadToExpectedThread" { return try await uploadToThread(method, body) }
         return try await respond(method, body)
     }
 
@@ -258,6 +403,13 @@ actor FakeRemote: RemoteTransport {
     func shutdown() async {
         shutdownCount += 1
         isShutdown = true
+        for index in Array(heldHistory.keys) { answerHistory(index, with: #"{"entries":[]}"#) }
+        historyToHold = 0
+        answerLibrary(#"{"items":[]}"#)
+        holdsLibrary = false
+        answerThreadSend("{}")
+        answerThreadEntries(#"{"entries":[]}"#)
+        holdsThreadEntries = false
         for s in eventSinks { s.finish() }
         for s in stateSinks { s.finish() }
         eventSinks = []

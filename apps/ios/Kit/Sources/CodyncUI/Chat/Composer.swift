@@ -50,9 +50,11 @@ struct Composer: View {
     @State private var starting: Task<Void, Never>?
     /// Why a Plan item just chosen opens no plan thread here (the bot's `planUnavailable`), shown as a notice.
     @State private var planHeldBack: String?
+    @State private var discardingEdit: RepairedComposerDiscard?
 
     private var bot: Bot? { model.bots[botId] }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
+    private var ownsDraft: Bool { thread.map(model.isCurrentDraftTarget) ?? true }
     /// Files going out with the next message, kept with the draft.
     private var files: [OutgoingFile] { model.composerFiles(for: draftKey) }
     /// The task a thread's box writes to.
@@ -65,7 +67,7 @@ struct Composer: View {
     private var canSend: Bool {
         if let start { return start.ready && !isEmpty && starting == nil && model.connection == .online }
         // A thread's message has no mailbox to wait in.
-        if thread != nil { return !isEmpty && !model.isOffline }
+        if let thread { return ownsDraft && !isEmpty && !model.isOffline && !model.threadDraftBusy(thread) }
         // Offline computers still take text: the relay holds it for them, or with no relay this phone does.
         return !isEmpty && (model.connection == .online || ((model.canQueue || model.holdsOnPhone) && files.isEmpty))
     }
@@ -78,8 +80,8 @@ struct Composer: View {
     /// A thread takes files only where its host says so (`talkFiles`).
     private var canAttach: Bool {
         guard start == nil, bot != nil else { return false }
-        guard thread != nil else { return true }
-        return threadTask?.talkFiles == true
+        guard let thread else { return true }
+        return ownsDraft && model.currentDraftTask(thread)?.talkFiles == true
     }
 
     /// Where the field's own Paste puts images: the attachments, where the box takes files.
@@ -304,6 +306,7 @@ struct Composer: View {
                 .font(.body)
                 .textFieldStyle(.plain)
                 .focused($focused)
+                .disabled(!ownsDraft)
                 // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
                 .pastesImages(pasteTarget)
                 // Each command it names stands on a capsule where it acts (a skill anywhere).
@@ -314,6 +317,7 @@ struct Composer: View {
                 .padding(.top, 8)
             HStack(spacing: 8) {
                 if canAttach { addButton }
+                discardEditButton
                 Spacer(minLength: 0)
                 // A bot's own chat: a group's bots each run on their own; a thread, on its task's agent, fixed.
                 if let start { start.controls }
@@ -330,6 +334,16 @@ struct Composer: View {
             }
         }
         .padding(8)
+        .confirmation("Discard the draft and its attachments?", isPresented: Binding(
+            get: { discardingEdit != nil }, set: { if !$0 { discardingEdit = nil } }
+        )) {
+            guard let discard = discardingEdit, discard.thread == thread else { return [] }
+            return [DialogAction("Delete", destructive: true) {
+                withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
+                    if model.discardRepairedComposerDraft(discard) { draft = "" }
+                }
+            }]
+        }
         .onChange(of: draftKey, initial: true) {
             dictation.stop()
             draft = model.composerDraft(for: draftKey)
@@ -345,7 +359,9 @@ struct Composer: View {
             dictation.stop()
             starting?.cancel()
         }
-        .onChange(of: draft) { _, value in model.setComposerDraft(value, for: draftKey) }
+        .onChange(of: draft) { _, value in
+            if ownsDraft { model.setComposerDraft(value, for: draftKey) }
+        }
         // A queued message brought back here: its quote returns, and the box's outline flashes once.
         .onChange(of: model.lastRecall) { _, recall in
             guard let recall, recall.draftKey == draftKey else { return }
@@ -354,7 +370,10 @@ struct Composer: View {
             recallFlash += 1
         }
         // A draft put back from elsewhere (a rewind's message) shows in the box.
-        .onChange(of: model.composerDraft(for: draftKey)) { _, saved in if saved != draft { draft = saved } }
+        .onChange(of: model.composerDraft(for: draftKey)) { previous, saved in
+            if thread != nil, saved.isEmpty, draft != previous { return }
+            if saved != draft { draft = saved }
+        }
         // Starting a command (a `/` that opens the list): list the computer's skills again.
         .onChange(of: slash?.query.isEmpty == true) { _, opened in
             if opened { Task { await model.refreshPlugins() } }
@@ -371,6 +390,17 @@ struct Composer: View {
         .padding(.leading, 18)
         .padding(.trailing, 6)
         .padding(.top, 6)
+    }
+
+    @ViewBuilder private var discardEditButton: some View {
+        if let thread, draftKey == thread.draftKey, ownsDraft, model.isRepairedComposerDraft(draftKey) {
+            IconButton("Delete", systemImage: "trash") {
+                guard let discard = model.repairedComposerDiscard(in: thread), discard.snapshot.text == draft else { return }
+                discardingEdit = discard
+            }
+            .disabled(!model.canDiscardRepairedComposerDraft(in: thread))
+            .accessibilityIdentifier("discard-repaired-thread-edit")
+        }
     }
 
     /// The camera, photos, files or the clipboard, from a system menu; dropping files on the box works too. In a bot's own chat on a
@@ -445,7 +475,7 @@ struct Composer: View {
 
     /// Adds what fits; returns how many were added.
     @discardableResult private func append(_ new: [OutgoingFile]) -> Int {
-        guard canAttach else { return 0 }
+        guard canAttach, ownsDraft else { return 0 }
         var added: [OutgoingFile] = []
         for file in new {
             guard file.data.count <= OutgoingFile.maxSize else {

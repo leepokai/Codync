@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering;
 use tokio_stream::wrappers::BroadcastStream;
 
 /// Entries a fresh client receives per bot before paging with `history`.
-const CATCH_UP_PER_BOT: i64 = 200;
+pub(crate) const CATCH_UP_PER_BOT: u16 = 200;
 
 /// A setup terminal's output: everything so far, then live, ending after `exit`.
 pub fn term_events(hub: &Hub, id: &str) -> Option<impl Stream<Item = Value> + Send + use<>> {
@@ -61,9 +61,9 @@ pub fn events_stream(
     let live = BroadcastStream::new(hub.events.subscribe());
     let mut catch_up: Vec<Value> = vec![];
     for bot in hub.bots_json(since)? {
-        catch_up.push(json!({"type": "bot", "rev": bot["rev"], "bot": bot}));
+        catch_up.push(Hub::bot_event(&bot, false));
     }
-    for e in hub.store.entries_since(since, CATCH_UP_PER_BOT)? {
+    for e in hub.store.entries_since(since, i64::from(CATCH_UP_PER_BOT))? {
         catch_up.push(json!({"type": "entry", "rev": e.rev, "entry": e}));
     }
     catch_up.extend(crate::chat::artifacts::since(&hub.store, since));
@@ -85,6 +85,7 @@ pub fn events_stream(
         // How many catch-up events follow: `rev` can be ahead of all of them (a write no event carries).
         "catchUp": catch_up.len(),
         "workflows": true,
+        "notificationLevels": true,
     });
     catch_up.insert(0, hello);
 

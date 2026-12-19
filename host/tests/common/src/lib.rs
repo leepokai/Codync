@@ -157,6 +157,12 @@ pub fn kill(pid: &str) {
     command.status().expect("run the kill command");
 }
 
+/// Sends signal `name` (`-STOP`, `-KILL`, …) to process `pid`.
+#[cfg(unix)]
+pub fn signal(name: &str, pid: &str) {
+    assert!(Command::new("kill").args([name, pid]).status().expect("kill runs").success());
+}
+
 /// Whether process `pid` still runs.
 pub fn alive(pid: &str) -> bool {
     Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().expect("run kill").success()

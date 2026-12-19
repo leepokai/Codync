@@ -38,5 +38,13 @@ impl Acp {
         None
     }
 
-    pub async fn ack(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>) {}
+    pub fn handled(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>, _hold: Option<i64>) -> Option<u64> {
+        None
+    }
+
+    pub fn line(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>) -> Option<String> {
+        None
+    }
+
+    pub async fn ack(&self, _handled: u64) {}
 }

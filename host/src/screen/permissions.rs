@@ -29,6 +29,11 @@ impl Screen {
         self.start_for_setup().await;
         // The dialog waits for a person.
         self.link()?.call_within(&RequestPermission { permission }, DIALOG).await?;
+        // Time to turn a bot on next: a desktop that remembers nothing asks again once the helper stopped.
+        #[cfg(target_os = "linux")]
+        {
+            *self.setting_up.locked() = Some(std::time::Instant::now() + DIALOG);
+        }
         Ok(self.state())
     }
 
@@ -37,7 +42,8 @@ impl Screen {
     #[cfg(target_os = "linux")]
     async fn start_for_setup(&self) {
         let now = std::time::Instant::now();
-        *self.setting_up.locked() = Some(now + DIALOG);
+        // The dialog's own time starts once the helper is there.
+        *self.setting_up.locked() = Some(now + START + DIALOG);
         while self.link.locked().is_none() && now.elapsed() < START {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }

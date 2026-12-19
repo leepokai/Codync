@@ -157,7 +157,7 @@ So holding the session in the host would restore it just as well where there is 
 
 Phase 4 therefore added:
 
-- With a saved token, the helper reopens the session by itself when it starts. If the desktop refuses or the dialog is dismissed, it deletes the token and doesn't ask again by itself: **at most one dialog** nobody pressed a button for.
+- With a saved token, the helper reopens the session by itself when it starts. If the desktop refuses or the dialog is dismissed, it deletes the token and doesn't ask again by itself: **at most one dialog** nobody pressed a button for. A dialog nobody answers within 10 seconds counts as needing a person, so the bot's chat says what to do (below).
 - Without a session, a bot's call is refused with a reason that says what to do, and the first refused call since the session was lost puts one notice in that bot's chat (`EntryKind::Notice`, which every client shows): "ubuntu-desk needs screen approval. On that computer, open Codync → Settings → Computer access." The Computers page says the same.
 
 #### When Remote screen was off

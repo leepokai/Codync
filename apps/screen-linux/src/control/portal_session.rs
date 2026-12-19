@@ -27,26 +27,19 @@ impl Portal {
         if let Some(token) = session.token() {
             saved.write(token);
         }
-        let frame_pixels = clicks_count_frame_pixels().await;
-        let mut displays = vec![];
-        for (id, monitor) in (0..).zip(session.monitors()) {
-            let frame = if frame_pixels {
-                let source = source::pipewire(session.pipewire().await?, monitor.node)?;
-                match source::size(source).await {
-                    Ok(size) => Some(size),
-                    Err(error) => {
-                        tracing::warn!(
-                            error = format!("{error:#}"),
-                            "couldn't measure a monitor's picture: clicks may miss on it"
-                        );
-                        None
-                    }
+        let displays = match displays(&session).await {
+            Ok(displays) => displays,
+            Err(error) => {
+                // Nobody would use it, and each new try would leave another one open.
+                if let Err(error) = session.close().await {
+                    tracing::warn!(
+                        error = format!("{error:#}"),
+                        "couldn't end a session that can't be used"
+                    );
                 }
-            } else {
-                None
-            };
-            displays.push(display(id, monitor, frame));
-        }
+                return Err(error);
+            }
+        };
         let portal = Self(Arc::new(Inner {
             session,
             displays,
@@ -110,6 +103,31 @@ impl Portal {
     pub async fn close(&self) -> Result<()> {
         self.0.session.close().await
     }
+}
+
+/// Each monitor of `session` as a display.
+async fn displays(session: &Session) -> Result<Vec<Display>> {
+    let frame_pixels = clicks_count_frame_pixels().await;
+    let mut displays = vec![];
+    for (id, monitor) in (0..).zip(session.monitors()) {
+        let frame = if frame_pixels {
+            let source = source::pipewire(session.pipewire().await?, monitor.node)?;
+            match source::size(source).await {
+                Ok(size) => Some(size),
+                Err(error) => {
+                    tracing::warn!(
+                        error = format!("{error:#}"),
+                        "couldn't measure a monitor's picture: clicks may miss on it"
+                    );
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        displays.push(display(id, monitor, frame));
+    }
+    Ok(displays)
 }
 
 /// `monitor` in the units its clicks count in: its `frame`'s pixels where that is known to be so, else the desktop's.

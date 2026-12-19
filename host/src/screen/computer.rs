@@ -13,7 +13,11 @@ use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
 #[cfg(target_os = "linux")]
-use {super::capability::Reason, codync_screen_protocol::PortalGrant, std::time::Duration};
+use {
+    super::capability::Reason,
+    codync_screen_protocol::{PortalGrant, Status},
+    std::time::Duration,
+};
 
 /// What runs the tools on this computer.
 #[derive(Clone, Copy)]
@@ -155,8 +159,14 @@ async fn granted(hub: &Hub, bot: &str) -> Result<()> {
     let screen = &hub.screen;
     let restarting = || {
         // Not connected: it may still start. A missing streaming package doesn't keep it from that.
-        let portal = screen.status.locked().portal;
-        screen.link.locked().is_none() || portal == Some(PortalGrant::Reopening)
+        if screen.link.locked().is_none() {
+            let broken = screen.health.locked().problem.as_ref().map(|problem| problem.reason);
+            return super::helper::graphical_session()
+                && !matches!(broken, Some(Reason::HelperMissing | Reason::SystemTooOld));
+        }
+        let status = screen.status.locked().clone();
+        // Just connected, it still looks at the desktop before its first status.
+        status == Status::default() || status.portal == Some(PortalGrant::Reopening)
     };
     let until = tokio::time::Instant::now() + REOPENING;
     while !screen.computer_use() && restarting() && tokio::time::Instant::now() < until {
@@ -276,25 +286,30 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Mika's calls with a helper connected that reports `portal`, and the notices its chat got.
+    /// Mika's computer, with Remote screen off and a helper connected that has said nothing yet.
     #[cfg(target_os = "linux")]
-    async fn granted_while(portals: &[Option<PortalGrant>]) -> (Vec<bool>, Vec<String>) {
+    async fn hub_with_a_helper() -> (Arc<Hub>, std::path::PathBuf) {
         let (hub, dir) = hub_with_mika(false);
         hub.screen.set_enabled(&hub.store, false).await.unwrap();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let link = super::super::helper::Link { id: 1, tx, pending: std::sync::Mutex::default(), next_id: 1.into() };
         *hub.screen.link.locked() = Some(Arc::new(link));
+        (hub, dir)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn reporting(portal: Option<PortalGrant>) -> Status {
+        let on = matches!(portal, Some(PortalGrant::Remembered | PortalGrant::Forgotten));
+        Status { protocol: codync_screen_protocol::PROTOCOL, capture: on, input: on, portal, ..Status::default() }
+    }
+
+    /// Mika's calls while the helper reports `portals` in turn, and the notices its chat got.
+    #[cfg(target_os = "linux")]
+    async fn granted_while(portals: &[Option<PortalGrant>]) -> (Vec<bool>, Vec<String>) {
+        let (hub, dir) = hub_with_a_helper().await;
         let mut answers = vec![];
         for &portal in portals {
-            let on = matches!(portal, Some(PortalGrant::Remembered | PortalGrant::Forgotten));
-            let status = codync_screen_protocol::Status {
-                protocol: codync_screen_protocol::PROTOCOL,
-                capture: on,
-                input: on,
-                portal,
-                ..Default::default()
-            };
-            hub.screen.take_status(status);
+            hub.screen.take_status(reporting(portal));
             answers.push(granted(&hub, "mika").await.is_ok());
         }
         let lane = crate::store::Lane::main("mika");
@@ -308,6 +323,19 @@ mod tests {
     async fn with_remote_screen_off_a_bot_works_while_the_desktop_grants_it() {
         assert_eq!(granted_while(&[Some(PortalGrant::Remembered)]).await, (vec![true], vec![]));
         assert_eq!(granted_while(&[Some(PortalGrant::Forgotten)]).await, (vec![true], vec![]));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_call_waits_for_a_connected_helpers_first_status() {
+        let (hub, dir) = hub_with_a_helper().await;
+        let reports = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            hub.screen.take_status(reporting(Some(PortalGrant::Remembered)));
+        };
+        let (answer, ()) = tokio::join!(granted(&hub, "mika"), reports);
+        assert!(answer.is_ok(), "{answer:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[cfg(target_os = "linux")]

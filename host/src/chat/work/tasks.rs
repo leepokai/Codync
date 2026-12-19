@@ -212,6 +212,10 @@ pub struct Setup {
     /// `place`); none: the bot's worktree mode decides (`worktree::wanted`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<PlaceChoice>,
+    /// A folder on another computer it works in with the remote tools (`crate::remote_work::folder`); its thread
+    /// still runs here, in `cwd` or the bot's folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<crate::remote_work::folder::RemoteFolder>,
 }
 
 /// A model with its own settings (`BotConfig::model`, `model_options`): they go together, as in a bot's setup.
@@ -1053,6 +1057,10 @@ pub(super) fn row(
         "seat": seat,
         "origin": task.source.origin(),
     });
+    // A folder on another computer it works in with the remote tools (`remote_work::folder`).
+    if let Some(remote) = &task.setup.remote {
+        row["remote"] = json!(remote);
+    }
     if let Some(folder) = folder {
         row["folder"] = folder.clone().into();
         // The folder Codync made for a thread without a bot: clients name it "Own folder" and list such threads together.

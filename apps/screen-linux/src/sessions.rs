@@ -1,8 +1,8 @@
 //! Serialize registration with close so a late answer cannot resurrect capture.
 
-use crate::candidates::Candidate;
 use crate::stream::Session;
 use anyhow::{Context, Result, bail};
+use codync_screen_protocol::Candidate;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;

@@ -2,16 +2,9 @@
 
 use super::Screen;
 use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-
-#[derive(Clone, Copy, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum Permission {
-    Capture,
-    Input,
-    Portal,
-}
+use codync_screen_protocol::{Permission, RequestPermission};
+use serde_json::Value;
+use std::time::Duration;
 
 impl Screen {
     pub(crate) async fn request_permission(&self, body: &Value) -> Result<Value> {
@@ -24,7 +17,8 @@ impl Screen {
         if is_portal != cfg!(target_os = "linux") {
             bail!("this permission is not supported on this platform");
         }
-        self.link()?.request("requestPermission", json!({"permission": permission})).await?;
+        // The dialog waits for a person.
+        self.link()?.call_within(&RequestPermission { permission }, Duration::from_mins(2)).await?;
         Ok(self.state())
     }
 }
@@ -32,6 +26,7 @@ impl Screen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[tokio::test]
     async fn invalid_permission_never_reaches_a_helper() {

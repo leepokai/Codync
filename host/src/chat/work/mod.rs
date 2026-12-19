@@ -75,7 +75,9 @@ pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as se
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
-pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
+pub use worktree::{
+    Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
+};
 
 use crate::LockExt;
 use crate::agent::bot::Cmd;
@@ -494,6 +496,20 @@ pub fn works(store: &Store, cfg: &BotConfig) -> bool {
     task_of(store, cfg).is_some_and(|task| !task.status.ended())
 }
 
+/// The task of thread `cfg` when it works in a folder on another computer: its id, its title and that folder.
+pub fn task_remote(
+    store: &Store,
+    cfg: &BotConfig,
+) -> Option<(String, String, crate::remote_work::folder::RemoteFolder)> {
+    let task = task_of(store, cfg)?;
+    Some((task.id, task.title, task.setup.remote?))
+}
+
+/// Keeps what became of thread `cfg`'s folder on another computer (the worktree made there).
+pub fn set_task_remote(hub: &Hub, cfg: &BotConfig, remote: crate::remote_work::folder::RemoteFolder) {
+    update(hub, cfg, "its remote folder", |task| task.setup.remote = Some(remote));
+}
+
 /// The project folder the task of thread `cfg` was set to work in, when it names one.
 pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
     task_of(store, cfg)?.setup.cwd
@@ -813,9 +829,15 @@ fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Ove
 /// `bot`'s task ended: its worktree is looked over if it has one to, it says so and its result goes where its
 /// source reads it ([`ended`]), and `then` follows.
 fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&Arc<Hub>) + Send + 'static) {
+    // A worktree on another computer is handed on to the work that follows this task, which looks it over at its end.
+    let followed =
+        tasks::load(&hub.store, bot).iter().any(|t| !t.status.ended() && t.after.as_deref() == Some(&task.id));
+    if !followed {
+        crate::remote_work::folder::leave(hub, bot, task.setup.remote.as_ref());
+    }
     let Some(worktree) = worktree else {
         // One its thread removed meanwhile (`end_claimed`) takes its dev servers along.
-        if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == worktree::Left::Gone) {
+        if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == Left::Gone) {
             worktree::end_servers_in(hub, gone);
         }
         ended(hub, bot, &task);
@@ -942,9 +964,9 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
         properties["error"] = if task.undispatched { "dispatch".into() } else { json!(failure) };
     }
     match task.worktree.as_ref().map(|w| w.left) {
-        Some(worktree::Left::Kept) => properties["kept"] = true.into(),
-        Some(worktree::Left::Gone) => properties["worktreeGone"] = true.into(),
-        Some(worktree::Left::InUse | worktree::Left::Settling | worktree::Left::Removed) | None => {}
+        Some(Left::Kept) => properties["kept"] = true.into(),
+        Some(Left::Gone) => properties["worktreeGone"] = true.into(),
+        Some(Left::InUse | Left::Settling | Left::Removed) | None => {}
     }
     if task.place == worktree::Place::NoWorktree {
         properties["worktreeFailed"] = true.into();

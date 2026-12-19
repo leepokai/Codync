@@ -11,6 +11,7 @@ use crate::hub::Hub;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::path::Path;
 use std::sync::Mutex;
 
 const KV: &str = "remote_worktrees";
@@ -36,7 +37,7 @@ impl Made {
 
     /// Its folder is still here (Codync's sweep removes a kept one once its commits are merged).
     fn is_here(&self) -> bool {
-        std::path::Path::new(&self.worktree.path).is_dir()
+        Path::new(&self.worktree.path).is_dir()
     }
 }
 
@@ -48,14 +49,30 @@ fn save(hub: &Hub, made: &[Made]) -> Result<()> {
     hub.store.kv_set_json(KV, &made)
 }
 
-/// The worktrees made for `owner` from a folder `grant` still holds: its grant covers them too.
+/// The worktrees made for `owner` from a folder `grant` still holds: its grant covers them too, each as far as the
+/// granted folder reaches in the repository (a grant of `/repo/web` covers `<worktree>/web`, not the whole checkout).
 pub fn covered(hub: &Hub, owner: &Owner, grant: &Grant) -> Vec<String> {
     all(hub)
         .into_iter()
         .filter(|m| m.is_of(owner) && m.is_here())
-        .filter(|m| m.worktree.source.as_ref().is_some_and(|s| grant.folders.iter().any(|f| s.starts_with(f.as_str()))))
-        .map(|m| m.worktree.path)
+        .filter_map(|m| {
+            let source = m.worktree.source.as_deref()?;
+            let folder = grant.folders.iter().find(|f| Path::new(source).starts_with(f))?;
+            reach(&m.worktree, source, folder)
+        })
         .collect()
+}
+
+/// The part of `worktree` (made of `source`) that granted `folder` stands for: the whole of it when the folder holds
+/// the repository's top, else the same place under its top.
+fn reach(worktree: &Worktree, source: &str, folder: &str) -> Option<String> {
+    let path = Path::new(&worktree.path);
+    let below = Path::new(&worktree.cwd).strip_prefix(path).ok()?;
+    let top = Path::new(source).ancestors().nth(below.components().count())?;
+    match Path::new(folder).strip_prefix(top) {
+        Ok(inner) if !inner.as_os_str().is_empty() => Some(path.join(inner).to_string_lossy().into_owned()),
+        _ => Some(worktree.path.clone()),
+    }
 }
 
 /// The task ids of the worktrees made here for other computers' threads still working in them, by the folder they
@@ -64,7 +81,7 @@ pub fn tasks_in(hub: &Hub, space: &str) -> Vec<String> {
     all(hub)
         .into_iter()
         .filter(|m| m.space == space && m.worktree.left == work::Left::InUse)
-        .filter_map(|m| std::path::Path::new(&m.worktree.path).file_name().map(|n| n.to_string_lossy().into_owned()))
+        .filter_map(|m| Path::new(&m.worktree.path).file_name().map(|n| n.to_string_lossy().into_owned()))
         .collect()
 }
 
@@ -125,6 +142,20 @@ async fn settle(hub: &Hub, owner: &Owner, path: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worktree_of_a_granted_subfolder_is_covered_only_there() {
+        let made = |cwd: &str| -> Worktree {
+            serde_json::from_value(json!({"branch": "b", "path": "/data/worktrees/s/t", "cwd": cwd, "base": "0"}))
+                .expect("a worktree")
+        };
+        let sub = made("/data/worktrees/s/t/web");
+        assert_eq!(reach(&sub, "/repo/web", "/repo/web").as_deref(), Some("/data/worktrees/s/t/web"));
+        assert_eq!(reach(&sub, "/repo/web", "/repo").as_deref(), Some("/data/worktrees/s/t"), "the whole repo granted");
+        assert_eq!(reach(&sub, "/repo/web", "/").as_deref(), Some("/data/worktrees/s/t"));
+        let top = made("/data/worktrees/s/t");
+        assert_eq!(reach(&top, "/repo", "/repo").as_deref(), Some("/data/worktrees/s/t"));
+    }
     use std::time::Duration;
 
     #[tokio::test]

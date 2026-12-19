@@ -427,7 +427,8 @@ pub fn put(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
     let at = fence.place_to_change(args, "path")?;
     let dir = at.path.parent().context("a file needs a folder")?;
     let transfer = uuid::Uuid::parse_str(&text(args, "transfer")?).context("`transfer` is the copy's id")?;
-    let partial = dir.join(format!(".{}.{}.{PARTIAL}", file_name(&at.path), transfer.simple()));
+    // Named by the copy alone, so a long file name never makes it too long for the file system.
+    let partial = dir.join(format!(".{}.{PARTIAL}", transfer.simple()));
     let target = shown(&at.path);
     if args["abort"] == true {
         let _ = std::fs::remove_file(&partial);

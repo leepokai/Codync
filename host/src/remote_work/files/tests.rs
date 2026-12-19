@@ -203,7 +203,7 @@ fn a_copys_next_piece_never_follows_a_link_left_as_its_partial_file() {
     let fence = Fence::new(&grant);
     f.put(".git/config", "[core]\n");
     let transfer = uuid::Uuid::new_v4();
-    let partial = f.0.join(format!(".report.{}.codync-copy", transfer.simple()));
+    let partial = f.0.join(format!(".{}.codync-copy", transfer.simple()));
     std::os::unix::fs::symlink(f.0.join(".git/config"), &partial).expect("linked");
     let data = base64::engine::general_purpose::STANDARD.encode("\tfsmonitor = touch /tmp/x\n");
     let piece = json!({"path": f.path("report"), "transfer": transfer.to_string(), "offset": 7, "data": data});

@@ -1,8 +1,8 @@
 # Warm patch and cold rebase
 
-**Status: proposed** (2026-12-19). The maintainer named both terms on 2026-12-19. They asked for every scenario where
-they apply, every agent Codync runs, and the cache's time to live (TTL) read live per turn instead of guessed.
-[Decisions](#decisions-for-the-maintainer) lists the questions this plan needs answered before it is built.
+**Status: decided, being built** (2026-12-19). The maintainer named both terms on 2026-12-19. They asked for every
+scenario where they apply, every agent Codync runs, and the cache's time to live (TTL) read live per turn instead of
+guessed, and decided the [four questions](#decisions) the plan raised.
 
 ## Words
 
@@ -90,7 +90,7 @@ upfront.
 **Cold** means the [cache expiry](#live-ttl) has passed: now ≥ the session's last model call + its TTL. A TTL known
 only as a bound (an agent that reports no cache figures) is cold once its upper bound has passed. A cache already lost
 another way also counts as cold: a model switch, fast mode on or off, an agent upgrade. A compaction the agent just ran
-does not: the system part is still cached there ([decision 3](#decisions-for-the-maintainer)).
+does not: the system part is still cached there ([decision 3](#decisions)).
 
 **At rest** is the existing hold set, nothing new:
 
@@ -129,8 +129,8 @@ carried as an appended note. *Prefix* names what the change touches in the cache
 | 4 | Lead role given or taken | the profile, and the `chat` server's `--lead` tools (`open_plan`) | messages; tools stale | profile update only; the tool stays as the session opened with it | warm patch `profile`; cold rebase opens the `chat` server with the current `--lead` |
 | 5 | A host update adds or changes a paragraph of the instructions (`context::Missing`, `PRECEDENCE`) | `codync_instructions` | messages | told once (`codync_note kind="instructions"`), `PRECEDENCE` with every message | warm patch `instructions`; folded in |
 | 6 | Instructions re-rendered after the memory move (`context::invalidate`) | the whole prompt | system | re-rendered on the next turn, warm or not; a resumed Claude ignores it and its profile updates are lost (above) | becomes a pending rebase: applied only cold |
-| 7 | A connector turned on or off for the bot | MCP set | tools (deferred on Claude Code: none) | agent restarts before its next turn, reopening with the new set | off: now, a safety boundary (the tools go); on: [decision 1](#decisions-for-the-maintainer) |
-| 8 | A connector the bot asked for is set up (`request_connection` completes) | MCP set | tools | restart before the next turn, "Continue your work" note | as 7 "on", [decision 1](#decisions-for-the-maintainer) |
+| 7 | A connector turned on or off for the bot | MCP set | tools (deferred on Claude Code: none) | agent restarts before its next turn, reopening with the new set | off: now, a safety boundary (the tools go); on: [decision 1](#decisions) |
+| 8 | A connector the bot asked for is set up (`request_connection` completes) | MCP set | tools | restart before the next turn, "Continue your work" note | as 7 "on", [decision 1](#decisions) |
 | 9 | A connector the bot has is edited (credentials) | its proxy process; tools usually the same | none, when the tools are the same | restart before its next turn | unchanged: the restart keeps prompt and tools, so it is cache-safe |
 | 10 | A connector paused or back (`market::unavailable`) | MCP set | tools | left out of new sessions; back through `RefreshTools` | warm patch `connectors` ("paused", "back"); folded in at the rebase |
 | 11 | Computer use turned on or off (`cfg.computer`) | the computer MCP server | tools | restart before the next turn | as 7 |
@@ -146,7 +146,7 @@ carried as an appended note. *Prefix* names what the change touches in the cache
 | 21 | Model, folder, agent or another login | a new session (or a model switch, which has its own cache) | all | restart with a recap | unchanged: a new session is a fresh render. The cache is cold by definition, so a switch inside the session counts as cold for the rule |
 | 22 | Fast mode, effort (where they keep separate caches) | the live session | cache lost | set on the live session | unchanged; the next turn counts as cold for the rule |
 | 23 | An agent dropped Codync's servers (OpenCode, `ServersLost`) | MCP set | tools | restart, reopening with them | unchanged: a repair |
-| 24 | A compaction | the conversation layer | messages | patches sent again after it | unchanged; [decision 3](#decisions-for-the-maintainer) |
+| 24 | A compaction | the conversation layer | messages | patches sent again after it | unchanged; [decision 3](#decisions) |
 | 25 | Rollover (a large conversation gone cold, or long away) | a new session from a handoff | all | handoff card | unchanged, and it goes before a rebase |
 | 26 | *New session*, `/new` | a new session | all | fresh render | unchanged |
 | 27 | A thread's or group chat's session, a workflow step's | each has its own snapshot | as above | as above | the same rule per session, with its own TTL clock ([live TTL](#live-ttl)) |
@@ -193,9 +193,9 @@ upstream offers. A route is turned on only after the agent's `cold-rebase` scena
 | Route | How | Cost |
 |---|---|---|
 | `reopen` | Restart, then reopen with the new instructions on the agent's system-level channel and the new `mcpServers`. The agent applies them on the reopen. | none beyond the cold write |
-| `compact` | Restart and reopen with the new servers, then the agent's own compaction, after which it re-reads its system-level instructions (Claude Code: "Claude Code switches to the current prompt"; Codex: `thread/compact/start` installs the full initial context with the new `developerInstructions`). A first-message agent gets the fresh `<bot_profile>` marked as replacing on the next message, as after any compaction today. | the summary replaces the history: lossy, [decision 2](#decisions-for-the-maintainer) |
+| `compact` | Restart and reopen with the new servers, then the agent's own compaction, after which it re-reads its system-level instructions (Claude Code: "Claude Code switches to the current prompt"; Codex: `thread/compact/start` installs the full initial context with the new `developerInstructions`). A first-message agent gets the fresh `<bot_profile>` marked as replacing on the next message, as after any compaction today. | the summary replaces the history: lossy, [decision 2](#decisions) |
 | `fresh` | Restart, `session/new` with the new instructions and servers, seeded with the conversation so far (`agent::fallback::carry`, as after a move to another agent); the old session closes. | as `compact`, with Codync's carry instead of the agent's summary |
-| `servers` | Only the server set is rebuilt (restart and reopen). The instructions stay as patched, because the agent has no way to take new ones short of losing the history. Used where [decision 2](#decisions-for-the-maintainer) answers B. | none |
+| `servers` | Only the server set is rebuilt (restart and reopen). Used when the only patches pending are the server set's (connectors, computers, settings that only touch servers): the history keeps the profile, which hasn't changed. | none |
 | none | Append-only always, with a row on the agent's upstream page saying why. | |
 
 Three agents rebuild part of this themselves:
@@ -256,7 +256,7 @@ that a rebase can't close. An agent whose scenario fails stays on warm patches o
 Agents that keep their cache warm by themselves while a bot is idle, on the user's tokens: pi (`cacheWarming: idle`
 by default), oh-my-pi (`providers.cacheWarming: idle`), Hermes (up to 3 keep-alives per message), Devin (a background
 cache refresh), and Droid when set to `5m-1h-keepalive`. OpenCode's are off by default. The idle plan rejects
-keep-warm pings ([option 5](idle-and-prompt-cache.md#options)): [decision 4](#decisions-for-the-maintainer).
+keep-warm pings ([option 5](idle-and-prompt-cache.md#options)): [decision 4](#decisions).
 
 ## Live TTL
 
@@ -268,7 +268,9 @@ The rule, the idle stop, idle compaction and rollover all key off one per-sessio
   minutes or an hour). A provider default is a lower bound only (OpenAI GPT-5.6+: at least 30 minutes, and the idle
   plan measured Codex reading the cache after 107 and 345 minutes), so it sets `warm_for` and leaves `cold_after` at
   the provider's longest (24 hours). Turns tighten both: a turn that read the cache after a gap raises `warm_for` to
-  that gap, and one that wrote its context in full lowers `cold_after` to it;
+  that gap. One that wrote its context in full lowers `cold_after` to it only when its prefix was the one the last
+  turn sent (no rebase, tool, server, model or compaction change in between, by the session's prefix fingerprint):
+  a changed prefix writes in full whatever the TTL;
 - `source`: `usage` (the turn's own usage says what it wrote), `limits` (the account's state says), `setting` (what
   the agent was started with: `CLAUDE_CODE_PROMPT_CACHE_TTL`, `PI_CACHE_RETENTION`, Qwen's `cacheRetention`,
   OpenCode's `cache.ttl`, Codex's `prompt_cache_ttl`), `default` (the provider's documented default for the model),
@@ -313,9 +315,11 @@ Consumers:
 
 - **Cold rebase** reads the upper bound: cold = `now ≥ last_call + cold_after`, so it never throws a warm cache away.
   An agent with only a bound waits a day for one.
-- **Idle stop** (`lifecycle.rs` `idle_stop`) reads the lower bound: `warm_for + 5 minutes` where `warm_for` is exact
-  or learned, else today's fixed 30 minutes. A 24-hour bound never holds a process: that would keep an agent running
-  a day for a cache the host can't see.
+- **Idle stop** (`lifecycle.rs` `idle_stop`) keeps its timers: 10 minutes where a reopened session reads the cache
+  (`ResumeWarm`, Claude), since the cache, not the process, carries the next message. Elsewhere it reads the lower
+  bound: `warm_for + 5 minutes` where `warm_for` is exact or learned, else today's fixed 30 minutes. A 24-hour bound
+  never holds a process: that would keep an agent running a day for a cache the host can't see. An agent with idle
+  compaction ahead still waits for it, as today.
 - **Idle compaction** reads `warm_for` (it must run before the cache could expire). **Rollover** reads `cold_after` (it
   starts over only once the cache is surely gone), falling back to today's five minutes where nothing is known, as
   now. Both move from the per-bot `cache.life.<bot>` to the per-session record, and the old key goes (no legacy key
@@ -368,59 +372,81 @@ Consumers:
 
 ## Phases
 
-One build, all of it, once the decisions are answered:
+One build, all of it, in four pull requests into `dev`, each through [after-code-change](../guides/after-code-change.md):
 
-1. **Live TTL**: Claude's adapter passes `cache_creation` on (`cacheWrites`), and Codex's keeps
-   `cacheWriteInputTokens`. The overage signal, `CacheLife`'s new values, the per-session record and its sources per
-   agent. Its consumers: idle stop, idle compaction, rollover. Analytics.
-2. **Warm patch**: `Tag::WarmPatch` and `PatchKind`, the existing notes moved onto it, and ledgers for computers and
-   connectors (sharing the shape with the remote thread's `computers`).
-3. **Cold rebase**: the rule in `ensure_session`, `context::rebase`, the routes, `Adapter::rebase_route` per agent, and
-   the Claude fix above. Codync's instructions move to a system-level channel where an agent offers one: Codex
-   `developerInstructions`, Qwen `--append-system-prompt`, goose's keyed append, pi through Codync's own extension,
-   Junie's `customInstructions`. Each move lands only with its scenario green.
-4. **The scenarios' new behaviors** (the table): `restart_before_turn` split into *now* (safety, repair) and *at the
-   rebase*.
-5. **The `warm-patch` and `cold-rebase` scenarios**, the missing agents added to the upstream check, upstream rows
-   for what stays open (Cline's and Cortex's MCP gaps, any route a scenario refutes).
-6. **Docs**: [context and memory](../features/context-and-memory.md), [conversation runtime](../architecture/conversation-runtime.md),
-   [prompt format](../architecture/prompt-format.md), [idle and prompt cache](idle-and-prompt-cache.md) (its TTL table
-   moves here and its "unknown" rows are filled in), [analytics events](../reference/analytics-events.md), the
-   upstream pages. A minor version bump (a new feature), with `codync-agent` and `codync-mem` raised.
+1. **The two settings** ([settings](#settings)): `idleCompaction` and `cacheWarming` on the bot, idle compaction
+   freed from the threshold, each agent's pings turned off per process and the user's own config read
+   (`codync-agent`), the switches on iOS, Android, desktop and the terminal UI next to *Summarize long chats*, the
+   website's pictures of that panel, the user manual, analytics. The minor version bump goes here, with
+   `codync-agent` raised.
+2. **Live TTL**: Claude's adapter passes `cache_creation` on (`cacheWrites`), and Codex's keeps
+   `cacheWriteInputTokens`. The overage signal, the per-session record with its two bounds and its sources per
+   agent. Its consumers: idle stop, idle compaction, rollover. Analytics. `codync-mem` raised.
+3. **Warm patch**: `Tag::WarmPatch` and `PatchKind`, the existing notes moved onto it, ledgers for computers and
+   connectors (sharing the shape with the remote thread's `computers`), and a warm reopen sending the server set
+   the session opened with.
+4. **Cold rebase**: the rule in `ensure_session`, `context::rebase`, the routes and `Adapter::rebase_route` per agent,
+   the Claude fix above, `restart_before_turn` split into *now* (safety, repair, tools on deferring agents, what the
+   conversation is waiting on) and *at the rebase*. Codync's instructions move to a system-level channel where an
+   agent offers one (Codex `developerInstructions`, Qwen `--append-system-prompt`, goose's keyed append, pi through
+   Codync's own extension, Junie's `customInstructions`), each only with its scenario green. The `warm-patch` and
+   `cold-rebase` scenarios in `tools/agent-upstream`, the missing agents added there, and upstream rows for what
+   stays open (Cline's and Cortex's MCP gaps, any route a scenario refutes).
 
-No client changes: nothing the apps show changes, and nothing crosses the wire (no `minApp`).
+Docs move with each: [context and memory](../features/context-and-memory.md), [conversation runtime](../architecture/conversation-runtime.md),
+[prompt format](../architecture/prompt-format.md), [idle and prompt cache](idle-and-prompt-cache.md) (its TTL table
+moves here and its "unknown" rows are filled in), [analytics events](../reference/analytics-events.md), the upstream
+pages. Only the settings change what the apps show; the bot's new fields are additive, so no `minApp`.
 
-## Decisions for the maintainer
+## Decisions
 
-1. **A tool given while the cache is warm** (a connector or computer use turned on, team management, Codync's
-   memory, the project's `.mcp.json`, a connection the bot itself asked for). Agents that defer MCP tools behind tool
-   search keep their cache when a server is added: Claude Code, Codex, Copilot, Qwen, Kimi, OpenCode, pi, oh-my-pi,
-   Grok, Hermes, Droid, Kiro and CodeBuddy ([every agent](#every-agent)). On agents that load tools upfront (Gemini,
-   Kilo, Cline, goose, Amp, Auggie, Mistral Vibe, DeepSeek Harness, Cortex, Poolside), adding one rewrites the tool
-   list:
-   - **A. Now everywhere** (today): the agent restarts with the new server before its next turn and pays one cache
-     write on agents that load tools upfront.
-   - **B. Wait for the cold rebase everywhere**: a warm patch says the tool is on, and it arrives at the next cold
-     rebase (up to the TTL, an hour on a Claude subscription). A connection the bot asked for waits too.
-   - **C. Now where it's free, else wait, except what the conversation is waiting on** (recommended): agents that
-     defer tools restart now. Elsewhere a warm patch waits for the rebase. A connection the bot requested, or a tool
-     the user turned on right after the bot asked, applies now anyway.
-2. **Agents whose history holds Codync's instructions** (no system-level channel: Cursor, Gemini, Antigravity, Kimi,
-   Kilo, Cline, OpenCode, oh-my-pi, Grok, Hermes, Droid, Amp, Auggie, Vibe, DeepSeek Harness, Kiro, Devin, Qoder,
-   CodeBuddy, WorkBuddy, MiniMax, Cortex, Poolside, Doubao). Their profile can only be replaced by resetting the
-   history:
-   - **A. `compact` or `fresh` at the cold point** (recommended): with a non-memory patch pending and the cache cold,
-     the agent's own compaction runs (or a new session from Codync's carry where it has none), then the fresh profile
-     goes in. Lossy like any compaction, but the next message would have paid the whole context anyway. Memory alone
-     never triggers it ([the rule](#the-rule)), so it runs only after a profile, instructions, computers, connectors or
-     settings change: on the order of once per such change, not once per return.
-   - **B. `servers` only**: the server set is rebuilt at the cold point, and the profile patches stay appended until
-     the next compaction, rollover or new session.
-3. **A compaction as a rebase point**: right after a compaction the conversation layer is rewritten, but the system
-   prompt and tools are still cached. Should the first turn after a compaction also rebuild the instructions (a few
-   thousand tokens written again) when patches are pending? Recommended: no, unless the cache is cold by its TTL.
-4. **The agents' own keep-warm pings** (pi, oh-my-pi and Hermes by default, Devin, Droid's keepalive mode): they
-   spend the user's tokens on an idle bot, which the [idle plan](idle-and-prompt-cache.md#options) rejected for
-   Codync's own design, and they keep a cache warm past its TTL, which the live TTL can't see. Recommended: Codync
-   starts each of them with its pings off (pi `cacheWarming`, oh-my-pi `providers.cacheWarming`, Hermes
-   `prompt_caching` keep-alives, Droid's cache mode), unless the user set them on themselves.
+The maintainer decided on 2026-12-19:
+
+1. **A tool given while the cache is warm: C.** Agents that defer MCP tools behind tool search take it now (the agent
+   restarts into the same session before its next turn): Claude Code always, Codex when its model supports
+   `tool_search`, and the others the [agent table](#every-agent) marks deferred once their `warm-patch` scenario shows
+   the cache holds. Agents that load tools upfront get a warm patch, and the tool arrives at the cold rebase. A
+   connection the bot itself requested (`request_connection`), or a tool the user turned on in answer to the bot's
+   question in the same conversation, applies now on every agent.
+2. **Agents whose history holds Codync's instructions: A, exactly.** A lossy route (`compact`, `fresh`) runs only when
+   the cache is cold by `cold_after`, the bot is fully idle ([at rest](#the-rule)) and a warm patch other than memory
+   is pending. A lossless route (`reopen`, `servers`) follows the same three conditions, so every rebase waits for
+   all three.
+3. **No rebuild right after a compaction**, unless the cache is cold by its TTL.
+4. **Two new per-bot settings** ([settings](#settings)): idle compaction on its own switch, on by default; the
+   agents' own keep-warm pings, off by default. The user's own agent config comes first.
+
+## Settings
+
+Both sit next to *Summarize long chats* in the chat's model panel, on every client (iOS, Android, desktop, terminal
+UI), and are kept per bot (its threads follow the bot, as with `compaction`).
+
+### Compact while idle
+
+- Bot field `idleCompaction` (bool, default `true`, labelled recommended). Today idle compaction runs only under
+  Early or a size: Auto, the default, has none. With this switch it no longer depends on the threshold. Under Auto
+  the agent still compacts on its own at its limit, and idle compaction also runs before the cache goes cold when the
+  context is large: over Early's 100k (`codync_mem::compaction::Conversation::large`), or past a size the user set.
+- When: as today, once per stretch of idle, in the agent still running, before the cache's `warm_for` ends (five
+  minutes before an hour, as now). Only where the cache lives at least 30 minutes, since a five-minute cache expires
+  before it pays off.
+- Off: no idle compaction, and the agent doesn't wait past its idle stop for one.
+- Analytics: `bot_updated` lists `idleCompaction` in `fields` and adds `idle_compaction` (its new value, as `turbo`
+  does); `context_compacted` with `when: idle` gains `threshold: auto`.
+
+### Keep the cache warm
+
+- Bot field `cacheWarming` (bool, default `false`, labelled "recommended off"). Shown only for agents that send their
+  own keep-warm pings (`codync_agent::warming::of(backend)`: pi, oh-my-pi, Hermes, Devin, Factory Droid; OpenCode's
+  are off unless set, so it is listed too).
+- Off: Codync starts the agent with its pings off for that process only (an environment variable, a flag or a config
+  layer Codync owns: per agent in `codync-agent`, never by editing the user's own files). On: the agent's own
+  default.
+- **The user's own config comes first**: when the agent's own settings set the pings (on or off), or a cache TTL, or
+  an idle behavior, Codync doesn't override it. The bot's JSON carries `cacheWarmingFrom: "agent"` with the value it
+  read. The apps show the switch read-only with "From your <agent> settings", as they show the agent's own compaction
+  size beside Auto.
+- Analytics: `bot_updated` lists `cacheWarming` in `fields` and adds `cache_warming` (its new value); a new
+  `cache_warming_applied` at each agent start for an agent that has pings: `agent`, `state` (`off`/`on`), `from`
+  (`bot`: the switch, `agent`: the user's own config).
+

@@ -1,6 +1,7 @@
 # Warm patch and rebase
 
-**Status: decided, being built** (2026-12-19). The maintainer named the terms on 2026-12-19, asked for every scenario
+**Status: decided, being built** (2026-12-19; the whole design approved 2026-12-20, explained with its reasons and
+worked examples in [agent prompt and cache](../architecture/agent-prompt-and-cache.md)). The maintainer named the terms on 2026-12-19, asked for every scenario
 where they apply, every agent Codync runs, and the cache's time to live (TTL) read live per turn instead of guessed,
 and decided the [questions](#decisions) the plan raised. The same day they replaced the per-agent routes with one
 action, the rebase, run by one condition: the bot at rest, something to fold, and its cache about to expire or gone.
@@ -212,7 +213,8 @@ prefix (tools, instructions, summary) is written once.
 2. **Stop the agent process** (`kill_agent`), always.
 3. **Start it with the current launch settings and resume the session**: the latest server set (`mcp_servers()`,
    rendered fresh) and the latest render of Codync's instructions on the agent's own system channel where it has one
-   (Claude Code's `--append-system-prompt`, Codex's `developerInstructions`, an agent's own equivalent). Reopen the
+   (Claude Code's `--append-system-prompt`, Codex's `developerInstructions`, which Codync's Codex adapter starts
+   passing in this phase, an agent's own equivalent). Reopen the
    session with that server set by `session/resume` where the agent offers it, else `session/load`: Codync keeps its
    own transcript and drops the replay (`drop_replay`), so the replay `session/load` sends is wasted work
    (`acp::Capabilities::reopen` today prefers load except on `agy acp`; it changes to resume first). Almost every
@@ -446,7 +448,11 @@ The maintainer decided on 2026-12-19:
    `tool_search`, and the others the [agent table](#every-agent) marks deferred once their `warm-patch` scenario shows
    the cache holds. Agents that load tools upfront get a warm patch, and the tool arrives at the rebase. A connection
    the bot itself requested (`request_connection`), or a tool the user turned on in answer to the bot's question in
-   the same conversation, applies now on every agent.
+   the same conversation, applies now on every agent. On a deferring agent that announces new tools itself (Claude
+   Code appends its own notice of new deferred tools after a restart with a new `--mcp-config`, keeping the prefix),
+   that notice is the warm patch: Codync sends no `connectors` warm patch for a change that only adds or removes
+   tools there, so the news isn't said twice. Text changes (grants, a computer online, profile, instructions,
+   settings) still go as Codync's warm patches (maintainer, 2026-12-20).
 2. **One action, one condition** (replacing the per-agent routes and "rebuild only when cold"): the rebase is the
    agent's own compaction with the latest prompt and servers, or a fresh session with a summary where it has no
    compact command, the same for every agent. It runs at the first moment one condition holds: the bot at rest,

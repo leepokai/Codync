@@ -675,7 +675,10 @@ computer's, so the chat and every thread skip a resting login together.
   thread's model](#a-threads-model)). A thread takes it when it starts; a change reaches its threads at once
   (`work::bot_changed`, from `Hub::update_bot`), for their next agent, each keeping its head.
 - **Every agent resting for a limit**: with *Resend when the limit resets* on, the task waits, needing the user, until
-  the first rest ends, then its messages go out again in the same thread (`fallback::resend`); its row reads `wait:
+  the first rest ends, then its messages go out again in the same thread (`fallback::resend`). A turn the agent began
+  by itself, about work it ran in the background, has no message: the host asks the thread to go on with it then
+  (`work::go_on_request`, held to the level that turn was). A host restart keeps the thread and its wait
+  (`work::restore`). Its row reads `wait:
   {kind: "limitReset", at}` (`dispatch::Wait::LimitReset`, also in the bot's `work_status`) and its transcript the
   notice with Cancel (`cancelResend {botId, taskId}` stops the task). Stopping the task otherwise lets the resend go too,
   and one whose task ended by then never goes out.

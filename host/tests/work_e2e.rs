@@ -473,6 +473,42 @@ async fn an_agents_own_turn_out_of_usage_moves_its_thread_to_the_fallback() {
     assert!(text.contains("<codync_note kind=\"report_due\">"), "{text}");
 }
 
+/// A turn the agent begins by itself that fails out of usage, with no other agent to move to, waits for the reset as a
+/// message's turn does: its task goes on then, told to finish instead of failed (#1314).
+#[cfg(unix)]
+#[tokio::test]
+async fn an_agents_own_turn_out_of_usage_waits_for_the_reset_and_goes_on() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review TURNLIMIT").await;
+    let thread = task(&host, &bot, "Review", "working").await["thread"].clone();
+    wait("the thread's turn to end", async || (!finals(&host, &bot, &thread).await.is_empty()).then_some(())).await;
+    release(&host, &bot, "review");
+
+    let waiting = wait_for_row(&host, &bot, "Review", |t| t["wait"]["kind"] == "limitReset").await;
+    assert_eq!(waiting["status"], "needsYou", "{waiting}");
+    let kept = transcript(&host, &bot, &waiting).await;
+    assert!(kept.iter().any(|e| e["data"]["resend"]["state"] == "pending"), "its notice says so: {kept:?}");
+
+    // The limit resets while the host is down.
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's database");
+        let now = chrono::Utc::now().timestamp_millis();
+        db.execute("UPDATE kv SET v = json_set(v, '$.at', ?1) WHERE k LIKE 'fallback.resend.%'", [now]).expect("moved");
+        db.execute("UPDATE kv SET v = json_set(v, '$.until', ?1) WHERE k LIKE 'rest.%'", [now]).expect("moved");
+    })
+    .await;
+    let asked = wait("the request to go on", async || {
+        let kept = transcript(&host, &bot, &waiting).await;
+        kept.into_iter().find(|e| e["data"]["text"].as_str().is_some_and(|t| t.contains("finish the task")))
+    })
+    .await;
+    assert_eq!(asked["data"]["from"], "host", "{asked}");
+    task(&host, &bot, "Review", "done").await;
+    let kept = transcript(&host, &bot, &waiting).await;
+    assert!(kept.iter().any(|e| e["data"]["resend"]["state"] == "sent"), "{kept:?}");
+}
+
 /// A port nothing listens on, for a server the fixture runs (`SERVE:<port>`).
 #[cfg(unix)]
 fn free_port() -> u16 {

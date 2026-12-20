@@ -251,7 +251,7 @@ base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": 
 
 def decided(**change):
     s = {**base, **change}
-    s["ready"], s["settled"] = gate.decide(s)
+    gate.judge(s)
     return s["ready"], s["settled"], gate.exit_code(s)
 
 
@@ -291,7 +291,7 @@ assert gate.title_problems("fix(host): keep the queue", "dev") == [] == gate.tit
 assert gate.title_problems("bugfix: keep the queue", "dev")
 assert decided(title_problems=["x"]) == (False, True, 1)
 # A slow e2e workflow that deferred its jobs holds the merge: exit 6 asks for the final run once all else passes,
-# never before, and once labeled the gate waits for the runs that label starts (docs/guides/after-code-change.md#the-final-run).
+# never before, and once labeled the gate waits for the runs that label starts (docs/guides/pr-loops.md#the-outer-loop-final-gate).
 assert decided(deferred=["Android e2e"]) == (False, True, 6)
 assert decided(deferred=["Android e2e"], unhandled=[{"why": "no reply"}]) == (False, True, 1)
 assert decided(deferred=["Android e2e"], ci="fail") == (False, True, 1)
@@ -394,11 +394,43 @@ gate.gh = final_gh([], posted)
 assert gate.exit_code(gate.state(1, None)) == 6 and posted == []
 s = gate.state(1, None, final=True)
 assert posted == [("repos/leepokai/Codync/issues/1/labels", "-f", "labels[]=ready-to-merge")], posted
-assert s["final_started"] and gate.exit_code(s) == 2
+assert s["labeled"] and gate.exit_code(s) == 2
 posted.clear()
+# The pre-push hook's lighter read sees the same: nothing at work on a head that waits only for its final run.
+gate.gh = final_gh([], posted)
+light = gate.activity(1)
+assert light["deferred"] == ["Android e2e"] and not gate.busy(light) and posted == []
 gate.gh = final_gh(["ready-to-merge"], posted)
 assert gate.exit_code(gate.state(1, None, final=True)) == 2 and posted == []
 gate.gh = fake_gh
+
+# A final run that fails only in its slow jobs reruns each such run's failed jobs once, by itself: a pass is flaky and
+# merges; a second failure, or any failure outside the final run, is real (docs/guides/pr-loops.md).
+final_ok = {**pending_final, "state": "SUCCESS"}
+e2e_url = "https://github.com/leepokai/Codync/actions/runs/40/job/41"
+e2e_failed = {**failed, "workflowName": "Android e2e", "name": "Android emulator · 1 of 6", "detailsUrl": e2e_url}
+lint_failed = {**failed, "workflowName": "codync-host", "name": "lint", "detailsUrl": "https://github.com/leepokai/Codync/actions/runs/50/job/51"}
+first = [{"id": 40, "name": "Android e2e", "run_attempt": 1, "status": "completed"}]
+reran = []
+gate.gh = lambda *args: reran.append(args)
+roll = [final_ok, e2e_failed]
+assert gate.ran_final(roll) == {"Android e2e"}
+assert gate.rerun_final(roll, ["Android emulator · 1 of 6"], first, {"Android e2e"}) == [40]
+assert reran == [("api", "-X", "POST", "repos/leepokai/Codync/actions/runs/40/rerun-failed-jobs")], reran
+reran.clear()
+again = [{**first[0], "run_attempt": 2}]
+assert gate.rerun_final(roll, ["Android emulator · 1 of 6"], again, {"Android e2e"}) == [] and reran == []
+assert gate.rerun_final([*roll, lint_failed], ["Android emulator · 1 of 6", "lint"], first, {"Android e2e"}) == []
+assert gate.rerun_final(roll, ["Android emulator · 1 of 6"], first, set()) == []
+# While its rerun goes, the gate waits; the attempt it replaced is flaky, not an earlier failure to settle.
+assert decided(ci="fail", reran=[40]) == (False, False, 2)
+gate.gh = fake_gh
+assert gate.earlier_failures([{"id": 6, "name": "Android e2e", "run_attempt": 2}], {"Android e2e"}) == []
+assert len(gate.earlier_failures([{"id": 6, "name": "Android e2e", "run_attempt": 2}], {"Android e2e"}, flaky=True)) == 2
+# What a push would cut short: a check or reviewer still at work, never GitHub computing mergeability.
+assert gate.busy({**base, "ci": "pending"}) and gate.busy({**base, "greptile": {"current": False}})
+assert gate.busy({**base, "deferred": ["x"], "labeled": True})
+assert not gate.busy({**base, "mergeable": "UNKNOWN"}) and not gate.busy({**base, "ci": "fail"})
 
 # --watch: one line, printed once the gate settles; GitHub errors and unsettled states stay silent until the budget ends.
 import contextlib
@@ -410,7 +442,7 @@ real_gh_text = gate.gh_text
 full = {**base, "pr": 934, "head": "e751abc" + "0" * 33, "ci": "fail", "failing": ["host / test", "lint"],
         "failing_jobs": [{"check": "host / test", "job": 7, "url": "https://github.com/x/actions/runs/1/job/7"}],
         "greptile": {"score": 5, "commit": head, "current": True}, "unhandled": [{"why": "no reply"}] * 2}
-full["ready"], full["settled"] = gate.decide(full)
+gate.judge(full)
 
 
 class Events:
@@ -448,7 +480,7 @@ def watched(states, events=None, budget=3600, hold=0):
 
 
 waiting = {**full, "ci": "pending", "failing": [], "running": [1], "greptile": {**full["greptile"], "current": False}}
-waiting["ready"], waiting["settled"] = gate.decide(waiting)
+gate.judge(waiting)
 failed = gate.subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
 code, out, events, logs, saved = watched([waiting, failed, waiting, full])
 assert code == 1 and out.count("\n") == 1, out

@@ -47,12 +47,12 @@ concurrency:
 
 jobs:
   # The pull request's final run decides whether the jobs run now (final-run.yml,
-  # docs/guides/after-code-change.md#the-final-run); a label other than ready-to-merge starts nothing.
+  # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing.
   final:
-    if: github.event.action != 'labeled' || github.event.label.name == 'ready-to-merge'
     uses: ./.github/workflows/final-run.yml
     permissions:
       statuses: write
+      pull-requests: write
 
   check:
     # The release gate requires `agent-upstream / check` (tools/pr-gate.py RELEASE_CHECKS): a targeted manual run tests

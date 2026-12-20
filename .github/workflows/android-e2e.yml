@@ -60,12 +60,12 @@ env:
 
 jobs:
   # The pull request's final run decides whether the jobs run now (final-run.yml,
-  # docs/guides/after-code-change.md#the-final-run); a label other than ready-to-merge starts nothing.
+  # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing.
   final:
-    if: github.event.action != 'labeled' || github.event.label.name == 'ready-to-merge'
     uses: ./.github/workflows/final-run.yml
     permissions:
       statuses: write
+      pull-requests: write
 
   # The app and its instrumented tests are built once for every emulator job: a plugin repository that doesn't answer
   # failed one shard in three when each built its own, and the build's daemons took memory the emulator needed.

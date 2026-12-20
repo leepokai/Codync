@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the host tests of what a branch changed, before each push (docs/guides/after-code-change.md#host-tests-before-each-push).
+"""Run the host tests of what a branch changed, before each push (docs/guides/pr-loops.md#host-tests-before-each-push).
 
 python3 tools/host-tests.py [--base REF] [--print]
 python3 tools/host-tests.py --check SHA [--base REF]
@@ -9,10 +9,9 @@ so during its review rounds this is what checks the host: `cargo nextest` on the
 since `git merge-base <base> HEAD` (committed and uncommitted), as CI runs it (`--profile ci`, in a home of its own).
 A crate under host/crates runs whole; a top-level module of the host (`host/src/chat/...`, `host/src/hub.rs`) runs its
 unit tests (`chat::`, `hub::`); a test file under host/tests runs that binary; anything else under host/ (Cargo.toml,
-main.rs, the shared test code, vendor/) runs the whole workspace. A pass on a clean worktree is recorded for HEAD in the
-git folder, and the pre-push hook (tools/push-guard.py) refuses to push a commit that changes host/ without a record
-for it or for an ancestor with the same host/: --check SHA exits 0 when SHA has one or changes nothing under host/, 1
-when it needs a run.
+main.rs, the shared test code, vendor/) runs the whole workspace. A pass on a clean host/ is recorded in the git folder by
+its host/ tree, and the pre-push hook (tools/push-guard.py) refuses to push a commit that changes host/ whose host/
+tree has no record: --check SHA exits 0 when it has one or SHA changes nothing under host/, 1 when it needs a run.
 """
 
 import argparse
@@ -50,7 +49,7 @@ def crate(directory):
 
 
 def filterset(paths):
-    """A nextest filterset for the tests of `paths`, "" for none, None for the whole workspace."""
+    """A nextest filterset for the tests of `paths` (all under host/), None for the whole workspace."""
     parts = set()
     for path in paths:
         if EVERYTHING.match(path):
@@ -82,21 +81,20 @@ def stamp_file():
     return pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-dir").strip()) / "codync-host-tests"
 
 
+def tree(sha):
+    """The hash of `sha`'s host/ tree: a pass holds for every commit with the same host/, whatever else changed."""
+    return git("rev-parse", f"{sha}:host").strip()
+
+
 def passed(sha):
-    """Whether a recorded pass covers `sha`: it is `sha`, or an ancestor nothing under host/ changed after."""
     path = stamp_file()
-    for done in path.read_text().split() if path.exists() else []:
-        ancestor = subprocess.run(["git", "merge-base", "--is-ancestor", done, sha], cwd=ROOT, capture_output=True)
-        same = subprocess.run(["git", "diff", "--quiet", done, sha, "--", "host"], cwd=ROOT, capture_output=True)
-        if ancestor.returncode == 0 and same.returncode == 0:
-            return True
-    return False
+    return path.exists() and tree(sha) in path.read_text().split()
 
 
 def record(sha):
     path = stamp_file()
-    shas = path.read_text().split() if path.exists() else []
-    path.write_text("\n".join([*shas[-19:], sha]) + "\n")
+    trees = path.read_text().split() if path.exists() else []
+    path.write_text("\n".join([*trees[-19:], tree(sha)]) + "\n")
 
 
 def check(sha, base):

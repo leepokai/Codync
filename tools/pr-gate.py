@@ -11,12 +11,13 @@ base, a title into dev that isn't a Conventional Commit subject (tools/commit-ms
 is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting approval or just approved,
 or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
 Exit 5: fork runs await an approval this call can't give: security-check the head, then rerun with --approve-ci SHA.
-Exit 6 (final_due): everything else passes, but the head's slow jobs (Desktop e2e, Android e2e, agent-upstream, the
-host's test suite) only deferred themselves: on a pull request into dev they run once its reviews are settled, on its final run
-(docs/guides/after-code-change.md#the-final-run). Each such workflow leaves a pending `final run: <workflow>`
-commit status, which is what `deferred` lists; a workflow its paths didn't start leaves none and holds nothing.
---final starts that run: on a final_due verdict it labels the pull request FINAL_LABEL, which reruns those workflows
-in full on the same head, and waits for them; the label stays, so every later push runs them in full too.
+Exit 6 (final_due): the inner loop is done (docs/guides/pr-loops.md): everything else passes, but the head's slow jobs
+(Desktop e2e, Android e2e, agent-upstream, the host's test suite) only deferred themselves to the final gate. Each such
+workflow leaves a pending `final run: <workflow>` commit status, which is what `deferred` lists; a workflow its paths
+didn't start leaves none and holds nothing. --final runs the final gate: on a final_due verdict it labels the pull
+request FINAL_LABEL, which runs those workflows in full on the same head, and waits for them. When only their jobs
+fail, each run on its first attempt, it reruns those runs' failed jobs once (rerun_final()): a pass is `flaky` and
+holds nothing, a second failure is red. Every later push takes the label off (final-run.yml): back to the inner loop.
 It settles only once everything is in, so one round of fixes takes all of it: every check and workflow run on the head
 finished, also when one already failed, Greptile's review of the head and Codex's review. The Claude review's model
 run (ADVISORY) is waited for while it runs, but its failing or never running holds nothing: a missing or refused
@@ -149,7 +150,7 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: S
       nodes { isResolved path line comments(first: 100) { nodes { author { login } body url } } }
     } } } }"""
 # The commit status a slow workflow leaves while it defers its jobs to the final run, and the label that starts
-# that run (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml: their `final` job).
+# that run (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml, host.yml: their `final` job, final-run.yml).
 FINAL_CONTEXT = "final run: "
 FINAL_LABEL = "ready-to-merge"
 REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]{40})\)")
@@ -389,11 +390,14 @@ def failing_jobs(rollup, failing):
             and (c.get("workflowName"), c["name"]) not in ADVISORY and (job := JOB.search(c.get("detailsUrl") or ""))]
 
 
-def earlier_failures(runs):
+def earlier_failures(runs, final_runs=frozenset(), flaky=False):
     """The failed jobs of each run's attempts before its latest: a rerun that went green hides them from the rollup.
-    An ADVISORY job's failure holds nothing (ci()), so an earlier one isn't listed either."""
+    An ADVISORY job's failure holds nothing (ci()), so an earlier one isn't listed either. A final run's (`final_runs`:
+    its workflows) is `flaky` instead: the gate reran it once itself (rerun_final()), and its pass holds no merge."""
     out = []
     for r in runs:
+        if (r["name"] in final_runs) != flaky:
+            continue
         for attempt in range(1, r.get("run_attempt", 1)):
             jobs = gh("api", f"repos/{REPO}/actions/runs/{r['id']}/attempts/{attempt}/jobs?per_page=100",
                       "--jq", ".jobs") or []
@@ -436,22 +440,36 @@ def proven(rollup, paths):
     return ("Prove", "proven") in passed(rollup) and not edits_it
 
 
+def busy(s):
+    """Whether a check or reviewer is still at work on the head: what a push would cut short (tools/push-guard.py)."""
+    return bool(s["ci"] == "pending" or s["running"] or s["approved"] or s.get("reran") or (s["deferred"] and s["labeled"])
+                or not s["greptile"]["current"] or (s["codex_pending"] and not s["waited_out"]))
+
+
 def decide(s):
-    """(ready, settled) from a gathered state."""
+    """(ready, settled, final_due) from a gathered state. final_due: everything passes but the slow jobs the head
+    deferred to its final run, not yet started (no FINAL_LABEL): the inner loop is done."""
     if s["head_moved"] or s["mergeable"] == "CONFLICTING" or s["title_problems"]:
-        return False, True
-    # Runs approved by this call haven't started yet, whatever the rollup says.
-    if s["approved"]:
-        return False, False
+        return False, True, False
+    # Runs approved or rerun by this call haven't started yet, whatever the rollup says.
+    if s["approved"] or s.get("reran"):
+        return False, False, False
     # Labeled for its final run, the head waits for the runs that label starts.
     finished = (s["ci"] != "pending" and not s["running"] and not s["awaiting_approval"]
                 and not (s["deferred"] and s["labeled"]))
     ci_done = finished and s["ci"] == "pass" and not s["missing"] and s["mergeable"] == "MERGEABLE"
     scored = s["greptile"]["current"]
     reviews_in = (scored and not s["codex_pending"]) or s["waited_out"]
-    ready = (ci_done and reviews_in and scored and s["greptile"]["score"] >= s["min_score"] and not s["unhandled"]
-             and (s["proven"] or not s["require_proven"]) and not s["deferred"])
-    return ready, reviews_in and ((ci_done and scored) or (finished and s["ci"] == "fail"))
+    passes = (ci_done and reviews_in and scored and s["greptile"]["score"] >= s["min_score"] and not s["unhandled"]
+              and (s["proven"] or not s["require_proven"]))
+    settled = reviews_in and ((ci_done and scored) or (finished and s["ci"] == "fail"))
+    return passes and not s["deferred"], settled, passes and bool(s["deferred"]) and not s["labeled"]
+
+
+def judge(s):
+    """Set the state's verdict (decide()) in place, and return it."""
+    s["ready"], s["settled"], s["final_due"] = decide(s)
+    return s
 
 
 def exit_code(s):
@@ -461,8 +479,8 @@ def exit_code(s):
         return 4
     if not s["settled"] and s["awaiting_approval"]:
         return 5
-    # Ready but for the deferred final run: what --final starts.
-    if s["deferred"] and not s["labeled"] and decide({**s, "deferred": []})[0]:
+    # The inner loop is done: what --final starts the final run on.
+    if s.get("final_due"):
         return 6
     return 0 if s["ready"] else 1 if s["settled"] else 2
 
@@ -482,6 +500,7 @@ def state(pr, expected, require_proven=False, final=False):
             gh("api", "-X", "POST", f"repos/{REPO}/actions/runs/{run}/approve")
         approved, waiting = waiting, []
     checks, failing = ci(view["statusCheckRollup"], {r["id"] for r in runs if r["conclusion"] == "success"})
+    final_runs = ran_final(view["statusCheckRollup"])
     pages = gh("api", "--paginate", "--slurp", f"repos/{REPO}/issues/{pr}/comments")
     comments = [c for page in pages for c in page]
     owner, name = REPO.split("/")
@@ -496,28 +515,68 @@ def state(pr, expected, require_proven=False, final=False):
     touched = sensitive(paths)
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
          "ci": checks, "failing": failing, "failing_jobs": failing_jobs(view["statusCheckRollup"], failing), "infra_failing": infra_failing(view["statusCheckRollup"], failing),
-         "earlier_failures": earlier_failures(runs), "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
+         "earlier_failures": earlier_failures(runs, final_runs), "flaky": earlier_failures(runs, final_runs, flaky=True),
+         "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
          "title_problems": title_problems(view["title"], view["baseRefName"]),
          "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven,
          "running": running, "awaiting_approval": waiting, "approved": approved,
          "deferred": deferred(view["statusCheckRollup"]),
-         "labeled": FINAL_LABEL in {label["name"] for label in view.get("labels") or []}, "final_started": False,
+         "labeled": FINAL_LABEL in {label["name"] for label in view.get("labels") or []}, "reran": [],
          "greptile": greptile(comments, head), "codex_pending": codex_pending(comments),
          "waited_out": waited_out(runs, datetime.datetime.now(datetime.timezone.utc)),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
          "unhandled": unhandled([t for page in threads
                                  for t in page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]], comments)}
-    s["ready"], s["settled"] = decide(s)
-    if final and exit_code(s) == 6:
+    judge(s)
+    if final and s["final_due"]:
         start_final(pr)
-        s["labeled"] = s["final_started"] = True
-        s["ready"], s["settled"] = decide(s)
+        s["labeled"] = True
+        judge(s)
+    elif final and s["settled"] and s["ci"] == "fail":
+        s["reran"] = rerun_final(view["statusCheckRollup"], failing, runs, final_runs)
+        judge(s)
     return s
+
+
+def activity(pr):
+    """What busy() reads, and no more (three GitHub calls, where state() makes six or more): for the pre-push hook."""
+    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,statusCheckRollup,labels")
+    head = view["headRefOid"]
+    runs = gh("api", f"repos/{REPO}/actions/runs?head_sha={head}&per_page=100",
+              "--jq", "[.workflow_runs[] | {id, status, created_at}]") or []
+    comments = [c for page in gh("api", "--paginate", "--slurp", f"repos/{REPO}/issues/{pr}/comments") for c in page]
+    return {"pr": pr, "head": head, "ci": ci(view["statusCheckRollup"])[0], "approved": [],
+            "running": [r["id"] for r in runs if r["status"] != "completed"], "missing": [], "mergeable": "MERGEABLE",
+            "deferred": deferred(view["statusCheckRollup"]),
+            "labeled": FINAL_LABEL in {label["name"] for label in view.get("labels") or []},
+            "greptile": greptile(comments, head), "codex_pending": codex_pending(comments),
+            "waited_out": waited_out(runs, datetime.datetime.now(datetime.timezone.utc))}
 
 
 def start_final(pr):
     """Label the pull request FINAL_LABEL: the slow workflows' `labeled` run is its final run."""
     gh("api", "-X", "POST", f"repos/{REPO}/issues/{pr}/labels", "-f", f"labels[]={FINAL_LABEL}")
+
+
+def ran_final(rollup):
+    """The workflows whose final run ran on this head: their final-run status says success."""
+    return {c["context"].removeprefix(FINAL_CONTEXT) for c in rollup if final_status(c) and c.get("state") == "SUCCESS"}
+
+
+def rerun_final(rollup, failing, runs, final_runs):
+    """A final run that failed only in its slow jobs, each run on its first attempt, reruns those runs' failed jobs once,
+    to tell a flaky failure from a real one (docs/guides/pr-loops.md#the-outer-loop-final-gate): the run ids it reran,
+    else none. A failure anywhere else, or in a run already rerun, is real."""
+    attempt = {r["id"]: (r["run_attempt"], r["status"]) for r in runs}
+    workflow = {c["name"]: c.get("workflowName") for c in rollup if c.get("__typename") == "CheckRun"}
+    jobs = failing_jobs(rollup, failing)
+    reruns = sorted({run_id({"detailsUrl": j["url"]}) for j in jobs})
+    if (len(jobs) != len(failing) or any(workflow.get(j["check"]) not in final_runs for j in jobs)
+            or any(attempt.get(run) != (1, "completed") for run in reruns)):
+        return []
+    for run in reruns:
+        gh("api", "-X", "POST", f"repos/{REPO}/actions/runs/{run}/rerun-failed-jobs")
+    return reruns
 
 
 STATUS = {0: "ready", 1: "not_ready", 2: "waiting", 3: "error", 4: "head_moved", 5: "awaiting_approval", 6: "final_due"}
@@ -584,6 +643,7 @@ def waiting_on(s):
     """What an unsettled gate still waits for."""
     out = ["ci"] if s["ci"] == "pending" or s["running"] or s["approved"] else []
     out += ["release-checks"] if s["missing"] else []
+    out += ["rerun"] if s.get("reran") else []
     out += ["final-run"] if s["deferred"] and s["labeled"] else []
     out += ["greptile"] if not s["greptile"]["current"] else []
     out += ["codex"] if s["codex_pending"] and not s["waited_out"] else []

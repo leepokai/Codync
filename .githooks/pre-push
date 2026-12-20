@@ -1,6 +1,6 @@
 #!/bin/sh
 # pre-push <remote> <url>, the refs on stdin: refuse a push to an open pull request's branch while its reviewers and
 # checks haven't all reported on the head, so a round's fixes go up in one push (tools/push-guard.py,
-# docs/guides/after-code-change.md#one-push-a-round). Without python3 it lets the push through.
+# docs/guides/pr-loops.md#one-push-a-round). Without python3 it lets the push through.
 command -v python3 >/dev/null 2>&1 || exit 0
 exec python3 -I "$(git rev-parse --show-toplevel)/tools/push-guard.py" "$1" "$2"

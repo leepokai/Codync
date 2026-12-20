@@ -27,13 +27,13 @@ def gate_state(code, **extra):
     if code == 1:
         base |= {"ci": "fail"}
     s = {**base, **extra}
-    s["ready"], s["settled"] = guard.gate.decide(s)
+    guard.gate.judge(s)
     assert guard.gate.exit_code(s) == code, s
     return s
 
 
 def run(state, url=URL, lines=push, env=None, pr=7, tested=True):
-    return guard.check(url, lines, env or {}, find=lambda branch: pr, read=lambda n, expected: state,
+    return guard.check(url, lines, env or {}, find=lambda branch: pr, read=lambda n: state,
                        tested=lambda pushed: pushed == sha and tested)
 
 
@@ -60,7 +60,7 @@ assert not guard.ours("https://github.com/leepokai/Codync-fork.git")
 
 
 # A gate that can't be read never blocks: the push goes on with a note.
-def broken(n, expected):
+def broken(n):
     raise subprocess.CalledProcessError(1, ["gh"], stderr="offline")
 
 

@@ -55,4 +55,6 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ht.check(later_docs, base) == 0, "a docs commit after a recorded pass needs no new run"
     later_host = commit("host/src/hub.rs", "fn b() {}")
     assert ht.check(later_host, base) == 1, "a later host change needs its own run"
+    back = commit("host/src/hub.rs", "fn a() {}")
+    assert ht.check(back, base) == 0, "a host/ that passed before, even on another commit, needs no new run"
 print("ok")

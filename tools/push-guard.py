@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """pre-push (.githooks/pre-push): refuse a push to an open pull request's branch while its gate still waits for a
-reviewer or a check on the head GitHub has (tools/pr-gate.py exit 2), so the fixes for a round go up in one push.
+reviewer or a check on the head GitHub has (tools/pr-gate.py's busy()), so the fixes for a round go up in one push.
 
 python3 tools/push-guard.py <remote> <url> < <git's pre-push lines>
 
 It also refuses a commit that changes host/ whose host tests haven't passed here (tools/host-tests.py, which records a
-pass): the full host suite runs in CI only on the final run (docs/guides/after-code-change.md#host-tests-before-each-push).
+pass): the full host suite runs in CI only on the final run (docs/guides/pr-loops.md#host-tests-before-each-push).
 CODYNC_PUSH_UNTESTED=<why> pushes anyway, printing the reason.
 
 Each push to a pull request's branch cancels its CI runs in progress (their `concurrency`) and starts every reviewer
 again, so a fix pushed before the other checks are in throws their runs away (#1352: a fix pushed 21 minutes into
 the runs, then a docs commit a minute later, cancelled three of them). The batch rule
-(docs/guides/after-code-change.md#one-push-a-round): wait until every check and reviewer has reported on the head
+(docs/guides/pr-loops.md#one-push-a-round): wait until every check and reviewer has reported on the head
 (`pr-gate.py <n> --watch` settles), fix everything, push once. A branch with no open pull request, a push to another
-repository or a deletion passes; so does a push the gate can't be read for (no `gh`, offline), or one that only waits
-on GitHub computing mergeability: the hook never stands in for the gate. CODYNC_PUSH_UNSETTLED=<why> pushes anyway (a conflict with dev, a CI
+repository or a deletion passes; so does a push the gate can't be read for (no `gh`, offline): the hook never stands
+in for the gate. CODYNC_PUSH_UNSETTLED=<why> pushes anyway (a conflict with dev, a CI
 fix the other checks don't depend on), printing the reason.
 """
 
@@ -64,7 +64,7 @@ def open_pr(branch):
     return found[0]["number"] if found else None
 
 
-def check(url, lines, env, find=open_pr, read=gate.state, tested=lambda sha: host_tests.check(sha, "origin/dev") == 0):
+def check(url, lines, env, find=open_pr, read=gate.activity, tested=lambda sha: host_tests.check(sha, "origin/dev") == 0):
     """(exit code, message): 1 refuses the push, 0 lets it through (with a note, or none)."""
     if not ours(url):
         return 0, ""
@@ -80,26 +80,23 @@ def check(url, lines, env, find=open_pr, read=gate.state, tested=lambda sha: hos
         elif not ok:
             return 1, (f"push-guard: {sha[:7]} changes host/, and the tests of what it changed haven't passed here. Run "
                        "`python3 tools/host-tests.py` (the crates and modules the branch changed; it records a pass), "
-                       "commit, then push (docs/guides/after-code-change.md#host-tests-before-each-push).")
+                       "commit, then push (docs/guides/pr-loops.md#host-tests-before-each-push).")
         try:
             pr = find(branch)
-            s = read(pr, None) if pr else None
+            s = read(pr) if pr else None
         except (subprocess.CalledProcessError, OSError, json.JSONDecodeError) as e:
             notes.append(f"push-guard: the gate of {branch} could not be read ({e}); pushing without it.")
             continue
-        if not s or gate.exit_code(s) != 2:
+        if not s or not gate.busy(s):
             continue
         waiting = gate.waiting_on(s)
-        # GitHub still computing mergeability (dev just moved) is no run or reviewer a push would cut short.
-        if waiting == "mergeable":
-            continue
         if env.get(OVERRIDE):
             notes.append(f"push-guard: pushing to #{pr} while it waits on {waiting}: {env[OVERRIDE]}")
             continue
         return 1, (f"push-guard: pull request #{pr} still waits on {waiting} for {s['head'][:7]}. A push now cancels "
                    f"its CI runs in progress and restarts every reviewer. Wait with `python3 tools/pr-gate.py {pr} "
                    "--watch --approve-ci <sha>` until it settles, fix everything it lists, then push once "
-                   "(docs/guides/after-code-change.md#one-push-a-round). Only when a push can't wait (a conflict "
+                   "(docs/guides/pr-loops.md#one-push-a-round). Only when a push can't wait (a conflict "
                    f"with dev): {OVERRIDE}='<why>' git push.")
     return 0, "\n".join(notes)
 

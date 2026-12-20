@@ -27,7 +27,8 @@ jobs:
   # of what a branch changed ran on its writer's computer before the push (tools/host-tests.py, which the pre-push hook
   # requires): docs/guides/after-code-change.md#host-tests-before-each-push.
   lint:
-    if: github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'ready-to-merge')
+    # The final run's head was linted on its push.
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -54,12 +55,13 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   # The pull request's final run decides whether the whole suite runs now (final-run.yml,
-  # docs/guides/after-code-change.md#the-final-run); a label other than ready-to-merge starts nothing.
+  # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing.
   final:
-    if: github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'ready-to-merge')
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/final-run.yml
     permissions:
       statuses: write
+      pull-requests: write
 
   # The whole suite on each OS, on a pull request's final run (every push of a release PR into main). Tags ship a
   # commit its PR already tested.

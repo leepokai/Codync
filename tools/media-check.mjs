@@ -30,7 +30,7 @@ export const mediaProblem = (path, bytes) => {
 export const addedMedia = (cwd, head, known) => {
   const git = (args, input) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 << 20, input })
   // Each commit's own files, a merge's against its first parent: `:<modes> <old blob> <new blob> A\0<path>\0`.
-  const fields = git(['log', '-z', '--format=', '--raw', '--root', '--no-abbrev', '--no-renames', '--diff-filter=AM',
+  const fields = git(['log', '-z', '--format=', '--raw', '--root', '--no-abbrev', '--no-renames', '--diff-filter=AMT',
     '--diff-merges=first-parent', head, '--not', ...known, '--']).split('\0')
   const added = fields.flatMap((field, i) => (field.startsWith(':') && isMedia(fields[i + 1])
     ? [{ object: field.split(' ')[3], path: fields[i + 1] }] : []))

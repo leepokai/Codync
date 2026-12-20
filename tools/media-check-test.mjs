@@ -19,8 +19,8 @@ const check = (ok, what) => {
 }
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const root = execFileSync('git', ['ls-files', '-z', '--cached'], { cwd: ROOT, encoding: 'utf8' }).split('\0')
-check(root.filter((path) => mediaProblem(path, 1)).length === 0, `every picture in the repository is allowed: ${root.filter((path) => mediaProblem(path, 1))}`)
+const refused = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter((path) => mediaProblem(path, 1))
+check(refused.length === 0, `every picture in the repository is allowed: ${refused}`)
 
 for (const path of ['shot.png', 'docs/shot.PNG', 'docs/screenshots/new.png', 'docs/reviews/x/a.jpg', 'apps/desktop/src/a.webm',
   'host/src/a.heic', 'marketing/app-store-screenshots/a.png', 'x/web/public/a.png']) check(mediaProblem(path, 1), `refuses ${path}`)

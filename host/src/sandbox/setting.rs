@@ -53,15 +53,21 @@ impl Sandbox {
         *self == Self::default()
     }
 
-    /// The setting as it is saved: every folder checked and canonical, each once.
-    pub(crate) fn checked(mut self) -> Result<Self> {
+    /// The setting as it is saved: every folder checked and canonical, each once. One of `kept` (the folders saved
+    /// before) stays as it is: each is checked again whenever it is used ([`listed`]), and one that is gone since must
+    /// not keep the user from taking out another.
+    pub(crate) fn checked(mut self, kept: &[String]) -> Result<Self> {
         if self.writable.len() > MAX_FOLDERS {
             bail!("a bot's sandbox takes {MAX_FOLDERS} folders at most");
         }
-        let guarded = Guarded::here();
+        let guarded = LazyCell::new(Guarded::here);
         let mut folders = Vec::with_capacity(self.writable.len());
         for folder in &self.writable {
-            let folder = guarded.check(Path::new(folder))?.to_string_lossy().into_owned();
+            let folder = if kept.contains(folder) {
+                folder.clone()
+            } else {
+                guarded.check(Path::new(folder))?.to_string_lossy().into_owned()
+            };
             if !folders.contains(&folder) {
                 folders.push(folder);
             }
@@ -327,7 +333,7 @@ pub(crate) fn set(hub: &Hub, id: &str, change: Change) -> Result<Value> {
         }
         let before = cfg.sandbox.clone();
         if let Some(writable) = change.writable {
-            cfg.sandbox = Sandbox { writable, ..cfg.sandbox }.checked()?;
+            cfg.sandbox = Sandbox { writable, ..cfg.sandbox }.checked(&before.writable)?;
         }
         cfg.sandbox.isolate_apps = change.isolate_apps.unwrap_or(before.isolate_apps);
         if let Some(hold) = change.hold {
@@ -672,8 +678,24 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_is_gone_can_still_be_taken_out_beside_another() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let home = Home::new();
+        let folder = |name: &str| home.0.join("code").join(name).to_string_lossy().into_owned();
+        let (shop, gone, lost) = (folder("shop"), folder("gone"), folder("lost"));
+        let mut bot = held_bot(&hub, "goose", "ask");
+        bot.sandbox.writable = vec![shop.clone(), gone.clone(), lost.clone()];
+        hub.store.save_bot(&bot).expect("saved");
+        set(&hub, "b1", change(json!({"writable": [shop, lost]}))).expect("one taken out, the other still gone");
+        assert_eq!(of(&hub.store, &bot).writable, [shop.clone(), lost.clone()]);
+        let refused = set(&hub, "b1", change(json!({"writable": [shop, lost, folder("new")]})));
+        assert!(refused.is_err(), "a new one is checked");
+        assert_eq!(of(&hub.store, &bot).writable.len(), 2);
+    }
+
+    #[test]
     fn the_list_is_kept_short() {
         let many = Sandbox { writable: vec!["/x".into(); MAX_FOLDERS + 1], ..Sandbox::default() };
-        assert!(many.checked().is_err());
+        assert!(many.checked(&[]).is_err());
     }
 }

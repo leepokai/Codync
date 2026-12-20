@@ -1741,6 +1741,8 @@
   "Saved on {name} only and given to {other} when it starts.": "Сохраняется только на {name} и передаётся {other} при запуске.",
   "Schedule": "Расписание",
   "Schedule needs attention": "Расписанию нужно внимание",
+  "Waiting for {agent} sign-in": "Ожидает входа в {agent}",
+  "Waiting for {agent} to be installed": "Ожидает установки {agent}",
   "Search time zones": "Поиск часовых поясов",
   "Send": "Отправить",
   "Sent to Composio, which keeps it for {name}.": "Передано в Composio, который хранит это для {name}.",

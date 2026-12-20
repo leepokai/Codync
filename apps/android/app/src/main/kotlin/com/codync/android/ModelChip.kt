@@ -70,7 +70,7 @@ import java.io.IOException
         if (!started && sent == next) sent = null
     }
     val step = bot.agentStep
-    ModelChipLabel(agentRegistry(state, running.login.backend), running.model.id, enabled = online, fallback = step != null,
+    ModelChipLabel(agentRegistry(state, running.login.backend), modelChipName(state, store, running.login, running.model.id), enabled = online, fallback = step != null,
         back = step?.headBack == true) { open = true }
     CodyncSheet(open, { open = false }) {
         val notes = buildList {
@@ -95,6 +95,15 @@ import java.io.IOException
             compaction = compactionControl(draft, bot, backendName(state, bot.backend)) { draft = it }, seatNote = seatNotes(bot),
             botId = bot.id)
     }
+}
+
+/**
+ * The model [id] of [login], as its chip says it (null: the agent's default). It has the computer give that login's model
+ * list, without waiting for a model panel to open; until it comes the chip shows the id.
+ */
+@Composable internal fun modelChipName(state: AppState, store: AppStore, login: Login, id: String?): String? {
+    if (id == null) return null
+    return rememberModelCatalog(state, store::agentModels, login.backend, login.loginProfile).catalog?.chipName(id) ?: id
 }
 
 /**

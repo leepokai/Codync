@@ -8,7 +8,7 @@
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, CLAUDE_SKILL, LOCKED } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, LOCKED, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
@@ -467,6 +467,23 @@ const model = {
   },
 };
 
+/** OpenCode's models of two providers are listed under each one's name (#1092, #734): it writes the provider before the
+ * model in a flat list's names, which the host splits. */
+const providers = {
+  name: "providers",
+  agents: ["opencode"],
+  model: () => ({ content: "ok" }),
+  async run(t) {
+    const { models = [] } = await t.api("agentModels", { backend: t.backend, refresh: true });
+    const groups = Object.fromEntries(models.map((m) => [m.id, m.group]));
+    const refused = groups[`${LOCKED.provider}/${LOCKED.model}`];
+    if (refused?.name !== LOCKED.provider || refused.model !== LOCKED.model || refused.label !== LOCKED.model || groups["aimock/mock"]?.name !== "aimock") {
+      throw new Error(`the models aren't under their providers: ${JSON.stringify(models.map((m) => [m.id, m.name, m.group]))}`);
+    }
+    return models.map((m) => `${m.group?.name ?? "-"}: ${m.group?.model ?? m.name}`).join(", ").slice(0, 300);
+  },
+};
+
 /** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
  * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
  * row of opencode.md). */
@@ -530,6 +547,26 @@ const thinkingModes = {
     const answer = await t.send(bot.id, `${mark}: hello`).done;
     completed(answer, await t.history(bot.id));
     return `Permissions: ${ids.join(", ")}; a bypassPermissions bot answered`;
+  },
+};
+
+/** #762: an npm registry build (Pi's pi-acp) starts from the folder the host installed it in on its first start, never
+ * through `npx`/`npm exec`, which asked the npm registry on every start. After the turn its bot's agent still runs. */
+const npmBuild = {
+  name: "npm-build",
+  agents: ["pi"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    completed(answer, await t.history(bot.id));
+    const table = await processTable();
+    const npx = table.filter((p) => /\bnpm exec\b.*pi-acp|[/\\]_npx[/\\].*pi-acp/u.test(p.command));
+    if (npx.length) throw new Error(`pi-acp runs through npx: ${npx.map((p) => p.command.slice(0, 200)).join("; ")}`);
+    const installed = /[/\\]agents[/\\]pi-acp[/\\][^/\\]+[/\\]node_modules[/\\]/u;
+    const runs = table.find((p) => installed.test(p.command));
+    if (!runs) throw new Error("no process runs pi-acp from <data>/agents/pi-acp/<version>/node_modules");
+    return `${runs.command.slice(0, 160)}; answered in ${answer.elapsedSeconds.toFixed(1)} s`;
   },
 };
 
@@ -658,12 +695,178 @@ const commands = {
   async run(t, mark) {
     const bot = await t.bot();
     completed(await t.send(bot.id, `${mark}: hello`).done);
-    let names = [];
-    await t.until(async () => (names = ((await t.state(bot.id))?.agentCommands ?? []).map((c) => c.name ?? c)).includes(CLAUDE_SKILL), "the skill among the commands", 1000)
-      .catch(() => {
-        throw new Error(`no ${CLAUDE_SKILL} skill among the bot's commands: ${names.join(", ")}`);
-      });
-    return `${names.length} commands`;
+    return `${(await withSkill(t, bot.id)).length} commands`;
+  },
+};
+
+/** The names of the bot's commands, once the check's skill is among them. */
+async function withSkill(t, botId) {
+  let names = [];
+  await t.until(async () => (names = ((await t.state(botId))?.agentCommands ?? []).map((c) => c.name ?? c)).includes(SKILL), "the skill among the commands", 1000)
+    .catch(() => {
+      throw new Error(`no ${SKILL} skill among the bot's commands: ${names.join(", ")}`);
+    });
+  return names;
+}
+
+/** A Codex skill is among the bot's commands, and a message that opens with `/<skill>` reaches the model with the
+ * skill's body (Codex reads no `/<name>` itself: `native/codex/skills.rs`). */
+const skill = {
+  name: "skill",
+  agents: ["codex"],
+  model: (request) => ({ content: request.messages.some((m) => textOf(m.content).includes(SKILL_WORD)) ? "skill read" : "no skill" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    completed(await t.send(bot.id, `${mark}: hello`).done);
+    await withSkill(t, bot.id);
+    const answer = await t.send(bot.id, `/${SKILL} ${mark}: go`).done;
+    completed(answer);
+    if (answer.reply?.trim() !== "skill read") throw new Error(`a leading /${SKILL}: ${answer.reply}`);
+    return "listed, and it reaches the model with its body";
+  },
+};
+
+const finals = (entries) => entries.filter((e) => e.kind === "agent" && e.data.final).map((e) => e.data.text.trim());
+
+/** The bot's chat shows `text`, said in a turn Claude Code began with no message from the host (#1329). */
+async function showsOwnTurn(t, botId, text) {
+  let shown = [];
+  await t.until(async () => (shown = finals(await t.history(botId))).includes(text), "the agent's own turn in the chat", 500, 60).catch((e) => {
+    throw new Error(`${e.message}: the chat shows ${JSON.stringify(shown)}`);
+  });
+  await t.idle(botId);
+}
+
+/** A command a bot's own chat left in the background ends: the turn Claude Code begins about it shows there. */
+const ownTurn = {
+  name: "own-turn",
+  agents: ["claude"],
+  model: (request, { after }) => {
+    if (after.some((m) => m.role === "user" && textOf(m.content).includes("task-notification"))) return { content: "woken by its own work" };
+    // sleep-ok: the command under test: it must still run when the turn that started it ends.
+    return toolResult(after) ? { content: "started" } : shellCall(request, "sleep 4; echo background-done", { run_in_background: true });
+  },
+  async run(t, mark) {
+    const bot = await t.bot({ mode: "bypassPermissions" });
+    completed(await t.send(bot.id, `${mark}: run a command in the background`).done);
+    await showsOwnTurn(t, bot.id, "woken by its own work");
+    return "the turn Claude Code began about its background work shows";
+  },
+};
+
+/** The session in a `ListAgents` answer that started last, as `<name> [<id>]`: each row reads `<name> [<id>]  ·  …  ·
+ * started <n>s ago`, and two sessions can have one name, which Claude Code then refuses (an id alone is no name). */
+function newestPeer(listing) {
+  const rows = [...listing.slice(listing.indexOf("Peer sessions")).matchAll(/^\s*(\S+ \[\w+\]).*started (\d+)s ago/gmu)];
+  return rows.sort((a, b) => a[2] - b[2])[0]?.[1];
+}
+
+/** Two bots allowed Claude Code's own session messaging: the turn one's `SendMessage` wakes in the other shows there. */
+const peer = {
+  name: "peer",
+  agents: ["claude"],
+  model: (request, { mark, after }) => {
+    if (mark.endsWith("-WOKEN")) return { content: "woken by another session" };
+    if (mark.endsWith("-FIRST")) return { content: "ready" };
+    const results = after.filter((m) => m.role === "tool").map((m) => textOf(m.content));
+    const listing = results.find((r) => r.includes("Peer sessions"));
+    // Claude Code lists either of them only once its ToolSearch loaded it.
+    const loaded = has(request, "ListAgents") && has(request, "SendMessage");
+    if (!loaded && !results.length) return toolCall(request, /^ToolSearch$/u, { query: "select:ListAgents,SendMessage" });
+    if (!listing && results.length < 2) return toolCall(request, /^ListAgents$/u, {});
+    const to = listing && newestPeer(listing);
+    if (!to || results.at(-1) !== listing) return { content: `sent: ${JSON.stringify(results)}`.slice(0, 2000) };
+    const schema = request.tools.find((x) => x.function.name === "SendMessage")?.function.parameters;
+    return toolCall(request, /^SendMessage$/u, { to, message: `${mark}-WOKEN: wake up`, ...("summary" in (schema?.properties ?? {}) ? { summary: "wake up" } : {}) });
+  },
+  async run(t, mark) {
+    const sender = await t.bot({ agentMessaging: true });
+    completed(await t.send(sender.id, `${mark}-FIRST: hello`).done);
+    const woken = await t.bot({ agentMessaging: true });
+    completed(await t.send(woken.id, `${mark}-FIRST: hello`).done);
+    const approving = t.answerCards(sender.id, "allow_once");
+    const answer = await t.send(sender.id, `${mark}: message the other session`).done;
+    approving.stop();
+    completed(answer);
+    await showsOwnTurn(t, woken.id, "woken by another session").catch((e) => {
+      throw new Error(`${e.message}; the sender: ${answer.reply}`);
+    });
+    return "the turn another session woke shows";
+  },
+};
+
+/** Two replies on a voice call in Speech mode, streamed in pieces: each stays the call's, so none shows in the chat
+ * (#1324: a reply lost its call once its text was saved again). */
+const call = {
+  name: "call",
+  latency: { latency: 250, chunkSize: 6 },
+  model: () => ({ content: "Spoken on the call, streamed in several pieces." }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const id = `call-${bot.id}`;
+    await t.api("startCall", { botId: bot.id, callId: id, mode: "device" });
+    const replies = async () => (await t.history(bot.id)).filter((e) => e.kind === "agent").map((e) => e.data);
+    for (const n of [1, 2]) {
+      await t.api("send", { botId: bot.id, text: `${mark}: said on the call, ${n}`, call: id, clientNonce: `${id}-${n}` });
+      await t.until(async () => (await replies()).filter((d) => d.final).length >= n, "the reply to the call");
+    }
+    await t.api("endCall", { botId: bot.id, callId: id, seconds: 5 });
+    const leaked = (await replies()).filter((d) => d.call !== id);
+    if (leaked.length) throw new Error(`replies to the call show in the chat: ${JSON.stringify(leaked)}`);
+    return "both replies are the call's";
+  },
+};
+
+/** Codex's own approval of a user's MCP tool (`default_tools_approval_mode = "prompt"`) waits on a card: allowed, the
+ * tool runs; refused, the model hears so (#822: Codex took it as refused before any card showed). */
+const mcpApproval = {
+  name: "mcp-approval",
+  agents: ["codex"],
+  model: (request, { after }) => doneWith(after) ?? toolCall(request, /demo_echo$/u, { text: "hello" }),
+  async run(t, mark) {
+    for (const [kind, expected] of [["allow_once", /echoed hello/u], ["reject_once", /reject|declin|denied/iu]]) {
+      const bot = await t.bot();
+      const approving = t.answerCards(bot.id, kind);
+      const answer = await t.send(bot.id, `${mark}: echo hello`).done;
+      approving.stop();
+      const entries = await t.history(bot.id);
+      const cards = entries.filter((e) => e.kind === "permission").map((e) => e.data);
+      const pressed = cards[0]?.options.find((o) => o.optionId === cards[0].selected)?.kind;
+      // Codex refusing the call before any card shows fails here, as does a card that went without the user's answer.
+      if (cards.length !== 1 || pressed !== kind || (await approving.done) !== 1) {
+        const calls = entries.filter((e) => e.kind === "tool").map((e) => `${e.data.title} ${e.data.status}: ${e.data.output}`);
+        throw new Error(`${kind}: ${cards.length} cards, pressed ${pressed}; the model heard ${answer.reply}; calls: ${JSON.stringify(calls)}`.slice(0, 900));
+      }
+      completed(answer, entries);
+      if (!expected.test(answer.reply ?? "")) throw new Error(`${kind}: the model heard ${answer.reply}`);
+    }
+    return "Codex's own approval waited on a card, allowed and refused";
+  },
+};
+
+/** Codex's models cite web pages with markers of their own, which no message shows: not the reply, streamed in pieces,
+ * nor what they send through Codync's `send_message` (`native/codex/citations.rs`, a row of codex.md). */
+const MARKED = "Fact one.\u{e200}cite\u{e202}turn968886319view0\u{e202}turn1search2\u{e201} Fact two.";
+const citations = {
+  name: "citations",
+  agents: ["codex"],
+  latency: { latency: 100, chunkSize: 5 },
+  model: (request, { mark, after }) => {
+    if (!mark.endsWith("-SENT")) return { content: MARKED };
+    return toolResult(after) ? { content: "sent" } : mcpCall(request, "chat", "send_message", { text: MARKED });
+  },
+  async run(t, mark) {
+    for (const how of ["WRITTEN", "SENT"]) {
+      const bot = await t.bot();
+      const approving = t.answerCards(bot.id, "allow_once");
+      const answer = await t.send(bot.id, `${mark}-${how}: cite`).done;
+      approving.stop();
+      const entries = await t.history(bot.id);
+      completed(answer, entries);
+      const shown = entries.filter((e) => e.kind === "agent" && e.data.final).map((e) => e.data.text);
+      if (shown.length !== 1 || shown[0] !== "Fact one. Fact two.") throw new Error(`${how}: the chat shows ${JSON.stringify(shown)}`);
+    }
+    return "no marker in a reply or a sent message";
   },
 };
 
@@ -783,6 +986,45 @@ function completedReply(answer, entries) {
 }
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
-// name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, providerAuth, mode, thinkingModes, toolsMissing, question, openingMode, compaction, background, commands, usage, resume, limit, limitFallback, realTurn]
-  .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));
+// name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly). One a line: changes that each add
+// one merge.
+export const SCENARIOS = [
+  turn,
+  call,
+  deny,
+  stopTool,
+  stopAsking,
+  stopThinking,
+  stopSubagent,
+  stopWaiting,
+  stopStream,
+  stopEarly,
+  stopHook,
+  stopQueued,
+  mcp,
+  mcpApproval,
+  plan,
+  warmPatch,
+  rebase,
+  model,
+  providers,
+  providerAuth,
+  mode,
+  thinkingModes,
+  toolsMissing,
+  npmBuild,
+  question,
+  openingMode,
+  compaction,
+  background,
+  ownTurn,
+  peer,
+  commands,
+  citations,
+  skill,
+  usage,
+  resume,
+  limit,
+  limitFallback,
+  realTurn,
+].map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

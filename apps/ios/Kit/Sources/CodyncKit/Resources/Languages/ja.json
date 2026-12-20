@@ -1741,6 +1741,8 @@
   "Saved on {name} only and given to {other} when it starts.": "{name} にのみ保存され、起動時に {other} に渡されます。",
   "Schedule": "スケジュール",
   "Schedule needs attention": "スケジュールに確認が必要です",
+  "Waiting for {agent} sign-in": "{agent} のサインイン待ち",
+  "Waiting for {agent} to be installed": "{agent} のインストール待ち",
   "Search time zones": "タイムゾーンを検索",
   "Send": "送信",
   "Sent to Composio, which keeps it for {name}.": "Composio に送信され、{name} 用に保管されます。",

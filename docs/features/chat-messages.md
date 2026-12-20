@@ -57,6 +57,20 @@ default browser. The phones open it with the system (`openURL`, `UriHandler`). O
 reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
 mail link labels only; it has no pointer tooltip or link-opening action.
 
+## Web citations from Codex
+
+Codex's models cite a web page with a marker of their own: U+E200 `cite`, each source's id (`turn0search1`) after
+U+E202, then U+E201. A person never reads one (`host/crates/agent/src/native/codex/citations.rs`):
+
+- A citation becomes a Markdown link to its page in brackets, ` ([example.com](https://example.com/a))`, when a search
+  of the session named that page (`results` of a `webSearch` item, which only Codex's own search tool fills in), and is
+  left out when none did. An address is never guessed from an id.
+- The Codex adapter does this for what the agent writes, holding a marker that is still streaming back until it is
+  whole. `send_message` and a voice note's text come straight from the model over MCP, so the host does it there
+  (`Actor::cited`), for any agent, with the pages the adapter passes on each finished search
+  (`_meta.codync.sources`).
+- `message_citations` reports what became of them; `outcome: raw` is a message that still shows one.
+
 ## Messages are sent, not streamed
 
 - Every bot gets the built-in `chat` MCP server (`codync-host mcp chat`,
@@ -142,6 +156,21 @@ A [thread](work.md)'s own transcript never enters the chat. Three things of it d
   (`"<title>" finished in the background: …` or `"<title>" did not finish: …`).
 
 The capsule above the composer isn't an entry: it is the bot's `work`.
+
+## Turns the agent begins by itself
+
+Claude Code begins a turn with no message from the host when work it left in the background ends, or when another of
+the user's sessions messages it ([its own session messaging](bot-collaboration.md#the-agents-own-session-messaging),
+off by default). In the bot's own chat that turn is one of the chat's (`agent/bot/background_tasks.rs`,
+`HostTurn::Own`): the bot reads as working, its steps are in the trace, its approvals are cards, Stop ends it, and
+its last message is a reply that alerts like any other, unless it is `(pass)`. A message the user sends meanwhile waits
+for it. One that begins before the running turn is over goes on as part of that turn.
+
+- The chat's agent is asked only for these turns (`Background::OwnTurns`, `_meta.codync.ownTurns`), not for the list of
+  its background work: that is a thread's ([work](work.md#background-work-its-agent-reports)), whose task waits on it.
+- When such a turn fails, the chat says why; no fallback agent takes it over, since there is no message to send again.
+- `thread_agent_turn` (`chat: bot`) counts them; `own_turn_unshown` is one no chat showed, because it began in another
+  of the bot's sessions (a routine's run) or while a turn of another session ran.
 
 ## While it works
 

@@ -844,6 +844,10 @@ def finish_held_reopen(request_id, session, gate, opened):
              "taskType": "workflow"},
             workflow_end("", "completed")[0],
         ])
+    answer_reopen(request_id, session, opened)
+
+
+def answer_reopen(request_id, session, opened):
     if pathlib.Path(f"fail-load-{session}").exists():
         send({"id": request_id, "error": {"code": -32603, "message": "Fixture rejected the reopen"}})
     else:
@@ -947,7 +951,10 @@ for line in sys.stdin:
                 log(SESSION_LOG, event)
                 continue
             log(SESSION_LOG, event)
-        send({"id": message["id"], "result": opened})
+        if reopened:
+            answer_reopen(message["id"], session, opened)
+        else:
+            send({"id": message["id"], "result": opened})
     elif method == "session/set_mode" and HAS_MODES:
         session = params["sessionId"]
         failed_reopen = pathlib.Path(f"finish-work-on-load-{session}")

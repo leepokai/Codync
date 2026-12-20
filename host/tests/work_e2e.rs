@@ -4607,9 +4607,15 @@ async fn compacted_task_skills_on_reopen(mode: &str, skill: CompactedSkill) {
             .into_iter()
             .find(|e| e["method"] == "session/new" && e["session"] == prompts[0]["session"])
             .unwrap();
-        assert!(!opened["system"].as_str().unwrap().contains("- B: Release steps."));
-        assert_eq!(snapshot(), rendered, "a failed reopen leaves the old snapshot intact");
-        eprintln!("failed standard load of {session} left its snapshot intact, new session {}", prompts[0]["session"]);
+        assert!(!opened["system"].as_str().unwrap().contains(skill_line));
+        let mut expected = rendered;
+        if let Some(retry) = loads().get(1) {
+            assert!(!retry["system"].as_str().unwrap().contains(skill_line));
+            // The retry may have delivered the withdrawal before returning its error, but cannot confirm it.
+            expected["taskSkillsUncertain"] = json!(true);
+        }
+        assert_eq!(snapshot(), expected, "a failed reopen does not credit skill delivery");
+        eprintln!("failed load of {session} credited no skills; new session {}", prompts[0]["session"]);
         return;
     }
     let early_announcement = if enabled {

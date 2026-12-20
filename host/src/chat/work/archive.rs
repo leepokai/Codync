@@ -728,6 +728,8 @@ mod tests {
             }
         }
 
+        // Keep tracing off its single-dispatch fast path: an untraced test can register this warning first.
+        let _untraced = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
         let hub = ended_thread(40);
         let template = tasks::load(&hub.store, "b1").pop().expect("an ended task");
         let cases = [("read-task", READ, "storage"), ("decode-task", DECODE, "decode")];

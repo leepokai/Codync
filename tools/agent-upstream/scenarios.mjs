@@ -651,6 +651,35 @@ const limit = {
   },
 };
 
+// How Google words a used-up Antigravity quota, with the reset it names (#552, #1297).
+const QUOTA_RESET = { text: "3h50m12s", ms: (3 * 3600 + 50 * 60 + 12) * 1000 };
+const QUOTA_MESSAGE = `Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ${QUOTA_RESET.text}.`;
+
+/** Antigravity's quota runs out: it writes the limit as ordinary text and ends the turn as if it were done (a row of
+ * antigravity.md), so the host has to see it for the bot's fallback, Gemini CLI on the same mock, to answer instead.
+ * Antigravity then rests until the reset Google named, and the warning is in no reply. Near the end of the list: Antigravity rests after it. */
+const limitFallback = {
+  name: "limit-fallback",
+  agents: ["antigravity"],
+  // Only Antigravity offers the model its `call_mcp_tool`: the fallback's request, with the same mark, is answered.
+  model: (request) => (has(request, "call_mcp_tool") || has(request, "run_command") ? { error: { type: "RESOURCE_EXHAUSTED", message: QUOTA_MESSAGE }, status: 429 } : { content: "fallback-ok" }),
+  async run(t, mark) {
+    const bot = await t.bot({ fallbacks: [{ backend: "gemini" }] });
+    const sentAt = Date.now();
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    const entries = await t.history(bot.id);
+    completed(answer, entries);
+    const moved = entries.map((e) => e.data.agentSwitch).find(Boolean);
+    if (!moved) throw new Error(`the bot stayed on Antigravity: ${answer.reply}`);
+    if (moved.to !== "gemini" || moved.reason !== "usageLimit") throw new Error(`the bot moved for another reason: ${JSON.stringify(moved)}`);
+    const wait = moved.resetsAt - sentAt;
+    if (!(Math.abs(wait - QUOTA_RESET.ms) < 10 * 60_000)) throw new Error(`Antigravity rests ${Math.round(wait / 60_000)} min, not the ${QUOTA_RESET.text} Google named`);
+    if (!/fallback-ok/u.test(answer.reply ?? "")) throw new Error(`the fallback's answer is missing: ${answer.reply}`);
+    if (entries.some((e) => e.kind === "agent" && /quota reached/iu.test(textOf(e.data.text)))) throw new Error("the quota warning was shown as a reply");
+    return `moved to ${moved.to} (${moved.reason}), Antigravity rests ${Math.round(wait / 60_000)} min`;
+  },
+};
+
 /** A usage reading of an agent with no plan login (the check's mock key): `/usage`, `agy usage` and Grok's quota request
  * find nothing to read, which is a skipped reading, never a failed one (`usage_read_failed`). The failures are looked
  * for in the host's whole log: a reading made before this one (a bot's first poll) may be what this refresh gives back
@@ -722,5 +751,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, toolsMissing, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, toolsMissing, question, openingMode, compaction, background, commands, usage, resume, limit, limitFallback, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

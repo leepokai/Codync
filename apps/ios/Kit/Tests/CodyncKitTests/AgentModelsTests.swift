@@ -217,6 +217,8 @@ import Testing
     #expect(choices.map(\.id) == ["", "gone", "auto", "or/gpt", "or/glm", "gpt"])
     #expect(choices.map(\.name) == ["Default · GLM-5", "gone", "Auto", "GPT-5.4", "GLM-5", "GPT-5.4"])
     #expect(choices.last?.label == "GPT-5.4 · OpenAI")
+    // The closed chip: a name where providers are listed, else the model's id as before.
+    #expect(["gpt", "or/glm", "auto", "gone"].map(catalog.chipName) == ["GPT-5.4 · OpenAI", "GLM-5", "auto", "gone"])
     #expect(AgentModels.headings(choices) == ["or/gpt": "OpenRouter", "gpt": "OpenAI"])
     let found = choices.filter { $0.matches("openrouter") }
     #expect(found.map(\.id) == ["or/gpt", "or/glm"])

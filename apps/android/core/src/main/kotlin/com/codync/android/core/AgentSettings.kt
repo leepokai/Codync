@@ -52,6 +52,8 @@ import kotlinx.serialization.Serializable
             choices.add(if (available.any { it.group != null }) 1 else choices.size, ModelChoice(selected, selected))
         return choices
     }
+    /** What a chip calls the model [id]: by its name where several providers list theirs, else by its id. */
+    fun chipName(id: String): String = models.firstOrNull { it.id == id }?.group?.label ?: id
     fun normalize(selected: String?): String? = selected?.takeIf { it.isNotBlank() && it != agentDefault?.id }
 }
 /** A row of a model picker: [name] as its row says it, under the heading of its [provider] (null: none), and [label] as the

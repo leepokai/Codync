@@ -420,6 +420,12 @@ public final class BotStore {
     /// The model list `login` offers as this computer gave it last.
     func models(for login: AgentLogin) -> AgentModels? { modelLists[Self.listed(login)] }
 
+    /// The model `pick` runs on, as its chip says it.
+    func chipName(_ pick: ThreadPick) -> String {
+        guard let id = pick.model.id else { return L10n.tr("Default") }
+        return models(for: pick.login)?.chipName(id) ?? id
+    }
+
     func keepModels(_ list: AgentModels, for login: AgentLogin) { modelLists[Self.listed(login)] = list }
 
     /// The MCP servers `login` reaches as this computer gave them last.

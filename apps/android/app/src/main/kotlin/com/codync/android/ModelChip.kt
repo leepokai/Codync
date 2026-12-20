@@ -70,7 +70,7 @@ import java.io.IOException
         if (!started && sent == next) sent = null
     }
     val step = bot.agentStep
-    ModelChipLabel(agentRegistry(state, running.login.backend), running.model.id, enabled = online, fallback = step != null,
+    ModelChipLabel(agentRegistry(state, running.login.backend), state.chipName(running.login, running.model.id), enabled = online, fallback = step != null,
         back = step?.headBack == true) { open = true }
     CodyncSheet(open, { open = false }) {
         val notes = buildList {
@@ -96,6 +96,10 @@ import java.io.IOException
             botId = bot.id)
     }
 }
+
+/** The model [id] of [login], as its chip says it (null: the agent's default). */
+internal fun AppState.chipName(login: Login, id: String?): String? =
+    id?.let { modelLists[modelListKey(login.backend, login.loginProfile)]?.chipName(it) ?: it }
 
 /**
  * The model chip itself: the agent's logo ([registry]) and [model] (null: the agent's default), with ↪ while it runs on a

@@ -155,7 +155,7 @@ struct FallbackList: View {
             // A login the chain has says the model it would add.
             let detail = c.unknown ? L10n.tr("Model list not loaded")
                 : chain.contains(where: { $0.login == c.step.login })
-                ? model.models(for: c.step.login)?.models.first { $0.id == c.step.model }?.name ?? L10n.tr("Default") : nil
+                ? model.models(for: c.step.login)?.models.first { $0.id == c.step.model }?.label ?? L10n.tr("Default") : nil
             return MenuItem(named(c.step), divider: i == 0 && !suggestions.isEmpty, verbatim: true, detail: detail, enabled: !c.unknown) {
                 append(c.step, open: true)
             }

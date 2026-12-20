@@ -41,6 +41,8 @@ class AgentSettingsTest {
         assertEquals("a saved model the list lacks comes before the first provider", listOf(null, "gone", "auto", "or/gpt", "or/glm", "gpt"), choices.map { it.id })
         assertEquals(listOf("Default · GLM-5", "gone", "Auto", "GPT-5.4", "GLM-5", "GPT-5.4"), choices.map { it.name })
         assertEquals("GPT-5.4 · OpenAI", choices.last().label)
+        assertEquals("the closed chip keeps the id of a model with no provider", listOf("GPT-5.4 · OpenAI", "GLM-5", "auto", "gone"),
+            listOf("gpt", "or/glm", "auto", "gone").map(catalog::chipName))
         assertEquals(mapOf<String?, String>("or/gpt" to "OpenRouter", "gpt" to "OpenAI"), choices.headings())
         assertEquals(listOf("or/gpt", "or/glm"), choices.filter { it.matches("openrouter") }.map { it.id })
     }

@@ -120,6 +120,9 @@ public extension AgentModels {
         return headings
     }
 
+    /// What a chip calls the model `id`: by its name where several providers list theirs, else by its id.
+    func chipName(_ id: String) -> String { models.first { $0.id == id }?.group?.label ?? id }
+
     /// `model` as a picker's list has it: "" for Default (unset, or the agent's own default).
     static func listValue(_ catalog: AgentModels?, model: String?) -> String {
         model == catalog?.agentDefault?.id ? "" : model ?? ""

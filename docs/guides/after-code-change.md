@@ -40,7 +40,7 @@ gh pr edit <n> --body-file body.md --attach ./after.png       # ![…](./after.p
 | `tools/repo-lint.mjs` (`committed-media`) | The same files in a commit (pre-commit) and in the tree (CI's *Repository lint*) |
 | CI's *Tool tests* | The same as the hook, over every commit of a pull request into `dev` |
 | *PR validation* | Added images and videos outside those folders, outside pull requests too |
-| The repository ruleset *No screenshot branches* | Creating or updating `pr-assets/**` on GitHub, for everyone, admins included; deleting one is allowed |
+| The repository ruleset *No screenshot branches* | Creating a `pr-assets/…` branch on GitHub, for everyone, admins included; deleting an old one is allowed |
 
 ## Running it
 

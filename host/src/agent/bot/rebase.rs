@@ -103,16 +103,11 @@ impl Actor {
             || self.active_group.is_some()
             || self.active_workflow.is_some()
             || self.cancel_deadline.is_some();
-        let detached = match &self.conn {
-            _ if self.runs_in_background() => true,
-            Some(conn) => super::background_work::background_work(&conn.acp).await,
-            None => false,
-        };
         if busy {
             Some(RebaseHeld::Turn)
         } else if !matches!(cause, RebaseCause::Message | RebaseCause::ThreadEnd) && !self.queue.is_empty() {
             Some(RebaseHeld::Queue)
-        } else if detached {
+        } else if self.runs_detached().await {
             Some(RebaseHeld::Background)
         } else if crate::chat::work::threads_working(&self.hub.store, &self.cfg.id) {
             Some(RebaseHeld::Threads)
@@ -120,6 +115,15 @@ impl Actor {
             Some(RebaseHeld::Adopted)
         } else {
             None
+        }
+    }
+
+    /// Whether the agent runs work detached, which the rebase's stop would end; asked only once nothing else holds it.
+    async fn runs_detached(&self) -> bool {
+        match &self.conn {
+            _ if self.runs_in_background() => true,
+            Some(conn) => super::background_work::background_work(&conn.acp).await,
+            None => false,
         }
     }
 

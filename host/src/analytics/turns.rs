@@ -736,6 +736,13 @@ pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
     capture(hub, Event::MessageSteered, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `stop_crossed_message`: a Stop came while a message the chat already showed was still on its way to the bot, and
+/// cancelled it. Before 2.65.0 that message ran to its end.
+pub fn stop_crossed_message(hub: &Hub, agent: &str) {
+    let p = json!({"agent": agent});
+    capture(hub, Event::StopCrossedMessage, p.as_object().cloned().unwrap_or_default());
+}
+
 /// What came of the user's Edit on a queued message (`queued_message_recalled`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

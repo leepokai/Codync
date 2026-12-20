@@ -1694,15 +1694,16 @@ mod turbo_tests {
     }
 
     #[tokio::test]
-    async fn after_a_compaction_the_restart_waits_for_work_running_in_the_background() {
+    async fn a_due_rebase_waits_for_work_running_in_the_background() {
         crate::agent::init_runtime();
-        let dir = fixture_dir("compacted-background");
-        let mut cfg = turbo_cfg("compacted-background", &dir, None, false);
+        let dir = fixture_dir("rebase-background");
+        let mut cfg = turbo_cfg("rebase-background", &dir, None, false);
         cfg.mode = Some("default".into());
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
-        let (hub, id) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone());
+        lists_compact(&fixture.actor);
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
-        let lane = fixture.actor.lane.clone();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        let (hub, id) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone());
         let build = crate::hub::BackgroundTask {
             id: "build".into(),
             kind: crate::hub::BackgroundKind::Shell,
@@ -1710,31 +1711,19 @@ mod turbo_tests {
             activity: None,
             started_at: 0,
         };
-        for (n, text) in ["first", "second", "third", "fourth"].into_iter().enumerate() {
-            // A dev server runs through the third turn and is done by the fourth.
-            match n {
-                2 => hub.set_runtime(&id, |r| r.background = vec![build.clone()]),
-                3 => hub.set_runtime(&id, |r| r.background.clear()),
-                _ => {}
-            }
-            fixture.actor.start_turn(lane.clone(), &[], text, false, &done_tx).await.expect("the turn starts");
-            let done = done_rx.recv().await.expect("the turn ends");
-            fixture.actor.turn_ended(done, &done_tx).await;
-            fixture.actor.turn_session = Some(SID.to_owned());
-            match n {
-                0 => fixture.actor.cfg.lead = true,
-                1 => fixture.actor.compacted("c1", None),
-                _ => {}
-            }
-        }
-        let log = wait_for_prompts(&fixture.log, 4, "compacted background").await;
-        let pids: Vec<u64> =
-            log.iter().filter(|c| c["method"] == "session/prompt").filter_map(|c| c["pid"].as_u64()).collect();
-        assert_eq!(pids.len(), 4, "{pids:?}");
-        assert_eq!(pids[2], pids[0], "the running dev server isn't stopped for the restart: {pids:?}");
-        assert_ne!(pids[3], pids[0], "it restarts once the work is done: {pids:?}");
-        let opens = opens(&log);
-        assert!(opens.last().is_some_and(|o| o.1.iter().any(|(_, args)| args.contains("--lead"))), "{opens:?}");
+        rebase_due_now(&mut fixture.actor, NEAR_EXPIRY);
+
+        // A dev server the agent started still runs: the rebase's stop would end it.
+        hub.set_runtime(&id, |r| r.background = vec![build.clone()]);
+        assert!(!fixture.actor.check_rebase(RebaseCause::IdleTick).await, "the running dev server holds it");
+        assert!(fixture.actor.queue.is_empty());
+        assert!(fixture.actor.conn.is_some(), "the agent keeps running it");
+
+        // It ends: that input checks again, and the rebase runs.
+        hub.set_runtime(&id, |r| r.background.clear());
+        fixture.actor.rebase_input();
+        assert!(fixture.actor.check_rebase(RebaseCause::BackgroundEnd).await, "once the work is done");
+        assert!(matches!(fixture.actor.queue.front(), Some(Queued::Rebase(_))), "the rebase goes first");
     }
 
     #[tokio::test]

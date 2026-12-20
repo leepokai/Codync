@@ -12,6 +12,10 @@ use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
+/// pi's thinking levels, which pi-acp also lists as session modes (`modes::Modes::from_session` leaves them out). A
+/// bot that saved one as its mode before that kept it as no mode at all (#1312).
+pub const THINKING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
 /// Older pi has no `registerMcpServer` and starts without the tools. With pi-acp's own bridge (`PI_ACP_MCP_SERVERS`)
 /// pi already has them, and registering them twice would stop pi. A server that can't register (another extension
 /// already has its name) is the only one left out: pi doesn't start when an extension throws. Once pi is done

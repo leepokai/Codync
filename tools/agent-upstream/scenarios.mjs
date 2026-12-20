@@ -8,7 +8,7 @@
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, CLAUDE_SKILL, LOCKED } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, LOCKED, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";

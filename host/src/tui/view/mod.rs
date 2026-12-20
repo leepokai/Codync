@@ -28,6 +28,7 @@ mod project_files;
 mod project_settings;
 mod queue;
 mod roster;
+mod sandbox;
 mod skill;
 mod style;
 mod thread;

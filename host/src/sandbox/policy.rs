@@ -479,8 +479,10 @@ mod tests {
         {
             assert!(locks(&policy, &locked), "{}", locked.display());
         }
-        assert!(policy.hidden.contains(&crate::service::data_dir()));
-        assert!(policy.hidden.contains(&dirs::home_dir().unwrap().join(".ssh")));
+        // Tests' empty home is in a writable temporary folder: there a missing one is locked, so it can't be made.
+        for private in [crate::service::data_dir(), dirs::home_dir().unwrap().join(".ssh")] {
+            assert!(policy.hidden.contains(&private) || policy.locked.contains(&private), "{}", private.display());
+        }
         let profile = project.join("PowerShell/profile.ps1");
         policy.hidden.push(profile.clone());
         lock_missing(&mut policy);

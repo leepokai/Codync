@@ -153,6 +153,7 @@ impl App {
                                 After::Sheet(Reply::Workflow(super::super::manage::WorkflowReply::Deleted)),
                             );
                         }
+                        ConfirmAct::AppsBare(id) => self.set_sandbox(id, &json!({"isolateApps": false})),
                         ConfirmAct::RejectWorkflowStep(id) => {
                             self.call("decideWorkflowStep", json!({"stepId": id, "approved": false}), changed);
                         }
@@ -401,6 +402,11 @@ impl App {
     pub(super) fn folder_chosen(&mut self, path: String) {
         // The drive list (Windows) has no path of its own to use.
         if path.is_empty() {
+            return;
+        }
+        if let Some(Overlay::Form(f)) = self.overlays.last()
+            && self.sandbox_folder_chosen(f, &path)
+        {
             return;
         }
         if let Some(Overlay::Form(f)) = self.overlays.last_mut() {

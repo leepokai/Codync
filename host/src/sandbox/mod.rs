@@ -21,7 +21,8 @@ use std::sync::Arc;
 pub(crate) use policy::{build, private_paths, real, remote_shell, runtime_dirs};
 pub(crate) use run::{RUN_ARG, run_args};
 pub(crate) use setting::{
-    Held, Hold, OutsideFolders, Sandbox, box_in, folders, held, keeps_fallbacks, of as setting_of, saved, set, wire,
+    CantHold, Held, Hold, OutsideFolders, Sandbox, box_in, fixed_in_settings, folders, held, keeps_fallbacks,
+    of as setting_of, saved, set, wire,
 };
 pub(crate) use token::{ENV as TOKEN_ENV, Grant, Kind as GrantKind, check as check_token, token_for};
 
@@ -180,12 +181,7 @@ fn given_folders(store: &Store, profile: Profile, cfg: &BotConfig) -> Result<Vec
         return Ok(Vec::new());
     }
     if let Some(u) = setting::unavailable(store, cfg) {
-        bail!(
-            "This bot's sandbox can't hold {} here ({}), so the turn didn't run. Change the agent, or the bot's Sandbox \
-             setting",
-            crate::agent::fallback::name(&cfg.backend),
-            u.text
-        );
+        bail!(CantHold { agent: crate::agent::fallback::name(&cfg.backend), why: u.text });
     }
     let folders = folders(store, cfg)?;
     Ok(if profile == Profile::Bot { folders } else { Vec::new() })

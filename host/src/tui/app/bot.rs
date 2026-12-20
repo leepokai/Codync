@@ -11,6 +11,7 @@ use crate::agent::fallback::Reason;
 
 use super::model::{Mark, Status};
 use super::project_settings::ProjectSettings;
+use super::sandbox::BotSandbox;
 use super::tilde;
 use super::work::{self, WorkTask};
 
@@ -195,6 +196,8 @@ pub struct Bot {
     pub shared_folders: BTreeMap<String, Vec<String>>,
     /// How its default project's agent config reaches the chat; `None` without one (or from an older host).
     pub project_settings: Option<ProjectSettings>,
+    /// What its Sandbox fields show; `None` for a group, and from an older host.
+    pub sandbox: Option<BotSandbox>,
     /// Why its chat has no plan mode on this computer (`planUnavailable`); `None` where it has, and from an older host.
     pub plan_unavailable: Option<PlanUnavailable>,
 }
@@ -463,6 +466,7 @@ impl Bot {
             worktree_mode: serde_json::from_value(v["worktreeMode"].clone()).ok(),
             shared_folders: serde_json::from_value(v["sharedFolders"].clone()).unwrap_or_default(),
             project_settings: ProjectSettings::parse(&v["projectSettings"]),
+            sandbox: BotSandbox::parse(&v["sandbox"]),
             plan_unavailable: PlanUnavailable::deserialize(&v["planUnavailable"]).ok(),
         })
     }

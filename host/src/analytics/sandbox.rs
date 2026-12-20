@@ -72,6 +72,9 @@ fn failure(error: &anyhow::Error) -> &'static str {
     if error.downcast_ref::<crate::sandbox::OutsideFolders>().is_some() {
         return "folder";
     }
+    if error.downcast_ref::<crate::sandbox::CantHold>().is_some() {
+        return "cant_hold";
+    }
     if crate::sandbox::usable() { "other" } else { "unsupported" }
 }
 

@@ -180,6 +180,31 @@ pub(crate) fn folders(store: &Store, cfg: &BotConfig) -> Result<Vec<PathBuf>> {
     Ok(folders)
 }
 
+/// Whether the bot's Sandbox settings are where the user fixes `error`, a turn that didn't start.
+pub(crate) fn fixed_in_settings(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<OutsideFolders>().is_some() || error.downcast_ref::<CantHold>().is_some()
+}
+
+/// Codync's sandbox, which the user chose for a bot, can't hold the agent the turn was for.
+#[derive(Debug)]
+pub(crate) struct CantHold {
+    pub(super) agent: String,
+    pub(super) why: String,
+}
+
+impl std::fmt::Display for CantHold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "This bot's sandbox can't hold {} here ({}), so the turn didn't run. Change the agent, or the bot's Sandbox \
+             setting",
+            self.agent, self.why
+        )
+    }
+}
+
+impl std::error::Error for CantHold {}
+
 /// A bot held by Codync's sandbox was to work in a folder it may not change.
 #[derive(Debug)]
 pub(crate) struct OutsideFolders(String);
@@ -216,6 +241,9 @@ pub(crate) fn wire(store: &Store, cfg: &BotConfig) -> Value {
         (_, Hold::Codync) => Held::Codync,
         (_, Hold::Off) => Held::Off,
     };
+    let unavailable = unavailable(store, cfg);
+    // A folder the sandbox can't hold is the chat's: an app's thread works in one of its own.
+    let apps = unavailable.as_ref().filter(|u| matches!(u.why, super::Why::Agent | super::Why::Computer));
     json!({
         "hold": setting.hold,
         "isolateApps": setting.isolate_apps,
@@ -225,7 +253,8 @@ pub(crate) fn wire(store: &Store, cfg: &BotConfig) -> Value {
             OwnSandbox::Off => json!({"state": "off"}),
             OwnSandbox::Unknown => json!({"state": "unknown"}),
         }),
-        "unavailable": unavailable(store, cfg).map(|u| json!({"reason": u.why, "text": u.text})),
+        "unavailable": unavailable.as_ref().map(|u| json!({"reason": u.why, "text": u.text})),
+        "appsUnavailable": apps.map(|u| &u.text),
         "folders": listed(cfg).into_iter().map(|(folder, _)| folder).collect::<Vec<_>>(),
     })
 }
@@ -560,8 +589,8 @@ mod tests {
         assert!(format!("{refused:#}").contains("Codex's own sandbox is on in the mode"), "{refused:#}");
     }
 
-    #[test]
-    fn only_the_settings_own_method_changes_it() {
+    #[tokio::test]
+    async fn only_the_settings_own_method_changes_it() {
         let hub = crate::chat::calls::context::tests::hub();
         let bot = held_bot(&hub, "goose", "ask");
         let off = json!({"id": "b1", "name": "Renamed", "sandbox": {"hold": "off", "isolateApps": false}});

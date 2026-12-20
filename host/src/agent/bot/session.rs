@@ -647,8 +647,7 @@ impl Actor {
                 .to_owned(),
             Held::Agent => format!(
                 "{agent}'s own sandbox is on, so this bot uses it instead of the Codync sandbox. It usually holds only \
-                 the commands {agent} runs, not its edit tools. Turn it off in {agent} to go back to the Codync \
-                 sandbox."
+                 the commands {agent} runs, not its edit tools. Turn it off to go back to the Codync sandbox."
             ),
             Held::Off => "No longer in a sandbox: the agent started again outside it for this message.".to_owned(),
         };

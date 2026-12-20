@@ -7,8 +7,20 @@ use super::*;
 const WIRE_SHAPE: &str = "tests/fixtures/wire-shape.json";
 /// Re-records the snapshot (refused while a field is removed or retyped without a new `minApp`).
 const UPDATE_ENV: &str = "CODYNC_UPDATE_WIRE_SHAPE";
-/// Depends on the machine (installed harnesses, displays, addresses, local usage), not the code.
-const MACHINE_DEPENDENT: [&str; 4] = ["backends", "screen", "urls", "usage"];
+/// Depends on the machine (installed harnesses, displays, addresses, local usage, what its sandbox can hold and whether
+/// the agent's own is on), not the code: a field's name, or its whole path.
+const MACHINE_DEPENDENT: [&str; 10] = [
+    "backends",
+    "screen",
+    "urls",
+    "usage",
+    "own",
+    "unavailable",
+    "appsUnavailable",
+    "refused",
+    "gaps",
+    "hello.sandbox.reason",
+];
 
 fn json_type(v: &Value) -> &'static str {
     match v {
@@ -30,8 +42,9 @@ fn shape(v: &Value, path: &str, out: &mut std::collections::BTreeMap<String, Str
     match v {
         Value::Object(map) => {
             for (k, child) in map {
-                if !MACHINE_DEPENDENT.contains(&k.as_str()) {
-                    shape(child, &format!("{path}.{k}"), out);
+                let path = format!("{path}.{k}");
+                if !MACHINE_DEPENDENT.iter().any(|skip| *skip == k || *skip == path) {
+                    shape(child, &path, out);
                 }
             }
         }

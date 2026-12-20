@@ -232,6 +232,11 @@ impl App {
                     self.add_fallback(&id, &e);
                 }
             }
+            KeyCode::Char('A') if picked.as_ref().is_some_and(|e| self.sandbox_owner(&id, e).is_some()) => {
+                if let Some(e) = picked {
+                    self.open_sandbox(&id, &e);
+                }
+            }
             KeyCode::Enter if picked.as_ref().and_then(Entry::conversation_link).is_some() => {
                 if let Some((conversation, ..)) = picked.as_ref().and_then(Entry::conversation_link) {
                     self.open_conversation(conversation);

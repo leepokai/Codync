@@ -204,7 +204,7 @@ mod tests {
         let text = "model_provider = \"gw\"\n[model_providers.gw]\nbase_url = \"http://10.0.0.2:8000/v1\"\n\
             [model_providers.x]\nname = \"no url\"\n";
         assert_eq!(codex_urls(text), ["http://10.0.0.2:8000/v1"]);
-        assert!(codex_urls("not = [toml").is_empty());
+        assert_eq!(codex_urls("not = [toml"), Vec::<String>::new());
     }
 
     #[test]

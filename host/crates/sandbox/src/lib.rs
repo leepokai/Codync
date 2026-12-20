@@ -365,7 +365,7 @@ fn run_bubblewrap(policy: &Policy, argv: &[OsString]) -> Error {
 fn relay_of(policy: &mut Policy) -> Result<Option<(relay::Relay, PathBuf)>, Error> {
     let Network::Ports(ports) = &policy.network else { return Ok(None) };
     if let Some(gap) = bwrap::net_gap() {
-        return Err(Error::Unenforceable(gap.clone()));
+        return Err(Error::Unenforceable(gap.into()));
     }
     let relay = relay::Relay::new(ports)?;
     let exe = std::env::current_exe().map_err(|e| Error::Io("this program".into(), e))?;
@@ -378,7 +378,7 @@ pub fn ports_gap() -> Option<String> {
     #[cfg(target_os = "macos")]
     return None;
     #[cfg(target_os = "linux")]
-    return bwrap::net_gap().clone();
+    return bwrap::net_gap().map(str::to_owned);
     #[cfg(windows)]
     return Some(WINDOWS_PORTS.into());
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]

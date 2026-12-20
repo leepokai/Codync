@@ -109,12 +109,13 @@ fn probe(bin: &Path, more: &[&str]) -> Result<(), String> {
 const UNSHARE_NET: &str = "--unshare-net";
 
 /// Why `bwrap` can't give a tree a network of its own here (a container may refuse it), if it can't.
-pub(crate) fn net_gap() -> &'static Option<String> {
+pub(crate) fn net_gap() -> Option<&'static str> {
     static GAP: OnceLock<Option<String>> = OnceLock::new();
     GAP.get_or_init(|| match status() {
         Err(why) => Some(format!("{}: {why}", crate::linux::LANDLOCK_PORTS)),
         Ok(bin) => probe(bin, &[UNSHARE_NET]).err(),
     })
+    .as_deref()
 }
 
 /// The gaps left with bubblewrap.

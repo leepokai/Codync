@@ -169,6 +169,7 @@ pub fn answer(hub: &Arc<Hub>, asker: &Asker, request: &str, text: &str, hops: u8
         if let Some(thread) = &thread {
             closed(hub, thread, request);
         }
+        Ok(())
     };
     let by = task.as_ref().and_then(|t| t.started_by.as_ref());
     let record = |outcome| super::level::record_cross_domain(hub, None, by, "answer", Level::of(hold.carried), outcome);
@@ -400,7 +401,7 @@ mod tests {
             ended: Ended::Refuse,
             hold: Hold::message(Access::Ask),
         };
-        tell::tell_closing(&hub, "b1", "a", &words, || {}).expect("told");
+        tell::tell_closing(&hub, "b1", "a", &words, || Ok(())).expect("told");
         let docs = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task");
         assert!(docs.relayed.is_empty(), "{:?}", docs.relayed);
         let posted = hub.store.history("thread-1", i64::MAX, 5).expect("read");

@@ -58,7 +58,7 @@ pub enum Ended {
 /// its thread goes on in the session that did the work, and reports again; a thread now on a task that followed it
 /// is told there instead, which is the same session.
 pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, passed: Passed, ended: Ended) -> Result<Told> {
-    tell_closing(hub, bot, id, &Words { text, now, passed, ended, hold: Hold::FREE }, || {})
+    tell_closing(hub, bot, id, &Words { text, now, passed, ended, hold: Hold::FREE }, || Ok(()))
 }
 
 /// What [`tell`] passes on, and how.
@@ -75,8 +75,14 @@ pub(super) struct Words<'a> {
 /// [`tell`] with an answer the thread waits for: `close` ends that wait under the box's lock, just before the answer is
 /// posted there. Before it, so the turn the answer starts doesn't find the wait still open; under one lock with it, so a
 /// turn that ends meanwhile (`work::finished`, which takes that lock) finds the answer waiting and never ends the task
-/// without it.
-pub(super) fn tell_closing(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words, close: impl FnOnce()) -> Result<Told> {
+/// without it. Where `close` fails, nothing is passed on.
+pub(super) fn tell_closing(
+    hub: &Arc<Hub>,
+    bot: &str,
+    id: &str,
+    words: &Words,
+    close: impl FnOnce() -> Result<()>,
+) -> Result<Told> {
     let Words { text, now, passed, ended, hold } = *words;
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let id = match ended {
@@ -84,7 +90,7 @@ pub(super) fn tell_closing(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words, c
         Ended::Refuse => id.to_owned(),
     };
     let (told, steer) = tasks::change(hub, bot, |tasks| {
-        close();
+        close()?;
         let id = goes_to(tasks, &id, ended)?;
         let task = tasks::find(tasks, &id)?;
         match task.status {

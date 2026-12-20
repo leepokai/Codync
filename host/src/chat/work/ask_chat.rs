@@ -112,17 +112,22 @@ pub fn unheard(hub: &Arc<Hub>, question: &Question) {
     if let Some(row) = &question.row {
         show(hub, row, Shown::Failed);
     }
-    if !is_open(hub, question) {
-        return;
-    }
     let task = question.task.as_str();
     let Some(bot) = hub.store.bot(thread).ok().flatten().map(|row| row.config.owner().to_owned()) else { return };
-    let close = || drop(hub.work.questions.locked().remove(thread));
+    let close = || {
+        if close_open(hub, question) {
+            Ok(())
+        } else {
+            Err(Refused::error(REPLACED, "it waits for another".to_owned()))
+        }
+    };
     let text = "Your chat's turn on your question was stopped, failed or ended without an answer, so no answer comes. \
                 Go on without it.";
     let words = Words { text, now: true, passed: Passed::Told, ended: Ended::Refuse, hold: Hold::FREE };
     if let Err(error) = tell::tell_closing(hub, &bot, task, &words, close) {
-        tracing::warn!(task, error = format!("{error:#}"), "couldn't tell a thread its question wasn't heard");
+        if analytics::category(&error) != REPLACED {
+            tracing::warn!(task, error = format!("{error:#}"), "couldn't tell a thread its question wasn't heard");
+        }
         return;
     }
     counted(hub, Event::ChatAnswered, Closed::Unanswered);
@@ -237,8 +242,7 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
     let mut asked = Question::new(thread, &task.id);
     hub.work.questions.locked().insert(thread.to_owned(), asked.clone());
     asked.row = add_row(hub, &owner.id, &task);
-    let open = hub.work.questions.locked().get_mut(thread).map(|wait| *wait = asked.clone());
-    if open.is_none() {
+    if !keep_row(hub, &asked) {
         if let Some(row) = &asked.row {
             show(hub, row, Shown::Failed);
         }
@@ -292,10 +296,28 @@ pub fn waits(hub: &Hub, thread: &str) -> bool {
     hub.work.questions.locked().contains_key(thread) || super::thread_reply::waits(hub, thread)
 }
 
-/// Whether `question` is the one its thread waits for.
-fn is_open(hub: &Hub, question: &Question) -> bool {
-    let questions = hub.work.questions.locked();
-    questions.get(&question.thread) == Some(question)
+/// Why [`unheard`] tells a thread nothing: the question isn't, or is no longer, the one it waits for.
+const REPLACED: &str = "replaced";
+
+/// Ends the wait of `question`'s thread, when this is still the question it waits for.
+fn close_open(hub: &Hub, question: &Question) -> bool {
+    let mut questions = hub.work.questions.locked();
+    let open = questions.get(&question.thread) == Some(question);
+    if open {
+        questions.remove(&question.thread);
+    }
+    open
+}
+
+/// `asked`, now with its row, stays the question its thread waits for, unless the thread asked a newer one meanwhile.
+/// False once nothing waits there: its task ended.
+fn keep_row(hub: &Hub, asked: &Question) -> bool {
+    let mut questions = hub.work.questions.locked();
+    let Some(open) = questions.get_mut(&asked.thread) else { return false };
+    if open.id == asked.id {
+        *open = asked.clone();
+    }
+    true
 }
 
 /// The bot's side session answered `question` with `text`, its final message: the answer goes to the thread as words
@@ -306,11 +328,8 @@ pub fn answered(hub: &Arc<Hub>, question: &Question, text: &str, held: Access) {
     let Some(bot) = hub.store.bot(thread).ok().flatten().map(|row| row.config.owner().to_owned()) else { return };
     let mut closed = false;
     let close = || {
-        let mut questions = hub.work.questions.locked();
-        if questions.get(thread) == Some(question) {
-            questions.remove(thread);
-            closed = true;
-        }
+        closed = close_open(hub, question);
+        Ok(())
     };
     let answer = answer_of(text);
     let hold = Hold::message(held);
@@ -456,6 +475,47 @@ mod tests {
         hub.work.questions.locked().insert("thread-1".into(), wait);
         unheard(&hub, &own);
         assert!(!waits(&hub, "thread-1"));
+    }
+
+    /// A thread that asks again while its first question closes unheard goes on waiting for the second, and isn't told
+    /// that no answer comes.
+    #[tokio::test]
+    async fn a_question_asked_while_the_last_one_closes_unheard_stays_open() {
+        let hub = hub();
+        boxed(&hub);
+        let (first, second) = (Question::new("thread-1", "i1"), Question::new("thread-1", "i1"));
+        hub.work.questions.locked().insert("thread-1".into(), first.clone());
+        let (closing, handle) = (hub.clone(), tokio::runtime::Handle::current());
+        super::super::with_boxes_held(&hub, || {
+            let closes = std::thread::spawn(move || {
+                let _runtime = handle.enter();
+                unheard(&closing, &first);
+            });
+            // It is on its way to the thread, which the box's lock keeps it from.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            hub.work.questions.locked().insert("thread-1".into(), second.clone());
+            closes
+        })
+        .join()
+        .expect("closed");
+        assert_eq!(hub.work.questions.locked().get("thread-1"), Some(&second), "it waits for the newer one");
+        assert!(hub.store.history("thread-1", i64::MAX, 5).expect("read").is_empty(), "and isn't told otherwise");
+    }
+
+    /// Two questions asked at once: the earlier one's row, shown late, doesn't make it the one the thread waits for.
+    #[test]
+    fn a_questions_late_row_leaves_the_newer_question_open() {
+        let hub = hub();
+        let earlier = Question { row: Some("row-1".into()), ..Question::new("thread-1", "i1") };
+        let newer = Question::new("thread-1", "i1");
+        hub.work.questions.locked().insert("thread-1".into(), newer.clone());
+        assert!(keep_row(&hub, &earlier), "its task goes on");
+        assert_eq!(hub.work.questions.locked().get("thread-1"), Some(&newer));
+        let shown = Question { row: Some("row-2".into()), ..newer };
+        assert!(keep_row(&hub, &shown));
+        assert_eq!(hub.work.questions.locked().get("thread-1"), Some(&shown), "its own row is kept");
+        forget(&hub, "thread-1");
+        assert!(!keep_row(&hub, &shown), "its task ended");
     }
 
     /// The side session's answer goes to the thread as words and closes its wait; an earlier question's late answer

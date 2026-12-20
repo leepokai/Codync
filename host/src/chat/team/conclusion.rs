@@ -377,7 +377,9 @@ fn home(hub: &Hub, home: &str) {
 
 /// The conclusions waiting for `thread` go to it as words, each once it has them; one for a thread whose task ended
 /// is dropped. One that couldn't be handed over waits for the next that comes, or the next host start.
+/// One caller at a time: two sides of it may settle at once, and each would hand it what the other is handing it.
 fn to_thread(hub: &Arc<Hub>, thread: &BotConfig) {
+    let _g = hub.handing_home.locked();
     for key in waiting(hub, &thread.id) {
         let Some(conclusion) = hub.store.kv_get_json::<Conclusion>(&key) else { continue };
         let shown = format!("Settled with {}: {}", conclusion.from, truncate(&conclusion.text, LINE_BYTES));
@@ -638,6 +640,45 @@ mod tests {
         })
         .join()
         .expect("ended");
+    }
+
+    /// Two sides of a thread settle at once and both hand it what waits: it reads each conclusion once.
+    #[tokio::test]
+    async fn a_conclusion_two_sides_hand_home_at_once_is_read_once() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        let tasks = json!([{"id": "a", "title": "OAuth", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+            "startedAt": 1, "thread": "thread-1"}]);
+        hub.store.kv_set("work.b1", &tasks.to_string()).expect("saved");
+        let conclusion = Conclusion {
+            conversation: "c".into(),
+            from: "Refactor".into(),
+            text: "kept".into(),
+            level: Level::Allow,
+            work: false,
+            hops: 0,
+        };
+        hub.store.kv_set_json(&pending_key("groupchat-c.thread-1", 3), &conclusion).expect("saved");
+        let sides = work::with_boxes_held(&hub, || {
+            let hand = |hub: Arc<Hub>, handle: tokio::runtime::Handle| {
+                std::thread::spawn(move || {
+                    let _runtime = handle.enter();
+                    home(&hub, "thread-1");
+                })
+            };
+            let sides = [(); 2].map(|()| hand(hub.clone(), tokio::runtime::Handle::current()));
+            // Both are at it, kept from the thread by the box's lock.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            sides
+        });
+        for side in sides {
+            side.join().expect("handed");
+        }
+        let heard = hub.store.history("thread-1", i64::MAX, 10).expect("read");
+        assert_eq!(heard.iter().filter(|e| e.data["concluded"] == true).count(), 1, "{heard:?}");
     }
 
     /// A report of the bot's own work that came home without its conversation is a conclusion of its own: shown, read

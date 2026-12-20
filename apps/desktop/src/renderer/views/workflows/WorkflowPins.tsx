@@ -5,6 +5,7 @@ import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useModel } from '../../lib/observable'
 import { usePref } from '../../lib/prefs'
+import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
 import { pinWorkflow, workflowPins } from './pins'
 import { summaryLine } from './workflow'
@@ -15,6 +16,7 @@ export function WorkflowPins({ store, onOpen }: {
   onOpen: (id: string) => void
 }) {
   useModel(store)
+  const tr = useTr()
   const [ids] = usePref(workflowPins(store.computer.id))
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const rows = ids.flatMap((id) => {
@@ -41,7 +43,7 @@ export function WorkflowPins({ store, onOpen }: {
             <VStack gap={2}>
               <Text size="body" weight="medium" truncate>{summary.title}</Text>
               <Text size="caption" tone="tertiary" mono truncate>{summary.id.slice(0, 8)}</Text>
-              {summaryLine(summary) ? <Text size="callout" tone="secondary" truncate>{summaryLine(summary)}</Text> : null}
+              {summaryLine(summary) ? <Text size="callout" tone="secondary" truncate>{tr(summaryLine(summary))}</Text> : null}
             </VStack>
           </HStack>
         </button>

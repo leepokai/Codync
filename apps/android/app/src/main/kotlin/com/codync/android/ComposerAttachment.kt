@@ -54,10 +54,11 @@ private val THUMBNAIL = 112.dp
         image = thumbnail(file, pixels)
         loaded = true
     }
+    val imageAttachmentLabel = tr("Image attachment: {name}").replace("{name}", file.name)
     val shown = image
     if (shown != null || expectsImage && !loaded) Box(Modifier.size(THUMBNAIL)) {
         Box(Modifier.fillMaxSize().clip(RoundedRectangle(16.dp)).background(Palette.surface)
-            .semantics { contentDescription = "Image attachment: ${file.name}" }, contentAlignment = Alignment.Center) {
+            .semantics { contentDescription = imageAttachmentLabel }, contentAlignment = Alignment.Center) {
             if (shown != null) Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else Symbol("photo", size = 20.dp, tint = Palette.secondary)
         }
@@ -72,8 +73,9 @@ private val THUMBNAIL = 112.dp
 
 @Composable private fun RemoveButton(name: String, tint: Color, modifier: Modifier = Modifier, action: () -> Unit) {
     val (source, pressed) = rememberPress()
+    val removeLabel = tr("Remove {name}").replace("{name}", name)
     Box(modifier.size(28.dp).pressScale(pressed).clickable(source, null, role = Role.Button, onClick = action)
-        .semantics { contentDescription = "Remove $name" }, contentAlignment = Alignment.Center) {
+        .semantics { contentDescription = removeLabel }, contentAlignment = Alignment.Center) {
         Symbol("xmark", size = 15.dp, tint = tint)
     }
 }

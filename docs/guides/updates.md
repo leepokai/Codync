@@ -89,7 +89,7 @@ the outcome (`quit`, sent before the host stops; `canceled`; `stop_failed`, afte
 
 A host inside the app updates only through the app, and the app doesn't open at login by default, so a host that
 started at login on its own ran old code for good. On macOS and Windows the host's service now starts at login only
-when the app does: **Open at login** (Settings, and the menu bar or tray's Settings) decides both. The app runs
+when the app does: **Open at login** (Settings, and the menu bar or tray's Settings) decides both. At login the chat window loads hidden. On launch the app probes an installed service and runs install if nothing answers, including after a login with the setting off. The app runs
 `codync-host login on|off` (`HostController.syncLoginStart`) at each launch, after each install and whenever the
 switch changes; `host_login_start_failed {on}` reports a failure. The service stays installed either way, so a host
 already running keeps running (and launchd or the runner still restarts it after a crash):

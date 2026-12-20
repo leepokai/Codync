@@ -98,7 +98,7 @@ function snapshot(): HostSnapshot {
 }
 
 /** The chat window: roster on the left, the conversation on the right (Grok Bot's desktop layout). */
-function openChat() {
+function openChat(backgroundLaunch = false) {
   if (chat) {
     // Shown again after being hidden (closed to the background): the launch itself is `app_opened`.
     if (!chat.isVisible() && !chat.webContents.isLoading()) chat.webContents.send('app:command', { kind: 'windowOpened' } satisfies WindowCommand)
@@ -117,7 +117,7 @@ function openChat() {
     webPreferences: webPreferences(join(__dirname, '../preload/index.js')),
   })
   // CODYNC_SHOW_INACTIVE: development and UI checks open the window without taking focus.
-  chat.on('ready-to-show', () => chat && present(chat, Boolean(process.env.CODYNC_SHOW_INACTIVE)))
+  if (!backgroundLaunch) chat.on('ready-to-show', () => chat && present(chat, Boolean(process.env.CODYNC_SHOW_INACTIVE)))
   holdPageMinimum(chat, (event) => track(host, event))
   // Closing hides: the window keeps the stores (and the menu bar's data) alive.
   chat.on('close', (e) => quitLifecycle.closeToBackground(e, () => chat?.hide()))
@@ -310,6 +310,6 @@ if (yieldsToInstall()) {
       for (const w of [chat, pairing]) w?.setBackgroundColor(background())
     })
     host.start()
-    openChat()
+    openChat(openedAtLogin())
   })
 }

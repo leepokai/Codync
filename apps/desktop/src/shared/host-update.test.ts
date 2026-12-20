@@ -284,3 +284,18 @@ test('after a full Quit stops the host, nothing starts it again before the app q
   await f.host.install()
   assert.deepEqual(f.calls, [['quit']])
 })
+
+for (const platform of ['darwin', 'win32']) {
+  test(`${platform}: opening the app after login starts an installed but inactive host`, async () => {
+    const f = hostUpdateFixture({ platform })
+    f.behavior.reachable = false
+    f.host.start()
+    await settle()
+    assert.deepEqual(f.calls, [['install', '--port', '19222']])
+    f.behavior.reachable = true
+    await f.tick(1000)
+    await settle()
+    assert.equal(f.host.state.kind, 'running')
+    assert.deepEqual(f.logins, ['off'])
+  })
+}

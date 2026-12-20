@@ -157,14 +157,14 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
   }
 
   start() {
-    void this.refresh()
+    void this.refresh(true)
   }
 
   private uninstalled() {
     return prefs.get('hostUninstalled') === true
   }
 
-  async refresh() {
+  async refresh(launch = false) {
     if (this.preparingForUpdate || this.quitting !== null) return
     if (!this.binary && devPort === null) return this.setupFailed({ stage: 'missing_binary' }, { kind: 'missingBinary' })
     if (devPort === null && prefs.get('hostRestartAfterAppUpdate') === true && serviceInstalled()) return this.install()
@@ -180,6 +180,10 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
     // A service left by another copy of the app (moved, deleted or replaced) can't start this
     // app's host; the health check only catches that once something answers.
     if (devPort === null && this.binary && !serviceRuns(this.binary) && !this.uninstalled()) return this.install()
+    // A disabled service still has its definition after reboot. Start it on the first manual launch.
+    if (launch && this.ownsService && !this.uninstalled() && (await probeHealth(baseURL, 15_000)).kind === 'none') {
+      return this.install()
+    }
     void this.syncLoginStart()
     this.connect()
   }
@@ -347,7 +351,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
 
   /** Watches the host's health; the renderer's store handles the event stream itself. */
   private connect() {
-    if (this.preparingForUpdate) return
+    if (this.preparingForUpdate || this.quitting !== null) return
     this.stopLoop()
     const generation = this.generation
     this.failures = 0

@@ -3174,7 +3174,6 @@
   "Allow for this conversation": "이 대화에서 허용",
   "Allowed for this conversation": "이 대화에서 허용됨",
   "{host} is allowed for this conversation, but couldn't be added to the list: {error}": "{host}은(는) 이 대화에서 허용되었지만 목록에 추가하지 못했습니다: {error}",
-  "The network isn't limited yet.": "네트워크는 아직 제한되지 않습니다.",
   "Sandbox network": "샌드박스 네트워크",
   "A port is a number from 1024 to 65535": "포트는 1024에서 65535 사이의 숫자입니다"
 }

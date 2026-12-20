@@ -3174,7 +3174,6 @@
   "Allow for this conversation": "這個對話都允許",
   "Allowed for this conversation": "這個對話都允許了",
   "{host} is allowed for this conversation, but couldn't be added to the list: {error}": "{host} 在這個對話裡已允許，但沒辦法加進清單：{error}",
-  "The network isn't limited yet.": "網路還沒有限制。",
   "Sandbox network": "沙盒網路",
   "A port is a number from 1024 to 65535": "連接埠是 1024 到 65535 的數字"
 }

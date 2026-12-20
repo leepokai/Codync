@@ -3174,7 +3174,6 @@
   "Allow for this conversation": "这个对话都允许",
   "Allowed for this conversation": "这个对话都允许了",
   "{host} is allowed for this conversation, but couldn't be added to the list: {error}": "{host} 在这个对话里已允许，但无法加进列表：{error}",
-  "The network isn't limited yet.": "网络还没有限制。",
   "Sandbox network": "沙盒网络",
   "A port is a number from 1024 to 65535": "端口是 1024 到 65535 的数字"
 }

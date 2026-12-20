@@ -175,7 +175,7 @@ fn model_catalog(session: &Value, options: &Value, backend: &str) -> Value {
 /// chip: that name, with the provider where another one has a model of the same name). Providers keep the agent's
 /// order, models under none come first, and a list with one provider has no groups. The provider is the group the
 /// agent lists the model under, or what `OpenCode` (and its fork Kilo) writes before the model in a flat list's names
-/// ("OpenRouter / GPT-5.4"). `name` stays as the agent gives it.
+/// (`OpenRouter / GPT-5.4`). `name` stays as the agent gives it.
 fn group_by_provider(mut models: Vec<(Value, Option<String>)>, backend: &str) -> Vec<Value> {
     let in_names = matches!(crate::backends::agent_id(backend), "opencode" | "kilo");
     let mut providers: Vec<String> = Vec::new();

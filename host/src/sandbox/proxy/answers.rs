@@ -62,6 +62,12 @@ impl Answers {
         self.0.locked().asking = true;
     }
 
+    /// Whether the user can be asked now.
+    #[cfg(test)]
+    pub(crate) fn asks(&self) -> bool {
+        self.0.locked().asking
+    }
+
     /// The turn is over: what waited is refused, and what held only for it is forgotten.
     pub(crate) fn turn_ended(&self) {
         let mut state = self.0.locked();

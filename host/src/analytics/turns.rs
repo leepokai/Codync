@@ -183,7 +183,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         p["error"] = kind.into();
         if let Some(rpc) = rpc {
             p["rpc_code"] = rpc.code.into();
-            p["agent_reason"] = rpc.kind.as_deref().unwrap_or_else(|| reason_of(&rpc.message)).into();
+            p["agent_reason"] = agent_reason(rpc).into();
         }
     }
     capture(hub, Event::TurnFinished, p.as_object().cloned().unwrap_or_default());
@@ -739,6 +739,13 @@ pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
     capture(hub, Event::MessageSteered, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `stop_crossed_message`: a Stop came while a message the chat already showed was still on its way to the bot, and
+/// cancelled it. Before 2.65.0 that message ran to its end.
+pub fn stop_crossed_message(hub: &Hub, agent: &str) {
+    let p = json!({"agent": agent});
+    capture(hub, Event::StopCrossedMessage, p.as_object().cloned().unwrap_or_default());
+}
+
 /// What came of the user's Edit on a queued message (`queued_message_recalled`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -787,39 +794,6 @@ pub fn agent_command_sent(hub: &Hub, agent: &str) {
     capture(hub, Event::AgentCommandSent, p.as_object().cloned().unwrap_or_default());
 }
 
-/// How a message with the agent's own citation markers came: written as its reply, or sent through `send_message` or
-/// with a voice note.
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CitedVia {
-    Written,
-    Sent,
-}
-
-/// What became of those markers.
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Citations {
-    /// Each is a link to its page.
-    Linked,
-    /// Some were left out: their pages aren't known.
-    Dropped,
-    /// The user reads the markers: the bug (#782).
-    Raw,
-}
-
-/// `message_citations`: a bot's message held web citations in its agent's own form, and what became of them. Never
-/// the pages.
-pub fn message_citations(hub: &Hub, agent: &str, via: CitedVia, outcome: Citations) {
-    capture(hub, Event::MessageCitations, obj(json!({"agent": agent, "via": via, "outcome": outcome})));
-}
-
-/// `agent_skill_unlisted`: the user's message opens with a skill `agent` has on disk but left out of its command list,
-/// so it went as plain text (#1104). Never which: a skill's name can be the user's own.
-pub fn agent_skill_unlisted(hub: &Hub, agent: &str) {
-    capture(hub, Event::AgentSkillUnlisted, obj(json!({"agent": agent})));
-}
-
 /// Why a turn failed, as a category (plus the agent's JSON-RPC error, for its code and own
 /// category): never the error's text, which can hold paths and agent output.
 pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_agent::acp::RpcError>) {
@@ -841,6 +815,13 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
     }
     if let Some(f) = e.downcast_ref::<crate::agent::bot::StartFailure>() {
         return (f.kind.category(), None);
+    }
+    // A background job (dreaming, naming) or side question that got no answer, and a dreaming run's unreadable one.
+    if let Some(ended) = e.downcast_ref::<crate::chat::oneshot::JobEnded>() {
+        return (ended.category(), None);
+    }
+    if e.is::<crate::chat::memory::NoPlan>() {
+        return ("no_plan", None);
     }
     // A routine run's or workflow step's session setup ran past its time limit.
     if e.is::<crate::chat::work::SetupTimedOut>() {
@@ -866,6 +847,11 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         }
     }
     ("other", None)
+}
+
+/// What an agent's error answer is about: the adapter's own category, else [`reason_of`] its message.
+pub(super) fn agent_reason(rpc: &codync_agent::acp::RpcError) -> &str {
+    rpc.kind.as_deref().unwrap_or_else(|| reason_of(&rpc.message))
 }
 
 /// What an agent error without the adapter's own category is about, read from its message, which

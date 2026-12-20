@@ -83,6 +83,35 @@ try {
   git('rm', '-q', '--cached', '.env.production.example')
   rmSync(join(repo, '.env.production.example'))
 
+  // The analytics catalogue and the code that sends events stay in step, and `track` accepts every desktop event.
+  const catalogue = (rows) => `| Event | Sent by | When | Properties |\n|---|---|---|---|\n${rows.map((e) => `| \`${e}\` | x | y | z |\n`).join('')}\n## Screens\n\n| Screen | Where |\n|---|---|\n| \`chat\` | x |\n\n## Website\n\n\`download_clicked\` (\`platform\`)\n`
+  const senders = {
+    'host/src/analytics/event.rs': '            Self::HostStarted => "host_started",\n',
+    'host/src/analytics/reported.rs': 'pub enum Reported {\n    AppOpened {\n        at_login: Option<bool>,\n    },\n    PlanViewed {\n        version: u32,\n    },\n}\n',
+    'apps/desktop/src/shared/analytics.ts': "  | { event: 'app_opened' }\n  | { event: 'plan_viewed'; version: number }\n",
+    'apps/desktop/src/main/analytics.ts': "  send('host_setup_failed', analyticsId(), {})\n",
+    'apps/ios/Kit/Sources/CodyncKit/Analytics/AnalyticsEvent.swift': '        case .planViewed: "plan_viewed"\n        case .linkOpened(let link): "link_opened"\n',
+    'apps/android/app/src/main/kotlin/com/codync/android/AnalyticsEvent.kt': '    data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {\n',
+    'cloud/src/analytics.ts': '  | { event: "cloud_computer_woken"; outcome: WokenOutcome }\n',
+    'web/app/analytics.tsx': 'export function track(event: "download_clicked", props: { platform: Platform }): void;\n',
+  }
+  const catalogued = ['host_started', 'app_opened', 'plan_viewed', 'host_setup_failed', 'link_opened', 'cloud_computer_woken']
+  for (const [path, text] of Object.entries(senders)) write(path, text)
+  write('docs/reference/analytics-events.md', catalogue(catalogued))
+  const analytics = () => lint(repo).find(([check]) => check.name === 'analytics-catalogue')?.[1] ?? []
+  check(analytics().length === 0, `a catalogue in step passes: ${analytics()}`)
+  write('docs/reference/analytics-events.md', catalogue(catalogued.filter((e) => e !== 'link_opened')))
+  check(analytics().join() === 'docs/reference/analytics-events.md: no row for `link_opened`, which apps/ios/Kit/Sources/CodyncKit/Analytics/AnalyticsEvent.swift sends', `flags an event without a row: ${analytics()}`)
+  write('docs/reference/analytics-events.md', catalogue([...catalogued, 'gone_event']))
+  check(analytics().join() === 'docs/reference/analytics-events.md: `gone_event` has a row, but nothing sends it', `flags a row nothing sends: ${analytics()}`)
+  write('docs/reference/analytics-events.md', catalogue([...catalogued, 'plan_tab_opened']))
+  write('apps/desktop/src/shared/analytics.ts', `${senders['apps/desktop/src/shared/analytics.ts']}  | { event: 'plan_tab_opened'; outcome: 'shown' | 'no_tab' }\n`)
+  check(analytics().join() === "apps/desktop/src/shared/analytics.ts: `plan_tab_opened` isn't an `analytics::Reported` variant, so the host's `track` refuses it", `flags a desktop event track refuses: ${analytics()}`)
+  write('cloud/src/analytics.ts', 'export type CloudEvent = never\n')
+  check(analytics().includes('cloud/src/analytics.ts: no event names read; update its pattern in ANALYTICS_SENDERS'), `flags a sender whose names stop matching: ${analytics()}`)
+  for (const path of ['docs/reference/analytics-events.md', ...Object.keys(senders)]) rmSync(join(repo, path))
+  check(names().length === 0, `no catalogue, no check: ${names()}`)
+
   // A crate apps/screen-linux builds on inherits nothing from the host's workspace.
   for (const inherited of ['[lints]\nworkspace = true\n', 'serde = { workspace = true }\n']) {
     write('host/crates/computer/Cargo.toml', inherited)

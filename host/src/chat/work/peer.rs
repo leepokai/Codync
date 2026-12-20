@@ -432,6 +432,7 @@ mod tests {
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::team::control::access::Scope;
     use crate::chat::team::control::clients;
+    use crate::store::{Limit, LimitKey};
 
     /// `b1` with three threads at work, one task done, one waiting, a thread the user started, one an app started at
     /// Ask, a routine's run and a plan thread. Its threads run in a mode picked for them (Allow) unless `owner` has
@@ -768,6 +769,25 @@ mod tests {
         for _ in 0..30 {
             say(&hub, "thread-1", "b").expect("no cap");
         }
+    }
+
+    /// The brake on rounds counts the handoffs a thread's task came with, which its turn doesn't know of.
+    #[tokio::test]
+    async fn a_message_to_a_sibling_counts_the_rounds_its_task_came_with() {
+        let mut owner = bot("b1", "Mika", "/tmp");
+        owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
+        let hub = boxed(&owner);
+        let _told = hub.attach_bot_for_test("thread-2");
+        hub.team.start_turn("thread-1", 0);
+        let send = || {
+            let checked = say(&hub, "thread-1", "b").expect("the rules let it");
+            hand_over(&hub, &config(&hub, "b1"), &config(&hub, "thread-1"), "hi", &checked)
+        };
+        hub.work.carry("thread-1", 3);
+        send().expect("the fourth round");
+        hub.work.carry("thread-1", 4);
+        let refusal = send().expect_err("past the brake").to_string();
+        assert!(refusal.contains("4 rounds"), "{refusal}");
     }
 
     #[tokio::test]

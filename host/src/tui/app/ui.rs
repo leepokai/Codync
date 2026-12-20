@@ -453,6 +453,8 @@ pub struct Form {
     pub agent_compact_size: Option<u64>,
     /// Compact while idle; `None` where Codync doesn't summarize the bot's chats.
     pub idle_compaction: Option<super::AgentSwitch>,
+    /// What it runs: the agent's own compact command, or `None` for a new session with a summary.
+    pub idle_compaction_via: Option<String>,
     /// Keep the cache warm; `None` for an agent without keep-warm pings.
     pub cache_warming: Option<super::AgentSwitch>,
     pub color: usize,

@@ -12,14 +12,15 @@ private func sent(_ draft: BotDraft) throws -> [String: Any] {
 
 struct CacheSwitchTests {
     @Test func theCacheSettingsReadWhetherPresentNullOrAbsent() throws {
-        let set = try bot(#","idleCompaction":false,"idleCompactionFrom":"agent","cacheWarming":true,"cacheWarmingFrom":"agent""#)
+        let set = try bot(#","idleCompaction":false,"idleCompactionFrom":"agent","idleCompactionVia":"/compact","cacheWarming":true,"cacheWarmingFrom":"agent""#)
         #expect(set.idleCompaction == false)
         #expect(set.idleCompactionFrom == .agent)
+        #expect(set.idleCompactionVia == "/compact")
         #expect(set.cacheWarming == true)
         #expect(set.cacheWarmingFrom == .agent)
 
-        let null = try bot(#","idleCompaction":null,"idleCompactionFrom":null,"cacheWarming":null,"cacheWarmingFrom":null"#)
-        #expect(null.idleCompaction == nil && null.idleCompactionFrom == nil)
+        let null = try bot(#","idleCompaction":null,"idleCompactionFrom":null,"idleCompactionVia":null,"cacheWarming":null,"cacheWarmingFrom":null"#)
+        #expect(null.idleCompaction == nil && null.idleCompactionFrom == nil && null.idleCompactionVia == nil)
         #expect(null.cacheWarming == nil && null.cacheWarmingFrom == nil)
 
         let older = try bot("")
@@ -33,9 +34,9 @@ struct CacheSwitchTests {
     }
 
     @Test func theMenuShowsEachSwitchOnlyWhereTheHostOffersIt() throws {
-        let both = try bot(#","compaction":"off","idleCompaction":true,"cacheWarming":false"#)
+        let both = try bot(#","compaction":"off","idleCompaction":true,"idleCompactionVia":"/compact","cacheWarming":false"#)
         #expect(BotDraft(both).cacheSwitches(of: both) == [
-            CacheSwitch(kind: .idleCompaction, on: true, fromAgent: false),
+            CacheSwitch(kind: .idleCompaction, on: true, fromAgent: false, via: "/compact"),
             CacheSwitch(kind: .cacheWarming, on: false, fromAgent: false),
         ])
 
@@ -63,6 +64,20 @@ struct CacheSwitchTests {
         let body = try sent(draft)
         #expect(body["idleCompaction"] == nil, "an unrelated save never sends the agent's value back as Codync's")
         #expect(body["cacheWarming"] == nil)
+    }
+
+    @Test func compactWhileIdleSaysWhatRuns() throws {
+        let said = { (fields: String) throws -> String in
+            let saved = try bot(#","compaction":"off","cacheWarming":false"# + fields)
+            return try #require(BotDraft(saved).cacheSwitches(of: saved).first { $0.kind == .idleCompaction }).detail
+        }
+        #expect(try said(#","idleCompaction":true,"idleCompactionVia":"/compact""#) == "On · Codync runs {agent}'s own {command}")
+        #expect(try said(#","idleCompaction":true,"idleCompactionVia":null"#) == "On · a new session with a summary")
+        #expect(try said(#","idleCompaction":false,"idleCompactionVia":"/compact""#) == "Off")
+        #expect(try said(#","idleCompaction":true,"idleCompactionFrom":"agent","idleCompactionVia":"/compact""#) == "From your agent's settings")
+        let row = CacheSwitch(kind: .idleCompaction, on: true, fromAgent: false, via: "/compress")
+        #expect(L10n.fill(row.detail, ["agent": "Qwen Code", "command": row.via ?? ""]) == "On · Codync runs Qwen Code's own /compress",
+                "the command the agent lists")
     }
 
     @Test func turningASwitchSendsItAndShowsItBeforeTheHostAnswers() throws {

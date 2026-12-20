@@ -83,6 +83,7 @@ impl App {
             compaction_sizes: b.compaction_sizes.clone(),
             agent_compact_size: b.agent_compact_size,
             idle_compaction: b.idle_compaction,
+            idle_compaction_via: b.idle_compaction_via.clone(),
             cache_warming: b.cache_warming,
             color: COLORS.iter().position(|c| *c == b.color).unwrap_or(7),
             shape: SHAPES.iter().position(|s| *s == b.shape).unwrap_or(0),

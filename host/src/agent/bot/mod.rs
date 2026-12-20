@@ -307,6 +307,9 @@ pub(crate) struct Conn {
     /// Each live session's Fast mode option, as the agent last listed it.
     #[handoff(durable)]
     fast_options: HashMap<String, Value>,
+    /// The model each live session is on, as the agent last listed it.
+    #[handoff(durable)]
+    current_model: HashMap<String, String>,
     /// Each live session's modes, as the agent last listed them, and the sessions already switched to the bot's.
     #[handoff(durable)]
     modes: HashMap<String, codync_agent::modes::Modes>,
@@ -756,6 +759,7 @@ impl Actor {
             done.as_ref().is_ok_and(|r| r["stopReason"] == "end_turn") && unrecognized_end_turn;
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
+        let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()));
         if let Err(error) = &done
             && self.fall_back(error, done_tx).await
         {

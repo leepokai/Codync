@@ -97,6 +97,12 @@ impl Sandbox {
             }
         }
         self.writable = folders;
+        self.network_checked()
+    }
+
+    /// Its domains and local ports as they are saved, its folders left as they are: a folder that is gone since it was
+    /// added doesn't keep a domain from being taken off.
+    fn network_checked(mut self) -> Result<Self> {
         if self.domains.len() > MAX_DOMAINS {
             bail!("a bot's sandbox takes {MAX_DOMAINS} domains at most");
         }
@@ -400,14 +406,14 @@ pub(crate) fn set(hub: &Hub, id: &str, change: Change) -> Result<Value> {
         }
         let before = cfg.sandbox.clone();
         if change.writable.is_some() || change.domains.is_some() || change.local_ports.is_some() {
-            let now = cfg.sandbox;
-            cfg.sandbox = Sandbox {
+            let (now, folders) = (cfg.sandbox, change.writable.is_some());
+            let next = Sandbox {
                 writable: change.writable.unwrap_or(now.writable),
                 domains: change.domains.unwrap_or(now.domains),
                 local_ports: change.local_ports.unwrap_or(now.local_ports),
                 ..now
-            }
-            .checked()?;
+            };
+            cfg.sandbox = if folders { next.checked()? } else { next.network_checked()? };
         }
         if let Some(network) = change.network {
             if network != Network::Open
@@ -617,6 +623,18 @@ mod tests {
         assert_eq!(read(r#"{"hold": "codync", "isolateApps": false}"#).hold, Hold::Codync);
         let later = read(r#"{"hold": "somethingLater", "isolateApps": false}"#);
         assert_eq!((later.hold, later.isolate_apps), (Hold::Codync, true), "one it can't read holds the bot");
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_doesnt_keep_a_domain_from_being_changed() {
+        let gone = std::env::temp_dir().join(format!("codync-gone-{}", uuid::Uuid::new_v4()));
+        let with = |domains: &[&str]| Sandbox {
+            writable: vec![gone.to_string_lossy().into_owned()],
+            domains: domains.iter().map(|d| (*d).to_owned()).collect(),
+            ..Sandbox::default()
+        };
+        assert_eq!(with(&["A.com", "a.com"]).network_checked().expect("its domains alone").domains, ["a.com"]);
+        assert!(with(&["not a domain"]).network_checked().is_err());
     }
 
     #[test]

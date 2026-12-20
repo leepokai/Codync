@@ -1,4 +1,5 @@
 use super::*;
+use crate::prompt::Tag;
 use serde_json::json;
 
 fn vps(grants: &[&str], online: bool) -> Value {

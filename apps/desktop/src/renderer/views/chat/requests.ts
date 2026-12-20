@@ -23,6 +23,13 @@ export function permissionOptionLabel(o: PermissionOption, tr: (s: string) => st
   }
 }
 
+/** Whether an approval card asks to let another computer's bot use this computer (a `remoteGrant` stored action). */
+export const isGrantRequest = (data: { actionKind?: string }) => data.actionKind === 'remoteGrant'
+
+/** Label for an answer on a grant request's card: Allow or Decline (it is a grant, not a call to allow once). */
+export const grantOptionLabel = (o: PermissionOption, tr: (s: string) => string): string =>
+  tr(o.kind.startsWith('allow') ? 'Allow' : 'Decline')
+
 /** Label for a settled permission card: the chosen option's own name, or Codync's words for its kind when it has none. */
 export function permissionOutcomeLabel(
   status: string | undefined,

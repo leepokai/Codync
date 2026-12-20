@@ -13,11 +13,13 @@ mod notification;
 mod request;
 
 pub use candidate::{Candidate, Candidates, MAX_CANDIDATES};
-pub use notification::{Display, Notification, Refusal, Sample, SessionState, Status, StreamFailure};
+pub use notification::{
+    Display, Notification, Placement, PortalGrant, Refusal, Sample, SessionState, Status, StreamFailure,
+};
 pub use request::{
     Answer, Answered, Call, Close, CloseAll, Done, DriverCall, DriverTools, Encoding, FocusedField, FocusedFieldReply,
-    IceServer, Input, InputEvent, Modifier, MouseButton, OpenApp, Permission, PutCandidate, Request, RequestPermission,
-    Screenshot, ScreenshotReply, ToolList, Tune, UiTree, UiTreeReply,
+    IceServer, Input, InputEvent, Modifier, MouseButton, Permission, PutCandidate, Request, RequestPermission,
+    Screenshot, ScreenshotReply, ToolList, Tune,
 };
 
 /// Raised when a message changes in a way the other side can't read. A helper says its own in `status`; one that says

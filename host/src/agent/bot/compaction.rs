@@ -4,13 +4,14 @@
 
 use std::collections::HashMap;
 
+use super::cache_ttl::held;
 use super::fallback::context_window;
 use super::{Actor, Adapter, Conn, Done, Instructions, Queued};
 use crate::agent::fallback::login;
 use crate::analytics::{CompactBy, CompactionFailure};
 use crate::chat::{context, handoff, memory};
 use crate::store::{BotConfig, EntryKind, Lane, Store, now_ms};
-use codync_mem::compaction::{self as rules, CacheLife, Conversation, Decision, IdleCompaction, Threshold};
+use codync_mem::compaction::{self as rules, Conversation, Decision, IdleCompaction, Threshold};
 use serde_json::{Value, json};
 
 /// Context use below which a fall isn't read as a compaction: a short session has little to summarize.
@@ -35,6 +36,26 @@ pub(super) fn agent_compact_at(cfg: &BotConfig) -> Option<u64> {
     match cfg.compaction {
         Threshold::Tokens(n) => Some(n),
         _ => None,
+    }
+}
+
+/// The command Codync compacts the bot's chat with, as the apps show it (`idleCompactionVia`): Claude Code's and
+/// Codex's `/compact`, another agent's the one it lists for that; none where it lists none, and Codync starts a new
+/// session with a summary instead.
+pub(crate) fn compact_command(store: &Store, cfg: &BotConfig) -> Option<String> {
+    command_of(store, cfg, harness_adapter(&cfg.backend))
+}
+
+/// The command that makes agent `adapter` of bot `cfg` compact, without Claude's keep-list: Codex's `/compact` goes
+/// through `thread/compact/start`, another agent's is the one it lists for that, if any
+/// ([`codync_agent::compaction::command`]).
+fn command_of(store: &Store, cfg: &BotConfig, adapter: Adapter) -> Option<String> {
+    match adapter {
+        Adapter::Claude | Adapter::Codex => Some("/compact".into()),
+        Adapter::Other => {
+            let listed = super::commands::listed(store, cfg, &cfg.backend);
+            codync_agent::compaction::command(&cfg.backend, listed.iter().filter(|c| !c.skill).map(|c| c.name.as_str()))
+        }
     }
 }
 
@@ -115,33 +136,6 @@ impl Actor {
         }
     }
 
-    fn cache_life_key(&self) -> String {
-        format!("cache.life.{}", self.cfg.id)
-    }
-
-    /// How long the provider keeps this bot's prompts cached; for compaction, five minutes where it isn't known.
-    fn cache_life(&self) -> CacheLife {
-        self.known_cache_life().unwrap_or(CacheLife::FiveMinutes)
-    }
-
-    /// How long the provider keeps this bot's prompts cached, where the host knows: learned from its turns, or for
-    /// Claude from its sign-in (an hour on a subscription, five minutes on an API key).
-    pub(super) fn known_cache_life(&self) -> Option<CacheLife> {
-        if let Some(life) = self.hub.store.kv_get(&self.cache_life_key()).and_then(|v| serde_json::from_str(&v).ok()) {
-            return Some(life);
-        }
-        if self.adapter() != Adapter::Claude {
-            return None;
-        }
-        // The key its process starts with (saved for the agent, or its login profile's), or the host's own it
-        // inherits: on the default login only, a login profile's process starts without that one.
-        let (store, backend) = (&self.hub.store, self.cfg.backend.as_str());
-        let profile = crate::agent::login_profiles::of_bot(store, backend, &self.cfg);
-        let api_key = crate::agent::auth::launch_sets(store, backend, profile, "ANTHROPIC_API_KEY")
-            || (profile.is_none() && std::env::var_os("ANTHROPIC_API_KEY").is_some());
-        Some(if api_key { CacheLife::FiveMinutes } else { CacheLife::OneHour })
-    }
-
     /// An idle compaction can run in the agent running now: a stopped agent isn't started again for one, nor an adopted
     /// one replaced (the next turn takes a new process).
     fn compacts_here(&self) -> bool {
@@ -155,12 +149,12 @@ impl Actor {
         let c = self.conversation(sid);
         c.last_turn != 0
             && self.compacts_here()
-            && rules::idle_compaction_ahead(&c, self.threshold(), self.idle_compaction(), self.cache_life(), now_ms())
+            && rules::idle_compaction_ahead(&c, self.threshold(), self.idle_compaction(), self.held_ttl(), now_ms())
     }
 
     /// The bot's own chat, not a room or a workflow step: the conversation the user comes
     /// back to, and the only one compacted ahead of time.
-    fn in_main_chat(&self) -> bool {
+    pub(super) fn in_main_chat(&self) -> bool {
         self.lane.chat == self.cfg.id
             && self.active_group.is_none()
             && self.active_workflow.is_none()
@@ -176,32 +170,19 @@ impl Actor {
     /// The command that makes the agent compact, with the keep-list where it takes one; for another agent, the one it
     /// lists for that, if any ([`codync_agent::compaction::command`]).
     fn compact_command(&self) -> Option<String> {
-        match self.adapter() {
-            Adapter::Claude => Some(format!("/compact {}", context::keep_list())),
-            Adapter::Codex => Some("/compact".into()),
-            Adapter::Other => {
-                let listed = super::commands::listed(&self.hub.store, &self.cfg, &self.cfg.backend);
-                codync_agent::compaction::command(
-                    &self.cfg.backend,
-                    listed.iter().filter(|c| !c.skill).map(|c| c.name.as_str()),
-                )
-            }
-        }
+        let adapter = self.adapter();
+        let command = command_of(&self.hub.store, &self.cfg, adapter)?;
+        Some(if adapter == Adapter::Claude { format!("{command} {}", context::keep_list()) } else { command })
     }
 
     fn threshold(&self) -> Threshold {
         threshold(&self.hub.store, &self.cfg, self.conn.as_ref().map(Conn::adapter))
     }
 
-    /// What the user's own agent config sets for the agent's idle compaction (`agent::idle_compaction`).
-    pub(super) fn idle_own(&self) -> Option<bool> {
-        crate::agent::idle_compaction::own(&self.hub.store, &self.cfg)
-    }
-
     /// The user's *Compact while idle*, read off the bot as saved: a fallback agent doesn't change it.
     fn idle_compaction(&self) -> IdleCompaction {
-        // Off where the agent's own does it, or the user turned it off (`agent::idle_compaction`).
-        if crate::agent::idle_compaction::codync_compacts(&self.hub.store, &self.cfg) {
+        // The user's switch, or what their own agent config sets (`agent::idle_compaction`).
+        if crate::agent::idle_compaction::on(&self.hub.store, &self.cfg) {
             IdleCompaction::On
         } else {
             IdleCompaction::Off
@@ -288,6 +269,8 @@ impl Actor {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
         }
         crate::remote_work::notice::compacted(&self.hub.store, &self.cfg.id, &sid);
+        crate::market::told::compacted(&self.hub.store, &self.cfg.id, &sid);
+        super::opened_servers::compacted(&self.hub.store, &self.cfg.id, &sid);
         if self.conn.as_ref().is_some_and(|c| c.instructions() == Instructions::FirstMessage) {
             self.profile_resend.insert(sid.clone());
         }
@@ -324,6 +307,17 @@ impl Actor {
     pub(super) fn after_turn(&mut self, done: &Done) {
         let compacting = self.settle_compaction(done);
         self.settle_summary(done);
+        // The compaction turn itself is no turn of the conversation: its usage says nothing of the cache's TTL.
+        let ttl = match (done, &self.turn_session) {
+            (Ok(answer), Some(sid)) if compacting.is_none() && self.in_main_chat() => {
+                let (sid, c) = (sid.clone(), self.conversation(sid));
+                // The pause before this turn: from the last one's end to this one's start (none on a session's first).
+                let started = self.hub.runtime(&self.id()).started_at;
+                let pause = started.filter(|_| c.last_turn != 0).map(|at| at - c.last_turn);
+                Some(self.learn_ttl(&sid, answer, pause, c.compactions))
+            }
+            _ => None,
+        };
         if let Ok(answer) = done
             && answer["usage"].is_object()
         {
@@ -335,6 +329,8 @@ impl Actor {
                 cached_read = usage["cachedReadTokens"].as_u64().unwrap_or(0),
                 cached_write = usage["cachedWriteTokens"].as_u64().unwrap_or(0),
                 input = usage["inputTokens"].as_u64().unwrap_or(0),
+                life_min = ttl.map(|t| t.warm_for / 60_000),
+                source = ttl.map(|t| t.source.as_str()),
                 "turn usage"
             );
         }
@@ -355,12 +351,6 @@ impl Actor {
         if compacting.is_some() {
             self.save_conversation(&sid, &c);
             return;
-        }
-        if let Ok(answer) = done
-            && let Some(life) = learned_life(answer, now - c.last_turn)
-            && let Err(error) = self.hub.store.kv_set(&self.cache_life_key(), &json!(life).to_string())
-        {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the cache's life");
         }
         if c.rollover_declined
             && let Err(error) = self.hub.store.kv_set(&long_kept_key(&self.cfg.id), &sid)
@@ -440,12 +430,14 @@ impl Actor {
             return;
         }
         let now = now_ms();
-        let life = self.cache_life();
+        let ttl = self.cache_ttl();
         let at = self.threshold();
-        if self.compacts_here() && rules::while_idle(&c, at, self.idle_compaction(), life, now) == Decision::Compact {
+        if self.compacts_here()
+            && rules::while_idle(&c, at, self.idle_compaction(), held(ttl), now) == Decision::Compact
+        {
             self.queue.push_back(Queued::Compact { idle: true });
-        } else if rules::rollover_due(&c, at, life, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
-            let reason = if now - c.last_turn >= life.ms() { handoff::Reason::Cold } else { handoff::Reason::Away };
+        } else if rules::rollover_due(&c, at, ttl, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
+            let reason = if ttl.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
             self.draft_handoff(&sid, reason);
         }
     }
@@ -469,7 +461,7 @@ impl Actor {
         let Some(sid) = &self.session_id else { return };
         let Some((card, _)) = handoff::pending(&self.hub.store, &self.cfg.id) else { return };
         let (c, at, now) = (self.conversation(sid), self.threshold(), now_ms());
-        if !rules::rollover_due(&c, at, self.cache_life(), now)
+        if !rules::rollover_due(&c, at, self.cache_ttl(), now)
             && self.rollover_reason(rules::at_turn_end(&c, at, now)).is_none()
         {
             handoff::withdraw(&self.hub, &self.cfg.id, &card);
@@ -506,7 +498,7 @@ impl Actor {
         // Decided when it was queued; another turn or a change of the setting may have come first.
         let (mut c, at, now) = (self.conversation(&sid), self.threshold(), now_ms());
         let due = if idle {
-            rules::while_idle(&c, at, self.idle_compaction(), self.cache_life(), now)
+            rules::while_idle(&c, at, self.idle_compaction(), self.held_ttl(), now)
         } else {
             rules::at_turn_end(&c, at, now)
         };
@@ -539,10 +531,10 @@ impl Actor {
             && handoff::pending(&self.hub.store, &self.cfg.id).is_none()
         {
             let c = self.settle_kept(&sid);
-            let life = self.cache_life();
-            if rules::rollover_due(&c, self.threshold(), life, now_ms()) {
+            let ttl = self.cache_ttl();
+            if rules::rollover_due(&c, self.threshold(), ttl, now_ms()) {
                 let reason =
-                    if now_ms() - c.last_turn >= life.ms() { handoff::Reason::Cold } else { handoff::Reason::Away };
+                    if ttl.cold(now_ms() - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
                 self.draft_handoff(&sid, reason);
             }
         }
@@ -551,14 +543,6 @@ impl Actor {
         self.forget_session();
         Some(text)
     }
-}
-
-/// What a turn's prompt usage says about the cache's life, `gap_ms` after the previous turn.
-fn learned_life(answer: &Value, gap_ms: i64) -> Option<CacheLife> {
-    let usage = &answer["usage"];
-    let read = usage["cachedReadTokens"].as_u64()?;
-    let input = read + usage["cachedWriteTokens"].as_u64().unwrap_or(0) + usage["inputTokens"].as_u64().unwrap_or(0);
-    CacheLife::observed(gap_ms, read, input)
 }
 
 /// Applies one `usage_update` to a session's last reading and says whether it reads as a compaction. A stream's first
@@ -587,6 +571,7 @@ fn summary_missing(adapter: Adapter, notice: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codync_mem::cache_ttl::{CacheTtl, Source};
 
     #[test]
     fn only_claudes_compaction_is_missing_a_summary_it_never_sent() {
@@ -642,16 +627,8 @@ mod tests {
             "any agent that told its window"
         );
         let cold = Conversation { used: 150_000, size: 1_000_000, last_turn: 1, ..Conversation::default() };
-        assert!(!rules::rollover_due(&cold, threshold(&store, &cfg, None), CacheLife::FiveMinutes, 2 * 3_600_000));
+        let five = CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Usage);
+        assert!(!rules::rollover_due(&cold, threshold(&store, &cfg, None), five, 2 * 3_600_000));
         std::fs::remove_file(&path).ok();
-    }
-
-    #[test]
-    fn a_turn_after_a_pause_tells_the_cache_life() {
-        let warm = json!({"usage": {"inputTokens": 2, "cachedReadTokens": 40_000, "cachedWriteTokens": 300}});
-        assert_eq!(learned_life(&warm, 20 * 60_000), Some(CacheLife::OneHour));
-        let cold = json!({"usage": {"inputTokens": 2, "cachedReadTokens": 0, "cachedWriteTokens": 40_000}});
-        assert_eq!(learned_life(&cold, 20 * 60_000), Some(CacheLife::FiveMinutes));
-        assert_eq!(learned_life(&json!({"stopReason": "end_turn"}), 20 * 60_000), None, "no usage reported");
     }
 }

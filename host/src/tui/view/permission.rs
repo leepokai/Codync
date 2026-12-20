@@ -177,14 +177,33 @@ pub(super) fn tool_title(data: &serde_json::Value) -> Option<&str> {
     data["tool"]["title"].as_str().or_else(|| data["title"].as_str())
 }
 
+/// A call's title as every row shows it: in the app's language (`fallback` when it has none), and for one of the
+/// `remote` tools, the computer it worked on beside it (`Read a file · vps`).
+pub(super) fn shown_tool_title(data: &serde_json::Value, fallback: &str) -> String {
+    let title = tr(tool_title(data).unwrap_or(fallback)).into_owned();
+    match remote_computer(data) {
+        Some(computer) => format!("{title} · {computer}"),
+        None => title,
+    }
+}
+
+/// The computer a call of the `remote` server names (`input.computer`).
+fn remote_computer(data: &serde_json::Value) -> Option<&str> {
+    let remote = data["tool"]["server"] == "remote";
+    remote.then(|| data["input"]["computer"].as_str()).flatten().filter(|c| !c.trim().is_empty())
+}
+
 pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, width: usize) {
     let t = theme();
+    if e.is_grant_request() {
+        return grant_card(out, app, e, width);
+    }
     let home = app.home.as_str();
     // The option whose answer is on its way: it spins, the others dim.
     let answering = app.answering.get(&e.id);
     let bw = width.saturating_sub(1).max(20);
     let inner = bw.saturating_sub(4);
-    let title = tr(tool_title(&e.data).unwrap_or("Use a tool"));
+    let title = shown_tool_title(&e.data, "Use a tool");
     let template = tr("{name} wants to: {title}");
     let room = inner.saturating_sub(w(&fill(&template, &[("name", &b.name), ("title", "")])) + 4);
     let head = format!(" ◆ {} ", fill(&template, &[("name", &b.name), ("title", &truncate(&title, room))]));
@@ -265,9 +284,39 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
     card_foot(out, bw);
 }
 
+/// Another computer's bot asking to use this computer: who asks for what, a line for what each grant gives, then
+/// `a` Allow and `d` Decline. Nothing is granted until someone answers here.
+fn grant_card(out: &mut Built, app: &App, e: &Entry, width: usize) {
+    let t = theme();
+    let answering = app.answering.get(&e.id);
+    let bw = width.saturating_sub(1).max(20);
+    let inner = bw.saturating_sub(4);
+    card_head(out, &format!(" ◆ {} ", tr("Other computers")), bw);
+    let title = e.data["title"].as_str().unwrap_or_default().to_owned();
+    for l in md::wrap(&[Span::styled(title, t.bold)], inner, &[], &[]) {
+        card_row(out, l.spans, inner);
+    }
+    let detail = e.data["detail"].as_str().unwrap_or_default();
+    for l in md::wrap(&[Span::styled(detail.to_owned(), t.secondary)], inner, &[], &[]) {
+        card_row(out, l.spans, inner);
+    }
+    card_row(out, vec![], inner);
+    for (id, _, kind) in e.options() {
+        let (key, label) = if kind.starts_with("allow") { ("a", "Allow") } else { ("d", "Decline") };
+        let key = format!(" {} ", if answering == Some(&id) { spin(app) } else { key });
+        let style = if answering.is_some_and(|a| *a != id) { t.dim.patch(t.btn) } else { t.text.patch(t.btn) };
+        let content =
+            vec![Span::styled(key, style.add_modifier(Modifier::BOLD)), Span::styled(format!("{} ", tr(label)), style)];
+        let li = out.lines.len();
+        card_row(out, content, inner);
+        out.buttons.push((li, 3, u(inner), Click::Option { entry: e.id.clone(), option: id }));
+    }
+    card_foot(out, bw);
+}
+
 pub(super) fn decided_line(out: &mut Built, e: &Entry) {
     let t = theme();
-    let title = tr(tool_title(&e.data).unwrap_or("Use a tool"));
+    let title = shown_tool_title(&e.data, "Use a tool");
     let sel = e.data["selected"].as_str();
     let chosen = sel.and_then(|s| e.options().into_iter().find(|o| o.0 == s));
     let (g, gs, what) = match (e.data["status"].as_str(), chosen) {
@@ -291,6 +340,47 @@ pub(super) fn decided_line(out: &mut Built, e: &Entry) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_remote_tool_names_the_computer_it_worked_on() {
+        use serde_json::json;
+        let remote = json!({"tool": {"server": "remote", "title": "Run a command"}, "input": {"computer": "vps"}});
+        assert_eq!(shown_tool_title(&remote, "Tool"), "Run a command · vps");
+        let local = json!({"tool": {"server": "chat", "title": "Add a task"}, "input": {"computer": "vps"}});
+        assert_eq!(shown_tool_title(&local, "Tool"), "Add a task", "only the remote tools name a computer");
+        assert_eq!(shown_tool_title(&json!({}), "Tool"), "Tool");
+    }
+
+    /// Another computer's bot asking for a grant here (`actionKind: remoteGrant`): its own card, with what it asks,
+    /// what each grant gives, and `a` Allow / `d` Decline.
+    #[tokio::test]
+    async fn a_grant_request_card_shows_what_it_asks_and_allow_or_decline() {
+        use serde_json::json;
+        let app = crate::tui::app::test_app();
+        let bot = Bot::parse(&json!({"id": "lead", "name": "Lead"})).expect("a bot with an id parses");
+        let card = |action_kind: &str| {
+            let data = json!({"title": "lead on laptop asks to use this computer: files, shell", "toolKind": "other",
+                "command": null, "diffs": [], "action": "a1", "actionKind": action_kind, "status": "pending",
+                "detail": "Files: reads and changes files in /srv/app.\nShell: runs commands on this computer as you.",
+                "options": [{"optionId": "allow", "name": "", "kind": "allow_once"},
+                            {"optionId": "deny", "name": "", "kind": "reject_once"}]});
+            let entry = json!({"id": "p", "botId": "lead", "seq": 1, "kind": "permission", "data": data});
+            let (_, e) = Entry::parse(&entry).expect("an entry parses");
+            let mut out = Built::default();
+            permission_card(&mut out, &app, &e, &bot, 60);
+            (out.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"), out.buttons.len())
+        };
+        let (text, buttons) = card("remoteGrant");
+        for want in
+            ["Other computers", "asks to use this computer", "/srv/app", "runs commands", " a Allow", " d Decline"]
+        {
+            assert!(text.contains(want), "{want}: {text}");
+        }
+        assert!(!text.contains("wants to") && !text.contains("say why"), "{text}");
+        assert_eq!(buttons, 2);
+        let (other, _) = card("devServer");
+        assert!(other.contains("Lead wants to"), "another action's card stays an approval: {other}");
+    }
 
     #[test]
     fn option_keys_use_letters_then_digits() {

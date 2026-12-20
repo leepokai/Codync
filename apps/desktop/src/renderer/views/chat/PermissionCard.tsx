@@ -8,10 +8,10 @@ import './permission-card.css'
 import { useTr } from '../../lib/use-language'
 import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
-import { permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams } from './requests'
+import { grantOptionLabel, isGrantRequest, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams } from './requests'
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
-import { runMark, toolParams, toolTitle } from './tool-labels'
+import { runMark, toolComputer, toolParams, toolTitle } from './tool-labels'
 
 
 /** What the agent wants, from the tool's kind (also the notch island's headline). */
@@ -76,7 +76,9 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   const detail = requestDetail(d.detail)
   const options = sortedOptions(d.options ?? [])
   const cwd = d.cwd ? ` · ${d.cwd.split('/').filter(Boolean).pop() ?? d.cwd}` : ''
-  const where = fill(tr('Runs on {name}{path}'), { name: hostName, path: cwd })
+  // A remote tool runs on the computer it names, not this one.
+  const remote = toolComputer(d)
+  const where = fill(tr('Runs on {name}{path}'), remote ? { name: remote, path: '' } : { name: hostName, path: cwd })
   const settledParams = toolParams(d) ?? requestParams(detail)
   // Settled, there is nothing to answer: no card, one line that opens to where it ran and what it asked with.
   if (!pending) {
@@ -101,6 +103,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
       </div>
     )
   }
+  if (isGrantRequest(d)) return <GrantCard entry={entry} answering={answering} respond={respond} />
   const { name, source, literal } = requestWords(d, tr)
   const params = toolParams(d) ?? requestParams(detail)
   const shownParams = expanded ? params : params?.slice(0, 4)
@@ -146,21 +149,57 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           </VStack>
         </Reveal>
         {/* The answers as the choice card's numbered rows: allow before deny, once before always. */}
-        <VStack gap={2} className="decision-options">
-          {options.map((o, i) => (
-            <button
-              key={o.optionId}
-              className={answering === null || answering === o.optionId ? 'decision-option approval-answer' : 'decision-option approval-answer dimmed'}
-              disabled={answering !== null}
-              onClick={() => respond(o.optionId)}
-            >
-              <OptionBadge>{answering === o.optionId ? <Spinner size={12} /> : i + 1}</OptionBadge>
-              <Text size="body" tone="text" className="decision-option-label">{permissionOptionLabel(o, trNow)}</Text>
-            </button>
-          ))}
-        </VStack>
+        <AnswerRows options={options} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, trNow)} />
       </VStack>
     </div>
+  )
+}
+
+/**
+ * Another computer's bot asking to use this computer (a `remoteGrant` stored action): who asks for what, a line for
+ * what each grant gives, then Allow and Decline. Nothing is granted until someone answers here.
+ */
+function GrantCard({ entry, answering, respond }: { entry: Entry; answering: string | null; respond: (option: string | null) => void }) {
+  const tr = useTr()
+  const d = entry.data
+  return (
+    <div className="agent-inset">
+      <VStack gap={12} className="permission-card approval-card">
+        <VStack gap={8}>
+          <HStack gap={6}>
+            <Icon name="desktopcomputer" size={12} color="var(--secondary)" />
+            <Text size="caption" tone="secondary" truncate grow>{tr('Other computers')}</Text>
+          </HStack>
+          <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">{d.title ?? ''}</Text>
+          {d.detail ? <Text as="div" size="caption" tone="secondary" className="selectable grant-card-lines">{d.detail}</Text> : null}
+        </VStack>
+        <AnswerRows options={sortedOptions(d.options ?? [])} answering={answering} respond={respond} label={(o) => grantOptionLabel(o, trNow)} />
+      </VStack>
+    </div>
+  )
+}
+
+/** An approval's answers as the choice card's numbered rows; the one being sent spins, the others dim. */
+function AnswerRows({ options, answering, respond, label }: {
+  options: PermissionOption[]
+  answering: string | null
+  respond: (option: string | null) => void
+  label: (o: PermissionOption) => string
+}) {
+  return (
+    <VStack gap={2} className="decision-options">
+      {options.map((o, i) => (
+        <button
+          key={o.optionId}
+          className={answering === null || answering === o.optionId ? 'decision-option approval-answer' : 'decision-option approval-answer dimmed'}
+          disabled={answering !== null}
+          onClick={() => respond(o.optionId)}
+        >
+          <OptionBadge>{answering === o.optionId ? <Spinner size={12} /> : i + 1}</OptionBadge>
+          <Text size="body" tone="text" className="decision-option-label">{label(o)}</Text>
+        </button>
+      ))}
+    </VStack>
   )
 }
 

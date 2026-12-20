@@ -21,13 +21,11 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 /// Claude's `_meta`: the bot's instructions appended to Claude Code's own system prompt, and its options. The
 /// per-session parts of Claude Code's prompt (working directory, git status) move to the first message, so a
 /// bot's chat, groups and routines share one cached system prompt.
-/// `idle_own`: whether the user's own settings turn Claude Code's idle compaction on or off; where they don't, it is
-/// turned off, since Codync compacts the idle chat itself (`agent::idle_compaction`).
-pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str, idle_own: Option<bool>) -> Value {
+/// Claude Code's own idle compaction stays off, whatever the user's settings say: Codync compacts the idle chat
+/// itself, through its `/compact` (`agent::idle_compaction`).
+pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
     let mut options = claude_options(cfg, sandboxed);
-    if idle_own.is_none() {
-        codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
-    }
+    codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
     acp::claude::session_meta(system, &options)
 }
 
@@ -797,6 +795,17 @@ mod tests {
                 .unwrap();
         assert_eq!(claude_options(&cfg, true)["settings"]["sandbox"]["enabled"], false, "an app's thread too");
         assert!(claude_options(&cfg, false)["settings"].get("sandbox").is_none(), "the user's setting outside");
+    }
+
+    #[test]
+    fn claude_codes_own_idle_compaction_is_always_off_in_codyncs_launch() {
+        // Even where the user's own settings turn it on: Codync runs its `/compact` for them instead.
+        let cfg: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app", "idleCompaction": true}),
+        )
+        .unwrap();
+        let meta = claude_meta(&cfg, false, "system");
+        assert_eq!(meta["claudeCode"]["options"]["settings"]["idleCompaction"], false);
     }
 
     #[test]

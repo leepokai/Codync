@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cacheSwitches, compactionLabel, compactionMenu, compactionTooltip, compactionValue, fitSize, parseTypedSize, type CacheSwitchPatch } from './compaction-options.ts'
+import { cacheSwitches, compactionLabel, compactionMenu, compactionTooltip, compactionValue, fitSize, parseTypedSize, switchDetail, type CacheSwitchPatch } from './compaction-options.ts'
 
 const million = { min: 50_000, max: 960_000, step: 10_000, presets: [100_000, 200_000, 300_000] }
 
@@ -50,22 +50,22 @@ test("the panel's footer shows the value alone: Auto as the agent's own size whe
   assert.deepEqual(compactionValue('nearLimit', 400_000), { title: 'Near the limit', verbatim: false })
 })
 
-const fields = { idleCompaction: null, idleCompactionFrom: null, cacheWarming: null, cacheWarmingFrom: null } as const
+const fields = { idleCompaction: null, idleCompactionFrom: null, idleCompactionVia: null, cacheWarming: null, cacheWarmingFrom: null } as const
 
 test('a bot from a host without the switches keeps the menu as it was', () => {
-  const switches = cacheSwitches(fields, () => {})
+  const switches = cacheSwitches(fields, () => {}, 'Claude Code')
   assert.deepEqual(switches, { idle: null, warm: null })
   assert.deepEqual(compactionMenu('off', million, () => {}, () => {}, switches).map((m) => m.title), ['Auto (default)', 'Early', 'Near the limit', 'Set a size'])
 })
 
 test('the switches follow the threshold after a divider, checked when on, and send their own field flipped', () => {
   const sent: CacheSwitchPatch[] = []
-  const switches = cacheSwitches({ ...fields, idleCompaction: true, cacheWarming: false }, (p) => sent.push(p))
+  const switches = cacheSwitches({ ...fields, idleCompaction: true, idleCompactionVia: '/compact', cacheWarming: false }, (p) => sent.push(p), 'Claude Code')
   const menu = compactionMenu('off', million, () => {}, () => {}, switches)
   const rows = menu.slice(4)
   assert.deepEqual(rows.map((m) => m.title), ['Compact while idle', 'Keep the cache warm'])
   assert.deepEqual(rows.map((m) => [m.selected, m.disabled, m.divider ?? false]), [[true, false, true], [false, false, false]])
-  assert.match(rows[0].detail ?? '', /^Recommended\. /)
+  assert.equal(rows[0].detail, "On · Codync runs Claude Code's own /compact")
   assert.match(rows[1].detail ?? '', /^Recommended off\. /)
   rows.forEach((r) => r.action?.())
   assert.deepEqual(sent, [{ idleCompaction: false }, { cacheWarming: true }])
@@ -73,7 +73,7 @@ test('the switches follow the threshold after a divider, checked when on, and se
 
 test('a switch the agent\'s own settings decide is read-only and sends nothing', () => {
   const sent: CacheSwitchPatch[] = []
-  const switches = cacheSwitches({ idleCompaction: false, idleCompactionFrom: 'agent', cacheWarming: null, cacheWarmingFrom: 'agent' }, (p) => sent.push(p))
+  const switches = cacheSwitches({ idleCompaction: false, idleCompactionFrom: 'agent', idleCompactionVia: '/compact', cacheWarming: null, cacheWarmingFrom: 'agent' }, (p) => sent.push(p), 'Claude Code')
   assert.deepEqual(switches.warm?.on, null, 'the agent\'s state unknown')
   const rows = compactionMenu('early', null, () => {}, () => {}, switches).filter((m) => m.title === 'Compact while idle' || m.title === 'Keep the cache warm')
   assert.deepEqual(rows.map((m) => [m.selected, m.disabled, m.detail]), [[false, true, "From your agent's settings"], [false, true, "From your agent's settings"]])
@@ -82,7 +82,7 @@ test('a switch the agent\'s own settings decide is read-only and sends nothing',
 })
 
 test('with only the cache switch, the menu is that row under the setting\'s name and the chip reads Auto', () => {
-  const switches = cacheSwitches({ ...fields, cacheWarming: true }, () => {})
+  const switches = cacheSwitches({ ...fields, cacheWarming: true }, () => {}, 'Claude Code')
   assert.equal(switches.idle, null)
   const menu = compactionMenu(null, null, () => {}, () => {}, switches)
   assert.deepEqual(menu.map((m) => [m.title, m.heading, m.divider ?? false, m.selected]), [['Keep the cache warm', 'Summarize long chats', false, true]])
@@ -92,7 +92,28 @@ test('with only the cache switch, the menu is that row under the setting\'s name
 })
 
 test('the tooltip names each switch\'s state after the threshold', () => {
-  const switches = cacheSwitches({ idleCompaction: false, idleCompactionFrom: null, cacheWarming: null, cacheWarmingFrom: 'agent' }, () => {})
+  const switches = cacheSwitches({ idleCompaction: false, idleCompactionFrom: null, idleCompactionVia: '/compact', cacheWarming: null, cacheWarmingFrom: 'agent' }, () => {}, 'Claude Code')
   const lines = compactionTooltip('Early', true, switches, (t) => t).split('\n')
   assert.deepEqual([lines[0], ...lines.slice(2)], ['Summarize long chats: Early', 'Compact while idle: Off', "Keep the cache warm: From your agent's settings"])
+})
+
+test('compact while idle says what runs: the agent\'s own command, a new session, or off', () => {
+  const idle = (on: boolean, via: string | null, from: 'agent' | null = null) =>
+    cacheSwitches({ ...fields, idleCompaction: on, idleCompactionFrom: from, idleCompactionVia: via }, () => {}, 'OpenCode').idle
+  const said = (on: boolean, via: string | null, from: 'agent' | null = null) => {
+    const s = idle(on, via, from)
+    assert.ok(s)
+    return switchDetail(s, (t) => t)
+  }
+  assert.equal(said(true, '/compact'), "On · Codync runs OpenCode's own /compact")
+  assert.equal(said(true, '/compress'), "On · Codync runs OpenCode's own /compress", 'the command the agent lists')
+  assert.equal(said(true, null), 'On · a new session with a summary')
+  assert.equal(said(false, '/compact'), 'Off')
+  assert.equal(said(true, '/compact', 'agent'), "From your agent's settings", 'read-only where the agent\'s config decides')
+  const zh = (t: string) => ({ "On · Codync runs {agent}'s own {command}": '開 · Codync 執行 {agent} 自己的 {command}' } as Record<string, string>)[t] ?? t
+  const s = idle(true, '/compact')
+  assert.ok(s)
+  assert.equal(switchDetail(s, zh), '開 · Codync 執行 OpenCode 自己的 /compact', 'translated, then filled')
+  const tip = compactionTooltip('Early', true, { idle: s, warm: null }, (t) => t).split('\n')
+  assert.equal(tip[2], "Compact while idle: On · Codync runs OpenCode's own /compact")
 })

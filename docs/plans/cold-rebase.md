@@ -10,7 +10,7 @@ action, the rebase, run by one condition: the bot at rest, something to fold, an
 
 | Term | Meaning |
 |---|---|
-| **warm patch** | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory index, profile, computers, connectors, settings) reaches the agent only as a note appended at the start of its next turn. A note is one `<warm_patch kind="…">` element built by `host/src/prompt`. The system prompt and tool list stay byte for byte as the cache holds them. |
+| **warm patch** | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory index, profile, computers, connectors, settings) reaches the agent only as a note with its next message: memory, memory switches, computers and connectors before the message, the profile and the instructions after it. A note is one `<warm_patch kind="…">` element built by `host/src/prompt`. The system prompt and tool list stay byte for byte as the cache holds them. |
 | **rebase** | The one action that rebuilds what was fixed at session start: always the same sequence: the agent's own compaction (its compact command, `codync_agent::compaction::command`) with everything old unchanged, then the agent stopped and started with the latest system prompt, Codync instructions and MCP server set, resuming the session, and the next message carrying the latest instructions marked as replacing; for an agent with no compact command, a new session seeded with a summary (Codync's carry). The warm patches since are folded in, and the session's ledgers are reset to the new opening. The same for every agent. |
 | **rebase condition** | When the rebase runs: the bot at rest, something to fold (a warm patch other than memory, or a context past the idle-compaction size), and the cache about to expire (past `warm_for` minus five minutes) or already gone (past `cold_after`). Checked whenever its inputs change, and run at the first moment it holds: before the cache expires where the bot sits idle, else before the next turn. It replaces idle compaction. |
 | **cache expiry** | When the provider drops the cached prefix: the session's last model call plus the TTL of what that call wrote ([live TTL](#live-ttl)). A hit refreshes the TTL on every provider that documents one, so the last call counts, not the first. |
@@ -19,9 +19,10 @@ These go into the shared names table ([file structure](../architecture/file-stru
 
 ## Sources this plan relies on
 
-- [Idle stop and the prompt cache](idle-and-prompt-cache.md): the idle stop (`host/src/agent/bot/lifecycle.rs`), the
-  background-work hold (`host/src/agent/bot/background_work.rs`), and idle compaction (`host/src/agent/bot/compaction.rs`,
-  `codync_mem::compaction::while_idle`), which the rebase replaces.
+- [Idle stop and the prompt cache](idle-and-prompt-cache.md): `CacheTtl` (`host/crates/memory/src/cache_ttl.rs`, which
+  replaced `CacheLife`), `Actor::cache_ttl` (`host/src/agent/bot/cache_ttl.rs`), the idle stop
+  (`host/src/agent/bot/lifecycle.rs`), the background-work hold (`host/src/agent/bot/background_work.rs`), and idle
+  compaction (`host/src/agent/bot/compaction.rs`, `codync_mem::compaction::while_idle`), which the rebase replaces.
 - `codync_agent::compaction::command` (the agent's compact command: `/compact`, `/compress` or `/summarize` from the
   commands it lists, Kilo's unlisted `/compact`; Claude Code's and Codex's through their native adapters) and
   `agent::fallback::carry` (the summary a new session is seeded with).
@@ -73,8 +74,8 @@ rebase runs, and `mark_applied` is set only then.
 Every change to what a session opened with goes one way: appended while the cache is warm, folded in by the rebase
 when one condition holds. One check, one code path.
 
-1. **Warm patch, always first.** Every change since the session's opening that it hasn't heard goes in front of the
-   next message as `<warm_patch>` elements, one per kind. The prompt and tool list stay as the session opened with
+1. **Warm patch, always first.** Every change since the session's opening that it hasn't heard goes with the next
+   message as `<warm_patch>` elements, one per kind: memory, memory switches, computers and connectors before the message, the profile and the instructions after it. The prompt and tool list stay as the session opened with
    them.
 2. **Rebase when all three hold:**
    - the bot is [at rest](#at-rest);
@@ -114,7 +115,8 @@ A warm reopen (the agent stopped by its idle stop while the cache still holds, w
 sends the server set the session opened with, not the current one: names, commands and arguments as recorded, with
 ports and tokens filled in fresh. Today it sends `mcp_servers()` as it is now, so any drift (a connector, `.mcp.json`
 edited on disk, a renamed clash) lands on the first warm reopen and costs a cache write on agents that load tools
-upfront.
+upfront. A server the session opened with that is gone by the reopen (a connector paused or turned off) changes its
+tool list whatever is sent, so that reopen sends the current set, which becomes its record.
 
 **Cold** means the [cache expiry](#live-ttl) has passed: now ≥ the session's last model call + `cold_after`. A cache
 already lost another way also counts as cold: a model switch, fast mode on or off, an agent upgrade. An unknown
@@ -322,11 +324,12 @@ The rule, the idle stop, idle compaction and rollover all key off one per-sessio
   that gap. One that wrote its context in full lowers `cold_after` to it only when its prefix was the one the last
   turn sent (no rebase, tool, server, model or compaction change in between, by the session's prefix fingerprint):
   a changed prefix writes in full whatever the TTL;
-- `source`: `usage` (the turn's own usage says what it wrote), `limits` (the account's state says), `setting` (what
-  the agent was started with: `CLAUDE_CODE_PROMPT_CACHE_TTL`, `PI_CACHE_RETENTION`, Qwen's `cacheRetention`,
-  OpenCode's `cache.ttl`, Codex's `prompt_cache_ttl`), `default` (the provider's documented default for the model),
-  `observed` (`CacheLife::observed`, as today), `bound` (the longest the provider documents keeping anything, where it
-  documents one: 24 hours for OpenAI's extended retention and Gemini's implicit cache), or unknown;
+- `source` (**built**, `codync_mem::cache_ttl::Source`): `usage` (the turn's own usage says what it wrote), `limits`
+  (the account's state says), `setting` (Claude Code's `FORCE_PROMPT_CACHING_5M`, `CLAUDE_CODE_PROMPT_CACHE_TTL`,
+  `ENABLE_PROMPT_CACHING_1H`; pi's `PI_CACHE_RETENTION`, Qwen's `cacheRetention` and OpenCode's `cache.ttl` depend on
+  the model the user picked, and Codex's `prompt_cache_ttl` is internal, set by nothing, so those are learned from
+  turns instead), `default` (the provider's documented range, its longest as `cold_after`: Codex 30 minutes to a
+  day, Kimi five minutes, Claude Code by its sign-in), `observed` (learned from turns), or `unknown`;
 - `last_call`: the end of the session's last model call (its last turn's end), which a hit or write refreshes.
 
 The expiry the [words](#words) name is `last_call + cold_after`: past it, the cache is gone. Per session, not per bot, since a thread, a group chat and the chat each have their own
@@ -347,13 +350,17 @@ prefix. Each signal, best first:
    ([Claude Code prompt caching](https://code.claude.com/docs/en/prompt-caching)). It moves `life` to `FiveMinutes`
    as soon as it arrives, before the turn's usage confirms it (unverified: that `isUsingOverage` lines up exactly
    with the five-minute TTL). No other agent's account state was found to say this.
-3. **The agent's setting**, read from what Codync starts it with (its environment and config), where the agent lets
-   the TTL be set. Codync sets none of them ([idle and prompt cache, open question 7](idle-and-prompt-cache.md#open-questions)).
+3. **The agent's setting**, read from what Codync starts it with (its environment), where the agent lets the TTL be
+   set and it doesn't depend on the model (Claude Code's, above). Codync sets none of them ([idle and prompt cache, open question 7](idle-and-prompt-cache.md#open-questions)).
 4. **The provider's default for the model**: OpenAI GPT-5.6+ at least 30 minutes (Codex sends no TTL), Anthropic's
    ephemeral marker without a `ttl` five minutes (OpenCode, Kilo, goose, Cline, pi, Vibe on Claude), CodeBuddy's own
-   models an hour, Junie's default OpenAI model 24 h, Kimi five minutes ([every agent](#every-agent)).
+   models an hour, Junie's default OpenAI model 24 h, Kimi five minutes ([every agent](#every-agent)). Built where the agent's provider is fixed (Codex, Kimi; Claude Code by its sign-in): where it follows the model the user picks (the Anthropic-marker agents, CodeBuddy, Junie), the session learns it from its turns.
 5. **Observed** (today's rule, from turns 6–55 minutes apart): for agents that report cache reads, where nothing
-   above applies (Copilot, Amp, Droid, Mistral Vibe, Qoder, MiniMax, Cortex, Poolside, Devin).
+   above applies (Copilot, Amp, Droid, Mistral Vibe, Qoder, MiniMax, Cortex, Poolside, Devin). The gap is the pause
+   before the turn (the last turn's end to this one's start); a session's first turn has none and teaches only what
+   its usage says. Limit: a turn's usage sums its model calls, so a turn whose first call found the cache gone and
+   whose later calls read what it rewrote can still count as mostly read, raising `warm_for` to that pause; only
+   per-call usage would settle it, and no agent reports that over ACP.
 6. **Bound**, where the provider documents a longest life (24 hours: OpenAI's extended retention, Gemini's implicit
    cache). Otherwise `cold_after` stays unknown: Cursor, Auggie, Kiro, Doubao and Grok report no cache figures and
    document no TTL, and DeepSeek's disk cache can last days. An unknown `cold_after` is never a guess: the rebase
@@ -382,7 +389,8 @@ Consumers:
   starts over only once the cache is surely gone), falling back to today's five minutes where nothing is known, as
   now. Both move from the per-bot `cache.life.<bot>` to the per-session record, and the old key goes (no legacy key
   kept).
-- **Turn usage log** (`turn usage` in `host.log`) adds `life` and `source`.
+- **Turn usage log** (**built**: `turn usage` in `host.log`) adds `life_min` (the session's `warm_for` after the
+  turn, in minutes) and `source`, in the bot's own chat.
 
 ## Analytics
 
@@ -444,12 +452,30 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
 2. **Live TTL**: Claude's adapter passes `cache_creation` on (`cacheWrites`), and Codex's keeps
    `cacheWriteInputTokens`. The overage signal, the per-session record with its two bounds and its sources per
    agent. Its consumers: idle stop, idle compaction, rollover. Analytics. `codync-mem` raised.
-3. **What the switch says**: the *Compact while idle* row says what runs: "On · Codync runs <agent>'s own /compact"
-   (or "a new session with a summary"), "Off", and "From your agent's settings" where the user's own config decides
-   ([settings](#compact-while-idle)), on every client and the website.
-4. **Warm patch**: `Tag::WarmPatch` and `PatchKind`, the existing notes moved onto it, ledgers for computers and
-   connectors (sharing the shape with the remote thread's `computers`), and a warm reopen sending the server set
-   the session opened with.
+3. **Built: what the switch says**: the *Compact while idle* row says what runs: "On · Codync runs <agent>'s own
+   /compact" (or "a new session with a summary"), "Off", and "From your agent's settings" where the user's own config
+   decides ([settings](#compact-while-idle)), on every client and the website, from the bot's `idleCompactionVia`;
+   the agents' self-triggered idle compaction kept off in Codync's launch even where the user turned it on (their
+   value is the switch's, run through the agent's own command). What stands is on [context and memory](../features/context-and-memory.md#compaction-and-rollover-hostsrcagentbotcompactionrs-rules-in-codync_memcompaction).
+4. **Built: warm patch**: `Tag::WarmPatch` and `PatchKind`, the existing notes moved onto it (`<memory_update>`,
+   `<agent_profile_update>` and the `codync_note kind="instructions"` resend are gone; the words inside are the
+   same, and each note kept its place before or after the message), ledgers for computers and connectors
+   (`market::told`: what the session opened with, what it heard since), a warm reopen sending the server set the
+   session opened with (`agent::bot::opened_servers`, `context.servers.<bot>.<session>`), and decision 1 for
+   connectors in `Cmd::Reconfigure` and `Cmd::RefreshTools` (`agent::bot::tools_change`: turned off or asked for,
+   now; turned on or back, now on an agent that defers its tools or once the cache is cold, else a warm patch).
+   Analytics: `warm_patch`, `turn_finished` `patches`. Left for phase 5: `settings` (named, never sent: rows 15, 16
+   and 18 still restart), the other tool rows "as 7" (computer use, team management, project links, Codync's
+   memory, Composio) still restart at once, and a project server's own command and arguments after `--` are read
+   from its `.mcp.json` on a warm reopen (recording them could keep its secrets). Until the rebase lands, every
+   compaction of a session (Codync's or the agent's own) brings what waits: before its next turn, a session whose
+   recorded server set differs from the current one restarts into the same session with the current set
+   (`Actor::servers_after_compaction`, marked by `opened_servers::compacted`); the summary already rewrote the
+   history, so that reopen is cheap, and the recorded set becomes the current one; while the agent runs work in
+   the background (a dev server, a command), which a restart would end, it waits for a turn after that work is done
+   (`restart_when_free`). A connector turned on for an
+   upfront agent while warm therefore says "its tools arrive after this conversation is next summarized", and they
+   do. The rebase absorbs this step.
 5. **Rebase**: the one sequence (`context::rebase`: compact in the session as it opened, stop, start with the current
    launch settings and resume by `session/resume` first, the next message's replacing `<bot_profile>`; or a fresh
    session with the summary), its one condition checked on every input (the idle tick, turn, background

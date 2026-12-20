@@ -68,7 +68,7 @@ design turns on:
   behaves exactly like the CLI's. So for Claude the intent is "stopping doesn't cost the cache", to be confirmed on
   the adapter Codync runs (open question 1).
 - **Codync's own part** is built to hold: the opening is frozen per session and memory changes arrive as a
-  `<memory_update>` on the next message ([context and memory](../features/context-and-memory.md)), so a resume
+  `<warm_patch kind="memory">` on the next message ([context and memory](../features/context-and-memory.md)), so a resume
   doesn't change what Codync put in the prefix.
 - **Codex** keeps its own rollout and resends it on resume; whether the instructions it rebuilds match byte for byte
   is unknown.
@@ -166,16 +166,16 @@ a warm one as a write the size of the new message.
 - **Idle stop by cache** (`agent/bot/lifecycle.rs`, `idle_stop`): a bot's own agent stops once every session sat
   unused, from its last turn's end, for: 10 minutes when its reopened session reads the cache
   (`codync_agent::acp::Adapter::resume_reads_cache`, Claude only so far; `IdleTimer::ResumeWarm`); else its cache
-  life plus 5 minutes (10 or 65 minutes; `CacheLife` learned from turns, or Claude's from its sign-in;
-  `IdleTimer::CacheLife`); else 30 minutes (`IdleTimer::Fixed`, also every thread's agent). Every hold stays: nothing
+  TTL's lower bound plus 5 minutes, that bound capped at an hour (the live TTL, `codync_mem::cache_ttl::CacheTtl`,
+  when it is exact or learned: [live TTL](cold-rebase.md#live-ttl); `IdleTimer::CacheLife`); else 30 minutes (`IdleTimer::Fixed`, also every thread's agent). Every hold stays: nothing
   runs, waits or is queued, sessions that can't reopen, detached background work. Reported background work that ends
   restarts the count, and a thread whose task still works at its stop, in no phase, is asked for its report instead
   ([phases](../features/work.md#phases-and-whose-move-it-is)). `CODYNC_IDLE_STOP_SECS` shortens the fixed 30
   minutes (and checks every second) for tests.
 - **Compact before stopping** (`codync_mem::compaction::idle_compaction_ahead`, `lifecycle.rs`): an agent whose chat
-  still has an idle compaction ahead (on a one-hour cache with *Compact while idle* on: over 100k under Auto or Early,
-  past the trigger under Near the limit or a set size) waits past its stop until
-  that compaction runs five minutes before the cache expires, as before, then stops. It is tried once per stretch of
+  still has an idle compaction ahead (on a cache kept at least 30 minutes with *Compact while idle* on: over 100k under
+  Auto or Early, past the trigger under Near the limit or a set size) waits past its stop until
+  that compaction runs five minutes before the TTL's lower bound (at most an hour) ends, then stops. It is tried once per stretch of
   idle (`idle_compacted` is set when it starts, so a failed one isn't queued again every minute) and only in the agent
   still running (`tend_idle`): never in a stopped one, nor in an adopted one, which a new process replaces on its next
   turn. The compaction turn doesn't reset the stop's clock (`turn.rs`; the session isn't loaded again for it), so the agent stops at its next check. Compacting at the 10-minute stop

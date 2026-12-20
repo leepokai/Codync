@@ -27,7 +27,7 @@ sessions, say), "This bot" has a second switch, "Codync's memory" (`codyncMemory
 
 | | Codync's memory (default) | The harness's memory only |
 |---|---|---|
-| Memory in the instructions and `<memory_update>` notices | Yes | None, including "About you" |
+| Memory in the instructions and `<warm_patch kind="memory">` notices | Yes | None, including "About you" |
 | Memory tools (the `memory` MCP server) | All | None; a stray call is refused |
 | Memory folders in `additionalDirectories` | Yes | No |
 | Dreaming and the daily time review | Yes | Skipped |

@@ -126,6 +126,9 @@ export interface Bot {
   idleCompaction: boolean | null
   /** `agent` where the user's own agent config decides `idleCompaction`: shown, not changed here. */
   idleCompactionFrom: SettingSource | null
+  /** What *Compact while idle* runs: the agent's own compact command (`/compact`), or null where it has none and
+   *  Codync starts a new session with a summary. */
+  idleCompactionVia: string | null
   /** *Keep the cache warm*: the agent's own keep-warm pings; null where the agent sends none, or (with
    *  `cacheWarmingFrom` set) where its own config's state is unknown. */
   cacheWarming: boolean | null
@@ -270,6 +273,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     agentCompactSize: raw.agentCompactSize ?? null,
     idleCompaction: raw.idleCompaction ?? null,
     idleCompactionFrom: raw.idleCompactionFrom === 'agent' ? 'agent' : null,
+    idleCompactionVia: typeof raw.idleCompactionVia === 'string' ? raw.idleCompactionVia : null,
     cacheWarming: raw.cacheWarming ?? null,
     cacheWarmingFrom: raw.cacheWarmingFrom === 'agent' ? 'agent' : null,
     memoryRev: raw.memoryRev ?? 0,
@@ -699,6 +703,9 @@ export interface EntryData {
   forUser?: { message?: string }
   /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
   askedAgain?: boolean
+  /** permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
+   * asks to use this one); absent for an agent's request, and from a host that doesn't say. */
+  actionKind?: string
   command?: string
   detail?: string
   cwd?: string
@@ -944,6 +951,18 @@ export interface ScreenDisplay {
   main: boolean
 }
 
+/** Whether bots can use a computer, or people view its screen, and why not. */
+export interface ScreenCapability {
+  feature: 'computerUse' | 'remoteScreen'
+  level: 'full' | 'partial' | 'unsupported'
+  /** What bots act through: the computer-use driver, or GNOME's and KDE's portal. */
+  backend?: 'driver' | 'portal'
+  /** The host's name for it; one this app doesn't know shows no explanation. */
+  reason?: string
+  /** The package or version `reason` is about. */
+  detail?: string
+}
+
 export interface ScreenState {
   /** The helper's display name in operating-system permission settings. */
   permissionApp?: string
@@ -955,8 +974,12 @@ export interface ScreenState {
   displays: ScreenDisplay[]
   userControl: boolean
   agentBot?: string | null
+  /** Who `agentBot` is, for one that isn't a bot here (another computer's: "lead on laptop"); null from older hosts. */
+  agentName?: string | null
   /** Bots with computer use can act here (Windows: always; elsewhere Remote screen is on). */
   computerUse: boolean
+  /** What this computer can do and why not; empty from a host that doesn't say. */
+  capabilities: ScreenCapability[]
   viewers: number
 }
 
@@ -972,7 +995,9 @@ export function normalizeScreen(raw: Partial<ScreenState> | undefined | null): S
     displays: raw.displays ?? [],
     userControl: raw.userControl ?? false,
     agentBot: raw.agentBot ?? null,
+    agentName: raw.agentName ?? null,
     computerUse: raw.computerUse ?? false,
+    capabilities: raw.capabilities ?? [],
     viewers: raw.viewers ?? 0,
   }
 }

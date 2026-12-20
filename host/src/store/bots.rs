@@ -155,20 +155,28 @@ impl Store {
             [format!("fallback.*.{id}"), format!("fallback.*.{id}.*")],
         )?;
         // ponytail: snapshots of replaced sessions stay until the bot goes; prune by session if kv grows.
+        // With the servers each session opened with and what it knows of its connectors (`opened_servers`,
+        // `market::told`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2",
-            [format!("context.{id}.*"), format!("context.epoch.{id}.*")],
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k GLOB ?3 OR k GLOB ?4 OR k GLOB ?5",
+            [
+                format!("context.{id}.*"),
+                format!("context.epoch.{id}.*"),
+                format!("context.servers.{id}.*"),
+                format!("context.compacted.{id}.*"),
+                format!("connectors.*.{id}.*"),
+            ],
         )?;
-        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, cache
-        // life and the session kept over a long card (`agent::bot::compaction`).
+        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, its
+        // sessions' cache TTLs and the session kept over a long card (`agent::bot::compaction`, `cache_ttl`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k = ?5 OR k = ?6",
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k GLOB ?5 OR k = ?6",
             [
                 format!("compaction.{id}.*"),
                 format!("compaction.summary.{id}.*"),
                 format!("context.window.{id}"),
                 format!("compaction.own.{id}"),
-                format!("cache.life.{id}"),
+                format!("cache.{id}.*"),
                 format!("compaction.longKept.{id}"),
             ],
         )?;
@@ -533,13 +541,14 @@ mod tests {
             "compaction.summary.b1.s1",
             "context.window.b1",
             "compaction.own.b1",
-            "cache.life.b1",
+            "cache.b1.s1",
             "compaction.longKept.b1",
         ];
         for k in compaction {
             s.kv_set(k, "1").unwrap();
         }
         s.kv_set("context.window.b10", "1").unwrap();
+        s.kv_set("cache.b10.s1", "1").unwrap();
         s.insert_entry(&Lane::main("b1"), EntryKind::Agent, 3, &reply).unwrap();
         assert_eq!(s.totals().unread, 1);
         s.delete_bot("b1").unwrap();
@@ -547,6 +556,7 @@ mod tests {
         assert_eq!((s.kv_get("fallback.session.b1.codex"), s.kv_get("fallback.on.b1")), (None, None));
         assert!(compaction.iter().all(|k| s.kv_get(k).is_none()), "its compaction records");
         assert!(s.kv_get("context.window.b10").is_some(), "another bot's window");
+        assert!(s.kv_get("cache.b10.s1").is_some(), "another bot's cache TTL");
         assert!(s.kv_get("fallback.on.b10").is_some(), "another bot's");
         assert!(s.insert_entry(&Lane::main("b1"), EntryKind::Notice, 3, &reply).is_err());
         s.save_bot(&cfg).unwrap();

@@ -83,6 +83,7 @@ impl App {
             compaction_sizes: b.compaction_sizes.clone(),
             agent_compact_size: b.agent_compact_size,
             idle_compaction: b.idle_compaction,
+            idle_compaction_via: b.idle_compaction_via.clone(),
             cache_warming: b.cache_warming,
             color: COLORS.iter().position(|c| *c == b.color).unwrap_or(7),
             shape: SHAPES.iter().position(|s| *s == b.shape).unwrap_or(0),
@@ -327,7 +328,10 @@ impl App {
                     Field::CacheWarming => f.cache_warming = f.cache_warming.map(AgentSwitch::toggled),
                     Field::Notify => f.notify = !f.notify,
                     Field::NotifyLevel => f.notification_level = super::notify_level::step(f.notification_level, d),
-                    Field::Computer => f.computer = !f.computer,
+                    // One this computer can't do at all only turns off.
+                    Field::Computer => {
+                        f.computer = !f.computer && !crate::tui::view::computer_access::impossible(&self.screen);
+                    }
                     Field::Team => f.manage_team = f.manage_team.map(|on| !on),
                     Field::AgentMessaging => f.agent_messaging = f.agent_messaging.map(|on| !on),
                     Field::Network => f.offered_to_network = f.offered_to_network.map(|on| !on),
@@ -558,6 +562,23 @@ mod tests {
         assert_eq!(f.changes()["pauseNearLimitPercent"], 85);
         let f = (0..4).fold(f, |f, _| press(f, KeyCode::Right));
         assert_eq!(f.changes()["pauseNearLimitPercent"], 95, "stops at the top");
+    }
+
+    #[tokio::test]
+    async fn use_the_computer_only_turns_off_where_the_computer_cant_do_it() {
+        let mut app = test_app();
+        app.screen =
+            json!({"capabilities": [{"feature": "computerUse", "level": "unsupported", "reason": "noDisplay"}]});
+        for (on, after) in [(false, false), (true, false)] {
+            let bot = json!({"id": "b", "backend": "claude", "computer": on});
+            app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+            app.selected = Some("b".into());
+            app.edit_bot();
+            let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+            f.field = FIELDS.iter().position(|x| *x == Field::Computer).expect("the field");
+            let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else { panic!("stays") };
+            assert_eq!(f.computer, after);
+        }
     }
 
     #[tokio::test]

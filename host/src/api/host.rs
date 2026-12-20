@@ -318,6 +318,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                     crate::agent::auth::set_env(&hub.store, backend, vars).await?
                 }
             };
+            if method != "agentAuth" {
+                crate::agent::fallback::given_keys(hub, backend, None);
+            }
             // Chats that asked the user to sign in get their messages answered now.
             if status["signedIn"] == true {
                 crate::market::agent_sign_in::agent_signed_in(hub, backend)?;

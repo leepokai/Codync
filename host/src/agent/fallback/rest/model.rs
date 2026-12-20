@@ -46,7 +46,7 @@ pub fn clear_model(store: &Store, login: &str, model: &str) {
 }
 
 /// Ends the rests of models whose provider refused them (`Reason::ProviderAuth`) on the logins `is` picks out: the user
-/// signed in there, which may have given the provider its key. Those logins.
+/// gave the agent a key or signed in there (`fallback::given_keys`). Those logins.
 pub fn clear_refused(store: &Store, is: impl Fn(&str) -> bool) -> Vec<String> {
     let mut logins = Vec::new();
     for key in store.kv_prefix(PREFIX) {

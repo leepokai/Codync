@@ -39,7 +39,9 @@ test("a provider's refusal moves the turn on without signing OpenCode out", asyn
     await expect(chat.locator('.request-card')).toHaveCount(0)
     expect(await signInCards(page, refused)).toBe(0)
     const { bot } = await api<{ bot: Bot }>(page, 'updateBot', { id: refused })
-    expect(bot.resting?.map((r) => [r.model, r.reason])).toEqual([[`gateway/glm-${stamp}`, 'providerAuth']])
+    // Only models rest, not the login; an earlier run's may still be listed.
+    expect(bot.resting).toContainEqual(expect.objectContaining({ model: `gateway/glm-${stamp}`, reason: 'providerAuth' }))
+    expect(bot.resting?.filter((r) => !r.model)).toEqual([])
     const panel = await openDetails(page, 'Settings')
     await expect(panel.getByText(/^Using Codex /)).toHaveText("Using Codex while OpenCode can't answer")
     await page.screenshot({ path: 'test-results/fallback-provider-refused.png' })

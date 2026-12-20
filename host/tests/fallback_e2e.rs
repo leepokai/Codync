@@ -647,6 +647,8 @@ async fn one_providers_refusal_rests_its_model_and_not_the_login() {
     host.reply(&other, "Hello").await;
     let reply = wait_for(&host, &other, "reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
     assert_eq!(reply["data"]["text"], "primary answered", "a bot on another provider stays on OpenCode");
+    let resting = bot_value(&host, &refused).await["resting"].clone();
+    assert_eq!(resting[0]["reason"], "providerAuth", "OpenCode being signed in says nothing of that provider's key");
 
     // With no other agent to try, the failure names the provider.
     host.call("updateBot", json!({"id": refused, "fallbacks": []})).await;

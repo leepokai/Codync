@@ -308,7 +308,7 @@ pub(crate) struct Conn {
     #[handoff(durable)]
     fast_options: HashMap<String, Value>,
     /// The model each live session is on, as the agent last listed it.
-    #[handoff(derived = "the bot's own model, until the agent lists its options again")]
+    #[handoff(durable)]
     current_model: HashMap<String, String>,
     /// Each live session's modes, as the agent last listed them, and the sessions already switched to the bot's.
     #[handoff(durable)]

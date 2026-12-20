@@ -296,7 +296,7 @@ const mcp = {
     if (!/done: memory read/u.test(answer.reply ?? "")) throw new Error(`the call didn't bring the memory back: ${answer.reply}`);
     // Each agent titles the call its own way: the host still shows it as Codync's own (host/src/agent/bot/own_tool.rs).
     const own = entries.some((e) => e.kind === "tool" && e.data.tool?.server === "memory" && e.data.tool.name === "read_memory");
-    if (!own) throw new Error(`the host didn't read the call as Codync's read_memory: ${JSON.stringify({ title: tool.data.title, id: tool.data.toolCallId, input: tool.data.input })}`);
+    if (!own) throw new Error(`the host didn't read the call as Codync's read_memory: ${JSON.stringify(entries.filter((e) => e.kind === "tool").map(({ data }) => ({ title: data.title, id: data.toolCallId, input: data.input })))}`);
     return `${tool.data.title ?? "read_memory"} ${tool.data.status}`;
   },
 };

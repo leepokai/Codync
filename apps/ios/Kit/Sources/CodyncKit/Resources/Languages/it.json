@@ -2794,8 +2794,6 @@
   "Answer held to {level}": "Risposta con «{level}»",
   "Waiting for another thread": "In attesa di un altro thread",
   "Waiting for another bot": "In attesa di un altro bot",
-  "Limit messages between threads": "Limita i messaggi tra thread",
-  "One task's thread can't send the bot's other threads more than this many messages.": "Il thread di un’attività non può inviare agli altri thread del bot più di questo numero di messaggi.",
   "Limit waiting tasks": "Limita le attività in attesa",
   "The bot can't add more tasks to its box while this many wait to start.": "Il bot non può aggiungere altre attività finché ne aspettano questo numero.",
   "Limit follow-ups in a row": "Limita i follow-up di fila",
@@ -3001,8 +2999,8 @@
   "m permissions · v Fast · c summarize": "m permessi · v Veloce · c riassumi",
   "Waiting for you": "In attesa di te",
   "Didn't complete": "Non completato",
-  "Limit bot-to-bot rounds": "Limita i passaggi tra bot",
-  "How many times bots can pass a request back and forth before it stops.": "Quante volte i bot possono rimpallarsi una richiesta prima che si fermi.",
+  "Limit conversation rounds": "Limita i turni di conversazione",
+  "How many times bots and threads, here or on other computers, can pass messages on in a row before one more to this bot stops.": "Quante volte bot e thread, qui o su altri computer, possono passarsi messaggi di fila prima che il successivo a questo bot si fermi.",
   "From conversation {name}": "Dalla conversazione {name}",
   "{used} of {cap}": "{used} di {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "Le righe che elimini vengono dimenticate: né il bot né Dreaming le riscriveranno.",
@@ -3137,5 +3135,10 @@
   "Folders on {computer}": "Cartelle su {computer}",
   "No folders on this computer yet.": "Ancora nessuna cartella su questo computer.",
   "Ended": "Terminato",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ aggiungi · ↓ scegli una cartella dell'elenco · → aprila · esc indietro"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ aggiungi · ↓ scegli una cartella dell'elenco · → aprila · esc indietro",
+  "Sandbox": "Sandbox",
+  "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.": "I suoi comandi possono modificare solo le sue cartelle su {computer}; le tue credenziali e i dati di Codync restano nascosti.",
+  "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.": "Disattivata: i suoi comandi raggiungono tutto ciò che raggiunge l'utente di {computer}, dati di Codync compresi, quindi i limiti delle cartelle non valgono più.",
+  "{computer} can't run the sandbox: its commands run as its user, without one.": "{computer} non può eseguire la sandbox: i suoi comandi vengono eseguiti come il suo utente, senza sandbox.",
+  "Not held on {computer}: {reason}": "Non coperto su {computer}: {reason}"
 }

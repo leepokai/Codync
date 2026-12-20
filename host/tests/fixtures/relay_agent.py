@@ -13,11 +13,12 @@ exists, it streams the same chunk in the middle of a reply discussing the bug an
 While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.
 While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34) ends a turn whose model request
 failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
-Sessions load (`<name>-s<n>`) unless `<name>.noload` exists; while `<name>.commands` exists, a new session lists the
+Sessions resume (`<name>-s<n>`) unless `<name>.noload` exists; while `<name>.commands` exists, a new session lists the
 agent's `/review` command. It takes any model but `missing` (`session/set_model`); while `<name>.limit.<model>`
 exists, a prompt on that model reports that model's own weekly limit used up (Claude's adapter's `_claude/rateLimit`,
 the login's other windows with room) and fails with the usage-limit error. Every request goes to
 `<name>.jsonl` in its folder. While `<name>.nostart` exists, it quits as it starts, saying it needs signing in.
+Initialization waits while `<name>.hold-init` exists, then fails if `<name>.fail-init` exists.
 While `<name>.unreachable` exists, every prompt fails the way Claude's adapter (0.114) reports an API it can't reach:
 the network down, or a firewall in the way. While `<name>.authtext` exists, every prompt fails with an internal error
 whose text alone says it's about signing in (no ACP code, no category)."""
@@ -68,7 +69,7 @@ for line in sys.stdin:
             time.sleep(0.01)
         if os.path.exists(f"{NAME}.fail-init"):
             sys.exit(1)
-        # Both ways to reopen a session, like codex-acp; only `session/load` is answered, as the host should prefer it.
+        # Both ways to reopen a session, like codex-acp; only `session/resume` is answered, as the host should prefer it.
         capabilities = {"loadSession": True, "sessionCapabilities": {"resume": {}}}
         send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": capabilities}})
     elif method == "session/new":
@@ -77,9 +78,9 @@ for line in sys.stdin:
         if os.path.exists(f"{NAME}.commands"):
             commands = [{"name": "review", "description": "Review the changes"}]
             update(f"{NAME}-s{sessions}", {"sessionUpdate": "available_commands_update", "availableCommands": commands})
-    elif method == "session/load" and os.path.exists(f"{NAME}.noload"):
+    elif method == "session/resume" and os.path.exists(f"{NAME}.noload"):
         send({"id": message["id"], "error": {"code": -32603, "message": "Internal error: session not found"}})
-    elif method == "session/load" or (method == "session/set_model" and params.get("modelId") != "missing"):
+    elif method == "session/resume" or (method == "session/set_model" and params.get("modelId") != "missing"):
         if method == "session/set_model":
             model = params.get("modelId")
         send({"id": message["id"], "result": {}})

@@ -474,6 +474,7 @@ impl Actor {
                 Change::Folder => Carried::Move,
                 Change::Model => Carried::Model,
                 Change::Rewind => Carried::Rewind,
+                Change::Rebase => Carried::Rebase,
             };
             let (text, history) = self.recap_text(from, from_session, room, change)?;
             (kind, room, text, history)
@@ -674,7 +675,7 @@ impl Actor {
             };
             // Its streamed text is flushed first, so the summary holds its last note; a tool still open reads
             // "didn't finish" there, before `close_attempt` marks it failed.
-            self.end_seg(false);
+            self.close_seg();
             let done = self.so_far();
             let done_bytes = done.as_ref().map_or(0, String::len);
             crate::analytics::agent_fell_back(&self.hub, &agent, on_profile, reason, kind, done_bytes);

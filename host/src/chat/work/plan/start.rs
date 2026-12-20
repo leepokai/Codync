@@ -206,7 +206,7 @@ fn answer_start(hub: &Arc<Hub>, bot: &str, task: &Task, card: &Entry, choice: &s
 fn answer_open(hub: &Arc<Hub>, card: &Entry, choice: &str) -> Result<Value> {
     let cfg = hub.store.bot(&card.bot_id)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let mut data = card.data.clone();
-    decision::mark_answered(&mut data, choice, None);
+    decision::mark_answered(&mut data, choice);
     hub.set_entry(&card.id, &data);
     if choice != OPEN {
         return Ok(json!({"choice": choice}));
@@ -231,7 +231,7 @@ fn close(hub: &Hub, bot: &str, task_id: &str, card: &Entry, choice: Option<&str>
             return Ok(false);
         }
         match choice {
-            Some(choice) => decision::mark_answered(&mut current.data, choice, None),
+            Some(choice) => decision::mark_answered(&mut current.data, choice),
             None => decision::mark_expired(&mut current.data, "the plan moved on"),
         }
         Ok(true)

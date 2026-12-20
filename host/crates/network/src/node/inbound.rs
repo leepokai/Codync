@@ -86,14 +86,14 @@ impl Inner {
         // It answers, so letters that waited for it can go.
         self.clone().flush(peer);
         match request {
-            Request::Hello { roster: theirs, agents } => {
+            Request::Hello { roster: theirs, offer } => {
                 if let Err(e) = self.merge(&theirs) {
                     tracing::warn!(error = format!("{e:#}"), "couldn't save the roster");
                 }
-                self.saw(peer, Some(agents));
-                Response::Hello { roster: self.roster().unwrap_or(roster), agents: self.offered() }
+                self.saw(peer, Some(offer));
+                Response::Hello { roster: self.roster().unwrap_or(roster), offer: self.offer() }
             }
-            Request::Deliver { envelope } => self.take(peer, envelope).await,
+            Request::Deliver { envelope } | Request::DeliverHeld { envelope } => self.take(peer, envelope).await,
             Request::Cancel { id } => {
                 self.cancel_call(peer, &id);
                 Response::Stored
@@ -151,7 +151,8 @@ impl Inner {
         // An answer too: it is text from that computer like a request. An answer the app keeps for a
         // session that asked (its mailbox) is only read, like an answer to the app's own agents.
         let held_by_app = reach == Reach::App || (answers && reach.by_app());
-        if access.is_ceiling() && !held_by_app {
+        // The level the sender's turn was held to travels with the letter: it can only make the work stricter.
+        if access.max(envelope.carried()).is_ceiling() && !held_by_app {
             return refuse(format!(
                 "{} can't be held to asking its user, so it doesn't take messages from {}@{}",
                 envelope.to,
@@ -163,7 +164,7 @@ impl Inner {
         let meta = envelope.meta.as_ref().map(ToString::to_string).unwrap_or_default();
         // Two answers to two different letters may well say the same thing ("Done.").
         let said = digest(&[&envelope.body, &meta, envelope.reply_to.as_deref().unwrap_or_default()]);
-        if let Err(reason) = locked(&self.guard).admit(pair.clone(), envelope.hops, said, Instant::now()) {
+        if let Err(reason) = locked(&self.guard).admit(pair.clone(), said, Instant::now()) {
             return refuse(reason);
         }
         // An answer that says how the request ended (`meta`) is the last one past the rules.
@@ -227,7 +228,7 @@ impl Inner {
         let welcome = Response::Welcome { roster: roster.clone() };
         self.save(roster)?;
         drop(guard);
-        self.saw(peer, Some(Vec::new()));
+        self.saw(peer, Some(wire::Offer { agents: Vec::new(), edition: None }));
         tracing::info!(peer = %peer.fmt_short(), "a computer joined the network");
         self.clone().hello_all();
         Ok(welcome)

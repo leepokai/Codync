@@ -301,7 +301,7 @@ async fn a_chain_from_one_model_to_another_on_a_login_keeps_its_session_and_pass
     assert!(prompts(&host, &bot, "standin").is_empty(), "the next login isn't asked");
     let opened = requests(&host, &bot, "primary", "session/new").len();
     assert_eq!(opened, 1, "the session stays");
-    let loaded = requests(&host, &bot, "primary", "session/load");
+    let loaded = requests(&host, &bot, "primary", "session/resume");
     assert_eq!(loaded.last().unwrap()["params"]["sessionId"], "primary-s1", "{loaded:?}");
     let on = bot_of(&host, &bot).await;
     assert_eq!((on["agentStep"]["step"].as_i64(), on["agentStep"]["model"].as_str()), (Some(1), Some("small")), "{on}");

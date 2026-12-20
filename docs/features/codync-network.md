@@ -141,7 +141,9 @@ that was off learns of a removal.
   nothing in Codync reports them yet; a computer that doesn't know a kind reads `other`); for the sessions the network
   knocks on, the crate takes it from their `Reach`, and the network view's `agents` carry it too. A listing
   past the limit adds `summary` (bots per computer). What other computers offer is cached for a minute and refreshed
-  in the background; the first listing waits up to 5 s for it.
+  in the background; the first listing waits up to 5 s for it. Each hello numbers its
+  offer (`edition`: the node's start and a count), so of two that cross on the way the older one never undoes the
+  newer; one without a number (an older version) is taken as it comes.
 - `message_bot` takes a bot id, an address name, or `name@computer`. A request to another computer is a letter; the
   recipient computer turns it into a bot request in that bot's conversation with the sender
   ([two bots' conversations](groups-and-replies.md#two-bots-conversations)), and its outcome goes back as a letter that
@@ -158,15 +160,18 @@ that was off learns of a removal.
   ones within seconds, so letters don't wait on a dead one.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
   that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). Letters
-  reach a computer in the order they were sent: a new one goes after those still waiting for it. Stop on a request
+  reach a computer in the order they were sent: a new one goes after those still waiting for it. One from a held turn waits only behind others from held turns and
+  holds up no free one, since a computer on an older version takes none of them until it updates. Stop on a request
   whose letter still waits takes the letter back, so the other computer never starts work nobody waits for; only a
   letter already on its way at that moment, as that computer answers again, may still arrive, and its answer then
   shows in the chat as a note (`network_failed` `taken_back_answered`). A reply
   reaches its request even when the asking bot was renamed or hidden meanwhile. The chain's hop count travels
-  across computers (replies carry it back, one more handoff each), and the receiving computer enforces its own budgets:
-  8 handoffs per chain (unlike a chain between one computer's bots, which has no hop limit, only the
-  [usage brake](bot-collaboration.md#limits)), a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
-  10 minutes refused. A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
+  across computers (replies carry it back, one more handoff each), never capped by the network: the bot a chain
+  reaches holds its own **Limit conversation rounds** (off by default, `team::limit::rounds` in `remote::requested`,
+  [usage brakes](usage-limits.md#usage-brakes)), and refuses a letter past it with the reason. The receiving computer
+  enforces its own budgets: a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
+  10 minutes refused. (Before 2.65.0 the network also stopped a chain after 8 handoffs, `guard::MAX_HOPS`; an older
+  computer keeps doing so until it updates.) A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
   offers is kept to its first 200 agents, names cut to 80 bytes and descriptions to 1 KiB. A letter that isn't a
   request (a notice, or a reply nobody waits for after a restart) shows as a "Note from …" notice in the bot's chat.
 - Coding agents' sessions on this computer that aren't Codync bots get a Network address and a mailbox from
@@ -371,7 +376,7 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   app's thread goes by its app's rows). The turn that handles one runs at `min(row, the recipient's own mode)`; `read`
   and `deny` refuse when sent. It holds that turn alone: its reports and answers don't carry it on (`Hold::row`,
   [message levels](../architecture/permissions.md#message-levels)). It doesn't cover what the user writes, work a chat
-  hands to its threads or tells them, a thread's report, `answer_thread`, or group chats.
+  hands to its threads or tells them, a thread's report, the answer to a thread's question, or group chats.
 - **What can't be read is `deny`**: an unreadable table, network default or own row never lets anyone in further than
   the user set. A change on top of a table the database can't read is refused; on one it can't understand, it starts
   from `deny` for everyone, as shown.
@@ -381,7 +386,7 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   the lower of X's level and Y's thread's own ([message levels](../architecture/permissions.md#message-levels)). A row
   only makes that stricter, and `read` or `deny` closes the direction: X's threads' `tell_thread` (analytics
   `thread_messaged` `app_rule`), their answers to Y's, and X's own `thread_send`, `thread_steer`, `thread_interrupt`
-  and answers to cards there. Y then can't ask X's thread for an answer (`reply`) either, refused at once. Each side
+  and answers to cards there. Each side
   names one app, never the same one, or both are `app:*`. `*` as `to` still means any bot, and never an app.
 - `to` is a bot's id or address, a session's address, another app (above), or `*`. Writing *to* a cloud assistant (`x@cloud`) is always
   allowed, no row (its mailbox is read from the cloud).
@@ -463,7 +468,13 @@ answer that gets past it. The bot's private chat is never held: an answer below 
 the bot's side session in that conversation, never into the chat (`team::send_reply`), and the line the chat gets about
 a held request doesn't quote it. A held side session may message this computer's bots and threads: the conversation it
 opens keeps its level as a floor (`Conversation::floor`), so the words never reach a freer session. A letter to another
-computer from a held turn is still refused, since the level doesn't travel with it yet. When the conversation settles,
+computer carries the level too (`Letter::level`, `ceilings.carried`): the receiving computer opens its conversation at
+that floor (`Message::level`, `remote::requested`), so its side session is held to the stricter of its own rule for
+the sender and the level the letter carries, which can only make it stricter. Such a letter goes as its own request
+(`deliverHeld`, codync-network 0.6), which a computer from before 2.65.0 can't read: it waits in the outbox as for a
+computer that is away, and goes once that computer updates, so it is never taken unheld. A held turn's message to a
+coding agent's session or a cloud assistant is refused, here and on another computer: neither can be held to a level.
+When the conversation settles,
 the side session's conclusion wakes the chat at the chat's own mode, marked as the sender's words
 ([conclusions](bot-collaboration.md#how-a-message-runs)).
 

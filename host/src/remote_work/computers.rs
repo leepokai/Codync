@@ -3,6 +3,7 @@
 //! that is away still lists with what it allowed, and so a turn can say what changed without asking anyone
 //! ([the warm patch](../../../docs/features/remote-computers.md#what-the-agent-is-told)).
 
+use super::grants::Sandbox;
 use crate::hub::Hub;
 use crate::network::calls::{Ask, Op};
 use codync_network::{CallError, Caller};
@@ -21,17 +22,53 @@ pub struct Allowed {
     pub files: bool,
     pub shell: bool,
     pub screen: bool,
+    /// An older computer doesn't say: it always sandboxes where it can.
+    #[serde(default)]
+    pub sandbox: Sandbox,
     #[serde(default)]
     pub folders: Vec<String>,
 }
 
 impl Allowed {
+    /// As a grant keeps it: shell has files, and without shell the sandbox is on.
+    #[must_use]
+    pub fn normal(self) -> Self {
+        let sandbox = if self.shell { self.sandbox } else { Sandbox::On };
+        Self { files: self.files || self.shell, sandbox, ..self }
+    }
+
+    /// Shell on with the sandbox off.
+    pub fn unsandboxed(&self) -> bool {
+        self.shell && self.sandbox == Sandbox::Off
+    }
+
     /// The grants on, as the prompt and `remote_computers` name them.
     pub fn named(&self) -> Vec<&'static str> {
         [(self.files, "files"), (self.shell, "shell"), (self.screen, "screen")]
             .into_iter()
             .filter_map(|(on, name)| on.then_some(name))
             .collect()
+    }
+}
+
+/// Whether a computer can run the sandbox around the commands it runs for bots (`codync_sandbox::Support`).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SandboxSupport {
+    Full,
+    /// Runs it, with gaps it names.
+    Partial,
+    /// Can't: commands run as they are.
+    Unsupported,
+}
+
+impl SandboxSupport {
+    pub fn of(support: &codync_sandbox::Support) -> Self {
+        match support {
+            codync_sandbox::Support::Full => Self::Full,
+            codync_sandbox::Support::Partial(_) => Self::Partial,
+            codync_sandbox::Support::Unsupported(_) => Self::Unsupported,
+        }
     }
 }
 
@@ -66,6 +103,12 @@ pub struct Row {
     /// Whether its screen can be used now (its own computer access set up).
     #[serde(default)]
     pub computer_use: bool,
+    /// Whether it can run the sandbox, `None` from a computer too old to say (and to take the switch).
+    #[serde(default)]
+    pub sandbox_support: Option<SandboxSupport>,
+    /// What its sandbox doesn't hold there, or why it can't run one (plain sentences).
+    #[serde(default)]
+    pub sandbox_gaps: String,
     #[serde(default)]
     pub os: String,
     #[serde(default)]
@@ -86,6 +129,10 @@ impl Row {
             "os": self.os,
             "computerUse": self.computer_use,
         });
+        // Only when off, so a session told before the switch existed isn't owed a note for nothing.
+        if self.allowed.as_ref().is_some_and(Allowed::unsandboxed) {
+            row["sandbox"] = "off".into();
+        }
         if self.reach == Reach::TooOld {
             row["note"] = format!("Codync on {} is too old for remote work", self.computer).into();
         } else if self.allowed.as_ref().is_some_and(|a| a.screen) && !self.computer_use {
@@ -182,6 +229,8 @@ pub fn heard(row: &mut Row, answer: Result<Value, CallError>) {
             row.allowed = serde_json::from_value(v["grant"].clone()).ok().flatten();
             row.pending = serde_json::from_value(v["pending"].clone()).ok().flatten();
             row.computer_use = v["computerUse"] == true;
+            row.sandbox_support = serde_json::from_value(v["sandboxSupport"].clone()).ok();
+            v["sandboxGaps"].as_str().unwrap_or_default().clone_into(&mut row.sandbox_gaps);
             v["os"].as_str().unwrap_or_default().clone_into(&mut row.os);
             v["version"].as_str().unwrap_or_default().clone_into(&mut row.version);
             row.answered_at = crate::store::now_ms();
@@ -264,7 +313,7 @@ mod tests {
 
     #[test]
     fn a_rows_grants_are_named_for_the_agent() {
-        let allowed = Allowed { files: true, shell: true, screen: false, folders: vec!["/srv/app".into()] };
+        let allowed = Allowed { files: true, shell: true, folders: vec!["/srv/app".into()], ..Allowed::default() };
         assert_eq!(allowed.named(), ["files", "shell"]);
         let mut row = Row {
             computer: "vps".into(),
@@ -272,9 +321,11 @@ mod tests {
             network: "n".into(),
             online: true,
             reach: Reach::TooOld,
-            allowed: Some(allowed),
+            allowed: Some(allowed.clone()),
             pending: None,
             computer_use: false,
+            sandbox_support: Some(SandboxSupport::Full),
+            sandbox_gaps: String::new(),
             os: "linux".into(),
             version: "2.65.0".into(),
             answered_at: 1,
@@ -283,6 +334,24 @@ mod tests {
         assert!(row.told()["note"].as_str().is_some_and(|n| n.contains("too old")));
         row.reach = Reach::Ready;
         assert!(row.told().get("note").is_none());
+        assert!(row.told().get("sandbox").is_none(), "said only when off");
+        row.allowed = Some(Allowed { sandbox: Sandbox::Off, ..allowed });
+        assert_eq!(row.told()["sandbox"], "off");
+    }
+
+    #[test]
+    fn an_older_computer_reads_as_sandboxed_and_unable_to_take_the_switch() {
+        let mut row = peers_free_row();
+        heard(&mut row, Ok(json!({"grant": {"files": true, "shell": true, "screen": false, "folders": ["/a"]}})));
+        assert_eq!(row.allowed.as_ref().map(|a| a.sandbox), Some(Sandbox::On));
+        assert_eq!(row.sandbox_support, None);
+        heard(
+            &mut row,
+            Ok(json!({"grant": {"files": true, "shell": true, "screen": false, "sandbox": "off", "folders": ["/a"]},
+                "sandboxSupport": "partial", "sandboxGaps": "Unix sockets aren't limited"})),
+        );
+        assert_eq!(row.allowed.as_ref().map(|a| a.sandbox), Some(Sandbox::Off));
+        assert_eq!(row.sandbox_support, Some(SandboxSupport::Partial));
     }
 
     #[test]

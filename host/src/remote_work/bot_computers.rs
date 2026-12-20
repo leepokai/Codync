@@ -4,6 +4,7 @@
 //! on each computer (`setRemoteGrants` there, or its Allow card).
 
 use super::computers::{self, Allowed, Row};
+use super::grants::Sandbox;
 use crate::analytics::{Event, capture};
 use crate::hub::Hub;
 use crate::network::calls::{self, Ask, Op};
@@ -42,9 +43,9 @@ pub async fn list(hub: &Hub, b: &Value) -> Result<Value> {
     Ok(json!({"inNetwork": !hub.network.slots().is_empty(), "computers": listed}))
 }
 
-/// `setBotComputer {botId, computer, on, files?, shell?, screen?, folders?}`: on asks that computer for the grant (its
-/// Allow card; nothing is granted until someone allows it there); off gives up every grant the bot has there, which
-/// stops its jobs.
+/// `setBotComputer {botId, computer, on, files?, shell?, screen?, sandbox?, folders?}`: on asks that computer for the
+/// grant (its Allow card; nothing is granted until someone allows it there, the sandbox turned off included); off gives
+/// up every grant the bot has there, which stops its jobs.
 pub async fn set(hub: &Hub, b: &Value) -> Result<Value> {
     let bot = computers::owner(hub, str_arg(b, "botId")?);
     let row = row(hub, &bot, str_arg(b, "computer")?)?;
@@ -57,7 +58,7 @@ pub async fn set(hub: &Hub, b: &Value) -> Result<Value> {
         ask(hub, &bot, &row, Op::Revoke, json!({})).await?;
     }
     let p = json!({"on": on, "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen,
-        "via": if on { "request" } else { "revoke" }});
+        "sandbox": wanted.sandbox.as_str(), "via": if on { "request" } else { "revoke" }});
     capture(hub, Event::BotComputerChanged, p.as_object().cloned().unwrap_or_default());
     list(hub, &json!({"botId": bot})).await
 }
@@ -73,6 +74,11 @@ fn wanted(had: Option<&Allowed>, b: &Value) -> Result<Allowed> {
     flag("files", &mut wanted.files);
     flag("shell", &mut wanted.shell);
     flag("screen", &mut wanted.screen);
+    match b["sandbox"].as_str() {
+        Some("off") => wanted.sandbox = Sandbox::Off,
+        Some("on") => wanted.sandbox = Sandbox::On,
+        _ => {}
+    }
     if !b["folders"].is_null() {
         wanted.folders = serde_json::from_value(b["folders"].clone()).context("`folders` is a list of paths")?;
     }
@@ -82,7 +88,7 @@ fn wanted(had: Option<&Allowed>, b: &Value) -> Result<Allowed> {
     } else if b["files"] == false {
         wanted.shell = false;
     }
-    Ok(wanted)
+    Ok(wanted.normal())
 }
 
 /// `stopRemoteWork {botId, computer, id}`: stops one of the bot's jobs there.
@@ -105,12 +111,23 @@ mod tests {
 
     #[test]
     fn a_change_keeps_what_the_bot_has_and_names_only_what_moves() {
-        let had = Allowed { files: true, shell: false, screen: true, folders: vec!["/srv/app".into()] };
+        let had = Allowed { files: true, screen: true, folders: vec!["/srv/app".into()], ..Allowed::default() };
         let raised = wanted(Some(&had), &json!({"shell": true})).expect("wanted");
         assert_eq!(raised, Allowed { shell: true, ..had.clone() }, "folders and screen stay");
         let lowered = wanted(Some(&raised), &json!({"files": false})).expect("wanted");
         assert_eq!((lowered.files, lowered.shell, lowered.screen), (false, false, true), "no shell without files");
         let fresh = wanted(None, &json!({"folders": ["/srv/tools"]})).expect("wanted");
         assert_eq!(fresh, Allowed { files: true, folders: vec!["/srv/tools".into()], ..Allowed::default() });
+    }
+
+    #[test]
+    fn the_sandbox_switch_moves_alone_and_goes_back_on_with_shell() {
+        let shell = Allowed { files: true, shell: true, folders: vec!["/srv/app".into()], ..Allowed::default() };
+        assert_eq!(shell.sandbox, Sandbox::On, "on by default");
+        let off = wanted(Some(&shell), &json!({"sandbox": "off"})).expect("wanted");
+        assert_eq!(off, Allowed { sandbox: Sandbox::Off, ..shell.clone() });
+        assert_eq!(wanted(Some(&off), &json!({"screen": true})).expect("wanted").sandbox, Sandbox::Off, "kept");
+        let no_shell = wanted(Some(&off), &json!({"shell": false})).expect("wanted");
+        assert_eq!(no_shell.sandbox, Sandbox::On, "shell off takes the switch back on");
     }
 }

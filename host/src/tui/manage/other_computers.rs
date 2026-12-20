@@ -7,7 +7,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::app::Editor;
-use crate::remote_work::computers::{Allowed, Reach, Row};
+use crate::remote_work::computers::{Allowed, Reach, Row, SandboxSupport};
+use crate::remote_work::grants::Sandbox;
 
 /// One job the bot runs there (`jobs` of a `botComputers` row).
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -70,6 +71,12 @@ impl Other {
             Reach::Ready if self.row.pending.is_some() => State::Waiting,
             Reach::Ready => State::Ready,
         }
+    }
+
+    /// Whether its Sandbox switch shows: Shell is on and that computer can run the sandbox and says so (an older one
+    /// can't take the switch).
+    pub fn sandbox_switch(&self) -> bool {
+        self.wanted().shell && matches!(self.row.sandbox_support, Some(SandboxSupport::Full | SandboxSupport::Partial))
     }
 
     /// Why a key can't change it now; none when it can.
@@ -215,6 +222,15 @@ pub fn toggled(bot: &str, other: &Other, toggle: Grant) -> Value {
     json!({"botId": bot, "computer": other.name(), "on": true, toggle.key(): !toggle.of(&other.wanted())})
 }
 
+/// `setBotComputer` turning the sandbox of the bot's commands there off (which waits for Allow there) or back on.
+pub fn sandbox_flipped(bot: &str, other: &Other) -> Value {
+    let now = match other.wanted().sandbox {
+        Sandbox::On => Sandbox::Off,
+        Sandbox::Off => Sandbox::On,
+    };
+    json!({"botId": bot, "computer": other.name(), "on": true, "sandbox": now.as_str()})
+}
+
 /// `setBotComputer` with `folders` as the whole list; turning the computer on also turns Files on.
 pub fn with_folders(bot: &str, other: &Other, folders: &[String]) -> Value {
     let mut body = json!({"botId": bot, "computer": other.name(), "on": true, "folders": folders});
@@ -273,6 +289,24 @@ pub(in crate::tui) mod tests {
             toggled("b", &o, Grant::Shell),
             json!({"botId": "b", "computer": "vps", "on": true, "shell": false})
         );
+    }
+
+    #[test]
+    fn the_sandbox_switch_shows_with_shell_on_a_computer_that_can_run_it() {
+        let shell = json!({"files": true, "shell": true, "screen": false, "folders": ["/a"]});
+        let mut v = row("vps", shell.clone(), Value::Null);
+        assert!(!other(&v).sandbox_switch(), "an older computer doesn't say: no switch");
+        v["sandboxSupport"] = "full".into();
+        let o = other(&v);
+        assert!(o.sandbox_switch());
+        assert_eq!(o.wanted().sandbox, Sandbox::On, "on unless turned off");
+        assert_eq!(sandbox_flipped("b", &o), json!({"botId": "b", "computer": "vps", "on": true, "sandbox": "off"}));
+        v["sandboxSupport"] = "unsupported".into();
+        assert!(!other(&v).sandbox_switch(), "nothing to turn off");
+        let mut files =
+            row("vps", json!({"files": true, "shell": false, "screen": false, "folders": ["/a"]}), Value::Null);
+        files["sandboxSupport"] = "full".into();
+        assert!(!other(&files).sandbox_switch(), "only beside Shell");
     }
 
     #[test]

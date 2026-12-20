@@ -48,8 +48,10 @@ session and frozen ([context and memory](../features/context-and-memory.md)). Wh
   ([prompt caching](https://code.claude.com/docs/en/prompt-caching)); that is why a new prompt reaches it only through
   a compaction, which the [rebase](#6-the-rebase) runs.
 - **Codex**: Codex's app-server takes `developerInstructions` when a thread starts or resumes, and on a resume sends
-  the model only what differs. Codync's Codex adapter doesn't pass them today, so Codex bots get the first-message
-  route below; the rebase moves them onto `developerInstructions`.
+  the model only what differs. Codync's Codex adapter doesn't pass them, so Codex bots get the first-message route
+  below. The rebase keeps it so: moving every live Codex session onto `developerInstructions` would change where
+  their instructions live mid-conversation, and the replacing `<bot_profile>` after each rebase already carries the
+  latest ones.
 - **An ACP agent advertising `sessionCapabilities.systemPrompt`**: `systemPrompt` on `session/new` and `session/load`.
 - **Every other ACP agent**: ACP has no standard system-prompt field (`session/new` takes only `cwd` and
   `mcpServers`), so the instructions go in as the first user message, inside `<bot_profile>`, and again after any
@@ -104,7 +106,10 @@ sends the model its stored history of the first two turns plus the new message.
 **Example.** The user turns a GitHub connector on for a Claude bot in the middle of a conversation: the agent restarts
 into the same session with the new server, Claude Code tells the model the GitHub tools are available, the cache is
 read as before, and Codync adds nothing. The same on an upfront agent: no restart while warm; a warm patch says the
-connector is on, and its tools arrive at the next rebase.
+connector is on, and its tools arrive at the next rebase. That wait needs a rebase that can come: with *Compact while
+idle* off, a TTL that never says when the cache goes (unknown `cold_after` and no `warm_for` of 30 minutes or more),
+or an agent that can't reopen its session, the change restarts the agent before the next turn instead, and a warm
+reopen sends the current servers (`Actor::can_rebase`, read by `agent::bot::tools_change`).
 
 ## 5. Warm patch
 
@@ -118,9 +123,8 @@ restart the agent until the rebase folds them in). Memory, memory switches, comp
 the message, the profile and the instructions after it, where they were before they moved onto `warm_patch`. Each
 kind keeps its ledger (memory's revisions and switches, `snapshot.announced` and `snapshot.told`, the computers told,
 `market::told` for connectors), is said once its turn went through and again after a compaction. An agent stopped
-while the cache holds reopens with the servers its session opened with (`agent::bot::opened_servers`); after
-any compaction, a session whose servers differ from the current ones restarts into them before its next turn, so a
-connector turned on while warm arrives after the conversation is next summarized. Codync counts
+while the cache holds reopens with the servers its session opened with (`agent::bot::opened_servers`), where a rebase
+can come to it; a connector turned on while warm arrives at the rebase ([section 6](#6-the-rebase)). Codync counts
 only Claude Code as deferring MCP tools (`Adapter::defers_mcp_tools`): nothing Codex reports says whether its model
 supports `tool_search`, so Codex counts as upfront.
 
@@ -154,6 +158,12 @@ It is **one action, the same for every agent**, always the same sequence, with n
    out: the keep-list is guidance, not a guarantee.
 
 An agent with **no compact command** gets a new session seeded with Codync's summary instead (`agent::fallback::carry`).
+An agent that can **reopen no session** (neither `session/resume` nor `session/load`) keeps its process after the
+compaction: stopping it would lose the session, so its changes stay warm patches and the condition doesn't run for it.
+
+Built in `host/src/agent/bot/rebase.rs` (the sequence, the condition's inputs, analytics `rebase`), with the rules in
+`codync_mem::compaction` (`rebase_due`) and the re-render in `chat::context::rebase`. The agent stops right after the
+compaction; it starts again lazily, on the next turn, which is when its current servers and instructions are read.
 
 **Why the order matters.** Compacting first, with tools and system unchanged, means the summary request matches the
 cache and reads the whole history at 0.1×. Reloading first would change the front, and the summary would write the
@@ -166,7 +176,7 @@ writes its new front (tools + instructions + a ~5k summary) once. Reload first: 
 ### Every compaction is a rebase
 
 Compaction and rebase are one operation: every compaction Codync triggers runs the sequence above, whoever starts it:
-the user's manual one (the button or `/compact`), the *Summarize long chats* threshold at a turn's end, and the idle
+the user's manual one (`/compact`, typed or picked from the commands), the *Summarize long chats* threshold at a turn's end, and the idle
 one ([section 7](#7-when-the-rebase-runs-one-condition)). There is no "compact without rebuilding" state.
 
 *Why*: the extra over a plain compaction is writing tools and system once more, a few thousand tokens, small next to
@@ -191,7 +201,8 @@ idle tick passes `warm_for`). The rebase runs at the first moment all three hold
 a message is what made it hold:
 
 1. **At rest**: no turn running, nothing queued, no open approval or question card, no background work in the agent,
-   none of the bot's threads working.
+   none of the bot's threads working, no agent taken over from the last host still to replace. Held, it is reported
+   once (`rebase` with `outcome: skipped` and what `held` it). A stopped agent doesn't hold it: it is started for it.
 2. **Something to fold**: a warm patch other than memory, or a context past the idle-compaction size (100k by default).
 3. **The cache about to expire or already cold**: past `warm_for` minus five minutes when `warm_for` is at least 30
    minutes (read at most up to an hour), or past `cold_after` ([section 9](#9-live-ttl)). A five-minute cache uses

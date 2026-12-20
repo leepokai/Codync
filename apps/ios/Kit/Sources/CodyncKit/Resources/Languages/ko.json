@@ -2794,8 +2794,6 @@
   "Answer held to {level}": "“{level}”(으)로 답변",
   "Waiting for another thread": "다른 스레드의 답을 기다리는 중",
   "Waiting for another bot": "다른 봇의 답을 기다리는 중",
-  "Limit messages between threads": "스레드 간 메시지 제한",
-  "One task's thread can't send the bot's other threads more than this many messages.": "한 작업의 스레드는 봇의 다른 스레드에 이 수보다 많은 메시지를 보낼 수 없습니다.",
   "Limit waiting tasks": "대기 중 작업 제한",
   "The bot can't add more tasks to its box while this many wait to start.": "이만큼의 작업이 시작을 기다리는 동안 봇은 작업을 더 추가할 수 없습니다.",
   "Limit follow-ups in a row": "연속 후속 확인 제한",
@@ -3001,8 +2999,8 @@
   "m permissions · v Fast · c summarize": "m 권한 · v 빠르게 · c 요약",
   "Waiting for you": "응답을 기다리는 중",
   "Didn't complete": "완료되지 않음",
-  "Limit bot-to-bot rounds": "봇 간 왕복 횟수 제한",
-  "How many times bots can pass a request back and forth before it stops.": "봇끼리 요청을 주고받을 수 있는 횟수입니다. 넘으면 멈춥니다.",
+  "Limit conversation rounds": "대화 왕복 횟수 제한",
+  "How many times bots and threads, here or on other computers, can pass messages on in a row before one more to this bot stops.": "봇과 스레드(이 컴퓨터나 다른 컴퓨터)가 연달아 메시지를 넘길 수 있는 횟수입니다. 넘으면 이 봇에게 가는 다음 메시지에서 멈춥니다.",
   "From conversation {name}": "{name} 대화에서",
   "{used} of {cap}": "{used} / {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "삭제한 줄은 잊힙니다. 봇도 Dreaming도 다시 쓰지 않습니다.",
@@ -3137,5 +3135,10 @@
   "Folders on {computer}": "{computer}의 폴더",
   "No folders on this computer yet.": "이 컴퓨터에는 아직 폴더가 없습니다.",
   "Ended": "종료됨",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ 추가 · ↓ 목록의 폴더 선택 · → 열기 · esc 뒤로"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ 추가 · ↓ 목록의 폴더 선택 · → 열기 · esc 뒤로",
+  "Sandbox": "샌드박스",
+  "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.": "명령은 {computer}의 해당 폴더만 바꿀 수 있고, 자격 증명과 Codync 데이터는 숨겨집니다.",
+  "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.": "끔: 명령이 Codync 데이터를 포함해 {computer} 사용자가 접근할 수 있는 모든 것에 닿으므로 폴더 제한이 더 이상 적용되지 않습니다.",
+  "{computer} can't run the sandbox: its commands run as its user, without one.": "{computer}에서는 샌드박스를 실행할 수 없습니다: 명령이 샌드박스 없이 그 사용자로 실행됩니다.",
+  "Not held on {computer}: {reason}": "{computer}에서 막지 못하는 것: {reason}"
 }

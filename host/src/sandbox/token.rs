@@ -115,4 +115,15 @@ mod tests {
             assert!(!app.allows(method), "{method}");
         }
     }
+
+    /// What another computer's bots may do here, its sandbox included, is the user's: no session's token sets it.
+    #[test]
+    fn no_sandboxed_token_changes_a_remote_grant() {
+        for kind in [Kind::Plan, Kind::App] {
+            let grant = Grant { bot: "b1".into(), kind };
+            for method in ["setRemoteGrants", "setBotComputer", "remoteGrants"] {
+                assert!(!grant.allows(method), "{method}");
+            }
+        }
+    }
 }

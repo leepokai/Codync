@@ -7,6 +7,7 @@ import { AnalyticsQueue } from '../shared/analytics-queue'
 import { pendingFailure, recoveredProperties } from '../shared/host-setup'
 import type { CallError } from '../shared/ipc'
 import { identity } from './environment'
+import { hostAttached } from './host-attached'
 import { baseURL, dataDir, prefs, type HostController, type SetupFailure } from './host-controller'
 
 // `host_setup_failed`, `host_setup_recovered` and `host_install_slow`: the events the desktop app sends to PostHog itself,
@@ -151,12 +152,12 @@ function bufferedHideQueue(host: HostController) {
   return queue
 }
 
-/** Buffered hide discards retry through the local host; other main-process events are best effort. */
+/** Buffered hide discards retry through the local host; other events wait for its first answer, then are best effort. */
 export function track(host: HostController, event: AnalyticsEvent) {
   if (event.event === 'island_buffered_hide_completion_discarded') {
     if (prefs.get(ENABLED) !== false) bufferedHideQueue(host).track(hideReport(event))
     return
   }
   // eslint-disable-next-line no-restricted-syntax -- best effort: a host that is down or restarting drops the event
-  host.call('track', trackBody(event)).catch(() => {})
+  hostAttached(host).then(() => host.call('track', trackBody(event))).catch(() => {})
 }

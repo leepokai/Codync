@@ -2794,8 +2794,6 @@
   "Answer held to {level}": "Ответ в режиме «{level}»",
   "Waiting for another thread": "Ждёт другой тред",
   "Waiting for another bot": "Ждёт другого бота",
-  "Limit messages between threads": "Ограничить сообщения между тредами",
-  "One task's thread can't send the bot's other threads more than this many messages.": "Тред одной задачи не может отправить другим тредам бота больше этого числа сообщений.",
   "Limit waiting tasks": "Ограничить ожидающие задачи",
   "The bot can't add more tasks to its box while this many wait to start.": "Бот не может добавлять задачи, пока столько ждут начала.",
   "Limit follow-ups in a row": "Ограничить повторные проверки подряд",
@@ -3001,8 +2999,8 @@
   "m permissions · v Fast · c summarize": "m разрешения · v Быстро · c сводка",
   "Waiting for you": "Ждёт вас",
   "Didn't complete": "Не завершено",
-  "Limit bot-to-bot rounds": "Ограничить обмен между ботами",
-  "How many times bots can pass a request back and forth before it stops.": "Сколько раз боты могут передавать запрос друг другу, прежде чем он остановится.",
+  "Limit conversation rounds": "Ограничить раунды разговора",
+  "How many times bots and threads, here or on other computers, can pass messages on in a row before one more to this bot stops.": "Сколько раз боты и треды, здесь или на других компьютерах, могут передавать сообщения подряд, прежде чем следующее этому боту остановится.",
   "From conversation {name}": "Из беседы {name}",
   "{used} of {cap}": "{used} из {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "Удалённые строки забываются: ни бот, ни Dreaming не запишут их снова.",
@@ -3137,5 +3135,10 @@
   "Folders on {computer}": "Папки на {computer}",
   "No folders on this computer yet.": "На этом компьютере пока нет папок.",
   "Ended": "Завершено",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ добавить · ↓ выбрать папку из списка · → открыть · esc назад"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ добавить · ↓ выбрать папку из списка · → открыть · esc назад",
+  "Sandbox": "Песочница",
+  "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.": "Его команды могут менять только его папки на {computer}; ваши учётные данные и данные Codync скрыты.",
+  "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.": "Выключено: его команды достают до всего, что доступно пользователю {computer}, включая данные Codync, поэтому ограничения по папкам больше не действуют.",
+  "{computer} can't run the sandbox: its commands run as its user, without one.": "{computer} не может запустить песочницу: его команды выполняются от имени пользователя без неё.",
+  "Not held on {computer}: {reason}": "Не защищено на {computer}: {reason}"
 }

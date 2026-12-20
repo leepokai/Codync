@@ -2794,8 +2794,6 @@
   "Answer held to {level}": "Resposta com “{level}”",
   "Waiting for another thread": "Aguardando outra thread",
   "Waiting for another bot": "Aguardando outro bot",
-  "Limit messages between threads": "Limitar mensagens entre threads",
-  "One task's thread can't send the bot's other threads more than this many messages.": "A thread de uma tarefa não pode enviar mais do que esse número de mensagens às outras threads do bot.",
   "Limit waiting tasks": "Limitar tarefas em espera",
   "The bot can't add more tasks to its box while this many wait to start.": "O bot não pode adicionar mais tarefas enquanto esta quantidade espera para começar.",
   "Limit follow-ups in a row": "Limitar acompanhamentos seguidos",
@@ -3001,8 +2999,8 @@
   "m permissions · v Fast · c summarize": "m permissões · v Rápido · c resumir",
   "Waiting for you": "Esperando você",
   "Didn't complete": "Não concluído",
-  "Limit bot-to-bot rounds": "Limitar rodadas entre bots",
-  "How many times bots can pass a request back and forth before it stops.": "Quantas vezes os bots podem passar um pedido de um para o outro antes de parar.",
+  "Limit conversation rounds": "Limitar rodadas de conversa",
+  "How many times bots and threads, here or on other computers, can pass messages on in a row before one more to this bot stops.": "Quantas vezes bots e threads, aqui ou em outros computadores, podem passar mensagens seguidas antes que a próxima para este bot pare.",
   "From conversation {name}": "Da conversa {name}",
   "{used} of {cap}": "{used} de {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "As linhas que você apaga são esquecidas: nem o bot nem o Dreaming vão reescrevê-las.",
@@ -3137,5 +3135,10 @@
   "Folders on {computer}": "Pastas em {computer}",
   "No folders on this computer yet.": "Ainda não há pastas neste computador.",
   "Ended": "Encerrado",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ adicionar · ↓ escolher uma pasta da lista · → abri-la · esc voltar"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ adicionar · ↓ escolher uma pasta da lista · → abri-la · esc voltar",
+  "Sandbox": "Sandbox",
+  "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.": "Os comandos dele só podem alterar as pastas dele em {computer}; suas credenciais e os dados do Codync ficam ocultos.",
+  "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.": "Desativado: os comandos dele alcançam tudo o que o usuário de {computer} alcança, incluindo os dados do Codync, então os limites de pastas deixam de valer.",
+  "{computer} can't run the sandbox: its commands run as its user, without one.": "{computer} não consegue executar o sandbox: os comandos dele são executados como o usuário dele, sem sandbox.",
+  "Not held on {computer}: {reason}": "Não coberto em {computer}: {reason}"
 }

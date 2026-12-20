@@ -221,7 +221,7 @@ fn commit_locked(hub: &Hub, id: &str, attempt: ChoiceAttempt, live: bool) -> Res
                 if attempt == ChoiceAttempt::Restart && work.is_some() {
                     finish_interrupted_plan(&hub.store, task, &entry.bot_id);
                 }
-                decision::mark_answered(&mut open.data, &intent.choice, None);
+                decision::mark_answered(&mut open.data, &intent.choice);
                 card = Some(open);
                 box_row.push((tasks::key(&intent.bot_id), serde_json::to_string(&all)?));
                 Settlement::Answered(work)

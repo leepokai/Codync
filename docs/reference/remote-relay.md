@@ -17,7 +17,7 @@ Every key agreement in this protocol (channel handshake, mailbox, push) is **X-W
 | D5 | **Computer ID 由 host 簽章公鑰推導**：`computerId = b64url(SHA-256(hostSignPub)[0..16])`。不由雲端分配。 | 自我驗證、離線可得、無法被搶註；DO 名稱可直接推導。代價：換 host 金鑰 = 新 computer（見 §3.5）。 |
 | D6 | 帳號 → Computers → Bots：`AccountStore`（`[ComputerID: BotStore]`），`BotReference = accountId + computerId + botId`。 | 依帳號與電腦隔離狀態。 |
 | D7 | 共用 bearer token（`~/.codync/token`）**只接受 loopback 連線**（桌面 App 本機、SSH tunnel、statusline、MCP、TUI）。手機與其他遠端 client 一律走 E2E channel。 | 移除「一個 token 開所有手機」的舊模型；不留相容路徑。 |
-| D8 | SSH：桌面 App（`apps/desktop/src/main/ssh.ts`）以系統 OpenSSH `-L` 轉發到遠端 host 的 loopback API；遠端側看到的是 loopback 呼叫者，所以 SSH 帳號等同本機使用者權限（能讀 `~/.codync/token` 的人本來就有這權限）。本機 `ssh -Q kex` 有 `mlkem768x25519-sha256` 時，通道與指令都把 `mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com` 放到 `ssh -G` 解析出的 `KexAlgorithms` 最前面（無法解析時退回 `^…`；蓋過 macOS `crypto.conf` 的 P-256 同時保留使用者 config 給舊伺服器的演算法；[accounts and SSH](../guides/accounts-and-ssh.md)）。 | 產品決策 6；重用 loopback API，不需要額外授權層。 |
+| D8 | SSH：桌面 App（`apps/desktop/src/main/ssh.ts`）以系統 OpenSSH `-L` 轉發到遠端 host 的 loopback API；遠端側看到的是 loopback 呼叫者，所以 SSH 帳號等同本機使用者權限（能讀 `~/.codync/token` 的人本來就有這權限）。通道與指令都把本機 `ssh -Q kex` 列出的後量子金鑰交換（`mlkem768x25519-sha256`，再來 `sntrup761x25519-sha512@openssh.com`）放到 `ssh -G` 解析出的 `KexAlgorithms` 最前面（無法解析時退回 `^…`；蓋過 macOS `crypto.conf` 的 P-256 同時保留使用者 config 給舊伺服器的演算法；[accounts and SSH](../guides/accounts-and-ssh.md)）。 | 產品決策 6；重用 loopback API，不需要額外授權層。 |
 | D10 | **推播內容也加密**：host 以裝置註冊的 X-Wing push key 封裝通知標題／內文（§6.7），APNs 只帶通用文字 + `mutable-content`，iOS Notification Service Extension 解開。Live Activity 只推狀態 enum，不推自由文字。 | 決策 2：Cloudflare（`relay/`）只看得到密文。 |
 
 **審查後的取捨（rev 2）**：
@@ -168,7 +168,7 @@ codync://pair?v=4&name=<pct>&id=<computerId>&sk=<signPub>&code=<pairing code>&ur
 `Caller::Pairing` 的 channel 只接受 `pair`：第一個 inner 訊息不是 `pair`、或 `pair` 之後還有任何訊息 → 關閉 `4002 protocolError`。
 
 錯誤與限流：
-- 沒有任何未過期的 pairing code 時，`pair:true` 的 `hello` 在做 ECDH／簽章驗證**之前**就回 `reject pairingClosed` 並關閉。
+- 沒有任何未過期的 pairing code 時，`pair:true` 的 `hello` 在做 X-Wing 封裝／簽章驗證**之前**就回 `reject pairingClosed` 並關閉。
 - 限流只計算「到達 `pair` request」的嘗試：每個來源（直連：peer IP；中繼：link）每分鐘 3 次，全 host 每分鐘 10 次；超過回 `reject rateLimited`。
 - code 錯／過期 → `{"err":{"status":403,"message":"This pairing code expired. Show a new one on the computer."}}` 並關閉 channel。
 
@@ -637,8 +637,8 @@ The following implemented clarifications take precedence over the original contr
   `X25519MLKEM768` in the first ClientHello, no HelloRetryRequest), the desktop app (Electron's Node TLS), the iPhone
   (iOS 26 URLSession) and Android (the app's own Conscrypt, `PostQuantumTls.kt`, installed as the first security
   provider at launch; `pq_tls_unavailable` reports a phone where it couldn't load); desktop SSH tunnels
-  (`mlkem768x25519-sha256`, D8); Codync Network between computers (iroh QUIC, [codync-network](../features/codync-network.md));
-  and WebRTC DTLS 1.3 (`X25519MLKEM768`) for remote screen and OpenAI Realtime voice on Desktop (`src/main/index.ts` forces the
+  (`mlkem768x25519-sha256` or `sntrup761x25519-sha512@openssh.com`, whichever the local OpenSSH has; Windows' built-in one has neither, D8); Codync Network between computers (iroh QUIC, [codync-network](../features/codync-network.md));
+  and WebRTC DTLS 1.3 (`X25519MLKEM768`) for remote screen, and offered for OpenAI Realtime voice (what OpenAI's side picks isn't verified), on Desktop (`src/main/index.ts` forces the
   `WebRTC-EnableDtlsPqc` field trial), iOS and the macOS screen helper (`stasel/WebRTC` 159 with `WebRTC-EnableDtlsPqc`), and Android
   (`io.github.webrtc-sdk:android` 150.7871.09 with `WebRTC-EnableDtlsPqc`).
   The channel's own handshake (§6.2), the mailbox (§6.4) and the push seal (§6.7) are X-Wing (§6), so on direct

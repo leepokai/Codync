@@ -274,9 +274,9 @@ theirs (`users`).
 - `tell_thread` passes words on to it as to any thread: a message in its transcript marked `from: host`, `relay`
   (every client quotes it as what the thread was told). The plan thread hears them with its own line
   (`prompts::relayed(text, Kind::Plan)`): take them into account, go on planning, save again if the plan changes; never
-  "your report". With `reply`, it answers in one short message that goes back to the chat; since a plan thread's
-  turn ends with no report, a question to one whose turn ended reopens it and is asked as to a working thread
-  (`Told::Reopened { kind: Kind::Plan }`; the call's note says it plans on and never reports), never only kept for a report that doesn't come; a question to one that hasn't started is refused (`not_started`). A text that starts with
+  "your report". Words to one whose turn ended reopen it to plan on with them (`Told::Reopened { kind: Kind::Plan }`;
+  the call's note says it plans on and never reports). `tell_thread`'s `reply`, which asked a plan thread a question,
+  went with [conversations](conversations.md#tell_thread-and-steer_task). A text that starts with
   `/<skill>` reaches its agent as a message the host wrote does (`market::Words::Written`): the skill is picked.
 - `steer_task` may only `stop` it (no seat to move to, no brief to replace); anything else is refused with that
   reason. Stop, the bot's or the user's `stopWork` naming it, ends an open plan too, though it reads done between

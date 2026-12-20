@@ -46,20 +46,24 @@ pub use lifecycle::{
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
-pub use remote_work::{remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_path_mixed};
+pub use remote_work::{
+    remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_path_mixed,
+    remote_sandbox_changed,
+};
 pub use reported::track;
 pub use sandbox::{app_thread_held_to_ask, sandbox_failed, sandbox_lock_restored, sandbox_started};
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
 pub use turns::{
-    Carried, CompactBy, CompactionFailure, ConversationStart, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait,
-    Recall, Resend, Retired, Returned, Steer, StepKind, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource,
-    agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned,
-    agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user, cache_warming_applied,
-    chat_model_picked, context_compacted, context_compaction_failed, context_rolled_over, conversation_session_started,
-    fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered,
-    model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend,
-    skill_command_sent, stop_forced, thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished,
-    warm_patch,
+    Carried, CompactionFailure, ConversationStart, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait, Rebase,
+    RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, Steer, StepKind, TurboLaunch,
+    TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_command_sent, agent_fell_back, agent_idle_held,
+    agent_registry_missing, agent_retired, agent_returned, agent_server_started, agent_skills_remarked,
+    agent_skills_unread, agent_switched_by_user, cache_warming_applied, chat_model_picked, context_compacted,
+    context_compaction_failed, context_rolled_over, conversation_session_started, fallback_flapped, fallback_missed,
+    fallback_reason_missing, handoff_carried, memory_notice, message_steered, model_fell_back, network_wait,
+    opencode_logins_imported, plugin_skills_checked, queued_message_recalled, rebase, resend, skill_command_sent,
+    stop_forced, thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished, warm_patch,
+    work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

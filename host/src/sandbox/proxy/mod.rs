@@ -366,7 +366,7 @@ impl Gate {
 async fn gone(client: &TcpStream) {
     let mut byte = [0];
     if let Ok(1..) = client.peek(&mut byte).await {
-        std::future::pending().await;
+        std::future::pending::<()>().await;
     }
 }
 

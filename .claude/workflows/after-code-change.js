@@ -334,6 +334,18 @@ Read the diff, then find what it made stale and what it should record (docs/READ
 Check every sentence you write against the code in this worktree, not against the change's description, and write nothing about code you haven't read. Edit only those doc files, never code or tests. Commit only the files you edited, as one \`docs: …\` Conventional Commit (\`git add\` them, then \`git commit -m … -- <those paths>\`, so every other change stays as it is; the pre-commit hook runs, never \`--no-verify\`). When nothing is stale and there is no limit or finished plan to record, edit nothing and return status none, naming the docs you checked.`,
   { label: 'docs', phase: 'Docs', schema: DOCS, model: 'opus' }))) ?? { status: 'unfinished', why: 'the docs step did not answer within its limit' }
 
+// A diff of docs alone has no local reviewer, yet some docs are sensitive paths (the review rules, the security check):
+// while Greptile is out of credits one agent reads it, and what it finds is settled with the other reviewers' findings.
+const readDocs = async () => {
+  const prompt = `Read a change to docs alone that touches a sensitive path, in place of a reviewer that is out of credits. Edit, commit, push and post nothing.
+${scope}
+${shell(LIMITS.review.light)}
+Report only what the diff makes wrong: a rule or security boundary it weakens or drops without its description saying so, a sentence the code contradicts, two rules that now conflict. Each as file:line, what goes wrong and the evidence. No style or wording; finding nothing is a good result.
+${PRIVATE_RULE}`
+  const opts = { phase: 'Reviews', schema: { type: 'object', properties: { findings: STRINGS, privateSecurity: PRIVATE }, required: ['findings'] } }
+  return (await agent(prompt, { ...opts, label: 'read-docs', model: 'fable' })) ?? agent(prompt, { ...opts, label: 'read-docs (opus)', model: 'opus' })
+}
+
 // The pull request: its reviews settled until the gate passes, then the walk again and the docs, then the merge.
 const ship = async (result) => {
   phase('Reviews')
@@ -344,6 +356,7 @@ const ship = async (result) => {
   // Passes that settled reviews of the same head without pushing: nits and replies must not use up the rounds.
   let repeats = 0
   let lastHead = null
+  let docsRead = null
   // How many code-changing passes the last walk again and docs step covered: a later fix gets both once more.
   let covered = planned.code ? -1 : 0
   const rounds = () => fixes.filter((f) => f.applied.length).length
@@ -359,7 +372,7 @@ const ship = async (result) => {
     // No usable Claude token reviewed this head in the cloud, or a sensitive path merges without Greptile's score while
     // it is out of credits: the local reviewer reads it instead, once per run. Its
     // commits are pushed and gated by the next wait; the Claude review check itself is left as it is.
-    // planned.code first: a diff of docs alone ships before `review` and the reviewer are defined, and has no reviewer.
+    // planned.code first: a diff of docs alone ships before `review` and the reviewer are defined (readDocs is its own).
     if ((gate.claudeSkipped === true || gate.unscoredSensitive === true) && planned.code && !theirs && !review) {
       log(`${gate.claudeSkipped === true ? 'The Claude review was skipped for lack of a usable token' : 'A sensitive path goes without Greptile\'s score, which is out of credits'}: the local reviewer reads the change instead`)
       await runLocalReview()
@@ -369,6 +382,16 @@ const ship = async (result) => {
         break
       }
       continue
+    }
+    if (gate.unscoredSensitive === true && !planned.code && !theirs && !docsRead) {
+      log('Docs on a sensitive path go without Greptile\'s score, which is out of credits: one agent reads them instead')
+      docsRead = await withLimit(LIMITS.review.light * 2, 'read-docs', readDocs())
+      if (!docsRead) {
+        stopped = 'the read of the sensitive docs did not finish'
+        break
+      }
+      result = { ...result, docsRead }
+      gate = { ...gate, findings: [...gate.findings, ...docsRead.findings] }
     }
     repeats = gate.head === lastHead ? repeats : 0
     lastHead = gate.head

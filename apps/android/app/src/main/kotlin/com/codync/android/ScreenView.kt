@@ -57,7 +57,8 @@ import com.codync.android.design.*
  */
 @Composable internal fun ScreenView(state: AppState, store: AppStore, watching: String?, close: () -> Unit) {
     val screen = state.screen
-    val agent = screen?.agentBot?.let { id -> state.bots.firstOrNull { it.id == id } }
+    // Who uses it: a bot here, or another computer's bot by the name this computer gives it.
+    val agent = screen?.agentShown(state.bots)
     var session by remember { mutableStateOf<ScreenSession?>(null) }
     var display by remember { mutableStateOf<ScreenDisplay?>(null) }
     var interactive by remember { mutableStateOf(false) }
@@ -184,7 +185,7 @@ import com.codync.android.design.*
     }
 }
 
-@Composable private fun TopBar(state: AppState, session: ScreenSession?, display: ScreenDisplay?, agent: Bot?,
+@Composable private fun TopBar(state: AppState, session: ScreenSession?, display: ScreenDisplay?, agent: String?,
     interactive: Boolean, mode: TouchMode, keyboard: Boolean, zoomed: Boolean, close: () -> Unit, toggleKeyboard: () -> Unit,
     toggleMode: () -> Unit, fit: () -> Unit, pick: (ScreenDisplay) -> Unit, takeOver: () -> Unit) {
     val activity = LocalActivity.current
@@ -193,7 +194,7 @@ import com.codync.android.design.*
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OverlayButton("Close", "xmark", action = close)
         AnimatedVisibility(agent != null && !interactive, Modifier.weight(1f, fill = false), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            AgentAtScreen(agent?.name.orEmpty())
+            AgentAtScreen(agent.orEmpty())
         }
         Spacer(Modifier.weight(1f))
         // An explicit rotation works even with the phone's auto-rotate off.

@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::super::manage::{
-    AgentSetup, AllWork, AnalyticsSheet, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport, Library, Market,
-    MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
+    AgentSetup, AllWork, AnalyticsSheet, ComputerPage, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
+    Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
 };
 use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
@@ -578,8 +578,8 @@ pub enum Overlay {
     DevServers(DevServersSheet),
     Details(DetailsPage),
     Routine(Box<RoutineForm>),
-    /// A bot's Computer page, by the bot's id.
-    Computer(String),
+    /// A bot's Computer page.
+    Computer(Box<ComputerPage>),
     Library(Library),
     Gear(Gear),
     Market(Box<Market>),

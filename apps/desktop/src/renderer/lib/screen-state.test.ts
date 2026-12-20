@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ScreenState } from '@shared/models'
 import type { ScreenPhase } from '../store/screen-session.ts'
-import { SCREEN_IDLE_MS, displayToShow, mainDisplay, untouchedTooLong, screenAvailable, screenGuidance, screenNotice } from './screen-state.ts'
+import { SCREEN_IDLE_MS, displayToShow, mainDisplay, untouchedTooLong, screenAvailable, screenGuidance, screenHolder, screenNotice } from './screen-state.ts'
 
 const ready: ScreenState = {
   enabled: true, connected: true, platform: 'linux', capture: true, input: true, userControl: false, agentBot: null, computerUse: true, capabilities: [], viewers: 0,
@@ -45,4 +45,13 @@ test('the picture says what keeps it away, a sleeping cloud computer first', () 
 test('a screen pauses once nobody has touched the app for the idle time', () => {
   assert.equal(untouchedTooLong(1_000, 1_000 + SCREEN_IDLE_MS - 1), false)
   assert.equal(untouchedTooLong(1_000, 1_000 + SCREEN_IDLE_MS), true)
+})
+
+test("who uses the computer: a bot here by its name, another computer's by the name the host gives it", () => {
+  const names = (id: string) => (id === 'b1' ? 'Pacer' : undefined)
+  assert.equal(screenHolder({ ...ready, agentBot: null, agentName: null }, names), null, 'nobody')
+  assert.equal(screenHolder({ ...ready, agentBot: 'b1', agentName: 'Pacer' }, names), 'Pacer')
+  assert.equal(screenHolder({ ...ready, agentBot: 'lead@k1', agentName: 'lead on laptop' }, names), 'lead on laptop')
+  assert.equal(screenHolder({ ...ready, agentBot: 'gone', agentName: null }, names), null, 'an older host that names no one else')
+  assert.equal(screenHolder(null, names), null)
 })

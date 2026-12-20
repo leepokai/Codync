@@ -54,6 +54,8 @@ struct PermissionCard: View {
                 }
             }
             .padding(.trailing, 40)
+        } else if d.isGrantRequest {
+            GrantRequestCard(data: d, answering: answering, respond: respond)
         } else {
             card
         }
@@ -95,6 +97,9 @@ struct PermissionCard: View {
                     HStack(spacing: 8) {
                         ToolMark(data: d, fallback: "terminal", size: 14).frame(width: 18)
                         Text(title).font(.body).foregroundStyle(Palette.text).lineLimit(2)
+                        if let computer = d.remoteComputer {
+                            Text(verbatim: computer).font(.body).foregroundStyle(Palette.tertiary).lineLimit(1)
+                        }
                     }
                     .padding(.top, 4)
                     if let params = d.toolParams { ToolParams(params: expanded ? params : Array(params.prefix(4))).padding(.top, 4) }

@@ -203,6 +203,7 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
             refresh()
             receiveArtifacts(batch)
             receiveNetwork(batch)
+            receiveBotComputers(batch)
             receiveSetups(batch)
             receiveModels(batch)
             receiveThreads(batch)

@@ -103,6 +103,7 @@ impl Place {
 }
 
 /// The pending card that asks whether the bot may connect to `host`.
+#[cfg(unix)]
 async fn network_card(place: &Place, bot: &str, host: &str) -> String {
     let mut id = String::new();
     common::eventually("a card about the domain", Duration::from_secs(20), async || {
@@ -110,7 +111,7 @@ async fn network_card(place: &Place, bot: &str, host: &str) -> String {
         let card = entries.iter().find(|e| {
             e["kind"] == "permission" && e["data"]["status"] == "pending" && e["data"]["network"]["host"] == host
         });
-        card.inspect(|card| id = card["id"].as_str().expect("an id").to_owned()).is_some()
+        card.inspect(|card| card["id"].as_str().expect("an id").clone_into(&mut id)).is_some()
     })
     .await;
     id
@@ -427,7 +428,7 @@ async fn a_limited_network_reaches_what_is_listed_and_asks_about_the_rest() {
         common::eventually("the answer", Duration::from_secs(45), async || {
             let entries = place.entries(&bot).await;
             let last = entries.iter().skip(before).rfind(|e| e["kind"] == "agent" && e["data"]["final"] == true);
-            last.inspect(|e| said = e["data"]["text"].as_str().expect("text").to_owned()).is_some()
+            last.inspect(|e| e["data"]["text"].as_str().expect("text").clone_into(&mut said)).is_some()
         })
         .await;
         said

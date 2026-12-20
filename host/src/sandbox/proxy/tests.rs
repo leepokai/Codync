@@ -188,7 +188,7 @@ async fn a_dropped_proxy_ends_with_everything_it_carries() {
     let held = tokio::spawn(async move {
         let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
         client.write_all(b"CONNECT evil.net:443 HTTP/1.1\r\n\r\n").await.unwrap();
-        client.read(&mut [0; 16]).await.map_or(0, |n| n)
+        client.read(&mut [0; 16]).await.unwrap_or(0)
     });
     tokio::time::sleep(Duration::from_millis(100)).await;
     drop(proxy);

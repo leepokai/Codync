@@ -387,7 +387,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Folder => "Workspace",
             Field::Sandbox => "Sandbox",
             Field::SandboxFolders => "Folders it can change",
-            Field::SandboxNetwork => "Network",
+            Field::SandboxNetwork => "Sandbox network",
             Field::SandboxDomains => "Domains",
             Field::SandboxPorts => "Local ports",
             Field::AppThreads => "Outside apps' threads",

@@ -3173,5 +3173,7 @@
   "Connect to {host}": "Connettersi a {host}",
   "Allow for this conversation": "Consenti per questa conversazione",
   "Allowed for this conversation": "Consentito per questa conversazione",
-  "{host} is allowed for this conversation, but couldn't be added to the list: {error}": "{host} è consentito per questa conversazione, ma non è stato possibile aggiungerlo all'elenco: {error}"
+  "{host} is allowed for this conversation, but couldn't be added to the list: {error}": "{host} è consentito per questa conversazione, ma non è stato possibile aggiungerlo all'elenco: {error}",
+  "The network isn't limited yet.": "La rete non è ancora limitata.",
+  "Sandbox network": "Rete della sandbox"
 }

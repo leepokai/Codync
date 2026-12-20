@@ -3173,5 +3173,7 @@
   "Connect to {host}": "{host} に接続",
   "Allow for this conversation": "この会話では許可",
   "Allowed for this conversation": "この会話では許可済み",
-  "{host} is allowed for this conversation, but couldn't be added to the list: {error}": "{host} はこの会話では許可されましたが、リストに追加できませんでした: {error}"
+  "{host} is allowed for this conversation, but couldn't be added to the list: {error}": "{host} はこの会話では許可されましたが、リストに追加できませんでした: {error}",
+  "The network isn't limited yet.": "ネットワークはまだ制限されません。",
+  "Sandbox network": "サンドボックスのネットワーク"
 }

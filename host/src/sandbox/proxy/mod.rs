@@ -365,9 +365,8 @@ impl Gate {
 /// Ends when the program at the other end of `client` closes it; what it sends before its answer is left to read.
 async fn gone(client: &TcpStream) {
     let mut byte = [0];
-    match client.peek(&mut byte).await {
-        Ok(1..) => std::future::pending().await,
-        Ok(0) | Err(_) => {}
+    if let Ok(1..) = client.peek(&mut byte).await {
+        std::future::pending().await
     }
 }
 

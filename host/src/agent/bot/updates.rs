@@ -4,7 +4,7 @@ use super::fast_mode::Listing;
 use super::tool_entry::{HubNames, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content};
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
-use crate::analytics::{self, Citations, CitedVia};
+use crate::analytics::{Citations, CitedVia};
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
@@ -99,7 +99,7 @@ impl Actor {
         if self.tools_missing.replace(why) == Some(why) {
             return;
         }
-        analytics::agent_tools_missing(&self.hub, &self.cfg.backend, why);
+        crate::analytics::agent_tools_missing(&self.hub, &self.cfg.backend, why);
         let (cause, fix) = match why {
             ToolsMissing::Off => (
                 "its built-in MCP support is turned off, or another Pi extension replaced it",
@@ -419,9 +419,9 @@ impl Actor {
         let fallback = merge_label(data, input, codex, self.renamed(), &names);
         let Some((why, server, tool)) = fallback.filter(|_| report) else { return };
         let properties = json!({"reason": why.as_str(), "server": server, "tool": tool});
-        analytics::capture(
+        crate::analytics::capture(
             &self.hub,
-            analytics::Event::ToolTitleFallback,
+            crate::analytics::Event::ToolTitleFallback,
             properties.as_object().cloned().unwrap_or_default(),
         );
     }
@@ -507,7 +507,7 @@ impl Actor {
         } else {
             Citations::Linked
         };
-        analytics::message_citations(&self.hub, &self.cfg.backend, CitedVia::Sent, outcome);
+        crate::analytics::message_citations(&self.hub, &self.cfg.backend, CitedVia::Sent, outcome);
         cited.text
     }
 
@@ -632,7 +632,7 @@ impl Actor {
             && citations::raw(buf)
         {
             tracing::warn!(bot = %self.id(), agent = %self.cfg.backend, "a reply holds the agent's own citation markers");
-            analytics::message_citations(&self.hub, &self.cfg.backend, CitedVia::Written, Citations::Raw);
+            crate::analytics::message_citations(&self.hub, &self.cfg.backend, CitedVia::Written, Citations::Raw);
         }
         self.seg = Seg::None;
     }

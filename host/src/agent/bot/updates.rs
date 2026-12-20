@@ -8,7 +8,8 @@ use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, Update};
+use codync_agent::events::{Event, ToolCall, Update};
+use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -91,6 +92,29 @@ impl Actor {
         }
     }
 
+    /// Pi runs without Codync's tools: said in the chat once per reason, not at every start of its process.
+    fn tell_tools_missing(&mut self, why: ToolsMissing) {
+        if self.tools_missing.replace(why) == Some(why) {
+            return;
+        }
+        crate::analytics::agent_tools_missing(&self.hub, &self.cfg.backend, why);
+        let (cause, fix) = match why {
+            ToolsMissing::Off => (
+                "its built-in MCP support is turned off, or another Pi extension replaced it",
+                "turn on mcp under Built-in in pi config, or remove the extension that adds its own /mcp, \
+                 then start a new session",
+            ),
+            ToolsMissing::Unsupported => {
+                ("this version of Pi can't be given MCP servers", "update Pi, then start a new session")
+            }
+            ToolsMissing::Unconnected => ("it couldn't connect to Codync's MCP servers", "start a new session"),
+        };
+        let text = format!(
+            "Pi is running without Codync's tools (memory, routines, files, connectors): {cause}. To fix it, {fix}."
+        );
+        self.notice(&text, super::NoticeStyle::Info);
+    }
+
     pub(super) fn on_update(&mut self, event: Event) {
         self.heard = Instant::now();
         let turn = self.turn.unwrap_or(0);
@@ -100,6 +124,12 @@ impl Actor {
                     codync_agent::pi::turn_error_text(crate::agent::APP, &self.cfg.backend, notice.as_deref(), &text)
                 {
                     self.agent_error = Some(error.to_owned());
+                    return;
+                }
+                if let Some(why) =
+                    codync_agent::pi::tools_missing(crate::agent::APP, &self.cfg.backend, notice.as_deref(), &text)
+                {
+                    self.tell_tools_missing(why);
                     return;
                 }
                 if let Some(limit) =
@@ -124,6 +154,7 @@ impl Actor {
                 self.append(SegKind::Thought, &text);
                 self.set_activity("Thinking…");
             }
+            Event::ToolStarted(call) if self.tool_running(&call.id) => self.change_tool(*call),
             Event::ToolStarted(call) => {
                 let call = *call;
                 self.flush_pending_limit_notice();
@@ -146,36 +177,19 @@ impl Actor {
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
                 let working = activity(&data).to_owned();
-                if let Some(e) = self.add_said(EntryKind::Tool, turn, data) {
-                    self.tools.insert(tool_id, e.id);
+                if let Some(e) = self.add_said(EntryKind::Tool, turn, data)
+                    && self.tools.insert(tool_id, e.id).is_some()
+                {
+                    let properties = json!({"agent": self.cfg.backend});
+                    crate::analytics::capture(
+                        &self.hub,
+                        crate::analytics::Event::ToolCardRepeated,
+                        properties.as_object().cloned().unwrap_or_default(),
+                    );
                 }
                 self.set_activity(&working);
             }
-            Event::ToolUpdated(call) => {
-                let call = *call;
-                self.flush_pending_limit_notice();
-                self.last_chunk_unrecognized_limit = false;
-                let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
-                let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
-                for (value, key) in [(call.title, "title"), (call.kind, "toolKind"), (call.status, "status")] {
-                    if let Some(v) = value {
-                        e.data[key] = v.into();
-                    }
-                }
-                if let Some(locations) = call.locations {
-                    e.data["locations"] = locations;
-                }
-                merge_tool_content(&mut e.data, call.content.as_deref());
-                merge_subagent(&mut e.data, call.parent, call.subagent);
-                self.label_tool(&mut e.data, call.input.as_ref(), true);
-                mark_bookkeeping(&self.cfg, &mut e.data);
-                crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
-                let working = (e.data["status"] == "in_progress").then(|| activity(&e.data).to_owned());
-                self.hub.set_entry(&entry_id, &e.data);
-                if let Some(working) = working {
-                    self.set_activity(&working);
-                }
-            }
+            Event::ToolUpdated(call) => self.change_tool(*call),
             Event::Compaction(compaction) => {
                 if let Some(conn) = self.conn.as_mut() {
                     conn.reports_compaction = true;
@@ -209,6 +223,39 @@ impl Actor {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Whether the turn has a call `id` on screen that hasn't ended: a `tool_call` of that id is the same call sent
+    /// again (`WorkBuddy` sends one as its arguments start to stream and one once they are whole), not another.
+    fn tool_running(&self, id: &str) -> bool {
+        let entry = self.tools.get(id).and_then(|entry| self.hub.store.entry(entry));
+        entry.is_some_and(|e| matches!(e.data["status"].as_str(), Some("pending" | "in_progress")))
+    }
+
+    /// Writes what an update changed about a tool call on the call's entry.
+    fn change_tool(&mut self, call: ToolCall) {
+        self.flush_pending_limit_notice();
+        self.last_chunk_unrecognized_limit = false;
+        let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
+        let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
+        for (value, key) in [(call.title, "title"), (call.kind, "toolKind"), (call.status, "status")] {
+            if let Some(v) = value {
+                e.data[key] = v.into();
+            }
+        }
+        if let Some(locations) = call.locations {
+            e.data["locations"] = locations;
+        }
+        merge_tool_content(&mut e.data, call.content.as_deref());
+        merge_subagent(&mut e.data, call.parent, call.subagent);
+        self.label_tool(&mut e.data, call.input.as_ref(), true);
+        mark_bookkeeping(&self.cfg, &mut e.data);
+        crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
+        let working = (e.data["status"] == "in_progress").then(|| activity(&e.data).to_owned());
+        self.hub.set_entry(&entry_id, &e.data);
+        if let Some(working) = working {
+            self.set_activity(&working);
         }
     }
 

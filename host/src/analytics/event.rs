@@ -106,6 +106,8 @@ pub enum Event {
     /// A host without a saved ACP registry couldn't download it: `outcome` `failed` at the first try, `recovered` when
     /// a later one got it (`codync_agent::registry::FirstDownload`). Before 2.64.3 the next try was a day later.
     AgentRegistryMissing,
+    /// An agent runs with none of Codync's tools, and the chat said so (`codync_agent::pi::ToolsMissing`).
+    AgentToolsMissing,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
@@ -443,6 +445,8 @@ pub enum Event {
     /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
     /// `stopped`).
     ThreadBackground,
+    /// A call got a second card in its turn: the agent sent `tool_call` again for one that had ended (`agent`).
+    ToolCardRepeated,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
@@ -794,6 +798,7 @@ impl Event {
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::AgentSkillsUnread => "agent_skills_unread",
             Self::AgentRegistryMissing => "agent_registry_missing",
+            Self::AgentToolsMissing => "agent_tools_missing",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
             Self::CommandBubbleUnresolved => "command_bubble_unresolved",
@@ -936,6 +941,7 @@ impl Event {
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
+            Self::ToolCardRepeated => "tool_card_repeated",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::ThreadSettled => "thread_settled",

@@ -435,6 +435,8 @@ pub enum Event {
     /// `stopped`).
     ThreadBackground,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
+    /// A call got a second card in its turn: the agent sent `tool_call` again for one that had ended.
+    ToolCardRepeated,
     ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
@@ -923,6 +925,7 @@ impl Event {
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
+            Self::ToolCardRepeated => "tool_card_repeated",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::ThreadSettled => "thread_settled",

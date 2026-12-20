@@ -461,6 +461,9 @@ assert len(gate.earlier_failures([{"id": 6, "name": "Android e2e", "run_attempt"
 assert gate.busy({**base, "ci": "pending"}) and gate.busy({**base, "greptile": {"current": False}})
 assert gate.busy({**base, "deferred": ["x"], "labeled": True})
 assert not gate.busy({**base, "mergeable": "UNKNOWN"}) and not gate.busy({**base, "ci": "fail"})
+# A red head the gate settled without Greptile, silent past REVIEW_WAIT (exit 1 above: fix it), takes its fix's push.
+silent = {**base, "greptile": missing_review, "waited_out": True}
+assert not gate.busy({**silent, "ci": "fail"}) and gate.busy(silent) and gate.busy({**silent, "ci": "fail", "running": [3]})
 # Greptile out of credits is waited for no longer, by a push either.
 assert not gate.busy({**base, "greptile": {"current": False, "out_of_credits": {"at": "x"}}})
 

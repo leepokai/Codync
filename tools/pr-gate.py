@@ -554,10 +554,12 @@ def proven(rollup, paths):
 
 def busy(s):
     """Whether a check or reviewer is still at work on the head: what a push would cut short (tools/push-guard.py).
-    Greptile out of credits (state()'s out_of_credits) is waited for no longer."""
+    Greptile out of credits (state()'s out_of_credits) is waited for no longer, nor is one silent past REVIEW_WAIT on a
+    head whose checks failed: decide() settles that head as not ready, and its fix is a push."""
     g = s["greptile"]
+    silent = not (g["current"] or g.get("out_of_credits")) and not (s["waited_out"] and s["ci"] == "fail")
     return bool(s["ci"] == "pending" or s["running"] or s["approved"] or s.get("reran") or (s["deferred"] and s["labeled"])
-                or not (g["current"] or g.get("out_of_credits")) or (s["codex_pending"] and not s["waited_out"]))
+                or silent or (s["codex_pending"] and not s["waited_out"]))
 
 
 def finished(s):

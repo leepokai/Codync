@@ -184,7 +184,7 @@ struct ThreadChatView: View {
             .filePreviewer($previewing)
             .rewindDialog($rewinding)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil && previewing == nil)
-            .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
+            .codyncSheet(item: $artifact) { ArtifactView(target: $0, threadId: task.thread) }
             .conversationDestination($pushedChat, model: model)
             .codyncSheet(item: $details) { request in
                 BotDetailsView(botId: botId, request: request) { picked in

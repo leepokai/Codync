@@ -221,7 +221,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
             <CallView botId={botId} onSpeaking={setCallSpeaking} interrupt={interruptCall} onEnd={() => setCalling(false)} />
           </div>
         ) : null}
-        {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} /> : null}
+        {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} onContext={() => setShowingContext(true)} /> : null}
       </div>
       {panel.frame ? <ChatSidePanel {...panel.frame}>{details}</ChatSidePanel> : null}
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
@@ -312,7 +312,7 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact?
             </>
           )}
         </div>
-        {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
+        {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} close={() => setArtifactId(null)} onContext={() => setShowingContext(true)} /> : null}
       </div>
       <Sheet open={trace} onClose={() => setTrace(false)} width={620} height={560}><TraceView botId={botId} /></Sheet>
       <ContextSheet botId={botId} open={showingContext} onClose={() => setShowingContext(false)} />

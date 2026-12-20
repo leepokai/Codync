@@ -298,7 +298,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
             </>
           )}
         </div>
-        {artifactId ? <ArtifactView botId={bot.id} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} /> : null}
+        {artifactId ? <ArtifactView botId={bot.id} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} onContext={() => setShowingContext(true)} /> : null}
       </div>
       {panel.frame ? <ChatSidePanel {...panel.frame}>
         {bot.plain ? <div className="details-panel"><div className="details-page"><div className="details-panes">

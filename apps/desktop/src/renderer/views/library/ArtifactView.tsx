@@ -17,7 +17,13 @@ import { ArtifactFrame, artifactShareItems, renameArtifact, TitleField } from '.
  * `kept`: left open, it comes back with its conversation, at once and without taking the focus (the arrows may be going
  * through the bot list).
  */
-export function ArtifactView({ botId, artifactId, kept = false, close }: { botId: string; artifactId: string; kept?: boolean; close: () => void }) {
+export function ArtifactView({ botId, artifactId, kept = false, close, onContext }: {
+  botId: string
+  artifactId: string
+  kept?: boolean
+  close: () => void
+  onContext?: () => void
+}) {
   const tr = useTr()
   const store = useStore()
   const back = useRef<HTMLDivElement>(null)
@@ -74,7 +80,7 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
         {/* A message here replies to the artifact's card, so its bot knows which artifact (`chat::replies`), from this chat
             even when the card is in another chat of its bot's; one published without a card (for another bot) has nothing
             to reply to. */}
-        {artifact?.entryId ? <Composer botId={botId} about={artifact} /> : null}
+        {artifact?.entryId ? <Composer botId={botId} about={artifact} onContext={onContext} /> : null}
       </div>
     </div>
   )

@@ -38,12 +38,15 @@ private struct ArtifactShareSheet: ViewModifier {
 /// version the bot publishes meanwhile replaces the one shown.
 struct ArtifactView: View {
     let target: ArtifactTarget
+    /// A thread's artifact opens that thread's Context sheet; a chat's opens the bot's.
+    var threadId: String?
     @Environment(BotStore.self) private var model
     @Environment(\.dismissModal) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var renaming: Artifact?
     @State private var sharing: ArtifactFile?
     @State private var shareError: String?
+    @State private var showingContext = false
 
     private var botId: String { target.botId }
     private var artifact: Artifact? { model.artifacts.details[target.id] }
@@ -58,7 +61,7 @@ struct ArtifactView: View {
             // A message here replies to the artifact's card, from this chat even when the card is in another chat of its
             // bot's (`chat::replies`); one published without a card (another bot's request) has nothing to reply to.
             if let artifact, artifact.entryId != nil {
-                Composer(botId: botId, replyingTo: .constant(nil), artifact: artifact)
+                Composer(botId: botId, replyingTo: .constant(nil), onContext: { showingContext = true }, artifact: artifact)
             }
         }
         .background(Palette.background)
@@ -69,6 +72,9 @@ struct ArtifactView: View {
         }
         .artifactShareSheet($sharing)
         .tracked(.screenViewed(.artifact))
+        .codyncSheet(isPresented: $showingContext) {
+            ContextSheet(botId: botId, threadId: threadId)
+        }
         .notice("Couldn't open the artifact",
                       isPresented: Binding(get: { shareError != nil }, set: { if !$0 { shareError = nil } }),
                       message: shareError)

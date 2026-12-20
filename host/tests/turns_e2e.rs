@@ -608,3 +608,33 @@ async fn reasoning_is_per_bot_and_applies_with_default_and_legacy_models() {
     host.call("send", json!({"botId": bot, "text": "reset"})).await;
     host.wait_for(&bot, Duration::from_mins(1), speed_reply("explicit medium", "reset")).await;
 }
+
+/// One scripted turn calls Codync's tools by every name an agent has for them: each agent's own name reads as Codync's
+/// tool there, its memory as bookkeeping, and the other agents' names stay as they came.
+#[tokio::test]
+async fn codyncs_tools_are_read_by_the_names_the_bots_own_agent_gives_them() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/own_tool_names_agent.py");
+    for (backend, task, memory) in [
+        ("goose", "chat: add task · From Goose", "memory: read memory · MEMORY.md"),
+        ("antigravity", "MCP Tool add_task", "MCP Tool read_memory"),
+    ] {
+        let bot = json!({
+            "name": backend, "backend": backend, "command": common::python_agent(&agent), "notify": false,
+        });
+        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+        host.call("send", json!({"botId": bot, "text": "go"})).await;
+        host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+        let own: Vec<_> = host
+            .entries(&bot)
+            .await
+            .into_iter()
+            .filter(|e| ["chat", "memory"].contains(&e["data"]["tool"]["server"].as_str().unwrap_or_default()))
+            .map(|e| (e["data"]["title"].clone(), e["data"]["bookkeeping"].clone()))
+            .collect();
+        assert_eq!(own, [(json!(task), json!(false)), (json!(memory), json!(true))], "{backend}");
+    }
+}

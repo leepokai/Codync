@@ -213,7 +213,7 @@ host checks the run's turn (its thread's) for a tool call whose ACP kind isn't `
   events (a failed one keeps its event and retry button). The wait ends (`Via`) when `agent_sign_in::signed_in`
   reports that login signed in, `agent_sign_in::answered` sees a turn of it go through, the agent is installed
   (`check_agents`, once a minute, off the async threads), the bot runs neither that agent nor a fallback on it any
-  more on that login profile, or the user runs the routine (`runRoutine`) or switches it back on; an edit (`saveRoutine`, the bot's
+  more on that login profile (its own step, its threads' agent or a fallback of either), or the user runs the routine (`runRoutine`) or switches it back on; an edit (`saveRoutine`, the bot's
   `save_routine`, the host's own saves) keeps it. The wire has it as the routine's `needsSetup` (`agent`, `name`,
   `setup`: `sign_in`, `install`, `since`), with `nextRunAt` null meanwhile; every client's routine row says "Waiting
   for <Agent> sign-in" / "Waiting for <Agent> to be installed" in the danger tone, after an active run's status and

@@ -139,6 +139,20 @@ pub(super) fn wait(s: &mut State, failed: usize, need: &Need, now: i64) -> bool 
     newly
 }
 
+/// Whether a step of the bot `cfg` (its own agent, its threads' agent, or a fallback of either) still runs the login
+/// `wait` waits for: that agent, on that profile.
+fn runs_login(store: &crate::store::Store, cfg: &crate::store::BotConfig, wait: &Wait) -> bool {
+    use crate::agent::{fallback, login_profiles::Login};
+    let threads = fallback::threads(cfg);
+    let steps = [cfg, &threads]
+        .into_iter()
+        .flat_map(|c| std::iter::once(c.clone()).chain(c.fallbacks.iter().map(|f| fallback::on(c, f))));
+    steps.into_iter().any(|step| {
+        let login = Login::of(store, &step);
+        login.backend == wait.agent && login.profile == wait.profile
+    })
+}
+
 /// A scheduled fire of `routine` came: whether it runs. A waiting routine skips it, except once a day.
 pub(super) fn lets_fire(routine: &mut Routine, now: i64) -> bool {
     let Some(wait) = &mut routine.setup_wait else { return true };
@@ -226,12 +240,7 @@ impl Routines {
             .collect();
         let mut missing = Vec::new();
         for (bot, wait) in waiting {
-            // The bot still runs the login it waits for: that agent, on that profile.
-            let runs_it = hub.store.bot(&bot).ok().flatten().is_some_and(|b| {
-                (b.config.backend == wait.agent || b.config.fallbacks.iter().any(|f| f.backend == wait.agent))
-                    && crate::agent::login_profiles::of_bot(&hub.store, &wait.agent, &b.config)
-                        == wait.profile.as_deref()
-            });
+            let runs_it = hub.store.bot(&bot).ok().flatten().is_some_and(|b| runs_login(&hub.store, &b.config, &wait));
             if !runs_it {
                 self.stop_waiting(&hub.store, Via::AgentChanged, |r| {
                     r.bot_id == bot
@@ -339,6 +348,27 @@ mod tests {
             resume(&mut s.routines, Via::Answered, |r| r.setup_wait.as_ref().is_some_and(|w| w.agent == "claude"));
         assert_eq!(ended.len(), 1);
         assert!(lets_fire(&mut s.routines[0], PROBE_EVERY_MS + 120_000), "running again, every fire goes");
+    }
+
+    #[test]
+    fn a_wait_on_a_fallback_steps_profile_holds_while_that_step_runs_it() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("store");
+        crate::agent::login_profiles::tests::insert(&store, &[("p1", "codex")]);
+        let bot = |profile: Option<&str>| -> crate::store::BotConfig {
+            serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude",
+                "fallbacks": [{"backend": "codex", "loginProfile": profile}]}))
+            .expect("bot")
+        };
+        let wait = Wait {
+            agent: "codex".into(),
+            profile: Some("p1".into()),
+            setup: Setup::SignIn,
+            since: 0,
+            probed_at: None,
+            skipped: 0,
+        };
+        assert!(runs_login(&store, &bot(Some("p1")), &wait), "the fallback still runs that login");
+        assert!(!runs_login(&store, &bot(None), &wait), "the fallback moved to the computer's own login");
     }
 
     #[test]

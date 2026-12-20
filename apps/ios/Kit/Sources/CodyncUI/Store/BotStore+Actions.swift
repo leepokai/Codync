@@ -355,7 +355,7 @@ extension BotStore {
     }
 
     /// Saves a change to the bot's Sandbox setting at once; a refusal puts it back and says why.
-    public func setBotSandbox(_ bot: Bot, _ change: SandboxChange) {
+    public func setBotSandbox(_ bot: Bot, _ change: SandboxChange, onRefused: @escaping () -> Void = {}) {
         let before = bots[bot.id]?.sandbox
         // Folders show once the host has checked them.
         if let isolateApps = change.isolateApps { bots[bot.id]?.sandbox?.isolateApps = isolateApps }
@@ -364,7 +364,7 @@ extension BotStore {
             if before?.inEffect != .agent { bots[bot.id]?.sandbox?.inEffect = hold }
         }
         Task {
-            await attempt(replay: true, undo: { self.bots[bot.id]?.sandbox = before }) {
+            await attempt(replay: true, undo: { self.bots[bot.id]?.sandbox = before; onRefused() }) {
                 self.putHostBot(try await $0.setBotSandbox(bot.id, change))
             }
         }

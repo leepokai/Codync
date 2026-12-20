@@ -100,9 +100,11 @@ fun AppStore.saveGroup(draft: GroupDraft, onSaved: () -> Unit) = action("editor"
 fun AppStore.setProjectSettings(bot: Bot, on: Boolean, fromOffer: Boolean = false) = command("setProjectSettings",
     buildJsonObject { put("botId", bot.id); put("on", on); if (fromOffer) put("via", "offer") }, projectSettingsKey(bot))
 
-/** Saves a change to the bot's Sandbox setting at once (a null field stays); the host refuses what can't be held, with the reason. */
+/** Saves a change to the bot's Sandbox setting at once (a null field stays); the host refuses what can't be held, with the reason,
+ *  and [onRefused] runs. */
 fun AppStore.setBotSandbox(bot: Bot, hold: BotSandbox.Holder? = null, writable: List<String>? = null, isolateApps: Boolean? = null,
-    network: BotSandbox.Network? = null, domains: List<String>? = null, localPorts: List<Int>? = null) =
+    network: BotSandbox.Network? = null, domains: List<String>? = null, localPorts: List<Int>? = null,
+    onRefused: () -> Unit = {}) =
     command("setBotSandbox", buildJsonObject {
         put("botId", bot.id)
         putJsonObject("change") {
@@ -113,7 +115,7 @@ fun AppStore.setBotSandbox(bot: Bot, hold: BotSandbox.Holder? = null, writable: 
             domains?.let { put("domains", WireJson.encodeToJsonElement(it)) }
             localPorts?.let { put("localPorts", WireJson.encodeToJsonElement(it)) }
         }
-    }, sandboxKey(bot))
+    }, sandboxKey(bot), onFailure = onRefused)
 
 /** Reads the bot's sandbox again: the agent's own settings change without the host knowing. */
 fun AppStore.refreshBotSandbox(bot: Bot) = command("botSandbox", body("botId" to bot.id), sandboxKey(bot))

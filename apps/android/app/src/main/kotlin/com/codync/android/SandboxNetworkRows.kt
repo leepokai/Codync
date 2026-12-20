@@ -60,8 +60,10 @@ private enum class Adding(val title: String, val hint: String, val example: Stri
             keyboard = KeyboardOptions(keyboardType = last.keyboard, autoCorrectEnabled = false, imeAction = ImeAction.Done))
     }) {
         listOf(DialogAction("Add", enabled = if (last == Adding.Domain) domain != null else port != null) {
-            if (last == Adding.Domain) domain?.let { store.setBotSandbox(bot, domains = sandbox.domains + it) }
-            else port?.let { store.setBotSandbox(bot, localPorts = sandbox.localPorts + it) }
+            // One the host refuses comes back to be corrected, under the reason.
+            val again = { adding = last }
+            if (last == Adding.Domain) domain?.let { store.setBotSandbox(bot, domains = sandbox.domains + it, onRefused = again) }
+            else port?.let { store.setBotSandbox(bot, localPorts = sandbox.localPorts + it, onRefused = again) }
         })
     }
 }

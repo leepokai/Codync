@@ -48,8 +48,9 @@ struct BotSandboxNetwork: View {
                         ? "A port on this computer the bot may connect to: 11434 for Ollama, 1234 for LM Studio, or your own server's."
                         : "A domain such as example.com. *.example.com covers its subdomains.",
                     field: DialogField(asking == .port ? "11434" : "registry.npmjs.org", text: $typed, keyboard: asking == .port ? .numberPad : .URL)) {
-            [DialogAction("Add", enabled: change != nil) { [change] in
-                if let change { model.setBotSandbox(bot, change) }
+            [DialogAction("Add", enabled: change != nil) { [change, asking] in
+                // One the host refuses comes back to be corrected, under the reason.
+                if let change { model.setBotSandbox(bot, change) { self.asking = asking } }
             }]
         }
     }

@@ -110,7 +110,7 @@ function NetworkRows({ bot, sandbox, phrase }: { bot: Bot; sandbox: BotSandbox; 
           title="Domains" add="Add domain" remove="Remove domain" icon="globe" items={domains}
           placeholder="registry.npmjs.org" hint="A domain such as example.com. *.example.com covers its subdomains."
           typed={(text) => text.trim() || null}
-          onAdd={(domain) => { const next = withItem(domains, domain); if (next) store.setBotSandbox(bot, { domains: next }) }}
+          onAdd={(domain, again) => { const next = withItem(domains, domain); if (next) store.setBotSandbox(bot, { domains: next }, again) }}
           onRemove={(domain) => store.setBotSandbox(bot, { domains: domains.filter((d) => d !== domain) })}
         />
       ) : null}
@@ -119,7 +119,7 @@ function NetworkRows({ bot, sandbox, phrase }: { bot: Bot; sandbox: BotSandbox; 
           title="Local ports" add="Add port" remove="Remove port" icon="network" items={ports.map(String)} inputMode="numeric"
           placeholder="11434" hint="A port on this computer the bot may connect to: 11434 for Ollama, 1234 for LM Studio, or your own server's."
           typed={(text) => typedPort(text)?.toString() ?? null}
-          onAdd={(port) => { const next = withItem(ports, Number(port)); if (next) store.setBotSandbox(bot, { localPorts: next }) }}
+          onAdd={(port, again) => { const next = withItem(ports, Number(port)); if (next) store.setBotSandbox(bot, { localPorts: next }, again) }}
           onRemove={(port) => store.setBotSandbox(bot, { localPorts: ports.filter((p) => p !== Number(port)) })}
         />
       ) : null}
@@ -127,7 +127,8 @@ function NetworkRows({ bot, sandbox, phrase }: { bot: Bot; sandbox: BotSandbox; 
   )
 }
 
-/** A list the user types into: `typed` reads what was typed, null while it isn't one. */
+/** A list the user types into: `typed` reads what was typed, null while it isn't one; `onAdd` calls `again` when the host
+ *  refused it, so it comes back to be corrected. */
 function TypedList({ title, add, remove, icon, items, placeholder, hint, inputMode, typed, onAdd, onRemove }: {
   title: string
   add: string
@@ -138,7 +139,7 @@ function TypedList({ title, add, remove, icon, items, placeholder, hint, inputMo
   hint: string
   inputMode?: 'numeric'
   typed: (text: string) => string | null
-  onAdd: (item: string) => void
+  onAdd: (item: string, again: () => void) => void
   onRemove: (item: string) => void
 }) {
   const tr = useTr()
@@ -146,7 +147,7 @@ function TypedList({ title, add, remove, icon, items, placeholder, hint, inputMo
   const item = typed(typing ?? '')
   const submit = () => {
     if (!item) return
-    onAdd(item)
+    onAdd(item, () => setTyping(typing))
     setTyping(null)
   }
   return (

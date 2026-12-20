@@ -150,6 +150,15 @@ test('a limited network lists domains and ports, and a card asks about any other
     }
     await add('Add domain', 'Domains', 'https://Listed.invalid/a')
     await expect(details.getByText('listed.invalid', { exact: true })).toBeVisible()
+    // One the host won't take says why, and comes back to be corrected.
+    await add('Add domain', 'Domains', 'not a domain')
+    await expect(page.getByText('“not a domain” isn\'t a domain').first()).toBeVisible()
+    if (shots) await page.screenshot({ path: join(shots, 'desktop-sandbox-refused.png') })
+    await page.getByRole('button', { name: 'OK', exact: true }).click()
+    const field = page.getByRole('textbox', { name: 'Domains' })
+    await expect(field).toHaveValue('not a domain')
+    expect((await saved(page, bot.id)).domains).toEqual(['listed.invalid'])
+    await page.getByRole('alertdialog').filter({ hasText: 'Add domain' }).getByRole('button', { name: 'Cancel' }).click()
     await add('Add port', 'Local ports', '11434')
     await expect(details.getByText('11434', { exact: true })).toBeVisible()
     expect(await saved(page, bot.id)).toMatchObject({ domains: ['listed.invalid'], localPorts: [11434] })

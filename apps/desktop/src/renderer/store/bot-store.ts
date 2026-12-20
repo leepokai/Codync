@@ -835,7 +835,7 @@ export class BotStore extends BotSync {
   }
 
   /** The bot's Sandbox setting, saved at once; the host refuses what can't be held, with the reason. */
-  setBotSandbox(bot: Bot, change: SandboxChange) {
+  setBotSandbox(bot: Bot, change: SandboxChange, onRefused?: () => void) {
     const { writable: _, ...shown } = change
     const before = bot.sandbox
     // Folders show once the host has checked them.
@@ -844,7 +844,7 @@ export class BotStore extends BotSync {
       const res = await c.call<{ bot: Bot }>('setBotSandbox', { botId: bot.id, change })
       this.putHostBot(normalizeBot(res.bot))
       this.changed()
-    }, true, () => this.showSandbox(bot.id, before))
+    }, true, () => { this.showSandbox(bot.id, before); onRefused?.() })
   }
 
   /** The bot's sandbox as it is now: the agent's own settings change without the host knowing. */

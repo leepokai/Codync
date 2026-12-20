@@ -267,16 +267,18 @@ impl App {
                 Some(false)
             }
             Field::SandboxDomains => {
+                let typed = f.sandbox_item.text.clone();
                 let next = list_key(f, k, &sandbox.domains, |typed| Some(typed.to_owned()))?;
                 if let Some(domains) = next {
-                    self.set_sandbox(&f.bot_id, &json!({"domains": domains}));
+                    self.set_sandbox_list(&f.bot_id, &json!({"domains": domains}), field, typed);
                 }
                 Some(false)
             }
             Field::SandboxPorts => {
+                let typed = f.sandbox_item.text.clone();
                 let next = list_key(f, k, &sandbox.local_ports, |typed| typed.parse().ok().filter(|p| *p >= 1024))?;
                 if let Some(ports) = next {
-                    self.set_sandbox(&f.bot_id, &json!({"localPorts": ports}));
+                    self.set_sandbox_list(&f.bot_id, &json!({"localPorts": ports}), field, typed);
                 } else if k.code == KeyCode::Enter && !f.sandbox_item.text.is_empty() {
                     self.flash("A port is a number from 1024 to 65535");
                 }
@@ -332,6 +334,21 @@ impl App {
     /// Saves a change of bot `id`'s setting; it shows once the host took it, and a refusal says why.
     pub(super) fn set_sandbox(&self, id: &str, change: &Value) {
         self.call("setBotSandbox", json!({"botId": id, "change": change}), After::BotSandbox);
+    }
+
+    /// Saves a list the user types into; `typed` is what was added, empty when one was removed.
+    fn set_sandbox_list(&self, id: &str, change: &Value, field: Field, typed: String) {
+        self.call("setBotSandbox", json!({"botId": id, "change": change}), After::SandboxItem(field, typed));
+    }
+
+    /// The host refused `typed`: it is back on its field, unless the user went on.
+    pub(super) fn sandbox_item_refused(&mut self, field: Field, typed: &str) {
+        if let Some(Overlay::Form(f)) = self.overlays.last_mut()
+            && f.current() == field
+            && f.sandbox_item.text.is_empty()
+        {
+            f.sandbox_item.insert(typed);
+        }
     }
 
     /// Either method answered with the bot: its sandbox as it is now.
@@ -533,6 +550,14 @@ mod tests {
         };
         f = type_in(&mut app, f, Field::SandboxDomains, "b.com");
         assert_eq!(sent(&mut requests).await["change"], json!({"domains": ["a.com", "b.com"]}));
+        assert_eq!(f.sandbox_item.text, "", "room for the next one");
+        app.overlays.push(Overlay::Form(f));
+        let refused = After::SandboxItem(Field::SandboxDomains, "b com".into());
+        app.on_msg(Msg::Reply(refused, Err("“b com” isn't a domain".into())));
+        let Some(Overlay::Form(back)) = app.overlays.pop() else { panic!("it stays") };
+        assert_eq!(back.sandbox_item.text, "b com", "one the host refused comes back to be fixed");
+        f = back;
+        f.sandbox_item.clear();
         f = type_in(&mut app, f, Field::SandboxPorts, "80");
         assert_eq!(f.sandbox_item.text, "80", "one the host won't take stays to be fixed, and nothing is sent");
         f.sandbox_item.clear();

@@ -456,6 +456,7 @@ once more itself, so where an allowed name leads is then that proxy's to decide.
 - **Domains**: `example.com`, `*.example.com` (its subdomains), `**.example.com` (both), or an IP address; every port of
   it. At most 200. A listed name that leads to an address of the local network or of this computer is refused; a
   local-network address is open only when it is listed itself.
+- **What the host won't take** (a domain that isn't one): the app says why and puts the text back to be corrected.
 - **Local ports**: 1024 to 65535, at most 32. Nothing on this computer is open but these, since another local proxy
   would carry the bot out.
 - **The card** (`agent/bot/network_cards.rs`, a `permission` entry with `network: {host, bot}`): the connection waits

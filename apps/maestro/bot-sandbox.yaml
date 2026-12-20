@@ -72,6 +72,20 @@ onFlowComplete:
                 timeout: 10000
             - assertVisible: "registry.npmjs.org"
             - takeScreenshot: bot-sandbox-network
+            # One the host won't take says why, and comes back to be corrected.
+            - tapOn: "Add domain"
+            - inputText: "not a domain"
+            - waitForAnimationToEnd
+            - tapOn: "Add"
+            - extendedWaitUntil:
+                visible: ".*isn't a domain.*"
+                timeout: 10000
+            - tapOn: "OK"
+            - waitForAnimationToEnd
+            - assertVisible: "not a domain"
+            - takeScreenshot: bot-sandbox-refused
+            - tapOn: "Cancel"
+            - waitForAnimationToEnd
       - scrollUntilVisible:
           element: ".*so they always are too.*"
           centerElement: true

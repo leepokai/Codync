@@ -80,6 +80,8 @@ pub enum After {
     UsageOrder(usize),
     /// A bot's sandbox, changed or read again (`setBotSandbox`, `botSandbox`).
     BotSandbox,
+    /// What was typed on this field of a bot's sandbox went out to be added: refused, it comes back to be fixed.
+    SandboxItem(super::Field, String),
     /// `setProjectSettings` for bot `bot`, whose answer was `before` until it was shown changed: failed, it is
     /// shown so again (its offer open again).
     ProjectSettings {

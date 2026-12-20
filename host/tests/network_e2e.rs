@@ -28,7 +28,8 @@ impl Host {
     }
 
     /// A host whose remote commands run in the OS sandbox where the computer has one (the test host's own default is
-    /// off), its home outside the temporary folders, which the sandbox leaves writable.
+    /// off), its home outside the temporary folders, which the sandbox leaves writable. Unix only, like its tests.
+    #[cfg(unix)]
     async fn sandboxed() -> Self {
         let user = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("network-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&user).expect("create the test home");

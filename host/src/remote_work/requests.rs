@@ -4,7 +4,7 @@
 //! granted until then: a computer can't grant itself ([who may grant](../../../docs/features/remote-computers.md#the-grant)).
 
 use super::computers::Allowed;
-use super::grants::{self, Grant};
+use super::grants::{self, Grant, Sandbox};
 use crate::LockExt;
 use crate::actions::{self, Gate, Kind};
 use crate::hub::Hub;
@@ -55,6 +55,7 @@ pub fn request(
         let payload = json!({"network": network, "computerId": computer_id, "computer": computer, "bot": bot,
             "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen, "sandbox": wanted.sandbox,
             "folders": wanted.folders});
+        sandbox_back_on(hub, &payload, &wanted)?;
         // Asking for no more than it has (a toggle lowered, a folder dropped) needs nobody's Allow: it only takes away.
         if grants::of(hub, computer_id, bot).is_some_and(|g| within(&wanted, &g)) {
             execute(hub, &payload)?;
@@ -84,6 +85,24 @@ pub fn request(
         }
     });
     Ok(json!({"pending": true}))
+}
+
+/// A request that keeps the sandbox on, from a bot whose commands run without it here: turning it back on only takes
+/// away, so it applies to the grant at once, even when the rest of the request (more toggles or folders) waits for
+/// Allow; the commands left running without it stop.
+fn sandbox_back_on(hub: &Hub, payload: &Value, wanted: &Allowed) -> Result<()> {
+    let text = |k: &str| payload[k].as_str().unwrap_or_default();
+    let Some(grant) = grants::of(hub, text("computerId"), text("bot")) else { return Ok(()) };
+    if !grant.unsandboxed() || wanted.unsandboxed() {
+        return Ok(());
+    }
+    let mut now = payload.clone();
+    now["files"] = json!(grant.files);
+    now["shell"] = json!(grant.shell);
+    now["screen"] = json!(grant.screen);
+    now["sandbox"] = json!(Sandbox::On);
+    now["folders"] = json!(grant.folders);
+    execute(hub, &now).map(drop)
 }
 
 /// What the card's title names: the grants, and the sandbox turned off.
@@ -171,7 +190,6 @@ pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::remote_work::grants::Sandbox;
 
     #[tokio::test]
     async fn a_second_quick_request_replaces_the_first_before_either_card_is_up() {
@@ -240,6 +258,35 @@ mod tests {
         grants::set(&hub, Grant { sandbox: Sandbox::Off, ..shell }).expect("turned off here");
         assert_eq!(ask("on").expect("asked"), json!({"granted": true}), "back on only takes away");
         assert_eq!(grants::of(&hub, "k1", "coder").expect("kept").sandbox, Sandbox::On);
+    }
+
+    #[tokio::test]
+    async fn the_sandbox_back_on_applies_at_once_while_more_access_waits_for_allow() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let lead: crate::store::BotConfig = serde_json::from_value(json!({
+            "id": "5f0c7a52-0000-4000-8000-0000000000ac", "name": "Lead", "backend": "claude", "cwd": "/tmp", "lead": true,
+        }))
+        .expect("a bot");
+        hub.store.save_bot(&lead).expect("saved");
+        let folder = dunce::canonicalize(std::env::temp_dir()).expect("temp").to_string_lossy().into_owned();
+        let bare = Grant {
+            network: "n".into(),
+            computer_id: "k1".into(),
+            computer: "laptop".into(),
+            bot: "coder".into(),
+            files: true,
+            shell: true,
+            sandbox: Sandbox::Off,
+            folders: vec![folder.clone()],
+            ..Grant::default()
+        };
+        grants::set(&hub, bare).expect("turned off here");
+        // The switch flipped back on while the bot's request for the screen still waits: both travel together.
+        let args = json!({"files": true, "shell": true, "screen": true, "sandbox": "on", "folders": [folder.clone()]});
+        assert_eq!(request(&hub, "n", "k1", "laptop", "coder", &args).expect("asked"), json!({"pending": true}));
+        let now = grants::of(&hub, "k1", "coder").expect("kept");
+        assert_eq!((now.sandbox, now.screen), (Sandbox::On, false), "the sandbox is on, the screen still waits");
+        assert_eq!(waiting_for(&hub, "k1", "coder").map(|w| (w.screen, w.sandbox)), Some((true, Sandbox::On)));
     }
 
     #[test]

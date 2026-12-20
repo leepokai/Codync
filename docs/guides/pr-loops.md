@@ -59,7 +59,7 @@ Once the inner loop is done, on that one head:
 4. **A slow job failed: flaky or real?** The gate tells them apart by itself: when only the final run's slow jobs failed, each on its first attempt, it reruns those runs' failed jobs once (`rerun-failed-jobs`) and waits. A pass is a flaky failure: the gate passes and the pull request merges without going back to review; the failed attempt is listed in the gate's `flaky`, for the report. A second failure, or any failure of a fast check, is real.
 5. **A real failure**: fix it and push once. The push takes the label off and defers the slow jobs on the new head, so the pull request is back in the inner loop: the reviewers look at the fix (Claude reviews only the commits since its last review), the fast jobs run, and once it settles, the outer loop runs again on the new head, the walk again included when the fix changed code.
 
-**Old heads never count.** The final run's status and checks belong to the commit they ran on: the gate reads only the pull request's head, every push of such a pull request removes the label (`final-run.yml`), and the merge is pinned to the head the gate passed. A final run that passed on an older head says nothing about the new one.
+**Old heads never count.** The final run's status and checks belong to the commit they ran on: the gate reads only the pull request's head, every push of such a pull request removes the label (`final-run.yml`), and the merge is pinned to the head the gate passed. A final run that passed on an older head says nothing about the new one. A final-run status that went green proves nothing by itself either: for each workflow it names, the gate also needs one of that workflow's own jobs to have succeeded on the head, else it fails the run as `final run: <workflow> (no slow job ran)` (`skipped_final()`).
 
 ## Which jobs run when
 
@@ -108,6 +108,7 @@ Each step is decided by a script or a CI job reading the head's state, never by 
 | The slow jobs run now or wait | `.github/workflows/final-run.yml`: the label's `labeled` event runs them; any other event of the pull request defers them |
 | The label comes off | `.github/workflows/final-run.yml`, on every push (and opened, reopened) of the pull request |
 | A failed slow job is flaky or real | `tools/pr-gate.py` (`rerun_final()`): one rerun of the final run's failed jobs, on their first attempt only |
+| The slow jobs really ran and passed | `tools/pr-gate.py` (`skipped_final()`): each workflow whose final-run status is green needs a job of its own that succeeded on the head |
 | The merge | `tools/pr-gate.py` exit 0 on the head (its checks and statuses are that commit's), then `gh pr merge --match-head-commit <sha>` |
 
 The gate is `tools/pr-gate.py`: the repository's ruleset requires no status check (it blocks force pushes and deleting `dev` and `main`), so nothing on GitHub's side waits on a check that a deferred workflow never reports.

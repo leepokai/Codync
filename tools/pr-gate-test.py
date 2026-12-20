@@ -367,12 +367,12 @@ assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 
 
 
 # --final labels a pull request that passes but for its deferred final run, once; without it the gate only says so.
-def final_gh(labels, posted):
+def final_gh(labels, posted, rollup=None):
     def fake(*args):
         if args[:2] == ("pr", "view"):
             return {"headRefOid": head, "baseRefName": "dev", "title": "feat(host): keep x", "mergeable": "MERGEABLE",
                     "labels": [{"name": n} for n in labels],
-                    "statusCheckRollup": [{**ok, "workflowName": "codync-host"}, pending_final]}
+                    "statusCheckRollup": rollup or [{**ok, "workflowName": "codync-host"}, pending_final]}
         if args[:3] == ("api", "-X", "POST"):
             posted.append(args[3:])
             return {}
@@ -402,6 +402,14 @@ light = gate.activity(1)
 assert light["deferred"] == ["Android e2e"] and not gate.busy(light) and posted == []
 gate.gh = final_gh(["ready-to-merge"], posted)
 assert gate.exit_code(gate.state(1, None, final=True)) == 2 and posted == []
+# The final run's status went green but no slow job ran: the gate fails it, never passes it.
+host_ok = {**ok, "workflowName": "codync-host"}
+ran = {**pending_final, "state": "SUCCESS"}
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, "workflowName": "Android e2e", "name": "final / decide"}])
+s = gate.state(1, None)
+assert s["ci"] == "fail" and s["failing"] == ["final run: Android e2e (no slow job ran)"] and not s["ready"], s
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, "workflowName": "Android e2e", "name": "flows"}])
+assert gate.exit_code(gate.state(1, None)) == 0
 gate.gh = fake_gh
 
 # A final run that fails only in its slow jobs reruns each such run's failed jobs once, by itself: a pass is flaky and
@@ -415,6 +423,11 @@ reran = []
 gate.gh = lambda *args: reran.append(args)
 roll = [final_ok, e2e_failed]
 assert gate.ran_final(roll) == {"Android e2e"}
+# A final run whose status says it ran but whose slow jobs were all skipped (a broken `run` output) passes nothing.
+e2e_ok = {**ok, "workflowName": "Android e2e", "name": "Android emulator · 1 of 6"}
+decide_ok = {**ok, "workflowName": "Android e2e", "name": "final / decide"}
+assert gate.skipped_final([final_ok, decide_ok], {"Android e2e"}) == ["final run: Android e2e (no slow job ran)"]
+assert gate.skipped_final([final_ok, decide_ok, e2e_ok], {"Android e2e"}) == []
 assert gate.rerun_final(roll, ["Android emulator · 1 of 6"], first, {"Android e2e"}) == [40]
 assert reran == [("api", "-X", "POST", "repos/leepokai/Codync/actions/runs/40/rerun-failed-jobs")], reran
 reran.clear()

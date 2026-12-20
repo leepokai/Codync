@@ -501,6 +501,8 @@ def state(pr, expected, require_proven=False, final=False):
         approved, waiting = waiting, []
     checks, failing = ci(view["statusCheckRollup"], {r["id"] for r in runs if r["conclusion"] == "success"})
     final_runs = ran_final(view["statusCheckRollup"])
+    if checks == "pass" and not running and (unran := skipped_final(view["statusCheckRollup"], final_runs)):
+        checks, failing = "fail", failing + unran
     pages = gh("api", "--paginate", "--slurp", f"repos/{REPO}/issues/{pr}/comments")
     comments = [c for page in pages for c in page]
     owner, name = REPO.split("/")
@@ -561,6 +563,15 @@ def start_final(pr):
 def ran_final(rollup):
     """The workflows whose final run ran on this head: their final-run status says success."""
     return {c["context"].removeprefix(FINAL_CONTEXT) for c in rollup if final_status(c) and c.get("state") == "SUCCESS"}
+
+
+def skipped_final(rollup, final_runs):
+    """The final run's failures that no job shows: a workflow whose final-run status says it ran, finished with no job
+    of its own (beside the `final` job that decides) succeeded on this head. Its slow jobs were skipped, so the status
+    alone proves nothing about them."""
+    done = {c.get("workflowName") for c in rollup if c.get("__typename") == "CheckRun" and c.get("conclusion") == "SUCCESS"
+            and not (c.get("name") or "").startswith("final")}
+    return sorted(f"{FINAL_CONTEXT}{w} (no slow job ran)" for w in final_runs - done)
 
 
 def rerun_final(rollup, failing, runs, final_runs):

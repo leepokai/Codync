@@ -55,6 +55,8 @@ pub struct Session {
     cwd: String,
     /// The skills Codex has on, listed as `/` commands.
     skills: Mutex<Vec<Skill>>,
+    /// Held while the skills are listed again, so an older answer never replaces a newer one.
+    relisting: Mutex<()>,
     acp: Arc<Acp>,
     client: Arc<Client>,
     config: Mutex<Config>,
@@ -131,6 +133,7 @@ impl Session {
             id,
             cwd: cwd.to_owned(),
             skills: Mutex::new(skills::from_list(&skills)),
+            relisting: Mutex::default(),
             acp,
             client,
             config: Mutex::new(Config::new(&opened, models.as_array().cloned().unwrap_or_default())),
@@ -162,6 +165,7 @@ impl Session {
 
     /// Codex's skills changed on disk (`skills/changed`): the client gets the new list.
     async fn relist_skills(&self) {
+        let _one_at_a_time = self.relisting.lock().await;
         let listed = match self.acp.request("skills/list", json!({"cwds": [self.cwd], "forceReload": true})).await {
             Ok(listed) => skills::from_list(&listed),
             Err(e) => {

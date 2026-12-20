@@ -390,6 +390,21 @@ mod tests {
         assert!(matches!(app.overlays.as_slice(), [Overlay::Form(_)]));
     }
 
+    #[tokio::test]
+    async fn the_notice_of_a_turn_the_sandbox_stopped_can_be_picked_and_a_opens_the_setting() {
+        let mut app = test_app();
+        app.bots.insert("b".into(), bot(&json!({})));
+        app.selected = Some("b".into());
+        let notice = json!({"id": "n", "botId": "b", "seq": 1, "kind": "notice", "turn": 1,
+            "data": {"text": "failed", "sandboxSettings": true}});
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": notice})));
+        app.step_pick(-1);
+        assert_eq!(app.pick.as_deref(), Some("n"), "it can be picked");
+        app.on_key(KeyEvent::from(KeyCode::Char('A')));
+        let Some(Overlay::Form(f)) = app.overlays.last() else { panic!("its settings open") };
+        assert_eq!(FIELDS[f.field], Field::Sandbox);
+    }
+
     #[test]
     fn a_turn_the_sandbox_stopped_opens_its_bots_setting() {
         let notice = |data: Value| {

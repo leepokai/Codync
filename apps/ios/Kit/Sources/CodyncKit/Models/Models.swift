@@ -559,6 +559,9 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var pauseNearLimitPercent: Int?
     /// Nil where the bot has no such switch, so it isn't sent.
     public var agentMessaging: Bool?
+    /// Nil where the bot has no such switch, or the user's agent config decides it, so it isn't sent.
+    public var idleCompaction: Bool?
+    public var cacheWarming: Bool?
     /// The bot's limits (`Limit.Key`), by wire key; sent whole, the host merges them. Nil where the host has none.
     public var limits: [String: Limit]?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
@@ -619,6 +622,9 @@ public struct BotDraft: Codable, Hashable, Sendable {
         pauseNearLimit = bot.pauseNearLimit
         pauseNearLimitPercent = bot.pauseNearLimitPercent
         agentMessaging = bot.agentMessaging
+        // One the user's agent config decides is never sent back as Codync's own.
+        idleCompaction = bot.idleCompactionFrom == nil ? bot.idleCompaction : nil
+        cacheWarming = bot.cacheWarmingFrom == nil ? bot.cacheWarming : nil
         limits = bot.limits
         projects = bot.projects
         worktreeMode = bot.worktreeMode
@@ -698,7 +704,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
         follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
         follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.agentMessaging); follow(\.projects); follow(\.worktreeMode)
-        follow(\.sharedFolders)
+        follow(\.sharedFolders); follow(\.idleCompaction); follow(\.cacheWarming)
         // Limit by limit: one changed on another device survives a save here that changed a different one.
         if let fresh = fresh.limits {
             var merged = draft.limits ?? [:]

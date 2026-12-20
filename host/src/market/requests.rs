@@ -4,7 +4,7 @@ use super::connectors;
 use crate::analytics::{self, Event};
 use crate::prompt::NoteKind;
 use crate::{
-    agent::bot::Cmd,
+    agent::bot::{Cmd, Refresh},
     hub::Hub,
     store::{Entry, EntryKind, Lane, now_ms},
 };
@@ -282,7 +282,7 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
         enabled.push(connector_id.to_owned());
     }
     hub.update_bot(&json!({"id":bot,"connectors":enabled}))?;
-    hub.send_cmd(bot, Cmd::RefreshTools)?;
+    hub.send_cmd(bot, Cmd::RefreshTools(Refresh::Asked))?;
     let note = format!(
         "Connection setup completed: {}. Credentials were submitted securely and are not in this conversation. Continue your work.",
         request["title"].as_str().unwrap_or("Connector")

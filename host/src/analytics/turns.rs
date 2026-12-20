@@ -71,6 +71,8 @@ pub struct TurnEnd<'a> {
     /// How many paragraphs its instructions predate the prompt told (`chat::context::Missing`): told again
     /// after a turn that went through is the bug fixed in 2.57.1, where they came with every message.
     pub reminders: usize,
+    /// How many warm patches the prompt carried (`warm_patch`).
+    pub patches: usize,
     /// A refusal that stayed one though its opening text names a usage or rate limit
     /// (`codync_agent::acp::refusal::mentions_limit`): a limit notice the host doesn't recognize yet.
     pub refusal_mentions_limit: bool,
@@ -81,6 +83,9 @@ pub struct TurnEnd<'a> {
     /// `codync-codex`), so their failures read apart from any other adapter's.
     pub adapter: Option<&'a str>,
     pub turbo: TurboTurn,
+    /// The bot's own chat: its session's cache TTL after the turn (`codync_mem::cache_ttl`), whose source says how it is
+    /// known.
+    pub cache: Option<codync_mem::cache_ttl::CacheTtl>,
 }
 
 /// `turn_finished`: the bot's agent, how the turn ended, why it failed, how long it ran, the ceiling a network
@@ -95,10 +100,12 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         ms,
         context_bytes,
         reminders,
+        patches,
         refusal_mentions_limit,
         end_turn_mentions_limit,
         adapter,
         turbo,
+        cache,
     } = turn;
     let failure = failure.map(failure_kind);
     let outcome = outcome_name(outcome, failure.map(|(kind, _)| kind));
@@ -118,7 +125,12 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         TurnSource::FollowUp => "follow_up",
         TurnSource::Watchdog => "watchdog",
     };
-    let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000, "context_bytes": context_bytes, "reminders": reminders});
+    let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000, "context_bytes": context_bytes, "reminders": reminders, "patches": patches});
+    if let Some(ttl) = cache {
+        p["cache_ttl_source"] = ttl.source.as_str().into();
+        p["cache_warm_minutes"] = (ttl.warm_for / 60_000).into();
+        p["cache_cold_minutes"] = ttl.cold_after.map(|c| c / 60_000).into();
+    }
     let held = hub.ceilings.held(&bot.id);
     let access = held.access();
     if access.is_ceiling() {
@@ -159,6 +171,12 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         }
     }
     capture(hub, Event::TurnFinished, p.as_object().cloned().unwrap_or_default());
+}
+
+/// An agent that sends keep-warm pings of its own started: `agent`, `state` (`on`, `off`, `unknown`) and `from` (`bot`:
+/// the bot's *Keep the cache warm*, `agent`: the user's own agent config or the agent's own).
+pub fn cache_warming_applied(hub: &Hub, p: &Value) {
+    capture(hub, Event::CacheWarmingApplied, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `turbo_launch`: whether an Antigravity Turbo launch started after handshake, failed to start, or was refused
@@ -372,6 +390,12 @@ pub fn agent_switched_by_user(hub: &Hub, agent: &str, login_profile: bool) {
 /// `memory_notice`: what a session's next message said of a memory change (`chat::memory::Notice`).
 pub fn memory_notice(hub: &Hub, outcome: crate::chat::memory::Notice) {
     capture(hub, Event::MemoryNotice, serde_json::Map::from_iter([("outcome".into(), json!(outcome))]));
+}
+
+/// `warm_patch`: a warm patch of `kind` went out to agent `agent` with a turn's message.
+pub fn warm_patch(hub: &Hub, agent: &str, kind: crate::prompt::PatchKind) {
+    let props = serde_json::Map::from_iter([("agent".into(), json!(agent)), ("kind".into(), json!(kind.as_ref()))]);
+    capture(hub, Event::WarmPatch, props);
 }
 
 /// `p` with `loginProfile: true` when a login profile is involved, as the sign-in events mark it (`observe`).
@@ -773,6 +797,7 @@ pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codync_mem::cache_ttl::{CacheTtl, Source};
 
     #[test]
     fn a_failed_turn_names_its_kind_not_its_text() {
@@ -861,21 +886,32 @@ mod tests {
             ms: 0,
             context_bytes: 0,
             reminders: 0,
+            patches: 0,
             refusal_mentions_limit: false,
             end_turn_mentions_limit: false,
             adapter: Some("codync-claude"),
             turbo: TurboTurn::Off,
+            cache: None,
         };
-        for cfg in [&own, &thread] {
-            turn_finished(&hub, cfg, turn);
-        }
+        let codex = CacheTtl::between(30 * 60_000, Some(CacheTtl::ONE_DAY), Source::Default);
+        turn_finished(&hub, &own, TurnEnd { cache: Some(codex), ..turn });
+        turn_finished(&hub, &thread, turn);
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
         let mut work = Vec::new();
+        let mut cache = Vec::new();
         while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
             assert_eq!(event["properties"]["adapter"], "codync-claude");
             work.push(event["properties"]["work"].clone());
+            let p = &event["properties"];
+            cache.push((
+                p["cache_ttl_source"].clone(),
+                p["cache_warm_minutes"].clone(),
+                p["cache_cold_minutes"].clone(),
+            ));
         }
         assert_eq!(work, [Value::Null, json!("routine")], "the bot's own turn in its chat has none");
+        assert_eq!(cache[0], (json!("default"), json!(30), json!(1440)), "its chat's TTL and how it is known");
+        assert_eq!(cache[1].0, Value::Null, "a thread's turn has none");
     }
 
     #[test]
@@ -926,10 +962,12 @@ mod tests {
             ms: 1000,
             context_bytes: 0,
             reminders: 0,
+            patches: 0,
             refusal_mentions_limit: false,
             end_turn_mentions_limit: false,
             adapter: None,
             turbo: TurboTurn::Active,
+            cache: None,
         };
         turn_finished(&hub, &cfg, base);
         turn_finished(
@@ -985,10 +1023,12 @@ mod tests {
             ms: 1000,
             context_bytes: 0,
             reminders: 0,
+            patches: 0,
             refusal_mentions_limit: false,
             end_turn_mentions_limit: false,
             adapter: Some("Antigravity ACP Server"),
             turbo: TurboTurn::Off,
+            cache: None,
         };
         turn_finished(&hub, &cfg, base);
         turn_finished(&hub, &cfg, TurnEnd { end_turn_mentions_limit: true, ..base });

@@ -161,7 +161,7 @@ fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay, block: Op
         Overlay::DevServers(sheet) => super::dev_servers::dev_servers(buf, area, app, sheet),
         Overlay::Details(l) => super::super::sheets::details(buf, area, app, l),
         Overlay::Routine(f) => super::super::sheets::routine(buf, area, f),
-        Overlay::Computer(bot) => super::super::sheets::computer(buf, area, app, bot),
+        Overlay::Computer(page) => super::super::sheets::computer(buf, area, app, page),
         Overlay::Library(l) => super::super::sheets::library(buf, area, app, l),
         Overlay::Gear(g) => super::super::sheets::gear(buf, area, app, g),
         Overlay::Market(m) => super::super::sheets::market(buf, area, app, m),

@@ -156,7 +156,9 @@ extension MenuRows: @MainActor Equatable {
     let role: ButtonRole? = item.destructive ? .destructive : nil
     if let selected = item.selected {
         // SwiftUI only calls the binding's setter from the menu, on the main thread.
+        // A choice set elsewhere (the agent's own config) shows its check but can't be picked.
         Toggle(isOn: Binding(get: { selected }, set: { _ in MainActor.assumeIsolated { action() } })) { menuLabel(item) }
+            .disabled(!item.enabled)
     } else {
         Button(role: role, action: action) { menuLabel(item) }
             .disabled(!item.enabled)

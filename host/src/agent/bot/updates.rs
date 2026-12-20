@@ -189,6 +189,7 @@ impl Actor {
                 if let Some(info) = &usage.claude_rate_limit {
                     let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
                     crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
+                    self.note_overage(info);
                 }
                 if let Some(used) = usage.used {
                     self.track_usage(used, usage.size.unwrap_or(0));
@@ -266,10 +267,22 @@ impl Actor {
     }
 
     /// `Cmd::ShowAction`: Allow or Deny on a card, with what the action will do in its details. Its card's id.
-    pub(super) fn show_action(&mut self, title: &str, detail: &str, action: &str) -> anyhow::Result<String> {
-        anyhow::ensure!(self.turn.is_some(), "no turn is running, so nobody would wait on its approval card");
+    pub(super) fn show_action(
+        &mut self,
+        kind: &str,
+        title: &str,
+        detail: &str,
+        action: &str,
+    ) -> anyhow::Result<String> {
+        // Another computer's grant request belongs to no turn here: its card waits on its own.
+        let loose = crate::remote_work::requests::is_request(kind);
+        anyhow::ensure!(loose || self.turn.is_some(), "no turn is running, so nobody would wait on its approval card");
         let mut data = approval_card(title, detail);
         data["action"] = action.into();
+        data["actionKind"] = kind.into();
+        if loose {
+            return self.show_loose_card(title, data, action);
+        }
         let card = self.show_card(title, data).ok_or_else(|| anyhow::anyhow!("couldn't post its approval card"))?;
         // Before the call hears of it: an expiry from then on closes the card too.
         if let Err(e) = crate::actions::link_card(&self.hub, action, &card) {
@@ -280,10 +293,38 @@ impl Actor {
         Ok(card)
     }
 
+    /// A card that waits on no turn (another computer's grant request): it alerts the user, and makes an idle bot
+    /// read Needs you until it is answered; a running turn goes on as it was.
+    fn show_loose_card(&mut self, title: &str, data: Value, action: &str) -> anyhow::Result<String> {
+        let idle = self.turn.is_none();
+        let status = self.hub.runtime(&self.cfg.id);
+        let card = self.show_card(title, data).ok_or_else(|| anyhow::anyhow!("couldn't post its approval card"))?;
+        if !idle {
+            self.hub.set_runtime(&self.cfg.id, |r| {
+                r.status = status.status;
+                r.activity = status.activity;
+            });
+        }
+        crate::actions::link_card(&self.hub, action, &card)?;
+        self.loose_cards.insert(card.clone());
+        Ok(card)
+    }
+
     /// `Cmd::CardSettled`: an action's card no longer waits.
     pub(super) fn card_settled(&mut self, entry_id: &str) {
         if self.action_cards.remove(entry_id) {
             self.continue_when_answered();
+        }
+        if self.loose_cards.remove(entry_id)
+            && self.turn.is_none()
+            && self.loose_cards.is_empty()
+            && self.perms.is_empty()
+            && self.hub.runtime(&self.cfg.id).status == BotStatus::NeedsYou
+        {
+            self.hub.set_runtime(&self.cfg.id, |r| {
+                r.status = BotStatus::Idle;
+                r.activity.clear();
+            });
         }
     }
 

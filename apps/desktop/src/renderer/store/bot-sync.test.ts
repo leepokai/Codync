@@ -7213,6 +7213,18 @@ test("a step run on its own is read again on its event, only while its workflow 
   assert.deepEqual(store.workflowSoloStep, step)
 })
 
+test("a botComputers event tells that bot's open Computer tab to read its computers again", () => {
+  const { store, receive } = storeWithAlerts()
+  const heard: string[] = []
+  store.computerWatch.watch('b1', () => heard.push('b1'))
+  const event = parseEvent(JSON.stringify({ type: 'botComputers', botId: 'b1' }))
+  assert.deepEqual(event, { type: 'botComputers', botId: 'b1' })
+  receive(event!)
+  receive({ type: 'botComputers', botId: 'b2' })
+  assert.deepEqual(heard, ['b1'])
+  assert.equal(parseEvent(JSON.stringify({ type: 'botComputers' })), null, 'no bot: passed over')
+})
+
 test('a models event without its agent or list is passed over', () => {
   assert.equal(parseEvent(JSON.stringify({ type: 'models', loginProfile: null, models: { models: [] } })), null)
   assert.equal(parseEvent(JSON.stringify({ type: 'models', backend: 'codex', models: {} })), null)
@@ -7285,8 +7297,18 @@ async function streaming(t: TestContext, catchUp = 0) {
   data({ type: 'hello', hostId: 'h1', rev: 0, catchUp })
   await waitingTasks()
   const entry = (n: number) => ({ type: 'entry', entry: { id: `e${n}`, botId: 'b1', seq: n, rev: n, kind: 'assistant', text: `${n}`, data: {} } })
-  return { store, send: (n: number, sentAt?: number) => data(entry(n), sentAt), end: () => end() }
+  const hello = () => data({ type: 'hello', hostId: 'h1', rev: 0, catchUp: 0 })
+  return { store, send: (n: number, sentAt?: number) => data(entry(n), sentAt), end: () => end(), hello }
 }
+
+test('a hello makes every open Computer tab read its computers again: changes while away sent no event', async (t) => {
+  const { store, hello } = await streaming(t)
+  const heard: string[] = []
+  store.computerWatch.watch('b1', () => heard.push('b1'))
+  hello()
+  await waitingTasks()
+  assert.deepEqual(heard, ['b1'])
+})
 
 test('messages that came in while the window was busy draw it once, all of them and in order', async (t) => {
   const { store, send } = await streaming(t)

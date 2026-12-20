@@ -249,6 +249,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var folder: String?
     /// `folder` is the one Codync made for a thread without a bot, which reads "Own folder". False from an older host.
     public var ownFolder: Bool
+    /// A folder on another computer its thread works in; nil for one here, and from an older host.
+    public var remote: RemoteFolder?
     /// It takes one of the bot's seats, as the host says (a thread the user started takes none); nil from an
     /// older host, where every live task takes one (`takesSeat`).
     public var seat: Bool?
@@ -392,8 +394,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// The card in its bot's chat it waits on, as its host says; nil when none does, and from an older host.
     public var card: Card?
 
-    /// Where its thread works on the computer: its folder, else its worktree's; nil when the host names neither.
-    public var wherePath: String? { [folder, worktree?.path].compactMap(\.self).first { !$0.isEmpty } }
+    /// Where its thread works: on another computer `computer:/path`, else its folder here, else its worktree's; nil
+    /// when the host names none.
+    public var wherePath: String? { [remote?.named, folder, worktree?.path].compactMap(\.self).first { !$0.isEmpty } }
 
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
                 cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
@@ -402,8 +405,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
                 permissions: Permissions? = nil, fastMode: Bool = false, compaction: CompactionThreshold? = nil, fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
                 planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil,
-                hold: String? = nil, startCard: Bool = false, planOpen: Bool = false, card: Card? = nil) {
+                hold: String? = nil, startCard: Bool = false, planOpen: Bool = false, card: Card? = nil, remote: RemoteFolder? = nil) {
         self.id = id
+        self.remote = remote
         self.title = title
         self.status = status
         self.activity = activity
@@ -470,6 +474,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         talkFiles = (try? c.decodeIfPresent(Bool.self, forKey: .talkFiles)) ?? false
         folder = try? c.decodeIfPresent(String.self, forKey: .folder)
         ownFolder = (try? c.decodeIfPresent(Bool.self, forKey: .ownFolder)) ?? false
+        remote = (try? c.decodeIfPresent(RemoteFolder.self, forKey: .remote)) ?? nil
         seat = try? c.decodeIfPresent(Bool.self, forKey: .seat)
         agent = try? c.decodeIfPresent(String.self, forKey: .agent)
         runsOn = (try? c.decodeIfPresent(String.self, forKey: .runsOn)).flatMap { $0.isEmpty ? nil : $0 }

@@ -6,7 +6,7 @@ use super::launch::{
     start_first, system_prompt,
 };
 use super::model_refused;
-use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
+use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work, opened_servers};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
 use crate::chat::work::SetupTimedOut;
@@ -132,16 +132,15 @@ impl Actor {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
         }
         // An outside app's sandboxed thread gets only the servers its token can call (`sandbox::Grant::allows`).
-        let app = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg) == crate::sandbox::Profile::AppThread;
-        let mut servers: Vec<Value> =
-            // A plan thread gets none of the user's connectors: their tools may write elsewhere. Nor does an app's
-            // sandboxed thread: their secrets stay outside its sandbox.
-            (if self.cfg.connectors.is_empty() || self.cfg.plan || app { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
-                .iter()
-                .filter(|c| self.cfg.connectors.contains(&c.id))
-                .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
-                .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
-                .collect();
+        let app = self.app_thread();
+        let enabled = self.connectors_enabled();
+        let all = if enabled.is_empty() { Vec::new() } else { crate::market::connectors(&self.hub.store)? };
+        let mut servers: Vec<Value> = all
+            .iter()
+            .filter(|c| enabled.contains(&c.id))
+            .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
+            .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
+            .collect();
         let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
@@ -150,11 +149,18 @@ impl Actor {
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
-        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory) && (!app || app_server(name));
+        // Mounted while this computer has another to work on, never by a grant: grants change mid-session, a session's
+        // servers don't (`remote_work::computers::any`).
+        let remote = crate::remote_work::computers::any(&self.hub);
+        let gets = |name: &str| {
+            gets_server(name, &self.cfg, bots_own, composio, memory)
+                && (name != "remote" || remote)
+                && (!app || app_server(name))
+        };
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
-            let mut args = vec![name, "--bot", &self.cfg.id];
+            let mut args = vec![crate::mcp::subcommand(name), "--bot", &self.cfg.id];
             // A plan thread's `chat` server lists its plan tools; the lead bot's lists `open_plan`.
             if name == "chat" && self.cfg.plan {
                 args.push("--plan");
@@ -165,6 +171,66 @@ impl Actor {
             servers.push(crate::mcp::acp_server(name, &exe, &args, port));
         }
         Ok(Value::Array(servers))
+    }
+
+    fn app_thread(&self) -> bool {
+        crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg) == crate::sandbox::Profile::AppThread
+    }
+
+    /// The connectors the bot's sessions get. A plan thread gets none of the user's connectors: their tools may write
+    /// elsewhere. Nor does an app's sandboxed thread: their secrets stay outside its sandbox.
+    pub(super) fn connectors_enabled(&self) -> &[String] {
+        if self.cfg.plain || self.cfg.plan || self.app_thread() { &[] } else { &self.cfg.connectors }
+    }
+
+    /// The servers session `slot` opened with, when it will be reopened while its cache holds: not one the agent holds
+    /// now, nor one whose cache is gone.
+    fn kept_servers(&mut self, slot: Option<&str>) -> Option<Vec<opened_servers::Opened>> {
+        let sid = self.session_for(slot)?;
+        if self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(&sid)) || self.session_cold(&sid) {
+            return None;
+        }
+        opened_servers::load(&self.hub.store, &self.cfg.id, &sid)
+    }
+
+    /// After a compaction of session `slot` (`opened_servers::compacted`), whose summary already rewrote its history:
+    /// when the servers it opened with differ from the current ones, the agent restarts into it with the current
+    /// set before this turn, so a server added while the cache was warm arrives now; while it runs work in the
+    /// background, which a restart would end, the restart waits for a turn after it (`restart_when_free`). An agent
+    /// not running reopens with them anyway.
+    async fn servers_after_compaction(&mut self, slot: Option<&str>) {
+        let Some(sid) = self.session_for(slot) else { return };
+        let (store, bot) = (&self.hub.store, self.cfg.id.clone());
+        if !opened_servers::take_compacted(store, &bot, &sid) {
+            return;
+        }
+        if self.conn.as_ref().is_none_or(|c| !c.loaded.contains_key(&sid)) {
+            opened_servers::forget(store, &bot);
+            return;
+        }
+        let Some(opened) = opened_servers::load(store, &bot, &sid) else { return };
+        let mut servers = match self.mcp_servers() {
+            Ok(servers) => servers,
+            Err(error) => {
+                tracing::warn!(bot = %bot, error = format!("{error:#}"), "couldn't list the servers after a compaction");
+                return;
+            }
+        };
+        self.add_project_servers(&mut servers).await;
+        let exe = opened_servers::own_exe();
+        if opened_servers::of(&servers, &exe) != opened {
+            tracing::info!(bot = %bot, "its servers changed since the session opened; restarting into it after its compaction");
+            opened_servers::forget(store, &bot);
+            self.restart_when_free = true;
+        }
+    }
+
+    /// Session `sid` opened (or reopened) with the servers `sent`: what it opened with, and what it knows of its
+    /// connectors, start over from them.
+    fn opened_with(&self, sid: &str, sent: &[opened_servers::Opened]) {
+        opened_servers::save(&self.hub.store, &self.cfg.id, sid, sent);
+        let names = opened_servers::names(sent);
+        crate::market::told::opened(&self.hub.store, &self.cfg.id, sid, self.connectors_enabled(), &names);
     }
 
     /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before the
@@ -228,6 +294,8 @@ impl Actor {
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
         crate::agent::session_messaging::apply(&self.cfg, &mut env).await?;
+        crate::agent::warming::apply(&self.hub, &self.cfg, &mut env).await;
+        crate::agent::idle_compaction::apply(&self.hub, &self.cfg, &mut env).await;
         // The agent's own line, not the sandbox's helper in front of it: what Turbo and dev servers are read off.
         let agent_line = command[0].clone();
         if let Some(policy) = sandbox {
@@ -281,6 +349,7 @@ impl Actor {
         {
             crate::market::vault::unlock(self.hub.clone()).await?;
         }
+        self.servers_after_compaction(slot).await;
         // A stale process starts again and resumes its session. One that can't resume keeps its process and session:
         // its next new session gets the new tools.
         let stale = std::mem::take(&mut self.restart_before_turn);
@@ -315,6 +384,20 @@ impl Actor {
         }
         let mut servers = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;
+        // A reopen while the session's cache holds sends the servers it opened with; a restart it is due for (its
+        // tools changed: `restart_before_turn`) sends them as they are now.
+        let exe = opened_servers::own_exe();
+        // A server it opened with that is gone now (a connector paused or turned off) changes its tool list anyway:
+        // the cache can't hold, so it opens with the current set, which its record then becomes.
+        let kept = if stale {
+            None
+        } else {
+            self.kept_servers(slot).filter(|opened| opened_servers::all_in(&servers, opened))
+        };
+        if let Some(opened) = &kept {
+            opened_servers::keep(&mut servers, opened, &exe);
+        }
+        let sent = opened_servers::of(&servers, &exe);
         // Codync's servers run inside the agent's sandbox, where the data folder's token is hidden.
         if let Ok(exe) = std::env::current_exe() {
             crate::sandbox::give_token(&self.hub.token, sandbox, &self.cfg, &exe, &mut servers);
@@ -461,6 +544,9 @@ impl Actor {
                     for update in &not_history {
                         self.on_session_wide(update).await;
                     }
+                    if kept.is_none() {
+                        self.opened_with(&sid, &sent);
+                    }
                     if let Some(s) = snapshot {
                         // Its system prompt names the bot and holds memory as rendered, and the conversation keeps
                         // what it heard since: neither goes back to what that prompt says.
@@ -476,6 +562,12 @@ impl Actor {
                 Err(e) => {
                     for update in &not_history {
                         self.on_session_wide(update).await;
+                    }
+                    if kept.is_some() {
+                        // A new session opens with the servers as they are now: try the reopen once more with them.
+                        tracing::warn!(bot = %self.cfg.id, method = reopen.method(), error = format!("{e:#}"), "couldn't reopen the session with the servers it opened with; trying the current ones");
+                        opened_servers::forget(&self.hub.store, &self.cfg.id);
+                        return Box::pin(self.ensure_session(slot)).await;
                     }
                     tracing::warn!(bot = %self.cfg.id, method = reopen.method(), error = format!("{e:#}"), "couldn't reopen the session; starting fresh");
                 }
@@ -515,6 +607,7 @@ impl Actor {
             _ => Vec::new(),
         };
         let sid = self.adopt_opened(&res, slot, renamed).await?;
+        self.opened_with(&sid, &sent);
         for update in &not_history {
             self.on_session_wide(update).await;
         }
@@ -533,7 +626,9 @@ impl Actor {
     /// Puts the bot's instructions in a session request's `params`, for an agent that takes them there.
     fn instruct(&self, params: &mut Value, instructions: Instructions, system: &str) {
         match instructions {
-            Instructions::ClaudeMeta => params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system),
+            Instructions::ClaudeMeta => {
+                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system);
+            }
             Instructions::SystemPrompt => params["systemPrompt"] = system_prompt(system),
             Instructions::FirstMessage => {}
         }

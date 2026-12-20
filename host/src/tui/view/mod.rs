@@ -48,7 +48,7 @@ pub(in crate::tui) use fallbacks::{rest_phrase, using_phrase};
 pub(super) use forms::compaction_label;
 pub(super) use lead_agent::lead_agent_scroll_max;
 pub(super) use overlay::{field_line, input_line};
-pub(super) use style::theme;
+pub(super) use style::{spin, theme};
 pub(super) use time::when;
 pub(super) use transcript::{file_size, unfoldable};
 pub(super) use usage::{usage_scroll_max, usage_services, when_future};

@@ -57,7 +57,8 @@ import com.codync.android.design.*
  */
 @Composable internal fun ScreenView(state: AppState, store: AppStore, watching: String?, close: () -> Unit) {
     val screen = state.screen
-    val agent = screen?.agentBot?.let { id -> state.bots.firstOrNull { it.id == id } }
+    // Who uses it: a bot here, or another computer's bot by the name this computer gives it.
+    val agent = screen?.agentShown(state.bots)
     var session by remember { mutableStateOf<ScreenSession?>(null) }
     var display by remember { mutableStateOf<ScreenDisplay?>(null) }
     var interactive by remember { mutableStateOf(false) }
@@ -184,7 +185,7 @@ import com.codync.android.design.*
     }
 }
 
-@Composable private fun TopBar(state: AppState, session: ScreenSession?, display: ScreenDisplay?, agent: Bot?,
+@Composable private fun TopBar(state: AppState, session: ScreenSession?, display: ScreenDisplay?, agent: String?,
     interactive: Boolean, mode: TouchMode, keyboard: Boolean, zoomed: Boolean, close: () -> Unit, toggleKeyboard: () -> Unit,
     toggleMode: () -> Unit, fit: () -> Unit, pick: (ScreenDisplay) -> Unit, takeOver: () -> Unit) {
     val activity = LocalActivity.current
@@ -193,7 +194,7 @@ import com.codync.android.design.*
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OverlayButton("Close", "xmark", action = close)
         AnimatedVisibility(agent != null && !interactive, Modifier.weight(1f, fill = false), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            AgentAtScreen(agent?.name.orEmpty())
+            AgentAtScreen(agent.orEmpty())
         }
         Spacer(Modifier.weight(1f))
         // An explicit rotation works even with the phone's auto-rotate off.
@@ -288,20 +289,20 @@ private fun rotate(activity: android.app.Activity) {
 }
 
 @Composable internal fun BoxScope.Unavailable(state: AppState, compact: Boolean = false) {
-    val (icon, text) = unavailableNotice(state)
+    val (icon, text) = unavailableNotice(state, translator())
     Notice(icon, text, compact)
 }
 
 /** Why there's no screen to show, as an icon (null: a spinner) and a line, in the order iPhone and desktop check: a cloud
  * computer waking (connecting wakes it), still connecting, offline, too old, or not allowed. */
-internal fun unavailableNotice(state: AppState): Pair<String?, String> {
+internal fun unavailableNotice(state: AppState, tr: (String) -> String = { it }): Pair<String?, String> {
     val screen = state.screen
     return when {
         state.isAsleep -> null to "Waking the computer…"
         state.connection is LinkState.Connecting -> null to "Connecting to the screen…"
         state.connection !is LinkState.Ready -> "wifi.slash" to "This computer is offline."
         screen == null -> "arrow.down.circle" to "Update Codync on your computer to use its screen from here."
-        else -> "lock.display" to screen.accessGuidance
+        else -> "lock.display" to (screen.viewingImpossible(tr) ?: screen.accessGuidance)
     }
 }
 

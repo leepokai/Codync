@@ -121,6 +121,19 @@ export interface Bot {
   compactionTokens: CompactionSizes | null
   /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
   agentCompactSize: number | null
+  /** *Compact while idle*: summarizes a long chat before its cache expires; null where it isn't shown (exactly when
+   *  `compaction` is null). */
+  idleCompaction: boolean | null
+  /** `agent` where the user's own agent config decides `idleCompaction`: shown, not changed here. */
+  idleCompactionFrom: SettingSource | null
+  /** What *Compact while idle* runs: the agent's own compact command (`/compact`), or null where it has none and
+   *  Codync starts a new session with a summary. */
+  idleCompactionVia: string | null
+  /** *Keep the cache warm*: the agent's own keep-warm pings; null where the agent sends none, or (with
+   *  `cacheWarmingFrom` set) where its own config's state is unknown. */
+  cacheWarming: boolean | null
+  /** `agent` where the agent's own config decides `cacheWarming`: shown, not changed here. */
+  cacheWarmingFrom: SettingSource | null
   /** Moves whenever memory changes, so an open memory screen fetches it again. */
   memoryRev: number
   autoName: boolean
@@ -260,6 +273,11 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     compaction: raw.compaction ?? null,
     compactionTokens: raw.compactionTokens ?? null,
     agentCompactSize: raw.agentCompactSize ?? null,
+    idleCompaction: raw.idleCompaction ?? null,
+    idleCompactionFrom: raw.idleCompactionFrom === 'agent' ? 'agent' : null,
+    idleCompactionVia: typeof raw.idleCompactionVia === 'string' ? raw.idleCompactionVia : null,
+    cacheWarming: raw.cacheWarming ?? null,
+    cacheWarmingFrom: raw.cacheWarmingFrom === 'agent' ? 'agent' : null,
     memoryRev: raw.memoryRev ?? 0,
     autoName: raw.autoName ?? false,
     createdAt,
@@ -526,6 +544,9 @@ export interface ThreadAsk {
   held?: string
 }
 
+/** Where a setting's value comes from: `agent`, the user's own agent config (read-only in Codync). */
+export type SettingSource = 'agent'
+
 /** When Codync summarizes a bot's chat ahead of time: a preset, or at a size in tokens. */
 export type CompactionThreshold = 'early' | 'nearLimit' | 'off' | number
 
@@ -687,6 +708,9 @@ export interface EntryData {
   forUser?: { message?: string }
   /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
   askedAgain?: boolean
+  /** permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
+   * asks to use this one); absent for an agent's request, and from a host that doesn't say. */
+  actionKind?: string
   command?: string
   detail?: string
   cwd?: string
@@ -934,6 +958,18 @@ export interface ScreenDisplay {
   main: boolean
 }
 
+/** Whether bots can use a computer, or people view its screen, and why not. */
+export interface ScreenCapability {
+  feature: 'computerUse' | 'remoteScreen'
+  level: 'full' | 'partial' | 'unsupported'
+  /** What bots act through: the computer-use driver, or GNOME's and KDE's portal. */
+  backend?: 'driver' | 'portal'
+  /** The host's name for it; one this app doesn't know shows no explanation. */
+  reason?: string
+  /** The package or version `reason` is about. */
+  detail?: string
+}
+
 export interface ScreenState {
   /** The helper's display name in operating-system permission settings. */
   permissionApp?: string
@@ -945,8 +981,12 @@ export interface ScreenState {
   displays: ScreenDisplay[]
   userControl: boolean
   agentBot?: string | null
+  /** Who `agentBot` is, for one that isn't a bot here (another computer's: "lead on laptop"); null from older hosts. */
+  agentName?: string | null
   /** Bots with computer use can act here (Windows: always; elsewhere Remote screen is on). */
   computerUse: boolean
+  /** What this computer can do and why not; empty from a host that doesn't say. */
+  capabilities: ScreenCapability[]
   viewers: number
 }
 
@@ -962,7 +1002,9 @@ export function normalizeScreen(raw: Partial<ScreenState> | undefined | null): S
     displays: raw.displays ?? [],
     userControl: raw.userControl ?? false,
     agentBot: raw.agentBot ?? null,
+    agentName: raw.agentName ?? null,
     computerUse: raw.computerUse ?? false,
+    capabilities: raw.capabilities ?? [],
     viewers: raw.viewers ?? 0,
   }
 }
@@ -1227,6 +1269,10 @@ export interface BotDraft {
   dreamBatch?: number
   /** Left out where the bot has none: the host keeps what it has. */
   compaction?: CompactionThreshold
+  /** The bot's own switches; left out where the bot has none or the user's agent config decides them (`…From`), so
+   *  a value read from that config is never saved as the bot's. Left out, the host keeps what it has. */
+  idleCompaction?: boolean
+  cacheWarming?: boolean
   /** The most threads at once, 1 to 99 or null for no limit; left out for a host before the box. */
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
@@ -1281,6 +1327,8 @@ export function draftOf(bot: Bot): BotDraft {
     offeredToNetwork: bot.offeredToNetwork ?? undefined,
     reachableByAssistants: bot.reachableByAssistants ?? undefined,
     compaction: bot.compaction ?? undefined,
+    ...(bot.idleCompaction === null || bot.idleCompactionFrom ? {} : { idleCompaction: bot.idleCompaction }),
+    ...(bot.cacheWarming === null || bot.cacheWarmingFrom ? {} : { cacheWarming: bot.cacheWarming }),
     maxThreads: wireMaxThreads(bot.maxThreads),
     slowNearLimit: bot.slowNearLimit ?? undefined,
     slowNearLimitPercent: bot.slowNearLimitPercent ?? undefined,

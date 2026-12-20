@@ -2,10 +2,27 @@
 //! computers works in a folder, a shell and on the screen of this one, as far as this computer's grant for it allows.
 //! This side answers its calls (`network::calls`) and keeps its grants and what they were used for.
 
+pub mod bot_computers;
+pub mod computers;
+mod copy;
+pub mod files;
+pub mod folder;
 pub mod grants;
+pub mod home;
+pub mod instructions;
+pub mod jobs;
+pub mod notice;
+pub mod paths;
+pub mod requests;
+pub mod screen;
+mod serve;
+pub mod tools;
+pub mod worktrees;
+
+pub use serve::serve;
 
 use crate::hub::Hub;
-use crate::network::calls::{Incoming, Op};
+use crate::network::calls::{Ask, Op};
 use crate::store::RemoteActivity;
 use anyhow::{Context, Result};
 use grants::Grant;
@@ -15,6 +32,8 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Served {
     Ok,
+    /// Its grant didn't allow it.
+    Refused,
     Failed,
 }
 
@@ -22,46 +41,74 @@ impl Served {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Ok => "ok",
+            Self::Refused => "refused",
             Self::Failed => "failed",
         }
     }
 }
 
-/// Answers one of this module's ops.
-pub async fn serve(hub: &Hub, op: Op, incoming: Incoming) {
-    let Incoming { network, call } = incoming;
-    let computer_id = call.peer.to_string();
-    let bot = call.caller.agent.clone();
-    let answer = match op {
-        Op::Grants => Ok(state_for(hub, &computer_id, &bot)),
-        Op::Revoke => revoke_own(hub, &network, &computer_id, &call.computer, &bot)
-            .map(|()| json!({}))
-            .map_err(|error| format!("{error:#}")),
-    };
-    let served = if answer.is_ok() { Served::Ok } else { Served::Failed };
-    if op != Op::Grants {
-        record(hub, &network, &call.computer, &computer_id, &bot, op.as_str(), "", served);
-    }
-    crate::analytics::remote_call_served(hub, op, served, false);
-    let sent = match answer {
-        Ok(result) => call.done(result).await,
-        Err(reason) => call.fail(reason).await,
-    };
-    if let Err(error) = sent {
-        tracing::debug!(error = format!("{error:#}"), "the caller stopped listening");
-    }
+/// What `computer_id`'s bots may no longer do here stops: their jobs, and their hold on this screen.
+pub fn recheck(hub: &Hub, computer_id: &str) {
+    jobs::recheck(hub, computer_id);
+    screen::recheck(hub, computer_id);
 }
 
 /// What the calling bot may do here: its grant, and whether this computer's screen can be used now.
+/// The grant `owner` works under here: its own or its computer's `*`, covering the worktrees made for it from the
+/// folders it holds too.
+pub fn grant_of(hub: &Hub, owner: &jobs::Owner) -> Option<Grant> {
+    let generation = grants::generation(&owner.computer_id);
+    let mut grant = grants::of(hub, &owner.computer_id, &owner.bot)?;
+    grant.generation = generation;
+    let made: Vec<String> = worktrees::covered(hub, owner, &grant)
+        .iter()
+        .map(|m| paths::real(std::path::Path::new(m)).to_string_lossy().into_owned())
+        .collect();
+    grant.folders.extend(made.iter().cloned());
+    grant.made = made;
+    Some(grant)
+}
+
 fn state_for(hub: &Hub, computer_id: &str, bot: &str) -> Value {
     let grant = grants::of(hub, computer_id, bot);
     json!({
         "grant": grant.map(|g| json!({"files": g.files, "shell": g.shell, "screen": g.screen, "folders": g.folders})),
+        "pending": requests::waiting_for(hub, computer_id, bot),
         "computerUse": hub.screen.state()["computerUse"] == true,
         "os": std::env::consts::OS,
         "version": env!("CARGO_PKG_VERSION"),
         "ops": Op::ALL.map(Op::as_str),
     })
+}
+
+/// What follows a change to one bot's grant here, set by the user: it is counted, the jobs it no longer allows stop
+/// and a screen it may no longer use goes back, and that bot's computer is told, so its next turn starts with the
+/// change (an away or older computer hears of it the next time it asks).
+pub fn grant_changed(hub: &Hub, changed: &grants::Changed) {
+    let Some(grant) = changed.after.as_ref().or(changed.before.as_ref()) else { return };
+    crate::analytics::remote_grant_changed(hub, changed);
+    recheck(hub, &grant.computer_id);
+    tell_home(hub, grant);
+}
+
+/// Tells `grant`'s computer that what it lets the grant's bot do here changed (`granted`), without waiting.
+fn tell_home(hub: &Hub, grant: &Grant) {
+    let (Some(hub), Ok(runtime)) = (hub.me(), tokio::runtime::Handle::try_current()) else { return };
+    let Some(computer) = named_in(&hub, &grant.network, &grant.computer_id) else { return };
+    let caller = codync_network::Caller { agent: grant.bot.clone(), session: String::new() };
+    let ask = Ask::new(caller, Op::Granted, json!({"bot": grant.bot}));
+    runtime.spawn(async move {
+        if let Err(error) = crate::network::calls::ask(&hub, &computer, ask).await {
+            tracing::debug!(error = format!("{error:#}"), computer, "couldn't tell a computer its bot's grant changed");
+        }
+    });
+}
+
+/// How a call reaches the computer with key `computer_id` in network `network` (`name.network`), while it is in it.
+fn named_in(hub: &Hub, network: &str, computer_id: &str) -> Option<String> {
+    let slot = hub.network.slots().into_iter().find(|s| s.id == network)?;
+    let peer = slot.node.directory().into_iter().find(|p| !p.me && p.id.to_string() == computer_id)?;
+    Some(format!("{}.{}", peer.name, slot.id))
 }
 
 /// A bot gives up its own grant here (only its own: a computer's `*` grant stays for its other bots).
@@ -114,6 +161,7 @@ pub fn prune(hub: &Hub, network: &str, slot: Option<&crate::network::Slot>) {
         slot.map(|s| s.node.directory().iter().filter(|p| !p.me).map(|p| p.id.to_string()).collect());
     for gone in grants::prune(hub, network, members.as_deref()) {
         tracing::info!(computer = gone.computer, "a computer left its network: its grants here went");
+        recheck(hub, &gone.computer_id);
         crate::analytics::remote_grant_changed(hub, &grants::Changed { before: Some(gone), after: None });
     }
 }
@@ -163,10 +211,12 @@ pub fn set(hub: &Hub, b: &Value) -> Result<Value> {
         shell: b["shell"] == true,
         screen: b["screen"] == true,
         folders,
+        made: Vec::new(),
+        generation: 0,
         at: 0,
     };
     let changed = grants::set(hub, grant)?;
-    crate::analytics::remote_grant_changed(hub, &changed);
+    grant_changed(hub, &changed);
     Ok(list(hub))
 }
 
@@ -180,8 +230,12 @@ pub async fn grants_there(hub: &Hub, network: Option<&str>, computer: &str, bot:
     let handle = hub.network.handle_of(bot).unwrap_or_else(|| bot.to_owned());
     let caller = codync_network::Caller { agent: handle, session: String::new() };
     let computer = in_network(computer, network);
-    let (answer, _) =
-        crate::network::calls::ask(hub, &computer, caller, Op::Grants, json!({}), 0, ASK_GRANTS_FOR).await?;
+    let (answer, _) = crate::network::calls::ask(
+        hub,
+        &computer,
+        Ask { limit: ASK_GRANTS_FOR, ..Ask::new(caller, Op::Grants, json!({})) },
+    )
+    .await?;
     Ok(answer)
 }
 

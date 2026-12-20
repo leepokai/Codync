@@ -284,9 +284,14 @@ extension BotStore {
             }
         case let .workflow(event):
             applyWorkflow(event)
+        case let .botComputers(botId):
+            botComputersReload[botId, default: 0] += 1
         }
-        // Workflow events carry no rev and are not part of the bot mirror.
-        if case .workflow = event { return }
+        // Workflow and bot computers events carry no rev and are not part of the bot mirror.
+        switch event {
+        case .workflow, .botComputers: return
+        default: break
+        }
         scheduleSave()
     }
 

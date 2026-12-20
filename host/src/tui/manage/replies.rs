@@ -129,6 +129,9 @@ impl App {
             Reply::OlderThreads(bot, asked) => self.older_threads(&bot, asked, Some(&v)),
             Reply::FindThread { bot, task, asked } => self.thread_looked_for(&bot, &task, asked, &v),
             Reply::Library { bot, connection, .. } => self.library_loaded(&bot, connection, &v),
+            Reply::BotComputers(bot) => self.bot_computers_listed(&bot, Ok(&v)),
+            Reply::RemoteBrowse { bot, computer } => self.remote_browsed(&bot, &computer, Ok(&v)),
+            Reply::RemoteJobStopped(bot) => self.remote_job_stopped(&bot, Ok(())),
             Reply::Gear(backend) => {
                 let lists = super::gear::GearLists {
                     skills: super::gear::items(&v["skills"]),
@@ -436,6 +439,9 @@ impl App {
                     }
                 }
             }
+            Reply::BotComputers(bot) => self.bot_computers_listed(bot, Err(&e)),
+            Reply::RemoteBrowse { bot, computer } => self.remote_browsed(bot, computer, Err(&e)),
+            Reply::RemoteJobStopped(bot) => self.remote_job_stopped(bot, Err(e)),
             Reply::Library { bot, .. } => {
                 for o in &mut self.overlays {
                     if let Overlay::Library(l) = o

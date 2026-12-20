@@ -259,6 +259,8 @@ sealed interface MirrorEvent {
     data class AutoResend(val enabled: Boolean) : MirrorEvent
     /** How many days after a thread last finished the computer deletes it (0: never) changed (from any device): live only, its `hello` says it from now on. */
     data class ThreadKeepDays(val days: Int) : MirrorEvent
+    /** One of a bot's other computers changed (`botComputers`): live only, no rev; an open Computer tab reads them again. */
+    data class BotComputers(val botId: String) : MirrorEvent
     /** A workflow changed. Live only, no `rev`, so it never moves the sync cursor. */
     data class Workflow(val change: WorkflowChanged) : MirrorEvent
     data object Resync : MirrorEvent
@@ -298,6 +300,7 @@ sealed interface MirrorEvent {
             "threadKeepDays" -> runCatching { value["days"]?.jsonPrimitive?.intOrNull }.getOrNull()?.let(::ThreadKeepDays) ?: Ignored
             // A workflow event this app cannot read is ignored. It has no rev, so sync does not rewind.
             "workflow" -> runCatching { workflowEvent(value) }.getOrDefault(Ignored)
+            "botComputers" -> value.text("botId")?.takeIf(String::isNotEmpty)?.let(::BotComputers) ?: Ignored
             "resync" -> Resync
             // Match the existing clients: unknown events do not advance the cursor.
             else -> Ignored

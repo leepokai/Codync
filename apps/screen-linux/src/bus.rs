@@ -2,7 +2,7 @@
 //! encoder broke still counts as live. Each error is told as one of a few fixed kinds, never its text, which can
 //! hold paths and device names.
 
-use crate::encoding::ENCODERS;
+use crate::viewer::encoding::ENCODERS;
 use codync_screen_protocol::StreamFailure;
 use gst::prelude::*;
 

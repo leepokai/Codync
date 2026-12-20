@@ -21,8 +21,12 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 /// Claude's `_meta`: the bot's instructions appended to Claude Code's own system prompt, and its options. The
 /// per-session parts of Claude Code's prompt (working directory, git status) move to the first message, so a
 /// bot's chat, groups and routines share one cached system prompt.
+/// Claude Code's own idle compaction stays off, whatever the user's settings say: Codync compacts the idle chat
+/// itself, through its `/compact` (`agent::idle_compaction`).
 pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
-    acp::claude::session_meta(system, &claude_options(cfg, sandboxed))
+    let mut options = claude_options(cfg, sandboxed);
+    codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
+    acp::claude::session_meta(system, &options)
 }
 
 /// Claude Code's own memory and its auto-dream stay off, so Codync's is the bot's one memory, unless the user kept
@@ -57,7 +61,7 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
 /// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;
 /// and the size the user set, where Codex compacts on its own.
 pub(super) fn codex_config(cfg: &BotConfig) -> Value {
-    let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
+    let mut config = json!({"compact_prompt": crate::chat::context::keep_list()});
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         config["model_auto_compact_token_limit"] = tokens.into();
     }
@@ -757,7 +761,7 @@ mod tests {
         };
         let limit = |c: Value| codex_config(&bot(c))["model_auto_compact_token_limit"].clone();
         assert_eq!(limit(json!(300_000)), 300_000);
-        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], codync_mem::compaction::KEEP);
+        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], crate::chat::context::keep_list());
         for agents_own in [json!("off"), json!("early"), json!("nearLimit")] {
             assert_eq!(limit(agents_own.clone()), Value::Null, "{agents_own}: the user's Codex setting");
         }
@@ -791,6 +795,17 @@ mod tests {
                 .unwrap();
         assert_eq!(claude_options(&cfg, true)["settings"]["sandbox"]["enabled"], false, "an app's thread too");
         assert!(claude_options(&cfg, false)["settings"].get("sandbox").is_none(), "the user's setting outside");
+    }
+
+    #[test]
+    fn claude_codes_own_idle_compaction_is_always_off_in_codyncs_launch() {
+        // Even where the user's own settings turn it on: Codync runs its `/compact` for them instead.
+        let cfg: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app", "idleCompaction": true}),
+        )
+        .unwrap();
+        let meta = claude_meta(&cfg, false, "system");
+        assert_eq!(meta["claudeCode"]["options"]["settings"]["idleCompaction"], false);
     }
 
     #[test]

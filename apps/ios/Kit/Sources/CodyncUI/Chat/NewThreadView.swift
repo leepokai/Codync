@@ -7,7 +7,8 @@ import SwiftUI
 /// and folder, then **No bot**), the folder chip and the model chip (the model panel; without a bot, with its
 /// permission control). It opens on no bot on the computer `plain` that starts one that way, else on the lead bot.
 /// The folder chip lists the bot's projects (its default first) and its own folder, or without a bot a folder of its
-/// own (an older host: the computer's home folder), then Browse other folders: the folder picker, with the computer's recent folders and its folders to browse. With a
+/// own (an older host: the computer's home folder), then Browse other folders: the folder picker, with the computer's recent folders and its folders to browse,
+/// and with a bot its other computers that let it work in their files (the thread then works in a folder there). With a
 /// bot the model chip picks the thread's model and its settings on the agent the bot's threads start on (with Thread
 /// settings on its threads' agent); the bot's own setup stays. Without
 /// a bot it runs on the agent and model the panel picks, at first the last such thread's on that computer in its
@@ -33,6 +34,8 @@ public struct NewThreadView: View {
     @State private var choosingModel = false
     /// The folder it works in, a full path; nil for the default (the bot's default project, or a folder of its own).
     @State private var folder: String?
+    /// With a bot, a folder on another computer it works in instead (`folder` then isn't used).
+    @State private var remote: RemoteFolder?
     @State private var browsing = false
     /// With a bot, the model picked for it; nil while none is, so it follows the model the bot's threads start on, even
     /// when that changes on another device.
@@ -106,6 +109,7 @@ public struct NewThreadView: View {
             // Another bot (or none) starts from its own folder and its threads' model.
             .onChange(of: with, initial: true) {
                 folder = nil
+                remote = nil
                 botPick = nil
             }
     }
@@ -172,6 +176,9 @@ public struct NewThreadView: View {
         return box.hello?.threadFolders == true ? nil : box.hello?.home
     }
 
+    /// A folder on another computer as the chip and its row show it: `vps:app`.
+    private static func remoteTitle(_ remote: RemoteFolder) -> String { "\(remote.computer):\(remote.path.folderName)" }
+
     /// The folder's name as the chip and its rows show it.
     private func folderTitle(_ path: String?) -> String {
         guard let path else { return L10n.tr("Own folder") }
@@ -190,28 +197,45 @@ public struct NewThreadView: View {
             return paths
         } ?? [fallback]
         let rows = listed.map { path in
-            MenuItem(folderTitle(path), icon: "folder", selected: picked == path, verbatim: true) {
+            MenuItem(folderTitle(path), icon: "folder", selected: remote == nil && picked == path, verbatim: true) {
                 folder = path == fallback ? nil : path
+                remote = nil
             }
         }
-        let other = picked.flatMap { path in listed.contains(path) ? nil : MenuItem(path.folderName, icon: "folder", selected: true, verbatim: true) {} }
+        let other: MenuItem? = if let remote {
+            MenuItem(Self.remoteTitle(remote), icon: "network", selected: true, verbatim: true) {}
+        } else {
+            picked.flatMap { path in listed.contains(path) ? nil : MenuItem(path.folderName, icon: "folder", selected: true, verbatim: true) {} }
+        }
+        let title = remote.map(Self.remoteTitle) ?? folderTitle(picked)
         return DropdownMenu {
             rows + (other.map { [$0] } ?? []) + [MenuItem("Browse other folders", icon: "folder.badge.plus", divider: true) { browsing = true }]
         } label: {
             ChipLabel {
-                Image(systemName: "folder").font(.system(size: 12))
-                Text(verbatim: folderTitle(picked)).frame(maxWidth: 120)
+                Image(systemName: remote == nil ? "folder" : "network").font(.system(size: 12))
+                Text(verbatim: title).frame(maxWidth: 120)
             }
         }
         .accessibilityLabel(L10n.tr("Workspace"))
-        .accessibilityValue(folderTitle(picked))
+        .accessibilityValue(title)
         .accessibilityIdentifier("thread-folder")
         .codyncSheet(isPresented: $browsing, stack: .own) {
-            FolderPicker(start: picked ?? box.hello?.home) { path in
+            FolderPicker(start: picked ?? box.hello?.home, remote: remotePicking) { path in
                 folder = path == fallback ? nil : path
+                remote = nil
                 browsing = false
             }
             .environment(box)
+        }
+    }
+
+    /// With a bot, the picker also offers its other computers: picking a folder there has the thread work in it.
+    private var remotePicking: RemotePicking? {
+        bot.map { bot in
+            RemotePicking(botId: bot.bot.id, picked: remote) { picked in
+                remote = picked
+                browsing = false
+            }
         }
     }
 
@@ -298,7 +322,7 @@ public struct NewThreadView: View {
         if with == nil, let plain {
             start = (plain, nil, .plain(login, home: folder ?? defaultFolder(plain), model: model, options: options, approval: approval))
         } else if let bot, let botStore = store(bot.ref.computerId) {
-            start = (botStore, bot.bot.id, .withBot(cwd: folder, model: botModel))
+            start = (botStore, bot.bot.id, .withBot(cwd: folder, model: botModel, remote: remote))
         } else {
             return false
         }

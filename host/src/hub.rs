@@ -415,6 +415,7 @@ impl Hub {
     pub fn end_turn(&self, bot_id: &str) {
         self.team.end_turn(bot_id);
         self.screen.release(bot_id);
+        crate::remote_work::screen::turn_ended(self, bot_id);
     }
 
     /// Whether `bot_id`'s actor runs.
@@ -519,6 +520,11 @@ impl Hub {
 
     pub(crate) fn bot_value(&self, id: &str) -> Option<Value> {
         self.store.bot(id).ok().flatten().map(|r| self.bot_json(&r))
+    }
+
+    /// Tells open clients something with no rev (they read it again when they want it): kept in no catch-up.
+    pub fn send_event(&self, event: Value) {
+        let _ = self.events.send(event);
     }
 
     /// Saves a change that stamps its own rev and broadcasts the event `save` returns, in rev order.

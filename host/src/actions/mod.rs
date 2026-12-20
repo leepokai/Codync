@@ -96,6 +96,21 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
             return exec::run(hub, ask.kind, &ask.payload, false).await;
         }
     }
+    let posted = post(hub, caller, call, ask)?;
+    shown(hub, caller, posted).await
+}
+
+/// An action saved as pending, its card not up yet ([`shown`] puts it up and waits for it).
+pub struct Posted {
+    row: ActionRow,
+    kind: Kind,
+    title: String,
+    detail: String,
+}
+
+/// Saves `caller`'s `ask` as a pending action (`call`: the call's key, when it has one), with no gate: what makes
+/// the card ([`shown`]) can follow later, while the row already counts as waiting.
+pub fn post(hub: &Hub, caller: &str, call: Option<String>, ask: Ask<'_>) -> Result<Posted> {
     if ask.detail.encode_utf16().count() > MAX_CARD_DETAIL {
         return Err(Refused::error(
             "too_long",
@@ -124,12 +139,23 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
         deadline: now + i64::try_from(left.as_millis()).unwrap_or(i64::MAX),
     };
     hub.store.insert_action(&row)?;
+    Ok(Posted { row, kind: ask.kind, title: ask.title, detail: ask.detail })
+}
+
+/// Puts up the card of a [`post`]ed action in `caller`'s chat and answers what it did once it ended.
+pub async fn shown(hub: &Arc<Hub>, caller: &str, posted: Posted) -> Result<Value> {
+    let Posted { row, kind, title, detail } = posted;
     // From here a call dropped (even before its card is up) takes its row with it.
     let mut abandoned = Abandoned { hub, row: Some(&row) };
-    let (title, detail, action) = (ask.title, ask.detail, row.id.clone());
-    let posted =
-        hand_over(hub, caller, Handed::Approval, POSTED, |reply| Cmd::ShowAction { title, detail, action, reply })
-            .await;
+    let (kind, action) = (kind.as_str(), row.id.clone());
+    let posted = hand_over(hub, caller, Handed::Approval, POSTED, |reply| Cmd::ShowAction {
+        kind,
+        title,
+        detail,
+        action,
+        reply,
+    })
+    .await;
     if let Err(e) = posted {
         let ended = ended_with(&e);
         let failed =
@@ -212,7 +238,8 @@ pub fn press(hub: &Arc<Hub>, card: &Entry, option: Option<&str>) -> Result<()> {
     let change = Move { id, from: ActionState::Pending, to, result: result.as_ref(), card: Some((&card.id, &data)) };
     if hub.move_action(&change)? {
         crate::analytics::stored_action(hub, &row.kind, if allowed { "approved" } else { "denied" }, false);
-        settled(hub, &row);
+        // `card`, not the row's: the press may come before the actor linked it (`link_card`).
+        let _ = hub.send_cmd(&row.bot, Cmd::CardSettled { entry_id: card.id.clone() });
         if allowed {
             tokio::spawn(execute(hub.clone(), row.id, false));
         }
@@ -270,11 +297,17 @@ fn finish(hub: &Hub, row: &ActionRow, done: &Result<Value>, restored: bool) {
     }
 }
 
-/// Links the card the bot's actor just posted to its action, while it still waits; a row that ended before the card
-/// was up (its call dropped meanwhile) gets the card closed instead, so no card waits on an ended action.
+/// Links the card the bot's actor just posted to its action, while it still waits or once the user pressed that card
+/// already (it shows before this runs); a row that ended before the card was up (its call dropped meanwhile) gets the
+/// card closed instead, so no card waits on an ended action.
 pub fn link_card(hub: &Hub, action: &str, card: &str) -> Result<()> {
     if hub.store.set_action_card(action, card)? {
         return Ok(());
+    }
+    // The user allowed it, yet its caller is about to hear it was refused: never, since a press links its card.
+    let ran = |row: &ActionRow| matches!(row.state, ActionState::Approved | ActionState::Executing | ActionState::Done);
+    if let Some(row) = hub.store.action(action)?.filter(ran) {
+        crate::analytics::stored_action(hub, &row.kind, "allowed_unlinked", false);
     }
     close_card(hub, card, "expired");
     bail!("this approval ended before its card was up")
@@ -340,10 +373,15 @@ pub fn turn_stopped(hub: &Hub, bot: &str) {
     }
 }
 
-/// `bot`'s actions waiting on the user.
+/// `bot`'s actions waiting on the user, but grant requests, which no turn of its asked for.
 pub fn pending_of(hub: &Hub, bot: &str) -> Vec<ActionRow> {
     let pending = hub.store.actions_in(ActionState::Pending).unwrap_or_default();
-    pending.into_iter().filter(|row| row.bot == bot).collect()
+    pending.into_iter().filter(|row| row.bot == bot && !crate::remote_work::requests::is_request(&row.kind)).collect()
+}
+
+/// Takes back an action still waiting on its card (`why`: what its caller hears), as a press on Deny would.
+pub fn withdraw(hub: &Hub, row: &ActionRow, why: &str) {
+    close(hub, row, ActionState::Denied, "cancelled", &error("denied", why));
 }
 
 /// At host start, after the old host's cards closed (`Store::expire_pending`, which leaves actions' cards): a pending
@@ -358,7 +396,9 @@ pub fn restore(hub: &Arc<Hub>) -> Resume {
     let [pending, approved, executing] = [ActionState::Pending, ActionState::Approved, ActionState::Executing]
         .map(|state| hub.store.actions_in(state).unwrap_or_default());
     for row in pending {
-        if crate::agent::shim::left_running(&hub.store, &row.bot) {
+        // A grant request waits for its day whatever the host does: no turn holds it.
+        if crate::agent::shim::left_running(&hub.store, &row.bot) || crate::remote_work::requests::is_request(&row.kind)
+        {
             let hub = hub.clone();
             tokio::spawn(async move { wait(&hub, &row).await });
         } else {

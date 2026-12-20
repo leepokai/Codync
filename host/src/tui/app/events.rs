@@ -388,6 +388,8 @@ impl App {
             Some("pairingRequests") => self.pairing_requests_changed(v),
             Some("bot") => self.on_bot_event(v, catch_up_left),
             Some("artifact") => self.artifact_changed(&v["artifact"]),
+            // Not a rev event: a bot's other computers changed, which its open Computer page lists again.
+            Some("botComputers") => self.bot_computers_changed(v["botId"].as_str().unwrap_or_default()),
             Some("threadEntry") => self.thread_changed(v["thread"].as_str(), &v["entry"]),
             Some("entry") => self.on_entry_event(&v["entry"]),
             _ => {}

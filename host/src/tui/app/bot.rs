@@ -109,6 +109,13 @@ pub struct Bot {
     pub compaction_sizes: Option<codync_mem::compaction::Sizes>,
     /// Where the agent compacts on its own by the user's settings, shown beside Auto.
     pub agent_compact_size: Option<u64>,
+    /// Compact while idle (`idleCompaction`); `None` where Codync doesn't summarize its chats.
+    pub idle_compaction: Option<AgentSwitch>,
+    /// What Compact while idle runs (`idleCompactionVia`): the agent's own compact command, or `None` where it has none
+    /// and Codync starts a new session with a summary.
+    pub idle_compaction_via: Option<String>,
+    /// Keep the cache warm (`cacheWarming`): the agent's own keep-warm pings; `None` for an agent that sends none.
+    pub cache_warming: Option<AgentSwitch>,
     /// Agents that carry on, in order, when its own can't answer (`agent::fallback`).
     pub fallbacks: Vec<crate::store::Fallback>,
     /// The bot may set its own fallbacks.
@@ -393,6 +400,9 @@ impl Bot {
             compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
             compaction_sizes: serde_json::from_value(v["compactionTokens"].clone()).ok().flatten(),
             agent_compact_size: v["agentCompactSize"].as_u64(),
+            idle_compaction: AgentSwitch::parse(v, "idleCompaction"),
+            idle_compaction_via: v["idleCompactionVia"].as_str().map(str::to_owned),
+            cache_warming: AgentSwitch::parse(v, "cacheWarming"),
             fallbacks: serde_json::from_value(v["fallbacks"].clone()).unwrap_or_default(),
             self_fallbacks: v["selfFallbacks"].as_bool().unwrap_or(true),
             thread_agent: serde_json::from_value(v["threadAgent"].clone()).ok().flatten(),
@@ -574,6 +584,44 @@ impl Brake {
         let (range, step) = (crate::store::BRAKE_PERCENTS, crate::store::BRAKE_STEP);
         let step = |p: u8| if d < 0 { p.saturating_sub(step) } else { p.saturating_add(step) };
         Self { percent: self.percent.map(|p| step(p).clamp(*range.start(), *range.end())), ..self }
+    }
+}
+
+/// A per-bot switch the user's own agent settings may decide instead (`idleCompaction`, `cacheWarming`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentSwitch {
+    /// The bot's own, which Space turns on or off.
+    Bot(bool),
+    /// Set in the user's agent settings, read only; `None` where they don't say.
+    Agent(Option<bool>),
+}
+
+impl AgentSwitch {
+    /// `key` and `<key>From` of bot `v`; `None` from a host or an agent without the switch.
+    fn parse(v: &Value, key: &str) -> Option<Self> {
+        let on = v[key].as_bool();
+        if v[format!("{key}From")] == "agent" { Some(Self::Agent(on)) } else { on.map(Self::Bot) }
+    }
+
+    /// Whether it's on; `None` where the agent's settings don't say.
+    #[must_use]
+    pub fn on(self) -> Option<bool> {
+        match self {
+            Self::Bot(on) => Some(on),
+            Self::Agent(on) => on,
+        }
+    }
+
+    /// The bot's own value, the one a save sends; `None` for the agent's settings, which Codync doesn't change.
+    #[must_use]
+    pub fn own(self) -> Option<bool> {
+        if let Self::Bot(on) = self { Some(on) } else { None }
+    }
+
+    /// Space on it: the bot's own turns over, the agent's settings stay.
+    #[must_use]
+    pub fn toggled(self) -> Self {
+        if let Self::Bot(on) = self { Self::Bot(!on) } else { self }
     }
 }
 

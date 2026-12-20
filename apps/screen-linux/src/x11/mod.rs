@@ -6,7 +6,7 @@ mod capture;
 mod input;
 mod keymap;
 
-use crate::backend::{self, Display};
+use crate::control::{self, Display};
 use anyhow::{Context, Result, bail};
 use codync_screen_protocol::Status;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -88,23 +88,22 @@ impl X11 {
         let root = self.conn.get_geometry(self.root)?.reply()?;
         Ok(Display {
             id: 0,
-            x: 0,
-            y: 0,
             width: f64::from(root.width),
             height: f64::from(root.height),
+            desktop: None,
         })
     }
 
     pub fn status(&self) -> Status {
         match self.display(None) {
-            Ok(d) => backend::status(&[d], true, true),
+            Ok(d) => control::status(&[d], true, true),
             Err(error) => {
                 tracing::warn!(
                     display = self.name,
                     error = format!("{error:#}"),
                     "can't read the X screen size"
                 );
-                backend::status(&[], false, false)
+                control::status(&[], false, false)
             }
         }
     }

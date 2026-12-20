@@ -10,7 +10,7 @@ use crate::chat::memory;
 use crate::chat::team::Hold;
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
-use crate::prompt::{Element, NoteKind, Tag, note};
+use crate::prompt::{Element, NoteKind, PatchKind, Tag, note};
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, PlanFeedbackHandoff, now_ms};
 use anyhow::{Result, anyhow};
@@ -70,10 +70,24 @@ impl Actor {
             if let Some(text) = due.text {
                 prompt = format!("{text}\n\n{prompt}");
             }
+            self.turn_patches.extend(due.patches);
             if let Some(notice) = due.notice {
                 analytics::memory_notice(&self.hub, notice);
             }
             self.turn_memory_revision = due.revision;
+        }
+        // What it may do on the other computers, and the connectors it has, changed since it was told: said first,
+        // never by rewriting its instructions or its tools.
+        let computers = crate::remote_work::notice::due(&self.hub, &self.cfg, sid);
+        let connectors = crate::market::told::due(&self.hub.store, &self.cfg.id, sid, self.connectors_enabled());
+        let remote_rules = crate::remote_work::folder::instructions_due(&self.hub, &self.cfg, sid).await;
+        let dues =
+            [(Some(PatchKind::Computers), computers), (Some(PatchKind::Connectors), connectors), (None, remote_rules)];
+        for (kind, due) in dues {
+            let Some(due) = due else { continue };
+            prompt = format!("{}\n\n{prompt}", due.text);
+            self.turn_told.push((due.key, due.told));
+            self.turn_patches.extend(kind);
         }
         // A prompt that failed may never have reached the agent: the instructions stay owed until one succeeds.
         self.session_fresh = false;
@@ -92,10 +106,12 @@ impl Actor {
         self.turn_reminders = missing.len();
         if !missing.is_empty() {
             self.told = Some((snapshot.clone(), missing));
+            self.turn_patches.push(PatchKind::Instructions);
         }
         if as_bot && let Some((update, identity)) = context::profile_update(&self.hub.store, &snapshot, &self.cfg) {
             if let Some(update) = update {
                 prompt = format!("{prompt}\n\n{update}");
+                self.turn_patches.push(PatchKind::Profile);
             }
             self.announce = Some((snapshot, identity));
         }
@@ -431,6 +447,13 @@ impl Actor {
         {
             tracing::warn!(error = format!("{error:#}"), "could not acknowledge memory update notice");
         }
+        for (key, told) in std::mem::take(&mut self.turn_told) {
+            crate::remote_work::notice::mark_told(&self.hub.store, &key, &told);
+        }
+        // Each warm patch went out with the prompt.
+        for &kind in &self.turn_patches {
+            analytics::warm_patch(&self.hub, &self.cfg.backend, kind);
+        }
         let done_tx = done_tx.clone();
         tokio::spawn(async move {
             let _ = done_tx.send(answer.response().await.and_then(acp::codebuddy::prompt_result));
@@ -504,6 +527,10 @@ impl Actor {
         if !self.cfg.is_thread() {
             return text.to_owned();
         }
+        // Its folder is on another computer: any worktree is made there, and it stays in its folder here.
+        if let Some(brief) = crate::remote_work::folder::enter(&self.hub, &self.cfg).await {
+            return format!("{text}\n\n{brief}");
+        }
         let Some(worktree) = work::enter_worktree(&self.hub, &self.cfg).await else { return text.to_owned() };
         self.work_in(&worktree.cwd);
         // Its row too: a host restart resumes it there, and its dev servers and artifacts start from it. Only its
@@ -527,6 +554,8 @@ impl Actor {
         self.prompt_sent = None;
         self.turn_turbo = false;
         self.turn_memory_revision.clear();
+        self.turn_told.clear();
+        self.turn_patches.clear();
         self.told = None;
         self.turn_reminders = 0;
         self.turn_context_bytes = 0;
@@ -919,10 +948,12 @@ impl Actor {
             ms,
             context_bytes,
             reminders,
+            patches: self.turn_patches.len(),
             refusal_mentions_limit,
             end_turn_mentions_limit,
             adapter,
             turbo,
+            cache: self.in_main_chat().then(|| self.cache_ttl()),
         };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }
@@ -997,7 +1028,7 @@ impl Actor {
 /// bot's own chat with a harness Codync knows (`known`), [`work::EACH_TURN`] unless the whole box brief goes now.
 fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Vec<Missing>, Vec<String>) {
     let owed: Vec<Missing> = Missing::of(system, own_chat).into_iter().filter(|m| !told.contains(m)).collect();
-    let mut texts: Vec<String> = owed.iter().map(|m| m.text()).collect();
+    let mut texts: Vec<String> = Missing::patch(&owed).into_iter().collect();
     if own_chat && known && !owed.contains(&Missing::Work) {
         texts.push(note(NoteKind::EachTurn, work::EACH_TURN));
     }
@@ -1084,12 +1115,14 @@ mod tests {
         let hub = crate::chat::calls::context::tests::hub();
         let bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
         let current = context::render(&hub.store, &bot);
-        let precedence = Missing::Precedence.text();
+        let precedence = Missing::patch(&[Missing::Precedence]).expect("owed");
         let each_turn = note(NoteKind::EachTurn, work::EACH_TURN);
         // A thread, a group's turn or a routine's run (not the bot's own chat): the user's settings, nothing else.
         assert_eq!(reminders("", &[], false, true).1, std::slice::from_ref(&precedence));
         let (owed, own) = reminders("", &[], true, true);
-        assert_eq!((own.first(), own.len()), (Some(&precedence), 5), "{own:?}");
+        assert_eq!(owed.len(), 5, "{owed:?}");
+        assert_eq!(own, [Missing::patch(&owed).expect("owed")], "one warm patch tells them all: {own:?}");
+        assert!(own[0].starts_with(&format!("<{} kind=\"instructions\">", Tag::WarmPatch.name())), "{own:?}");
         assert!(!own.contains(&each_turn), "the whole box brief goes instead");
         // Told once: the next turns carry the box's line alone, as a current session's do.
         assert_eq!(reminders("", &owed, true, true), (Vec::new(), vec![each_turn.clone()]));

@@ -133,6 +133,14 @@ impl Adapter {
         matches!(self, Self::Claude)
     }
 
+    /// Whether the agent loads MCP tools behind its tool search instead of sending each definition with every request,
+    /// so a server added on a restart leaves the cached prefix as it was, and the agent tells the model of the new
+    /// tools itself. Claude Code always does. Codex does where its model supports `tool_search`, which nothing Codync
+    /// reads from it says yet, so it counts as loading them upfront.
+    pub fn defers_mcp_tools(self) -> bool {
+        matches!(self, Self::Claude)
+    }
+
     fn of(init: &Value) -> Self {
         if init["agentCapabilities"]["_meta"]["claudeCode"].is_object() {
             Self::Claude

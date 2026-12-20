@@ -75,6 +75,9 @@ public struct EntryData: Codable, Hashable, Sendable {
     /// permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again
     /// to the next one: its new card is below.
     public var askedAgain: Bool?
+    /// permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
+    /// asks to use this one); nil for an agent's request, and from a host that doesn't say.
+    public var actionKind: String?
     public var command: String?
     public var detail: String?
     public var cwd: String?
@@ -235,6 +238,17 @@ public extension EntryData {
         guard case let .object(map)? = input, !map.isEmpty else { return nil }
         return map.keys.sorted().map { ($0, map[$0]?.text ?? "") }
     }
+
+    /// The other computer a remote tool's call ran on (`remote_read`, `remote_bash`, … take `computer`), shown beside
+    /// the tool's name; nil for any other call.
+    var remoteComputer: String? {
+        guard tool?.server == "remote", case let .object(map)? = input, let name = map["computer"]?.string else { return nil }
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// An approval card asking to let another computer's bot use this computer (`remoteGrant`).
+    var isGrantRequest: Bool { actionKind == "remoteGrant" }
 }
 
 /// A memory line from an older host, known only to keep it out of the chat.

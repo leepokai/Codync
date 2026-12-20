@@ -83,6 +83,13 @@ try {
   git('rm', '-q', '--cached', '.env.production.example')
   rmSync(join(repo, '.env.production.example'))
 
+  // A crate apps/screen-linux builds on inherits nothing from the host's workspace.
+  for (const inherited of ['[lints]\nworkspace = true\n', 'serde = { workspace = true }\n']) {
+    write('host/crates/computer/Cargo.toml', inherited)
+    check(names().join() === 'screen-linux-crates-stand-alone', `flags ${inherited}: ${names()}`)
+  }
+  rmSync(join(repo, 'host/crates/computer/Cargo.toml'))
+
   // Prompt text outside host/src/prompt: an old bracket header, a quote mark, a Codync tag by hand.
   for (const text of ['let s = "[Codync: hi]";', 'let s = format!("[Task] {t}");', 'let s = "«x»";', 'let s = "</handoff>";', 'if "<codync_note kind" in t:']) {
     write('host/tests/fixtures/g.py', `${text}\n`)

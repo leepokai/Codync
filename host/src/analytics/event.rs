@@ -166,6 +166,7 @@ pub enum Event {
     SideCard,
     /// An agent started in the OS sandbox (`sandbox`): its kind (`plan`, `side`), backend and support.
     SandboxStarted,
+    CacheWarmingApplied,
     /// An agent's sandbox couldn't be set up, so its turn didn't start: the kind and the failure's category.
     SandboxStartFailed,
     /// Locked paths a sandboxed agent changed were put back after its turn (Linux): how many.
@@ -239,6 +240,9 @@ pub enum Event {
     /// A process on `screen.sock` that isn't Codync's: the host refused a helper, or a helper refused a host
     /// (`screen::peer`): `side`, `reason`, `platform`, `count`.
     ScreenPeerRefused,
+    ComputerCapability,
+    /// Bots lost Use the computer, once, where Remote screen had kept them off (`screen::once_off`): `bots`.
+    ComputerUseTurnedOff,
     /// A bot's `computer` call was refused before it ran because computer use is off here (`screen::computer`):
     /// `reason`, `backend`.
     ComputerRefused,
@@ -258,6 +262,9 @@ pub enum Event {
     /// line naming the files) or `unchanged` (nothing it sees changed, nothing said); `held` when a session taken
     /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
     MemoryNotice,
+    /// A warm patch went out with a turn's message (`agent::bot::turn`): `agent`, `kind` (`prompt::PatchKind`). Once
+    /// per patch.
+    WarmPatch,
     /// A bot's own folder became a git repository that keeps its versions (`agent::versions`).
     OwnFolderVersioned,
     /// Saving a version of a bot's own folder failed (`stage`).
@@ -708,10 +715,17 @@ pub enum Event {
     NetworkLetterTakenBack,
     /// A bot's tool called another of the user's computers (`network::calls::ask`): `op`, `outcome`, how long, how much.
     RemoteCall,
-    /// Another computer's call was answered here (`remote_work`): `op`, `outcome`, `sandboxed`.
+    /// Another computer's call was answered here (`remote_work`): `op`, `outcome`, `failure`, `sandboxed`.
     RemoteCallServed,
     /// What a bot of another computer may do here changed (`remote_work::grants`): which grants, how many folders.
     RemoteGrantChanged,
+    /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
+    RemotePathMixed,
+    /// A bot's grant on another computer was asked for or given up from here (`remote_work::requests`): `on`,
+    /// which grants, `via`.
+    BotComputerChanged,
+    /// A thread started with its folder on another computer (`remote_work`): `where`.
+    RemoteFolderUsed,
     /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
     /// A session opened on its agent's default model, the bot's stored one being refused and no longer listed; the
@@ -841,6 +855,7 @@ impl Event {
             Self::SideUnavailable => "side_unavailable",
             Self::SideCard => "side_card",
             Self::SandboxStarted => "sandbox_started",
+            Self::CacheWarmingApplied => "cache_warming_applied",
             Self::SandboxStartFailed => "sandbox_start_failed",
             Self::SandboxLockRestored => "sandbox_lock_restored",
             Self::AppThreadAskWithoutSandbox => "app_thread_ask_without_sandbox",
@@ -873,9 +888,12 @@ impl Event {
             Self::OpencodeLoginsImported => "opencode_logins_imported",
             Self::LoginTyped => "login_typed",
             Self::ScreenPeerRefused => "screen_peer_refused",
+            Self::ComputerCapability => "computer_capability",
+            Self::ComputerUseTurnedOff => "computer_use_turned_off",
             Self::ComputerRefused => "computer_refused",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
+            Self::WarmPatch => "warm_patch",
             Self::OwnFolderVersioned => "own_folder_versioned",
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
@@ -1097,6 +1115,9 @@ impl Event {
             Self::RemoteCall => "remote_call",
             Self::RemoteCallServed => "remote_call_served",
             Self::RemoteGrantChanged => "remote_grant_changed",
+            Self::RemotePathMixed => "remote_path_mixed",
+            Self::BotComputerChanged => "bot_computer_changed",
+            Self::RemoteFolderUsed => "remote_folder_used",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::BotModelDropped => "bot_model_dropped",
             Self::QueuedMessageRestored => "queued_message_restored",

@@ -38,6 +38,8 @@ public enum HostEvent: Sendable {
     case skipped
     /// A workflow change. It carries no `rev`; a decode failure is ignored, not `.undecodable`.
     case workflow(WorkflowEvent)
+    /// One of `botId`'s other computers changed (a grant, a job): an open Computer page asks again. No rev.
+    case botComputers(botId: String)
     /// An event this app version couldn't decode (host newer/older than the app).
     case undecodable(type: String)
 }
@@ -208,6 +210,10 @@ public struct HostClient: Sendable {
             // A workflow event this build can't read is dropped. It has no rev, so it must not rewind the stream.
             guard let event = try? d.decode(WorkflowEvent.self, from: data) else { return nil }
             return .workflow(event)
+        case "botComputers":
+            // No rev: one that doesn't read is dropped, never rewinds the stream.
+            struct ComputersWrap: Decodable { var botId: String }
+            return (try? d.decode(ComputersWrap.self, from: data)).map { .botComputers(botId: $0.botId) }
         default:
             return nil
         }

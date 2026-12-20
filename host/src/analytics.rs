@@ -33,18 +33,20 @@ pub use dream::{
     refusal as memory_refusal,
 };
 pub use event::Event;
+#[cfg(any(target_os = "linux", test))]
+pub use lifecycle::computer_use_turned_off;
 #[cfg(unix)]
 pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed, alert_skipped,
-    cloud_keeper_checked, cloud_sleep_asked, computer_refused, device_paired, discovery_failed, handshake_failed,
-    host_started, join_from_phone_answered, login_path_checked, login_typed, phone_connected, push_trimmed,
-    remote_screen_finished,
+    cloud_keeper_checked, cloud_sleep_asked, computer_capability, computer_refused, device_paired, discovery_failed,
+    handshake_failed, host_started, join_from_phone_answered, login_path_checked, login_typed, phone_connected,
+    push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
-pub use remote_work::{remote_call, remote_call_served, remote_grant_changed};
+pub use remote_work::{remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_path_mixed};
 pub use reported::track;
 pub use sandbox::{app_thread_held_to_ask, sandbox_failed, sandbox_lock_restored, sandbox_started};
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
@@ -52,11 +54,12 @@ pub use turns::{
     Carried, CompactBy, CompactionFailure, ConversationStart, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait,
     Recall, Resend, Retired, Returned, Steer, StepKind, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource,
     agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned,
-    agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user, chat_model_picked,
-    context_compacted, context_compaction_failed, context_rolled_over, conversation_session_started, fallback_flapped,
-    fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered, model_fell_back,
-    network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend, skill_command_sent,
-    stop_forced, thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished,
+    agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user, cache_warming_applied,
+    chat_model_picked, context_compacted, context_compaction_failed, context_rolled_over, conversation_session_started,
+    fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered,
+    model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend,
+    skill_command_sent, stop_forced, thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished,
+    warm_patch,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

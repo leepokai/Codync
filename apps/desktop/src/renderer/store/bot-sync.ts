@@ -8,6 +8,7 @@ import { fetchWorkflow, fetchWorkflowRun, fetchWorkflowStep, listWorkflows, work
 import { undoOnFailure } from '../lib/undo-on-failure'
 import { BotMirror, type Connection } from './bot-mirror'
 import { Artifacts } from './artifacts'
+import { ComputerWatch } from './bot-computers'
 import type { CallCue } from '@shared/calls'
 import type { RelayAbsence, VersionRefusal } from '@shared/ipc'
 import { refusalMismatch } from '@shared/compat'
@@ -93,6 +94,8 @@ export class BotSync extends BotMirror {
   readonly artifacts = new Artifacts(() => this.changed())
   protected mirrorEpoch = 0
   private restoring = false
+  /** Views showing a bot's other computers, told when one of them changed. */
+  readonly computerWatch = new ComputerWatch()
   /** The calls in this app, by id: each hands what the computer tells its voice to its engine. */
   readonly callCues = new Map<string, (cue: CallCue) => void>()
   /** The newest cue each call heard (`CallCue.seq`), kept across engine switches: a replayed one isn't said again. */
@@ -859,6 +862,8 @@ export class BotSync extends BotMirror {
         else this.workflows = []
         if (event.rev < this.rev) this.rev = 0
         this.floors = snapshotFloors(this.entries, this.rev === 0 ? 0 : this.requestedSince)
+        // botComputers events aren't replayed: a change while the link was down sent none, so open pages read again.
+        this.computerWatch.tellAll()
         break
       case 'bot': {
         const bot = event.bot
@@ -970,6 +975,9 @@ export class BotSync extends BotMirror {
         break
       case 'network':
         this.setNetwork(event.network)
+        break
+      case 'botComputers':
+        this.computerWatch.tell(event.botId)
         break
       case 'agentSetups':
         if (this.applyAgentSetups(event.setups)) this.setupFinished()

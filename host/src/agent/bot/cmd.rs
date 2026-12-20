@@ -16,14 +16,28 @@ pub enum StartedBy {
     Rollover,
 }
 
+/// Why a bot's connectors' tools are asked for again (`Cmd::RefreshTools`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refresh {
+    /// A connector it has was edited (its keys, its settings): its old proxy refuses, so the agent starts again for
+    /// its next turn; its tools stay the same, so the cache does too.
+    Edited,
+    /// A connection the bot asked for (`request_connection`) was set up: its tools come now, on every agent.
+    Asked,
+    /// A connector that was paused works again: as one turned on (`tools_change`).
+    Back,
+}
+
 pub enum Cmd {
     /// The user said Not now on the card asking whether the bot's agent (as the chat names it: `name`) may trust its
     /// folder (`market::folder_trust`): it stops, saying why.
     FolderNotTrusted {
         name: String,
     },
-    /// A connector the bot has on was edited or set up: its agent starts again for its next turn (`restart_stale`).
-    RefreshTools,
+    /// A connector the bot has on was edited, set up or came back: its agent starts again for its next turn
+    /// (`restart_stale`), or, for one back on an agent that loads its tools upfront while its cache is warm, hears so
+    /// in a warm patch (`tools_change`).
+    RefreshTools(Refresh),
     /// A cloud computer's keeper started again, forgetting the grants the agent was started with.
     KeeperRestarted,
     /// A follow-up the bot set for itself is due (`routines::follow_up`): a turn in its own chat.
@@ -171,6 +185,8 @@ pub enum Cmd {
     /// One of Codync's own actions asks the user before it runs (`crate::actions`): its approval card, on the agent's
     /// kind of card, names the action's row. The reply is the card's id.
     ShowAction {
+        /// The action's kind (`actions::Kind`), on its card as `actionKind`.
+        kind: &'static str,
         title: String,
         detail: String,
         action: String,

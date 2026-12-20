@@ -9,11 +9,12 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.65.0
 ### zh-Hant
+- Bot 的「電腦」分頁新增「其他電腦」：讓 Bot 使用你網路裡的另一台電腦（檔案、Shell、操作畫面），選擇資料夾、看它在那邊跑什麼並停止；新 thread 也能選那台電腦上的資料夾。
 - 推播預設改成「Important」，thread 回覆改為安靜送達；原本「All」的會變成「Important」，要全部響請重選「All」。
 - Cursor 不肯在沒信任過的資料夾啟動時，聊天會跳卡片問你；按「信任」才用 --trust 重啟並重送，之後不再問。
 - 「網路」頁也列出預設規則，改過的會寫出原本的預設。
 - 「+」→「相機」直接在訊息框拍照並附加到訊息。
-- 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
+- 沒送出的訊息點「再試一次」就重送；要刪除請長按。
 - 開過很多長對話後，App 佔用的記憶體大幅減少。
 - 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
 - Gemini 回答較慢或語音服務忙線時也不再失敗。
@@ -21,7 +22,10 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 安裝或登入 agent 的終端機斷線後會持續重連，不再幾秒就放棄。
 - 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
 - agent 清單只列出有登入的 agent。
+- 管理電腦分開列出使用電腦和遠端螢幕，並寫明原因；GNOME、KDE 上關掉遠端螢幕不再讓 Bot 停下。
+- 「摘要長對話」選單新增「閒置時壓縮」（預設開，用 agent 自己的 /compact 等指令）與「保持快取溫熱」（預設關，只出現在會自己保溫快取的 agent）；agent 設定裡你設過的值優先。
 ### en-US
+- A bot's Computer tab lists Other computers: let it use another computer in your network (files, shell, its screen) in the folders you pick, and see and stop what it runs there. A new thread can work in a folder on one.
 - Notifications default to Important and thread replies arrive silently; All moves to Important, so pick All again to hear everything.
 - Cursor asks on a card before trusting a new folder.
 - Network lists the default rules.
@@ -34,6 +38,8 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Agent setup terminals reconnect instead of giving up.
 - Memory saves sentences that mention passwords, and past its size it saves with a reminder.
 - Agent lists show only agents with a login.
+- Manage computers shows Computer use and Remote screen, and why one isn't ready.
+- Summarize long chats gains Compact while idle (on, through the agent's own /compact) and Keep the cache warm (off, only for agents that keep their own cache warm); a value set in the agent's own settings wins.
 
 ## 2.64.3
 ### zh-Hant

@@ -19,6 +19,7 @@
 mod adopt;
 mod background_tasks;
 mod background_work;
+mod cache_ttl;
 mod cmd;
 mod codex_section;
 mod commands;
@@ -39,6 +40,7 @@ mod lifecycle;
 mod model_refused;
 mod modes;
 mod opencode_logins;
+mod opened_servers;
 mod queue;
 mod recall;
 mod rewind;
@@ -49,16 +51,18 @@ mod steer;
 mod tool_entry;
 mod tool_input;
 pub(crate) mod tool_label;
+mod tools_change;
 mod turn;
 mod updates;
 
-pub use cmd::{Cmd, StartedBy};
+pub use cmd::{Cmd, Refresh, StartedBy};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::{
     CommandSource, NamedSkills, listed as agent_commands, listed_skills as agent_skills,
     remark_saved as remark_agent_skills,
 };
+pub(crate) use compaction::compact_command;
 pub use compaction::{agents_own_size, offers_threshold};
 pub(crate) use fallback::{context_window, kept_step, leave_fallback, lost_step, on_fallback, owe_move, owe_switch};
 pub use handover::{Handed, Handover, hand_over};
@@ -159,6 +163,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_all_entries: Vec::new(),
         turn_call: None,
         turn_memory_revision: String::new(),
+        turn_told: Vec::new(),
+        turn_patches: Vec::new(),
         told: None,
         turn_reminders: 0,
         turn_context_bytes: 0,
@@ -194,6 +200,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         files: files::FileShares::default(),
         perms: HashMap::new(),
         action_cards: HashSet::new(),
+        loose_cards: HashSet::new(),
         kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
@@ -478,6 +485,13 @@ struct Actor {
     /// The memory change this turn's notice told the agent about (see `memory::change_notice`).
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     turn_memory_revision: String,
+    /// What this turn's notes tell of the other computers and a remote folder's instructions (`remote_work::notice`):
+    /// each kept as told under its key once its prompt went out.
+    #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
+    turn_told: Vec<(String, String)>,
+    /// The warm patches this turn's prompt carries, by kind (`warm_patch`, and `turn_finished`'s `patches`).
+    #[handoff(derived = "not handed over: the turn's report counts none")]
+    turn_patches: Vec<crate::prompt::PatchKind>,
     /// The paragraphs its instructions predate that this turn's prompt told, recorded once the turn went through.
     #[handoff(derived = "recorded once the prompt went out, before a hand-over can happen")]
     told: Option<(Snapshot, Vec<crate::chat::context::Missing>)>,
@@ -597,6 +611,9 @@ struct Actor {
     /// The cards of Codync's own actions this turn asked (`crate::actions`), answered on their rows.
     #[handoff(derived = "the pending stored actions of the bot (`actions::pending_of`)")]
     action_cards: HashSet<String>,
+    /// Cards that wait on no turn: other computers' grant requests (`remote_work::requests`).
+    #[handoff(derived = "the pending grant requests of this computer (`remote_work::requests`), which outlive turns")]
+    loose_cards: HashSet<String>,
     /// The cards the last host left waiting on the agent this actor took over (`kept_cards`).
     #[handoff(durable)]
     kept_cards: kept_cards::KeptCards,
@@ -647,9 +664,10 @@ struct Actor {
     /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_before_turn: bool,
-    /// The agent was taken over from the last host (`adopt`), which set it up: as `restart_before_turn`, unless it runs
-    /// work in the background then, which a restart would end; the turn after checks again.
-    #[handoff(derived = "set as the agent is taken over")]
+    /// As `restart_before_turn`, unless the agent runs work in the background then, which a restart would end; the
+    /// turn after checks again. Set when the agent was taken over from the last host (`adopt`), which set it up, and
+    /// when its servers changed since its compacted session opened (`servers_after_compaction`).
+    #[handoff(derived = "set as the agent is taken over or its session was compacted")]
     restart_when_free: bool,
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
@@ -1132,6 +1150,8 @@ for line in sys.stdin:
             turn_all_entries: Vec::new(),
             turn_call: None,
             turn_memory_revision: String::new(),
+            turn_told: Vec::new(),
+            turn_patches: Vec::new(),
             told: None,
             turn_reminders: 0,
             turn_context_bytes: 0,
@@ -1167,6 +1187,7 @@ for line in sys.stdin:
             files: super::files::FileShares::default(),
             perms: std::collections::HashMap::new(),
             action_cards: std::collections::HashSet::new(),
+            loose_cards: std::collections::HashSet::new(),
             kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,

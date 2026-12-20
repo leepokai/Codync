@@ -216,6 +216,7 @@ private suspend fun AppStore.applyEventBatch(batch: List<MirrorEvent>, knownHist
     if (rewound && state.value.selectedBot != null) loadRoster() else refresh()
     receiveArtifacts(batch, capture = if (state.value.historyStream == null) Analytics::capture else null)
     receiveNetwork(batch)
+    receiveBotComputers(batch)
     receiveSetups(batch)
     receiveModels(batch)
     receiveThreads(batch)

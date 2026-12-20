@@ -28,7 +28,7 @@ pub(super) struct Holder {
     /// The bot that is to the user (a thread's bot): the one clients show using the computer.
     pub(super) bot: String,
     /// What the others waiting are told is using the computer.
-    name: String,
+    pub(super) name: String,
     /// Its last computer call.
     at: Instant,
     /// Its computer calls still running, which keep the computer its until they end (an approval card or a stop
@@ -76,6 +76,11 @@ impl Screen {
         let (fresh, calls) = (mine.is_none(), mine.map_or(0, |h| h.calls) + me.calls);
         c.agent = Some(Holder { calls, ..me });
         Ok(if fresh { Claim::Fresh } else { Claim::Held })
+    }
+
+    /// The session holding the computer now, if any.
+    pub fn holding(&self) -> Option<String> {
+        self.control.locked().agent.as_ref().map(|h| h.session.clone())
     }
 
     /// `session`'s turn ended or stopped: it gives the computer back, now or, while its calls still run, when the last
@@ -213,6 +218,52 @@ pub(super) async fn take<'a>(hub: &'a Arc<Hub>, cfg: &BotConfig, read_only: bool
         }
     }
     Ok(Call { screen: &hub.screen, session: cfg.id.clone() })
+}
+
+/// Why another computer's call that was cancelled, or lost its `screen` grant, while it waited never ran.
+const STOPPED_ELSEWHERE: &str =
+    "This call was stopped, or its access to the screen was taken away, while it waited: it wasn't made.";
+
+/// Takes the computer for a bot of another computer (`session`, `<bot>/<chat>@<its network key>`, shown as `name`), as
+/// [`take`] does for a local turn. Its turn runs elsewhere, so here it is never live: its hold lapses
+/// [`AGENT_HOLD`] after its last call, or ends sooner when its home computer says its turn ended (`release`).
+pub(super) async fn take_from_elsewhere<'a>(
+    hub: &'a Arc<Hub>,
+    session: &str,
+    name: &str,
+    read_only: bool,
+    still: &(dyn Fn() -> bool + Sync),
+) -> Result<Call<'a>> {
+    let me = Holder {
+        session: session.to_owned(),
+        bot: session.to_owned(),
+        name: name.to_owned(),
+        at: Instant::now(),
+        calls: 1,
+        released: false,
+    };
+    // A call stopped while it waited is told why in its own words, not as a turn that ended here.
+    let claim = match wait_for(&hub.screen, &me, read_only, |s| live(hub, s), still, |_| {}).await {
+        Err(_) if !still() => bail!(STOPPED_ELSEWHERE),
+        claim => claim?,
+    };
+    if let Claim::Busy(name) = claim {
+        bail!("{name} is using that computer until its turn ends. Try again later, or tell the user.");
+    }
+    let call = Call { screen: &hub.screen, session: session.to_owned() };
+    // Cancelled, or its grant lost `screen`, while it waited: nothing runs, and a hold it just took goes back.
+    if !still() {
+        drop(call);
+        if claim == Claim::Fresh {
+            hub.screen.release(session);
+        }
+        bail!(STOPPED_ELSEWHERE);
+    }
+    if claim == Claim::Fresh {
+        hub.screen.emit();
+        watch_holder(hub.clone(), session.to_owned());
+    }
+    Ok(call)
 }
 
 /// Claims the computer for `me`, again every [`RECHECK`] while another session holds it, for up to [`WAIT`] and
@@ -386,6 +437,18 @@ mod tests {
         assert!(s.state()["agentBot"].is_null(), "and it didn't take it");
     }
 
+    #[test]
+    fn a_new_call_after_its_last_turns_release_keeps_the_computer() {
+        let s = screen();
+        let dead = |_: &str| false;
+        assert_eq!(s.claim(Holder { calls: 1, ..me("a") }, false, dead).unwrap(), Claim::Fresh);
+        s.release("a");
+        assert_eq!(s.claim(Holder { calls: 1, ..me("a") }, false, dead).unwrap(), Claim::Held, "its next turn's call");
+        s.call_ended("a");
+        s.call_ended("a");
+        assert_eq!(s.claim(me("b"), false, dead).unwrap(), Claim::Busy("Bot a".into()), "the new hold stays");
+    }
+
     #[tokio::test]
     async fn turning_remote_screen_off_ends_the_takeover_but_keeps_a_running_bots_hold() {
         let s = screen();
@@ -447,5 +510,53 @@ mod tests {
         let refused = take(&hub, &mika, false).await.err().expect("refused").to_string();
         assert!(refused.starts_with("A thread of Mika is using this computer"), "{refused}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn another_computers_bot_holds_the_screen_under_its_name_until_released_or_lapsed() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let call = take_from_elsewhere(&hub, "lead@k1", "lead on laptop", false, &|| true).await.expect("taken");
+        drop(call);
+        assert_eq!(hub.screen.holding().as_deref(), Some("lead@k1"));
+        assert_eq!(hub.screen.state()["agentName"], "lead on laptop", "the user there sees who");
+        let local = |_: &str| true;
+        assert_eq!(hub.screen.claim(me("chat"), false, local).unwrap(), Claim::Busy("lead on laptop".into()));
+        // Its turn runs elsewhere: here it is never live, so its hold lapses after its last call.
+        hub.screen.control.locked().agent.as_mut().expect("held").at -= AGENT_HOLD;
+        assert_eq!(hub.screen.claim(me("chat"), false, |s| s == "chat").unwrap(), Claim::Fresh);
+        hub.screen.release("chat");
+        drop(take_from_elsewhere(&hub, "lead@k1", "lead on laptop", true, &|| true).await.expect("taken"));
+        hub.screen.release("lead@k1");
+        assert_eq!(hub.screen.holding(), None, "its home computer said its turn ended");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_call_from_another_computer_stopped_meanwhile_never_takes_the_screen_and_says_why() {
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.screen.claim(Holder { calls: 1, ..me("chat") }, false, |_| true).unwrap();
+        let still = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let waiting = {
+            let (hub, still) = (Arc::clone(&hub), Arc::clone(&still));
+            tokio::spawn(async move {
+                let still = move || still.load(std::sync::atomic::Ordering::SeqCst);
+                take_from_elsewhere(&hub, "lead@k1", "lead on laptop", false, &still).await.map(drop)
+            })
+        };
+        tokio::time::sleep(RECHECK / 2).await;
+        // Its caller cancels it (or its grant loses `screen`), then the screen comes free.
+        still.store(false, std::sync::atomic::Ordering::SeqCst);
+        hub.screen.call_ended("chat");
+        hub.screen.release("chat");
+        let refused = waiting.await.expect("ran").expect_err("refused").to_string();
+        assert_eq!(refused, STOPPED_ELSEWHERE, "told it was stopped or lost the screen, not that its turn ended");
+        assert_eq!(hub.screen.holding(), None, "it never took the screen");
+    }
+
+    #[tokio::test]
+    async fn a_call_stopped_just_as_it_takes_the_screen_gives_it_back() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let refused = take_from_elsewhere(&hub, "lead@k1", "lead on laptop", false, &|| false).await;
+        assert!(refused.err().expect("refused").to_string().contains("wasn't made"));
+        assert_eq!(hub.screen.holding(), None);
     }
 }

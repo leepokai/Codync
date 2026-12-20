@@ -159,6 +159,28 @@ pub fn set(hub: &Hub, mut grant: Grant) -> Result<Changed> {
     Ok(Changed { before, after })
 }
 
+/// Turns the sandbox of `bot` of computer `computer_id` back on, leaving the rest of its grant as it is now: read and
+/// written under the same lock as [`set`], so a change made meanwhile (a grant lowered or revoked) is never undone, and
+/// its folders kept as saved (one deleted since doesn't hold it up). Under the computer's `*` grant the bot gets its
+/// own copy with the sandbox on. `None` when its commands already run sandboxed, or it has no grant.
+pub fn sandbox_back_on(hub: &Hub, computer_id: &str, bot: &str) -> Result<Option<Changed>> {
+    let _one = CHANGING.locked();
+    let mut grants = saved(hub)?;
+    let own = grants.iter().position(|g| g.is_for(computer_id, bot));
+    let Some(now) = own.map(|i| &grants[i]).or_else(|| grants.iter().find(|g| g.is_for(computer_id, ANY_BOT))) else {
+        return Ok(None);
+    };
+    if !now.unsandboxed() {
+        return Ok(None);
+    }
+    let after = Grant { bot: bot.to_owned(), sandbox: Sandbox::On, at: crate::store::now_ms(), ..now.clone() };
+    let before = own.map(|i| grants.remove(i));
+    grants.push(after.clone());
+    hub.store.kv_set_json(KV, &grants).context("couldn't save the grants")?;
+    changed(computer_id);
+    Ok(Some(Changed { before, after: Some(after) }))
+}
+
 /// Drops the grants of network `network`'s computers that are no longer in it (`members`: the keys of its computers
 /// now), or all of them when `members` is `None` (this computer left it). Grants of other networks stay: one still
 /// starting has no members to read yet. Answers the grants that went.
@@ -261,6 +283,28 @@ mod tests {
             Sandbox::On,
             "no shell, no switch"
         );
+    }
+
+    #[test]
+    fn the_sandbox_back_on_changes_only_the_switch_of_the_grant_saved_now() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let bare = Grant { shell: true, screen: true, sandbox: Sandbox::Off, ..grant("k1", "lead") };
+        set(&hub, bare.clone()).expect("set");
+        // Lowered here after the request read it: the screen taken away stays away.
+        set(&hub, Grant { screen: false, ..bare.clone() }).expect("lowered");
+        let on = sandbox_back_on(&hub, "k1", "lead").expect("saved").expect("changed").after.expect("kept");
+        assert_eq!((on.sandbox, on.screen, on.shell), (Sandbox::On, false, true));
+        assert!(sandbox_back_on(&hub, "k1", "lead").expect("saved").is_none(), "already on");
+        // Revoked meanwhile: nothing comes back.
+        set(&hub, Grant { files: false, shell: false, screen: false, ..bare.clone() }).expect("revoked");
+        assert!(sandbox_back_on(&hub, "k1", "lead").expect("saved").is_none());
+        assert!(of(&hub, "k1", "lead").is_none());
+        // Under the computer's grant the bot gets its own, the others keep theirs.
+        set(&hub, Grant { bot: ANY_BOT.into(), ..bare }).expect("set");
+        let own = sandbox_back_on(&hub, "k1", "lead").expect("saved").expect("changed");
+        assert!(own.before.is_none());
+        assert_eq!(of(&hub, "k1", "lead").expect("its own").sandbox, Sandbox::On);
+        assert_eq!(of(&hub, "k1", "coder").expect("the computer's").sandbox, Sandbox::Off);
     }
 
     #[test]

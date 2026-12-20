@@ -189,7 +189,7 @@ async fn start_candidates(
 }
 
 /// Lets the agent sign itself in (it usually opens a browser on this computer).
-pub async fn authenticate(hub: &crate::hub::Hub, backend: &str, method: &str) -> Result<Value> {
+pub async fn authenticate(hub: &Hub, backend: &str, method: &str) -> Result<Value> {
     let store = &hub.store;
     // A saved session makes WorkBuddy log out first, and that logout cancels the login.
     if backend == "workbuddy" {
@@ -209,7 +209,7 @@ pub async fn authenticate(hub: &crate::hub::Hub, backend: &str, method: &str) ->
 
 /// Signs account login profile `id` in the way its agent does itself: the first sign-in it offers that it runs on its
 /// own (a browser on this computer). The caller checks what came of it.
-pub(crate) async fn authenticate_account(hub: &crate::hub::Hub, backend: &str, id: &str) -> Result<()> {
+pub(crate) async fn authenticate_account(hub: &Hub, backend: &str, id: &str) -> Result<()> {
     let Started { acp, inbox, init, cmd, report } = start_with(&hub.store, backend, Some(id), &[]).await?;
     crate::analytics::agent_server_started(hub, backend, report);
     let own = |m: &super::Method| matches!(m.kind, super::MethodKind::Agent);

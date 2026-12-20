@@ -60,6 +60,7 @@ pub use commands::{
     CommandSource, NamedSkills, listed as agent_commands, listed_skills as agent_skills,
     remark_saved as remark_agent_skills,
 };
+pub(crate) use compaction::compact_command;
 pub use compaction::{agents_own_size, offers_threshold};
 pub(crate) use fallback::{context_window, kept_step, leave_fallback, lost_step, on_fallback, owe_move, owe_switch};
 pub use handover::{Handed, Handover, hand_over};

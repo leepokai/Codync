@@ -166,7 +166,7 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
             chooseAgent = { change(draft.withAgent(it)) },
             mode = draft.mode, setMode = { change(draft.copy(mode = it)) },
             // Where Codync summarizes the bot's chat (the host sends a choice) or it has a cache switch.
-            compaction = compactionControl(draft, bot, change),
+            compaction = compactionControl(draft, bot, backendName(state, bot?.backend ?: draft.backend), change),
             loginProfile = draft.loginProfile, store = store, botId = bot?.id) {
                 bot?.restOf(draft.login)?.let { Text(tr(it.line(RelativeTime.clock(it.until))), style = Type.caption, color = Palette.secondary) }
                 backends(state).firstOrNull { it.text("id") == draft.backend && !it.available }?.text("installHint")?.takeIf(String::isNotBlank)?.let {

@@ -156,7 +156,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   // chat's; the cache switches as the draft has them (the bot's own; one its agent's config decides as the bot has it).
   const switches = saved ? cacheSwitches({
     ...saved, idleCompaction: draft.idleCompaction ?? saved.idleCompaction, cacheWarming: draft.cacheWarming ?? saved.cacheWarming,
-  }, (patch) => onChange((d) => ({ ...d, ...patch }))) : null
+  }, (patch) => onChange((d) => ({ ...d, ...patch })), store.backendName(saved.backend)) : null
   const compaction = saved && switches && (saved.compaction !== null || switches.warm) ? {
     selection: saved.compaction === null ? null : (draft.compaction ?? saved.compaction), sizes: saved.compactionTokens, own: saved.agentCompactSize,
     pick: (threshold: CompactionThreshold) => set('compaction', threshold), ...switches,

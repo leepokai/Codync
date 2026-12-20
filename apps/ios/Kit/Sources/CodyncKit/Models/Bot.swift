@@ -108,6 +108,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var idleCompaction: Bool?
     /// `.agent` where the user's own agent config decides `idleCompaction`: shown, not changed.
     public var idleCompactionFrom: SettingSource?
+    /// What *Compact while idle* runs: the agent's own compact command (`/compact`), or nil where it has none and Codync
+    /// starts a new session with a summary.
+    public var idleCompactionVia: String?
     /// The agent's own keep-warm pings (*Keep the cache warm*). Nil for an agent that sends none, or where its state is
     /// unknown (`cacheWarmingFrom` is then `.agent`).
     public var cacheWarming: Bool?
@@ -346,6 +349,7 @@ extension Bot {
         agentCompactSize = try? c.decodeIfPresent(Int.self, forKey: .agentCompactSize)
         idleCompaction = (try? c.decodeIfPresent(Bool.self, forKey: .idleCompaction)).flatMap { $0 }
         idleCompactionFrom = (try? c.decodeIfPresent(SettingSource.self, forKey: .idleCompactionFrom)).flatMap { $0 }
+        idleCompactionVia = (try? c.decodeIfPresent(String.self, forKey: .idleCompactionVia)).flatMap { $0 }
         cacheWarming = (try? c.decodeIfPresent(Bool.self, forKey: .cacheWarming)).flatMap { $0 }
         cacheWarmingFrom = (try? c.decodeIfPresent(SettingSource.self, forKey: .cacheWarmingFrom)).flatMap { $0 }
         memoryRev = try c.decodeIfPresent(Int64.self, forKey: .memoryRev)

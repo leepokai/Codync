@@ -24,8 +24,10 @@ impl Hub {
         let compacts = crate::agent::bot::offers_threshold(&self.store, cfg);
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
         // *Compact while idle* sits beside it, and goes where it goes.
-        (v["idleCompaction"], v["idleCompactionFrom"]) =
-            if compacts { crate::agent::idle_compaction::wire(&self.store, cfg) } else { (Value::Null, Value::Null) };
+        let idle = compacts.then(|| crate::agent::idle_compaction::wire(&self.store, cfg));
+        for (key, value) in idle.unwrap_or_else(crate::agent::idle_compaction::hidden) {
+            v[key] = value;
+        }
         // *Keep the cache warm*: only for agents that send pings of their own.
         (v["cacheWarming"], v["cacheWarmingFrom"]) = crate::agent::warming::wire(&self.store, cfg);
         let window = compacts.then(|| crate::agent::bot::context_window(&self.store, cfg)).flatten();
@@ -151,6 +153,7 @@ mod tests {
         let claude = hub.bot_value_for_test("c");
         assert_eq!(claude["compaction"], 300_000);
         assert_eq!(claude["idleCompaction"], true, "on unless the user turns it off");
+        assert_eq!(claude["idleCompactionVia"], "/compact", "Claude Code's own command");
         assert!(claude["compactionTokens"].is_null(), "no window reported yet");
         hub.store.kv_set("fallback.window.c.claude", "1000000").unwrap();
         assert_eq!(
@@ -161,6 +164,7 @@ mod tests {
         let gemini = hub.bot_value_for_test("g");
         assert!(gemini["compaction"].is_null() && gemini["compactionTokens"].is_null(), "not known to report its use");
         assert!(gemini["idleCompaction"].is_null(), "shown only beside the threshold");
+        assert!(gemini["idleCompactionVia"].is_null(), "goes where the switch goes");
         hub.store.kv_set("fallback.window.g.codex", "200000").unwrap();
         assert!(hub.bot_value_for_test("g")["compaction"].is_null(), "a window another agent reported");
         hub.store.kv_set("fallback.window.g.gemini", "1000000").unwrap();
@@ -168,6 +172,27 @@ mod tests {
         assert_eq!(gemini["compaction"], 300_000, "it reports how full its context is");
         assert_eq!(gemini["compactionTokens"]["max"], 960_000);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn idle_compaction_via_keeps_a_command_hidden_by_a_skill() {
+        use crate::chat::calls::context::tests::{bot, hub};
+
+        let hub = hub();
+        let mut cfg = bot("b", "Bot", "/tmp");
+        cfg.backend = "opencode".into();
+        cfg.skills = vec!["compress".into()];
+        hub.store.save_bot(&cfg).unwrap();
+        hub.store.kv_set("fallback.window.b.opencode", "1000000").unwrap();
+        let commands = json!({"agent": "opencode", "commands": [
+            {"name": "compact", "skill": true}, {"name": "compress"},
+        ]});
+        hub.store.kv_set("agent.commands.b", &commands.to_string()).unwrap();
+
+        let wire = hub.bot_value_for_test("b");
+        assert_eq!(wire["idleCompactionVia"], "/compress");
+        assert_eq!(wire["agentCommands"].as_array().unwrap().len(), 1);
+        assert_eq!(wire["agentCommands"][0]["name"], "compact", "the Codync skill takes /compress when typed");
     }
 
     #[test]

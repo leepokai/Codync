@@ -39,6 +39,21 @@ pub(super) fn agent_compact_at(cfg: &BotConfig) -> Option<u64> {
     }
 }
 
+/// The configured backend's compaction command, as the apps show it (`idleCompactionVia`).
+/// Without one, Codync uses a handoff instead of a compaction turn.
+pub(crate) fn compact_command(store: &Store, cfg: &BotConfig) -> Option<String> {
+    command_of(store, cfg, harness_adapter(&cfg.backend))
+}
+
+/// The command without Claude's keep-list. Codex's `/compact` goes through `thread/compact/start`; other ACP agents
+/// use their own commands without Codync's skill precedence.
+fn command_of(store: &Store, cfg: &BotConfig, adapter: Adapter) -> Option<String> {
+    match adapter {
+        Adapter::Claude | Adapter::Codex => Some("/compact".into()),
+        Adapter::Other => commands::compaction_command(store, &cfg.id, &cfg.backend),
+    }
+}
+
 /// The adapter a backend runs, before its agent has answered.
 fn harness_adapter(backend: &str) -> Adapter {
     match backend {
@@ -147,29 +162,21 @@ impl Actor {
         self.conn.as_ref().map_or_else(|| harness_adapter(&self.cfg.backend), Conn::adapter)
     }
 
-    /// The command that makes the agent compact, with the keep-list where it takes one; for another agent, the one it
-    /// lists for that, if any ([`codync_agent::compaction::command`]).
+    /// The running agent's compaction command, with the keep-list for Claude.
     fn compact_command(&self) -> Option<String> {
-        match self.adapter() {
-            Adapter::Claude => Some(format!("/compact {}", context::keep_list())),
-            Adapter::Codex => Some("/compact".into()),
-            Adapter::Other => commands::compaction_command(&self.hub.store, &self.cfg.id, &self.cfg.backend),
-        }
+        let adapter = self.adapter();
+        let command = command_of(&self.hub.store, &self.cfg, adapter)?;
+        Some(if adapter == Adapter::Claude { format!("{command} {}", context::keep_list()) } else { command })
     }
 
     fn threshold(&self) -> Threshold {
         threshold(&self.hub.store, &self.cfg, self.conn.as_ref().map(Conn::adapter))
     }
 
-    /// What the user's own agent config sets for the agent's idle compaction (`agent::idle_compaction`).
-    pub(super) fn idle_own(&self) -> Option<bool> {
-        crate::agent::idle_compaction::own(&self.hub.store, &self.cfg)
-    }
-
     /// The user's *Compact while idle*, read off the bot as saved: a fallback agent doesn't change it.
     fn idle_compaction(&self) -> IdleCompaction {
-        // Off where the agent's own does it, or the user turned it off (`agent::idle_compaction`).
-        if crate::agent::idle_compaction::codync_compacts(&self.hub.store, &self.cfg) {
+        // The user's switch, or what their own agent config sets (`agent::idle_compaction`).
+        if crate::agent::idle_compaction::on(&self.hub.store, &self.cfg) {
             IdleCompaction::On
         } else {
             IdleCompaction::Off

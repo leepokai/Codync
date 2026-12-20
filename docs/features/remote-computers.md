@@ -10,7 +10,7 @@ is below; the rest, and every decision, is in the plan.
 | 0 spikes | **Done**: calls (below), and which agents load Codync's MCP servers ([plan](../plans/remote-computers-and-groups.md#a1-what-the-bot-gets)); the sandbox around one command with A2 |
 | A1 calls and grants | **Built** |
 | A2 the `remote` tools, the bot's Other computers, every client | **Built in the host** (below); the clients follow in their own change |
-| A3 the remote's screen | planned |
+| A3 the remote's screen | **Built in the host** ([below](#another-computers-screen)); the clients follow with A2's |
 
 Sources of truth: [codync-network design](../design/codync-network.md#letters-quiet-by-design) (calls beside letters),
 [connections](../architecture/connections.md) (the network is the only host-to-host link),
@@ -39,9 +39,11 @@ adds its ops there and answers them in its own module. `network::calls::ask` mak
 | `worktree` | `remote_work::worktrees` | a git worktree for one of the caller's threads, and looking it over when the thread ends |
 | `instructions` | `remote_work::instructions` | a granted folder's `AGENTS.md` / `CLAUDE.md` up to the granted folder, and its skills |
 | `granted` | `remote_work::computers` | the calling computer changed what it lets one of this computer's bots (or `*`) do: this computer asks it again |
+| `screen_tools`, `screen`, `screen_release` | `remote_work::screen` | this computer's screen tools, one of them run, and the caller's turn ended ([below](#another-computers-screen)) |
 
-Every op checks the caller's grant first (`serve.rs`: `grants`, `revoke`, `request`, `granted` need none; `jobs` any; the file
-ops, `worktree` and `instructions` files; `bash` and `job` shell). An op that changes something keeps its answer 10
+Every op checks the caller's grant first (`serve.rs`: `grants`, `revoke`, `request`, `granted`, `screen_release` need
+none; `jobs` any; the file ops, `worktree` and `instructions` files; `bash` and `job` shell; `screen_tools` and
+`screen` screen). An op that changes something keeps its answer 10
 minutes by call id, so a retry after a lost connection gets the same answer instead of doing it twice.
 
 Measured (phase 0, this Mac mini, two nodes direct over loopback, release build): a 100 MB answer in 1.4 s (74 MB/s);
@@ -86,7 +88,7 @@ this computer is in a network with at least one other computer. Its tools, the s
 is granted (grants are checked when a tool is called, so a grant changing never changes the tool list or the
 instructions, and the prompt cache holds): `remote_computers` (the computers and what each lets this bot do),
 `remote_read`, `remote_write`, `remote_edit`, `remote_glob`, `remote_grep`, `remote_bash`, `remote_job`,
-`remote_copy`. Each takes `computer` as its own argument; none is loaded up front (agents search for them). The agent's
+`remote_copy`, `remote_screen_tools`, `remote_screen`. Each takes `computer` as its own argument; none is loaded up front (agents search for them). The agent's
 own tools stay on; a plan thread, and a bot under an access ceiling, get the read tools only.
 
 - **Paths** are full paths on that computer, written back as `computer:/path` in every result and error. A path with
@@ -155,6 +157,26 @@ on the other computer, and looks it over when it ends. At each turn's start the 
 `CLAUDE.md` (up to the granted folder, 32 KiB in all; longer ones named to read with `remote_read`) and its skills
 reach the agent as `<remote_project_instructions computer path>`, only when they changed (5 s at most; an away
 computer is skipped). A `.mcp.json` there is never run.
+
+## Another computer's screen
+
+With the `screen` grant, `remote_screen_tools {computer}` lists that computer's own computer tools (they differ by
+OS) and `remote_screen {computer, tool, args}` calls one: that computer runs it with its own computer use
+(`screen::computer_elsewhere`: its driver, on a Mac its Codync Screen), never `type_login` (saved logins stay on the
+bot's own computer). It works only while that computer reports `computerUse` (its computer access set up there);
+`remote_computers` says so otherwise.
+
+- **The lock** is that computer's, as for its own bots: one session at a time, each chat of the caller (the bot's
+  own or a thread's, its id sent as `chat`) held as `<bot>/<chat>@<its computer's network key>` and shown to that computer's users as "lead on laptop is using this computer"
+  (the screen state's `agentName`). Its turn runs elsewhere, so its hold lapses 20 s after its last call, and its home
+  computer gives it back at once when the turn ends (`screen_release`, from `Hub::end_turn`, to each computer whose
+  screen the turn called, failed calls included); that chat's next screen call waits for those releases to be
+  answered, so a late one never frees its new hold. A call waits up to 2
+  minutes for another session there, and never acts once its caller cancelled it (before it arrived too) or its grant lost `screen`
+  meanwhile (checked while it waits and again once it has the screen). A phone taking over that screen leaves it the tools that only look.
+- **A grant that loses `screen`** gives the screen back if that bot held it (`remote_work::recheck`, with its jobs).
+- **Screenshots** travel as the call's data (an answer frame holds at most 1 MiB), the images put back in place at
+  home. A plan thread may look, never act.
 
 ## Limits
 

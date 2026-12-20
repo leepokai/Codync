@@ -3091,7 +3091,8 @@
   "Computer offline": "Ordinateur hors ligne",
   "Checking computer access": "Vérification de l’accès à l’ordinateur",
   "Compact while idle": "Résumer en veille",
-  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "Recommandé. Résume une longue discussion avant l'expiration de son cache, pour que le message suivant coûte moins cher.",
+  "On · Codync runs {agent}'s own {command}": "Activé · Codync lance le {command} de {agent}",
+  "On · a new session with a summary": "Activé · une nouvelle session avec un résumé",
   "Keep the cache warm": "Garder le cache actif",
   "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "Désactivé recommandé. L'agent envoie ses propres requêtes pour empêcher le cache d'expirer, ce qui utilise votre forfait.",
   "From your agent's settings": "Depuis les réglages de votre agent"

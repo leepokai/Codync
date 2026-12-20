@@ -45,10 +45,14 @@ pub enum Op {
     /// The calling computer changed what it lets one of this computer's bots do (`bot`: its address name, or `*`):
     /// this computer asks it again, so the bot hears of it at its next turn.
     Granted,
+    /// This computer's screen: its computer tools, one of them run, and the caller's turn ended (the lock goes).
+    ScreenTools,
+    Screen,
+    ScreenRelease,
 }
 
 impl Op {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 21] = [
         Self::Grants,
         Self::Revoke,
         Self::Read,
@@ -67,6 +71,9 @@ impl Op {
         Self::Worktree,
         Self::Instructions,
         Self::Granted,
+        Self::ScreenTools,
+        Self::Screen,
+        Self::ScreenRelease,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -89,6 +96,9 @@ impl Op {
             Self::Worktree => "worktree",
             Self::Instructions => "instructions",
             Self::Granted => "granted",
+            Self::ScreenTools => "screen_tools",
+            Self::Screen => "screen",
+            Self::ScreenRelease => "screen_release",
         }
     }
 

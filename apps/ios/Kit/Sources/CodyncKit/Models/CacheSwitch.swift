@@ -15,6 +15,16 @@ public struct CacheSwitch: Equatable, Sendable {
     public let on: Bool
     /// The user's agent config decides it: shown, not changed.
     public let fromAgent: Bool
+    /// What *Compact while idle* runs: the agent's own compact command (`/compact`), or nil where it has none and Codync
+    /// starts a new session with a summary (`Bot.idleCompactionVia`).
+    public var via: String?
+
+    public init(kind: Kind, on: Bool, fromAgent: Bool, via: String? = nil) {
+        self.kind = kind
+        self.on = on
+        self.fromAgent = fromAgent
+        self.via = via
+    }
 
     /// Its name, a phrase to look up.
     public var title: String {
@@ -24,13 +34,22 @@ public struct CacheSwitch: Equatable, Sendable {
         }
     }
 
-    /// What it does, or where it's set instead: a phrase to look up.
+    /// Its line under its name, a phrase to look up: where the agent's config decides it, says so; *Compact while idle*
+    /// says what runs (its `{agent}` and `{command}` filled by `detail(agent:)`) or Off; *Keep the cache warm* what it does.
     public var detail: String {
         if fromAgent { return "From your agent's settings" }
-        return switch kind {
-        case .idleCompaction: "Recommended. Summarizes a long chat before its cache expires, so the next message costs less."
-        case .cacheWarming: "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan."
+        switch kind {
+        case .idleCompaction:
+            guard on else { return "Off" }
+            return via == nil ? "On · a new session with a summary" : "On · Codync runs {agent}'s own {command}"
+        case .cacheWarming:
+            return "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan."
         }
+    }
+
+    /// `detail` in the app's language, named after `agent` (the bot's agent, "Claude Code").
+    public func detail(agent: String) -> String {
+        L10n.fill(L10n.tr(detail), ["agent": agent, "command": via ?? ""])
     }
 }
 
@@ -41,7 +60,8 @@ public extension BotDraft {
         var rows: [CacheSwitch] = []
         if let saved = bot.idleCompaction {
             let agent = bot.idleCompactionFrom == .agent
-            rows.append(CacheSwitch(kind: .idleCompaction, on: agent ? saved : idleCompaction ?? saved, fromAgent: agent))
+            rows.append(CacheSwitch(kind: .idleCompaction, on: agent ? saved : idleCompaction ?? saved, fromAgent: agent,
+                                    via: bot.idleCompactionVia))
         }
         if bot.cacheWarming != nil || bot.cacheWarmingFrom != nil {
             let agent = bot.cacheWarmingFrom == .agent

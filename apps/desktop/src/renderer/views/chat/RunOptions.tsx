@@ -59,7 +59,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
     pick: (b, loginProfile) => choose({ backend: b.id, loginProfile }, b.id === run.login.backend ? run.model : DEFAULT_MODEL),
   })
   const state = picks ? chatFallback(bot, now) : null
-  const switches = cacheSwitches(bot, save)
+  const switches = cacheSwitches(bot, save, store.backendName(bot.backend))
   return (
     <ModelPicker
       backend={run.login.backend}

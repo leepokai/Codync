@@ -419,8 +419,9 @@ mod tests {
     /// Sign-in checks the tests answer themselves (no real agent starts): `(backend, signed in)`.
     static CHECKS: std::sync::Mutex<Vec<(&str, bool)>> = std::sync::Mutex::new(Vec::new());
 
-    pub(super) async fn check(_: &Hub, backend: &str, _login_profile: Option<&str>) -> Result<Option<bool>> {
-        Ok(CHECKS.locked().iter().find(|(b, _)| *b == backend).map(|(_, ok)| *ok))
+    pub(super) fn check(_: &Hub, backend: &str, _: Option<&str>) -> std::future::Ready<Result<Option<bool>>> {
+        let signed_in = CHECKS.locked().iter().find(|(b, _)| *b == backend).map(|(_, ok)| *ok);
+        std::future::ready(Ok(signed_in))
     }
 
     /// The computer's own login of agent `backend`.

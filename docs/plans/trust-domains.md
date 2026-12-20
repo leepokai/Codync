@@ -41,7 +41,7 @@ down can't ask for an answer). Nothing is refused for being lower; it is handled
 
 | From → to | Delivered | The recipient's turn | Decided |
 |---|---|---|---|
-| A thread of this computer → a thread of the same bot (`tell_thread`) | always, `reply` allowed | its own mode | yes |
+| A thread of this computer → a thread of the same bot (`tell_thread`) | always; the answer goes back to the sender | the recipient's side session, `min` | yes |
 | A thread the chat handed out, the user opened or an app started → its bot's chat (`ask_chat`) | always; the answer goes back to that thread | `min` | yes |
 | A chat or thread → another bot's thread | never: it messages that bot, which decides whether to pass it on | — | yes |
 | A thread of this computer → another bot (`message_bot`) | when it needs that bot's knowledge to go on (prompt rule); the answer goes back to that thread | the other bot's own mode | yes |
@@ -91,7 +91,7 @@ An outside app X:
 - **Two apps.** X's thread tells Y's thread something. No card: it is delivered, and Y's thread handles it at the lower
   of X's level for that bot and its own. The user wants X kept away from Y and adds the row `app:X → app:Y` at Deny: from
   then on it is refused. A row at Ask would let it through and hold the turn to Ask. The other direction, Y to X, has
-  its own row, and X can't ask Y for a `reply` while Y → X is denied.
+  its own row: while Y → X is denied, X can still tell Y something, and hears only that no answer comes.
 
 ## Domains
 
@@ -184,7 +184,7 @@ Every way a held turn's words leave it carries its level, or is refused:
 
 | Way out | Under a held turn |
 |---|---|
-| `tell_thread`, a thread's `reply` answer | sent, carrying the turn's level (exempt from the tool list, as today) |
+| `tell_thread` | sent, carrying the turn's level (exempt from the tool list, as today) |
 | `ask_chat` | sent; the chat's turn is held to it |
 | `answer_thread` (the chat answering a thread's question) | sent, carrying the level, only to the thread whose question this turn answers |
 | `message_bot` | sent; the request carries the level for the recipient's turn only. Within this computer it holds that turn, not the conversation (unlike another computer's, which holds every later turn there) |
@@ -246,10 +246,11 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 - **No row: it goes through**, at the one rule's `min`. No card is ever raised for it.
 - **A row `app:X → app:Y`** in the access rules, one direction each, takes the same levels as an app's row. It only
   makes things stricter: its level joins the `min`. At Read or Deny that direction is closed, answers included.
-- **Where it applies**: X's thread to Y's thread (`tell_thread`, `reply` answers), and X's own `thread_send` to Y's
+- **Where it applies**: X's thread to Y's thread (`tell_thread`, and the answers to it), and X's own `thread_send` to Y's
   thread through its `allThreads` scope.
-- **`reply` is checked when asked**: X can't ask Y for an answer while Y → X is closed; it is refused at once, rather
-  than leaving X's thread waiting for an answer that can't come.
+- **An answer is checked when it goes back**: the row that way, as it is then, holds it, and at Read or Deny X's thread
+  hears only Codync's own word that no answer comes (`team::heard`), also after a restart. X can still tell Y something
+  while Y → X is closed, and neither side's session reads the lines of a side closed to it (`conversation::closed_to`).
 - An `app:` target never matches a bot, and a row to a bot never matches an app.
 
 ### Agents that can't hold the ceiling
@@ -282,8 +283,8 @@ branch are gone). A request whose turn was running when the host restarted still
 - A turn on a message between this computer's own threads and bots resumes at the stricter of its mark and this computer's
   own row as it is now.
 - A waiting message goes to its thread or chat again, still at its level (`messages::hand_on_queued`). Only one whose
-  thread no longer works on its task fails; the thread that sent it hears so (`peer::undelivered`), as it does when a
-  Stop drops its message.
+  thread no longer works on its task fails. A message between two threads is a request of their conversation: a
+  restart ends it as interrupted, and the thread that sent it hears so as its answer.
 
 ## What stays open
 

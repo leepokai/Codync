@@ -182,7 +182,7 @@ test("a thread in a Details tab ends its status with the usage ring, which opens
   }
 })
 
-test("a thread that asks another waits for it, and the one asked says who sent the message", async () => {
+test("a thread that asks another goes on with its answer, and the one asked works on and says who sent the message", async () => {
   const { browser, page } = await attach()
   let botId: string | undefined
   try {
@@ -191,7 +191,8 @@ test("a thread that asks another waits for it, and the one asked says who sent t
     await addWork(page, botId, 'OAuth', 'PEERQ:Refactor;')
 
     const details = await openDetailsFromCapsule(page)
-    await expect(row(details, 'Threads', 'OAuth')).toContainText('Waiting for another thread', { timeout: 20_000 })
+    // Refactor answers from its side of their conversation, its own turn going on meanwhile.
+    await expect.poll(() => statuses(page, botId!), { timeout: 20_000 }).toEqual({ Refactor: 'working', OAuth: 'done' })
     const thread = await openThread(details, row(details, 'Threads', 'Refactor'))
     await expect(thread).toContainText('From thread OAuth')
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-peer'), '')

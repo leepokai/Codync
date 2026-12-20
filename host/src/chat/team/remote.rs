@@ -819,6 +819,7 @@ fn replied(
         hold: super::Hold::message(access),
         entry: Some(entry.clone()),
         elsewhere: true,
+        via: super::Via::MessageBot,
     };
     let asker = super::conversation::asker(hub, &entry);
     super::send_reply(hub, &sender, origin.as_deref(), asker.as_ref(), reply);

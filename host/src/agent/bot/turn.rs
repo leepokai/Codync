@@ -204,6 +204,22 @@ impl Actor {
         entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).any(own)
     }
 
+    /// A bot's own chat is never held (only its side sessions and threads are): a turn of it that starts held anyway is
+    /// a bug, counted (`main_chat_held`) so it stays zero.
+    pub(super) fn check_main_chat_unheld(&self) {
+        if self.cfg.is_thread() || !self.hub.ceilings.holds(&self.cfg.id) {
+            return;
+        }
+        let level = crate::access::Level::of(self.hub.ceilings.access(&self.cfg.id));
+        tracing::warn!(bot = %self.cfg.id, level = level.word(), "a bot's own chat started a turn held");
+        let properties = json!({"level": level.word(), "source": self.source().word()});
+        analytics::capture(
+            &self.hub,
+            analytics::Event::MainChatHeld,
+            properties.as_object().cloned().unwrap_or_default(),
+        );
+    }
+
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
     pub(super) async fn start_turn(
         &mut self,
@@ -223,6 +239,7 @@ impl Actor {
         self.begin_task_source();
         // What holds the turn is known now: a privileged process goes before any of its setup or prompt.
         self.enforce_turn_turbo_boundary().await;
+        self.check_main_chat_unheld();
         let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
             // A resumed turn (hidden) carries on in the one that was cut off.
             || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),
@@ -288,8 +305,6 @@ impl Actor {
         let text = rebuilt.as_deref().unwrap_or(text);
         self.note_detached().await;
         let (written, users) = self.written_to_thread(entry_ids);
-        // A question of its bot's among them: the thread's next message answers it.
-        work::reply::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
         self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
         if let Some(sid) = session {
@@ -818,7 +833,7 @@ impl Actor {
     /// answered after the turn) and tool calls the agent never closed out (they'd spin forever in the trace).
     pub(super) fn close_attempt(&mut self, failed: bool) {
         self.files.cancel();
-        self.end_seg(false);
+        self.close_seg();
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
         self.expire_unbound_kept(true);
@@ -987,10 +1002,10 @@ enum WaitingCard {
 const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
     match host_turn {
         None | Some(HostTurn::Opening) => AlertSource::Reply,
-        Some(HostTurn::TaskReport) => AlertSource::Report,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
         Some(HostTurn::Watchdog) => AlertSource::Watchdog,
-        Some(HostTurn::TaskAnswer | HostTurn::Conclusions) => AlertSource::Continuation,
+        Some(HostTurn::Conclusions { work: true }) => AlertSource::Report,
+        Some(HostTurn::Conclusions { work: false }) => AlertSource::Continuation,
     }
 }
 

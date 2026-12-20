@@ -42,8 +42,6 @@ pub enum Cmd {
     KeeperRestarted,
     /// A follow-up the bot set for itself is due (`routines::follow_up`): a turn in its own chat.
     FollowUp(String),
-    /// One of the bot's tasks ended (`chat::work`): its report, for a turn in the bot's chat.
-    TaskReport(crate::chat::work::Report),
     /// One assistant step of a workflow. `step_id` is `workflow_steps.id`.
     WorkflowStep {
         step_id: String,
@@ -54,22 +52,6 @@ pub enum Cmd {
     },
     /// One of the bot's tasks looks stuck (`chat::work::watch`): a turn in its chat to look at it.
     Watchdog(crate::chat::work::Stuck),
-    /// A thread answered the bot's question (`tell_thread`'s `reply`), or asks the bot something (`ask_chat`): a turn
-    /// in its chat with it.
-    TaskAnswer {
-        prompt: String,
-        /// The task's hops: a task added in that turn carries them on.
-        hops: u8,
-        /// What holds the chat's turn.
-        hold: crate::chat::team::Hold,
-        /// The thread's question, which follows this turn (`work::ask_chat`).
-        question: Option<crate::chat::work::ask_chat::Question>,
-    },
-    /// The thread this one waited for ended without answering (`chat::work::peer`): the message that says so.
-    PeerGone {
-        thread: String,
-        data: Value,
-    },
     /// The user wrote in the bot's chat.
     Send {
         lane: Lane,
@@ -164,13 +146,6 @@ pub enum Cmd {
         by: Option<crate::chat::work::external::StartedBy>,
         reply: super::Handover<Value>,
     },
-    /// The bot's chat answers this thread's open `request_decision` card for the user, on their word: `message` is the
-    /// user's message its turn answers (`answer_thread`'s `forUser`). Never an approval or the agent's own question.
-    AnswerForUser {
-        answer: String,
-        message: String,
-        reply: super::Handover<Value>,
-    },
     Permission {
         entry_id: String,
         option_id: Option<String>,
@@ -220,15 +195,8 @@ pub enum Cmd {
 
 pub(super) enum Queued {
     FollowUp(String),
-    TaskReport(crate::chat::work::Report),
     WorkflowStep(String),
     Watchdog(crate::chat::work::Stuck),
-    TaskAnswer {
-        prompt: String,
-        hops: u8,
-        hold: crate::chat::team::Hold,
-        question: Option<crate::chat::work::ask_chat::Question>,
-    },
     User {
         lane: Lane,
         entry_id: String,
@@ -256,25 +224,20 @@ pub(super) enum HostTurn {
     /// A follow-up the bot set for itself (`Cmd::FollowUp`): alerts like a reply, unless it had nothing to say,
     /// and is resumed after a restart as the follow-up it is.
     FollowUp,
-    /// The reports of the bot's tasks (`Cmd::TaskReport`): the bot tells the user what they found, which alerts like
-    /// a reply. A restart doesn't resume it: the reports it didn't answer come again (`work::restore`).
-    TaskReport,
     /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
     /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
     Watchdog,
-    /// A thread's answer to the bot's question (`tell_thread`'s `reply`), or a thread's question (`ask_chat`)
-    /// (`Cmd::TaskAnswer`): the bot acts on it, which alerts like a reply. A restart doesn't resume it.
-    TaskAnswer,
     /// The conclusions of the bot's conversations (`Cmd::Conclusions`): the bot carries on with them, which alerts like a
-    /// reply. A restart doesn't resume it: they were taken as it began.
-    Conclusions,
+    /// reply. A restart doesn't resume it: they wait in the store until it read them. `work`: one carries a report of
+    /// the bot's own work, which alerts as a report the user waits for.
+    Conclusions { work: bool },
 }
 
 impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::TaskReport | Self::Watchdog | Self::TaskAnswer | Self::Conclusions => false,
+            Self::Opening | Self::Watchdog | Self::Conclusions { .. } => false,
             Self::FollowUp => true,
         }
     }
@@ -283,14 +246,14 @@ impl HostTurn {
     pub(super) fn alerts(self) -> bool {
         match self {
             Self::Opening => false,
-            Self::FollowUp | Self::TaskReport | Self::Watchdog | Self::TaskAnswer | Self::Conclusions => true,
+            Self::FollowUp | Self::Watchdog | Self::Conclusions { .. } => true,
         }
     }
 
     /// What `turn_finished` reports as its source.
     pub(super) fn source(self) -> TurnSource {
         match self {
-            Self::Opening | Self::TaskReport | Self::TaskAnswer | Self::Conclusions => TurnSource::Host,
+            Self::Opening | Self::Conclusions { .. } => TurnSource::Host,
             Self::FollowUp => TurnSource::FollowUp,
             Self::Watchdog => TurnSource::Watchdog,
         }

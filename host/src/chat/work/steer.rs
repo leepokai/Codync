@@ -81,7 +81,7 @@ fn release(hub: &Hub, task: &mut Task, front: i64) -> Option<String> {
     let thread = task.thread.clone();
     if let Some(thread) = &thread {
         super::thread::carry(&hub.store, task, thread);
-        task_over(hub, thread);
+        task_over(hub, thread, None);
     }
     task.set_aside(front);
     thread
@@ -369,7 +369,7 @@ pub fn stop_by(hub: &Arc<Hub>, bot: &str, id: Option<&str>, by: Stopper) -> Resu
         }
         if was_open {
             if let Some(thread) = &task.thread {
-                task_over(hub, thread);
+                task_over(hub, thread, task.ended_at);
             }
         } else {
             // A routine's run is cancelled; the bot that asked hears its request was stopped.

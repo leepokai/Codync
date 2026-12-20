@@ -371,7 +371,7 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   app's thread goes by its app's rows). The turn that handles one runs at `min(row, the recipient's own mode)`; `read`
   and `deny` refuse when sent. It holds that turn alone: its reports and answers don't carry it on (`Hold::row`,
   [message levels](../architecture/permissions.md#message-levels)). It doesn't cover what the user writes, work a chat
-  hands to its threads or tells them, a thread's report, `answer_thread`, or group chats.
+  hands to its threads or tells them, a thread's report, the answer to a thread's question, or group chats.
 - **What can't be read is `deny`**: an unreadable table, network default or own row never lets anyone in further than
   the user set. A change on top of a table the database can't read is refused; on one it can't understand, it starts
   from `deny` for everyone, as shown.
@@ -381,7 +381,7 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   the lower of X's level and Y's thread's own ([message levels](../architecture/permissions.md#message-levels)). A row
   only makes that stricter, and `read` or `deny` closes the direction: X's threads' `tell_thread` (analytics
   `thread_messaged` `app_rule`), their answers to Y's, and X's own `thread_send`, `thread_steer`, `thread_interrupt`
-  and answers to cards there. Y then can't ask X's thread for an answer (`reply`) either, refused at once. Each side
+  and answers to cards there. Each side
   names one app, never the same one, or both are `app:*`. `*` as `to` still means any bot, and never an app.
 - `to` is a bot's id or address, a session's address, another app (above), or `*`. Writing *to* a cloud assistant (`x@cloud`) is always
   allowed, no row (its mailbox is read from the cloud).

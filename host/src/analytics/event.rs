@@ -306,10 +306,14 @@ pub enum Event {
     /// A conversation settled and a side handed its conclusion home (`kind`, `level`, `conclusion`: `written`,
     /// `last_message`) (`team::conclusion`).
     ConversationSettled,
-    /// A home session's turn read the conclusions handed to it (`home`: `chat`; `level`).
+    /// A home session read the conclusions handed to it (`home`: `chat`, `thread`; `level`).
     ConclusionRead,
-    /// A conversation settled and its side had nothing to hand home (`kind`): must stay rare (Bug fixes dashboard).
+    /// A conversation settled and handed nothing home (`kind`; `why`: `nothing_said`, `home_ended`): must stay rare
+    /// (Bug fixes dashboard).
     ConclusionLost,
+    /// A turn of a bot's own chat (not a side session, a group's chat or a thread) started held below Allow (`level`;
+    /// `source`: what started it): that chat is never held, so this must stay zero (Bug fixes dashboard).
+    MainChatHeld,
     /// A side session's turn began (`kind`, `level`, `round`: 1, 2, 3, `4-9`, `10+`; `by`: `message`, `user`, `self`).
     ConversationTurn,
     /// `message_bot` was refused because too many requests already waited to start (`queue`:
@@ -331,6 +335,8 @@ pub enum Event {
     ThreadToolRefused,
     /// A task was moved, cut in, replaced, stopped, dropped or tried again (`how`), by the bot or the user (`by`).
     WorkSteered,
+    /// Tasks that could start waited for the hourly look (`count`): the pass that should have started them missed them.
+    WorkStartedLate,
     /// More of a bot's work took seats than its `maxThreads` (`cause`: `reopened`, the user wrote to a thread that had
     /// ended; `dispatch`, a dispatcher pass seated work past it, the bug fixed in 2.55.0), with how many past it (`over`).
     WorkOverCeiling,
@@ -436,9 +442,6 @@ pub enum Event {
     ThreadPhaseInvalid,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), `now` and `reply`.
     WorkTold,
-    /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
-    /// chat, answered but not delivered there, or its task ended first.
-    ThreadReplied,
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
     /// A message crossed trust domains (`from`, `to`: `local` | `app` | `session` | `cloud`; `via`: `tell` |
@@ -448,22 +451,14 @@ pub enum Event {
     ThreadOverlapNoticed,
     /// Looking for threads whose changes conflict failed for a thread (`stage`), once a host run.
     ThreadOverlapFailed,
-    /// A thread's wait for another thread's answer ended.
-    ThreadWaitEnded,
-    /// A thread's message never reached the thread it was for (`after`, `told`: whether the sender heard so).
-    ThreadMessageUndelivered,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
-    /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
-    /// first.
+    /// A thread's open `ask_chat` question closed (`outcome`): its bot's side session's answer reached it, or no answer
+    /// came (its task ended, or the side session's turn failed or said nothing).
     ChatAnswered,
     /// Another bot answered a routine run's `message_bot` request (`outcome`): it went to the run, reopened it, or, as
     /// the run couldn't take it, to the bot's chat.
     RunReplied,
-    /// A bot's `answer_thread` came out (`outcome`): it answered its thread's question (`question`), answered the
-    /// thread's choice card for the user on their word (`card`), passed words on (`told`), or was refused (`error`:
-    /// why; `awaits_user` is a thread waiting on the user that a plain answer doesn't reach, the old silent no-op).
-    ThreadAnswered,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
     /// A worktree whose task was over, untouched or merged, couldn't be removed (`reason`: `locked`, `unlink`, `move`,
@@ -874,6 +869,7 @@ impl Event {
             Self::ConversationSettled => "conversation_settled",
             Self::ConclusionRead => "conclusion_read",
             Self::ConclusionLost => "conclusion_lost",
+            Self::MainChatHeld => "main_chat_held",
             Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
@@ -883,6 +879,7 @@ impl Event {
             Self::WorkFinished => "work_finished",
             Self::ThreadToolRefused => "thread_tool_refused",
             Self::WorkSteered => "work_steered",
+            Self::WorkStartedLate => "work_started_late",
             Self::WorkOverCeiling => "work_over_ceiling",
             Self::UsageGuard => "usage_guard",
             Self::WorktreesTidied => "worktrees_tidied",
@@ -921,17 +918,13 @@ impl Event {
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",
-            Self::ThreadReplied => "thread_replied",
             Self::ThreadMessaged => "thread_messaged",
             Self::CrossDomainMessage => "cross_domain_message",
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
             Self::ThreadOverlapFailed => "thread_overlap_failed",
-            Self::ThreadWaitEnded => "thread_wait_ended",
-            Self::ThreadMessageUndelivered => "thread_message_undelivered",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
             Self::RunReplied => "run_replied",
-            Self::ThreadAnswered => "thread_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",

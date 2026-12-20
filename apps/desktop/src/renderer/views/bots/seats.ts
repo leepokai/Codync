@@ -9,6 +9,15 @@ export interface Seat { key: string; backend: string; loginProfile?: string | nu
 /** The initials a login's badge shows. */
 export const initials = (name: string) => name.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
 
+/** An agent as the pickers name it: one that can't run here says why, as its card under Extensions does (`AgentCard`).
+ *  An older host leaves `installed` out of an agent it doesn't have. */
+function pickerName(b: Backend, tr: (text: string) => string): string {
+  if (b.available) return b.name
+  if (b.installed !== true && b.curated === true) return tr(`${b.name} (not installed)`)
+  if (b.node === 'missing') return tr(`${b.name} (needs Node.js)`)
+  return tr(b.installed === true ? `${b.name} (can't run yet)` : `${b.name} (not installed)`)
+}
+
 /**
  * Every login of `backends` as the rail's seats, `on` the one in use: each agent's default login, then its login
  * profiles. `logins`: the ones of an agent that can be picked (`null` its default login), when not all can; by default
@@ -27,7 +36,7 @@ export function loginSeats({ backends, on, pick, tr, logins, note }: {
   return backends.flatMap((b) => {
     const current = b.id === on.backend ? on.loginProfile ?? null : undefined
     const ids = logins?.(b) ?? [...(current === null || hasDefaultLogin(b) ? [null] : []), ...loginProfileChoices(b, current ?? null).map((p) => p.id)]
-    const agent = b.available ? b.name : tr(`${b.name} (not installed)`)
+    const agent = pickerName(b, tr)
     return ids.map((id) => {
       const login = id
         ? b.loginProfiles?.find((p) => p.id === id)?.name ?? tr('New login profile')

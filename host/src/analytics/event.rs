@@ -441,6 +441,8 @@ pub enum Event {
     /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
     /// `stopped`).
     ThreadBackground,
+    /// A call got a second card in its turn: the agent sent `tool_call` again for one that had ended (`agent`).
+    ToolCardRepeated,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
@@ -648,6 +650,10 @@ pub enum Event {
     PanelSplit,
     PanelMaximized,
     PreviewOpened,
+    /// A plan thread's plan shown in the desktop's panel tab (phones send their own).
+    PlanViewed,
+    /// A plan thread's plan opened as a tab of the desktop's panel, or found no tab for it.
+    PlanTabOpened,
     /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
@@ -933,6 +939,7 @@ impl Event {
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
+            Self::ToolCardRepeated => "tool_card_repeated",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::ThreadSettled => "thread_settled",
@@ -1038,6 +1045,8 @@ impl Event {
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",
+            Self::PlanViewed => "plan_viewed",
+            Self::PlanTabOpened => "plan_tab_opened",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",

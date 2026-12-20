@@ -96,7 +96,8 @@ test("while a bot answers in a conversation, its Details list the conversation u
     const details = await openDetails(page, 'Details')
     const row = details.locator('.work-row[data-work-status="working"]', { hasText: '⇄' })
     await expect(row).toContainText(sender)
-    await expect(row.locator('.work-row-source')).toContainText('Conversation')
+    // The symbol's label: a title attribute on macOS, the drawing's own <title> elsewhere.
+    expect(await row.locator('.work-row-source').evaluate((el) => el.getAttribute('title') ?? el.textContent)).toBe('Conversation')
     await row.locator('.work-row-open').click()
     await expect(page.locator('.details-panel .side-chat .transcript')).toContainText('review the branch')
 

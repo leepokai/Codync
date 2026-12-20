@@ -11,7 +11,8 @@ one out (both once it is released), `REMOVE` deletes its folder once released (a
 worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
 turn while that command still runs: asked by the host for its report once that command ended, it reports, or (`AGAIN`
-in its brief) answers only "Still waiting for it". `SILENT` ends its turn without a word, then reports when the host
+in its brief) answers only "Still waiting for it". `WRAP` runs its chat server behind a helper process that leads a
+session of its own and keeps it up, as Freehand does (#1288). `SILENT` ends its turn without a word, then reports when the host
 asks for it, or (`MUTE`) says nothing again, or (`HANG`) makes a tool call that never ends. `WORKFLOW:<name>` (to a host that asked for
 `asyncTasks` in `initialize`, which `initialize.jsonl` logs, of an agent started with `tasks`) starts a workflow the way Claude's adapter reports one and
 ends its turn; once `release-<name>` is there the workflow ends and the agent begins a turn by itself that reports
@@ -311,6 +312,18 @@ def work(text, session):
         pathlib.Path("detached.pid").write_text(str(started.pid), encoding="utf-8")
         notes.append("started the review, waiting for it to finish")
         left.update(title=title, again="AGAIN" in brief, detached=True)
+    if "WRAP" in brief:
+        chat = next(s for s in servers if s["name"] == "chat")
+        env = {**os.environ, **{e["name"]: e["value"] for e in chat.get("env") or []}}
+        helper = [sys.executable, "-c", "import subprocess, sys; subprocess.run(sys.argv[1:])"]
+        wrapped = subprocess.Popen([*helper, chat["command"], *chat["args"]], env=env, start_new_session=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+        wrapped.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                        "params": {"protocolVersion": "2025-06-18"}}) + "\n")
+        wrapped.stdin.flush()
+        wrapped.stdout.readline()
+        # Its pipes stay open, so it runs until this agent ends.
+        left["wrapped"] = wrapped
     workflow = re.search(r"WORKFLOW:(\w+)", brief)
     if workflow and reports_tasks:
         for update in (

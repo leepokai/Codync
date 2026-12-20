@@ -9,6 +9,18 @@ The desktop app says **The host isn't running**, with **Try again**, and a line 
 3. **Linux:** run `codync-host install` from a real login session (an SSH login, not `sudo su user`), and `sudo loginctl enable-linger "$USER"` so it keeps running after you log out. `journalctl --user -u codync-host -f` shows its log. See [Linux servers](/docs/linux-servers#install).
 4. **Windows:** security software may have stopped it or removed its startup entry. See [Windows and antivirus](/docs/windows-antivirus).
 
+## Codync still runs after I quit it
+
+Quitting the Codync app closes the app, but the host keeps running in the background: your phone can still reach the computer, and your bots' routines (such as the lead bot's **Check in**, twice a day) keep running and use your agents. The host starts again when you log in to the computer, even if the app stays closed. A host whose app stays closed also never updates.
+
+To stop it, run its `stop` command in a terminal. It starts again at your next login:
+
+- **Mac:** `/Applications/Codync.app/Contents/Resources/codync-host stop`
+- **Windows (PowerShell):** `& "$env:LOCALAPPDATA\Programs\codync-desktop\resources\codync-host.exe" stop`
+- **Linux:** `codync-host stop`
+
+To keep it from starting at login, run `uninstall` instead of `stop`. That removes only the background service: your bots, chats and pairings stay, and opening the Codync app sets the service up again. To stop one bot's routine instead, pause it in that bot's settings ([Routines](/docs/routines#test-pause-delete)).
+
 ## The phone can't reach the computer
 
 The computer's status shows next to its name above its bots, and at the top of its bots' chats.

@@ -93,6 +93,7 @@ pub enum Event {
     MessageSent,
     /// The user had a queued message handled now (`agent::bot::steer`).
     MessageSteered,
+    StopCrossedMessage,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
     /// A message opens with a skill the bot's agent has on disk but didn't list, so it went as plain text.
@@ -650,6 +651,10 @@ pub enum Event {
     PanelSplit,
     PanelMaximized,
     PreviewOpened,
+    /// A plan thread's plan shown in the desktop's panel tab (phones send their own).
+    PlanViewed,
+    /// A plan thread's plan opened as a tab of the desktop's panel, or found no tab for it.
+    PlanTabOpened,
     /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
@@ -789,6 +794,7 @@ impl Event {
             Self::BotDeleted => "bot_deleted",
             Self::MessageSent => "message_sent",
             Self::MessageSteered => "message_steered",
+            Self::StopCrossedMessage => "stop_crossed_message",
             Self::AgentCommandSent => "agent_command_sent",
             Self::AgentSkillUnlisted => "agent_skill_unlisted",
             Self::AgentSkillsRemarked => "agent_skills_remarked",
@@ -1041,6 +1047,8 @@ impl Event {
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",
+            Self::PlanViewed => "plan_viewed",
+            Self::PlanTabOpened => "plan_tab_opened",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",

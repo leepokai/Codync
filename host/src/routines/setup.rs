@@ -128,12 +128,12 @@ pub(super) fn wait(s: &mut State, failed: usize, need: &Need, now: i64) -> bool 
             true
         }
     };
-    for run in s.runs.iter_mut().filter(|r| {
-        r.routine_id == routine_id
-            && r.status == Status::Pending
-            && r.delivery_id.is_none()
-            && r.event["source"] != "test"
-    }) {
+    // Only scheduled fires: a delivery, an MCP request or a run by hand was asked for and is still tried.
+    for run in s
+        .runs
+        .iter_mut()
+        .filter(|r| r.routine_id == routine_id && r.status == Status::Pending && r.event["source"] == "schedule")
+    {
         cancel_run(run);
     }
     newly
@@ -153,11 +153,21 @@ pub(super) fn lets_fire(routine: &mut Routine, now: i64) -> bool {
 /// The notice a run that left its routine waiting posts, and its alert.
 pub(super) fn notice(need: &Need) -> String {
     let name = crate::agent::fallback::name(&need.agent);
-    let what = match need.setup {
+    format!("Routine paused: {}. It runs again once {name} works.", what_it_needs(need))
+}
+
+/// The quiet notice of a delivery that failed the same way while its routine already waits: it carries the retry
+/// of that delivery, without telling the user again.
+pub(super) fn waiting_notice(need: &Need) -> String {
+    format!("Routine could not finish: {}.", what_it_needs(need))
+}
+
+fn what_it_needs(need: &Need) -> String {
+    let name = crate::agent::fallback::name(&need.agent);
+    match need.setup {
         Setup::SignIn => format!("{name} needs you to sign in"),
         Setup::Install => format!("{name} isn't installed on this computer"),
-    };
-    format!("Routine paused: {what}. It runs again once {name} works.")
+    }
 }
 
 impl Routines {
@@ -216,12 +226,16 @@ impl Routines {
             .collect();
         let mut missing = Vec::new();
         for (bot, wait) in waiting {
+            // The bot still runs the login it waits for: that agent, on that profile.
             let runs_it = hub.store.bot(&bot).ok().flatten().is_some_and(|b| {
-                b.config.backend == wait.agent || b.config.fallbacks.iter().any(|f| f.backend == wait.agent)
+                (b.config.backend == wait.agent || b.config.fallbacks.iter().any(|f| f.backend == wait.agent))
+                    && crate::agent::login_profiles::of_bot(&hub.store, &wait.agent, &b.config)
+                        == wait.profile.as_deref()
             });
             if !runs_it {
                 self.stop_waiting(&hub.store, Via::AgentChanged, |r| {
-                    r.bot_id == bot && r.setup_wait.as_ref().is_some_and(|w| w.agent == wait.agent)
+                    r.bot_id == bot
+                        && r.setup_wait.as_ref().is_some_and(|w| w.agent == wait.agent && w.profile == wait.profile)
                 });
             } else if wait.setup == Setup::Install && !missing.contains(&wait.agent) {
                 missing.push(wait.agent);
@@ -296,15 +310,17 @@ mod tests {
         failed.status = Status::Failed;
         let queued = new_run(&r, json!({"source": "schedule"}), None);
         let delivery = new_run(&r, json!({"source": "webhook"}), Some("d1".into()));
-        State { routines: vec![r], runs: vec![failed, queued, delivery], follow_ups: Vec::new() }
+        let asked = new_run(&r, json!({"source": "mcp"}), None);
+        State { routines: vec![r], runs: vec![failed, queued, delivery, asked], follow_ups: Vec::new() }
     }
 
     #[test]
-    fn a_routine_waits_once_and_its_queued_fires_leave_but_a_delivery_stays() {
+    fn a_routine_waits_once_and_its_queued_fires_leave_but_a_delivery_or_a_request_stays() {
         let mut s = failed_with_queued_fire();
         assert!(wait(&mut s, 0, &need(), 1_000), "it starts waiting");
         assert!(s.runs[1].status == Status::Cancelled, "the queued fire leaves");
         assert!(s.runs[2].status == Status::Pending, "a webhook delivery still runs its own event");
+        assert!(s.runs[3].status == Status::Pending, "a run an agent asked for over MCP is still tried");
         assert!(!wait(&mut s, 0, &need(), 2_000), "failing the same way again says nothing new");
         assert_eq!(s.routines[0].setup_wait.as_ref().map(|w| w.since), Some(1_000));
     }

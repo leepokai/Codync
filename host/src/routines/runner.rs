@@ -268,16 +268,23 @@ impl Routines {
             let (text, kind, added) = if let Some(text) = run.result {
                 (text, Some(AlertKind::Done), true)
             } else if let Some(need) = run.setup.as_ref().filter(|_| run.status != Status::Succeeded) {
-                // Told once, as its routine starts waiting; a fire let through to look again that failed the same
-                // way says nothing more.
-                if run.left_waiting {
-                    let text = setup::notice(need);
-                    let data = json!({"text": text, "style": "error", "routineId": run.routine_id, "runId": run.id, "retry": run.retryable});
+                // Told once, as its routine starts waiting. A delivery that failed the same way afterwards took the
+                // retry off the earlier one, so it gets a quiet notice carrying its own; a fire let through to look
+                // again says nothing more.
+                let (text, style, kind) = if run.left_waiting {
+                    (setup::notice(need), "error", Some(AlertKind::NeedsInput))
+                } else if run.retryable {
+                    (setup::waiting_notice(need), "info", None)
+                } else {
+                    (String::new(), "", None)
+                };
+                if text.is_empty() {
+                    (text, None, false)
+                } else {
+                    let data = json!({"text": text, "style": style, "routineId": run.routine_id, "runId": run.id, "retry": run.retryable});
                     let id = super::result_notice_id(&run.id);
                     let (_, added) = hub.add_entry_once(&id, &Lane::main(&run.bot_id), EntryKind::Notice, 0, &data)?;
-                    (text, Some(AlertKind::NeedsInput), added)
-                } else {
-                    (String::new(), None, false)
+                    (text, kind, added)
                 }
             } else {
                 let failure =

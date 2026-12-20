@@ -221,6 +221,12 @@ async fn a_run_whose_agent_needs_a_sign_in_waits_for_it_instead_of_retrying() {
     assert_eq!(entries.iter().filter(told).count(), 1, "told once: {history}");
     let cards = entries.iter().filter(|e| e["data"]["connectionRequest"]["kind"] == "agent").count();
     assert_eq!(cards, 1, "one sign-in card: {history}");
+    // The retry moved to the newest delivery, on a quiet notice of its own.
+    let listing = host.call("routines", json!({"botId": bot})).await;
+    let second = listing["runs"].as_array().unwrap().iter().find(|r| r["id"] != failed["id"]).expect("the second run");
+    let quiet = outcome(&host, &bot, second["id"].as_str().unwrap()).await;
+    assert_eq!((&quiet["style"], &quiet["retry"]), (&json!("info"), &json!(true)), "{quiet}");
+    assert_eq!(outcome(&host, &bot, failed["id"].as_str().unwrap()).await["retry"], false);
 
     // Signed in: the bot's next turn goes through, and the routine runs again.
     std::fs::write(host.workspace(&bot).join("signed-in"), "").expect("sign the agent in");

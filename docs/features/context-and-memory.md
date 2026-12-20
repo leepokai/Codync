@@ -228,13 +228,16 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   acknowledgements. At most 10 changes and never more than a quarter of the lines taken out; it never takes out a
   line the user wrote, never writes one the user had forgotten (an add, a review's rewrite, a pointer below), and
   never rewrites a note.
+  A run waits, without failing, while the agent it runs on rests (`agent::fallback::rest`: a turn found its login, or
+  the model the run would use there, at its limit), and a model its agent no longer offers gives way to the agent's
+  default, as the bot's own turn does (`model_refused`; the turn, not dreaming, clears the stored model).
   **Failures** back off from ten minutes, doubling up to 160, and are never silent: the last one (`at`, `error`
   cut to 500 characters, `failures` in a row) is kept in kv `memory.dream.failure.<bot>` until a run goes through,
   carries its count across a host restart (the next failure waits as long as the run after it would have), moves `memoryRev`, and is sent as the `memory` method's `dreamFailure`
   (null otherwise), which every app shows above the dream log; PostHog gets `dream_failed`. A run that failed for
   want of a sign-in or an installed agent (`sign_in`, `not_installed`) isn't retried until the bot finishes a
   turn again, which shows its agent works. Every run sends `dream_ran`: its `outcome` (`skipped`: nothing the
-  user typed worth reading; `waited`: near the usage limit; `nothing`, `wrote`, `conflict`; `settings_changed`:
+  user typed worth reading; `waited`: the agent rests, or near the usage limit; `nothing`, `wrote`, `conflict`; `settings_changed`:
   memory, remembering the user or the shared memory switched while it ran, so nothing is written; `failed`), what
   it wrote, dropped and read, `inputChars` and `ms` (the agent reports no tokens to a background job).
   **Keeping it in order** (`codync_mem::dream::organize`), on every run, so the user never tidies by hand:

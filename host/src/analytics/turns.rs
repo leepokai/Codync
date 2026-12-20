@@ -179,7 +179,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         p["error"] = kind.into();
         if let Some(rpc) = rpc {
             p["rpc_code"] = rpc.code.into();
-            p["agent_reason"] = rpc.kind.as_deref().unwrap_or_else(|| reason_of(&rpc.message)).into();
+            p["agent_reason"] = agent_reason(rpc).into();
         }
     }
     capture(hub, Event::TurnFinished, p.as_object().cloned().unwrap_or_default());
@@ -804,6 +804,13 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
     if let Some(f) = e.downcast_ref::<crate::agent::bot::StartFailure>() {
         return (f.kind.category(), None);
     }
+    // A background job (dreaming, naming) or side question that got no answer, and a dreaming run's unreadable one.
+    if let Some(ended) = e.downcast_ref::<crate::chat::oneshot::JobEnded>() {
+        return (ended.category(), None);
+    }
+    if e.is::<crate::chat::memory::NoPlan>() {
+        return ("no_plan", None);
+    }
     // A routine run's or workflow step's session setup ran past its time limit.
     if e.is::<crate::chat::work::SetupTimedOut>() {
         return ("setup_timeout", None);
@@ -828,6 +835,11 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         }
     }
     ("other", None)
+}
+
+/// What an agent's error answer is about: the adapter's own category, else [`reason_of`] its message.
+pub(super) fn agent_reason(rpc: &codync_agent::acp::RpcError) -> &str {
+    rpc.kind.as_deref().unwrap_or_else(|| reason_of(&rpc.message))
 }
 
 /// What an agent error without the adapter's own category is about, read from its message, which

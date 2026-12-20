@@ -5,7 +5,7 @@ use crate::chat::naming;
 use crate::chat::oneshot::{self, JobModel};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Store};
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use codync_mem::dream::{self, Edits, Message};
 use codync_mem::files::{self as mf, Author, Cause, Fact, MAIN};
 use std::sync::Arc;
@@ -57,10 +57,22 @@ pub enum DreamEvent {
     Recount,
 }
 
+/// The agent answered a run, but not with a plan that reads (`no_plan` in analytics).
+#[derive(Debug)]
+pub struct NoPlan;
+
+impl std::fmt::Display for NoPlan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("dreaming answered without a plan")
+    }
+}
+
+impl std::error::Error for NoPlan {}
+
 enum Ran {
     /// Read up to here; more may wait.
     Done { more: bool },
-    /// Try again later without counting a failure: usage is high, or memory changed during the run.
+    /// Try again later without counting a failure: usage is high, the agent rests, or memory changed during the run.
     Later,
 }
 
@@ -243,7 +255,7 @@ fn reported(hub: &Hub, bot: &str, mut report: serde_json::Value, started: Instan
     report["ms"] = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX).into();
     if let Some(error) = error {
         report["outcome"] = "failed".into();
-        report["failure"] = crate::analytics::failure_category(error).into();
+        crate::analytics::dream_why_failed(&mut report, error);
     }
     crate::analytics::dream_ran(hub, &report);
 }
@@ -320,6 +332,18 @@ fn tidy_due(store: &Store, bot: &str) -> bool {
     })
 }
 
+/// Whether the agent `job` runs on rests now (`fallback::rest`), as the bot's own turn would skip it: its login, or
+/// the model it runs on there. Claude's cheapest job runs on Haiku, which a rest of the bot's own model doesn't hold.
+fn resting(store: &Store, job: &BotConfig, model: JobModel) -> bool {
+    use crate::agent::fallback;
+    let now = crate::store::now_ms();
+    let haiku = model == JobModel::Cheapest && codync_agent::backends::agent_id(&job.backend) == "claude";
+    if haiku {
+        return fallback::rest::get(store, &fallback::login::of(job), now).is_some();
+    }
+    fallback::head_rest(store, job, now).is_some()
+}
+
 /// Whether a memory names a date the time review may have to turn into the past: a year, a month or day in
 /// Chinese, or an English month next to a number. Other numbers (prices, counts) don't count.
 fn dated(text: &str) -> bool {
@@ -353,11 +377,18 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         JobModel::AsSet => job.model.as_deref().filter(|m| !m.is_empty()).unwrap_or("default"),
     }
     .into();
+    // The agent's login rests after a turn found it at its limit (`fallback::rest`): a run now would only fail.
+    if resting(&hub.store, &job, model) {
+        report["outcome"] = "waited".into();
+        report["waited"] = "rest".into();
+        return Ok(Ran::Later);
+    }
     // Dreaming never spends the user's last headroom.
     if crate::usage::background_waits(hub, &job) {
         let properties = serde_json::Map::from_iter([("work".into(), "dream".into())]);
         crate::analytics::capture(hub, crate::analytics::Event::BackgroundWaited, properties);
         report["outcome"] = "waited".into();
+        report["waited"] = "near_limit".into();
         return Ok(Ran::Later);
     }
     let shared = super::shared(&cfg);
@@ -390,7 +421,7 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
     }
     report["inputChars"] = (system.chars().count() + material.chars().count()).into();
     let raw = oneshot::one_shot_on(hub, &job, &system, &material, model).await?;
-    let plan = dream::parse(&raw).ok_or_else(|| anyhow!("dreaming answered without a plan"))?;
+    let plan = dream::parse(&raw).ok_or(NoPlan)?;
     let (mut kept, mut rejected) = dream::audit(&snapshot, &messages, plan);
     rejected.extend(keep_rooms_add_only(&mut kept, &messages, read, bot_id));
     let (edits, dropped) = hub.store.memory_read(|c| dream::edits(c, &snapshot, &kept, &messages))?;
@@ -788,5 +819,43 @@ mod tests {
         assert!(dated("Dentist on Oct 21"));
         assert!(!dated("Prompt is too long: Provided 10,389 tokens"));
         assert!(!dated("Has 2 cats"));
+    }
+
+    /// While the bot's agent rests at its usage limit (a turn found it there), a run waits instead of trying the agent,
+    /// which would only fail: most of `dream_failed`'s `agent_error` were runs on an agent at its limit.
+    #[tokio::test]
+    async fn a_run_waits_while_its_agent_rests_at_its_limit() {
+        use crate::agent::fallback::{Reason, login, rest};
+        let dir = std::env::temp_dir().join(format!("codync-dream-rest-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let store = crate::store::Store::open(&dir.join("t.db")).expect("store");
+        let agent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/memory_agent.py");
+        let cfg: crate::store::BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "B", "backend": "custom", "cwd": dir, "notify": false, "codyncMemory": true,
+            "command": format!("{} failing", codync_agent::shell::python(&agent)),
+        }))
+        .expect("bot");
+        store.save_bot(&cfg).expect("saved");
+        let now = crate::store::now_ms();
+        rest::record(&store, &login::of(&cfg), Reason::UsageLimit, now, Some(now + 3_600_000)).expect("rests");
+        let hub = crate::hub::Hub::new(
+            store,
+            "test-host".into(),
+            crate::remote::identity::Identity::load_or_create(&dir).expect("identity"),
+            "test-token".into(),
+            19222,
+        );
+        hub.start().expect("started");
+        let said = json!({"text": "Please always explain things to me concisely in Traditional Chinese."});
+        hub.add_entry(&crate::store::Lane::main("b"), EntryKind::User, 1, &said).expect("said");
+        let mut report = json!({});
+        let ran = super::run(&hub, "b", super::Pace::of(Some(&cfg)), &mut report).await;
+        assert!(ran.is_ok(), "{:#}", ran.err().map(|e| format!("{e:#}")).unwrap_or_default());
+        assert_eq!(report["outcome"], "waited", "{report}");
+        assert!(
+            !std::fs::read_to_string(dir.join("dreams.log")).is_ok_and(|log| log.contains("dream")),
+            "no agent ran"
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 }

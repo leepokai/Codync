@@ -6,6 +6,7 @@
 
 use crate::acp::content_text;
 use serde_json::Value;
+use std::path::PathBuf;
 
 pub(crate) mod claude;
 mod task;
@@ -225,6 +226,8 @@ pub struct Command {
     pub description: Option<String>,
     /// What to type after the name, for a command that takes input.
     pub hint: Option<String>,
+    /// The `SKILL.md` of a command that is a skill, where the agent says it (Codync's Codex adapter).
+    pub skill_file: Option<PathBuf>,
 }
 
 impl Command {
@@ -233,6 +236,7 @@ impl Command {
             name: c["name"].as_str()?.to_owned(),
             description: c["description"].as_str().map(str::to_owned),
             hint: c["input"]["hint"].as_str().map(str::to_owned),
+            skill_file: c["_meta"]["codync"]["skillFile"].as_str().map(PathBuf::from),
         })
     }
 }

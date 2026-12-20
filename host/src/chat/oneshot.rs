@@ -44,6 +44,40 @@ pub async fn side(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, pro
     job(hub, cfg, system, user, Job::Side(profile)).await
 }
 
+/// How a job ended without an answer from its agent, for analytics' `failure` (`analytics::turns::failure_kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobEnded {
+    /// Its time ran out with nothing heard from the agent since the prompt (`job_hung`).
+    Hung,
+    /// Its time ran out while the agent was still working: it sent text, thoughts or tool calls (`job_timeout`).
+    TimedOut,
+    /// The agent's process went away before it answered (`job_exited`).
+    Exited,
+}
+
+impl JobEnded {
+    /// Its category in analytics.
+    pub fn category(self) -> &'static str {
+        match self {
+            Self::Hung => "job_hung",
+            Self::TimedOut => "job_timeout",
+            Self::Exited => "job_exited",
+        }
+    }
+}
+
+impl std::fmt::Display for JobEnded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Hung => "the background job timed out without a word from its agent",
+            Self::TimedOut => "the background job timed out",
+            Self::Exited => "the background job's agent exited",
+        })
+    }
+}
+
+impl std::error::Error for JobEnded {}
+
 /// Which model a background job runs on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobModel {
@@ -149,8 +183,10 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         // Same model as the bot: the harness default may be another (local) model that
         // would load next to the bot's, or a cloud one the user kept these chats away from;
         // also Claude's behind a gateway, which may serve no cheapest model (#772), and one the config names.
+        // A model the agent no longer lists gives way to its default, as the bot's own turn does (`model_refused`); the
+        // turn, not a job, clears the stored model.
         let session = if conn.adapter() != Adapter::Claude || gateway || matches!(model, JobModel::AsSet) {
-            crate::agent::bot::select_model(&acp, &res, &sid, cfg).await?
+            crate::agent::bot::select_or_default(&acp, &res, &sid, cfg, true).await?.0
         } else {
             res
         };
@@ -158,6 +194,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         if profile.is_some() {
             bots_mode(&acp, cfg, &sid, &session).await?;
         }
+        let on = acp::models::current(&session).or_else(|| cfg.model.clone());
         let prompt =
             async { acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await };
         tokio::pin!(prompt);
@@ -167,6 +204,8 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         let mut cards = profile.map(|_| Waiting::new(hub));
         let mut out = String::new();
         let mut pending_limit = None;
+        // Whether the agent sent anything after the prompt: a job that times out silent hung, one that didn't was slow.
+        let mut heard = false;
         let adapter_name = conn.adapter_name().map(str::to_owned);
         let answer = loop {
             let card_waits = cards.as_ref().is_some_and(Waiting::any);
@@ -187,21 +226,22 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
                             cards.ask(cfg, request, &permission)?;
                         }
                         (inc, _, _) => {
+                            heard |= matches!(inc, Some(Incoming::Update(_)));
                             if !collect(inc, &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit) {
-                                bail!("the background job's agent exited");
+                                bail!(JobEnded::Exited);
                             }
                         }
                     }
                 }
                 // The agent's time stops while the user decides on a card.
-                () = &mut deadline, if !card_waits => bail!("the background job timed out"),
+                () = &mut deadline, if !card_waits => bail!(if heard { JobEnded::TimedOut } else { JobEnded::Hung }),
             }
         };
         // Text sent just before the answer is still queued; the refusal check reads it too.
         while let Ok(inc) = conn.rx.try_recv() {
             collect(Some(inc), &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit);
         }
-        reply(answer, out, pending_limit)
+        reply(answer, out, pending_limit).map_err(|e| acp::provider_auth::prompt_error(e, &cfg.backend, on.as_deref()))
     }
     .await;
     if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {
@@ -459,5 +499,39 @@ mod tests {
         assert!(collect(update("That was the error."), "antigravity", None, &mut out, &mut pending));
         let text = reply(Ok(done), out, pending).expect("prose followed");
         assert!(text.contains("Individual quota reached") && text.ends_with("That was the error."), "{text}");
+    }
+
+    /// A host with `cfg` saved, in `dir`.
+    fn hub(dir: &std::path::Path, cfg: &BotConfig) -> Arc<Hub> {
+        let store = crate::store::Store::open(&dir.join("test.db")).expect("store");
+        store.save_bot(cfg).expect("saved");
+        Hub::new(
+            store,
+            "test-host".into(),
+            crate::remote::identity::Identity::load_or_create(dir).expect("identity"),
+            "test-token".into(),
+            19222,
+        )
+    }
+
+    /// A job on a model its agent no longer offers runs on the agent's default, as the bot's own turn does, instead of
+    /// failing every time (dreaming's `no_model`: every run failed until the user picked another model).
+    #[tokio::test]
+    async fn a_job_on_a_model_the_agent_no_longer_offers_runs_on_its_default() {
+        let dir = std::env::temp_dir().join(format!("codync-oneshot-model-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let agent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/refusing_model_agent.py");
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "B", "backend": "custom", "cwd": dir, "notify": false,
+            "command": codync_agent::shell::python(&agent), "model": "gone-model",
+        }))
+        .expect("bot");
+        let hub = hub(&dir, &cfg);
+        for model in [JobModel::Cheapest, JobModel::AsSet] {
+            let reply = one_shot_on(&hub, &cfg, "Sum it up.", "hello", model).await.expect("answered");
+            assert_eq!(reply, "on current-a", "{model:?}");
+        }
+        assert_eq!(hub.store.bot("b").expect("read").expect("bot").config.model.as_deref(), Some("gone-model"));
+        std::fs::remove_dir_all(dir).ok();
     }
 }

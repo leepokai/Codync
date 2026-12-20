@@ -8,7 +8,7 @@
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, CLAUDE_SKILL } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, LOCKED, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
@@ -294,6 +294,12 @@ const mcp = {
     if (!tool) throw new Error(`no tool call (the model said: ${answer.reply})`);
     if (tool.data.status !== "completed") throw new Error(`the MCP call ended ${tool.data.status}`);
     if (!/done: memory read/u.test(answer.reply ?? "")) throw new Error(`the call didn't bring the memory back: ${answer.reply}`);
+    // Each agent titles the call its own way: the host still shows it as Codync's own (host/src/agent/bot/own_tool.rs).
+    const calls = entries.filter((e) => e.kind === "tool").map((e) => e.data);
+    if (!calls.some((call) => call.tool?.server === "memory" && call.tool.name === "read_memory")) {
+      const seen = calls.map(({ title, toolCallId, input }) => ({ title, id: toolCallId, input }));
+      throw new Error(`the host didn't read the call as Codync's read_memory: ${JSON.stringify(seen)}`);
+    }
     return `${tool.data.title ?? "read_memory"} ${tool.data.status}`;
   },
 };
@@ -461,6 +467,33 @@ const model = {
   },
 };
 
+/** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
+ * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
+ * row of opencode.md). */
+const providerAuth = {
+  name: "provider-auth",
+  agents: ["opencode"],
+  model: (request) => (request.model === LOCKED.model
+    ? { error: { type: "authentication_error", message: "The requested model does not exist or you do not have access to it." }, status: 401 }
+    : { content: "ok" }),
+  async run(t, mark) {
+    const other = await t.bot();
+    const bot = await t.bot({ model: `${LOCKED.provider}/${LOCKED.model}` });
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    const entries = await t.history(bot.id);
+    const said = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
+    if (!t.requests(mark).some((r) => r.model === LOCKED.model)) throw new Error(`the refused model was never asked: ${said}`);
+    if (answer.status === "completed") throw new Error("the turn completed through the provider's refusal");
+    // The refused model may rest (an entry with `model`), never the login itself.
+    const resting = ((await t.state(other.id))?.resting ?? []).filter((r) => !r.model);
+    if (resting.length) throw new Error(`the refusal rests the login for every bot: ${JSON.stringify(resting)} (${said})`);
+    if (entries.some((e) => e.data.connectionRequest)) throw new Error(`a sign-in card for a key the agent's sign-in doesn't hold: ${said}`);
+    if (!said.includes(LOCKED.provider)) throw new Error(`the chat didn't name the provider: ${said}`);
+    completed(await t.send(other.id, `${mark}-OTHER: hello`).done);
+    return said.slice(0, 200);
+  },
+};
+
 /** The bot's mode changed live to one that doesn't ask: the next command runs with no card (`set_permission_mode`). */
 const mode = {
   name: "mode",
@@ -625,12 +658,151 @@ const commands = {
   async run(t, mark) {
     const bot = await t.bot();
     completed(await t.send(bot.id, `${mark}: hello`).done);
-    let names = [];
-    await t.until(async () => (names = ((await t.state(bot.id))?.agentCommands ?? []).map((c) => c.name ?? c)).includes(CLAUDE_SKILL), "the skill among the commands", 1000)
-      .catch(() => {
-        throw new Error(`no ${CLAUDE_SKILL} skill among the bot's commands: ${names.join(", ")}`);
-      });
-    return `${names.length} commands`;
+    return `${(await withSkill(t, bot.id)).length} commands`;
+  },
+};
+
+/** The names of the bot's commands, once the check's skill is among them. */
+async function withSkill(t, botId) {
+  let names = [];
+  await t.until(async () => (names = ((await t.state(botId))?.agentCommands ?? []).map((c) => c.name ?? c)).includes(SKILL), "the skill among the commands", 1000)
+    .catch(() => {
+      throw new Error(`no ${SKILL} skill among the bot's commands: ${names.join(", ")}`);
+    });
+  return names;
+}
+
+/** A Codex skill is among the bot's commands, and a message that opens with `/<skill>` reaches the model with the
+ * skill's body (Codex reads no `/<name>` itself: `native/codex/skills.rs`). */
+const skill = {
+  name: "skill",
+  agents: ["codex"],
+  model: (request) => ({ content: request.messages.some((m) => textOf(m.content).includes(SKILL_WORD)) ? "skill read" : "no skill" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    completed(await t.send(bot.id, `${mark}: hello`).done);
+    await withSkill(t, bot.id);
+    const answer = await t.send(bot.id, `/${SKILL} ${mark}: go`).done;
+    completed(answer);
+    if (answer.reply?.trim() !== "skill read") throw new Error(`a leading /${SKILL}: ${answer.reply}`);
+    return "listed, and it reaches the model with its body";
+  },
+};
+
+const finals = (entries) => entries.filter((e) => e.kind === "agent" && e.data.final).map((e) => e.data.text.trim());
+
+/** The bot's chat shows `text`, said in a turn Claude Code began with no message from the host (#1329). */
+async function showsOwnTurn(t, botId, text) {
+  let shown = [];
+  await t.until(async () => (shown = finals(await t.history(botId))).includes(text), "the agent's own turn in the chat", 500, 60).catch((e) => {
+    throw new Error(`${e.message}: the chat shows ${JSON.stringify(shown)}`);
+  });
+  await t.idle(botId);
+}
+
+/** A command a bot's own chat left in the background ends: the turn Claude Code begins about it shows there. */
+const ownTurn = {
+  name: "own-turn",
+  agents: ["claude"],
+  model: (request, { after }) => {
+    if (after.some((m) => m.role === "user" && textOf(m.content).includes("task-notification"))) return { content: "woken by its own work" };
+    // sleep-ok: the command under test: it must still run when the turn that started it ends.
+    return toolResult(after) ? { content: "started" } : shellCall(request, "sleep 4; echo background-done", { run_in_background: true });
+  },
+  async run(t, mark) {
+    const bot = await t.bot({ mode: "bypassPermissions" });
+    completed(await t.send(bot.id, `${mark}: run a command in the background`).done);
+    await showsOwnTurn(t, bot.id, "woken by its own work");
+    return "the turn Claude Code began about its background work shows";
+  },
+};
+
+/** The session in a `ListAgents` answer that started last: each row reads `<name> [<id>]  ·  …  ·  started <n>s ago`. */
+function newestPeer(listing) {
+  const rows = [...listing.slice(listing.indexOf("Peer sessions")).matchAll(/^\s*(\S+) \[\w+\].*started (\d+)s ago/gmu)];
+  return rows.sort((a, b) => a[2] - b[2])[0]?.[1];
+}
+
+/** Two bots allowed Claude Code's own session messaging: the turn one's `SendMessage` wakes in the other shows there. */
+const peer = {
+  name: "peer",
+  agents: ["claude"],
+  model: (request, { mark, after }) => {
+    if (mark.endsWith("-WOKEN")) return { content: "woken by another session" };
+    if (mark.endsWith("-FIRST")) return { content: "ready" };
+    const results = after.filter((m) => m.role === "tool").map((m) => textOf(m.content));
+    const listing = results.find((r) => r.includes("Peer sessions"));
+    // Claude Code lists either of them only once its ToolSearch loaded it.
+    const loaded = has(request, "ListAgents") && has(request, "SendMessage");
+    if (!loaded && !results.length) return toolCall(request, /^ToolSearch$/u, { query: "select:ListAgents,SendMessage" });
+    if (!listing && results.length < 2) return toolCall(request, /^ListAgents$/u, {});
+    const to = listing && newestPeer(listing);
+    if (!to || results.at(-1) !== listing) return { content: `sent: ${JSON.stringify(results)}`.slice(0, 2000) };
+    const schema = request.tools.find((x) => x.function.name === "SendMessage")?.function.parameters;
+    return toolCall(request, /^SendMessage$/u, { to, message: `${mark}-WOKEN: wake up`, ...("summary" in (schema?.properties ?? {}) ? { summary: "wake up" } : {}) });
+  },
+  async run(t, mark) {
+    const sender = await t.bot({ agentMessaging: true });
+    completed(await t.send(sender.id, `${mark}-FIRST: hello`).done);
+    const woken = await t.bot({ agentMessaging: true });
+    completed(await t.send(woken.id, `${mark}-FIRST: hello`).done);
+    const approving = t.answerCards(sender.id, "allow_once");
+    const answer = await t.send(sender.id, `${mark}: message the other session`).done;
+    approving.stop();
+    completed(answer);
+    await showsOwnTurn(t, woken.id, "woken by another session").catch((e) => {
+      throw new Error(`${e.message}; the sender: ${answer.reply}`);
+    });
+    return "the turn another session woke shows";
+  },
+};
+
+/** Two replies on a voice call in Speech mode, streamed in pieces: each stays the call's, so none shows in the chat
+ * (#1324: a reply lost its call once its text was saved again). */
+const call = {
+  name: "call",
+  latency: { latency: 250, chunkSize: 6 },
+  model: () => ({ content: "Spoken on the call, streamed in several pieces." }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const id = `call-${bot.id}`;
+    await t.api("startCall", { botId: bot.id, callId: id, mode: "device" });
+    const replies = async () => (await t.history(bot.id)).filter((e) => e.kind === "agent").map((e) => e.data);
+    for (const n of [1, 2]) {
+      await t.api("send", { botId: bot.id, text: `${mark}: said on the call, ${n}`, call: id, clientNonce: `${id}-${n}` });
+      await t.until(async () => (await replies()).filter((d) => d.final).length >= n, "the reply to the call");
+    }
+    await t.api("endCall", { botId: bot.id, callId: id, seconds: 5 });
+    const leaked = (await replies()).filter((d) => d.call !== id);
+    if (leaked.length) throw new Error(`replies to the call show in the chat: ${JSON.stringify(leaked)}`);
+    return "both replies are the call's";
+  },
+};
+
+/** Codex's own approval of a user's MCP tool (`default_tools_approval_mode = "prompt"`) waits on a card: allowed, the
+ * tool runs; refused, the model hears so (#822: Codex took it as refused before any card showed). */
+const mcpApproval = {
+  name: "mcp-approval",
+  agents: ["codex"],
+  model: (request, { after }) => doneWith(after) ?? toolCall(request, /demo_echo$/u, { text: "hello" }),
+  async run(t, mark) {
+    for (const [kind, expected] of [["allow_once", /echoed hello/u], ["reject_once", /reject|declin|denied/iu]]) {
+      const bot = await t.bot();
+      const approving = t.answerCards(bot.id, kind);
+      const answer = await t.send(bot.id, `${mark}: echo hello`).done;
+      approving.stop();
+      const entries = await t.history(bot.id);
+      const cards = entries.filter((e) => e.kind === "permission").map((e) => e.data);
+      const pressed = cards[0]?.options.find((o) => o.optionId === cards[0].selected)?.kind;
+      // Codex refusing the call before any card shows fails here, as does a card that went without the user's answer.
+      if (cards.length !== 1 || pressed !== kind || (await approving.done) !== 1) {
+        const calls = entries.filter((e) => e.kind === "tool").map((e) => `${e.data.title} ${e.data.status}: ${e.data.output}`);
+        throw new Error(`${kind}: ${cards.length} cards, pressed ${pressed}; the model heard ${answer.reply}; calls: ${JSON.stringify(calls)}`.slice(0, 900));
+      }
+      completed(answer, entries);
+      if (!expected.test(answer.reply ?? "")) throw new Error(`${kind}: the model heard ${answer.reply}`);
+    }
+    return "Codex's own approval waited on a card, allowed and refused";
   },
 };
 
@@ -648,6 +820,35 @@ const limit = {
     const said = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
     if (!/usage limit/u.test(said)) throw new Error(`the chat didn't name the usage limit: ${said}`);
     return said.slice(0, 120);
+  },
+};
+
+// How Google words a used-up Antigravity quota, with the reset it names (#552, #1297).
+const QUOTA_RESET = { text: "3h50m12s", ms: (3 * 3600 + 50 * 60 + 12) * 1000 };
+const QUOTA_MESSAGE = `Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ${QUOTA_RESET.text}.`;
+
+/** Antigravity's quota runs out: it writes the limit as ordinary text and ends the turn as if it were done (a row of
+ * antigravity.md), so the host has to see it for the bot's fallback, Gemini CLI on the same mock, to answer instead.
+ * Antigravity then rests until the reset Google named, and the warning is in no reply. Near the end of the list: Antigravity rests after it. */
+const limitFallback = {
+  name: "limit-fallback",
+  agents: ["antigravity"],
+  // Only Antigravity offers the model its `call_mcp_tool`: the fallback's request, with the same mark, is answered.
+  model: (request) => (has(request, "call_mcp_tool") || has(request, "run_command") ? { error: { type: "RESOURCE_EXHAUSTED", message: QUOTA_MESSAGE }, status: 429 } : { content: "fallback-ok" }),
+  async run(t, mark) {
+    const bot = await t.bot({ fallbacks: [{ backend: "gemini" }] });
+    const sentAt = Date.now();
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    const entries = await t.history(bot.id);
+    completed(answer, entries);
+    const moved = entries.map((e) => e.data.agentSwitch).find(Boolean);
+    if (!moved) throw new Error(`the bot stayed on Antigravity: ${answer.reply}`);
+    if (moved.to !== "gemini" || moved.reason !== "usageLimit") throw new Error(`the bot moved for another reason: ${JSON.stringify(moved)}`);
+    const wait = moved.resetsAt - sentAt;
+    if (!(Math.abs(wait - QUOTA_RESET.ms) < 10 * 60_000)) throw new Error(`Antigravity rests ${Math.round(wait / 60_000)} min, not the ${QUOTA_RESET.text} Google named`);
+    if (!/fallback-ok/u.test(answer.reply ?? "")) throw new Error(`the fallback's answer is missing: ${answer.reply}`);
+    if (entries.some((e) => e.kind === "agent" && /quota reached/iu.test(textOf(e.data.text)))) throw new Error("the quota warning was shown as a reply");
+    return `moved to ${moved.to} (${moved.reason}), Antigravity rests ${Math.round(wait / 60_000)} min`;
   },
 };
 
@@ -721,6 +922,42 @@ function completedReply(answer, entries) {
 }
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
-// name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, toolsMissing, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
-  .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));
+// name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly). One a line: changes that each add
+// one merge.
+export const SCENARIOS = [
+  turn,
+  call,
+  deny,
+  stopTool,
+  stopAsking,
+  stopThinking,
+  stopSubagent,
+  stopWaiting,
+  stopStream,
+  stopEarly,
+  stopHook,
+  stopQueued,
+  mcp,
+  mcpApproval,
+  plan,
+  warmPatch,
+  rebase,
+  model,
+  providerAuth,
+  mode,
+  thinkingModes,
+  toolsMissing,
+  question,
+  openingMode,
+  compaction,
+  background,
+  ownTurn,
+  peer,
+  commands,
+  skill,
+  usage,
+  resume,
+  limit,
+  limitFallback,
+  realTurn,
+].map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

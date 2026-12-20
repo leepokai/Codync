@@ -642,8 +642,13 @@ const mcpApproval = {
       const answer = await t.send(bot.id, `${mark}: echo hello`).done;
       approving.stop();
       const entries = await t.history(bot.id);
-      const cards = entries.filter((e) => e.kind === "permission").length;
-      if (cards !== 1) throw new Error(`${cards} cards for the call`);
+      const cards = entries.filter((e) => e.kind === "permission").map((e) => e.data);
+      const pressed = cards[0]?.options.find((o) => o.optionId === cards[0].selected)?.kind;
+      // Codex refusing the call before any card shows fails here, as does a card that went without the user's answer.
+      if (cards.length !== 1 || pressed !== kind || (await approving.done) !== 1) {
+        const calls = entries.filter((e) => e.kind === "tool").map((e) => `${e.data.title} ${e.data.status}: ${e.data.output}`);
+        throw new Error(`${kind}: ${cards.length} cards, pressed ${pressed}; the model heard ${answer.reply}; calls: ${JSON.stringify(calls)}`.slice(0, 900));
+      }
       completed(answer, entries);
       if (!expected.test(answer.reply ?? "")) throw new Error(`${kind}: the model heard ${answer.reply}`);
     }

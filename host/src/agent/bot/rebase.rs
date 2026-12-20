@@ -95,7 +95,7 @@ impl Actor {
     }
 
     /// What holds a rebase that is otherwise due: a turn or a card waiting on the user, something queued (but the
-    /// messages a `Message` check runs ahead of), work the agent runs detached, a thread of the bot's at work, or an
+    /// message or thread report a `Message` or `ThreadEnd` check runs ahead of), work the agent runs detached, a thread of the bot's at work, or an
     /// agent taken over from the last host still to be replaced.
     async fn rebase_held(&self, cause: RebaseCause) -> Option<RebaseHeld> {
         let busy = self.turn.is_some()
@@ -112,7 +112,7 @@ impl Actor {
         };
         if busy {
             Some(RebaseHeld::Turn)
-        } else if cause != RebaseCause::Message && !self.queue.is_empty() {
+        } else if !matches!(cause, RebaseCause::Message | RebaseCause::ThreadEnd) && !self.queue.is_empty() {
             Some(RebaseHeld::Queue)
         } else if detached {
             Some(RebaseHeld::Background)
@@ -227,7 +227,8 @@ impl Actor {
     /// couldn't reopen it.
     pub(super) async fn finish_rebase(&mut self, rebase: Rebase, ok: bool) {
         let outcome = match self.session_id.clone() {
-            Some(_) if ok && !self.reopens() => RebaseOutcome::Done,
+            // Compacted, but nothing rebased: not the first turn after one.
+            Some(_) if ok && !self.reopens() => return self.report(&rebase, RebaseVia::Compact, RebaseOutcome::Done),
             Some(sid) if ok => {
                 self.kill_agent().await;
                 match self.rebased(&sid).await {
@@ -257,12 +258,19 @@ impl Actor {
     /// Session `sid` was compacted and its agent stopped: what it opened with starts over. Its instructions are
     /// rendered anew (taken on the agent's system channel as it starts, else in the next message's profile, which a
     /// compaction already owes), memory is heard at the current revision, the servers it reopens with become its
-    /// record (and with them what it knows of its connectors), and its cache's TTL is learned anew.
+    /// record (and with them what it knows of its connectors), what it was told of its computers is what its new
+    /// instructions say, and its cache's TTL is learned anew.
     async fn rebased(&mut self, sid: &str) -> anyhow::Result<()> {
         let (hub, cfg, session) = (self.hub.clone(), self.cfg.clone(), sid.to_owned());
         let snapshot = tokio::task::spawn_blocking(move || context::rebase(&hub.store, &cfg, &session)).await??;
         memory::rebased(&self.hub.store, self.cfg.owner(), sid, &snapshot.memory)?;
         super::opened_servers::forget_session(&self.hub.store, &self.cfg.id, sid);
+        // Its connectors start over from the servers its next start sends (`opened_with`), and its computers are in the
+        // instructions just rendered: neither is owed as a warm patch any more.
+        crate::market::told::forget(&self.hub.store, &self.cfg.id, sid);
+        if let Some(due) = crate::remote_work::notice::due(&self.hub, &self.cfg, sid) {
+            crate::remote_work::notice::mark_told(&self.hub.store, &due.key, &due.told);
+        }
         self.forget_ttl(sid);
         self.settings_waiting = false;
         Ok(())

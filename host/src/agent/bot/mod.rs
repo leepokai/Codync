@@ -774,11 +774,6 @@ impl Actor {
         let session = self.turn_session.clone();
         let failed = done.as_ref().is_err_and(acp::may_end_session);
         let left = self.left_running(&done).await;
-        // A thread's report ends with the thread: its own input to the rebase condition.
-        let cause = match self.host_turn {
-            Some(HostTurn::TaskReport) => crate::analytics::RebaseCause::ThreadEnd,
-            _ => crate::analytics::RebaseCause::TurnEnd,
-        };
         let kept = self.finish_turn(&done, left.as_ref());
         if let Some((rebase, ok)) = self.rebase_ended.take() {
             self.finish_rebase(rebase, ok).await;
@@ -798,7 +793,7 @@ impl Actor {
         self.stop_spent().await;
         self.keep_row().await;
         if self.queue.is_empty() {
-            self.check_rebase(cause).await;
+            self.check_rebase(crate::analytics::RebaseCause::TurnEnd).await;
         }
         self.next_in_queue(done_tx).await;
     }

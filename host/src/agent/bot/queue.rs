@@ -536,6 +536,10 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::TaskReport(_)) => {
+                    // A thread's end may free the bot's own chat for the rebase, which goes before its report.
+                    if self.check_rebase(RebaseCause::ThreadEnd).await {
+                        continue;
+                    }
                     // Reports that came in while the bot worked are one turn, as replies are: those at the same
                     // carried level only, so a restricted report never lowers or mixes with an unheld one.
                     let mut reports: Vec<work::Report> = Vec::new();
@@ -1453,6 +1457,8 @@ mod turbo_tests {
         fixture.actor.cfg.lead = true;
         fixture.actor.compacted("own", None);
         run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
+        // Its description changes while warm: a warm patch now, its opening's at the rebase.
+        fixture.actor.cfg.description = "Ships releases".into();
 
         let rebase = super::super::rebase::Rebase::new(RebaseCause::IdleTick, codync_mem::compaction::Cache::Warm);
         fixture.actor.start_rebase(rebase, &done_tx).await;
@@ -1462,6 +1468,11 @@ mod turbo_tests {
         assert!(fixture.actor.compacting.is_none());
         let after = format!("rebase.after.{}", fixture.actor.cfg.id);
         assert_eq!(fixture.actor.hub.store.kv_get(&after).as_deref(), Some("warm"), "the next turn is the first after");
+        assert!(fixture.actor.waiting_patches(SID).await.is_empty(), "everything folded in");
+        fixture.actor.rebase_input();
+        rebase_due_now(&mut fixture.actor, NEAR_EXPIRY);
+        fixture.actor.settings_waiting = false;
+        assert!(!fixture.actor.check_rebase(RebaseCause::Message).await, "nothing left to rebase for");
         run_turn(&mut fixture, "third", &done_tx, &mut done_rx).await;
         assert!(fixture.actor.hub.store.kv_get(&after).is_none(), "taken by that turn's end");
 
@@ -1476,6 +1487,9 @@ mod turbo_tests {
         assert!(!opens[0].1.iter().any(|(_, args)| args.contains("--lead")), "{opens:?}");
         assert_eq!(opens[1].0, "\"session/resume\"", "resume first: {opens:?}");
         assert!(opens[1].1.iter().any(|(_, args)| args.contains("--lead")), "the current set: {opens:?}");
+        let third = prompts.iter().find(|p| p.contains("third")).expect("the third prompt");
+        assert!(third.contains("Ships releases") && third.contains("replaces any earlier bot profile"), "{third}");
+        assert!(!third.contains("kind=\\\"profile"), "not as a warm patch: {third}");
         let pid_of = |text: &str| {
             log.iter()
                 .find(|c| c["method"] == "session/prompt" && c["params"]["prompt"].to_string().contains(text))

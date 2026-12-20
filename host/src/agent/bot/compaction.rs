@@ -246,14 +246,16 @@ impl Actor {
         if self.compacting.is_none() {
             crate::analytics::context_compacted(&self.hub, &self.cfg.backend, self.threshold());
         }
+        // The user's own `/compact` is theirs, not the host's: it doesn't count toward the loop guard.
+        let by_host = self.compacting.as_ref().is_some_and(|r| r.cause != RebaseCause::Manual);
         let mut c = self.conversation(&sid);
-        c.compacted(self.compacting.is_some(), now_ms());
+        c.compacted(by_host, now_ms());
         self.save_conversation(&sid, &c);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
         let data = json!({
             "text": "Earlier context was summarized to make room.",
             "style": "info",
-            "compaction": {"summary": Value::Null, "byHost": self.compacting.is_some()},
+            "compaction": {"summary": Value::Null, "byHost": by_host},
         });
         self.compaction_notice = self.add(EntryKind::Notice, self.turn.unwrap_or(0), data).map(|e| e.id);
         if let Some(summary) = summary {

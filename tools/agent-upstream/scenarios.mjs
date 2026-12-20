@@ -461,6 +461,33 @@ const model = {
   },
 };
 
+/** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
+ * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
+ * row of opencode.md). */
+const providerAuth = {
+  name: "provider-auth",
+  agents: ["opencode"],
+  model: (request) => (request.model === LOCKED.model
+    ? { error: { type: "authentication_error", message: "The requested model does not exist or you do not have access to it." }, status: 401 }
+    : { content: "ok" }),
+  async run(t, mark) {
+    const other = await t.bot();
+    const bot = await t.bot({ model: `${LOCKED.provider}/${LOCKED.model}` });
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    const entries = await t.history(bot.id);
+    const said = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
+    if (!t.requests(mark).some((r) => r.model === LOCKED.model)) throw new Error(`the refused model was never asked: ${said}`);
+    if (answer.status === "completed") throw new Error("the turn completed through the provider's refusal");
+    // The refused model may rest (an entry with `model`), never the login itself.
+    const resting = ((await t.state(other.id))?.resting ?? []).filter((r) => !r.model);
+    if (resting.length) throw new Error(`the refusal rests the login for every bot: ${JSON.stringify(resting)} (${said})`);
+    if (entries.some((e) => e.data.connectionRequest)) throw new Error(`a sign-in card for a key the agent's sign-in doesn't hold: ${said}`);
+    if (!said.includes(LOCKED.provider)) throw new Error(`the chat didn't name the provider: ${said}`);
+    completed(await t.send(other.id, `${mark}-OTHER: hello`).done);
+    return said.slice(0, 200);
+  },
+};
+
 /** The bot's mode changed live to one that doesn't ask: the next command runs with no card (`set_permission_mode`). */
 const mode = {
   name: "mode",
@@ -651,30 +678,32 @@ const limit = {
   },
 };
 
-/** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
- * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
- * row of opencode.md). */
-const providerAuth = {
-  name: "provider-auth",
-  agents: ["opencode"],
-  model: (request) => (request.model === LOCKED.model
-    ? { error: { type: "authentication_error", message: "The requested model does not exist or you do not have access to it." }, status: 401 }
-    : { content: "ok" }),
+// How Google words a used-up Antigravity quota, with the reset it names (#552, #1297).
+const QUOTA_RESET = { text: "3h50m12s", ms: (3 * 3600 + 50 * 60 + 12) * 1000 };
+const QUOTA_MESSAGE = `Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ${QUOTA_RESET.text}.`;
+
+/** Antigravity's quota runs out: it writes the limit as ordinary text and ends the turn as if it were done (a row of
+ * antigravity.md), so the host has to see it for the bot's fallback, Gemini CLI on the same mock, to answer instead.
+ * Antigravity then rests until the reset Google named, and the warning is in no reply. Near the end of the list: Antigravity rests after it. */
+const limitFallback = {
+  name: "limit-fallback",
+  agents: ["antigravity"],
+  // Only Antigravity offers the model its `call_mcp_tool`: the fallback's request, with the same mark, is answered.
+  model: (request) => (has(request, "call_mcp_tool") || has(request, "run_command") ? { error: { type: "RESOURCE_EXHAUSTED", message: QUOTA_MESSAGE }, status: 429 } : { content: "fallback-ok" }),
   async run(t, mark) {
-    const other = await t.bot();
-    const bot = await t.bot({ model: `${LOCKED.provider}/${LOCKED.model}` });
+    const bot = await t.bot({ fallbacks: [{ backend: "gemini" }] });
+    const sentAt = Date.now();
     const answer = await t.send(bot.id, `${mark}: hello`).done;
     const entries = await t.history(bot.id);
-    const said = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
-    if (!t.requests(mark).some((r) => r.model === LOCKED.model)) throw new Error(`the refused model was never asked: ${said}`);
-    if (answer.status === "completed") throw new Error("the turn completed through the provider's refusal");
-    // The refused model may rest (an entry with `model`), never the login itself.
-    const resting = ((await t.state(other.id))?.resting ?? []).filter((r) => !r.model);
-    if (resting.length) throw new Error(`the refusal rests the login for every bot: ${JSON.stringify(resting)} (${said})`);
-    if (entries.some((e) => e.data.connectionRequest)) throw new Error(`a sign-in card for a key the agent's sign-in doesn't hold: ${said}`);
-    if (!said.includes(LOCKED.provider)) throw new Error(`the chat didn't name the provider: ${said}`);
-    completed(await t.send(other.id, `${mark}-OTHER: hello`).done);
-    return said.slice(0, 200);
+    completed(answer, entries);
+    const moved = entries.map((e) => e.data.agentSwitch).find(Boolean);
+    if (!moved) throw new Error(`the bot stayed on Antigravity: ${answer.reply}`);
+    if (moved.to !== "gemini" || moved.reason !== "usageLimit") throw new Error(`the bot moved for another reason: ${JSON.stringify(moved)}`);
+    const wait = moved.resetsAt - sentAt;
+    if (!(Math.abs(wait - QUOTA_RESET.ms) < 10 * 60_000)) throw new Error(`Antigravity rests ${Math.round(wait / 60_000)} min, not the ${QUOTA_RESET.text} Google named`);
+    if (!/fallback-ok/u.test(answer.reply ?? "")) throw new Error(`the fallback's answer is missing: ${answer.reply}`);
+    if (entries.some((e) => e.kind === "agent" && /quota reached/iu.test(textOf(e.data.text)))) throw new Error("the quota warning was shown as a reply");
+    return `moved to ${moved.to} (${moved.reason}), Antigravity rests ${Math.round(wait / 60_000)} min`;
   },
 };
 
@@ -749,5 +778,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, toolsMissing, question, openingMode, compaction, background, commands, usage, providerAuth, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, providerAuth, mode, thinkingModes, toolsMissing, question, openingMode, compaction, background, commands, usage, resume, limit, limitFallback, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

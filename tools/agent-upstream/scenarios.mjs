@@ -216,6 +216,32 @@ const stopEarly = {
   },
 };
 
+// PROBE (never merged): the same race many times, each on a bot of its own, counting the cancels that were held.
+const stopEarlyMany = {
+  name: "stop-early-many",
+  latency: SLOW,
+  model: () => ({ content: LONG_TEXT }),
+  async run(t, mark) {
+    const held = [];
+    const tries = 80;
+    for (let i = 0; i < tries; i += 1) {
+      const bot = await t.bot();
+      await t.send(bot.id, "CODYNC-WARM: hello").done;
+      const sent = t.send(bot.id, `${mark}: write a long answer`);
+      await t.inChat(bot.id, mark);
+      try {
+        await t.stopTurn(bot.id, sent);
+      } catch (error) {
+        held.push(`${i}: ${error.message}`);
+        console.log(`PROBE held ${i}: ${error.message}`);
+      }
+      await t.api("deleteBot", { botId: bot.id }).catch((error) => console.log(`PROBE delete: ${error.message}`));
+    }
+    console.log(`PROBE ${held.length} of ${tries} cancels held`);
+    return `${held.length} of ${tries} cancels held`;
+  },
+};
+
 /** Claude Code drops a message stopped while its `UserPromptSubmit` hooks run, with no echo (2.1.339, a row of
  * docs/upstream-agents/claude-code.md): the check's home has a hook that sleeps 4 s on this mark. */
 const stopHook = {
@@ -291,6 +317,7 @@ const mcp = {
     const entries = await t.history(bot.id);
     completed(answer, entries);
     const tool = entries.find((e) => e.kind === "tool");
+    console.log(`PROBE tool ${JSON.stringify(tool?.data)}`);
     if (!tool) throw new Error(`no tool call (the model said: ${answer.reply})`);
     if (tool.data.status !== "completed") throw new Error(`the MCP call ended ${tool.data.status}`);
     if (!/done: memory read/u.test(answer.reply ?? "")) throw new Error(`the call didn't bring the memory back: ${answer.reply}`);
@@ -675,5 +702,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopEarlyMany, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

@@ -519,8 +519,9 @@ also checks, as a fact, never from the message's wording (`Actor::left_running`,
 - otherwise, a process the agent runs detached, in a session of its own (`background_work`), that wasn't there when the task's
   round began (`Actor::detached_before`, noted as its first turn starts and kept while the task goes on with what a
   turn left running), where nothing listens: a server left listening is meant to stay and shows among the bot's
-  [dev servers](dev-servers.md). Unsure counts as nothing, so no task waits on a guess; Windows can't tell (no
-  sessions there), so it never waits on a process.
+  [dev servers](dev-servers.md). A session that only runs Codync's MCP servers, behind a helper process the agent
+  started them with (Freehand), is the agent's own and doesn't count (`wraps_codyncs_server`). Unsure counts as
+  nothing, so no task waits on a guess; Windows can't tell (no sessions there), so it never waits on a process.
 
 Either way the task stays working (`Outcome::Waiting`, `work::finished`) in the [`background` phase](#phases-and-whose-move-it-is):
 its last message is kept as progress (`Task::progress`), no report goes out, and the agent and its session stay as
@@ -604,7 +605,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   ([context](context-and-memory.md#instruction-snapshot-hostsrcchatcontextrs)). A reopen that does happen drops the replayed history but
   keeps the ends of background work in it, so nothing stays listed after it is gone.
 - Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
-  (listed work met a `session/load`; should stay at zero); `other` for
+  (listed work met a `session/load`; should stay at zero), `gave_up` (still ran after 4 hours); `other` for
   what a turn left running detached) and `thread_agent_turn` (`agent`, `afterEnd`: its task had already ended, a
   progress line taken as the report; `endedBy`: how that task ended, `done`, `stopped` or `failed_<failure>`).
 

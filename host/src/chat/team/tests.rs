@@ -61,7 +61,9 @@ impl Fixture {
 
     /// The user presses Stop in `bot`'s chat.
     pub(super) async fn press_stop(&self, bot: &str) {
-        crate::api::dispatch(&self.hub, &crate::api::Caller::Local, "stop", json!({"botId": bot})).await.unwrap();
+        crate::api::dispatch(&self.hub, &crate::api::devices::Caller::Local, "stop", json!({"botId": bot}))
+            .await
+            .unwrap();
     }
 
     fn message(&self, message: &str) -> Result<Value> {

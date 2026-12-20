@@ -240,8 +240,12 @@ pub enum Event {
     OwnFolderVersioned,
     /// Saving a version of a bot's own folder failed (`stage`).
     OwnFolderSaveFailed,
-    /// Codync started summarizing a bot's chat (`agent::bot::compaction`).
+    /// A bot's agent summarized its chat by itself, mid-turn at its context limit (`agent::bot::compaction`); every
+    /// compaction Codync starts is a `rebase`.
     ContextCompacted,
+    /// Codync rebased a bot's chat (`agent::bot::rebase`): `agent`, `cache`, `cause`, `via`, `reasons`, `outcome`,
+    /// and `held` when skipped.
+    Rebase,
     /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized, or Claude
     /// Code's compaction left no summary (`reason`: `analytics::CompactionFailure`).
     ContextCompactionFailed,
@@ -534,6 +538,8 @@ pub enum Event {
     SshStepAfterDisconnect,
     /// An SSH computer stopped connecting, once per change of why: away, its host gone quiet, or never installed (desktop).
     SshConnectProblem,
+    /// An SSH sign-in left the key exchange to this computer's ssh, with no post-quantum one put first (desktop).
+    SshKexGap,
     /// An agent's install or sign-in terminal gave up, and why (desktop; the phones send it themselves).
     SetupTerminalFailed,
     /// A tap on a computer's heading in the bot list; the desktop sends Reconnect on an offline one.
@@ -678,6 +684,8 @@ pub enum Event {
     RemoteCallServed,
     /// What a bot of another computer may do here changed (`remote_work::grants`): which grants, how many folders.
     RemoteGrantChanged,
+    /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
+    RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
     RemotePathMixed,
     /// A bot's grant on another computer was asked for or given up from here (`remote_work::requests`): `on`,
@@ -835,6 +843,7 @@ impl Event {
             Self::OwnFolderVersioned => "own_folder_versioned",
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
+            Self::Rebase => "rebase",
             Self::ContextCompactionFailed => "context_compaction_failed",
             Self::ContextRolledOver => "context_rolled_over",
             Self::UsageReadFailed => "usage_read_failed",
@@ -962,6 +971,7 @@ impl Event {
             Self::ChatWindowPageShort => "chat_window_page_short",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
             Self::SshConnectProblem => "ssh_connect_problem",
+            Self::SshKexGap => "ssh_kex_gap",
             Self::SetupTerminalFailed => "setup_terminal_failed",
             Self::ComputerHeadingTapped => "computer_heading_tapped",
             Self::RemoteScreenOpened => "remote_screen_opened",
@@ -1042,6 +1052,7 @@ impl Event {
             Self::RemoteCall => "remote_call",
             Self::RemoteCallServed => "remote_call_served",
             Self::RemoteGrantChanged => "remote_grant_changed",
+            Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::BotComputerChanged => "bot_computer_changed",
             Self::RemoteFolderUsed => "remote_folder_used",

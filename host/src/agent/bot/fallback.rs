@@ -474,6 +474,7 @@ impl Actor {
                 Change::Folder => Carried::Move,
                 Change::Model => Carried::Model,
                 Change::Rewind => Carried::Rewind,
+                Change::Rebase => Carried::Rebase,
             };
             let (text, history) = self.recap_text(from, from_session, room, change)?;
             (kind, room, text, history)

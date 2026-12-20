@@ -254,7 +254,7 @@ a channel of `Incoming`:
 - **What an agent can do** (`acp/capabilities.rs`, from its `initialize` answer): `load`, `resume`, `close`, `fork`,
   `delete`, `system_prompt`, `additional_directories`, `steering`, `tasks` (it reports its background work), its
   name and version, and which `Adapter` it is where the host treats one apart (`Claude`, `Codex`, `Other`).
-  `reopen()` says how a session it isn't holding opens again (`load` first, else `resume`). Three quirks are
+  `reopen()` says how a session it isn't holding opens again (`resume` first, else `load`). Three quirks are
   facts here too: `never_ends_refused_turns` (OpenCode before 2), `drops_servers` (OpenCode 2.x) and
   `answers_early_stops_late` (Kilo).
 - **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a

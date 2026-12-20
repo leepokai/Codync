@@ -26,6 +26,18 @@ fn a_later_note_says_what_changed_and_nothing_when_nothing_did() {
 }
 
 #[test]
+fn the_sandbox_turned_off_and_back_on_is_told() {
+    let before = [vps(&["files", "shell"], true)];
+    let mut bare = vps(&["files", "shell"], true);
+    bare["sandbox"] = "off".into();
+    let off = owed(&before, std::slice::from_ref(&bare)).expect("owed");
+    assert!(off.0.contains("run without the sandbox (the user turned it off)"), "{}", off.0);
+    assert!(off.0.contains("vps's commands now run without the sandbox"), "{}", off.0);
+    let on = owed(std::slice::from_ref(&bare), &before).expect("owed");
+    assert!(on.0.contains("vps's commands now run in the sandbox again"), "{}", on.0);
+}
+
+#[test]
 fn a_computers_name_and_folders_go_in_as_outside_words() {
     let mut row = vps(&["files"], true);
     let tag = Tag::CodyncNote.open();

@@ -58,8 +58,8 @@ impl Actor {
         let fork_note = if snapshot.unprompted || note_due.is_some() { self.fork_note(sid) } else { None };
         self.turn_told.extend(note_due.map(|due| (due, String::new())));
         // A fork's copied history holds its source's profile, and the memory notices that session heard
-        // (`context::fork`): only where it now is is news.
-        let forked = snapshot.unprompted && fork_note.is_some();
+        // (`context::fork`): only where it now is is news, unless its source had yet to send them (`uncopied`).
+        let forked = snapshot.unprompted && !snapshot.uncopied && fork_note.is_some();
         if let Some(note) = fork_note {
             prompt = format!("{note}\n\n{prompt}");
         }
@@ -100,7 +100,10 @@ impl Actor {
             self.first_prompt = Some(snapshot.clone());
         }
         if snapshot.unprompted && !forked && instructions == Instructions::FirstMessage {
-            let profile = Element::new(Tag::BotProfile).rendered(&snapshot.system);
+            // A rebased session (`context::rebase`) has had a profile before: this one replaces it.
+            let again = resend || self.conversation(sid).last_turn != 0;
+            let profile = Element::new(Tag::BotProfile);
+            let profile = if again { profile.ours(PROFILE_AGAIN) } else { profile }.rendered(&snapshot.system);
             prompt = format!("{profile}\n\n{prompt}");
         } else if resend {
             context::mark_announced(&self.hub.store, self.cfg.owner(), &snapshot, snapshot.system_identity.clone())?;
@@ -320,7 +323,7 @@ impl Actor {
         }
         if hidden && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
-            self.compacting = None;
+            self.rebase_dropped();
             self.raw_prompt = false;
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             self.turn = None;
@@ -914,6 +917,7 @@ impl Actor {
             adapter,
             turbo,
             cache: self.in_main_chat().then(|| self.cache_ttl()),
+            rebased: (self.in_main_chat() && self.compacting.is_none()).then(|| self.take_rebased()).flatten(),
         };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }
@@ -986,7 +990,7 @@ impl Actor {
 /// What a turn's prompt ends with, for a session whose frozen instructions are `system` and which was already
 /// `told` some paragraphs they lack: the paragraphs still owed (returned too, to record once delivered), then, in the
 /// bot's own chat with a harness Codync knows (`known`), [`work::EACH_TURN`] unless the whole box brief goes now.
-fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Vec<Missing>, Vec<String>) {
+pub(super) fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Vec<Missing>, Vec<String>) {
     let owed: Vec<Missing> = Missing::of(system, own_chat).into_iter().filter(|m| !told.contains(m)).collect();
     let mut texts: Vec<String> = Missing::patch(&owed).into_iter().collect();
     if own_chat && known && !owed.contains(&Missing::Work) {
@@ -1104,8 +1108,7 @@ mod tests {
         context::mark_told(&hub.store, "b1", &old, &[Missing::FollowUp]).unwrap();
         let next = context::resolve(&hub.store, &bot, "s1").unwrap();
         assert!(reminders(&next.system, &next.told, true, true).0.is_empty(), "told once, not each turn");
-        context::invalidate(&hub.store, "b1").unwrap();
-        let fresh = context::resolve(&hub.store, &bot, "s1").unwrap();
+        let fresh = context::rebase(&hub.store, &bot, "s1").unwrap();
         assert!(fresh.told.is_empty() && fresh.system.contains(crate::routines::BRIEF));
     }
 }

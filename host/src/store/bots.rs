@@ -158,17 +158,16 @@ impl Store {
         // With the servers each session opened with and what it knows of its connectors (`opened_servers`,
         // `market::told`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k GLOB ?3 OR k GLOB ?4 OR k GLOB ?5",
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k GLOB ?3 OR k GLOB ?4",
             [
                 format!("context.{id}.*"),
                 format!("context.epoch.{id}.*"),
                 format!("context.servers.{id}.*"),
-                format!("context.compacted.{id}.*"),
                 format!("connectors.*.{id}.*"),
             ],
         )?;
         // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, its
-        // sessions' cache TTLs and the session kept over a long card (`agent::bot::compaction`, `cache_ttl`).
+        // sessions' cache TTLs and the rebase its next turn follows (`agent::bot::compaction`, `cache_ttl`, `rebase`).
         c.execute(
             "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k GLOB ?5 OR k = ?6",
             [
@@ -177,7 +176,7 @@ impl Store {
                 format!("context.window.{id}"),
                 format!("compaction.own.{id}"),
                 format!("cache.{id}.*"),
-                format!("compaction.longKept.{id}"),
+                format!("rebase.after.{id}"),
             ],
         )?;
         // A thread's context use (`chat::work::context_use`).
@@ -542,7 +541,7 @@ mod tests {
             "context.window.b1",
             "compaction.own.b1",
             "cache.b1.s1",
-            "compaction.longKept.b1",
+            "rebase.after.b1",
         ];
         for k in compaction {
             s.kv_set(k, "1").unwrap();

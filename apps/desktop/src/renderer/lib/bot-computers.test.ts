@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  canChange, folderComputers, foldersChange, isOn, parseBotComputers, remoteParent, rowState, rowStatus, shownGrant,
-  switchChange, toggleChange, typedFolder, type ComputerRow,
+  canChange, folderComputers, foldersChange, hasSandboxSwitch, isOn, parseBotComputers, remoteParent, rowState, rowStatus,
+  sandboxChange, shownGrant, switchChange, toggleChange, typedFolder, type ComputerRow,
 } from './bot-computers.ts'
 
 const tr = (s: string) => s
 const row = (change: Partial<ComputerRow> = {}): ComputerRow => ({
   computer: 'vps', computerId: 'c1', online: true, reach: 'ready', allowed: null, pending: null, computerUse: false,
-  os: 'linux', version: '2.66.0', answeredAt: 0, jobs: [], ...change,
+  sandboxSupport: 'full', sandboxGaps: '', os: 'linux', version: '2.66.0', answeredAt: 0, jobs: [], ...change,
 })
-const files = { files: true, shell: false, screen: false, folders: ['/srv/app'] }
+const files = { files: true, shell: false, screen: false, sandbox: 'on' as const, folders: ['/srv/app'] }
 
 test("botComputers' answer is read defensively: unknown reaches read as away, rows without a name and odd jobs are dropped", () => {
   const view = parseBotComputers({
@@ -24,7 +24,8 @@ test("botComputers' answer is read defensively: unknown reaches read as away, ro
   })
   assert.equal(view.inNetwork, true)
   assert.deepEqual(view.computers.map((r) => r.computer), ['vps', 'desk'])
-  assert.deepEqual(view.computers[0]!.allowed, { files: true, shell: false, screen: false, folders: ['/srv/app'] })
+  assert.deepEqual(view.computers[0]!.allowed, { files: true, shell: false, screen: false, sandbox: 'on', folders: ['/srv/app'] }, 'an older computer sandboxes')
+  assert.equal(view.computers[0]!.sandboxSupport, null, "an older computer doesn't say whether it can")
   assert.deepEqual(view.computers[0]!.jobs, [{ job: 'j1', command: 'npm run dev', cwd: '/srv/app', running: true, started: 1, exitCode: null }])
   assert.equal(view.computers[1]!.reach, 'away')
   assert.deepEqual(view.computers[1]!.jobs, [])
@@ -58,6 +59,18 @@ test('the switch and toggles send only what moved; the host works out the rest',
   assert.deepEqual(switchChange(on, false), { computer: 'vps', on: false }, 'off gives up everything there')
   assert.deepEqual(toggleChange(on, 'shell', true), { computer: 'vps', on: true, shell: true }, 'no files key: the host turns Files on with Shell')
   assert.deepEqual(toggleChange(on, 'files', false), { computer: 'vps', on: true, files: false }, 'nor shell: the host lowers it, and revokes when nothing is left')
+})
+
+test('the Sandbox switch shows beside Shell on a computer that runs the sandbox, and sends only itself', () => {
+  const shell = { ...files, shell: true }
+  assert.equal(hasSandboxSwitch(row({ allowed: files })), false, 'only with Shell')
+  assert.equal(hasSandboxSwitch(row({ allowed: shell })), true)
+  assert.equal(hasSandboxSwitch(row({ allowed: shell, sandboxSupport: 'partial' })), true)
+  assert.equal(hasSandboxSwitch(row({ allowed: shell, sandboxSupport: 'unsupported' })), false, 'nothing to turn off')
+  assert.equal(hasSandboxSwitch(row({ allowed: shell, sandboxSupport: null })), false, 'an older computer ignores it')
+  assert.deepEqual(sandboxChange(row({ allowed: shell }), false), { computer: 'vps', on: true, sandbox: 'off' })
+  const parsed = parseBotComputers({ computers: [{ computer: 'vps', allowed: { ...shell, sandbox: 'off' }, sandboxSupport: 'full' }] })
+  assert.equal(parsed.computers[0]!.allowed?.sandbox, 'off')
 })
 
 test('folders are sent as the whole list: one added once, one taken out', () => {

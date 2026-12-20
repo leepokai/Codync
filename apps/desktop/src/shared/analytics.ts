@@ -47,6 +47,8 @@ export type ImageFrom = 'viewer' | 'menu'
 export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
 /** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
 export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
+/** Why a sign-in names no post-quantum key exchange: this computer's ssh has none, or didn't say which it has. */
+export type SSHKexGap = 'unsupported' | 'unanswered'
 /** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
 export type ConnectorFrom = 'extensions' | 'chat'
 /** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
@@ -153,6 +155,8 @@ export type AnalyticsEvent =
   | { event: 'memory_both_on_answered'; confirmed: boolean }
   /** An SSH computer stopped connecting, once per change of why: so a computer that's away is never counted as one without its host. */
   | { event: 'ssh_connect_problem'; problem: SSHProblem }
+  /** A sign-in left the key exchange to this computer's ssh, with no post-quantum one put first. Once per run and reason. */
+  | { event: 'ssh_kex_gap'; reason: SSHKexGap }
   | { event: 'reach_account_answered'; outcome: ReachOutcome; error?: ClaimFailure }
   | { event: 'continued_without_account' }
   | { event: 'join_offer_answered'; outcome: 'added' | 'kept_out' | 'failed' }

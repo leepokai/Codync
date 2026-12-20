@@ -730,6 +730,8 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         let agent = |package: &str| json!({"id": id, "name": "Pi", "version": "0.0.36", "distribution": {"npx": {"package": package}}});
         let runs = || std::fs::read_to_string(tools.join("runs")).unwrap_or_default().lines().count();
         let dir = crate::setup::get().data_dir.join("agents").join(&id).join("0.0.36");
+        static REPORTED: Mutex<Vec<Installed>> = Mutex::new(Vec::new());
+        report_installs(|installed| REPORTED.locked().push(installed));
 
         let before = downloaded(&agent("pi-acp@0.0.36")).await;
         let first = command(&agent("pi-acp@0.0.36"), |_| {}).await.unwrap();
@@ -755,6 +757,14 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         assert_eq!(changed, (3, "pi-acp@0.0.37".to_owned()), "a changed package is installed again");
         let offline = offline.expect_err("npm failed");
         assert!(offline.contains("npm install failed: npm error code ENOTFOUND"), "{offline}");
+        let reported: Vec<_> =
+            REPORTED.locked().iter().filter(|i| i.agent == id).map(|i| (i.kind, i.outcome.map(drop))).collect();
+        let made = (Launch::Npx, Ok(()));
+        assert_eq!(
+            reported,
+            [made, made, made, (Launch::Npx, Err(InstallError::Npm))],
+            "each install is reported once"
+        );
     }
 
     #[test]

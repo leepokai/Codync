@@ -60,6 +60,7 @@ pub use turns::{
     fallback_reason_missing, handoff_carried, memory_notice, message_steered, model_fell_back, network_wait,
     opencode_logins_imported, plugin_skills_checked, queued_message_recalled, rebase, resend, skill_command_sent,
     stop_forced, thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished, warm_patch,
+    work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

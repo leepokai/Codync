@@ -319,8 +319,8 @@ the same session, as a reopen does today (`thread::post_to` → `reopen`).
 
 ### Delivery, ack, order, dedup, retries
 
-- **To the chat** (out): `queued` items of a bot go out in one coordinator turn (`HostTurn::TaskReport` grows into
-  `HostTurn::Mail`), in `created_at` order, each thread's in `seq`. The prompt names each item's id. `delivered` when
+- **To the chat** (out): `queued` items of a bot go out in one coordinator turn (then `HostTurn::TaskReport`, since replaced by the
+  conversation's conclusion, [work](../features/work.md#report), would grow into `HostTurn::Mail`), in `created_at` order, each thread's in `seq`. The prompt names each item's id. `delivered` when
   the turn starts; `done` when it ends normally. A turn that fails, is stopped, or is cut by a restart puts its items
   back to `queued` (`attempts + 1`); after 3 attempts the item is posted in the chat as a notice (today's
   `"<title>" finished in the background: …`) and marked `done` with `shown: notice`. The ack is "the consuming turn

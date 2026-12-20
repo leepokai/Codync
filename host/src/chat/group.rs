@@ -85,11 +85,13 @@ pub struct Asked {
     pub request: Option<String>,
     /// A reply's turn: the request whose reply it delivers, kept to send again until the turn starts.
     pub delivers: Option<String>,
+    /// A thread's question's turn: the question, whose row follows the turn (`work::ask_chat::taken`).
+    pub question: Option<crate::chat::work::ask_chat::Question>,
 }
 
 impl Asked {
     const fn of(kind: TurnKind, lead: Option<String>, hops: u8) -> Self {
-        Self { kind, lead, hops, hold: Hold::FREE, fallback: None, request: None, delivers: None }
+        Self { kind, lead, hops, hold: Hold::FREE, fallback: None, request: None, delivers: None, question: None }
     }
 
     const fn room() -> Self {
@@ -203,6 +205,9 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
     });
 }
 
+/// What an overdue member's turn comes to: dropped without a word when the turn never runs.
+type LateAnswer = oneshot::Receiver<Result<Option<String>>>;
+
 /// How a member's turn in a room went ([`ask_member`]).
 enum Answer {
     Spoke(String),
@@ -210,8 +215,8 @@ enum Answer {
     Silent,
     /// It couldn't be asked, or its turn failed, was cut off or never ran: it may not have seen what it was asked.
     Unheard,
-    /// The room stopped waiting; its answer lands late.
-    Overdue,
+    /// The room stopped waiting; its answer lands late, here as in the lane.
+    Overdue(LateAnswer),
 }
 
 /// Asks `member` in `lane` for its turn (`asked`) and waits for it, at most the member timeout. A failed or cancelled
@@ -259,13 +264,8 @@ async fn ask_member(
         Ok(Ok(Ok(None))) => Answer::Silent,
         // Its turn failed, or its group chat skipped or dropped it.
         Ok(_) => Answer::Unheard,
-        // Overdue: the room stops waiting, but the member's answer still lands in the lane. Only a room turn's
-        // follows up who it @-mentions: a member speaking up by itself pulls others in for one answer.
-        Err(_) if kind == TurnKind::Room => {
-            tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer));
-            Answer::Overdue
-        }
-        Err(_) => Answer::Overdue,
+        // The room stops waiting, but the member's answer still lands in the lane.
+        Err(_) => Answer::Overdue(answer),
     })
 }
 
@@ -302,11 +302,18 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
                 capped = Some((LimitKey::GroupReplies, replies));
                 break 'rounds;
             }
-            if let Answer::Spoke(text) = ask_member(hub, &group, lane, turn.epoch, member, Asked::room(), asked).await?
-            {
-                spoke += 1;
-                replies += 1;
-                last_reply = Some(Reply::of(member, text));
+            match ask_member(hub, &group, lane, turn.epoch, member, Asked::room(), asked).await? {
+                Answer::Spoke(text) => {
+                    spoke += 1;
+                    replies += 1;
+                    last_reply = Some(Reply::of(member, text));
+                }
+                // Only a room turn's late answer follows up who it @-mentions: a member speaking up by itself pulls
+                // others in for one answer.
+                Answer::Overdue(answer) => {
+                    tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer));
+                }
+                Answer::Silent | Answer::Unheard => {}
             }
         }
         if spoke == 0 {
@@ -337,12 +344,7 @@ pub(super) fn limited(hub: &Hub, group_id: &str, lane: &Lane, limit: LimitKey, a
 
 /// An overdue member's answer, which the room turn stopped waiting for: who it @-mentions gets a late room turn
 /// ([`Rooms::late`]). The group's Stop, which drops the member's turn, ends this wait.
-async fn answered_late(
-    hub: Arc<Hub>,
-    lane: Lane,
-    member: BotConfig,
-    answer: oneshot::Receiver<Result<Option<String>>>,
-) {
+async fn answered_late(hub: Arc<Hub>, lane: Lane, member: BotConfig, answer: LateAnswer) {
     let Ok(Ok(Some(text))) = answer.await else { return };
     let Ok(group) = group(&hub, &lane.chat) else { return };
     if group.conversation.is_some() {
@@ -423,7 +425,10 @@ fn ask(
     lead: Option<&str>,
 ) -> Result<(String, i64, Hold)> {
     let shown = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
-    let lines = unread(hub, lane, &me.id, fresh)?;
+    let mut lines = unread(hub, lane, &me.id, fresh)?;
+    if crate::chat::team::conversation::closed_to(hub, group, &me.id) {
+        lines.retain(|e| e.data["author"].as_str().is_none_or(|author| author == me.id));
+    }
     let hold = if group.conversation.is_some() { raised(hub, &lines, hold) } else { hold };
     Ok((member_prompt(hub, group, members, me, lane, (&lines, hold), lead), shown, hold))
 }
@@ -556,6 +561,10 @@ fn mentions(text: &str, handle: &str) -> bool {
         .any(|(i, _)| lower[i + needle.len()..].chars().next().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_')))
 }
 
+/// How a side session talks in its conversation: guidance, not a limit (docs/plans/conversations.md#round-limits).
+const GUIDANCE: &str = "Each message here starts a turn on the other side: ask only what you can't go on without, \
+answer in one message, send no thanks, acknowledgements or progress notes, and stop once you have what you need.";
+
 fn member_prompt(
     hub: &Hub,
     group: &BotConfig,
@@ -589,7 +598,7 @@ fn member_prompt(
     let calls = if group.conversation.is_some() {
         format!(
             "This is your conversation with {peer_names}: its requests to you arrive here, and anything you send it \
-             with message_bot answers the open one. @-mentions call no one here. {}",
+             with message_bot answers the open one. @-mentions call no one here. {GUIDANCE} {}",
             crate::chat::team::conclusion::ask()
         )
     } else {

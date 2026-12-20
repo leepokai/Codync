@@ -55,7 +55,7 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
         (Server::Chat, "publish_artifact") => "list_artifacts shows whether it was published.",
         (Server::Chat, "start_dev_server" | "stop_dev_server") => "list_dev_servers shows whether it was done.",
         // Words to a thread, a chat or another bot.
-        (Server::Chat, "tell_thread" | "answer_thread" | "ask_chat") | (Server::Team, _) => {
+        (Server::Chat, "tell_thread" | "ask_chat") | (Server::Team, _) => {
             "It can't be checked: don't send it again unless you know it didn't arrive."
         }
         (Server::Chat, "add_task" | "steer_task" | "open_plan" | "save_plan" | "propose_start_work") => {

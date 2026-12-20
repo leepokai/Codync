@@ -40,7 +40,7 @@ computer itself) on one bot; it belongs to who asked, not to the agent.** It doe
 In that example a thread app X starts on bot A runs at Ask: every request is a card, though the bot's chat asks
 nothing. The other way round, the user starts two threads on one bot, one in Bypass permissions and one in the
 agent's ask-first mode: neither came from an app, so both are Allow (`work::external::level_of`), take no ceiling and
-can `tell_thread` each other both ways, with `reply`. The ask-first thread still shows an approval card before it
+can `tell_thread` each other both ways. The ask-first thread still shows an approval card before it
 acts, because its own mode asks.
 
 ## Levels
@@ -165,7 +165,7 @@ Every way another party's words reach a turn, and what holds the turn for them:
 A turn under a ceiling calls only the host tools in `UNDER_CEILING` (`host/src/chat/team/ceilings.rs`):
 `send_message`, `send_file`, `request_decision`, `react`, `publish_artifact`, and tools that only read (`list_*`,
 `work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`), and the messaging tools
-`ask_chat`, `answer_thread` and `message_bot`: their own rules check them, and they carry the turn's level on (a
+`ask_chat` and `message_bot`: their own rules check them, and they carry the turn's level on (a
 conversation a held side session opens keeps it as its floor). `message_bot` then reaches only this computer's bots,
 since a letter to another computer carries no level yet. Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
 refused, and so is any tool added later until it is listed. The check runs on every bot tool call
@@ -180,9 +180,11 @@ held to `min(source level, recipient mode)`. Message levels (`tell_thread`, `thr
 
 Between threads of one bot (`work::peer`, [details](../features/work.md#who-talks-to-whom)):
 
-- Every working thread of a bot can message every other working thread of that bot (`tell_thread`), with or without
-  `reply`. The recipient's turn that handles the message runs at `min(sender level, recipient mode)`, and any answer or
-  downstream report carries that lower level.
+- Every working thread of a bot can message every other working thread of that bot (`tell_thread`). The message opens
+  (or continues) the two threads' conversation: the recipient answers from a side session forked from its own session,
+  whose turn runs at `min(sender level, recipient mode)`; the recipient thread itself is never held by it. The answer
+  comes back to the sender at that level, and what the conversation settles on goes home to the recipient thread as
+  words of its own.
 - Between two outside apps' threads the user may add an [access rule](../features/codync-network.md#access-rules)
   `app:X → app:Y`: it joins the `min`, and at Read or Deny closes that direction, answers included (`app_rule`). It
   holds the app's own `thread_send` there too. A pair without one goes by the Any app → Any app row, Allow unless
@@ -195,15 +197,18 @@ A thread and its bot's chat:
 - **`ask_chat`** (a thread asks its chat) works for a task the chat handed out and a thread the user or an outside app
   started (`ask_chat::may_ask`; a routine's run, a plan thread and a thread without a bot are refused,
   `not_handed_out`). The question carries the stricter of what the app's rule lets it do with that bot now and what
-  its turn is held to (`ask_chat::level`), and the chat's turn runs at `min` of that and its own mode. An app's rule at
-  Read or Deny, or an app no longer let in there, refuses it (`denied`), and so does a bot whose agent can't be held to it (`cant_hold`).
-- **The chat's answer** (`answer_thread`) goes to any thread's open question, at the level of the chat's turn. An
-  app gets what the chat says in its answer, which may come from the user's private chat with that bot. The chat can
-  tell a thread the user or an app started nothing else (`users`).
+  its turn is held to (`ask_chat::level`). It goes to the bot's side session in their conversation, a fork of the
+  chat, whose turn runs at `min` of that and its own mode; the bot's own chat is never held. An app's rule at Read or
+  Deny, or an app no longer let in there, refuses it (`denied`), and so does a bot whose agent can't be held to it
+  (`cant_hold`).
+- **The answer** is the side session's reply, which goes to the thread at the question's level. An app gets what the
+  side session says, which may come from the user's private chat with that bot (it is a fork of it,
+  [conversations](../plans/conversations.md#who-talks-from-where)). There is no `answer_thread`: the chat can't
+  answer or tell a thread the user or an app started anything else (`users`).
 - **Reports**: what an outside app's or the user's thread comes to is reported nowhere: it never becomes a turn of
   the chat (`work::deliver`). A routine's run reports to the routine; the chat's own tasks report to the chat.
-- **The chat acting for a thread**: the chat takes a turn only for its own tasks' reports and for threads' questions;
-  one from a held turn holds the chat's turn to the same level.
+- **The chat acting for a thread**: the bot's side session takes a turn for its own tasks' reports and for threads'
+  questions; one from a held turn holds that side session's turn to the same level, never the chat's.
 - **What the clients show**: a message whose turn really runs in a more careful mode for it says so (`data.held`:
   `ask` or `auto`, the level it runs at, `Actor::lowered_to`); none where the recipient was as careful already.
 
@@ -240,7 +245,7 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 | A thread the user opened | `ask_chat` | the chat answers at its own mode | both run at Allow |
 | An app's thread at Ask | `tell_thread` to the chat's own thread | sent; recipient's turn runs at Ask (`min`) | next turn on that thread runs free again |
 | An app's thread at Ask | `tell_thread` to another app's thread at Ask | sent; the other runs at Ask | same level, both ways |
-| App X's thread | `tell_thread` to app Y's, with a row X → Y at Read or Deny | refused (`app_rule`) | Y's to X still goes through; with `reply` it is refused, since no answer could come |
+| App X's thread | `tell_thread` to app Y's, with a row X → Y at Read or Deny | refused (`app_rule`) | Y's to X still goes through |
 | An app's thread at Ask | `edit_memory`, `start_dev_server` | refused (ceiling) | it says in its last message what it would do |
 | An app's thread at Ask | `send_file`, `request_decision` | at Ask: shown to the user | the user decides on the card |
 | The chat's own thread | `tell_thread` to an app's thread at Ask | sent, with or without `reply` | recipient runs at Ask, answer back holds the asker's turn to Ask |

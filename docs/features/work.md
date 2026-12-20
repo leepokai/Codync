@@ -519,8 +519,9 @@ also checks, as a fact, never from the message's wording (`Actor::left_running`,
 - otherwise, a process the agent runs detached, in a session of its own (`background_work`), that wasn't there when the task's
   round began (`Actor::detached_before`, noted as its first turn starts and kept while the task goes on with what a
   turn left running), where nothing listens: a server left listening is meant to stay and shows among the bot's
-  [dev servers](dev-servers.md). Unsure counts as nothing, so no task waits on a guess; Windows can't tell (no
-  sessions there), so it never waits on a process.
+  [dev servers](dev-servers.md). A session that only runs Codync's MCP servers, behind a helper process the agent
+  started them with (Freehand), is the agent's own and doesn't count (`wraps_codyncs_server`). Unsure counts as
+  nothing, so no task waits on a guess; Windows can't tell (no sessions there), so it never waits on a process.
 
 Either way the task stays working (`Outcome::Waiting`, `work::finished`) in the [`background` phase](#phases-and-whose-move-it-is):
 its last message is kept as progress (`Task::progress`), no report goes out, and the agent and its session stay as
@@ -604,7 +605,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   ([context](context-and-memory.md#instruction-snapshot-hostsrcchatcontextrs)). A reopen that does happen drops the replayed history but
   keeps the ends of background work in it, so nothing stays listed after it is gone.
 - Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
-  (listed work met a `session/load`; should stay at zero); `other` for
+  (listed work met a `session/load`; should stay at zero), `gave_up` (still ran after 4 hours); `other` for
   what a turn left running detached) and `thread_agent_turn` (`agent`, `afterEnd`: its task had already ended, a
   progress line taken as the report; `endedBy`: how that task ended, `done`, `stopped` or `failed_<failure>`).
 
@@ -675,7 +676,10 @@ computer's, so the chat and every thread skip a resting login together.
   thread's model](#a-threads-model)). A thread takes it when it starts; a change reaches its threads at once
   (`work::bot_changed`, from `Hub::update_bot`), for their next agent, each keeping its head.
 - **Every agent resting for a limit**: with *Resend when the limit resets* on, the task waits, needing the user, until
-  the first rest ends, then its messages go out again in the same thread (`fallback::resend`); its row reads `wait:
+  the first rest ends, then its messages go out again in the same thread (`fallback::resend`). A turn the agent began
+  by itself, about work it ran in the background, has no message: the host asks the thread to go on with it then
+  (`work::go_on_request`, held to the level that turn was). A host restart keeps the thread and its wait
+  (`work::restore`). Its row reads `wait:
   {kind: "limitReset", at}` (`dispatch::Wait::LimitReset`, also in the bot's `work_status`) and its transcript the
   notice with Cancel (`cancelResend {botId, taskId}` stops the task). Stopping the task otherwise lets the resend go too,
   and one whose task ended by then never goes out.

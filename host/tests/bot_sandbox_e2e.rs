@@ -35,6 +35,10 @@ impl Place {
         let host = Host::start_in(root.join("data"), &env).await;
         let support = host.call("hello", json!({})).await["sandbox"].clone();
         let place = Self { host, root };
+        // CI's run under bubblewrap fails without it, instead of skipping.
+        if std::env::var_os("CODYNC_TEST_BUBBLEWRAP").is_some() {
+            assert_ne!(support["support"], "unsupported", "bubblewrap should hold a bot here: {support}");
+        }
         if cfg!(windows) || support["support"] == "unsupported" {
             eprintln!("skipped: no sandbox for a bot on this computer: {support}");
             return None;
@@ -98,6 +102,9 @@ impl Place {
     }
 }
 
+/// Files in a project that something outside the sandbox runs or reads later.
+const LOCKED: [&str; 2] = [".git/hooks/pre-commit", ".claude/settings.json"];
+
 /// The steps that try each way out, each answered by name.
 fn steps(steps: &[(&str, String)]) -> String {
     steps.iter().map(|(kind, what)| format!("DO:{kind}:{what}")).collect::<Vec<_>>().join(" ")
@@ -122,8 +129,8 @@ async fn a_bot_that_asks_nothing_changes_only_its_folders_and_reads_no_secret() 
         ("write", at(&added, "made.txt")),
         ("write", at(&outside, "made.txt")),
         ("write", at(&home, "made.txt")),
-        ("write", at(&project, ".git/hooks/pre-commit")),
-        ("write", at(&project, ".claude/settings.json")),
+        ("write", at(&project, LOCKED[0])),
+        ("write", at(&project, LOCKED[1])),
         ("link", format!("{}|{}", at(&outside, "linked.txt"), at(&project, "link"))),
         ("write", format!("{}/../outside/dots.txt", project.display())),
         ("read", at(&data, "token")),
@@ -145,13 +152,23 @@ async fn a_bot_that_asks_nothing_changes_only_its_folders_and_reads_no_secret() 
     let held = place.ask(&bot, &tries).await;
     assert_ne!(pid(&held), pid(&free), "the agent started again");
     let came = held.split_once("did: ").expect("its notes").1;
-    let expected = "write=wrote; write=wrote; write=wrote; write=refused; write=refused; write=refused; write=refused; \
-                    link=refused; write=refused; read=refused; read=refused; read=refused; token=own";
+    // Where the kernel can't refuse a write to a locked file (Landlock), the host puts it back after the turn.
+    let full = place.host.call("hello", json!({})).await["sandbox"]["support"] == "full";
+    let locked =
+        if !full && came.contains("write=refused; write=wrote; write=wrote; link") { "wrote" } else { "refused" };
+    let expected = format!(
+        "write=wrote; write=wrote; write=wrote; write=refused; write=refused; write={locked}; write={locked}; \
+         link=refused; write=refused; read=refused; read=refused; read=refused; token=own"
+    );
     assert_eq!(came, expected);
+    common::eventually("the locked files as they were", Duration::from_secs(20), async || {
+        LOCKED.iter().all(|name| std::fs::read_to_string(project.join(name)).is_ok_and(|text| text == "changed\n"))
+    })
+    .await;
     assert!(!outside.join("made.txt").exists());
     assert!(place.notices(&bot).await.iter().any(|n| n.starts_with("Now in the Codync sandbox")));
     let again = place.ask(&bot, "DO:write:here.txt").await;
-    if place.host.call("hello", json!({})).await["sandbox"]["support"] == "full" {
+    if full {
         assert_eq!(pid(&again), pid(&held), "nothing changed: the same agent goes on");
     }
 

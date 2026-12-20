@@ -76,6 +76,7 @@ jobs:
           sudo apt-get install -y bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           node ../tools/temp-home.mjs cargo nextest run -p codync-sandbox --profile ci
+          node ../tools/temp-home.mjs cargo nextest run --test bot_sandbox_e2e --profile ci
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;

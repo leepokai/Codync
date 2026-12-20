@@ -113,6 +113,11 @@ pub(crate) fn started_under(store: &Store, cfg: &BotConfig, profile: Profile) ->
     (profile != Profile::Off || own_servers).then(|| format!("{} {own_servers} {folders:?}", profile.kind()))
 }
 
+/// Whether what an agent was started under ([`started_under`]) is the OS sandbox, not only a token of its own.
+pub(crate) fn is_sandboxed(under: &str) -> bool {
+    under.split(' ').next() != Some(Profile::Off.kind())
+}
+
 /// Whether the locked paths an outside app's thread `cfg` runs with can be copied before its agent starts, where the
 /// kernel can't keep them read only (Landlock, Windows: `codync_sandbox::snapshot_locked`). One too large to copy (a
 /// big `.idea`) leaves the thread outside the sandbox, at Ask, instead of its agent never starting.
@@ -656,6 +661,12 @@ fn wrapped(exe: &Path, command: &str, policy: &str, env: &mut Vec<(String, Strin
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn an_agent_with_only_a_token_of_its_own_isnt_in_the_sandbox() {
+        assert!(is_sandboxed("bot false [\"/home/me/app\"]") && is_sandboxed("app true []"));
+        assert!(!is_sandboxed("off true []"), "an outside app's thread its user let run free");
+    }
 
     #[test]
     fn a_project_inside_a_folder_the_agent_writes_is_never_held_by_the_sandbox() {

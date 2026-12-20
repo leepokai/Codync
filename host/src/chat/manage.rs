@@ -63,8 +63,9 @@ pub fn arguments() -> &'static BTreeSet<String> {
 /// A team change that was refused, with why for analytics (`category`): `options` (a model setting the agent doesn't
 /// list), `catalog` (its model list didn't load), `denied` (the approval card wasn't allowed in time), `too_long` (its
 /// card couldn't show it all), `not_allowed` (Manage the team is off), `input` (an argument it can't take),
-/// `unknown_bot`, `sandbox` (it would reach past the sandbox the manager runs in), `mode` (a new bot on an agent that may lack the manager's mode), `self_fallbacks` (the user keeps the
-/// manager's own fallbacks), `limit` and `stale` (`writes`).
+/// `unknown_bot`, `sandbox` (it would reach past the sandbox the manager runs in), `mode` (a new bot on an agent that
+/// may lack the manager's mode), `self_fallbacks` (the user keeps the manager's own fallbacks), `limit` and `stale`
+/// (`writes`).
 pub use crate::analytics::Refused;
 
 pub fn tools() -> Value {

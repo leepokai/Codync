@@ -422,14 +422,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             )?;
             json!({})
         }
-        // The user's change of the bot's Sandbox setting (`hold`, `writable`, `isolateApps`; one left out stays). Only
-        // their own clients send it: no sandboxed session's token may (`sandbox::Grant`), and no tool does.
         // A bot as it is now, its agent's own settings read again: they change without the host (a settings page opening).
         "botSandbox" => {
             let (hub, id) = (hub.clone(), str_arg(&b, "botId")?.to_owned());
             let bot = tokio::task::spawn_blocking(move || hub.bot_value(&id)).await?;
             json!({"bot": bot.context("unknown bot")?})
         }
+        // The user's change of the bot's Sandbox setting (`hold`, `writable`, `isolateApps`; one left out stays). Only
+        // their own clients send it: no sandboxed session's token may (`sandbox::Grant`), and no tool does.
         "setBotSandbox" => {
             let id = str_arg(&b, "botId")?.to_owned();
             let change = serde_json::from_value(b["change"].clone()).context("a Sandbox change")?;

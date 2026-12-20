@@ -334,7 +334,7 @@ pub(crate) struct Conn {
     locks: Option<Arc<codync_sandbox::Snapshot>>,
     /// The sandbox, its folders and the servers' token the process started with (`sandbox::started_under`): its next
     /// turn needs the same, or starts it again.
-    #[handoff(derived = "a taken-over agent starts again before its next turn under the bot's setting")]
+    #[handoff(durable)]
     under: Option<String>,
 }
 
@@ -342,6 +342,13 @@ impl Conn {
     /// Whether the process started in the OS sandbox: an agent a shim kept from before may not have.
     pub(crate) fn sandboxed(&self) -> bool {
         self.locks.is_some()
+    }
+
+    /// Notes what an agent taken over from the last host started under. One in the sandbox has nothing to put back: an
+    /// agent with paths to put back is never handed over.
+    fn took_over(&mut self, under: Option<String>) {
+        self.locks = under.as_deref().is_some_and(crate::sandbox::is_sandboxed).then(Arc::default);
+        self.under = under;
     }
 
     pub(crate) fn adapter(&self) -> Adapter {

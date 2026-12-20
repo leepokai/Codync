@@ -40,6 +40,9 @@ pub(crate) struct Kept {
     /// The login profile the agent runs on (`login_profiles::Running`), held again by the host that takes it over.
     pub profile: Option<String>,
     pub command: String,
+    /// The sandbox the agent started in, its folders and its servers' token (`sandbox::started_under`); none outside it
+    /// with the computer's own token.
+    pub under: Option<String>,
     /// The agent's `initialize` answer.
     pub init: Value,
     /// What the turn had shown so far, for what the agent says next to land on it: its tool calls' entries by call
@@ -88,7 +91,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match from {
@@ -111,6 +114,12 @@ impl Durable for Kept {
                 let mut value = value;
                 value["pending_limit_notice"] = Value::Null;
                 value["last_chunk_unrecognized_limit"] = json!(false);
+                Ok(value)
+            }
+            // Its sandbox isn't known: read as none, so an agent that needs one starts again.
+            3 => {
+                let mut value = value;
+                value["under"] = Value::Null;
                 Ok(value)
             }
             _ => crate::store::no_upgrade(Self::KIND, from),
@@ -406,6 +415,7 @@ mod tests {
             backend: "claude".into(),
             profile: profile.map(str::to_owned),
             command: "claude-agent-acp".into(),
+            under: None,
             init: json!({}),
             tools: HashMap::new(),
             plan_entry: None,
@@ -460,15 +470,20 @@ mod tests {
     fn the_stored_sample_of_every_version_reads_back_whole() {
         let stored = |sample: &str| serde_json::from_str::<Value>(sample).unwrap();
         let v1 = stored(include_str!("../../../tests/fixtures/durable/actor/v1.json"));
-        let upgraded: Kept = serde_json::from_value(Kept::upgrade(2, Kept::upgrade(1, v1).unwrap()).unwrap()).unwrap();
+        let upgraded = (1..4).fold(v1, |row, from| Kept::upgrade(from, row).unwrap());
+        let upgraded: Kept = serde_json::from_value(upgraded).unwrap();
         assert!(!upgraded.running, "v1 rows came from a clean stop");
         assert_eq!(upgraded.cards, ["card-1"]);
 
         let v2 = stored(include_str!("../../../tests/fixtures/durable/actor/v2.json"));
-        let upgraded: Kept = serde_json::from_value(Kept::upgrade(2, v2).unwrap()).unwrap();
+        let upgraded: Kept = serde_json::from_value(Kept::upgrade(3, Kept::upgrade(2, v2).unwrap()).unwrap()).unwrap();
         assert!(upgraded.running && upgraded.pending_limit_notice.is_none() && !upgraded.last_chunk_unrecognized_limit);
 
-        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
+        let v3 = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
+        let upgraded: Kept = serde_json::from_value(Kept::upgrade(3, v3).unwrap()).unwrap();
+        assert!(upgraded.under.is_none() && upgraded.last_chunk_unrecognized_limit);
+
+        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v4.json"));
         let read: Kept = serde_json::from_value(sample.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), sample);
         let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();

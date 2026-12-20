@@ -48,7 +48,8 @@ the bill (the 2026-10-17 incident).
    computers; iroh can start on the relay and move to a direct path once one opens.
 3. **Later**: a letter for a computer that's off waits in the sender's outbox for up to 24 hours, retried every
    30 seconds; a computer that comes back says hello and gets it, in the order they were sent (a new letter goes after
-   the ones still waiting for that computer). The app can take a waiting letter back (`Node::forget`). Rosters are
+   the ones still waiting for that computer). Letters that carry a level keep an order of their own: a computer from before
+   0.6 takes none of them, and they never hold up the others (`Inner::waits_before`). The app can take a waiting letter back (`Node::forget`). Rosters are
    compared every 6 hours.
 
 Two computers keep one connection open (iroh's 5 s keep-alive) and use it both ways, whichever opened it
@@ -157,8 +158,9 @@ A computer in several networks runs one node per network, each with its own key,
   only checks the caller is a member and hands the call to the app with the caller's key; the app decides what each
   `op` does and who may. A computer from before calls can't read one and closes the stream with no answer, which
   the caller reads as "too old". A connection a letter finds stale stays open while calls run on it.
-- The receiving computer enforces the budget: 8 handoffs per chain, a burst of 5 letters per pair of agents then
-  one every 2 minutes, the same words twice within 10 minutes refused. Notices don't wake anyone. Letter ids make
+- The receiving computer enforces the budget: a burst of 5 letters per pair of agents then one every 2 minutes, the
+  same words twice within 10 minutes refused. A chain's handoffs are counted, not capped (the 8-handoff cap went in
+  0.6): the receiving app holds its own brake on rounds. Notices don't wake anyone. Letter ids make
   retries arrive once.
 - `reply_to` and `meta` carry collaboration modes (hand-off, review, broadcast) without changing the protocol.
 - Who can take a letter (`Reach`): a Codync bot (the host starts its turn), a Claude Code session (its inbox

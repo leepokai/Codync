@@ -832,10 +832,11 @@ Names that cross are the ones each may see: the conversation's name, the conclus
 use `peer::seen_title`.
 The levels and what runs at which:
 [permissions](../architecture/permissions.md#who-talks-to-whom). These are
-host checks, a boundary, not a brake: unlike the limit below they can't be turned off. So the ceiling an app's thread
+host checks, a boundary, not a brake: they can't be turned off. So the ceiling an app's thread
 works under (`Ceilings`) doesn't hold a thread's own `tell_thread` and `work_status` (`api::bots`).
-**Limit messages between threads** (`limits.threadMessages`, off by default, 20 a task) refuses a task's messages
-past that many. Analytics: `thread_messaged` (`fromApp`, `toApp`, `cant_hold`, `app_rule`, `local_rule`), `cross_domain_message`.
+No count caps a task's messages (the cap `threadMessages` went in 2.65.0): thread ⇄ thread is a conversation, and a
+chain of them meets only the bot's **Limit conversation rounds** (off by default, `team::limit::rounds`), beside the
+guidance in the side session's prompt. Analytics: `thread_messaged` (`fromApp`, `toApp`, `cant_hold`, `app_rule`, `local_rule`), `cross_domain_message`.
 
 When to talk is in the prompts: the chat queues two tasks that will change the same code (`after`), or says in each
 brief what the other is doing; a thread tells the others only when it changed something they must follow. Claude

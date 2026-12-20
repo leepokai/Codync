@@ -81,7 +81,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "message_bot",
-            "description": "Send a self-contained request to another Codync bot and return as soon as it is queued, or answer one it sent you (replyTo). A request appears in your two bots' conversation, which the user can read and write in. The recipient works with its own tools, folder and permissions; its reply (or why it couldn't finish) comes back to you later as a new turn where you asked, with replies that arrive while you are busy taken together. Don't wait or poll for it. In a conversation, anything you send its other side counts as your reply to its open request. If the user set a limit on your requests waiting for their recipients to start them, or on bot-to-bot rounds, a request past it is refused. Stopping you does not cancel accepted requests; stopping the conversation does, and you hear so. After a host restart a request that hadn't started is sent again, and one that was running comes back as failed unless its threads still run (check its partial work before asking again); a request to a coding agent's session (it reads its mail itself) isn't sent again: it ends, the letter stays in that session's inbox, and an answer after the restart reaches you as a new request.",
+            "description": "Send a self-contained request to another Codync bot and return as soon as it is queued, or answer one it sent you (replyTo). A request appears in your two bots' conversation, which the user can read and write in. The recipient works with its own tools, folder and permissions; its reply (or why it couldn't finish) comes back to you later as a new turn where you asked, with replies that arrive while you are busy taken together. Don't wait or poll for it. In a conversation, anything you send its other side counts as your reply to its open request. Each message starts a turn on the other side: ask only what you can't go on without, in one message, and send no thanks, acknowledgements or progress notes. A brake the user turned on (requests waiting to start, rounds of a chain) can refuse one: then tell the user where things stand. Stopping you does not cancel accepted requests; stopping the conversation does, and you hear so. After a host restart a request that hadn't started is sent again, and one that was running comes back as failed unless its threads still run (check its partial work before asking again); a request to a coding agent's session (it reads its mail itself) isn't sent again: it ends, the letter stays in that session's inbox, and an answer after the restart reaches you as a new request.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -706,15 +706,16 @@ pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args
         }
         "message_bot" => {
             let (to, message) = message_args(args)?;
-            let here = names_bot(hub, to);
-            if !here && hub.ceilings.carried(turn).is_ceiling() {
-                bail!(
-                    "the user's access rules hold this turn to a lower level: it may message only this computer's bots, \
-                     since a message to another computer doesn't carry the level"
-                );
-            }
             // A mailbox here: a cloud assistant's or a coding agent's session's.
             if let Some(mailbox) = cloud_mail::mailbox_named(hub, to)? {
+                // Codync can't hold that session to a level, so a held turn's words don't go to it (another computer's
+                // network refuses such a letter the same way).
+                if hub.ceilings.carried(turn).is_ceiling() {
+                    bail!(
+                        "the user's access rules hold this turn to a lower level, and {to} can't be held to it: \
+                         nothing was sent"
+                    );
+                }
                 let source = visible_bot(hub, from)?;
                 return if mailbox.kind == AgentKind::Cloud {
                     cloud_mail::from_bot(hub, &source, turn, &mailbox, message)
@@ -805,7 +806,8 @@ fn check_message(message: &str) -> Result<()> {
 }
 
 /// Takes `source`'s place for a request from `turn`'s running turn to `target` (none: a bot or session elsewhere,
-/// whose usage this computer doesn't read), or pauses a chain without the user near the usage limit.
+/// whose usage this computer doesn't read), or pauses a chain without the user near the usage limit, or refuses one
+/// past the recipient's brake on rounds (`limit::rounds`).
 fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>) -> Result<u8> {
     let hops = limit::brake(hub, &source.id, turn, limit::Via::Message, std::iter::once(source).chain(target))
         .map_err(|why| anyhow!(why))?;
@@ -824,15 +826,10 @@ fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>
         })?
         // The chain's hops so far, also when they came through work (`limit::hops`).
         .max(hops.saturating_add(1));
-    if let Some(max) = source.limits.count(crate::store::LimitKey::BotRounds)
-        && usize::from(hops) > max
-    {
+    // A bot elsewhere holds its own brake on rounds, on the computer that takes the letter (`remote::requested`).
+    if let Some(Err(why)) = target.map(|target| limit::rounds(hub, target, hops)) {
         hub.team.release_message(&source.id);
-        let properties = Map::from_iter([("limit".into(), json!(max))]);
-        analytics::capture(hub, Event::BotRoundsLimited, properties);
-        bail!(
-            "this chain of bot messages already went {max} rounds, your limit in the bot's settings (Limit bot-to-bot rounds): tell your user where things stand and end your turn"
-        );
+        bail!(why);
     }
     let properties = Map::from_iter([("hops".into(), json!(hops)), ("agent".into(), json!(source.backend))]);
     analytics::capture(hub, Event::BotMessageSent, properties);
@@ -963,7 +960,13 @@ pub fn tell_thread(
     told: ThreadTold<'_>,
 ) -> Result<String> {
     let asker = thread_reply::asking(hub, &from.id).ok_or_else(|| anyhow!("only a working thread tells another"))?;
-    let hops = hub.team.reserve_message_in(&bot.id, &from.id, None)?;
+    // The chain's hops so far, also when they came through work, as `reserve` counts them.
+    let through_work = limit::hops(hub, &from.id).saturating_add(1);
+    let hops = hub.team.reserve_message_in(&bot.id, &from.id, None)?.max(through_work);
+    if let Err(why) = limit::rounds(hub, to, hops) {
+        hub.team.release_message(&bot.id);
+        bail!(why);
+    }
     let id = uuid::Uuid::new_v4().to_string();
     let back = Back::Local { sender: bot.id.clone(), origin: None, asker: Some(asker.clone()) };
     let mut lifetime = MessageLifetime::new(hub, &id, told.text, back, &told.name, hops);

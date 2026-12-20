@@ -1510,21 +1510,27 @@ fn restart_closes_the_notices_an_older_host_left_open() {
     assert!(store.open_requests().unwrap().is_empty());
 }
 
-/// Past the limit the user set, a chain of messages between bots stops; the user's own turn starts a new one.
+/// Past the limit the user set on the bot a chain reaches, it stops there; the sender's own setting doesn't stop what
+/// it sends, and the user's own turn starts a new chain.
 #[test]
-fn a_chain_stops_at_the_bot_rounds_limit() {
-    let limits = json!({"botRounds": {"on": true, "at": 4}});
-    let source: BotConfig =
-        serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode", "limits": limits})).unwrap();
+fn a_chain_stops_at_the_receiving_bots_conversation_rounds() {
+    let bot = |id: &str, limits: Value| -> BotConfig {
+        serde_json::from_value(json!({"id": id, "name": id.to_uppercase(), "backend": "opencode", "limits": limits}))
+            .unwrap()
+    };
+    let limited = json!({"conversationRounds": {"on": true, "at": 4}});
+    let (source, free, careful) = (bot("b", limited.clone()), bot("f", json!({})), bot("c", limited));
     let sent = analytics::tests::queued(|hub| {
         hub.team.start_turn("b", 3);
-        assert_eq!(reserve(hub, &source, "b", None).unwrap(), 4);
+        assert_eq!(reserve(hub, &source, "b", Some(&careful)).unwrap(), 4);
         hub.team.start_turn("b", 4);
-        let refusal = reserve(hub, &source, "b", None).unwrap_err().to_string();
-        assert!(refusal.contains("4 rounds"), "{refusal}");
+        let refusal = reserve(hub, &source, "b", Some(&careful)).unwrap_err().to_string();
+        assert!(refusal.contains("4 rounds") && refusal.contains("the most C takes"), "{refusal}");
         assert_eq!(hub.team.0.locked().messages, 1, "the refused one holds no place");
+        assert_eq!(reserve(hub, &source, "b", Some(&free)).unwrap(), 5, "the sender's own limit doesn't stop it");
+        assert_eq!(reserve(hub, &source, "b", None).unwrap(), 5, "a bot elsewhere checks its own");
     });
-    assert_eq!(sent.iter().filter(|e| e["event"] == "bot_rounds_limited").count(), 1, "{sent:?}");
+    assert_eq!(sent.iter().filter(|e| e["event"] == "conversation_rounds_limited").count(), 1, "{sent:?}");
 }
 
 #[test]

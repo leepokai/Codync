@@ -106,9 +106,8 @@ only what changed; `hub::validate` refuses a number off its scale (min to max in
 | --- | --- | --- | --- | --- | --- |
 | **Hold background work near usage limit** (`backgroundNearLimit`) | bot | off, 75%; 50–95% by 5 | Dreaming, the lead's scheduled check-ins and the watchdog's wake-ups spending the last of the plan: past the percent they wait for a later turn | `usage::background_waits`: `memory::dream`, `lead::check_in_waits`, `work::watch` (`Skip::NearLimit`) | `background_waited` (`work`: `dream`, `check_in`); `watchdog_flagged` `reason: near_limit` |
 | **Limit waiting requests to bots** (`waitingRequests`) | bot | off, 16; 4–100 by 4 | A bot queuing requests to other bots without end: `message_bot` is refused while this many of its requests wait to start (a running one no longer counts) | `team::requests::reserve_message_in` (`Full`) | `bot_message_queue_full` |
-| **Limit bot-to-bot rounds** (`botRounds`) | bot | off, 8; 2–50 by 2 | Two bots answering each other without end: `message_bot` is refused once its chain has gone this many rounds without the user | `team::reserve` | `bot_rounds_limited` (`limit`) |
+| **Limit conversation rounds** (`conversationRounds`) | bot | off, 8; 2–50 by 2 | A chain of messages going on without end, in any conversation: bot ⇄ bot here and with other computers, bot ⇄ thread (`add_task`, an ended thread told to go on) and thread ⇄ thread. A message that would reach the bot (or one of its threads) past this many handoffs without the user is refused; the setting of the bot a chain reaches holds, on its own computer (a letter from elsewhere is refused there, and its sender hears why) | `team::limit::rounds`: `team::reserve`, `team::tell_thread`, `work::next_hop`, `team::remote::requested` | `conversation_rounds_limited` (`limit`) |
 | **Limit waiting tasks** (`waitingTasks`) | bot | off, 20; 5–100 by 5 | A box filling without end: `add_task` is refused while this many tasks wait (routine runs are always added) | `work::tools::place_task` | `work_added` `outcome: full` |
-| **Limit messages between threads** (`threadMessages`) | bot | off, 20; 5–100 by 5 | Two threads writing back and forth without end: a task's `tell_thread` to [another thread](work.md#threads-talking-to-each-other) is refused once it sent this many | `work::peer` | `thread_messaged` `error: limit` |
 | **Limit follow-ups in a row** (`followUpChain`) | bot | off, 24; 4–100 by 4 | A watch that never ends: the next follow-up set from a follow-up's turn, past this many in a row with no word from the user, is refused and the bot asks the user | `routines::follow_up` | `follow_up_set` `outcome: chain` |
 | **Limit waiting follow-ups** (`waitingFollowUps`) | bot | off, 10; 2–50 by 2 | `follow_up` is refused while this many of the bot's wait | `routines::follow_up` | `follow_up_set` `outcome: limit` |
 | **Limit queued routine runs** (`routineQueue`) | bot | off, 16; 4–100 by 4 | A routine piling up runs: a delivery or retry is refused (`409`, the cloud queue retries) while this many of its runs wait to start | `routines::queue_cap`, `busy` | `routine_webhook_refused` `reason: busy` |
@@ -138,11 +137,18 @@ These protect the computer or a protocol, not the user's usage, so they stay con
 | --- | --- | --- |
 | Runs queued per routine, 1000 | `routines::HARD_QUEUED` | Anyone with a routine's public webhook URL can deliver: with **Limit queued routine runs** off, this keeps a flood from filling the disk. No app shows it; normal use never reaches it. |
 | Letters kept per session, 100 | `network::sessions::MAIL_MAX` | Mail from other computers is outside input; the oldest is dropped. |
-| Handoffs across computers, 8 | `codync-network` `guard::MAX_HOPS` | Every peer enforces it, so a setting on one computer can't lift it. |
 | Cloud assistant requests and threads, 16 and 8 | `team::assistant::MAX_RUNNING`, `control::threads::MAX_LIVE` | Server-side resources. |
 
+How many times agents talk is otherwise prompt guidance, not a limit: a side session's prompt asks it to ask only what
+it can't go on without, answer in one message, send no thanks, acknowledgements or progress notes, and stop once it
+has what it needs (`chat::group` `GUIDANCE`; [round limits](../plans/conversations.md#round-limits)). The network's 8
+handoffs between computers (`guard::MAX_HOPS`) and the cap on a thread's messages to its siblings (`threadMessages`)
+are gone: **Limit conversation rounds** covers both, opt-in. A computer from before 2.65.0 still refuses a letter past
+8 handoffs until it updates.
+
 Other input from outside this computer doesn't reach the brakes' queues: a bot working on another computer's text is
-under its network rule's ceiling (`team::ceilings`), which refuses `message_bot`, `add_task` and `follow_up`. The
+under its network rule's ceiling (`team::ceilings`), which refuses `add_task` and `follow_up`; its `message_bot`
+carries the level on ([ceilings](codync-network.md#ceilings-auto-and-ask)). The
 host-wide cap of 64 waiting bot requests is gone: only this computer's own bots fill that queue, and each one's
 **Limit waiting requests to bots** covers it. A thread's header ring still turns amber past 75% (`usage::ring`'s
 `NEAR_PERCENT`): a look, not a brake.

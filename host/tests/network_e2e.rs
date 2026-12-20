@@ -511,15 +511,62 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     let in_chat = chat["entries"].as_array().expect("entries").iter().any(relayed("Relayed: reply: third"));
     assert!(!in_chat, "the private chat never reads a held answer");
 
-    // That side session messages only this computer's bots: a letter to another computer doesn't carry its level.
+    // That side session may message the desk too, whose rule for the laptop is `allow`: the letter carries the level
+    // the side session is held to, so the reviewer's side session there is held to Ask all the same, in a conversation
+    // of its own floored at it (docs/plans/conversations.md#sending-on-from-a-held-side-session).
+    // The reviewer hands the chain back to the lead's side session, which sends the desk a request needing approval.
+    let carried = r#"{"target":"reviewer@desk","message":"PERMISSION carried"}"#;
     std::fs::write(common::folder(&desk.home, "Reviewer").join("handoff.json"), r#"{"target":"lead@laptop"}"#).unwrap();
-    std::fs::write(common::folder(&laptop.home, "Lead").join("handoff.json"), r#"{"target":"reviewer@desk"}"#).unwrap();
+    std::fs::write(common::folder(&laptop.home, "Lead").join("handoff.json"), carried).unwrap();
+    let before = switched(&desk, "Reviewer").len();
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk CHAIN"})).await;
-    let stopped = laptop
-        .wait_for(&talk, |e| is_final(e) && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Chain stopped")))
-        .await;
-    let text = stopped["data"]["text"].as_str().unwrap();
-    assert!(text.contains("may message only this computer's bots"), "{text}");
+    let card = desk.card().await;
+    assert_eq!(switched(&desk, "Reviewer")[before..], ["default"], "held to asking, though the rule is allow");
+    let sync = common::snapshot(&desk.base, &desk.token).await;
+    let floored = sync["bots"].as_array().expect("bots").iter().find(|b| b["id"] == card["botId"]).cloned();
+    assert_eq!(floored.expect("the conversation")["conversation"]["floor"], "ask");
+    desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    laptop.wait_for(&talk, relayed("Relayed: reply: PERMISSION carried")).await;
+}
+
+/// A chain between computers is no longer capped at 8 handoffs: past them, the laptop's lead still reaches the desk.
+/// Only the receiving bot's own brake on rounds (Limit conversation rounds, off by default) stops it, there.
+#[tokio::test]
+async fn a_chain_past_eight_handoffs_reaches_another_computer_until_its_bots_rounds_stop_it() {
+    let (desk, laptop, reviewer, lead) = two_computers().await;
+    let helper = laptop.bot("Helper").await;
+    let handoff = |host: &Host, bot: &str, to: Value| {
+        std::fs::write(common::folder(&host.home, bot).join("handoff.json"), to.to_string()).expect("write handoff");
+    };
+    let prompts = |host: &Host, bot: &str| {
+        std::fs::read_to_string(common::folder(&host.home, bot).join("prompts.jsonl")).unwrap_or_default()
+    };
+    // Lead and Helper pass a chain back and forth on the laptop, well past 8 handoffs, then Lead hands it to the desk.
+    let deep = async |message: &str| {
+        handoff(&laptop, "Lead", json!({"target": helper}));
+        handoff(&laptop, "Helper", json!({"target": lead}));
+        let start = prompts(&laptop, "Lead").lines().count();
+        laptop.call("send", json!({"botId": lead, "text": "CHAIN"})).await;
+        let past = async || prompts(&laptop, "Lead").lines().count() >= start + 12;
+        common::eventually("the chain went past 8 handoffs", Duration::from_mins(1), past).await;
+        handoff(&laptop, "Lead", json!({"target": "reviewer@desk", "message": message}));
+    };
+    deep("deep one").await;
+    let reached = async || prompts(&desk, "Reviewer").contains("deep one");
+    common::eventually("the desk took the deep chain", Duration::from_mins(1), reached).await;
+
+    // With the reviewer's brake on rounds on, the desk refuses the chain reaching it, with the reason.
+    desk.call("updateBot", json!({"id": reviewer, "limits": {"conversationRounds": {"on": true, "at": 4}}})).await;
+    deep("deep two").await;
+    let refused =
+        async || {
+            let sync = common::snapshot(&laptop.base, &laptop.token).await;
+            sync["entries"].as_array().expect("entries").iter().any(|e| {
+                e["data"]["request"]["detail"].as_str().is_some_and(|d| d.contains("Limit conversation rounds"))
+            })
+        };
+    common::eventually("the desk refused the chain past its rounds", Duration::from_mins(1), refused).await;
+    assert!(!prompts(&desk, "Reviewer").contains("deep two"), "the reviewer never took it");
 }
 
 /// Every turn of a conversation with a computer under `ask` is held, the user's own words there included, at the rule

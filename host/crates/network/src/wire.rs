@@ -1,6 +1,7 @@
 //! What computers say to each other: one JSON request and one JSON answer per QUIC stream.
 
 use crate::roster::Roster;
+use crate::rules::Access;
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -124,10 +125,31 @@ pub struct Envelope {
     #[serde(default)]
     pub meta: Option<Value>,
     pub sent_at: u64,
+    /// The level the sending agent's turn was held to ([`Letter::level`](crate::Letter::level)); left out at `allow`.
+    #[serde(default, skip_serializing_if = "Access::is_allow")]
+    pub level: Access,
 }
 
 fn yes() -> bool {
     true
+}
+
+/// The agents a computer offers, as it says so in a hello.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Offer {
+    pub agents: Vec<Agent>,
+    /// Which of that computer's offers this is: two hellos at once can arrive the other way round, and the older one
+    /// must not undo the newer. None from a computer whose version doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edition: Option<Edition>,
+}
+
+/// The `count`th offer a node made since it started; `run` names that start, as a restarted node counts from the
+/// beginning again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edition {
+    pub run: String,
+    pub count: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -142,9 +164,16 @@ pub enum Request {
     /// Swap copies of the roster and the agents on offer.
     Hello {
         roster: Roster,
-        agents: Vec<Agent>,
+        #[serde(flatten)]
+        offer: Offer,
     },
     Deliver {
+        envelope: Envelope,
+    },
+    /// A letter that carries a level (`Envelope::level` `auto` or `ask`). A request of its own so that a computer from
+    /// before levels travelled, which can't read it, never takes such a letter as if it were free: it answers nothing,
+    /// so the letter waits for it like for a computer that is away, until it updates (or a day passes).
+    DeliverHeld {
         envelope: Envelope,
     },
     /// A call: the stream stays open and the answer comes as frames (`Started`, then `Chunk`s, then `Done` or
@@ -159,6 +188,13 @@ pub enum Request {
     Cancel {
         id: String,
     },
+}
+
+impl Request {
+    /// How `envelope` goes: held when it carries a level.
+    pub fn deliver(envelope: Envelope) -> Self {
+        if envelope.level.is_ceiling() { Self::DeliverHeld { envelope } } else { Self::Deliver { envelope } }
+    }
 }
 
 /// Who on the calling computer makes a call: what that computer says, which the called one can't check.
@@ -179,7 +215,8 @@ pub enum Response {
     },
     Hello {
         roster: Roster,
-        agents: Vec<Agent>,
+        #[serde(flatten)]
+        offer: Offer,
     },
     Stored,
     Refused {
@@ -356,6 +393,30 @@ pub fn check(envelope: &Envelope) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// A letter that carries a level goes as a request of its own, which a computer from before levels travelled can't
+    /// read (so it never takes the letter unheld); a free one goes as before, without the field.
+    #[test]
+    fn a_held_letter_is_a_request_older_computers_cant_read() {
+        #[derive(Deserialize)]
+        #[serde(tag = "type", rename_all = "camelCase")]
+        #[expect(dead_code, reason = "only whether it reads matters")]
+        enum Older {
+            Deliver { envelope: Value },
+        }
+        let letter =
+            |level| crate::Letter::new("lead", "reviewer@desk".parse().expect("an address"), "hi").level(level).seal(0);
+        let free = serde_json::to_value(Request::deliver(letter(Access::Allow))).expect("serializes");
+        assert_eq!(free["type"], "deliver");
+        assert!(free["envelope"].get("level").is_none(), "{free}");
+        assert!(serde_json::from_value::<Older>(free).is_ok());
+        let held = serde_json::to_value(Request::deliver(letter(Access::Ask))).expect("serializes");
+        assert_eq!(
+            (&held["type"], &held["envelope"]["level"]),
+            (&serde_json::json!("deliverHeld"), &serde_json::json!("ask"))
+        );
+        assert!(serde_json::from_value::<Older>(held).is_err(), "an older computer can't read it");
+    }
+
     #[test]
     fn a_letters_id_and_addresses_have_bounds() {
         let letter = |id: &str, from: String| Envelope {
@@ -368,6 +429,7 @@ mod tests {
             hops: 0,
             meta: None,
             sent_at: 0,
+            level: Access::Allow,
         };
         assert!(check(&letter(&random_hex(12), "agent-lead".into())).is_ok());
         assert!(check(&letter(&random_hex(12), "x".repeat(1 << 20))).is_err());

@@ -3253,6 +3253,21 @@ async fn a_thread_asks_another_thread_waits_and_goes_on_with_its_answer() {
     release(&host, &bot, "late");
 }
 
+/// Thread ⇄ thread is a conversation: no cap on a task's messages to its siblings is left (a saved `threadMessages` is
+/// dropped), and the bot's one brake on rounds (`conversationRounds`, off by default) is what a chain of them meets.
+#[tokio::test]
+async fn threads_have_no_message_cap_left_and_the_bot_keeps_one_brake_on_rounds() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    let row = |snapshot: &Value| snapshot["bots"].as_array().unwrap().iter().find(|b| b["id"] == bot).cloned().unwrap();
+    assert_eq!(row(&host.snapshot().await)["limits"]["conversationRounds"], json!({"on": false, "at": 8}));
+    let limits = json!({"threadMessages": {"on": true, "at": 5}, "conversationRounds": {"on": true, "at": 20}});
+    host.call("updateBot", json!({"id": bot, "limits": limits})).await;
+    let limits = row(&host.snapshot().await)["limits"].clone();
+    assert!(limits.get("threadMessages").is_none() && limits.get("botRounds").is_none(), "{limits}");
+    assert_eq!(limits["conversationRounds"], json!({"on": true, "at": 20}));
+}
+
 /// The thread told is stopped before its side session answered: the teller stops waiting, hearing that no answer comes,
 /// and the side session stops with it.
 #[tokio::test]

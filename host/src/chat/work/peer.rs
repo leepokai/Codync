@@ -19,7 +19,7 @@ use crate::access::{self, Level};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use crate::store::{BotConfig, EntryKind, Lane, LimitKey};
+use crate::store::{BotConfig, EntryKind, Lane};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
 use serde_json::{Value, json};
@@ -208,17 +208,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<String> {
 /// (`team::tell_thread`), off the box's lock, which the request's end takes. So the task told may end in between: what
 /// it left unanswered as it ended didn't hold this one yet, which goes unanswered now.
 fn hand_over(hub: &Arc<Hub>, owner: &BotConfig, me: &BotConfig, text: &str, checked: &Checked) -> Result<()> {
-    let told = team_told(text, checked);
-    let entry = crate::chat::team::tell_thread(hub, owner, me, &checked.to, told);
-    entry.inspect_err(|_| {
-        // Not sent: it counts for nothing.
-        let _ = tasks::change(hub, &owner.id, |tasks| {
-            if let Some(sender) = tasks::of_thread_mut(tasks, &me.id) {
-                sender.messaged = sender.messaged.saturating_sub(1);
-            }
-            Ok(())
-        });
-    })?;
+    crate::chat::team::tell_thread(hub, owner, me, &checked.to, team_told(text, checked))?;
     let lane = Lane::main(&checked.to.id);
     if hub.add_entry(&lane, EntryKind::User, hub.store.max_turn(&checked.to.id) + 1, &checked.shown).is_none() {
         tracing::warn!(thread = %checked.to.id, "couldn't show a sibling's message in its thread");
@@ -235,14 +225,13 @@ fn team_told<'a>(text: &'a str, checked: &Checked) -> crate::chat::team::ThreadT
 }
 
 /// Whether thread `me` of `owner` may tell the task `id` of its box `tasks` `text`, under this computer's rules: what
-/// the message is then. Counts it against the sender's limit.
+/// the message is then.
 fn check(hub: &Hub, owner: &BotConfig, me: &BotConfig, tasks: &mut [Task], id: &str, text: &str) -> Result<Checked> {
     let refused = |category, why: String| Refused::error(category, why);
     // Its own app's words count too: what the app held to Ask (`accessLimit`) must not go on at Allow.
     let (held, carried) = (hub.ceilings.passes_on(&me.id), hub.ceilings.carried(&me.id));
     let sender = mine(owner, tasks, &me.id)?;
     let (sender_id, sender_by) = (sender.id.clone(), sender.started_by.clone());
-    let sent = sender.messaged;
     let Some(target) = tasks.iter().find(|t| t.id == id) else {
         return Err(refused("unknown", "no working thread has that id: work_status lists them".into()));
     };
@@ -268,7 +257,7 @@ fn check(hub: &Hub, owner: &BotConfig, me: &BotConfig, tasks: &mut [Task], id: &
         return Err(refused("denied", why));
     }
     let reach = Reach { owner, sender: &sender_id };
-    check_target(target, &reach, &target_label, sent, owner.limits.cap(LimitKey::ThreadMessages))?;
+    check_target(target, &reach, &target_label)?;
     let to = thread_of(&hub.store, target)?;
     let mut from = named(hub, target, sender);
     let exchange = overlap::exchange(hub, &sender_id, id);
@@ -303,9 +292,6 @@ fn check(hub: &Hub, owner: &BotConfig, me: &BotConfig, tasks: &mut [Task], id: &
     let lead = lead(&shown[FROM], exchange, text, held);
     let name = visible_title(hub, sender, target);
     msg_level::record_cross_domain(hub, sender_by.as_ref(), target_by.as_ref(), "tell", Level::of(level), "sent");
-    if let Some(sender) = tasks.iter_mut().find(|t| t.id == sender_id) {
-        sender.messaged += 1;
-    }
     Ok(Checked { to, level, shown, lead, name })
 }
 
@@ -349,8 +335,8 @@ fn visible_label(hub: &Hub, viewer: &Task, target: &Task) -> String {
     if sees_title(hub, viewer, target) { format!("\"{}\"", target.title) } else { format!("thread {}", target.id) }
 }
 
-/// Whether `target` takes a message from `from`, which sent `sent` so far, at most `most`.
-fn check_target(target: &Task, from: &Reach, label: &str, sent: u32, most: Option<u32>) -> Result<()> {
+/// Whether `target` takes a message from `from`.
+fn check_target(target: &Task, from: &Reach, label: &str) -> Result<()> {
     let refused = |category, why: String| Err(Refused::error(category, why));
     if target.id == from.sender {
         return refused("self", "that is your own thread".into());
@@ -366,13 +352,6 @@ fn check_target(target: &Task, from: &Reach, label: &str, sent: u32, most: Optio
     };
     if let Some((category, how)) = gone {
         return refused(category, format!("{label} {how}: nothing was sent"));
-    }
-    if let Some(most) = most.filter(|most| sent >= *most) {
-        let why = format!(
-            "this task has sent {most} messages to other threads, the most the user allows (Settings, Limits): \
-             nothing was sent"
-        );
-        return refused("limit", why);
     }
     Ok(())
 }
@@ -453,7 +432,7 @@ mod tests {
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::team::control::access::Scope;
     use crate::chat::team::control::clients;
-    use crate::store::Limit;
+    use crate::store::{Limit, LimitKey};
 
     /// `b1` with three threads at work, one task done, one waiting, a thread the user started, one an app started at
     /// Ask, a routine's run and a plan thread. Its threads run in a mode picked for them (Allow) unless `owner` has
@@ -763,7 +742,6 @@ mod tests {
         call("thread-e", STATUS, json!({})).await.expect("its siblings listed");
         let sent = call("thread-e", TELL, json!({"thread": "a", "text": "hi"})).await.expect_err("no actor here");
         assert!(sent.to_string().contains("isn't running"), "it got past the ceiling: {sent:#}");
-        assert_eq!(tasks::load(&hub.store, "b1").iter().find(|t| t.id == "e").expect("e").messaged, 0, "unsent");
         hub.ceilings.set("b1", Access::Ask);
         let chat = call("b1", TELL, json!({"thread": "a", "text": "hi"})).await.expect_err("held");
         assert!(chat.downcast_ref::<Refused>().is_none(), "{chat:#}");
@@ -783,16 +761,33 @@ mod tests {
         assert!(plain.shown[FROM].get("overlap").is_none());
     }
 
+    /// Thread ⇄ thread is a conversation: no count of a task's messages caps it (only the bot's brake on rounds,
+    /// `team::limit::rounds`, which a chain reaching it checks).
     #[tokio::test]
-    async fn the_users_limit_counts_each_tasks_messages() {
-        let mut owner = bot("b1", "Mika", "/tmp");
-        owner.limits.set(LimitKey::ThreadMessages, Limit { on: true, at: 5 });
-        let hub = boxed(&owner);
-        for _ in 0..5 {
-            say(&hub, "thread-1", "b").expect("within the limit");
+    async fn a_thread_messages_its_siblings_with_no_cap_on_how_many() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        for _ in 0..30 {
+            say(&hub, "thread-1", "b").expect("no cap");
         }
-        assert_eq!(refusal(say(&hub, "thread-1", "b")), "limit");
-        say(&hub, "thread-3", "b").expect("each task has its own count");
+    }
+
+    /// The brake on rounds counts the handoffs a thread's task came with, which its turn doesn't know of.
+    #[tokio::test]
+    async fn a_message_to_a_sibling_counts_the_rounds_its_task_came_with() {
+        let mut owner = bot("b1", "Mika", "/tmp");
+        owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
+        let hub = boxed(&owner);
+        let _told = hub.attach_bot_for_test("thread-2");
+        hub.team.start_turn("thread-1", 0);
+        let send = || {
+            let checked = say(&hub, "thread-1", "b").expect("the rules let it");
+            hand_over(&hub, &config(&hub, "b1"), &config(&hub, "thread-1"), "hi", &checked)
+        };
+        hub.work.carry("thread-1", 3);
+        send().expect("the fourth round");
+        hub.work.carry("thread-1", 4);
+        let refusal = send().expect_err("past the brake").to_string();
+        assert!(refusal.contains("4 rounds"), "{refusal}");
     }
 
     #[tokio::test]

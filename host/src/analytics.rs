@@ -15,6 +15,7 @@ use std::time::{Duration, SystemTime};
 use tokio::sync::{mpsc, oneshot};
 
 mod dream;
+mod dream_failure;
 pub mod errors;
 mod event;
 mod lifecycle;
@@ -28,10 +29,8 @@ mod session;
 mod side;
 mod turns;
 
-pub use dream::{
-    dream_failed, dream_ran, failure as failure_category, memory_edited, memory_imported, memory_tool,
-    refusal as memory_refusal,
-};
+pub use dream::{dream_failed, dream_ran, memory_edited, memory_imported, memory_tool, refusal as memory_refusal};
+pub use dream_failure::why_failed as dream_why_failed;
 pub use event::Event;
 #[cfg(any(target_os = "linux", test))]
 pub use lifecycle::computer_use_turned_off;

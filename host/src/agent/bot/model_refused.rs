@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 /// The model a session was put on.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Picked {
+pub(crate) enum Picked {
     /// The bot's own (or none was set).
     Own,
     /// The agent's default, the bot's `model` being one the agent no longer lists.
@@ -22,7 +22,7 @@ pub(super) enum Picked {
 
 /// [`select_model`]; where `may_drop` and the agent refused the bot's model because it no longer lists it, the
 /// session stays on the agent's default model, without the refused model's options.
-pub(super) async fn select_or_default(
+pub(crate) async fn select_or_default(
     acp: &Acp,
     res: &Value,
     sid: &str,

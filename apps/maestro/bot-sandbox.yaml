@@ -22,10 +22,12 @@ onFlowComplete:
 - tapOn: ${output.bot.name}
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"
+# To the heading under the choices, not centered: a centering swipe can leave the choices under the sheet's tabs, where
+# a tap picks a tab instead.
 - scrollUntilVisible:
-    element: "Codync sandbox.*"
-    centerElement: true
+    element: "Threads outside apps start here"
     timeout: 60000
+- assertVisible: "Codync sandbox.*"
 - assertVisible: ".*Can change every file your account can.*"
 - takeScreenshot: bot-sandbox-off
 - runFlow:

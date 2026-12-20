@@ -7,7 +7,7 @@ import { sandbox } from './sandbox.ts'
 // (`CODYNC_REFUSE_REAL_AGENTS`, set by tools/dev.mjs --cdp; host/crates/agent/src/real_agents.rs), one
 // `<agent>\t<what>` line each. This reporter fails the run, naming the spec that caused each one: a spec starts only the
 // scripted agents, never a real agent (docs/guides/test-stack.md#agents-on-this-computer).
-export const REFUSED_FILE = 'refused-real-agents.log'
+const REFUSED_FILE = 'refused-real-agents.log'
 
 type Refusal = { spec: string; lines: string[] }
 

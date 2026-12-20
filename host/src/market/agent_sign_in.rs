@@ -70,8 +70,7 @@ pub fn ask_before_first_message(hub: &Arc<Hub>, cfg: &BotConfig) {
 
 /// A new bot's sign-in check didn't run `backend` for `reason` (`sign_in_check_skipped`).
 fn check_skipped(hub: &Hub, backend: &str, reason: &str) {
-    let props =
-        serde_json::Map::from_iter([("agent".to_owned(), json!(backend)), ("reason".to_owned(), json!(reason))]);
+    let props = serde_json::Map::from_iter([("agent".into(), json!(backend)), ("reason".into(), json!(reason))]);
     analytics::capture(hub, Event::SignInCheckSkipped, props);
 }
 

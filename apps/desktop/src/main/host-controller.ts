@@ -327,6 +327,9 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
     await this.verifyBinary(bin)
     const result = await run(bin, ['stop'])
     if (result.status !== 0) throw new Error(result.output || 'The old host could not be stopped.')
+    // It no longer answers: what waits for it (`hostAttached`, such as an install failure's `app_update_failed`)
+    // waits until it runs again instead of calling a stopped host.
+    this.setLocal(null)
   }
 
   resumeAfterCancelledUpdate() {

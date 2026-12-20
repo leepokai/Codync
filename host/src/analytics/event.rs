@@ -286,8 +286,8 @@ pub enum Event {
     /// for it instead of trying again: `agent`, `probe` (a fire let through to look again that failed the same way)
     /// and the run's `attempt`.
     RoutineWaitingForSetup,
-    /// A routine waiting for its agent runs again (`via`: `signed_in`, `answered`, `user`, `agent_changed`), after
-    /// `hours`, having skipped `skipped` scheduled fires.
+    /// A routine waiting for its agent runs again (`via`: `signed_in`, `answered`, `user`, `installed`,
+    /// `agent_changed`), after `hours`, having skipped `skipped` scheduled fires.
     RoutineSetupResumed,
     /// A script workflow's run failed because its `workflow-script` child gave no reply (`reason`:
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child

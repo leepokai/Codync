@@ -166,14 +166,11 @@ impl Routines {
     pub fn needs_setup(&self, store: &crate::store::Store, run: &str, need: Need) -> bool {
         let noted = self.change(store, |s| {
             let Some(r) = s.runs.iter_mut().find(|r| r.id == run && r.status.active()) else { return Ok(false) };
-            let routine = r.routine_id.clone();
-            let asked = s.routines.iter().any(|r| {
-                r.id == routine
-                    && r.setup_wait.as_ref().is_some_and(|w| w.agent == need.agent && w.profile == need.profile)
+            let asked = s.routines.iter().any(|routine| {
+                routine.id == r.routine_id
+                    && routine.setup_wait.as_ref().is_some_and(|w| w.agent == need.agent && w.profile == need.profile)
             });
-            if let Some(r) = s.runs.iter_mut().find(|r| r.id == run) {
-                r.setup = Some(need);
-            }
+            r.setup = Some(need);
             Ok(asked)
         });
         noted.unwrap_or_else(|error| {
@@ -195,7 +192,7 @@ impl Routines {
         if !self.state.locked().routines.iter().any(|r| r.setup_wait.is_some() && matches(r)) {
             return;
         }
-        let ended = self.change(store, |s| Ok(resume(&mut s.routines, via, |r| matches(r))));
+        let ended = self.change(store, |s| Ok(resume(&mut s.routines, via, &matches)));
         match ended {
             Ok(ended) => self.resumed.locked().extend(ended),
             Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't resume routines waiting for setup"),

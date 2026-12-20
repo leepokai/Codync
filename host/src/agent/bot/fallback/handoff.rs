@@ -241,6 +241,12 @@ impl Actor {
         keep(&self.hub, &self.base.id, &Owed { line: None, change: Some(change), from, session, login, resume });
     }
 
+    /// A rebase into a new session (`rebase`, an agent with no compact command): the next message carries a recap of
+    /// the chat, kept across a host restart.
+    pub(in crate::agent::bot) fn owe_rebase(&mut self) {
+        self.owe_in_place(Change::Rebase, false);
+    }
+
     /// A rewind (`rewind`): the session was let go, so the next message carries a recap of the chat as it stands now,
     /// told as a rewind, on the agent the bot is on. Not from a session: its summary holds what was taken back.
     pub(in crate::agent::bot) fn owe_rewind(&mut self) {

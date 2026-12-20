@@ -101,6 +101,8 @@ pub struct TurnEnd<'a> {
     /// The bot's own chat: its session's cache TTL after the turn (`codync_mem::cache_ttl`), whose source says how it is
     /// known.
     pub cache: Option<codync_mem::cache_ttl::CacheTtl>,
+    /// The first turn after a rebase, on the cache that rebase ran on.
+    pub rebased: Option<codync_mem::compaction::Cache>,
 }
 
 /// `turn_finished`: the bot's agent, how the turn ended, why it failed, how long it ran, the ceiling a network
@@ -121,6 +123,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         adapter,
         turbo,
         cache,
+        rebased,
     } = turn;
     let failure = failure.map(failure_kind);
     let outcome = outcome_name(outcome, failure.map(|(kind, _)| kind));
@@ -136,6 +139,9 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         p["cache_ttl_source"] = ttl.source.as_str().into();
         p["cache_warm_minutes"] = (ttl.warm_for / 60_000).into();
         p["cache_cold_minutes"] = ttl.cold_after.map(|c| c / 60_000).into();
+    }
+    if let Some(rebased) = rebased {
+        p["rebased"] = rebased.as_str().into();
     }
     let held = hub.ceilings.held(&bot.id);
     let access = held.access();
@@ -426,6 +432,8 @@ pub enum Carried {
     CatchUp,
     /// A new session after the user rewound the chat: the conversation up to that point, told as its own.
     Rewind,
+    /// A new session Codync rebased the chat into, its agent having no compact command: the conversation so far.
+    Rebase,
 }
 
 /// `handoff_carried`: `agent` took over a bot's chat and was told `bytes` of it first (never the text).
@@ -564,28 +572,96 @@ pub fn work_started_late(hub: &Hub, count: usize) {
     capture(hub, Event::WorkStartedLate, p.as_object().cloned().unwrap_or_default());
 }
 
-/// How Codync summarizes a bot's chat (`context_compacted`'s `how`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CompactBy {
-    /// The agent's own command: Claude's and Codex's `/compact`, the one another agent lists.
-    Command,
-    /// A new conversation from a handoff, as the agent lists no command for it.
-    Rollover,
+/// `context_compacted`: a bot's agent summarized its chat by itself (mid-turn, at its context limit), under which of
+/// the user's thresholds. Codync's own compactions are `rebase`s.
+pub fn context_compacted(hub: &Hub, agent: &str, threshold: codync_mem::compaction::Threshold) {
+    let p = json!({"agent": agent, "threshold": threshold.kind()});
+    capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, at which of
-/// the user's thresholds, and how.
-pub fn context_compacted(
-    hub: &Hub,
-    agent: &str,
-    idle: bool,
-    threshold: codync_mem::compaction::Threshold,
-    how: CompactBy,
-) {
-    let when = if idle { "idle" } else { "turn_end" };
-    let p = json!({"agent": agent, "when": when, "threshold": threshold.kind(), "how": how});
-    capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
+/// What started a rebase, or made its condition hold (`rebase`'s `cause`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RebaseCause {
+    /// The user's own compaction (`/compact` typed or picked).
+    Manual,
+    /// *Summarize long chats* at a turn's end.
+    Threshold,
+    IdleTick,
+    TurnEnd,
+    BackgroundEnd,
+    ThreadEnd,
+    /// A warm patch was added (a change to the bot's settings or tools).
+    Patch,
+    /// The computer or the host woke up.
+    Wake,
+    /// A message came, which waits for the rebase.
+    Message,
+}
+
+/// How a rebase folded the conversation in (`rebase`'s `via`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RebaseVia {
+    /// The agent's own compact command, then a restart into the same session.
+    Compact,
+    /// A new session seeded with Codync's recap, where the agent has no compact command.
+    Fresh,
+}
+
+/// What kept a due rebase from running (`rebase`'s `held`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RebaseHeld {
+    /// A turn, or a card waiting on the user.
+    Turn,
+    Queue,
+    /// Work the agent runs detached.
+    Background,
+    /// One of the bot's threads works.
+    Threads,
+    /// An agent taken over from the last host waits to be replaced.
+    Adopted,
+}
+
+/// How a rebase came out (`rebase`'s `outcome`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RebaseOutcome {
+    Done,
+    Failed,
+    Skipped(RebaseHeld),
+}
+
+/// One rebase, as `rebase` reports it: never the patches' text.
+pub struct Rebase<'a> {
+    pub agent: &'a str,
+    pub cache: codync_mem::compaction::Cache,
+    pub cause: RebaseCause,
+    pub via: RebaseVia,
+    /// The warm patch kinds it folds in.
+    pub patches: &'a [crate::prompt::PatchKind],
+    /// The context was past the size alone rebases it for.
+    pub size: bool,
+    pub outcome: RebaseOutcome,
+}
+
+/// `rebase`: Codync rebased a bot's chat, or found it due and held.
+pub fn rebase(hub: &Hub, r: &Rebase<'_>) {
+    let mut reasons: Vec<&str> = r.patches.iter().map(AsRef::as_ref).collect();
+    if r.size {
+        reasons.push("size");
+    }
+    let outcome = match r.outcome {
+        RebaseOutcome::Done => "done",
+        RebaseOutcome::Failed => "failed",
+        RebaseOutcome::Skipped(_) => "skipped",
+    };
+    let mut p = json!({"agent": r.agent, "cache": r.cache.as_str(), "cause": r.cause, "via": r.via,
+        "reasons": reasons, "outcome": outcome});
+    if let RebaseOutcome::Skipped(held) = r.outcome {
+        p["held"] = json!(held);
+    }
+    capture(hub, Event::Rebase, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `context_rolled_over`: a full chat is offered a new conversation instead of another compaction, and what ruled that
@@ -607,6 +683,8 @@ pub fn context_rolled_over(
 pub enum CompactionFailure {
     /// The command's turn ended in an error.
     TurnFailed,
+    /// The command's turn was stopped (by the user, or the agent answered `cancelled`): nothing is rebased.
+    Cancelled,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
     Unconfirmed,
     /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.
@@ -882,6 +960,41 @@ mod tests {
     }
 
     #[test]
+    fn a_rebase_says_why_it_ran_and_what_held_one() {
+        use crate::LockExt as _;
+        use crate::chat::calls::context::tests::hub;
+        use codync_mem::compaction::Cache;
+        let hub = hub();
+        let patches = [crate::prompt::PatchKind::Connectors, crate::prompt::PatchKind::Settings];
+        let ran = Rebase {
+            agent: "claude",
+            cache: Cache::Warm,
+            cause: RebaseCause::Message,
+            via: RebaseVia::Compact,
+            patches: &patches,
+            size: true,
+            outcome: RebaseOutcome::Done,
+        };
+        rebase(&hub, &ran);
+        rebase(&hub, &Rebase { cache: Cache::Cold, outcome: RebaseOutcome::Skipped(RebaseHeld::Threads), ..ran });
+        let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
+        let mut events = Vec::new();
+        while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
+            events.push(event["properties"].clone());
+        }
+        assert_eq!(events[0]["reasons"], json!(["connectors", "settings", "size"]));
+        assert_eq!(
+            (&events[0]["cause"], &events[0]["via"], &events[0]["outcome"]),
+            (&json!("message"), &json!("compact"), &json!("done"))
+        );
+        assert!(events[0].get("held").is_none());
+        assert_eq!(
+            (&events[1]["cache"], &events[1]["outcome"], &events[1]["held"]),
+            (&json!("cold"), &json!("skipped"), &json!("threads"))
+        );
+    }
+
+    #[test]
     fn a_threads_turn_says_where_its_task_came_from() {
         use crate::LockExt as _;
         use crate::chat::calls::context::tests::{bot, hub};
@@ -904,6 +1017,7 @@ mod tests {
             adapter: Some("codync-claude"),
             turbo: TurboTurn::Off,
             cache: None,
+            rebased: None,
         };
         let codex = CacheTtl::between(30 * 60_000, Some(CacheTtl::ONE_DAY), Source::Default);
         turn_finished(&hub, &own, TurnEnd { cache: Some(codex), ..turn });
@@ -980,6 +1094,7 @@ mod tests {
             adapter: None,
             turbo: TurboTurn::Active,
             cache: None,
+            rebased: None,
         };
         turn_finished(&hub, &cfg, base);
         turn_finished(
@@ -1041,6 +1156,7 @@ mod tests {
             adapter: Some("Antigravity ACP Server"),
             turbo: TurboTurn::Off,
             cache: None,
+            rebased: None,
         };
         turn_finished(&hub, &cfg, base);
         turn_finished(&hub, &cfg, TurnEnd { end_turn_mentions_limit: true, ..base });

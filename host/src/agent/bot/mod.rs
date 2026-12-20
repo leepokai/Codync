@@ -152,7 +152,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         model_moved: false,
         fork_failed: false,
         unfiled: codex_section::Unfiled::default(),
-        profile_resend: HashSet::new(),
+        compacted_away: HashSet::new(),
         compacting: None,
         rebase_ended: None,
         settings_waiting: false,
@@ -449,10 +449,10 @@ struct Actor {
     /// The new Codex sessions that aren't in Codex's Codync section yet.
     #[handoff(derived = "Codex's own sessions list, read again")]
     unfiled: codex_section::Unfiled,
-    /// Sessions that compacted away the `<bot_profile>` their first message carried; their next prompt carries
-    /// a fresh one.
-    #[handoff(derived = "not handed over: the profile goes again after the session's next compaction")]
-    profile_resend: HashSet<String>,
+    /// Sessions that compacted away what their first message carried (a `<bot_profile>`, a fork's note on where it
+    /// is): their next prompt carries it again, after the summary.
+    #[handoff(derived = "not handed over: the first message's part goes again after the session's next compaction")]
+    compacted_away: HashSet<String>,
     /// The running turn is a rebase's compaction (`rebase`): the host's, or the user's own `/compact`.
     #[handoff(live = "a compaction ties the agent to the host (`Tie::Compaction`)")]
     compacting: Option<rebase::Rebase>,
@@ -1156,7 +1156,7 @@ for line in sys.stdin:
             model_moved: false,
             fork_failed: false,
             unfiled: super::codex_section::Unfiled::default(),
-            profile_resend: std::collections::HashSet::new(),
+            compacted_away: std::collections::HashSet::new(),
             compacting: None,
             rebase_ended: None,
             settings_waiting: false,

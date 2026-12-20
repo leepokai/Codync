@@ -71,6 +71,9 @@ const LOCAL_ONLY: &[&str] = &[
     // `codync-host mcp local` telling it couldn't start a connector, or that one answered.
     "connectorFailed",
     "connectorRan",
+    // A relay recording what a server lists, and a sandboxed session reading it (`mcp::listed`).
+    "mcpListed",
+    "mcpListing",
     "connectorCall",
     // It can point a connector that holds credentials at any program; no app edits connectors yet.
     "updateConnector",

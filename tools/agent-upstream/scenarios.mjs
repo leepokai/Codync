@@ -500,6 +500,33 @@ const thinkingModes = {
   },
 };
 
+/** Pi with its own MCP support off (`-builtin:mcp`, also what an extension that replaces it does): the servers Codync
+ * registers go nowhere, and the chat says so once instead of leaving the bot to find out (#1313). */
+const toolsMissing = {
+  name: "tools-missing",
+  agents: ["pi"],
+  model: (request) => ({ content: `tools: ${(request.tools ?? []).filter((tool) => /^mcp__/u.test(tool.function.name)).length}` }),
+  async run(t, mark) {
+    const settings = path.join(t.home, ".pi/agent/settings.json");
+    const before = readFileSync(settings, "utf8");
+    writeFileSync(settings, JSON.stringify({ ...JSON.parse(before), extensions: ["-builtin:mcp"] }));
+    try {
+      const bot = await t.bot();
+      const answers = [];
+      for (const word of ["one", "two"]) answers.push(await t.send(bot.id, `${mark}: ${word}`).done);
+      const entries = await t.history(bot.id);
+      for (const answer of answers) completed(answer, entries);
+      if (!answers.every((a) => /tools: 0/u.test(a.reply ?? ""))) throw new Error(`Pi still has Codync's tools: ${answers.map((a) => a.reply).join(" / ")}`);
+      const notices = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "");
+      const told = notices.filter((text) => /without Codync's tools/u.test(text));
+      if (told.length !== 1) throw new Error(`Pi ran with none of Codync's tools, and ${told.length} notices say so: ${JSON.stringify(notices)}`);
+      return told[0];
+    } finally {
+      writeFileSync(settings, before);
+    }
+  },
+};
+
 /** Codex's own question (`request_user_input`) waits on a choice card; the option the user presses is what the model
  * gets back, never an answer Codync made up. */
 const question = {
@@ -629,6 +656,123 @@ const skill = {
   },
 };
 
+const finals = (entries) => entries.filter((e) => e.kind === "agent" && e.data.final).map((e) => e.data.text.trim());
+
+/** The bot's chat shows `text`, said in a turn Claude Code began with no message from the host (#1329). */
+async function showsOwnTurn(t, botId, text) {
+  let shown = [];
+  await t.until(async () => (shown = finals(await t.history(botId))).includes(text), "the agent's own turn in the chat", 500, 60).catch((e) => {
+    throw new Error(`${e.message}: the chat shows ${JSON.stringify(shown)}`);
+  });
+  await t.idle(botId);
+}
+
+/** A command a bot's own chat left in the background ends: the turn Claude Code begins about it shows there. */
+const ownTurn = {
+  name: "own-turn",
+  agents: ["claude"],
+  model: (request, { after }) => {
+    if (after.some((m) => m.role === "user" && textOf(m.content).includes("task-notification"))) return { content: "woken by its own work" };
+    // sleep-ok: the command under test: it must still run when the turn that started it ends.
+    return toolResult(after) ? { content: "started" } : shellCall(request, "sleep 4; echo background-done", { run_in_background: true });
+  },
+  async run(t, mark) {
+    const bot = await t.bot({ mode: "bypassPermissions" });
+    completed(await t.send(bot.id, `${mark}: run a command in the background`).done);
+    await showsOwnTurn(t, bot.id, "woken by its own work");
+    return "the turn Claude Code began about its background work shows";
+  },
+};
+
+/** The session in a `ListAgents` answer that started last: each row reads `<name> [<id>]  ·  …  ·  started <n>s ago`. */
+function newestPeer(listing) {
+  const rows = [...listing.slice(listing.indexOf("Peer sessions")).matchAll(/^\s*(\S+) \[\w+\].*started (\d+)s ago/gmu)];
+  return rows.sort((a, b) => a[2] - b[2])[0]?.[1];
+}
+
+/** Two bots allowed Claude Code's own session messaging: the turn one's `SendMessage` wakes in the other shows there. */
+const peer = {
+  name: "peer",
+  agents: ["claude"],
+  model: (request, { mark, after }) => {
+    if (mark.endsWith("-WOKEN")) return { content: "woken by another session" };
+    if (mark.endsWith("-FIRST")) return { content: "ready" };
+    const results = after.filter((m) => m.role === "tool").map((m) => textOf(m.content));
+    const listing = results.find((r) => r.includes("Peer sessions"));
+    // Claude Code lists either of them only once its ToolSearch loaded it.
+    const loaded = has(request, "ListAgents") && has(request, "SendMessage");
+    if (!loaded && !results.length) return toolCall(request, /^ToolSearch$/u, { query: "select:ListAgents,SendMessage" });
+    if (!listing && results.length < 2) return toolCall(request, /^ListAgents$/u, {});
+    const to = listing && newestPeer(listing);
+    if (!to || results.at(-1) !== listing) return { content: `sent: ${JSON.stringify(results)}`.slice(0, 2000) };
+    const schema = request.tools.find((x) => x.function.name === "SendMessage")?.function.parameters;
+    return toolCall(request, /^SendMessage$/u, { to, message: `${mark}-WOKEN: wake up`, ...("summary" in (schema?.properties ?? {}) ? { summary: "wake up" } : {}) });
+  },
+  async run(t, mark) {
+    const sender = await t.bot({ agentMessaging: true });
+    completed(await t.send(sender.id, `${mark}-FIRST: hello`).done);
+    const woken = await t.bot({ agentMessaging: true });
+    completed(await t.send(woken.id, `${mark}-FIRST: hello`).done);
+    const approving = t.answerCards(sender.id, "allow_once");
+    const answer = await t.send(sender.id, `${mark}: message the other session`).done;
+    approving.stop();
+    completed(answer);
+    await showsOwnTurn(t, woken.id, "woken by another session").catch((e) => {
+      throw new Error(`${e.message}; the sender: ${answer.reply}`);
+    });
+    return "the turn another session woke shows";
+  },
+};
+
+/** Two replies on a voice call in Speech mode, streamed in pieces: each stays the call's, so none shows in the chat
+ * (#1324: a reply lost its call once its text was saved again). */
+const call = {
+  name: "call",
+  latency: { latency: 250, chunkSize: 6 },
+  model: () => ({ content: "Spoken on the call, streamed in several pieces." }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const id = `call-${bot.id}`;
+    await t.api("startCall", { botId: bot.id, callId: id, mode: "device" });
+    const replies = async () => (await t.history(bot.id)).filter((e) => e.kind === "agent").map((e) => e.data);
+    for (const n of [1, 2]) {
+      await t.api("send", { botId: bot.id, text: `${mark}: said on the call, ${n}`, call: id, clientNonce: `${id}-${n}` });
+      await t.until(async () => (await replies()).filter((d) => d.final).length >= n, "the reply to the call");
+    }
+    await t.api("endCall", { botId: bot.id, callId: id, seconds: 5 });
+    const leaked = (await replies()).filter((d) => d.call !== id);
+    if (leaked.length) throw new Error(`replies to the call show in the chat: ${JSON.stringify(leaked)}`);
+    return "both replies are the call's";
+  },
+};
+
+/** Codex's own approval of a user's MCP tool (`default_tools_approval_mode = "prompt"`) waits on a card: allowed, the
+ * tool runs; refused, the model hears so (#822: Codex took it as refused before any card showed). */
+const mcpApproval = {
+  name: "mcp-approval",
+  agents: ["codex"],
+  model: (request, { after }) => doneWith(after) ?? toolCall(request, /demo_echo$/u, { text: "hello" }),
+  async run(t, mark) {
+    for (const [kind, expected] of [["allow_once", /echoed hello/u], ["reject_once", /reject|declin|denied/iu]]) {
+      const bot = await t.bot();
+      const approving = t.answerCards(bot.id, kind);
+      const answer = await t.send(bot.id, `${mark}: echo hello`).done;
+      approving.stop();
+      const entries = await t.history(bot.id);
+      const cards = entries.filter((e) => e.kind === "permission").map((e) => e.data);
+      const pressed = cards[0]?.options.find((o) => o.optionId === cards[0].selected)?.kind;
+      // Codex refusing the call before any card shows fails here, as does a card that went without the user's answer.
+      if (cards.length !== 1 || pressed !== kind || (await approving.done) !== 1) {
+        const calls = entries.filter((e) => e.kind === "tool").map((e) => `${e.data.title} ${e.data.status}: ${e.data.output}`);
+        throw new Error(`${kind}: ${cards.length} cards, pressed ${pressed}; the model heard ${answer.reply}; calls: ${JSON.stringify(calls)}`.slice(0, 900));
+      }
+      completed(answer, entries);
+      if (!expected.test(answer.reply ?? "")) throw new Error(`${kind}: the model heard ${answer.reply}`);
+    }
+    return "Codex's own approval waited on a card, allowed and refused";
+  },
+};
+
 /** A usage limit from the provider: the turn fails, and the chat names it a usage limit (`fallback/reason.rs`, a row
  * of claude-code.md). Last: the agent rests after it. */
 const limit = {
@@ -717,5 +861,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, question, openingMode, compaction, background, commands, skill, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, call, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, mcpApproval, plan, warmPatch, rebase, model, mode, thinkingModes, toolsMissing, question, openingMode, compaction, background, ownTurn, peer, commands, skill, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

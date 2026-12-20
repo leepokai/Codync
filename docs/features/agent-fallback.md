@@ -221,8 +221,9 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   What the agents before the restart had done is not kept: the takeover summary of a resumed turn covers what happened
   since. A turn that waits to go out again (for a limit's reset or the network) is not resumed too: the write that keeps
   it also clears its running turn's row (`Inflight`), before its notice shows, so a host killed there sends it once.
-- **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it fails
-  with a reason, the next agent is asked to check what was left and report. Codync's Claude adapter puts the reason on
+- **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when a
+  thread's fails with a reason, the next agent is asked to check what was left and report; a bot's chat shows why it
+  failed and stays where it is. Codync's Claude adapter puts the reason on
   that turn's end (`error` on `async_task_state_update`, as a prompt's error answer).
 - **Sessions per agent.** `bots.session_id` is always the session of the agent the bot is on. Moving to another agent
   parks it (`kv` `fallback.session.<bot>.<agent>`) and resumes that agent's own parked session, if any. `newSession`
@@ -279,8 +280,10 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   (`fallback::resend`, `kv` `fallback.resend.<bot>`, armed again after a host restart): the notice carries `resend:
   {at, state}` ("Will resend at 3:00 PM", with Cancel → `cancelResend`; `sent`, `cancelled` after), and a thread's task
   waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel or Stop ends it
-  (stopping the task lets the resend go; one whose task ended by then doesn't go out). A later turn of the same chat
-  that waits too takes in the earlier one's messages, sent first, and every notice of them follows the one resend. A
+  (stopping the task lets the resend go; one whose task ended by then doesn't go out). A turn a thread's agent
+  began by itself waits too, the host's request to go on with it in place of messages (`Turn::own_turn`); one the host
+  started in the bot's chat (a report, a follow-up) doesn't. A later turn of the same chat that waits too takes in the
+  earlier one's messages, sent first, and every notice of them follows the one resend. A
   rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages (or,
   for a wait for a time, none of its notices) remain, and goes out without the removed ones otherwise. No push.
   Only otherwise do the turn's messages wait on the sign-in card of the first agent it left signed out (the last one's

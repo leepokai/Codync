@@ -63,6 +63,17 @@ struct Attempt {
     text: String,
 }
 
+impl Attempt {
+    /// Whether it is a turn the agent began by itself (`relay_own_turn`), also once a message joined it.
+    fn own_turn(&self) -> bool {
+        self.text.starts_with(&own_turn_note())
+    }
+}
+
+fn own_turn_note() -> String {
+    prompt::note(NoteKind::ReportDue, OWN_TURN_NOTE)
+}
+
 /// The running turn's place in the chain.
 #[derive(Default)]
 pub(super) struct Relay {
@@ -191,8 +202,8 @@ impl Actor {
         fallback::first_step(&self.hub.store, &self.base, now, |key| self.passed(key))
     }
 
-    /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked for the
-    /// report instead.
+    /// A turn the agent began by itself: no prompt of its own to send again, so a thread's next agent is asked for the
+    /// report instead. A bot's chat owes none: the turn ends as it failed.
     pub(super) fn relay_own_turn(&mut self) {
         self.relay.tried.clear();
         self.relay.failed.clear();
@@ -201,8 +212,11 @@ impl Actor {
         self.relay.held = None;
         self.relay.new_attempt();
         self.relay.line = None;
-        let text = prompt::note(NoteKind::ReportDue, OWN_TURN_NOTE);
-        self.relay.attempt = Some(Attempt { lane: self.lane.clone(), entries: Vec::new(), text });
+        self.relay.attempt = self.cfg.is_thread().then(|| Attempt {
+            lane: self.lane.clone(),
+            entries: Vec::new(),
+            text: own_turn_note(),
+        });
     }
 
     /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.
@@ -771,7 +785,11 @@ impl Actor {
         }
         // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
         // The notice says so once it joins the wait (`wait_for_reset`): one a dead host left out of it says nothing.
-        let resend = self.resend_at().filter(|at| self.hold_until(*at));
+        let back_at = self.chain_back_at();
+        let resend = back_at.filter(|at| self.hold_until(*at));
+        if back_at.is_some() && resend.is_none() {
+            crate::analytics::fallback_missed(&self.hub, &self.cfg.backend, crate::analytics::Missed::NotResent);
+        }
         match fallback::reason::of(error) {
             Some(Reason::UsageLimit | Reason::OutOfCredits | Reason::RateLimited | Reason::Overloaded)
                 if self.base.fallbacks.is_empty() =>

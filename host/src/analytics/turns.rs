@@ -4,6 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::pi::ToolsMissing;
 use codync_agent::registry::FirstDownload;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -35,6 +36,8 @@ pub enum TurnSource {
     FollowUp,
     /// The watchdog's look at one of the bot's tasks that seems stuck.
     Watchdog,
+    /// One the agent began by itself in the bot's chat.
+    Agent,
 }
 
 impl TurnSource {
@@ -48,6 +51,7 @@ impl TurnSource {
             Self::Host => "host",
             Self::FollowUp => "follow_up",
             Self::Watchdog => "watchdog",
+            Self::Agent => "agent",
         }
     }
 }
@@ -266,6 +270,7 @@ pub fn agent_fell_back(
 pub enum Missed {
     NoAttempt,
     OwnTurnNoReason,
+    NotResent,
 }
 
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.
@@ -902,6 +907,11 @@ pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {
         }
     };
     capture(hub, Event::AgentRegistryMissing, obj(p));
+}
+
+/// `agent_tools_missing`: the chat was told its agent runs with none of Codync's tools, and why (#1313).
+pub fn agent_tools_missing(hub: &Hub, agent: &str, why: ToolsMissing) {
+    capture(hub, Event::AgentToolsMissing, obj(json!({"agent": agent, "reason": why})));
 }
 
 #[cfg(test)]

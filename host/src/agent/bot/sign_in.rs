@@ -99,6 +99,27 @@ impl Actor {
         true
     }
 
+    /// A routine run's turn failed with `e` because its agent needs the user (a sign-in, an install): its routine
+    /// waits for that agent instead of trying again (`routines::setup`).
+    /// A sign-in counts only where it would ask for one (`invite_sign_in`): online, for an agent Codync signs in to.
+    /// Whether the routine already waits for that login, so its sign-in card is in the chat already.
+    pub(super) fn note_routine_setup(&self, e: &anyhow::Error) -> bool {
+        use crate::routines::setup::{Need, Setup};
+        let crate::chat::work::Source::Routine { run, .. } = &self.task_source else { return false };
+        let setup = match Setup::of(e) {
+            Some(Setup::SignIn)
+                if self.relay.offline() || codync_agent::backends::harness(&self.cfg.backend).is_none() =>
+            {
+                return false;
+            }
+            Some(setup) => setup,
+            None => return false,
+        };
+        let profile = Login::of(&self.hub.store, &self.cfg).profile;
+        let need = Need { agent: self.cfg.backend.clone(), profile, setup };
+        self.hub.routines.needs_setup(&self.hub.store, run, need)
+    }
+
     /// After a thread's turn ended (its runtime reads `held.needs()`): a task that waits for a sign-in needs the
     /// user, who is told so in its bot's chat.
     pub(super) fn wait_for_sign_in(&self, held: Option<&Held>) {

@@ -74,7 +74,7 @@ import kotlinx.coroutines.delay
                     Column(Modifier.weight(1f).plainButton { editing = routine.id }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(routine.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listing?.summary(routine, translator()).orEmpty(), style = Type.caption,
-                            color = if (routine.lastError == null) Palette.tertiary else Palette.danger, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            color = if (routine.lastError == null && routine.needsSetup == null) Palette.tertiary else Palette.danger, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     CodyncSwitch(routine.enabled, { store.routineAction(bot.id, routine.id, "setRoutineEnabled", it) },
                         Modifier.width(34.dp).semantics { contentDescription = routine.name }, enabled = online && !busy) {}

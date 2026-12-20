@@ -174,3 +174,65 @@ async fn a_session_cut_short_by_the_time_limit_is_not_left_open() {
     assert_eq!(retried["status"], "succeeded", "{retried}");
     assert_eq!(agent_events(&host, &bot, "late"), 0, "the agent opened a session the host never learned of");
 }
+
+/// The routine `id` as the listing shows it.
+async fn listed(host: &Host, bot: &str, id: &str) -> Value {
+    let listing = host.call("routines", json!({"botId": bot})).await;
+    listing["routines"].as_array().expect("routines is a list").iter().find(|r| r["id"] == id).cloned().expect("listed")
+}
+
+/// A run whose agent needs a sign-in can't do better a minute later: it isn't tried again, its routine waits for the
+/// agent and says so once, and a turn of that agent that goes through (the user signed in) lets it run again.
+#[tokio::test]
+async fn a_run_whose_agent_needs_a_sign_in_waits_for_it_instead_of_retrying() {
+    let host = Host::start().await;
+    // Run as Codex, an agent Codync signs in to.
+    let command = common::fixture_command("routine_agent.py", "");
+    let bot = json!({"name": "signed-out", "backend": "codex", "command": command, "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("an id").to_owned();
+    let body = json!({"botId": bot, "name": "signed-out", "instruction": "SIGNED_OUT", "triggers": [{"type": "webhook"}],
+        "timeoutSeconds": 30});
+    let id = host.call("saveRoutine", body).await["routine"]["id"].as_str().expect("an id").to_owned();
+    deliver(&host, &bot, &id, "payload").await;
+    let failed = run(&host, &bot, &id, "failed").await;
+    assert!(failed["retryAt"].is_null(), "not tried again on its own: {failed}");
+    let listing = host.call("routines", json!({"botId": bot})).await;
+    assert!(!listing["runs"].as_array().unwrap().iter().any(|r| r["status"] == "pending"), "no automatic retry");
+    let routine = listed(&host, &bot, &id).await;
+    assert_eq!(
+        (&routine["needsSetup"]["agent"], &routine["needsSetup"]["setup"]),
+        (&json!("codex"), &json!("sign_in"))
+    );
+    assert!(routine["nextRunAt"].is_null(), "{routine}");
+    let notice = outcome(&host, &bot, failed["id"].as_str().unwrap()).await;
+    assert!(notice["text"].as_str().unwrap().starts_with("Routine paused: Codex needs you to sign in"), "{notice}");
+    assert_eq!(notice["style"], "error");
+
+    // Another delivery while it waits still runs its own event, and fails the same way without telling again.
+    deliver(&host, &bot, &id, "second").await;
+    common::eventually("the second run ends", Duration::from_secs(30), async || {
+        let listing = host.call("routines", json!({"botId": bot})).await;
+        listing["runs"].as_array().unwrap().iter().filter(|r| r["status"] == "failed").count() == 2
+    })
+    .await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let told = |e: &&Value| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Routine paused"));
+    assert_eq!(entries.iter().filter(told).count(), 1, "told once: {history}");
+    let cards = entries.iter().filter(|e| e["data"]["connectionRequest"]["kind"] == "agent").count();
+    assert_eq!(cards, 1, "one sign-in card: {history}");
+    // The retry moved to the newest delivery, on a quiet notice of its own.
+    let listing = host.call("routines", json!({"botId": bot})).await;
+    let second = listing["runs"].as_array().unwrap().iter().find(|r| r["id"] != failed["id"]).expect("the second run");
+    let quiet = outcome(&host, &bot, second["id"].as_str().unwrap()).await;
+    assert_eq!((&quiet["style"], &quiet["retry"]), (&json!("info"), &json!(true)), "{quiet}");
+    assert_eq!(outcome(&host, &bot, failed["id"].as_str().unwrap()).await["retry"], false);
+
+    // Signed in: the bot's next turn goes through, and the routine runs again.
+    std::fs::write(host.workspace(&bot).join("signed-in"), "").expect("sign the agent in");
+    host.reply(&bot, "hello").await;
+    common::eventually("the routine stops waiting", Duration::from_secs(10), async || {
+        listed(&host, &bot, &id).await["needsSetup"].is_null()
+    })
+    .await;
+}

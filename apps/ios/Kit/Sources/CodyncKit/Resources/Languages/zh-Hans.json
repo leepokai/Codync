@@ -1737,6 +1737,8 @@
   "Saved on {name} only and given to {other} when it starts.": "只保存在 {name} 上，并在启动时交给 {other}。",
   "Schedule": "日程",
   "Schedule needs attention": "日程需要处理",
+  "Waiting for {agent} sign-in": "等待 {agent} 登录",
+  "Waiting for {agent} to be installed": "等待安装 {agent}",
   "Search time zones": "搜索时区",
   "Send": "发送",
   "Sent to Composio, which keeps it for {name}.": "已发送给 Composio，由它为 {name} 保存。",

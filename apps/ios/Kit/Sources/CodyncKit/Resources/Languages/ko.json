@@ -1737,6 +1737,8 @@
   "Saved on {name} only and given to {other} when it starts.": "{name}에만 저장되며, 시작할 때 {other}에 전달됩니다.",
   "Schedule": "일정",
   "Schedule needs attention": "일정 확인이 필요합니다",
+  "Waiting for {agent} sign-in": "{agent} 로그인 대기 중",
+  "Waiting for {agent} to be installed": "{agent} 설치 대기 중",
   "Search time zones": "시간대 검색",
   "Send": "보내기",
   "Sent to Composio, which keeps it for {name}.": "Composio에 전송되어 {name}용으로 보관됩니다.",

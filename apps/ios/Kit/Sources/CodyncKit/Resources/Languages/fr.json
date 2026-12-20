@@ -1737,6 +1737,8 @@
   "Saved on {name} only and given to {other} when it starts.": "Enregistré uniquement sur {name} et transmis à {other} au démarrage.",
   "Schedule": "Programmation",
   "Schedule needs attention": "La programmation nécessite une action",
+  "Waiting for {agent} sign-in": "En attente de la connexion à {agent}",
+  "Waiting for {agent} to be installed": "En attente de l'installation de {agent}",
   "Search time zones": "Rechercher des fuseaux horaires",
   "Send": "Envoyer",
   "Sent to Composio, which keeps it for {name}.": "Envoyé à Composio, qui le conserve pour {name}.",

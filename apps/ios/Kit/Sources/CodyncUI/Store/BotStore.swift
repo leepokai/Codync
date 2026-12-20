@@ -377,7 +377,10 @@ public final class BotStore {
 
     /// `backends` as the Agent pickers list them, once per login (`Backend.loginSeats`).
     func loginSeats(_ backends: [Backend], on: AgentLogin, logins: (Backend) -> [String?]? = { _ in nil }) -> [LoginSeat] {
-        backends.flatMap { $0.loginSeats(label: $0.pickerName, on: on, logins: logins($0)) }
+        backends.flatMap { backend in
+            let label = backend.available ? backend.name : L10n.tr(backend.pickerName)
+            return backend.loginSeats(label: label, on: on, logins: logins(backend))
+        }
     }
 
     /// The agents a chat's box can switch its bot to, once per login: the installed ones and the one in use.

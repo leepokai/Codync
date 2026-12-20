@@ -28,7 +28,7 @@ test("the bot's settings pick its agent and login in the model panel's rail, eac
     const listed = await agents(page)
     const out = listed.filter((b) => b.defaultLogin === false && !b.loginProfiles?.some((p) => p.signedIn))
     expect(out.length, 'the registry lists agents this computer has no login of').toBeGreaterThan(0)
-    for (const b of out) expect(labels.filter((l) => l?.startsWith(`${b.name} (not installed)`) || l === b.name || l?.startsWith(`${b.name} · `)), b.id).toEqual([])
+    for (const b of out) expect(labels.filter((l) => l?.startsWith(`${b.name} (`) || l === b.name || l?.startsWith(`${b.name} · `)), b.id).toEqual([])
     expect(labels.filter((l) => l?.startsWith('Kiro CLI') && l.endsWith('E2E key'))).toHaveLength(1)
     await page.screenshot({ path: 'test-results/agent-picker-logins.png' })
 

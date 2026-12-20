@@ -75,7 +75,7 @@ host.on('setupFailed', reportHostSetupFailure)
 host.on('installSlow', reportHostInstallSlow)
 host.on('loginStartFailed', (on: boolean) => void track(host, { event: 'host_login_start_failed', on }))
 const account = new AccountService()
-const updates = new Updates(host)
+const updates = new Updates(host, (event) => track(host, event))
 updates.on('quitCanceled', () => quitLifecycle.cancelQuit())
 /** The menu bar or tray's labels, in the app's language once the tray is up. */
 let menuText = (text: string) => text

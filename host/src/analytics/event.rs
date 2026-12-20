@@ -708,6 +708,11 @@ pub enum Event {
     /// Advertising on the local network failed, so a computer in no account can't be found at a new address.
     DiscoveryFailed,
     HostUpdateInstalled,
+    /// An update the host scheduled (automatic, the cloud's, a device's) or ran from a terminal installed or failed,
+    /// and where it stopped (`update::take_finished`).
+    HostUpdateFinished,
+    /// The desktop app's own update (electron-updater) failed: its check, download or install (desktop).
+    AppUpdateFailed,
     /// `networkCreate` or `networkJoin`: this computer is in a network of the user's computers.
     NetworkJoined,
     NetworkChanged,
@@ -1099,6 +1104,8 @@ impl Event {
             Self::JoinFromPhoneAnswered => "join_from_phone_answered",
             Self::DiscoveryFailed => "discovery_failed",
             Self::HostUpdateInstalled => "host_update_installed",
+            Self::HostUpdateFinished => "host_update_finished",
+            Self::AppUpdateFailed => "app_update_failed",
             Self::NetworkJoined => "network_joined",
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",

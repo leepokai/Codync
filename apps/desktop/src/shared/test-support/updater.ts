@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
+import type { AnalyticsEvent } from '../analytics.ts'
 import type { UpdateState } from '../ipc.ts'
+import * as updateFailure from '../update-failure.ts'
 import { loadMainModule, settle } from './main-module.ts'
 
 interface UpdatesInstance extends EventEmitter {
@@ -70,7 +72,7 @@ export function updaterFixture(options: { packaged?: boolean; main?: boolean; pr
     timers.set(id, { callback, ms })
     return id
   }
-  const { Updates, yieldsToInstall } = loadMainModule<{ Updates: new (host: unknown) => UpdatesInstance; yieldsToInstall: () => boolean }>('updates', {
+  const { Updates, yieldsToInstall } = loadMainModule<{ Updates: new (host: unknown, track: (event: AnalyticsEvent) => void) => UpdatesInstance; yieldsToInstall: () => boolean }>('updates', {
     'node:child_process': {
       execFile: launchctl,
       execFileSync: list,
@@ -84,13 +86,15 @@ export function updaterFixture(options: { packaged?: boolean; main?: boolean; pr
     'electron-updater': { autoUpdater: updater },
     './account': { isMainEnvironment: () => options.main ?? true },
     './environment': { identity: { appId: 'com.pokai.Codync' } },
+    '../shared/update-failure': updateFailure,
     './host-controller': { prefs: { get: (key: string) => preferences.get(key), set: (key: string, value: unknown) => preferences.set(key, value) } },
   }, {
     Date: class extends Date { static override now() { return now } },
     process: { platform: 'darwin' },
     setTimeout: timer, setInterval: timer, clearInterval: (id: number) => timers.delete(id),
   })
-  const updates = new Updates(host)
+  const tracked: AnalyticsEvent[] = []
+  const updates = new Updates(host, (event) => tracked.push({ ...event }))
   const sent: { window: number; channel: string; state: UpdateState }[] = []
   updates.register(() => [0, 1].map((window) => ({ webContents: { send: (channel: string, state: UpdateState) => sent.push({ window, channel, state: { ...state } }) } })))
   const emit = async (event: string, value?: unknown) => { updater.emit(event, value); await settle() }
@@ -100,5 +104,5 @@ export function updaterFixture(options: { packaged?: boolean; main?: boolean; pr
     }
     await settle()
   }
-  return { updates, yieldsToInstall, app, host, ipc, handlers, updater, calls, opened, spawned, behavior, preferences, sent, timers, shipIt, emit, tick, now: () => now, advance: (ms: number) => { now += ms } }
+  return { updates, tracked, yieldsToInstall, app, host, ipc, handlers, updater, calls, opened, spawned, behavior, preferences, sent, timers, shipIt, emit, tick, now: () => now, advance: (ms: number) => { now += ms } }
 }

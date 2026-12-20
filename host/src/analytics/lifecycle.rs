@@ -22,9 +22,11 @@ pub enum Via {
 
 /// `host_started`, once per start of the host; `service`: run by launchd, systemd or Windows' runner.
 /// `loopback`: listening on this computer only (`install --bind 127.0.0.1`).
-pub fn host_started(hub: &Hub, service: bool, loopback: bool) {
+/// `install`: how this host was installed and whether it updates itself (`update::install_report`).
+pub fn host_started(hub: &Hub, service: bool, loopback: bool, install: (crate::update::Method, bool)) {
     let version = env!("CARGO_PKG_VERSION");
-    let p = started(hub.store.kv_get(KV_STARTED).as_deref(), version, service, loopback);
+    let mut p = started(hub.store.kv_get(KV_STARTED).as_deref(), version, service, loopback);
+    p.extend(installed(install));
     if let Err(e) = hub.store.kv_set(KV_STARTED, version) {
         tracing::warn!(error = format!("{e:#}"), "couldn't save the version this host started as");
     }
@@ -41,6 +43,36 @@ fn started(last: Option<&str>, version: &str, service: bool, loopback: bool) -> 
     }
     p.insert("service".into(), service.into());
     p.insert("loopback".into(), loopback.into());
+    p
+}
+
+/// `host_started`'s `install` (`standalone`, `app`, `homebrew`, `development`) and `auto_update`: whether it updates
+/// itself (a standalone release with its service installed and automatic updates on; an app's host goes with the app).
+fn installed((method, automatic): (crate::update::Method, bool)) -> Map<String, Value> {
+    let method = match method {
+        crate::update::Method::Standalone => "standalone",
+        crate::update::Method::AppBundle => "app",
+        crate::update::Method::Homebrew => "homebrew",
+        crate::update::Method::Development => "development",
+    };
+    Map::from_iter([("install".into(), method.into()), ("auto_update".into(), automatic.into())])
+}
+
+/// `host_update_finished`: an update this host scheduled, or ran from a terminal, ended (`update::take_finished`).
+/// `stage`: where a failed one stopped; none when it installed.
+pub fn host_update_finished(hub: &Hub, trigger: crate::update::Trigger, stage: Option<crate::update::Stage>) {
+    capture(hub, Event::HostUpdateFinished, update_finished(trigger, stage));
+}
+
+fn update_finished(trigger: crate::update::Trigger, stage: Option<crate::update::Stage>) -> Map<String, Value> {
+    let word = |v: Value| v.as_str().unwrap_or("other").to_owned();
+    let mut p = Map::from_iter([
+        ("trigger".into(), word(serde_json::to_value(trigger).unwrap_or_default()).into()),
+        ("outcome".into(), (if stage.is_some() { "failed" } else { "installed" }).into()),
+    ]);
+    if let Some(stage) = stage {
+        p.insert("stage".into(), word(serde_json::to_value(stage).unwrap_or_default()).into());
+    }
     p
 }
 
@@ -361,6 +393,33 @@ mod tests {
             "a host from before this was kept"
         );
         assert_eq!(started(None, "2.20.0", true, true)["loopback"], json!(true));
+    }
+
+    #[test]
+    fn a_start_says_how_the_host_was_installed() {
+        use crate::update::Method;
+        assert_eq!(
+            Value::Object(installed((Method::AppBundle, false))),
+            json!({"install": "app", "auto_update": false})
+        );
+        assert_eq!(
+            Value::Object(installed((Method::Standalone, true))),
+            json!({"install": "standalone", "auto_update": true})
+        );
+        assert_eq!(installed((Method::Homebrew, false))["install"], json!("homebrew"));
+    }
+
+    #[test]
+    fn a_finished_update_names_what_started_it_and_where_it_failed() {
+        use crate::update::{Stage, Trigger};
+        assert_eq!(
+            Value::Object(update_finished(Trigger::Automatic, None)),
+            json!({"trigger": "automatic", "outcome": "installed"})
+        );
+        assert_eq!(
+            Value::Object(update_finished(Trigger::Cloud, Some(Stage::NotAllowed))),
+            json!({"trigger": "cloud", "outcome": "failed", "stage": "not_allowed"})
+        );
     }
 
     #[test]

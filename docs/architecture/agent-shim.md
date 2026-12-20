@@ -115,7 +115,7 @@ Windows the agent's job ends with the host, so there is no record.
 
 ## The actor row, written as it changes
 
-`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 3: `running` marks a row written
+`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 4: `running` marks a row written
 while the host ran, version 1 upgrades with `running: false`, and version 2 with no limit notice held back) is written while the host runs, not
 only as it stops, so the next host takes the agent over however this one ended:
 

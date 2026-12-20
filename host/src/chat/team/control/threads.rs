@@ -314,7 +314,7 @@ pub fn interrupt(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value>
     }
     let thread = target.thread.context("it hasn't started: nothing runs")?;
     if hub.has_actor(&thread) {
-        hub.send_cmd(&thread, Cmd::Stop)?;
+        hub.stop_bot(&thread)?;
     }
     Ok(json!({}))
 }

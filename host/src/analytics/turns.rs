@@ -36,6 +36,8 @@ pub enum TurnSource {
     FollowUp,
     /// The watchdog's look at one of the bot's tasks that seems stuck.
     Watchdog,
+    /// One the agent began by itself in the bot's chat.
+    Agent,
 }
 
 impl TurnSource {
@@ -49,6 +51,7 @@ impl TurnSource {
             Self::Host => "host",
             Self::FollowUp => "follow_up",
             Self::Watchdog => "watchdog",
+            Self::Agent => "agent",
         }
     }
 }
@@ -180,7 +183,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         p["error"] = kind.into();
         if let Some(rpc) = rpc {
             p["rpc_code"] = rpc.code.into();
-            p["agent_reason"] = rpc.kind.as_deref().unwrap_or_else(|| reason_of(&rpc.message)).into();
+            p["agent_reason"] = agent_reason(rpc).into();
         }
     }
     capture(hub, Event::TurnFinished, p.as_object().cloned().unwrap_or_default());
@@ -736,6 +739,13 @@ pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
     capture(hub, Event::MessageSteered, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `stop_crossed_message`: a Stop came while a message the chat already showed was still on its way to the bot, and
+/// cancelled it. Before 2.65.0 that message ran to its end.
+pub fn stop_crossed_message(hub: &Hub, agent: &str) {
+    let p = json!({"agent": agent});
+    capture(hub, Event::StopCrossedMessage, p.as_object().cloned().unwrap_or_default());
+}
+
 /// What came of the user's Edit on a queued message (`queued_message_recalled`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -806,6 +816,13 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
     if let Some(f) = e.downcast_ref::<crate::agent::bot::StartFailure>() {
         return (f.kind.category(), None);
     }
+    // A background job (dreaming, naming) or side question that got no answer, and a dreaming run's unreadable one.
+    if let Some(ended) = e.downcast_ref::<crate::chat::oneshot::JobEnded>() {
+        return (ended.category(), None);
+    }
+    if e.is::<crate::chat::memory::NoPlan>() {
+        return ("no_plan", None);
+    }
     // A routine run's or workflow step's session setup ran past its time limit.
     if e.is::<crate::chat::work::SetupTimedOut>() {
         return ("setup_timeout", None);
@@ -830,6 +847,11 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         }
     }
     ("other", None)
+}
+
+/// What an agent's error answer is about: the adapter's own category, else [`reason_of`] its message.
+pub(super) fn agent_reason(rpc: &codync_agent::acp::RpcError) -> &str {
+    rpc.kind.as_deref().unwrap_or_else(|| reason_of(&rpc.message))
 }
 
 /// What an agent error without the adapter's own category is about, read from its message, which

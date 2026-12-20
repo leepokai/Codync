@@ -28,12 +28,15 @@ impl<'a> Spec<'a> {
             Some(scoped) => scoped.split_once('/').is_some_and(|(scope, name)| word(scope) && word(name)),
             None => word(name),
         };
+        // A version starting with a letter or digit, never `.` or `..`, which npm reads as a folder.
         let version_ok = version.strip_prefix('@').is_none_or(|v| {
-            !v.is_empty()
-                && !v.starts_with('-')
+            v.starts_with(|c: char| c.is_ascii_alphanumeric())
                 && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
         });
-        (name_ok && version_ok).then_some(Self { name, spec })
+        // npm reads a spec ending as a tarball does as that file in the folder it runs in.
+        let lower = spec.to_ascii_lowercase();
+        let tarball = [".tgz", ".tar", ".tar.gz"].iter().any(|end| lower.ends_with(end));
+        (name_ok && version_ok && !tarball).then_some(Self { name, spec })
     }
 
     /// The name without its scope: the command npx picks among several.
@@ -134,6 +137,12 @@ mod tests {
             "x@file:../y",
             "x@npm:y@1",
             "x@https://e.test/y.tgz",
+            "x@..",
+            "x@.",
+            "x@a.tgz",
+            "evil.tgz",
+            "evil.TAR",
+            "x@1.tar.gz",
             "x y@1",
             "x@1 --ignore-scripts",
         ] {

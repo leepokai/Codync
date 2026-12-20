@@ -1,4 +1,4 @@
-import type { BotSandbox, SandboxFolder } from '../../../shared/models.ts'
+import type { BotSandbox, SandboxFolder, SandboxNetwork } from '../../../shared/models.ts'
 
 /** A phrase of the catalog and what fills it: translated first, then filled (`fill`). */
 export interface Phrase {
@@ -62,3 +62,32 @@ const added = (folders: SandboxFolder[]) => folders.filter((f) => f.kind === 'ad
 export const withFolder = ({ folders }: BotSandbox, path: string) => (folders.some((f) => f.path === path) ? null : [...added(folders), path])
 
 export const withoutFolder = ({ folders }: BotSandbox, path: string) => added(folders).filter((p) => p !== path)
+
+/** Where the bot may connect to, as the Network picker offers it. */
+export const networkChoices: readonly { id: SandboxNetwork; label: string }[] = [
+  { id: 'open', label: 'Anywhere' },
+  { id: 'allowlist', label: 'Allowlist' },
+  { id: 'modelOnly', label: 'Model only' },
+]
+
+/** What the picked one means, or why this computer can't limit the network. */
+export function networkCaption({ network, networkUnavailable }: BotSandbox): Phrase {
+  if (networkUnavailable) return { text: 'Not available here: {reason}', values: { reason: networkUnavailable } }
+  switch (network) {
+    case 'allowlist': return { text: 'Only its model and the domains below. It asks you about any other.' }
+    case 'modelOnly': return { text: "Only its model. The commands it runs can't connect anywhere else." }
+    default: return { text: 'It can connect anywhere.' }
+  }
+}
+
+/** The picker can change: the computer can limit the network, or the bot is already limited and can be let go. */
+export const networkPicks = ({ network, networkUnavailable }: BotSandbox) => !networkUnavailable || (network ?? 'open') !== 'open'
+
+/** `list` with `item` at its end; null when it has it already. */
+export const withItem = <T,>(list: readonly T[] | undefined, item: T) => (list?.includes(item) ? null : [...(list ?? []), item])
+
+/** A typed port the host takes (1024 to 65535); null for anything else. */
+export function typedPort(text: string): number | null {
+  const port = /^\d{4,5}$/.test(text.trim()) ? Number(text) : 0
+  return port >= 1024 && port <= 65_535 ? port : null
+}

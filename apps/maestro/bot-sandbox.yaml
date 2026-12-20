@@ -1,5 +1,5 @@
 # A bot's Sandbox section (Beta) in its settings on the phones (docs/features/codync-sandbox.md): off at first, Codync
-# sandbox lists the folders the bot may change and locks the switch for outside apps' threads on; back at Off that
+# sandbox lists the folders the bot may change, can hold its network to an allowlist, and locks the switch for outside apps' threads on; back at Off that
 # switch turns off only after a second confirmation, and then says Not isolated. Where the computer has no sandbox the
 # choice is shown off and the flow skips it. The phone must already be signed in and paired with the host (a worktree's
 # sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that;
@@ -41,6 +41,28 @@ onFlowComplete:
           env:
             WANT_HOLD: "codync"
       - assertVisible: "Bot's folder.*"
+      - runFlow:
+          when:
+            true: ${output.bot.network}
+          commands:
+            - scrollUntilVisible:
+                element: "Allowlist"
+                centerElement: true
+            - tapOn: "Allowlist"
+            - runScript:
+                file: bot-sandbox.js
+                env:
+                  WANT_NETWORK: "allowlist"
+            - scrollUntilVisible:
+                element: "Add domain"
+                centerElement: true
+            - tapOn: "Add domain"
+            - inputText: "registry.npmjs.org"
+            - tapOn: "Add"
+            - extendedWaitUntil:
+                visible: "registry.npmjs.org"
+                timeout: 10000
+            - takeScreenshot: bot-sandbox-network
       - scrollUntilVisible:
           element: ".*so they always are too.*"
           centerElement: true

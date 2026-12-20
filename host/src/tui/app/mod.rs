@@ -61,7 +61,7 @@ pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
 pub use queue::Queued;
 pub(in crate::tui) use queue::{refilled, upload_ids};
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
-pub use sandbox::Folder as SandboxFolder;
+pub use sandbox::{Folder as SandboxFolder, network_label};
 pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
 pub use thread_keep::palette_label;

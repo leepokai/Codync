@@ -20,7 +20,10 @@ struct BotSandboxSection: View {
                            options: choices.map { ($0.id, $0.label.shown, $0.caption.shown) },
                            disabled: Set(choices.filter(\.disabled).map(\.id)))
             }
-            if sandbox.inEffect == .codync { folders.transition(.opacity) }
+            if sandbox.inEffect == .codync {
+                folders.transition(.opacity)
+                if sandbox.network != nil { BotSandboxNetwork(bot: bot, sandbox: sandbox).transition(.opacity) }
+            }
             VStack(alignment: .leading, spacing: 14) {
                 heading("Threads outside apps start here")
                 appThreads
@@ -53,14 +56,11 @@ struct BotSandboxSection: View {
                 IconButton("Add folder", systemImage: "plus") { picking = true }.padding(.vertical, -8)
             }
             ForEach(sandbox.folders) { row($0) }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.tr("The network isn't limited yet."))
-                if let gaps = model.hello?.sandbox?.gaps, !gaps.isEmpty {
-                    Text("\(Text(L10n.tr("Partly supported")).foregroundStyle(Palette.attention)): \(gaps.map { L10n.tr($0) }.joined(separator: "; "))")
-                }
+            if let gaps = model.hello?.sandbox?.gaps, !gaps.isEmpty {
+                Text("\(Text(L10n.tr("Partly supported")).foregroundStyle(Palette.attention)): \(gaps.map { L10n.tr($0) }.joined(separator: "; "))")
+                    .font(.caption).foregroundStyle(Palette.secondary).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.caption).foregroundStyle(Palette.secondary).lineSpacing(2)
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 

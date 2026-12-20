@@ -356,9 +356,10 @@ impl Entry {
     pub fn options(&self) -> Vec<(String, String, String)> {
         let rank = |k: &str| match k {
             "allow_once" => 0,
-            "allow_always" => 1,
-            "reject_once" => 2,
-            "reject_always" => 3,
+            "allow_conversation" => 1,
+            "allow_always" => 2,
+            "reject_once" => 3,
+            "reject_always" => 4,
             _ => 9,
         };
         let mut o: Vec<(String, String, String)> = self.data["options"]

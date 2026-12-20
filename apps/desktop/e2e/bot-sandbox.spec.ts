@@ -5,7 +5,8 @@ import { fixtureCommand } from './fixture-command.ts'
 import { animationsDone, api, attach, openDetails, rosterRow, setPref, sidePanel } from './sandbox.ts'
 
 // A bot's Sandbox section (docs/features/codync-sandbox.md): the Codync sandbox holds a bot that asks nothing to its
-// own folders and the added ones, a removed folder is closed again at its next turn, and outside apps' threads are
+// own folders and the added ones, a removed folder is closed again at its next turn, a limited network asks about a
+// domain that isn't listed, and outside apps' threads are
 // isolated until the user says twice they shouldn't be. Where this computer can't hold a bot (Windows, a runner
 // without a sandbox) the choice is shown off, with the reason.
 
@@ -14,7 +15,10 @@ const root = resolve(__dirname, '../../..')
 const agent = join(root, 'host/tests/fixtures/sandbox_agent.py')
 const shots = process.env.CODYNC_SHOTS
 
-interface Sandbox { hold: string; inEffect: string; isolateApps: boolean; unavailable: { text: string } | null; folders: { path: string; kind: string }[] }
+interface Sandbox {
+  hold: string; inEffect: string; isolateApps: boolean; unavailable: { text: string } | null; folders: { path: string; kind: string }[]
+  network: string; domains: string[]; localPorts: number[]; networkUnavailable: string | null
+}
 
 test.beforeAll(async () => {
   const { browser, page } = await attach()
@@ -74,7 +78,6 @@ test('the Codync sandbox holds a bot to its folders, added and removed in its se
     await codync.click()
     await expect(codync).toBeChecked()
     await expect.poll(async () => (await saved(page, bot.id)).inEffect).toBe('codync')
-    await expect(details.getByText("The network isn't limited yet.")).toBeVisible()
     await expect(details.getByText('This bot is in the Codync sandbox, so they always are too.')).toBeVisible()
 
     await details.getByRole('button', { name: 'Add folder' }).click()
@@ -112,6 +115,74 @@ test('the Codync sandbox holds a bot to its folders, added and removed in its se
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     rmSync(place, { recursive: true, force: true })
+    await browser.close()
+  }
+})
+
+test('a limited network lists domains and ports, and a card asks about any other domain', async () => {
+  test.setTimeout(120_000)
+  const { browser, page } = await attach()
+  const name = `Network e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const bot = await makeBot(page, name)
+    botId = bot.id
+    test.skip(!!bot.sandbox.unavailable, `this computer can't hold a bot: ${bot.sandbox.unavailable?.text}`)
+    await rosterRow(page, name).click()
+    const { details, choices } = await section(page)
+    await expect(details.getByRole('tab', { name: 'Allowlist' })).toHaveCount(0)
+    await choices.getByRole('radio', { name: /Codync sandbox/ }).click()
+    if (bot.sandbox.networkUnavailable) {
+      await expect(details.getByText(bot.sandbox.networkUnavailable)).toBeVisible()
+      await expect(details.getByRole('tab', { name: 'Allowlist' })).toHaveCount(0)
+      test.skip(true, `this computer can't limit the network, and says so: ${bot.sandbox.networkUnavailable}`)
+    }
+    await expect(details.getByText('It can connect anywhere.')).toBeVisible()
+    await details.getByRole('tab', { name: 'Allowlist' }).click()
+    await expect.poll(async () => (await saved(page, bot.id)).network).toBe('allowlist')
+
+    const add = async (button: string, field: string, text: string) => {
+      await details.getByRole('button', { name: button }).click()
+      const dialog = page.getByRole('alertdialog').filter({ hasText: button })
+      await animationsDone(dialog)
+      await dialog.getByRole('textbox', { name: field }).fill(text)
+      await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+    }
+    await add('Add domain', 'Domains', 'https://Listed.invalid/a')
+    await expect(details.getByText('listed.invalid', { exact: true })).toBeVisible()
+    await add('Add port', 'Local ports', '11434')
+    await expect(details.getByText('11434', { exact: true })).toBeVisible()
+    expect(await saved(page, bot.id)).toMatchObject({ domains: ['listed.invalid'], localPorts: [11434] })
+    if (shots) await page.screenshot({ path: join(shots, 'desktop-sandbox-network.png') })
+
+    // `.invalid` names lead nowhere, so nothing leaves the computer: the proxy lets one through, or says it blocked it.
+    const ask = (host: string) => api(page, 'send', { botId: bot.id, text: `DO:proxy:${host}`, clientNonce: crypto.randomUUID() })
+    const answers = page.locator('.chat-row', { hasText: /pid \d+ did: / })
+    const card = page.locator('.approval-card')
+    await ask('asked.invalid')
+    await expect(card.getByText(`${name} wants to connect to asked.invalid`)).toBeVisible({ timeout: 30_000 })
+    await expect(card.getByText('Not on its allowlist')).toBeVisible()
+    await expect(card.locator('.approval-answer')).toHaveText([/Allow once/, /Allow for this conversation/, /Always allow/, /Deny/])
+    if (shots) await page.screenshot({ path: join(shots, 'desktop-sandbox-network-card.png') })
+    await card.getByRole('button', { name: /Deny/ }).click()
+    await expect(answers.last()).toContainText('proxy=blocked', { timeout: 30_000 })
+    await expect(page.locator('.request-line', { hasText: 'Connect to asked.invalid' })).toContainText('Denied')
+
+    await ask('asked.invalid')
+    await card.getByRole('button', { name: /Always allow/ }).click({ timeout: 30_000 })
+    await expect(answers).toHaveCount(2, { timeout: 30_000 })
+    await expect(answers.last()).toContainText('proxy=let')
+    await expect(details.getByText('asked.invalid', { exact: true })).toBeVisible()
+
+    await details.getByRole('tab', { name: 'Model only' }).click()
+    await expect.poll(async () => (await saved(page, bot.id)).network).toBe('modelOnly')
+    await expect(details.getByText('asked.invalid', { exact: true })).toHaveCount(0)
+    await ask('asked.invalid')
+    await expect(answers).toHaveCount(3, { timeout: 30_000 })
+    await expect(answers.last()).toContainText('proxy=blocked')
+    await expect(card).toHaveCount(0)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }
 })

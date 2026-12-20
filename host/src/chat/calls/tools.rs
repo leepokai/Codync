@@ -141,6 +141,12 @@ fn answer(hub: &Arc<Hub>, cfg: &BotConfig, option: &str) -> Result<Value> {
     let Some(card) = waiting(&recent).map(|w| w.card) else {
         return Ok(json!({"error": "Nothing is waiting for approval."}));
     };
+    // It opens the bot's own sandbox, which only a press in the user's app does.
+    if card.data[crate::agent::bot::NETWORK].is_object() {
+        return Ok(
+            json!({"error": "The user answers this one on its card in the app: it is about the bot's sandbox."}),
+        );
+    }
     let options = card.data["options"].as_array().cloned().unwrap_or_default();
     let Some(pick) = pick(&options, option) else {
         let names: Vec<String> = options.iter().map(option_name).collect();

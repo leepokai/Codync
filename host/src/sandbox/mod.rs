@@ -7,6 +7,7 @@
 
 mod git_config;
 mod policy;
+mod proxy;
 mod run;
 mod setting;
 mod token;
@@ -19,10 +20,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub(crate) use policy::{build, private_paths, real, remote_shell, runtime_dirs};
+pub(crate) use proxy::{Answer, Answers, Blocked, Proxy};
 pub(crate) use run::{RUN_ARG, run_args};
 pub(crate) use setting::{
-    CantHold, Held, Hold, OutsideFolders, Sandbox, box_in, fixed_in_settings, folders, held, keeps_fallbacks,
-    of as setting_of, saved, set, wire,
+    CantHold, Held, Hold, Network, OutsideFolders, Sandbox, add_domain, box_in, fixed_in_settings, folders, held,
+    keeps_fallbacks, of as setting_of, saved, set, wire,
 };
 pub(crate) use token::{ENV as TOKEN_ENV, Grant, Kind as GrantKind, check as check_token, token_for};
 
@@ -110,7 +112,9 @@ pub(crate) fn app_thread(store: &Store, cfg: &BotConfig) -> Option<AppThread> {
 pub(crate) fn started_under(store: &Store, cfg: &BotConfig, profile: Profile) -> Option<String> {
     let own_servers = app_thread(store, cfg).is_some_and(|app| app.own_servers);
     let folders = if profile == Profile::Bot { folders(store, cfg).unwrap_or_default() } else { Vec::new() };
-    (profile != Profile::Off || own_servers).then(|| format!("{} {own_servers} {folders:?}", profile.kind()))
+    // A domain counts at once; the choice itself and the ports are in the kernel's rules.
+    let network = setting::limited(store, cfg).map(|limited| format!(" {limited:?}")).unwrap_or_default();
+    (profile != Profile::Off || own_servers).then(|| format!("{} {own_servers} {folders:?}{network}", profile.kind()))
 }
 
 /// Whether what an agent was started under ([`started_under`]) is the OS sandbox, not only a token of its own.
@@ -145,25 +149,32 @@ impl std::error::Error for GitConfigUnread {}
 pub(crate) struct Ready {
     pub(crate) policy: Policy,
     pub(crate) locks: Arc<Snapshot>,
+    /// The agent's only way out, where its bot's network is limited: kept for as long as the agent runs.
+    pub(crate) proxy: Option<Proxy>,
 }
 
 /// Readies a sandboxed start of `cfg`'s agent under `profile` (not [`Profile::Off`]): [`prepare`], then a snapshot of
 /// what it locks, off the async workers (it runs git and copies files). A failure is reported
-/// (`sandbox_start_failed`) and the agent doesn't start.
+/// (`sandbox_start_failed`) and the agent doesn't start. `answers`: the user's about the domains it wants to reach.
 pub(crate) async fn ready(
-    hub: &Hub,
+    hub: &Arc<Hub>,
     profile: Profile,
     cfg: &BotConfig,
     env: &mut Vec<(String, String)>,
     original: Option<&Path>,
+    answers: &Arc<Answers>,
 ) -> Result<Ready> {
+    let proxy =
+        proxy_for(hub, cfg, env, answers).await.inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))?;
+    let ports = proxy.as_ref().map(Proxy::ports);
     let (cfg, mut given, original) = (cfg.clone(), std::mem::take(env), original.map(Path::to_path_buf));
     let folders =
         given_folders(&hub.store, profile, &cfg).inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))?;
     let readied = tokio::task::spawn_blocking(move || {
-        let ready = prepare(profile, &cfg, &mut given, original.as_deref(), &folders).and_then(|policy| {
+        let ready = prepare(profile, &cfg, &mut given, original.as_deref(), &folders).and_then(|mut policy| {
+            policy.network = ports.map_or(policy.network, codync_sandbox::Network::Ports);
             let locks = codync_sandbox::snapshot_locked(&policy).map_err(anyhow::Error::from)?;
-            Ok(Ready { policy, locks: Arc::new(locks) })
+            Ok(Ready { policy, locks: Arc::new(locks), proxy: None })
         });
         (ready, given)
     })
@@ -175,7 +186,24 @@ pub(crate) async fn ready(
         }
         Err(e) => Err(anyhow::Error::from(e).context("readying the sandbox")),
     };
-    ready.inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))
+    ready.map(|ready| Ready { proxy, ..ready }).inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))
+}
+
+/// Starts the proxy an agent of `cfg` goes out through and points its launch environment `env` at it; none where its
+/// bot's network isn't limited. Fails where this computer can't limit it (any more).
+pub(crate) async fn proxy_for(
+    hub: &Arc<Hub>,
+    cfg: &BotConfig,
+    env: &mut Vec<(String, String)>,
+    answers: &Arc<Answers>,
+) -> Result<Option<Proxy>> {
+    let Some((network, ports)) = setting::limited(&hub.store, cfg) else { return Ok(None) };
+    if let Some(gap) = setting::network_gap() {
+        bail!(CantHold { agent: crate::agent::fallback::name(&cfg.backend), why: gap });
+    }
+    let proxy = Proxy::start(hub, cfg, (network, &ports), env, answers.clone()).await?;
+    proxy.point(env);
+    Ok(Some(proxy))
 }
 
 /// The folders `profile` gives `cfg`'s agent besides its own: a bot's, by its Sandbox setting. Fails where the sandbox

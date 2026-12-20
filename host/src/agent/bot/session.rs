@@ -425,6 +425,7 @@ impl Actor {
                         &self.cfg,
                         &mut env,
                         crate::chat::work::plan::copied_from(&self.hub.store, &self.cfg).as_deref(),
+                        &self.network,
                     )
                     .await?,
                 ),
@@ -439,7 +440,10 @@ impl Actor {
             if policy.is_some() {
                 analytics::sandbox_started(&self.hub, sandbox, &self.cfg.backend);
             }
-            conn.locks = ready.map(|r| r.locks);
+            if let Some(ready) = ready {
+                conn.locks = Some(ready.locks);
+                conn.proxy = ready.proxy;
+            }
             conn.under = under;
             grants.held_by(&conn.acp);
             conn.on_profile = on_profile;

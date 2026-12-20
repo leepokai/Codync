@@ -405,7 +405,18 @@ export interface BotSandbox {
   /** Why it can't hold an outside app's thread on it. */
   appsUnavailable: string | null
   folders: SandboxFolder[]
+  /** Where it may connect to in Codync's sandbox; missing from a host that can't limit it yet. */
+  network?: SandboxNetwork
+  /** On `allowlist`: what it may reach without asking (`example.com`, `*.example.com`). */
+  domains?: string[]
+  /** This computer's ports it may connect to where the network isn't `open`. */
+  localPorts?: number[]
+  /** Why this computer can't limit the network. */
+  networkUnavailable?: string | null
 }
+
+/** Anywhere, its model and a list (it asks about the rest), or its model alone. */
+export type SandboxNetwork = 'open' | 'allowlist' | 'modelOnly'
 
 /** A folder a sandboxed bot may change; `refused` says why the sandbox keeps it read only all the same. */
 export interface SandboxFolder {
@@ -419,6 +430,9 @@ export interface SandboxChange {
   hold?: BotSandbox['hold']
   writable?: string[]
   isolateApps?: boolean
+  network?: SandboxNetwork
+  domains?: string[]
+  localPorts?: number[]
 }
 
 /** The default project's agent settings (`docs/features/project-agent-settings.md`): `ask` until the user answers. */
@@ -470,7 +484,7 @@ export interface FileDiff {
 export interface PermissionOption {
   optionId: string
   name: string
-  /** allow_once | allow_always | reject_once | reject_always */
+  /** allow_once | allow_conversation | allow_always | reject_once | reject_always */
   kind: string
 }
 
@@ -725,6 +739,8 @@ export interface EntryData {
   locations?: { path: string; line?: number }[]
   options?: PermissionOption[]
   selected?: string
+  /** permission: the bot's sandbox asks whether it may connect to this domain (`isNetworkRequest`). */
+  network?: { host: string; bot: string }
   /** An additive notice card; older clients still display its text. Its `status` is a `DecisionStatus`. */
   decision?: boolean
   /** What the bot asks the user to choose (`request_decision`). */

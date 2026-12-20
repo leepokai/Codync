@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { fill } from '@shared/fill'
 import type { Bot, BotSandbox, SandboxFolder } from '@shared/models'
-import { BetaTag, CardSection, ChoiceList, IconButton, Switch } from '../../components/Controls'
+import { BetaTag, CardSection, ChoiceList, IconButton, SegmentedChoice, Switch } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { Dialog, Sheet } from '../../components/Overlay'
+import { Dialog, DialogField, Sheet } from '../../components/Overlay'
 import { HStack, IconSlot, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -11,7 +11,7 @@ import { useStore } from '../../store/context'
 import { lastPathComponent } from './drafts'
 import { FolderPicker } from './FolderPicker'
 import { GroupLabel } from './parts'
-import { appIsolation, holdChoices, withFolder, withoutFolder, type Phrase } from './sandbox'
+import { appIsolation, holdChoices, networkCaption, networkChoices, networkPicks, typedPort, withFolder, withItem, withoutFolder, type Phrase } from './sandbox'
 
 /** Sandbox: what holds the bot and the folders it may change, and whether outside apps' threads on it stay isolated.
  * Each change is saved at once, not with the form. */
@@ -37,6 +37,7 @@ export function SandboxSection({ bot, sandbox }: { bot: Bot; sandbox: BotSandbox
         />
       </VStack>
       {sandbox.inEffect === 'codync' ? <FolderRows bot={bot} sandbox={sandbox} /> : null}
+      {sandbox.inEffect === 'codync' && sandbox.network ? <NetworkRows bot={bot} sandbox={sandbox} phrase={phrase} /> : null}
       <AppThreadsRow bot={bot} sandbox={sandbox} phrase={phrase} />
     </CardSection>
   )
@@ -57,7 +58,6 @@ function FolderRows({ bot, sandbox }: { bot: Bot; sandbox: BotSandbox }) {
       {sandbox.folders.map((folder) => (
         <FolderRow key={folder.path} folder={folder} onRemove={() => store.setBotSandbox(bot, { writable: withoutFolder(sandbox, folder.path) })} />
       ))}
-      <Text size="caption" tone="secondary">{tr("The network isn't limited yet.")}</Text>
       {gaps.length ? (
         <Text size="caption" tone="secondary"><Text size="caption" tone="attention">{tr('Partly supported')}</Text>{`: ${gaps.map((gap) => tr(gap)).join('; ')}`}</Text>
       ) : null}
@@ -89,6 +89,89 @@ function FolderRow({ folder, onRemove }: { folder: SandboxFolder; onRemove: () =
         ? <IconButton title="Remove folder" icon="minus.circle" size={24} onClick={onRemove} />
         : <Text size="caption" tone="secondary">{tr(folder.kind === 'own' ? 'Always included' : 'Project')}</Text>}
     </HStack>
+  )
+}
+
+/** Where the bot may connect to in Codync's sandbox, and what it may reach besides its model where that is limited. */
+function NetworkRows({ bot, sandbox, phrase }: { bot: Bot; sandbox: BotSandbox; phrase: (p: Phrase) => string }) {
+  const store = useStore()
+  const network = sandbox.network ?? 'open'
+  const domains = sandbox.domains ?? []
+  const ports = sandbox.localPorts ?? []
+  return (
+    <VStack gap={10}>
+      <GroupLabel title="Network" />
+      {networkPicks(sandbox)
+        ? <SegmentedChoice selection={network} options={[...networkChoices]} onChange={(id) => store.setBotSandbox(bot, { network: id })} />
+        : null}
+      <Text size="caption" tone="secondary">{phrase(networkCaption(sandbox))}</Text>
+      {network === 'allowlist' ? (
+        <TypedList
+          title="Domains" add="Add domain" remove="Remove domain" icon="globe" items={domains}
+          placeholder="registry.npmjs.org" hint="A domain such as example.com. *.example.com covers its subdomains."
+          typed={(text) => text.trim() || null}
+          onAdd={(domain) => { const next = withItem(domains, domain); if (next) store.setBotSandbox(bot, { domains: next }) }}
+          onRemove={(domain) => store.setBotSandbox(bot, { domains: domains.filter((d) => d !== domain) })}
+        />
+      ) : null}
+      {network !== 'open' ? (
+        <TypedList
+          title="Local ports" add="Add port" remove="Remove port" icon="network" items={ports.map(String)} inputMode="numeric"
+          placeholder="11434" hint="A port on this computer the bot may connect to: 11434 for Ollama, 1234 for LM Studio, or your own server's."
+          typed={(text) => typedPort(text)?.toString() ?? null}
+          onAdd={(port) => { const next = withItem(ports, Number(port)); if (next) store.setBotSandbox(bot, { localPorts: next }) }}
+          onRemove={(port) => store.setBotSandbox(bot, { localPorts: ports.filter((p) => p !== Number(port)) })}
+        />
+      ) : null}
+    </VStack>
+  )
+}
+
+/** A list the user types into: `typed` reads what was typed, null while it isn't one. */
+function TypedList({ title, add, remove, icon, items, placeholder, hint, inputMode, typed, onAdd, onRemove }: {
+  title: string
+  add: string
+  remove: string
+  icon: string
+  items: string[]
+  placeholder: string
+  hint: string
+  inputMode?: 'numeric'
+  typed: (text: string) => string | null
+  onAdd: (item: string) => void
+  onRemove: (item: string) => void
+}) {
+  const tr = useTr()
+  const [typing, setTyping] = useState<string | null>(null)
+  const item = typed(typing ?? '')
+  const submit = () => {
+    if (!item) return
+    onAdd(item)
+    setTyping(null)
+  }
+  return (
+    <VStack gap={10} className="fade-in">
+      <HStack gap={8}>
+        <Text grow>{tr(title)}</Text>
+        <IconButton title={add} icon="plus" size={24} onClick={() => setTyping('')} />
+      </HStack>
+      {items.map((it) => (
+        <HStack key={it} gap={8} className="fade-in">
+          <IconSlot width={18} tone="secondary"><Icon name={icon} size={14} /></IconSlot>
+          <Text truncate grow title={it}>{it}</Text>
+          <IconButton title={remove} icon="minus.circle" size={24} onClick={() => onRemove(it)} />
+        </HStack>
+      ))}
+      <Dialog
+        open={typing !== null}
+        title={tr(add)}
+        message={tr(hint)}
+        actions={[{ title: 'Add', disabled: !item, action: submit }]}
+        onClose={() => setTyping(null)}
+      >
+        <DialogField value={typing ?? ''} onChange={setTyping} onSubmit={submit} placeholder={placeholder} label={tr(title)} inputMode={inputMode} />
+      </Dialog>
+    </VStack>
   )
 }
 

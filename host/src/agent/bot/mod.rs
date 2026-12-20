@@ -39,6 +39,8 @@ mod launch;
 mod lifecycle;
 mod model_refused;
 mod modes;
+mod network_cards;
+pub(crate) use network_cards::NETWORK;
 mod opencode_logins;
 mod opened_servers;
 mod queue;
@@ -202,6 +204,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         perms: HashMap::new(),
         action_cards: HashSet::new(),
         loose_cards: HashSet::new(),
+        network: Arc::default(),
+        network_cards: HashMap::new(),
         kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
@@ -332,6 +336,9 @@ pub(crate) struct Conn {
     /// exactly when the process started in the OS sandbox (empty where the kernel blocks them).
     #[handoff(live = "an agent with paths to put back is never handed over (`Tie::Sandbox`)")]
     locks: Option<Arc<codync_sandbox::Snapshot>>,
+    /// Its only way out, where its bot's network is limited (`sandbox::Proxy`).
+    #[handoff(live = "an agent that goes out through this process is never handed over (`Tie::Network`)")]
+    proxy: Option<crate::sandbox::Proxy>,
     /// The sandbox, its folders and the servers' token the process started with (`sandbox::started_under`): its next
     /// turn needs the same, or starts it again.
     #[handoff(durable)]
@@ -623,6 +630,12 @@ struct Actor {
     /// Cards that wait on no turn: other computers' grant requests (`remote_work::requests`).
     #[handoff(derived = "the pending grant requests of this computer (`remote_work::requests`), which outlive turns")]
     loose_cards: HashSet<String>,
+    /// What the user answered about the domains its sandboxed agent wanted to reach, for this conversation.
+    #[handoff(derived = "not handed over: after a host restart the card shows again")]
+    network: Arc<crate::sandbox::Answers>,
+    /// Network card id -> the domain it asks about (`network_cards`).
+    #[handoff(live = "an agent whose network is limited is never handed over (`Tie::Network`)")]
+    network_cards: HashMap<String, String>,
     /// The cards the last host left waiting on the agent this actor took over (`kept_cards`).
     #[handoff(durable)]
     kept_cards: kept_cards::KeptCards,
@@ -877,6 +890,7 @@ impl Actor {
             self.perms.clear();
         } else {
             self.expire_perms();
+            self.expire_network_cards();
             self.expire_unbound_kept(true);
             self.expire_action_cards(self.hub.is_stopping());
         }
@@ -1214,6 +1228,8 @@ for line in sys.stdin:
             perms: std::collections::HashMap::new(),
             action_cards: std::collections::HashSet::new(),
             loose_cards: std::collections::HashSet::new(),
+            network: Arc::default(),
+            network_cards: std::collections::HashMap::new(),
             kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,

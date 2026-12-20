@@ -137,12 +137,14 @@ impl Actor {
             Cmd::ShowAction { kind, title, detail, action, reply } => {
                 reply.answer(|| self.show_action(kind, &title, &detail, &action));
             }
+            Cmd::ReachHost { host } => self.ask_to_reach(host),
             Cmd::CardSettled { entry_id } => self.card_settled(&entry_id),
             Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
                 // workflow steps still run, each in its own.
                 self.cancel_turn().await;
                 self.forget_session();
+                self.network.forget();
                 let drawn = by == StartedBy::User;
                 // Before the new start is marked, so no agent is ever told what came before the divider.
                 if drawn {
@@ -444,6 +446,7 @@ impl Actor {
         for id in ids {
             self.answer_permission(&id, None).await;
         }
+        self.expire_network_cards();
         crate::actions::turn_stopped(&self.hub, &self.cfg.id);
         self.action_cards.clear();
         if let (Some(c), Some(sid)) = (&self.conn, &self.turn_session) {

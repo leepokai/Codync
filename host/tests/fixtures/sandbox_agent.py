@@ -3,6 +3,8 @@ asking (as an agent in a mode that never asks), and answers `<step>=<what came o
 
 `write:<path>` creates or changes a file (`wrote` | `refused`), `read:<path>` reads one (`read` | `refused`),
 `link:<target>|<path>` makes a symlink at `path` and writes through it, `serve:<command>` asks for a dev server,
+`connect:<ip>:<port>` opens a connection of its own (`open` | `refused`), `udp:<ip>:<port>` sends a packet, `proxy:<host>` asks
+the proxy its environment names for `host` (`blocked`, or `let` through to wherever it leads),
 `tool:<server>.<tool>:<json>` calls one of Codync's tools, `servers` lists the MCP servers it got, `token` says whether
 they carry a token of their own. `~` in a path is the home. Arguments: `modes`: sessions list Codex's presets.
 """
@@ -11,8 +13,10 @@ import json
 import os
 import pathlib
 import re
+import socket
 import subprocess
 import sys
+import urllib.parse
 
 servers = []
 sessions = 0
@@ -56,6 +60,26 @@ def link(text):
     return write(at)
 
 
+def connect(text, kind=socket.SOCK_STREAM):
+    ip, port = text.rsplit(":", 1)
+    with socket.socket(socket.AF_INET, kind) as s:
+        s.settimeout(5)
+        try:
+            s.connect((ip, int(port)))
+            s.send(b"hello")
+            return "open"
+        except OSError:
+            return "refused"
+
+
+def proxy(host):
+    at = urllib.parse.urlsplit(os.environ["HTTPS_PROXY"])
+    with socket.create_connection((at.hostname, at.port)) as s:
+        s.sendall(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
+        status = s.recv(64).split()[1]
+    return "blocked" if status == b"403" else "let"
+
+
 def tool(text):
     name, arguments = text.split(":", 1)
     server_name, tool_name = name.split(".")
@@ -83,7 +107,8 @@ def do(step):
     if kind == "token":
         names = {e["name"] for s in servers for e in s.get("env") or []}
         return "own" if "CODYNC_TOKEN" in names else "computer"
-    return {"write": write, "read": read, "link": link, "tool": tool}[kind](rest)
+    return {"write": write, "read": read, "link": link, "tool": tool, "connect": connect, "proxy": proxy,
+            "udp": lambda at: connect(at, socket.SOCK_DGRAM)}[kind](rest)
 
 
 for line in sys.stdin:

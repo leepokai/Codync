@@ -210,6 +210,8 @@ pub(crate) enum Tie {
     /// A plan thread's agent in the OS sandbox: the next host can't tell it was, nor put back what it changed in the
     /// locked files (Linux).
     Sandbox,
+    /// Its bot's network is limited: the proxy it goes out through (`sandbox::Proxy`) ends with the host.
+    Network,
 }
 
 impl Tie {
@@ -229,6 +231,7 @@ impl Tie {
             Self::NoTask => "no_task",
             Self::Detach => "detach",
             Self::Sandbox => "sandbox",
+            Self::Network => "network",
         }
     }
 }

@@ -57,6 +57,26 @@ pub fn addresses() -> Vec<String> {
     system().map(|s| s.http.into_iter().chain(s.https).collect()).unwrap_or_default()
 }
 
+/// The HTTP proxy an agent started with `env` would reach the internet through, for a caller that stands between the
+/// two: its launch's, else this process's, else the system's (macOS). None with no proxy, or only a SOCKS one.
+pub fn upstream(env: &[(String, String)]) -> Option<url::Url> {
+    let mut environment = own_environment();
+    environment.retain(|(name, _)| !env.iter().any(|(n, _)| same_name(n, name)));
+    environment.extend(env.iter().cloned());
+    if has_proxy(&environment) {
+        let named = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "http_proxy", "HTTP_PROXY"];
+        return named.iter().filter_map(|name| get(&environment, name)).find_map(http_proxy);
+    }
+    let system = system()?;
+    http_proxy(&format!("http://{}", system.https.or(system.http)?))
+}
+
+/// `proxy` when it is the URL of an HTTP proxy spoken to in the clear; a bare `host:port` is one.
+fn http_proxy(proxy: &str) -> Option<url::Url> {
+    let url = if proxy.contains("://") { proxy.to_owned() } else { format!("http://{proxy}") };
+    url::Url::parse(&url).ok().filter(|url| url.scheme() == "http" && url.host_str().is_some())
+}
+
 /// `host:port` of a proxy URL, its scheme's port when it names none (`http://user@proxy.lan/` → `proxy.lan:80`).
 fn proxy_host(proxy: &str) -> Option<String> {
     let url = url::Url::parse(proxy).ok()?;
@@ -207,6 +227,15 @@ mod tests {
         assert_eq!(proxy_host("http://user:pw@proxy.lan:3128/").as_deref(), Some("proxy.lan:3128"));
         assert_eq!(proxy_host("socks5://10.0.0.1:1080").as_deref(), Some("10.0.0.1:1080"));
         assert_eq!(proxy_host("http://proxy.lan").as_deref(), Some("proxy.lan:80"), "the scheme's own port");
+    }
+
+    #[test]
+    fn the_proxy_in_front_is_the_launchs_http_one() {
+        let of = |pairs: &[(&str, &str)]| upstream(&env(pairs)).map(|url| url.to_string());
+        let socks = [("https_proxy", "http://127.0.0.1:7890"), ("ALL_PROXY", "socks5://127.0.0.1:7891")];
+        assert_eq!(of(&socks).as_deref(), Some("http://127.0.0.1:7890/"));
+        assert_eq!(http_proxy("proxy.lan:3128").map(|url| url.to_string()).as_deref(), Some("http://proxy.lan:3128/"));
+        assert_eq!(http_proxy("socks5://127.0.0.1:1080"), None, "not spoken here");
     }
 
     /// Every `no_proxy` spelling set to `value`.

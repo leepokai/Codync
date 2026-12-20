@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { BotSandbox } from '../../../shared/models.ts'
-import { appIsolation, holdChoices, withFolder, withoutFolder } from './sandbox.ts'
+import { appIsolation, holdChoices, networkCaption, networkPicks, typedPort, withFolder, withItem, withoutFolder } from './sandbox.ts'
 
 const sandbox = (change: Partial<BotSandbox> = {}): BotSandbox => ({
   hold: 'off', isolateApps: true, inEffect: 'off', own: { state: 'off' }, unavailable: null, appsUnavailable: null,
@@ -53,4 +53,18 @@ test('only the folders the user added are sent back, each once', () => {
   assert.deepEqual(withFolder(sandbox(), '/code/new'), ['/code/lib', '/code/new'])
   assert.equal(withFolder(sandbox(), '/code/app'), null)
   assert.deepEqual(withoutFolder(sandbox(), '/code/lib'), [])
+})
+
+test('the network picker closes where the computer cannot limit it, unless the bot already is limited', () => {
+  assert.equal(networkCaption(sandbox({ network: 'open' })).text, 'It can connect anywhere.')
+  assert.match(networkCaption(sandbox({ network: 'allowlist' })).text, /asks you about any other/)
+  const cant = sandbox({ network: 'open', networkUnavailable: 'no namespaces' })
+  assert.deepEqual(networkCaption(cant).values, { reason: 'no namespaces' })
+  assert.deepEqual([networkPicks(sandbox()), networkPicks(cant), networkPicks({ ...cant, network: 'modelOnly' })], [true, false, true])
+})
+
+test('a domain or a port joins its list once, and only a port the host takes', () => {
+  assert.deepEqual(withItem(['a.com'], 'b.com'), ['a.com', 'b.com'])
+  assert.equal(withItem(['a.com'], 'a.com'), null)
+  assert.deepEqual(['11434', ' 3000 ', '80', '70000', '12ab', ''].map(typedPort), [11434, 3000, null, null, null, null])
 })

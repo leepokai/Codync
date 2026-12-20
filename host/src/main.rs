@@ -418,6 +418,13 @@ fn write_token_file(token: &str) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // Inside a Linux sandbox whose network is limited: this program opens its ports, then becomes the agent.
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == codync_sandbox::RELAY_ARG) {
+        let error = codync_sandbox::enter_relay(&std::env::args_os().skip(2).collect::<Vec<_>>());
+        eprintln!("codync sandbox: {error}");
+        std::process::exit(126);
+    }
     // One workflow script, spawned by the host. It caps its address space, so it runs before any runtime threads exist.
     if std::env::args_os().nth(1).is_some_and(|arg| arg == workflows::SCRIPT_WORKER_ARG) {
         return workflows::script_worker();

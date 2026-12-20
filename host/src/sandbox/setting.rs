@@ -26,6 +26,24 @@ pub enum Hold {
     Codync,
 }
 
+/// Local ports the user may list at most.
+pub(crate) const MAX_PORTS: usize = 32;
+/// Domains the user may list at most.
+pub(crate) const MAX_DOMAINS: usize = 200;
+
+/// Where a bot in Codync's sandbox may connect to.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Network {
+    /// Anywhere.
+    #[default]
+    Open,
+    /// Its model, the listed domains and local ports; a card asks about any other domain.
+    Allowlist,
+    /// Its model and the listed local ports; anything else is refused without asking.
+    ModelOnly,
+}
+
 /// `BotConfig::sandbox`. The default is how every bot ran before the setting.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
@@ -33,6 +51,11 @@ pub struct Sandbox {
     pub hold: Hold,
     /// Folders the bot may change besides its own and its projects: canonical paths ([`checked`]).
     pub writable: Vec<String>,
+    pub network: Network,
+    /// Domains the bot may reach on [`Network::Allowlist`], as `proxy::checked` writes them.
+    pub domains: Vec<String>,
+    /// Ports of this computer it may connect to where the network isn't open (a local model's, a dev server's).
+    pub local_ports: Vec<u16>,
     /// An outside app's thread below Allow runs isolated (`Profile::AppThread`). Off is the user's choice, made after
     /// the risk is named.
     pub isolate_apps: bool,
@@ -40,7 +63,14 @@ pub struct Sandbox {
 
 impl Default for Sandbox {
     fn default() -> Self {
-        Self { hold: Hold::Off, writable: Vec::new(), isolate_apps: true }
+        Self {
+            hold: Hold::Off,
+            writable: Vec::new(),
+            network: Network::Open,
+            domains: Vec::new(),
+            local_ports: Vec::new(),
+            isolate_apps: true,
+        }
     }
 }
 
@@ -63,6 +93,26 @@ impl Sandbox {
             }
         }
         self.writable = folders;
+        if self.domains.len() > MAX_DOMAINS {
+            bail!("a bot's sandbox takes {MAX_DOMAINS} domains at most");
+        }
+        let mut domains = Vec::with_capacity(self.domains.len());
+        for domain in &self.domains {
+            let domain = super::proxy::checked(domain)?;
+            if !domains.contains(&domain) {
+                domains.push(domain);
+            }
+        }
+        self.domains = domains;
+        self.local_ports.sort_unstable();
+        self.local_ports.dedup();
+        if self.local_ports.len() > MAX_PORTS {
+            bail!("a bot's sandbox takes {MAX_PORTS} local ports at most");
+        }
+        // Linux's sandbox can't listen on a lower one in the agent's place.
+        if let Some(port) = self.local_ports.iter().find(|port| **port < 1024) {
+            bail!("local ports start at 1024, so {port} can't be added");
+        }
         Ok(self)
     }
 }
@@ -75,7 +125,7 @@ pub(crate) fn saved<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Sandbo
 
 /// What stands in for a setting that can't be read.
 fn held_shut() -> Sandbox {
-    Sandbox { hold: Hold::Codync, ..Sandbox::default() }
+    Sandbox { hold: Hold::Codync, network: Network::ModelOnly, ..Sandbox::default() }
 }
 
 /// The setting thread or bot `cfg` runs under: its bot's, as saved now (an actor may hold an older copy).
@@ -88,6 +138,22 @@ pub(crate) fn of(store: &Store, cfg: &BotConfig) -> Sandbox {
             held_shut()
         }
     }
+}
+
+/// Where `cfg`'s agent may connect to, and the local ports listed for it; none where nothing limits it. It limits
+/// everything that runs for a bot in Codync's sandbox, a plan thread, a side question and an app's thread too: any of
+/// them would be a way out for the rest.
+pub(crate) fn limited(store: &Store, cfg: &BotConfig) -> Option<(Network, Vec<u16>)> {
+    if held(store, cfg) != Held::Codync {
+        return None;
+    }
+    let setting = of(store, cfg);
+    (setting.network != Network::Open).then_some((setting.network, setting.local_ports))
+}
+
+/// Why this computer can't limit the network, as clients show it.
+pub(crate) fn network_gap() -> Option<String> {
+    codync_sandbox::ports_gap()
 }
 
 /// What holds a bot's agent, once the agent's own sandbox is read.
@@ -248,6 +314,10 @@ pub(crate) fn wire(store: &Store, cfg: &BotConfig) -> Value {
         "hold": setting.hold,
         "isolateApps": setting.isolate_apps,
         "inEffect": in_effect,
+        "network": setting.network,
+        "domains": setting.domains,
+        "localPorts": setting.local_ports,
+        "networkUnavailable": network_gap(),
         "own": own.map(|own| match own {
             OwnSandbox::On(by) => json!({"state": "on", "by": if by == By::Mode { "mode" } else { "settings" }}),
             OwnSandbox::Off => json!({"state": "off"}),
@@ -285,6 +355,9 @@ fn recent(store: &Store, cfg: &BotConfig) -> Option<OwnSandbox> {
 pub(crate) struct Change {
     hold: Option<Hold>,
     writable: Option<Vec<String>>,
+    network: Option<Network>,
+    domains: Option<Vec<String>>,
+    local_ports: Option<Vec<u16>>,
     isolate_apps: Option<bool>,
 }
 
@@ -299,8 +372,24 @@ pub(crate) fn set(hub: &Hub, id: &str, change: Change) -> Result<Value> {
             bail!("only a bot has a Sandbox setting");
         }
         let before = cfg.sandbox.clone();
-        if let Some(writable) = change.writable {
-            cfg.sandbox = Sandbox { writable, ..cfg.sandbox }.checked()?;
+        if change.writable.is_some() || change.domains.is_some() || change.local_ports.is_some() {
+            let now = cfg.sandbox;
+            cfg.sandbox = Sandbox {
+                writable: change.writable.unwrap_or(now.writable),
+                domains: change.domains.unwrap_or(now.domains),
+                local_ports: change.local_ports.unwrap_or(now.local_ports),
+                ..now
+            }
+            .checked()?;
+        }
+        if let Some(network) = change.network {
+            if network != Network::Open
+                && network != before.network
+                && let Some(gap) = network_gap()
+            {
+                bail!("This computer can't limit a bot's network: {gap}.");
+            }
+            cfg.sandbox.network = network;
         }
         cfg.sandbox.isolate_apps = change.isolate_apps.unwrap_or(before.isolate_apps);
         if let Some(hold) = change.hold {
@@ -322,6 +411,16 @@ pub(crate) fn set(hub: &Hub, id: &str, change: Change) -> Result<Value> {
     let _ = hub.offer_cmd(id, crate::agent::bot::Cmd::Reconfigure(Box::new(cfg)));
     hub.emit_bot(id);
     Ok(hub.bot_value(id).unwrap_or(Value::Null))
+}
+
+/// Adds `domain` to the list of `cfg`'s bot: the user's Always allow on its card. Blocking.
+pub(crate) fn add_domain(hub: &Hub, cfg: &BotConfig, domain: &str) -> Result<()> {
+    let mut domains = of(&hub.store, cfg).domains;
+    if domains.iter().any(|listed| listed == domain) {
+        return Ok(());
+    }
+    domains.push(domain.to_owned());
+    set(hub, cfg.owner(), Change { domains: Some(domains), ..Change::default() }).map(drop)
 }
 
 /// Refuses fallbacks `steps` that bot `cfg`'s own tools would set where one would take it out of Codync's sandbox: only

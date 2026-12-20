@@ -101,13 +101,17 @@ fun AppStore.setProjectSettings(bot: Bot, on: Boolean, fromOffer: Boolean = fals
     buildJsonObject { put("botId", bot.id); put("on", on); if (fromOffer) put("via", "offer") }, projectSettingsKey(bot))
 
 /** Saves a change to the bot's Sandbox setting at once (a null field stays); the host refuses what can't be held, with the reason. */
-fun AppStore.setBotSandbox(bot: Bot, hold: BotSandbox.Holder? = null, writable: List<String>? = null, isolateApps: Boolean? = null) =
+fun AppStore.setBotSandbox(bot: Bot, hold: BotSandbox.Holder? = null, writable: List<String>? = null, isolateApps: Boolean? = null,
+    network: BotSandbox.Network? = null, domains: List<String>? = null, localPorts: List<Int>? = null) =
     command("setBotSandbox", buildJsonObject {
         put("botId", bot.id)
         putJsonObject("change") {
             hold?.let { put("hold", WireJson.encodeToJsonElement(it)) }
             writable?.let { put("writable", WireJson.encodeToJsonElement(it)) }
             isolateApps?.let { put("isolateApps", it) }
+            network?.let { put("network", WireJson.encodeToJsonElement(it)) }
+            domains?.let { put("domains", WireJson.encodeToJsonElement(it)) }
+            localPorts?.let { put("localPorts", WireJson.encodeToJsonElement(it)) }
         }
     }, sandboxKey(bot))
 

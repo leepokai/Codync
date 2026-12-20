@@ -7,6 +7,7 @@ use super::{
 use crate::LockExt;
 use crate::analytics::Event;
 use crate::hub::Hub;
+use crate::sandbox::Proxy;
 use crate::store::now_ms;
 use anyhow::{Context, Result, bail};
 use codync_agent::process::{self, Process};
@@ -107,25 +108,40 @@ async fn start(hub: Arc<Hub>, saved: Saved) -> Result<()> {
     spawned
 }
 
-/// The line that runs `saved`, and what it adds to the environment: in its bot's sandbox where Codync's holds the bot,
-/// so a server it starts changes no more than the bot itself. Blocking.
-fn held_line(hub: &Hub, saved: &Saved) -> Result<(String, Vec<(String, String)>)> {
+/// The line that runs `saved`, what it adds to the environment, and its way out where the bot's network is limited: in
+/// its bot's sandbox where Codync's holds the bot, so a server it starts changes and reaches no more than the bot
+/// itself. Nobody is asked about a domain for it: it runs on between turns.
+async fn held_line(hub: &Arc<Hub>, saved: &Saved) -> Result<(String, Vec<(String, String)>, Option<Proxy>)> {
     let bot = hub.store.bot(&saved.bot)?.context("the server's bot is gone")?.config;
-    let Some(policy) = crate::sandbox::bots_shell(&hub.store, &bot, std::path::Path::new(&saved.folder))? else {
-        return Ok((saved.command.clone(), Vec::new()));
-    };
     let mut env = Vec::new();
-    let line = crate::sandbox::wrap_shell(&saved.command, &policy, &mut env)?;
-    Ok((line, env))
+    let proxy = crate::sandbox::proxy_for(hub, &bot, &mut env, &Arc::default()).await?;
+    let ports = proxy.as_ref().map(Proxy::ports);
+    let (hub, saved) = (hub.clone(), saved.clone());
+    let (line, env) = tokio::task::spawn_blocking(move || {
+        let Some(mut policy) = crate::sandbox::bots_shell(&hub.store, &bot, std::path::Path::new(&saved.folder))?
+        else {
+            return Ok((saved.command, env));
+        };
+        if let Some(ports) = ports {
+            // There the sandbox has a loopback of its own, so nobody outside would reach the server.
+            if codync_sandbox::backend() == codync_sandbox::Backend::Bubblewrap {
+                bail!(
+                    "this bot's sandbox limits its network, and on Linux a server in it can't be opened from outside"
+                );
+            }
+            policy.network = codync_sandbox::Network::Ports(ports);
+        }
+        let line = crate::sandbox::wrap_shell(&saved.command, &policy, &mut env)?;
+        anyhow::Ok((line, env))
+    })
+    .await??;
+    Ok((line, env, proxy))
 }
 
 async fn spawn(hub: &Arc<Hub>, saved: &Saved) -> Result<()> {
     // Not `shell::exec`: a command line may start with variables or chain several commands. The login shell's
     // environment, never the agent's: that one can hold its API keys.
-    let (line, env) = {
-        let (hub, saved) = (hub.clone(), saved.clone());
-        tokio::task::spawn_blocking(move || held_line(&hub, &saved)).await??
-    };
+    let (line, env, proxy) = held_line(hub, saved).await?;
     let mut command = codync_agent::shell::line(&line).tokio();
     command.envs(env);
     command
@@ -167,7 +183,7 @@ async fn spawn(hub: &Arc<Hub>, saved: &Saved) -> Result<()> {
     if stopped {
         hub.emit_bot(&saved.bot);
     } else {
-        tokio::spawn(supervise(hub.clone(), saved.id.clone(), process, stop_seen, ended_tx));
+        tokio::spawn(supervise(hub.clone(), saved.id.clone(), process, stop_seen, ended_tx, proxy));
     }
     Ok(())
 }
@@ -178,6 +194,8 @@ async fn supervise(
     process: Arc<tokio::sync::Mutex<Process>>,
     mut stop: watch::Receiver<bool>,
     ended: watch::Sender<bool>,
+    // Its way out, for as long as it runs.
+    _proxy: Option<Proxy>,
 ) {
     let asked = loop {
         tokio::select! {

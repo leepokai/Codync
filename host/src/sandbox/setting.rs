@@ -527,9 +527,12 @@ mod tests {
         let file = shop.join("notes.txt");
         std::fs::write(&file, "x").expect("a file");
         let above = home.0.parent().expect("above the home").to_path_buf();
+        // As a user types it: joined to a canonical Windows path (`\\?\`), the `..` would be gone before the check.
+        let typed = shop.to_string_lossy().trim_start_matches(r"\\?\").to_owned();
+        let around = PathBuf::from([typed.as_str(), "..", "shop"].join(std::path::MAIN_SEPARATOR_STR));
         let refused = [
             PathBuf::from("code/shop"),
-            shop.join("../shop"),
+            around,
             shop.join("missing"),
             file,
             PathBuf::from(if cfg!(windows) { r"C:\" } else { "/" }),
@@ -564,7 +567,7 @@ mod tests {
 
     /// Saves bot `b1` on `agent` in `mode`, held by Codync's sandbox (which no unit test's host can run).
     fn held_bot(hub: &Hub, agent: &str, mode: &str) -> BotConfig {
-        let mut bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let mut bot = crate::chat::calls::context::tests::bot("b1", "Mika", &std::env::temp_dir().to_string_lossy());
         (bot.backend, bot.mode) = (agent.into(), Some(mode.into()));
         bot.sandbox = held_shut();
         hub.store.save_bot(&bot).expect("saved");

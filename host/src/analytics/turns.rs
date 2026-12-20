@@ -35,6 +35,8 @@ pub enum TurnSource {
     FollowUp,
     /// The watchdog's look at one of the bot's tasks that seems stuck.
     Watchdog,
+    /// One the agent began by itself in the bot's chat.
+    Agent,
 }
 
 impl TurnSource {
@@ -48,6 +50,7 @@ impl TurnSource {
             Self::Host => "host",
             Self::FollowUp => "follow_up",
             Self::Watchdog => "watchdog",
+            Self::Agent => "agent",
         }
     }
 }

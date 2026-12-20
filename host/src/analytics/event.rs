@@ -436,8 +436,10 @@ pub enum Event {
     ThreadBackground,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
-    /// A thread's agent began a turn by itself, once background work ended (`agent`).
+    /// A thread's agent, or one in a bot's chat, began a turn by itself (`agent`, `chat`).
     ThreadAgentTurn,
+    /// An agent began a turn by itself that no chat shows (`agent`, `why`).
+    OwnTurnUnshown,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
@@ -925,6 +927,7 @@ impl Event {
             Self::ThreadBackground => "thread_background",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
+            Self::OwnTurnUnshown => "own_turn_unshown",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",

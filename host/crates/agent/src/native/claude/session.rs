@@ -34,6 +34,19 @@ fn own_turn_start() -> Duration {
 /// How long a session that didn't start gets to say why before it counts as a plain failure.
 const START_FAILURE_WAIT: Duration = Duration::from_secs(2);
 
+/// What the client hears of what Claude Code does between its prompts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tasks {
+    #[default]
+    None,
+    /// The turns it begins by itself (`async_task_*` of that kind): a prompt ends with its own turn, and one of
+    /// Claude Code's own that follows is a task of its own.
+    OwnTurns,
+    /// Those and the work it runs in the background: a prompt goes on with the turn Claude Code owes for work that
+    /// ended unheard.
+    All,
+}
+
 /// How the turn a prompt waits for ended.
 enum Ended {
     Turn {
@@ -135,8 +148,7 @@ pub struct Session {
     client: Arc<Client>,
     config: Mutex<Config>,
     turn: Mutex<Turn>,
-    /// The client takes background work as tasks (`async_task_*`).
-    tasks: bool,
+    tasks: Tasks,
     /// The `/` commands, sent once the client has the session's id.
     commands: Value,
     /// Claude Code exited: the session can't take another turn.
@@ -151,7 +163,7 @@ impl Session {
         id: &str,
         start: Start<'_>,
         params: &Value,
-        tasks: bool,
+        tasks: Tasks,
     ) -> Result<Arc<Self>, RpcError> {
         let cwd = params["cwd"].as_str().map(PathBuf::from).ok_or_else(|| RpcError::new(INVALID_PARAMS, "no cwd"))?;
         let env = launch::env(params);
@@ -253,15 +265,17 @@ impl Session {
         Ok(json!({"outcome": "injected"}))
     }
 
-    /// Stops the running turn, which then answers `cancelled`; with none running, the prompt it crossed with.
+    /// Stops the running turn, which then answers `cancelled`, or the one Claude Code began by itself; with none
+    /// running, the prompt it crossed with.
     pub async fn cancel(&self) {
         {
             let mut turn = self.turn.lock().await;
-            if turn.waiting.is_none() {
+            if turn.waiting.is_some() {
+                turn.cancelled = true;
+            } else if turn.own.is_none() {
                 turn.early_cancel = Some(Instant::now());
                 return;
             }
-            turn.cancelled = true;
         }
         // `cancel_queued`: the messages queued behind the running one (steering) are cancelled with it, not run after
         // it. Claude Code without `interrupt_cancel_queued_v1` ignores it and runs them as a turn of its own.
@@ -365,7 +379,9 @@ impl Session {
             }
             return;
         }
-        if matches!(line["type"].as_str(), Some("assistant" | "stream_event")) {
+        // What a subagent it left running says is no turn of Claude Code's own, whose end would never come.
+        let own_words = self.tasks == Tasks::All || line["parent_tool_use_id"].is_null();
+        if own_words && matches!(line["type"].as_str(), Some("assistant" | "stream_event")) {
             self.own_turn_began().await;
         }
         let mode = line["permissionMode"].as_str().map(str::to_owned);
@@ -373,7 +389,7 @@ impl Session {
         for event in record.events {
             match event {
                 Event::TurnEnded(end) => self.turn_ended(end, &record.native, reader.take_unheard()).await,
-                Event::Task(_) if !self.tasks => {}
+                Event::Task(_) if self.tasks != Tasks::All => {}
                 event => {
                     if let Some(update) = to_acp::update(&event) {
                         self.send(update).await;
@@ -406,7 +422,7 @@ impl Session {
     /// as the report).
     async fn turn_ended(self: &Arc<Self>, end: TurnEnd, result: &Value, unheard: bool) {
         self.fast_mode_reported(result).await;
-        let unheard_done = unheard && self.tasks && end.outcome == TurnOutcome::Completed;
+        let unheard_done = unheard && self.tasks == Tasks::All && end.outcome == TurnOutcome::Completed;
         let (waiting, own, owed) = {
             let mut turn = self.turn.lock().await;
             let waiting = turn.take_waiting();
@@ -460,6 +476,9 @@ impl Session {
             self.report(Task { id, change: TaskChange::Ended(TaskEnd::Failed), error }).await;
         }
         for id in reader.lose_running() {
+            if self.tasks != Tasks::All {
+                break;
+            }
             self.task(id, TaskChange::Ended(TaskEnd::Lost)).await;
         }
     }
@@ -469,7 +488,7 @@ impl Session {
     }
 
     async fn report(&self, task: Task) {
-        if !self.tasks {
+        if self.tasks == Tasks::None {
             return;
         }
         if let Some(update) = to_acp::update(&Event::Task(task)) {

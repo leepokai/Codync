@@ -607,6 +607,72 @@ const commands = {
   },
 };
 
+const finals = (entries) => entries.filter((e) => e.kind === "agent" && e.data.final).map((e) => e.data.text.trim());
+
+/** The bot's chat shows `text`, said in a turn Claude Code began with no message from the host (#1329). */
+async function showsOwnTurn(t, botId, text) {
+  let shown = [];
+  await t.until(async () => (shown = finals(await t.history(botId))).includes(text), "the agent's own turn in the chat", 500, 60).catch((e) => {
+    throw new Error(`${e.message}: the chat shows ${JSON.stringify(shown)}`);
+  });
+  await t.idle(botId);
+}
+
+/** A command a bot's own chat left in the background ends: the turn Claude Code begins about it shows there. */
+const ownTurn = {
+  name: "own-turn",
+  agents: ["claude"],
+  model: (request, { after }) => {
+    if (after.some((m) => m.role === "user" && textOf(m.content).includes("task-notification"))) return { content: "woken by its own work" };
+    // sleep-ok: the command under test: it must still run when the turn that started it ends.
+    return toolResult(after) ? { content: "started" } : shellCall(request, "sleep 4; echo background-done", { run_in_background: true });
+  },
+  async run(t, mark) {
+    const bot = await t.bot({ mode: "bypassPermissions" });
+    completed(await t.send(bot.id, `${mark}: run a command in the background`).done);
+    await showsOwnTurn(t, bot.id, "woken by its own work");
+    return "the turn Claude Code began about its background work shows";
+  },
+};
+
+/** The session in a `ListAgents` answer that started last: each row reads `<name> [<id>]  ·  …  ·  started <n>s ago`. */
+function newestPeer(listing) {
+  const rows = [...listing.slice(listing.indexOf("Peer sessions")).matchAll(/^\s*(\S+) \[\w+\].*started (\d+)s ago/gmu)];
+  return rows.sort((a, b) => a[2] - b[2])[0]?.[1];
+}
+
+/** Two bots allowed Claude Code's own session messaging: the turn one's `SendMessage` wakes in the other shows there. */
+const peer = {
+  name: "peer",
+  agents: ["claude"],
+  model: (request, { mark, after }) => {
+    if (mark.endsWith("-WOKEN")) return { content: "woken by another session" };
+    if (mark.endsWith("-FIRST")) return { content: "ready" };
+    const results = after.filter((m) => m.role === "tool").map((m) => textOf(m.content));
+    const listing = results.find((r) => r.includes("Peer sessions"));
+    if (!listing && !results.length && !has(request, "ListAgents")) return toolCall(request, /^ToolSearch$/u, { query: "select:ListAgents,SendMessage" });
+    if (!listing && results.length < 2) return toolCall(request, /^ListAgents$/u, {});
+    const to = listing && newestPeer(listing);
+    if (!to || results.at(-1) !== listing) return { content: `sent: ${JSON.stringify(results)}`.slice(0, 2000) };
+    const schema = request.tools.find((x) => x.function.name === "SendMessage")?.function.parameters;
+    return toolCall(request, /^SendMessage$/u, { to, message: `${mark}-WOKEN: wake up`, ...("summary" in (schema?.properties ?? {}) ? { summary: "wake up" } : {}) });
+  },
+  async run(t, mark) {
+    const sender = await t.bot({ agentMessaging: true });
+    completed(await t.send(sender.id, `${mark}-FIRST: hello`).done);
+    const woken = await t.bot({ agentMessaging: true });
+    completed(await t.send(woken.id, `${mark}-FIRST: hello`).done);
+    const approving = t.answerCards(sender.id, "allow_once");
+    const answer = await t.send(sender.id, `${mark}: message the other session`).done;
+    approving.stop();
+    completed(answer);
+    await showsOwnTurn(t, woken.id, "woken by another session").catch((e) => {
+      throw new Error(`${e.message}; the sender: ${answer.reply}`);
+    });
+    return "the turn another session woke shows";
+  },
+};
+
 /** A usage limit from the provider: the turn fails, and the chat names it a usage limit (`fallback/reason.rs`, a row
  * of claude-code.md). Last: the agent rests after it. */
 const limit = {
@@ -695,5 +761,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, question, openingMode, compaction, background, ownTurn, peer, commands, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

@@ -251,10 +251,12 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
 }
 
 /// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).
-/// A thread's is: its task waits on that work, and the user follows it there.
+/// A thread's is: its task waits on that work, and the user follows it there. A bot's own chat hears only of the turns
+/// its agent begins by itself (after such work, or a message from another of the user's sessions), to show them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Background {
     Reported,
+    OwnTurns,
     Unreported,
 }
 
@@ -279,9 +281,12 @@ pub(crate) async fn start_agent(
     acp.until_session(turn);
     let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
     // Claude's adapter reads it; every other agent passes over a `_meta` key it doesn't know.
-    if background == Background::Reported
-        && let Value::Object(asks) = acp::claude::background_tasks_meta()
-    {
+    let asks = match background {
+        Background::Reported => acp::claude::background_tasks_meta(),
+        Background::OwnTurns => acp::claude::own_turns_meta(),
+        Background::Unreported => Value::Null,
+    };
+    if let Value::Object(asks) = asks {
         meta.extend(asks);
     }
     let init = tokio::time::timeout(

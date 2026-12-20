@@ -320,6 +320,20 @@ async fn a_task_whose_thread_ends_its_turn_while_its_background_work_runs_is_not
     assert_eq!(asked.count(), 1, "asked once for its report");
 }
 
+/// #1288: an agent that starts Codync's MCP servers behind a helper process in a session of its own (Freehand does, at a
+/// tool's first use) left nothing running for its task: the turn's end is the task's.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_helper_that_wraps_codyncs_server_in_a_session_of_its_own_doesnt_hold_the_task() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Review|WRAP").await;
+    let ended = |row: &Value| row["status"] == "done" || row["phase"] == "background";
+    let now = wait_for_row(&host, &bot, "Review", ended).await;
+    assert_eq!(now["status"], "done", "only Codync's own server still runs: {now}");
+    assert!(now["result"].as_str().unwrap_or_default().starts_with("Report Review"), "{now}");
+}
+
 /// Work its agent reports running in the background (Claude's adapter, `asyncTasks`, asked for by a thread only)
 /// holds its task between turns without a word to the thread: it shows on the task, the agent stays, and the turn the
 /// agent begins by itself once that work ends is the thread's, whose last message is the report.

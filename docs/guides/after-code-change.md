@@ -19,6 +19,30 @@ Every "verified" claim, in the report and in the pull request, carries evidence:
 
 The pull request's *Evidence* table lists claim, evidence and who ran it. The workflow reports a passing e2e check that has no evidence as unverified; it can't tell whether the evidence is real, and CI doesn't check the table.
 
+### Screenshots
+
+Screenshots and recordings never go into git, on any branch: a pushed picture stays in every clone for good. GitHub stores them instead, uploaded from the command line:
+
+```sh
+gh pr edit <n> --attach './after.png#The model menu, after'   # appended to the description
+gh pr edit <n> --body-file body.md --attach ./after.png       # ![…](./after.png) in body.md becomes the uploaded URL
+```
+
+`gh pr create`, `gh pr comment` and `gh issue create|edit|comment` take `--attach` too: at most 50 files a command, 10 MB an image, with push access to the repository ([GitHub's page](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli)). When `gh pr edit --help` doesn't list it, `brew upgrade gh` (2.108.0 has it).
+
+- **An HTML `<img src="./after.png">` is not rewritten**, only the Markdown form: upload first, then put the `github.com/user-attachments/…` URL in `src`.
+- **Before uploading**, look at each picture: mask or crop tokens, emails and other bots' content. An uploaded file is public to anyone with its URL, and editing the description doesn't delete it.
+- **When it can't be uploaded** (an old `gh`, no push access, a failed upload), leave the picture out: write `Screenshot N/A: can't upload: <why>` on the *UI change* item, which the *PR validation* check accepts, and give other evidence (a test's output, a CI run link, a Maestro report). Never push it to a branch instead.
+- **What holds this**, all from one list, `tools/media-policy.json` (the folders for artwork the apps, the site, the stores and the docs ship, the frozen older files, and the 1 MB limit for one file; a new home for artwork is a line there, released to `main` before the first picture goes in, since *PR validation* reads `main`'s copy):
+
+| Where | What it refuses |
+|---|---|
+| `.githooks/pre-push` (`tools/media-check.mjs`) | A push to `pr-assets/…`, and any new commit with an image or video outside those folders or over the limit, even one a later commit deletes |
+| `tools/repo-lint.mjs` (`committed-media`) | The same files in a commit (pre-commit) and in the tree (CI's *Repository lint*) |
+| CI's *Tool tests* | The same as the hook, over every commit of a pull request into `dev` |
+| *PR validation* | Added images and videos outside those folders, outside pull requests too |
+| The repository ruleset *No screenshot branches* | Creating a `pr-assets/…` branch on GitHub, for everyone, admins included; deleting an old one is allowed |
+
 ## Running it
 
 In Claude Code the `after-code-change` workflow (`.claude/workflows/after-code-change.js`) runs all five once the change is written and its tests pass. Start it from the change's worktree:
@@ -125,4 +149,4 @@ Every step has one, in its prompt and in the script: the plan 3 minutes; `/simpl
 
 ## Stopping processes
 
-By port or PID only: `node tools/stop-port.mjs <port>` stops what listens on a port (SIGTERM, then SIGKILL after 10 s; never itself or its parents), `node tools/stop-port.mjs --sandbox` stops this worktree's `npm run dev` (its host, whose exit takes the app and the local cloud with it, and the app's DevTools port). `pkill -f <pattern>` is out: the pattern is also in the command line of the shell running it, so it kills that shell and the tool call never returns (one agent waited 7.7 hours on `pkill -f "serve --port 19398"`). `.claude/settings.json` runs `tools/hooks/bash-guard.mjs` before every Bash command in Claude Code, which refuses `pkill -f` and `pgrep -f … | kill` where a command starts (a commit message or an `echo` that only mentions them passes) and names these fixes; a pattern whose first letter is bracketed (`pkill -f "[s]erve --port 19398"`) can't match itself and passes. The same guard refuses `git commit --no-verify` and Apple builds outside `tools/xcodebuild.sh` and `build/dd` ([lint rules](clean-code.md#lint-rules)).
+By port or PID only: `node tools/stop-port.mjs <port>` stops what listens on a port (SIGTERM, then SIGKILL after 10 s; never itself or its parents), `node tools/stop-port.mjs --sandbox` stops this worktree's `npm run dev` (its host, whose exit takes the app and the local cloud with it, and the app's DevTools port). `pkill -f <pattern>` is out: the pattern is also in the command line of the shell running it, so it kills that shell and the tool call never returns (one agent waited 7.7 hours on `pkill -f "serve --port 19398"`). `.claude/settings.json` runs `tools/hooks/bash-guard.mjs` before every Bash command in Claude Code, which refuses `pkill -f` and `pgrep -f … | kill` where a command starts (a commit message or an `echo` that only mentions them passes) and names these fixes; a pattern whose first letter is bracketed (`pkill -f "[s]erve --port 19398"`) can't match itself and passes. The same guard refuses `git commit --no-verify`, `git push --no-verify` and Apple builds outside `tools/xcodebuild.sh` and `build/dd` ([lint rules](clean-code.md#lint-rules)).

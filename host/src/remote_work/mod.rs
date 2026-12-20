@@ -103,10 +103,10 @@ pub fn grant_changed(hub: &Hub, changed: &grants::Changed) {
 fn sandbox_changed(hub: &Hub, changed: &grants::Changed) {
     let bare = |g: Option<&Grant>| g.is_some_and(Grant::unsandboxed);
     let (before, after) = (bare(changed.before.as_ref()), bare(changed.after.as_ref()));
-    let Some(grant) = changed.after.as_ref().or(changed.before.as_ref()) else { return };
     if before == after {
         return;
     }
+    let Some(grant) = changed.after.as_ref().or(changed.before.as_ref()) else { return };
     let now = if after { Sandbox::Off } else { Sandbox::On };
     record(hub, &grant.network, &grant.computer, &grant.computer_id, &grant.bot, "sandbox", now.as_str(), Served::Ok);
     crate::analytics::remote_sandbox_changed(hub, now, grant.bot == grants::ANY_BOT);

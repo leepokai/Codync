@@ -47,7 +47,7 @@ public enum RemoteSandbox: String, Codable, Hashable, Sendable {
 }
 
 /// Whether a computer can run the sandbox at all, as it says (an older one doesn't, and can't take the switch).
-public enum SandboxSupport: String, Sendable {
+public enum SandboxSupport: String, Decodable, Sendable {
     case full, partial, unsupported
 }
 
@@ -196,7 +196,7 @@ public struct BotComputer: Decodable, Hashable, Identifiable, Sendable {
         allowed = try? c.decodeIfPresent(RemoteGrant.self, forKey: .allowed)
         pending = try? c.decodeIfPresent(RemoteGrant.self, forKey: .pending)
         computerUse = (try? c.decodeIfPresent(Bool.self, forKey: .computerUse)) ?? false
-        sandboxSupport = ((try? c.decodeIfPresent(String.self, forKey: .sandboxSupport)) ?? nil).flatMap(SandboxSupport.init)
+        sandboxSupport = (try? c.decodeIfPresent(SandboxSupport.self, forKey: .sandboxSupport)) ?? nil
         sandboxGaps = (try? c.decodeIfPresent(String.self, forKey: .sandboxGaps)) ?? ""
         os = (try? c.decodeIfPresent(String.self, forKey: .os)) ?? ""
         version = (try? c.decodeIfPresent(String.self, forKey: .version)) ?? ""

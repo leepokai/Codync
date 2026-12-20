@@ -154,7 +154,7 @@ fn sandbox_rows(rows: &mut Vec<Shown>, other: &Other) {
             let text = "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.";
             say(fill(&tr(text), &name), t.dim);
             if support == SandboxSupport::Partial && !other.row.sandbox_gaps.is_empty() {
-                let gaps = [("computer", other.name()), ("reason", other.row.sandbox_gaps.as_str())];
+                let gaps = [name[0], ("reason", other.row.sandbox_gaps.as_str())];
                 say(fill(&tr("Not held on {computer}: {reason}"), &gaps), t.dim);
             }
         }

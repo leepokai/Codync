@@ -372,9 +372,9 @@ impl Actor {
         let fallback = merge_label(data, input, codex, self.renamed(), &names);
         let Some((why, server, tool)) = fallback.filter(|_| report) else { return };
         let properties = json!({"reason": why.as_str(), "server": server, "tool": tool});
-        crate::analytics::capture(
+        analytics::capture(
             &self.hub,
-            crate::analytics::Event::ToolTitleFallback,
+            analytics::Event::ToolTitleFallback,
             properties.as_object().cloned().unwrap_or_default(),
         );
     }

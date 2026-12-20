@@ -435,9 +435,9 @@ pub enum Event {
     /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
     /// `stopped`).
     ThreadBackground,
-    /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
-    /// A call got a second card in its turn: the agent sent `tool_call` again for one that had ended.
+    /// A call got a second card in its turn: the agent sent `tool_call` again for one that had ended (`agent`).
     ToolCardRepeated,
+    /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,

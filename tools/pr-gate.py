@@ -11,9 +11,9 @@ base, a title into dev that isn't a Conventional Commit subject (tools/commit-ms
 is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting approval or just approved,
 or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
 Exit 5: fork runs await an approval this call can't give: security-check the head, then rerun with --approve-ci SHA.
-Exit 6 (final_due): everything else passes, but the head's slow e2e (Desktop e2e, Android e2e, agent-upstream) only
-deferred themselves: on a pull request into dev they run once its reviews are settled, on its final run
-(docs/guides/after-code-change.md#the-final-run). Each such workflow leaves a pending `e2e final run: <workflow>`
+Exit 6 (final_due): everything else passes, but the head's slow jobs (Desktop e2e, Android e2e, agent-upstream, the
+host's test suite) only deferred themselves: on a pull request into dev they run once its reviews are settled, on its final run
+(docs/guides/after-code-change.md#the-final-run). Each such workflow leaves a pending `final run: <workflow>`
 commit status, which is what `deferred` lists; a workflow its paths didn't start leaves none and holds nothing.
 --final starts that run: on a final_due verdict it labels the pull request FINAL_LABEL, which reruns those workflows
 in full on the same head, and waits for them; the label stays, so every later push runs them in full too.
@@ -148,9 +148,9 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: S
       pageInfo { hasNextPage endCursor }
       nodes { isResolved path line comments(first: 100) { nodes { author { login } body url } } }
     } } } }"""
-# The commit status a slow e2e workflow leaves while it defers its jobs to the final run, and the label that starts
+# The commit status a slow workflow leaves while it defers its jobs to the final run, and the label that starts
 # that run (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml: their `final` job).
-FINAL_CONTEXT = "e2e final run: "
+FINAL_CONTEXT = "final run: "
 FINAL_LABEL = "ready-to-merge"
 REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]{40})\)")
 
@@ -322,12 +322,12 @@ def superseded(check, rollup, succeeded):
 
 
 def final_status(check):
-    """Whether a check is a slow e2e workflow's final-run status (FINAL_CONTEXT), which deferred() reads, not ci()."""
+    """Whether a check is a slow workflow's final-run status (FINAL_CONTEXT), which deferred() reads, not ci()."""
     return check.get("__typename") == "StatusContext" and (check.get("context") or "").startswith(FINAL_CONTEXT)
 
 
 def deferred(rollup):
-    """The slow e2e workflows that deferred their jobs to the final run on this head: a final-run status still pending."""
+    """The slow workflows that deferred their jobs to the final run on this head: a final-run status still pending."""
     return sorted(c["context"].removeprefix(FINAL_CONTEXT) for c in rollup
                   if final_status(c) and c.get("state") in ("PENDING", "EXPECTED"))
 
@@ -516,7 +516,7 @@ def state(pr, expected, require_proven=False, final=False):
 
 
 def start_final(pr):
-    """Label the pull request FINAL_LABEL: the slow e2e workflows' `labeled` run is its final run."""
+    """Label the pull request FINAL_LABEL: the slow workflows' `labeled` run is its final run."""
     gh("api", "-X", "POST", f"repos/{REPO}/issues/{pr}/labels", "-f", f"labels[]={FINAL_LABEL}")
 
 

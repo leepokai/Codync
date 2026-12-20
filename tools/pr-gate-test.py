@@ -42,8 +42,8 @@ vercel = {"__typename": "StatusContext", "context": "Vercel", "state": "SUCCESS"
 assert gate.ci([ok, skipped, vercel, greptile_check]) == ("pass", [])
 # A slow e2e workflow's final-run status is deferred()'s, never CI's pending; only a pending one defers. A workflow its
 # paths didn't start leaves no status, so it defers nothing.
-pending_final = {"__typename": "StatusContext", "context": "e2e final run: Android e2e", "state": "PENDING"}
-done_final = {**pending_final, "context": "e2e final run: Desktop e2e", "state": "SUCCESS"}
+pending_final = {"__typename": "StatusContext", "context": "final run: Android e2e", "state": "PENDING"}
+done_final = {**pending_final, "context": "final run: Desktop e2e", "state": "SUCCESS"}
 assert gate.ci([ok, skipped, pending_final, done_final]) == ("pass", [])
 assert gate.deferred([ok, skipped, pending_final, done_final, vercel]) == ["Android e2e"]
 assert gate.deferred([ok, done_final]) == []

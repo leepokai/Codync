@@ -1,10 +1,10 @@
 name: Final run
 
-# Whether a slow e2e workflow (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml) runs its jobs now, called first by
-# each (docs/guides/after-code-change.md#the-final-run). A pull request into dev from a branch of this repository runs
-# them only on its final run: once it is labeled ready-to-merge, which `tools/pr-gate.py --final` does when everything
+# Whether a slow workflow (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml, and host.yml's full test suite) runs
+# its jobs now, called first by each (docs/guides/after-code-change.md#the-final-run). A pull request into dev from a
+# branch of this repository runs them only on its final run: once it is labeled ready-to-merge, which `tools/pr-gate.py --final` does when everything
 # else on the head passes (its reviews settled, their findings answered). Until then each such workflow leaves a pending
-# commit status `e2e final run: <workflow>` on the head, which holds the gate (pr-gate.py's `deferred`), and the label's
+# commit status `final run: <workflow>` on the head, which holds the gate (pr-gate.py's `deferred`), and the label's
 # run sets it to success before its jobs start; a failing job then fails the gate as any check does. Every other event
 # (release pull requests into main, pushes, the nightly, manual runs) and a fork's pull request (whose token can't post a
 # status) run in full, as before.
@@ -33,7 +33,7 @@ jobs:
           LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'ready-to-merge') }}
           SHA: ${{ github.event.pull_request.head.sha }}
           # github.workflow is the calling workflow's name in a called one.
-          CONTEXT: "e2e final run: ${{ github.workflow }}"
+          CONTEXT: "final run: ${{ github.workflow }}"
           REPO: ${{ github.repository }}
         run: |
           run=true

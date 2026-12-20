@@ -308,6 +308,7 @@ check(w.calls.join().endsWith('e2e:2,docs,gate:3,gate-fix:3,gate:4,e2e:2,docs,ga
 // No cap on rounds: fixes go on, one push a round, until no real finding is left.
 w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': red, 'gate:4': red })
 check(w.calls.includes('merge') && w.r.pr.rounds === 4 && w.calls.filter((c) => c.startsWith('gate-fix')).length === 4, `four rounds of real fixes, then the merge: ${w.calls}`)
+check(w.prompts['gate-fix:4'].includes('tools/host-tests.py') && w.prompts['gate:1'].includes('tools/host-tests.py'), 'every push runs the host tests of what changed first')
 check(/once, never forced/.test(w.prompts['gate-fix:4']) && /push-guard/.test(w.prompts['gate-fix:4']) && !/change no code/.test(w.prompts['gate-fix:4']), 'every round fixes, in one push')
 w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': { ...ready, findings: ['nit'] }, 'gate-fix:3': replied })
 check(w.calls.includes('merge'), `a finding that doesn't hold doesn't block: ${w.calls}`)

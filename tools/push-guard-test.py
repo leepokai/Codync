@@ -32,8 +32,9 @@ def gate_state(code, **extra):
     return s
 
 
-def run(state, url=URL, lines=push, env=None, pr=7):
-    return guard.check(url, lines, env or {}, find=lambda branch: pr, read=lambda n, expected: state)
+def run(state, url=URL, lines=push, env=None, pr=7, tested=True):
+    return guard.check(url, lines, env or {}, find=lambda branch: pr, read=lambda n, expected: state,
+                       tested=lambda pushed: pushed == sha and tested)
 
 
 # A push to a pull request whose CI and reviewers are still out is refused, naming what it waits on and the fix.
@@ -63,6 +64,12 @@ def broken(n, expected):
     raise subprocess.CalledProcessError(1, ["gh"], stderr="offline")
 
 
-code, message = guard.check(URL, push, {}, find=lambda branch: 7, read=broken)
+code, message = guard.check(URL, push, {}, find=lambda branch: 7, read=broken, tested=lambda pushed: True)
 assert code == 0 and "could not be read" in message, message
+# A commit that changes host/ without its host tests passing here is refused, even with no pull request yet.
+code, message = run(gate_state(0), pr=None, tested=False)
+assert code == 1 and "tools/host-tests.py" in message, message
+code, message = run(gate_state(0), tested=False, env={"CODYNC_PUSH_UNTESTED": "a docs fix"})
+assert code == 0 and "a docs fix" in message, message
+assert run(gate_state(0), url="git@github.com:someone/Codync.git", tested=False) == (0, "")
 print("ok")

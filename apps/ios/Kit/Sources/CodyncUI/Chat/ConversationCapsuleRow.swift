@@ -37,13 +37,13 @@ struct ConversationCapsuleRow: View {
     }
 
     private func label(_ capsule: ConversationCapsule, _ conversation: Bot?) -> some View {
-        let peer = conversation?.conversation?.peer
         let quiet = capsule.failed ? Palette.danger : Palette.secondary
         return HStack(spacing: 6) {
             if capsule.failed { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger) }
             if let other = conversation?.members.first(where: { $0 != botId }) { ConversationSide(id: other, conversation: conversation) }
             Text(L10n.fill(L10n.tr(capsule.lead), ["count": String(capsule.count)])).foregroundStyle(quiet)
-            Text(peer?.label ?? capsule.name).fontWeight(.semibold).foregroundStyle(capsule.failed ? Palette.danger : Palette.text)
+            Text(capsule.name).fontWeight(.semibold).foregroundStyle(capsule.failed ? Palette.danger : Palette.text)
+            if let place = capsule.place { Text(L10n.fill(L10n.tr("on {computer}"), ["computer": place])) }
             // Never cut off: the name gives way to what follows it.
             HStack(spacing: 6) {
                 if let app = capsule.app { Text("· \(app)") }

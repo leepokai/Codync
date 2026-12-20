@@ -46,6 +46,14 @@ private func talk(waiting: Int = 0) throws -> Bot {
     #expect(alone.conversationId != nil && !ConversationCapsule.joins([alone], alone))
 }
 
+@Test func aSideOnAnotherComputerIsNamedApartFromIt() throws {
+    let json = #"{"id":"c1","kind":"group","conversation":{"peer":{"id":"lead@laptop","name":"Lead on laptop","label":"Lead","place":"laptop"}}}"#
+    let far = try ConversationCapsule([link("completed")], conversation: JSONDecoder().decode(Bot.self, from: Data(json.utf8)))
+    #expect([far.name, far.place] == ["Lead", "laptop"])
+    let near = try ConversationCapsule([link("completed")], conversation: talk())
+    #expect(near.place == nil)
+}
+
 @Test func conversationIsAGroupWithItsOwnMarker() throws {
     let json = #"{"id":"c1","kind":"group","name":"Egan ⇄ Owen","members":["egan"],"conversation":{"peer":{"id":"owen@desk","name":"Owen"}}}"#
     let bot = try JSONDecoder().decode(Bot.self, from: Data(json.utf8))

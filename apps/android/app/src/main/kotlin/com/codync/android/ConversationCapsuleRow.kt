@@ -14,8 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import com.codync.android.design.*
@@ -27,11 +29,11 @@ import com.codync.android.design.*
     val id = entries.lastOrNull()?.conversationId
     val conversation = state.bots.firstOrNull { it.id == id }
     val capsule = conversationCapsule(entries, conversation)
-    val name = conversation?.conversation?.peer?.label ?: capsule.name
+    val place = capsule.place?.let { fill(tr("on {computer}"), "computer" to it) }
     val lead = fill(tr(capsule.lead), "count" to capsule.count.toString())
     val quiet = if (capsule.failed) Palette.danger else Palette.secondary
     // One label for the whole line (iOS `.combine`): a merged node otherwise reports only its first text.
-    val label = listOfNotNull(lead, name, capsule.app, capsule.state?.let { tr(it) }, capsule.level?.let { tr(it.label) }).joinToString(" ")
+    val label = listOfNotNull(lead, capsule.name, place, capsule.app, capsule.state?.let { tr(it) }, capsule.level?.let { tr(it.label) }).joinToString(" ")
     // In a thread opened over a chat, maybe over this very conversation: the sheet makes way for it.
     val closeSheet = LocalDismissModal.current
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -44,8 +46,11 @@ import com.codync.android.design.*
             ConversationSide(conversation?.members?.firstOrNull { it != botId }, conversation, state)
             Text(lead, style = Type.footnote, color = quiet, maxLines = 1)
             // The name gives way to what follows it, never the other way round.
-            Text(name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold,
-                color = if (capsule.failed) Palette.danger else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val who = buildAnnotatedString {
+                withStyle(Type.footnote.semibold.toSpanStyle().copy(color = if (capsule.failed) Palette.danger else Palette.text)) { append(capsule.name) }
+                place?.let { append(" $it") }
+            }
+            Text(who, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             capsule.app?.let { Text("· $it", style = Type.footnote, color = Palette.secondary, maxLines = 1) }
             if (capsule.working) ThinkingOrb(size = 13.dp, color = Palette.secondary)
             else capsule.state?.let { Text("· ${tr(it)}", style = Type.footnote, color = if (capsule.attention) Palette.attention else quiet, maxLines = 1) }

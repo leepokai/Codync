@@ -81,7 +81,10 @@ public struct ConversationCapsule: Equatable, Sendable {
     /// What it says before the name, a phrase to fill with `count`.
     public let lead: String
     public let count: Int
+    /// The other side, apart from `place`.
     public let name: String
+    /// The computer it is on, when not this one.
+    public let place: String?
     public let app: String?
     /// How it stands, a phrase to look up; nil when there is nothing to say.
     public let state: String?
@@ -102,7 +105,9 @@ public struct ConversationCapsule: Equatable, Sendable {
         let incoming = one?.incoming ?? (one == nil)
         conclusion = entries.last?.data.conclusion
         count = links.count
-        name = links.last?.name ?? conclusion?.from ?? ""
+        let peer = conversation?.conversation?.peer
+        name = peer?.label ?? links.last?.name ?? conclusion?.from ?? ""
+        place = peer?.place
         app = links.last?.app?.label
         attention = open && (conversation?.waiting ?? 0) > 0
         working = open && !attention

@@ -43,10 +43,11 @@ enum class ConversationLevel(val label: String, val symbol: String) {
 }
 
 /** What the capsule of a run of notices says (iOS `ConversationCapsule`): who, the level and how it stands, never what
- *  was said; and what it settled on. [lead] (filled with [count]) and [state] are phrases to look up; a [working] one is
+ *  was said; and what it settled on. [name] is the other side, apart from [place], the computer it is on when not this
+ *  one. [lead] (filled with [count]) and [state] are phrases to look up; a [working] one is
  *  drawn as the orb. */
-data class ConversationCapsule(val lead: String, val count: Int, val name: String, val app: String?, val state: String?,
-    val attention: Boolean, val working: Boolean, val failed: Boolean, val level: ConversationLevel?, val conclusion: Conclusion?)
+data class ConversationCapsule(val lead: String, val count: Int, val name: String, val place: String?, val app: String?,
+    val state: String?, val attention: Boolean, val working: Boolean, val failed: Boolean, val level: ConversationLevel?, val conclusion: Conclusion?)
 
 /** [entries]: oldest first. [conversation]: the conversation itself, for its level and a card waiting on the user. */
 fun conversationCapsule(entries: List<Entry>, conversation: Bot?): ConversationCapsule {
@@ -57,6 +58,7 @@ fun conversationCapsule(entries: List<Entry>, conversation: Bot?): ConversationC
     val one = links.singleOrNull()
     val asked = one?.lead == ConversationLead.Asked
     val incoming = one?.incoming ?: true
+    val peer = conversation?.conversation?.peer
     val attention = open && (conversation?.waiting ?: 0) > 0
     // Handed out work stands as its task does; else one message that failed is worth a look.
     val failed = handed?.failed ?: links.any { it.failed }
@@ -67,7 +69,8 @@ fun conversationCapsule(entries: List<Entry>, conversation: Bot?): ConversationC
             asked -> if (incoming) "Asked by" else "Asked"
             else -> if (incoming) "From" else "Messaged"
         },
-        count = links.size, name = links.lastOrNull()?.name ?: conclusion?.from.orEmpty(), app = links.lastOrNull()?.app,
+        count = links.size, name = peer?.label ?: links.lastOrNull()?.name ?: conclusion?.from.orEmpty(), place = peer?.place,
+        app = links.lastOrNull()?.app,
         state = when {
             attention -> "Waiting for you"
             open -> "Working"

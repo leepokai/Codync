@@ -29,6 +29,13 @@ class BotConversationTest {
         assertNull(notice("""{"text":"Messaged Dex"}""").conversationId)
     }
 
+    @Test fun `a side on another computer is named apart from it`() {
+        val peer = ConversationPeer("lead@laptop", "Lead on laptop", label = "Lead", place = "laptop")
+        val far = says(link("completed"), talk = Bot("c", "Miles \u21c4 Lead", kind = "group", conversation = BotConversation(peer)))
+        assertEquals(listOf("Lead", "laptop"), listOf(far.name, far.place))
+        assertNull(says(link("completed"), talk = talk()).place)
+    }
+
     @Test fun `handed out work stands as its task and what it settled on closes the capsule`() {
         val handed = link("completed", ""","lead":"handedOut"""")
         val stands = says(handed, link("failed", ""","lead":"asked","incoming":true"""))

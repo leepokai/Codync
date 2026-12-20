@@ -1928,14 +1928,15 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     std::fs::write(folder(&second).join("release-second"), "").unwrap();
     let report = relayed_for(&host, &bot, "Second thread").await;
     let done = task(&host, &bot, "Second thread", "done").await;
-    // On Windows a folder a process is still in can't be removed: the worktree stays and the report says where.
-    if cfg!(windows) {
+    // On Windows a folder a process is still in can't be removed: when the thread's agent hasn't stopped yet, the
+    // worktree stays and the report says where.
+    let removed = "had no changes and no commits your folder doesn't have, and was removed with its branch";
+    if cfg!(windows) && !report.contains(removed) {
         assert!(
             report.contains("branch codync/second-thread") && report.contains("unless its report says it merged them"),
             "{report}"
         );
     } else {
-        let removed = "had no changes and no commits your folder doesn't have, and was removed with its branch";
         assert!(report.contains(removed), "{report}");
         assert!(done["worktree"].is_null() && !folder(&second).exists(), "{done}");
         assert!(!branches().contains("codync/second-thread"), "{}", branches());

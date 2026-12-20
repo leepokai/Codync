@@ -263,7 +263,7 @@ impl Actor {
 
     /// What ties the running turn to this process, if anything.
     fn turn_tie(&self) -> Option<Tie> {
-        if !self.resumes() && self.side_turn().is_none() {
+        if !self.resumes() && self.local_delivery().is_none() {
             Some(Tie::NotResumable)
         } else if self.stop_requested || self.cancel_deadline.is_some() {
             // The user stopped it (or a rewind did): the next host would let it go on.
@@ -367,7 +367,7 @@ impl Actor {
         };
         let runtime = self.hub.runtime(&self.cfg.id);
         Some(Kept {
-            side: self.side_turn(),
+            side: if self.active_group.is_some() { Some(self.side_turn()?) } else { None },
             socket,
             ack,
             running: true,

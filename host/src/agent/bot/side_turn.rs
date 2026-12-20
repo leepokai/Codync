@@ -32,12 +32,23 @@ impl SideTurn {
 }
 
 impl Actor {
-    pub(super) fn side_turn(&self) -> Option<SideTurn> {
+    /// Checked on every output chunk. Only the flush needs a snapshot of the hold and runtime.
+    pub(super) fn local_delivery(&self) -> Option<(&GroupTurn, &str)> {
         let turn = self.active_group.as_ref().filter(|t| t.local_conversation)?;
-        let delivery = match turn.asked.kind {
-            TurnKind::Request => Delivery::Request(turn.asked.request.clone()?),
-            TurnKind::Reply => Delivery::Reply(turn.asked.delivers.clone()?),
+        let id = match turn.asked.kind {
+            TurnKind::Request => turn.asked.request.as_deref()?,
+            TurnKind::Reply => turn.asked.delivers.as_deref()?,
             _ => return None,
+        };
+        Some((turn, id))
+    }
+
+    pub(super) fn side_turn(&self) -> Option<SideTurn> {
+        let (turn, id) = self.local_delivery()?;
+        let delivery = if turn.asked.kind == TurnKind::Request {
+            Delivery::Request(id.to_owned())
+        } else {
+            Delivery::Reply(id.to_owned())
         };
         let held = self.hub.ceilings.held(&self.cfg.id);
         Some(SideTurn {

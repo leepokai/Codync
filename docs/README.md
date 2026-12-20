@@ -101,6 +101,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Review flow retrospective](plans/review-retro-2026-12-27.md) (what to measure on 2026-12-27, how, and the decisions it revisits)
 - [Personal agent: daily and project work](plans/personal-agent-experience.md) (the roadmap's first milestone; in progress) and [bots, projects and threads](plans/bots-projects-threads.md) (built; open questions left)
 - [Learning from DeepSeek's Super-agent](plans/superagent-lessons.md) (built except §2; §4 built, then reverted)
+- [Learning from dsh-context](plans/dsh-context-lessons.md) (what a DeepSeek Harness context-insight plugin does, what Codync already covers over ACP, and which mechanisms are worth taking; being built)
 - [Idle stop and the prompt cache](plans/idle-and-prompt-cache.md) (partly built)
 - [Warm patch and rebase](plans/cold-rebase.md) (changes reach a warm session as notes appended to its next message; one rebase, the agent's own compaction with the latest instructions and MCP servers, folds them in at the first moment the bot is at rest with something to fold and its cache about to expire or gone; the cache's TTL read per turn; being built)
 - [Host handoff state](plans/host-handoff-state.md) (the database as the source of truth for what a restarted host takes over: every in-memory field classified, approval cards as stored actions, a kill-and-restart harness; approved, phases 0, 1 and 2 built)

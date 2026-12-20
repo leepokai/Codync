@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuses a push that adds images or videos outside the asset folders, or a pr-assets/ branch (tools/media-check.mjs
+# names what to do instead). CI's Tool tests and GitHub's ruleset check the same, since a hook can be skipped.
+exec node "$(git rev-parse --show-toplevel)/tools/media-check.mjs" --pre-push

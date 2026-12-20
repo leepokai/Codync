@@ -1065,7 +1065,7 @@ fn told_over(hub: &Hub, thread: &str, ended_at: Option<i64>) {
     let until = followed.unwrap_or_else(now_ms);
     let unanswered = conversation::asked_until(hub, thread, until);
     for side in sides_until(hub, thread, until, followed.is_some()) {
-        let _ = hub.send_cmd(&side, Cmd::Stop);
+        let _ = hub.stop_bot(&side);
     }
     // Dropped, each is cancelled and its teller hears so: off the box's lock, which this may be called under and which
     // the tellers' answers take.

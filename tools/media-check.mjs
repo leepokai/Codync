@@ -4,9 +4,9 @@
 // (docs/guides/after-code-change.md#screenshots).
 //   media-check.mjs --pre-push              what a push would add (.githooks/pre-push: its ref lines on stdin)
 //   media-check.mjs --range <base> <head>   what <head>'s commits add to <base> (CI: a hook can be skipped)
-// Both read every new object, not the last tree: a picture added and deleted again still stays in the history.
+// Both read what every commit adds, not the last tree: a picture added and deleted again still stays in the history.
 // tools/repo-lint.mjs checks the files of the tree with the same `mediaProblem`.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -29,11 +29,11 @@ export const mediaProblem = (path, bytes) => {
 /** Problems in what the commits of `head` add to those `known` (rev-list arguments) already hold. */
 export const addedMedia = (cwd, head, known) => {
   const git = (args, input) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 << 20, input })
-  const added = git(['rev-list', '--objects', head, '--not', ...known]).split('\n').flatMap((line) => {
-    const space = line.indexOf(' ')
-    const path = line.slice(space + 1)
-    return space > 0 && isMedia(path) ? [{ object: line.slice(0, space), path }] : []
-  })
+  // Each commit's own files, a merge's against its first parent: `:<modes> <old blob> <new blob> A\0<path>\0`.
+  const fields = git(['log', '-z', '--format=', '--raw', '--root', '--no-abbrev', '--no-renames', '--diff-filter=AM',
+    '--diff-merges=first-parent', head, '--not', ...known, '--']).split('\0')
+  const added = fields.flatMap((field, i) => (field.startsWith(':') && isMedia(fields[i + 1])
+    ? [{ object: field.split(' ')[3], path: fields[i + 1] }] : []))
   if (!added.length) return []
   const sizes = git(['cat-file', '--batch-check=%(objectsize)'], added.map(({ object }) => `${object}\n`).join('')).split('\n')
   return added.map(({ path }, i) => mediaProblem(path, Number(sizes[i]))).filter(Boolean)
@@ -45,11 +45,13 @@ const DELETED = /^0+$/
 
 /** Problems in a push, from the lines git gives a pre-push hook: `<local ref> <local sha> <remote ref> <remote sha>`. */
 export const pushProblems = (cwd, lines) => lines.split('\n').filter(Boolean).flatMap((line) => {
-  const [, sha, remoteRef] = line.split(' ')
+  const [, sha, remoteRef, remoteSha] = line.split(' ')
   if (DELETED.test(sha)) return []
   const branch = SCREENSHOT_BRANCH.test(remoteRef) ? [`${remoteRef}: a branch for screenshots`] : []
-  // Every remote's branches, not only this one's: a fork that isn't fetched yet would count the whole history.
-  return [...branch, ...addedMedia(cwd, sha, ['--remotes'])]
+  // Every remote's branches, not only this one's, and what the pushed branch holds now: a fork or a clone that fetched
+  // none would count the whole history.
+  const held = !DELETED.test(remoteSha) && spawnSync('git', ['cat-file', '-e', remoteSha], { cwd }).status === 0 ? [remoteSha] : []
+  return [...branch, ...addedMedia(cwd, sha, ['--remotes', ...held])]
 })
 
 const main = () => {

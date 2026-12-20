@@ -70,6 +70,16 @@ try {
   let result = push('feat')
   check(result.ok, `site artwork passes: ${result.stderr}`)
 
+  commit('docs/notes.pdf/readme.md')
+  result = push('feat')
+  check(result.ok, `a folder named like a picture passes: ${result.stderr}`)
+  git('update-ref', '-d', 'refs/remotes/origin/dev')
+  git('update-ref', '-d', 'refs/remotes/origin/feat')
+  commit('b.txt')
+  result = push('feat')
+  check(result.ok, `a clone with no remote branches isn't blamed for old pictures: ${result.stderr}`)
+  git('fetch', '-q', 'origin')
+
   commit('docs/shot.png', 'shot')
   result = push('feat')
   check(!result.ok && result.stderr.includes('docs/shot.png') && result.stderr.includes('--attach'), `refuses a screenshot and names the fix: ${result.stderr}`)
@@ -86,6 +96,27 @@ try {
   commit('web/public/big.png', 'x'.repeat(1000001))
   result = push('feat')
   check(!result.ok && result.stderr.includes('limit 1000000'), `refuses a picture past the limit: ${result.stderr}`)
+  git('reset', '-q', '--hard', 'origin/feat')
+
+  commit('docs/shot.png', 'renamed')
+  git('mv', 'docs/shot.png', 'docs/shot.txt')
+  git('commit', '-qm', 'rename it')
+  ci = range('dev', 'feat')
+  check(ci.status === 1 && ci.stderr.includes('docs/shot.png'), `finds a screenshot renamed to another type: ${ci.stderr}`)
+  git('reset', '-q', '--hard', 'origin/feat')
+
+  // Merging dev brings in its files; only what the branch adds counts.
+  git('checkout', '-q', 'dev')
+  commit('web/public/from-dev.png', 'dev')
+  git('push', '-q', 'origin', 'dev')
+  git('checkout', '-q', 'feat')
+  git('merge', '-q', '--no-edit', 'dev')
+  result = push('feat')
+  check(result.ok, `a merge of dev passes: ${result.stderr}`)
+  git('merge', '-q', '--no-commit', '--no-ff', '-s', 'ours', git('commit-tree', 'dev^{tree}', '-p', 'dev', '-m', 'side'))
+  commit('docs/in-merge.png', 'evil')
+  result = push('feat')
+  check(!result.ok && result.stderr.includes('docs/in-merge.png'), `refuses a screenshot added in a merge commit: ${result.stderr}`)
   git('reset', '-q', '--hard', 'origin/feat')
 
   // How screenshots used to be pushed: a commit with no parent, made without touching the worktree.

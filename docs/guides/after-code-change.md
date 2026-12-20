@@ -32,7 +32,7 @@ gh pr edit <n> --body-file body.md --attach ./after.png       # ![…](./after.p
 
 - **Before uploading**, look at each picture: mask or crop tokens, emails and other bots' content. An uploaded file is public to anyone with its URL, and editing the description doesn't delete it.
 - **When it can't be uploaded** (an old `gh`, no push access, a failed upload), leave the picture out: write `Screenshot N/A: can't upload: <why>` on the *UI change* item, which the *PR validation* check accepts, and give other evidence (a test's output, a CI run link, a Maestro report). Never push it to a branch instead.
-- **What holds this**, all from one list, `tools/media-policy.json` (the folders for artwork the apps, the site, the stores and the docs ship, the frozen older files, and the 1 MB limit for one file; a new home for artwork is a line there):
+- **What holds this**, all from one list, `tools/media-policy.json` (the folders for artwork the apps, the site, the stores and the docs ship, the frozen older files, and the 1 MB limit for one file; a new home for artwork is a line there, released to `main` before the first picture goes in, since *PR validation* reads `main`'s copy):
 
 | Where | What it refuses |
 |---|---|

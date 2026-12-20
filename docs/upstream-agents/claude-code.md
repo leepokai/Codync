@@ -96,7 +96,7 @@ and `-unheard.jsonl` show both; `host/tests/native_claude_e2e.rs` drives the ada
 
 ## Prompt cache across a reopen
 
-A session reopened in a new process (`session/load`) sends the same prompt prefix, so its first turn reads the
+A session reopened in a new process (measured with `session/load`; Codync now reopens with `session/resume` first, unmeasured) sends the same prompt prefix, so its first turn reads the
 provider's cache while that is warm: measured on Codync Dev's turns (2026-12-03), 12 of 12 first turns after an idle
 stop, 31–60 minutes into a one-hour cache, wrote only the new message (0.8k–31k tokens against 256k–862k read). The
 host relies on it: a Claude bot's own agent stops after 10 minutes unused (`Adapter::resume_reads_cache`,

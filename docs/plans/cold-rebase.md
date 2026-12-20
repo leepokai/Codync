@@ -475,7 +475,7 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
    reset to it; or, with no compact command, a new session seeded with Codync's recap, `Change::Rebase`). Every
    Codync-triggered compaction runs it: the user's `/compact`, the threshold's (run only if still due), and the
    condition's (`codync_mem::compaction::rebase_due`, `Actor::check_rebase`), checked on the idle tick, a turn's end,
-   a background job's end, a thread's report, a warm patch added (`Cmd::Reconfigure`, `Cmd::RefreshTools`), a wake
+   a background job's end, a thread's report (before its turn), a warm patch added (`Cmd::Reconfigure`, `Cmd::RefreshTools`), a wake
    (a gap of over a minute between the actor's ticks) and a message, whose turn waits behind it in the queue. One
    tried or found held isn't tried again until a new input (`Conversation::rebase_tried`, `rebase_held`). A due
    rollover goes first; a stopped agent is started for it. The agent's own compaction keeps today's behaviour

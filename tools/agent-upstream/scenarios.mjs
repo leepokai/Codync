@@ -535,7 +535,7 @@ const openingMode = {
 };
 
 /** `/compact`: Claude Code summarizes the conversation (`compact_boundary`), the chat says so, and the session goes
- * on in the same process, its system prompt unchanged (a row of claude-code.md). */
+ * on (a row of claude-code.md); since the rebase the agent then reopens it in a new process (the `rebase` scenario). */
 const compaction = {
   name: "compaction",
   agents: ["claude"],

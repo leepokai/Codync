@@ -426,13 +426,15 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   recap of the chat (`Change::Rebase`, kept across a host restart). An agent that can't reopen a session (neither
   `session/resume` nor `session/load`) keeps its process after the compaction, and what changed goes on as warm
   patches; the condition doesn't run for it. The agent's own compaction at its limit is not a rebase: it keeps its
-  process and session as before. The keep-list is also in the opening. It is one text for every agent
+  process and session as before. The user's own `/compact` doesn't count toward the loop guard (its notice says
+  `byHost: false`). The keep-list is also in the opening. It is one text for every agent
   (`chat::context::keep_list`): codync-mem's `KEEP` (what a summary keeps word for word), then a sentence naming the
   tags whose content Codync gives again after a summary (`codync_instructions`, the profiles, `bot_skills`,
   `bot_memory` and their updates), for the summary to leave out; `codync_note` isn't among them, since most notes
   are sent once.
 - **The rebase condition** (`codync_mem::compaction::rebase_due`, `Actor::check_rebase`), checked on every input
-  that can change it: a turn's end, a background job's end, a thread's report, a warm patch added (a setting, a
+  that can change it: a turn's end, a background job's end, a thread's report (the rebase goes before the report's
+  turn), a warm patch added (a setting, a
   connector), the computer waking (a gap between the actor's ticks), a message (the rebase runs first and the
   message waits), and the idle tick. It holds when *Compact while idle* is on; the bot is at rest (no turn, card,
   queued work, background job, working thread, or agent taken over from the last host still to replace); something

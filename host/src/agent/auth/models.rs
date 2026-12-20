@@ -54,10 +54,10 @@ impl std::error::Error for TimedOut {}
 
 /// Discover the agent's advertised models in an isolated, prompt-free session.
 /// This uses the same credentials as actual bot sessions and never reads project files, and doesn't install the agent.
-pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<&str>) -> Result<Value> {
+pub async fn models(hub: &Arc<crate::hub::Hub>, backend: &str, login_profile: Option<&str>) -> Result<Value> {
     let login_profile = login_profile.filter(|s| !s.is_empty());
     let running = crate::agent::login_profiles::hold(&hub.store, backend, login_profile)?;
-    let Started { acp, mut inbox, report, .. } = start_downloaded(&hub.store, backend, login_profile).await?;
+    let Started { acp, mut inbox, report, .. } = start_downloaded(hub, backend, login_profile).await?;
     crate::analytics::agent_server_started(hub, backend, report);
     let result = tokio::time::timeout(Duration::from_mins(1), async {
         let request = acp.request("session/new", json!({"cwd": probe_dir(), "mcpServers": []}));
@@ -295,6 +295,65 @@ mod tests {
 
         login_profiles::remove(&hub, &own_id).await.expect("all guards dropped");
         login_profiles::remove(&hub, &other_id).await.expect("other profile was never held");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Reading an agent's model list unlocks the vault when saved agent env vars exist, just like bot sessions and
+    /// MCP reads do — otherwise `agentModels` and startup `warm()` fail after a host restart before any other
+    /// vault-unlocking RPC runs.
+    #[tokio::test]
+    async fn models_unlocks_vault_when_agent_env_is_sealed() {
+        let dir = std::env::temp_dir().join(format!("codync-models-vault-unit-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("identity");
+        let hub = Hub::new(store, "models-vault-unit".into(), identity, "test".into(), 0);
+
+        // Save a sealed agent-env entry while the in-memory test store's key is present, then clear it to mimic a
+        // fresh host boot whose vault has not yet been unlocked.
+        let backend = "dsh";
+        let slot = format!("agent-env:{}", codync_agent::backends::agent_id(backend));
+        crate::market::vault::write(&hub.store, &slot, r#"{"HTTP_PROXY":"http://127.0.0.1:7901"}"#).expect("seal");
+        let saved_key = hub.store.secret_key.locked().take().expect("test store key");
+        assert!(hub.store.secret_key.locked().is_none(), "vault starts locked");
+
+        // Hold `vault_unlock` briefly and publish `saved_key` as a real OS keyring unlock would: if
+        // `start_downloaded` skips `vault::unlock`, `launch_env` fails immediately with the locked-vault error.
+        let lock = Arc::clone(&hub.store.vault_unlock).lock_owned().await;
+        let hub_unlock = Arc::clone(&hub);
+        let unlocker = tokio::spawn(async move {
+            let _guard = lock;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            *hub_unlock.store.secret_key.locked() = Some(saved_key);
+        });
+
+        // Put a tiny `dsh` stub on `TestSearchPath` so `launch_candidates_async` finds a ready CLI candidate and
+        // enters the vault-unlock + `launch_env` path without downloading anything.
+        #[cfg(windows)]
+        let stub = dir.join("dsh.cmd");
+        #[cfg(not(windows))]
+        let stub = dir.join("dsh");
+        #[cfg(windows)]
+        std::fs::write(&stub, "@echo off\r\nexit /b 1\r\n").expect("stub");
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::write(&stub, "#!/bin/sh\nexit 1\n").expect("stub");
+            std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        }
+
+        let search_path = codync_agent::backends::TestSearchPath::set(dir.clone());
+        let err = models(&hub, backend, None).await.expect_err("stub exits 1");
+        let unlocked_before_return = hub.store.secret_key.locked().is_some();
+        drop(search_path);
+        unlocker.await.expect("unlocker");
+
+        assert!(unlocked_before_return, "models() should unlock the vault before reading launch_env");
+        let msg = format!("{err:#}");
+        assert!(
+            !msg.contains("Secure credential storage is locked"),
+            "expected vault to unlock before launch_env, got: {msg}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

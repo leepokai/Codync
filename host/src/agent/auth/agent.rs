@@ -1,6 +1,7 @@
 //! Starting an agent for a check, and letting it sign itself in.
 
 use super::{check, launch_env, probe_dir, used};
+use crate::hub::Hub;
 use crate::store::Store;
 use anyhow::{Context, Result, anyhow, bail};
 use codync_agent::acp::{self, Acp, Incoming};
@@ -65,15 +66,18 @@ async fn on_computer(candidates: Vec<Candidate>) -> Vec<Candidate> {
 /// [`start_with`] for a check the user didn't ask for (a settings screen reads every agent's models): only in the ways
 /// that download nothing, else [`NotDownloaded`]. An agent with only its registry build, which a bot has run on
 /// ([`used`]), starts as that bot would start it.
-pub(super) async fn start_downloaded(store: &Store, backend: &str, login_profile: Option<&str>) -> Result<Started> {
+pub(super) async fn start_downloaded(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>) -> Result<Started> {
     let mut launch = backends::launch_candidates_async(backend).await?;
-    if !(used::only_builds(&launch.candidates) && used::by_a_bot(store, backend)) {
+    if !(used::only_builds(&launch.candidates) && used::by_a_bot(&hub.store, backend)) {
         launch.candidates = on_computer(launch.candidates).await;
     }
     if launch.candidates.is_empty() {
         return Err(NotDownloaded(crate::agent::fallback::name(backend)).into());
     }
-    start_launch(store, backend, login_profile, &[], launch).await
+    if super::launch_reads_vault(&hub.store, backend, login_profile)? {
+        crate::market::vault::unlock(Arc::clone(hub)).await?;
+    }
+    start_launch(&hub.store, backend, login_profile, &[], launch).await
 }
 
 /// [`start`] on `login_profile` (none: the computer's own login), with `extra` added to the agent's environment.

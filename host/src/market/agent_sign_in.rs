@@ -155,7 +155,9 @@ async fn check(hub: &Hub, backend: &str, login_profile: Option<&str>, fetch: Fet
     })
 }
 #[cfg(test)]
-use tests::check;
+async fn check(hub: &Hub, backend: &str, login_profile: Option<&str>, _: Fetch) -> Result<Option<bool>> {
+    tests::check(hub, backend, login_profile).await
+}
 
 /// Re-checks every installed agent's sign-in, and who each is signed in as; chats waiting on one that's signed
 /// in now go on.
@@ -417,7 +419,7 @@ mod tests {
     /// Sign-in checks the tests answer themselves (no real agent starts): `(backend, signed in)`.
     static CHECKS: std::sync::Mutex<Vec<(&str, bool)>> = std::sync::Mutex::new(Vec::new());
 
-    pub(super) async fn check(_: &Hub, backend: &str, _login_profile: Option<&str>, _: Fetch) -> Result<Option<bool>> {
+    pub(super) async fn check(_: &Hub, backend: &str, _login_profile: Option<&str>) -> Result<Option<bool>> {
         Ok(CHECKS.locked().iter().find(|(b, _)| *b == backend).map(|(_, ok)| *ok))
     }
 

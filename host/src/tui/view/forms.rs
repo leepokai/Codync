@@ -57,6 +57,19 @@ fn agent_switch_value(s: Option<AgentSwitch>) -> String {
     }
 }
 
+/// What Compact while idle runs, under it: the agent's own command ("On · Codync runs Claude Code's own /compact"), a
+/// new session with a summary where it has none, Off, or that the user's agent settings decide it.
+fn idle_detail(s: Option<AgentSwitch>, via: Option<&str>, agent: &str) -> String {
+    match (s, via) {
+        (Some(AgentSwitch::Agent(_)), _) => tr("From your agent's settings").into_owned(),
+        (s, _) if s.and_then(AgentSwitch::on) != Some(true) => tr("Off").into_owned(),
+        (_, None) => tr("On · a new session with a summary").into_owned(),
+        (_, Some(command)) => {
+            fill(&tr("On · Codync runs {agent}'s own {command}"), &[("agent", agent), ("command", command)])
+        }
+    }
+}
+
 /// A usage brake's value: the switch, then the percent it starts at while it's on.
 fn brake_value(brake: Option<super::super::app::Brake>) -> String {
     match brake {
@@ -211,7 +224,11 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             };
             [about.into_owned(), sizes].join(" ").trim_end().to_owned()
         }
-        Field::IdleCompaction => tr("Recommended. Summarizes a long chat before its cache expires, so the next message costs less.").into_owned(),
+        Field::IdleCompaction => {
+            // What runs is the saved bot's agent's, as `idleCompactionVia` is, not one the form switches to.
+            let saved = app.bots.get(&f.bot_id).map_or_else(|| agent_name.to_owned(), |b| app.agent_name(&b.backend));
+            idle_detail(f.idle_compaction, f.idle_compaction_via.as_deref(), &saved)
+        }
         Field::CacheWarming => {
             tr("Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.").into_owned()
         }
@@ -932,6 +949,18 @@ mod tests {
             format!("{}  · From your agent's settings", switch(false))
         );
         assert_eq!(agent_switch_value(Some(AgentSwitch::Agent(None))), "—  · From your agent's settings");
+    }
+
+    #[test]
+    fn compact_while_idle_says_what_runs() {
+        // English, whatever language other tests switch to: only the names and the command are checked.
+        let on = Some(AgentSwitch::Bot(true));
+        assert!(idle_detail(on, Some("/compress"), "Qwen Code").contains("Qwen Code"));
+        assert!(idle_detail(on, Some("/compress"), "Qwen Code").ends_with("/compress"), "the command the agent lists");
+        assert_eq!(idle_detail(on, None, "Gemini CLI"), tr("On · a new session with a summary"));
+        assert_eq!(idle_detail(Some(AgentSwitch::Bot(false)), Some("/compact"), "Claude Code"), tr("Off"));
+        let agents = Some(AgentSwitch::Agent(Some(true)));
+        assert_eq!(idle_detail(agents, Some("/compact"), "Claude Code"), tr("From your agent's settings"));
     }
 
     #[test]

@@ -81,10 +81,12 @@ OUTSIDE = "<!-- greptile_outside_diff -->"
 OUTSIDE_ITEM = re.compile(r'^- <img alt="(P\d)".*?`([^`\n]+):(\d+)`\s*<a href="(https://github\.com/[^"]+/blob/[^"]+)"', re.M)
 MIN_SCORE = 4
 SENSITIVE_SCORE = 5
-# Whether a head may merge without Greptile's score while Greptile is out of credits, on the two kinds of pull request
-# that keep needing it: one into dev that touches a SENSITIVE path, and a release into main. Any other may.
+# Whether a head may merge without Greptile's score while Greptile is out of credits, on the kinds of pull request that
+# keep needing it: one into dev that touches a SENSITIVE path, a release into main, and one from outside (outside()),
+# which gets no Claude review in the cloud either. Any other may.
 SKIP_SENSITIVE = False
 SKIP_RELEASE = False
+SKIP_OUTSIDE = False
 # How long after our `@greptileai review` for the head no answer at all counts as out of credits.
 ASK_WAIT = 30 * 60
 ASK = re.compile(r"^\s*@greptileai review\b", re.I)
@@ -262,12 +264,23 @@ def writer(login):
     return gh("api", f"repos/{REPO}/collaborators/{login}/permission")["permission"] in ("admin", "write")
 
 
-def unanswered(comments, threads, since):
+def outside(view):
+    """Whether a pull request comes from a fork, a bot or someone who can't write to the repository."""
+    author = view["author"] or {}
+    return view["isCrossRepository"] or author.get("is_bot", True) or not writer(author["login"])
+
+
+def greptile_checks(rollup):
+    """When each of Greptile's own checks on the head started: seconds after a push with credits, none without."""
+    return [c["startedAt"] for c in rollup if "greptile" in (c.get("name") or "").lower() and c.get("startedAt")]
+
+
+def unanswered(comments, threads, since, checks):
     """Our oldest `@greptileai review` comment for the head that Greptile has answered with nothing: no comment or edit
-    on this pull request and no thread reply after it; else None. Only one of someone who can write counts."""
+    on this pull request, no thread reply and no check of its own after it; else None. Only one of someone who can write counts."""
     if not since:
         return None
-    heard = [c["updated_at"] for c in comments if c["user"]["login"] == GREPTILE]
+    heard = checks + [c["updated_at"] for c in comments if c["user"]["login"] == GREPTILE]
     heard += [c["createdAt"] for t in threads for c in t["comments"]["nodes"]
               if bot((c["author"] or {}).get("login")) == bot(GREPTILE)]
     return next((c for c in comments if c["created_at"] > since and not any(h >= c["created_at"] for h in heard)
@@ -275,19 +288,23 @@ def unanswered(comments, threads, since):
                  and writer(c["user"]["login"])), None)
 
 
-def out_of_credits(comments, threads, since, now):
-    """Why Greptile counts as out of credits, or None: its own notice, else an ask left unanswered for ASK_WAIT."""
-    if pause := credit_pause(now):
+def out_of_credits(comments, threads, since, now, checks=()):
+    """Why Greptile counts as out of credits, or None: its own notice, else an ask left unanswered for ASK_WAIT. A check
+    it started on this head after the notice (`checks`) means it is back and reviewing, its score still to come."""
+    checks = list(checks)
+    if (pause := credit_pause(now)) and not any(c >= pause["created_at"] for c in checks):
         return {"reason": "credits_used_up", "url": pause["html_url"], "since": pause["created_at"]}
-    ask = unanswered(comments, threads, since)
+    ask = unanswered(comments, threads, since, checks)
     if ask and (now - datetime.datetime.fromisoformat(ask["created_at"].replace("Z", "+00:00"))).total_seconds() >= ASK_WAIT:
         return {"reason": "no_answer", "url": ask["html_url"], "since": ask["created_at"]}
     return None
 
 
-def skippable(base, touched):
+def skippable(view, touched):
     """Whether this pull request may merge without a score while Greptile is out of credits."""
-    return SKIP_RELEASE if base == "main" else SKIP_SENSITIVE or not touched
+    if view["baseRefName"] == "main":
+        return SKIP_RELEASE
+    return (SKIP_SENSITIVE or not touched) and (SKIP_OUTSIDE or not outside(view))
 
 
 def skip_note(out, head):
@@ -546,7 +563,7 @@ def exit_code(s):
 
 
 def state(pr, expected, require_proven=False):
-    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,headRefName,baseRefName,title,mergeable,statusCheckRollup")
+    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,headRefName,baseRefName,author,isCrossRepository,title,mergeable,statusCheckRollup")
     head = view["headRefOid"]
     runs = gh("api", f"repos/{REPO}/actions/runs?head_sha={head}&per_page=100",
               "--jq", "[.workflow_runs[] | {id, name, status, conclusion, created_at, run_attempt, event, head_branch}]") or []
@@ -587,8 +604,9 @@ def state(pr, expected, require_proven=False):
     # Only when it can decide something: the notice may lie pages back in the repository's comments.
     if finished(s) and not approved and not s["greptile"]["current"]:
         pushes = [e["createdAt"] for p in pulls for e in p["timelineItems"]["nodes"]]
-        out = out_of_credits(comments, threads, head_since(runs, view["headRefName"], pushes), now)
-        skipped = bool(out) and skippable(view["baseRefName"], touched)
+        out = out_of_credits(comments, threads, head_since(runs, view["headRefName"], pushes), now,
+                             greptile_checks(view["statusCheckRollup"]))
+        skipped = bool(out) and skippable(view, touched)
         s["greptile"].update(out_of_credits=out, skipped=skipped, note=skip_note(out, head) if skipped else None)
     s["ready"], s["settled"] = decide(s)
     return s

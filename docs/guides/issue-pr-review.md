@@ -179,8 +179,7 @@ through the same steps, with these differences:
 - **Otherwise after-code-change finishes it**, with `untrusted: true` until it is approved for this Mac: one local
   reviewer settles what the security check and the judge found, our commits are pushed to the PR's own branch, and it
   answers and resolves the reviewers' threads as on a pull request of ours.
-- **More than a routine bug fix**: its author finishes it. They bring Greptile to 4/5 or more (5/5 on a sensitive path; none needed when the gate
-  [skips it](clean-code.md#when-greptile-is-out-of-credits)),
+- **More than a routine bug fix**: its author finishes it. They bring Greptile to 4/5 or more (5/5 on a sensitive path),
   answer every reviewer finding and validate it end to end themselves; we don't fix its defects for them (outcome
   `changes`).
 
@@ -405,7 +404,7 @@ Fork CI runs are approved only for the head that was security-checked, or for a 
 head (exit codes: 0 ready, 1 settled but not ready, 2 not settled, 3 a GitHub call failed, 5 fork runs await an
 approval this call can't give); `--watch` waits for it ([waiting for CI](clean-code.md#waiting-for-ci)). Greptile reviews each
 push itself; `@greptileai review` is commented once, and only when the head is stable and every check has finished;
-the gate decides when [it is out of credits](clean-code.md#when-greptile-is-out-of-credits).
+a PR from outside needs its score also while [it is out of credits](clean-code.md#when-greptile-is-out-of-credits).
 
 `node tools/review-issue-pr/plan-test.mjs` checks the tier rules, `node tools/review-issue-pr/workflow-test.mjs` the
 workflow's routing with canned agent results, `python3 tools/post-comment-test.py` the comment script against a fake

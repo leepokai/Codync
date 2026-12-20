@@ -12,7 +12,7 @@ CI fails a PR that commits images or videos outside the asset folders, or carrie
 It also fails a PR that changes a client's UI files and ticks the UI change item with no image or video in this
 description: paste one, or write "N/A: <why>" on that item when nothing visible changes.
 A PR that is merged itself needs CI to pass, a Greptile confidence score of 4/5 or more on its latest commit (5/5 when
-it touches a sensitive path listed in tools/pr-gate.py; none only while the gate finds Greptile out of credits), and every Greptile, Codex and Claude comment answered: `Fixed in <sha>: …`, or `False positive: …` with evidence (a P2 may stay, with why), its thread then resolved.
+it touches a sensitive path listed in tools/pr-gate.py), and every Greptile, Codex and Claude comment answered: `Fixed in <sha>: …`, or `False positive: …` with evidence (a P2 may stay, with why), its thread then resolved.
 A PR from outside, a small fix included, will very likely be closed and its approach used in a version of
 our own that credits it (CONTRIBUTING.md#pull-requests).
 

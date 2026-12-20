@@ -421,13 +421,13 @@ HEAD_AT = "2026-12-20T13:50:00Z"
 ask = said("@greptileai review", "20T14:00:00", ME, "User", association="OWNER")
 
 
-def asked(*comments, since=HEAD_AT, at="15:00", threads=(), permission="admin"):
+def asked(*comments, since=HEAD_AT, at="15:00", threads=(), permission="admin", checks=()):
     def answer(*args):
         return {"permission": permission} if "/collaborators/" in args[1] else []
 
     gate.gh = answer
     h, m = map(int, at.split(":"))
-    found = gate.out_of_credits(list(comments), threads, since, NOW.replace(hour=h, minute=m))
+    found = gate.out_of_credits(list(comments), threads, since, NOW.replace(hour=h, minute=m), checks)
     return found and (found["reason"], found["url"])
 
 
@@ -451,6 +451,8 @@ for at, want in (("2026-12-20T14:05:00Z", None), ("2026-12-20T13:55:00Z", NO_ANS
     for c in replied["comments"]["nodes"]:
         c["createdAt"] = at
     assert asked(ask, threads=[replied]) == want, at
+assert asked(ask, checks=["2026-12-20T14:01:00Z"]) is None
+assert asked(ask, checks=["2026-12-20T13:51:00Z"]) == NO_ANSWER
 # Only an ask of someone who can write counts, and only an ask.
 outsider = said("@greptileai review", "20T14:00:00", "someone", "User", association="CONTRIBUTOR")
 assert asked(outsider) is None
@@ -471,13 +473,18 @@ assert gate.head_since(dated, "fix/x", ["2026-12-20T14:30:00Z"]) == "2026-12-20T
 assert gate.head_since(dated[:2], "fix/x", ["2026-12-20T14:30:00Z"]) is None
 
 
-def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED"):
+def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=(),
+          author=ME, is_bot=False, fork=False, permission="admin"):
     """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error."""
     def answer(*args):
         path = next((a for a in args if a == "graphql" or a.startswith("repos/")), "")
         if args[:2] == ("pr", "view"):
             return {"headRefOid": head, "headRefName": "feat/x", "baseRefName": base, "title": "feat(host): x", "mergeable": "MERGEABLE",
-                    "statusCheckRollup": [{**ok, "status": status}]}
+                    "author": {"login": author, "is_bot": is_bot}, "isCrossRepository": fork,
+                    "statusCheckRollup": [{**ok, "status": status}, *checks]}
+        if "/collaborators/" in path:
+            assert path.endswith(f"/{author}/permission") and not is_bot, path
+            return {"permission": permission}
         if "/actions/runs?" in path:
             return [{"id": 1, "name": "CI", "status": "completed", "conclusion": "success", "run_attempt": 1, **started(HEAD_AT, branch="feat/x")}]
         if "/issues/comments?" in path:
@@ -508,6 +515,21 @@ assert not gated(base="main")["ready"] and not gated(base="main")["greptile"]["s
 gate.SKIP_SENSITIVE = gate.SKIP_RELEASE = True
 assert gated(paths=("tools/pr-gate.py",))["ready"] and gated(base="main")["greptile"]["skipped"]
 gate.SKIP_SENSITIVE = gate.SKIP_RELEASE = False
+# So does one from outside: a fork, a bot, or an author who can't write.
+for who in ({"fork": True}, {"author": "app/dependabot", "is_bot": True}, {"author": "someone", "permission": "read"}):
+    s = gated(**who)
+    assert not s["ready"] and s["settled"] and not s["greptile"]["skipped"] and gate.holding(s) == "greptile_out_of_credits", who
+    gate.SKIP_OUTSIDE = True
+    assert gated(**who)["ready"] and not gated(paths=("tools/pr-gate.py",), **who)["ready"], who
+    gate.SKIP_OUTSIDE = False
+assert gated(author="helper", permission="write")["ready"]
+# Back since the notice and reviewing this very head: its check is there before the first score anywhere. One that
+# started before the notice, and never scored, is no sign of that.
+review_check = {**greptile_check, "startedAt": "2026-12-20T13:50:06Z"}
+for check in (review_check, {**review_check, "status": "COMPLETED", "conclusion": "SUCCESS"}):
+    s = gated(checks=[check])
+    assert (s["ready"], s["settled"], s["greptile"]["out_of_credits"]) == (False, False, None), s
+assert gated(checks=[{**review_check, "startedAt": "2026-12-20T12:10:00Z"}])["ready"]
 # The old rule while Greptile works, once it scored this head, and while checks still run.
 assert not gated(repository=())["ready"] and not gated(repository=())["settled"]
 low = said(summary(3, head)["body"], "20T13:55:00")

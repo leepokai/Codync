@@ -141,6 +141,8 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     await chosen.click()
     await expect(seat(OWN)).toHaveAttribute('aria-pressed', 'true')
     await page.keyboard.press('Escape')
+    // Closed, the panel stays in the page until its exit transition ends: gone before the step's opens.
+    await expect(page.locator('.model-picker')).toHaveCount(0)
     await expect(chosen).toContainText(`${agent.name} · ${OWN}`)
     await expect.poll(saved).toHaveLength(0)
 

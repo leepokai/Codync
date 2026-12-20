@@ -486,3 +486,26 @@ async fn a_turn_a_threads_agent_begins_itself_asks_about_a_domain() {
     })
     .await;
 }
+
+/// The proxy ends with its host, so a host that restarts keeps no agent of a limited bot: the next one is as limited,
+/// and reaches what is listed.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_limited_network_holds_after_a_restart() {
+    let Some(mut place) = Place::new(true).await else { return };
+    let bot = place.bot(json!({})).await;
+    let sandbox = place.host.call("botSandbox", json!({"botId": bot})).await["bot"]["sandbox"].clone();
+    if let Some(why) = sandbox["networkUnavailable"].as_str() {
+        eprintln!("skipped: this computer can't limit the network: {why}");
+        return;
+    }
+    place.set(&bot, json!({"hold": "codync", "network": "allowlist", "domains": ["listed.invalid"]})).await;
+    let tries = steps(&[("connect", "1.1.1.1:443".into()), ("proxy", "listed.invalid".into())]);
+    let before = place.ask(&bot, &tries).await;
+    place.host.restart(|_| {}).await;
+    let after = place.ask(&bot, &tries).await;
+    for said in [&before, &after] {
+        assert!(said.ends_with("connect=refused; proxy=let"), "{said}");
+    }
+    assert_ne!(pid(&before), pid(&after), "a new agent, behind the new host's proxy");
+}

@@ -11,6 +11,8 @@ struct BotSandboxNetwork: View {
     /// What the host refused, its prompt back once the last one has closed, and why.
     @State private var again: Asking?
     @State private var refusal: String?
+    /// The prompt is on the screen, its closing included.
+    @State private var prompting = false
 
     /// What the text prompt adds.
     private enum Asking { case domain, port }
@@ -50,7 +52,8 @@ struct BotSandboxNetwork: View {
                     message: refusal ?? (asking == .port
                         ? "A port on this computer the bot may connect to: 11434 for Ollama, 1234 for LM Studio, or your own server's."
                         : "A domain such as example.com. *.example.com covers its subdomains."),
-                    field: DialogField(asking == .port ? "11434" : "registry.npmjs.org", text: $typed, keyboard: asking == .port ? .numberPad : .URL)) {
+                    field: DialogField(asking == .port ? "11434" : "registry.npmjs.org", text: $typed, keyboard: asking == .port ? .numberPad : .URL),
+                    onClosed: { prompting = false; askAgain() }) {
             [DialogAction("Add", enabled: change != nil) { [change, asking] in
                 guard let change else { return }
                 model.setBotSandbox(bot, change) { reason in
@@ -59,19 +62,20 @@ struct BotSandboxNetwork: View {
                 }
             }]
         }
-        .onChange(of: asking == nil) { askAgain() }
     }
 
     private func ask(_ what: Asking) {
         typed = ""
         refusal = nil
+        prompting = true
         asking = what
     }
 
     /// The prompt the host refused, with what was typed, to be corrected.
     private func askAgain() {
-        guard asking == nil, let again else { return }
+        guard !prompting, let again else { return }
         self.again = nil
+        prompting = true
         asking = again
     }
 

@@ -17,6 +17,7 @@ const MACHINE_DEPENDENT: [&str; 10] = [
     "own",
     "unavailable",
     "appsUnavailable",
+    "networkUnavailable",
     "refused",
     "gaps",
     "hello.sandbox.reason",

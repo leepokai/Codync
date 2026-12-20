@@ -316,6 +316,12 @@ impl Actor {
         crate::agent::session_messaging::apply(&self.cfg, &mut env).await?;
         crate::agent::warming::apply(&self.hub, &self.cfg, &mut env).await;
         crate::agent::idle_compaction::apply(&self.hub, &self.cfg, &mut env).await;
+        let (backend, cwd, mut waits) = (self.cfg.backend.clone(), self.cfg.cwd.clone(), std::mem::take(&mut env));
+        env = tokio::task::spawn_blocking(move || {
+            codync_agent::mcp_startup::wait(&backend, &mut waits, std::path::Path::new(&cwd));
+            waits
+        })
+        .await?;
         // The agent's own line, not the sandbox's helper in front of it: what Turbo and dev servers are read off.
         let agent_line = command[0].clone();
         if let Some(policy) = sandbox {

@@ -28,12 +28,11 @@ pub enum Part {
 }
 
 impl Part {
-    /// The part `result`, a reply's, is: `initialize`'s (it names the protocol), or a whole `tools/list` (one that
-    /// pages on, `nextCursor`, isn't kept: its pages can't be told apart without the requests).
+    /// The part `result`, a reply's, is or is a page of: `initialize`'s (it names the protocol), or a `tools/list`.
     fn of(result: &Value) -> Option<Self> {
         if result.get("protocolVersion").is_some() && result.get("capabilities").is_some() {
             Some(Self::Initialize)
-        } else if result["tools"].is_array() && result.get("nextCursor").is_none_or(Value::is_null) {
+        } else if result["tools"].is_array() {
             Some(Self::Tools)
         } else {
             None
@@ -73,11 +72,41 @@ pub fn record(store: &crate::store::Store, body: &Value) -> Result<()> {
     store.kv_set(&key(&named(store, body)?, part), &body["result"].to_string())
 }
 
-/// The host's `mcpListing`: the listing `body` names, `{initialize, tools}` (null where none was kept).
+/// The host's `mcpListing`: the listing `body` names, `{initialize, tools}` (null where none was kept). A sandboxed
+/// session's call says whose it is (`botId`, which its token sets): it reads only what its own bot's chat has.
 pub fn listing(store: &crate::store::Store, body: &Value) -> Result<Value> {
     let listed = named(store, body)?;
+    if let Some(session) = body["botId"].as_str() {
+        let owner = crate::chat::work::owner(store, session);
+        let its_own = match &listed {
+            Listed::Connector { id } => store.bot(&owner)?.is_some_and(|row| row.config.connectors.contains(id)),
+            Listed::Project { bot, .. } => *bot == owner,
+        };
+        anyhow::ensure!(its_own, "this bot has no such server");
+    }
     let read = |part| store.kv_get(&key(&listed, part)).and_then(|v| serde_json::from_str::<Value>(&v).ok());
     Ok(json!({"initialize": read(Part::Initialize), "tools": read(Part::Tools)}))
+}
+
+/// The whole list a `tools/list` that goes on over pages (`nextCursor`) comes to, from its replies alone.
+#[derive(Default)]
+struct Pages(Vec<Value>);
+
+impl Pages {
+    /// The whole listing once `page` ends it: a list of one page as it is, else every page's tools in one.
+    fn add(&mut self, page: &Value) -> Option<Value> {
+        let tools = page["tools"].as_array()?;
+        // Asked from the start again, its first page holds tools already read.
+        if tools.iter().any(|tool| self.0.iter().any(|had| had["name"] == tool["name"])) {
+            self.0.clear();
+        }
+        let ends = page.get("nextCursor").is_none_or(Value::is_null);
+        if ends && self.0.is_empty() {
+            return Some(page.clone());
+        }
+        self.0.extend(tools.iter().cloned());
+        ends.then(|| json!({"tools": std::mem::take(&mut self.0)}))
+    }
 }
 
 /// Records a server's listing from its replies as a relay passes them on, once each part, through the host.
@@ -86,12 +115,13 @@ pub struct Recorder {
     port: u16,
     token: String,
     sent: Vec<Part>,
+    pages: Pages,
     line: Vec<u8>,
 }
 
 impl Recorder {
     pub fn new(listed: Listed, port: u16, token: &str) -> Self {
-        Self { listed, port, token: token.to_owned(), sent: Vec::new(), line: Vec::new() }
+        Self { listed, port, token: token.to_owned(), sent: Vec::new(), pages: Pages::default(), line: Vec::new() }
     }
 
     /// Looks at `bytes` of the server's stdout, newline-delimited JSON-RPC.
@@ -114,8 +144,13 @@ impl Recorder {
         if self.sent.contains(&part) {
             return;
         }
+        let whole = match part {
+            Part::Initialize => Some(reply["result"].clone()),
+            Part::Tools => self.pages.add(&reply["result"]),
+        };
+        let Some(result) = whole else { return };
         self.sent.push(part);
-        let body = json!({"listed": self.listed, "part": part, "result": reply["result"]});
+        let body = json!({"listed": self.listed, "part": part, "result": result});
         let (port, token) = (self.port, self.token.clone());
         tokio::spawn(async move {
             if let Err(error) = super::host_call(port, &token, "mcpListed", &body, Duration::from_secs(10)).await {
@@ -207,10 +242,50 @@ mod tests {
     }
 
     #[test]
-    fn only_initialize_and_a_whole_tool_list_are_parts() {
+    fn a_tool_list_over_pages_is_kept_whole() {
+        let (a, b, c) = (json!({"name": "a"}), json!({"name": "b"}), json!({"name": "c"}));
+        let mut pages = Pages::default();
+        let one = json!({"tools": [a], "_meta": {"v": 1}});
+        assert_eq!(pages.add(&one), Some(one), "one page, as it came");
+        assert_eq!(pages.add(&json!({"tools": [a], "nextCursor": "2"})), None);
+        assert_eq!(pages.add(&json!({"tools": [b], "nextCursor": "3"})), None);
+        assert_eq!(pages.add(&json!({"tools": [c]})), Some(json!({"tools": [a, b, c]})), "never its last page alone");
+        // Left halfway and asked again from the start.
+        assert_eq!(pages.add(&json!({"tools": [a], "nextCursor": "2"})), None);
+        assert_eq!(pages.add(&json!({"tools": [a], "nextCursor": "2"})), None);
+        assert_eq!(pages.add(&json!({"tools": [b]})), Some(json!({"tools": [a, b]})));
+    }
+
+    /// A sandboxed session's token says whose call it is: it reads what its own bot's chat lists, no other bot's.
+    #[test]
+    fn a_sandboxed_session_reads_only_its_own_bots_listings() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::store::BotConfig;
+        let hub = hub();
+        let mine = BotConfig { connectors: vec!["gh".into()], ..bot("a", "Ada", "/tmp") };
+        for cfg in
+            [&mine, &bot("b", "Bo", "/tmp"), &BotConfig { thread_of: Some("a".into()), ..bot("t", "Ada", "/tmp") }]
+        {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let project = |bot: &str| json!({"kind": "project", "bot": bot, "name": "db"});
+        let connector = |id: &str| json!({"kind": "connector", "id": id});
+        for listed in [project("a"), project("b"), connector("gh"), connector("other")] {
+            record(&hub.store, &json!({"listed": listed, "part": "tools", "result": {"tools": [1]}})).expect("kept");
+        }
+        let read = |listed: Value| listing(&hub.store, &json!({"botId": "t", "listed": listed}));
+        for own in [project("a"), project("t"), connector("gh")] {
+            assert_eq!(read(own).expect("its own")["tools"], json!({"tools": [1]}));
+        }
+        for other in [project("b"), connector("other")] {
+            assert!(read(other.clone()).is_err(), "{other}");
+        }
+    }
+
+    #[test]
+    fn only_initialize_and_a_tool_list_are_parts() {
         assert_eq!(Part::of(&json!({"protocolVersion": "x", "capabilities": {}})), Some(Part::Initialize));
         assert_eq!(Part::of(&json!({"tools": []})), Some(Part::Tools));
-        assert_eq!(Part::of(&json!({"tools": [], "nextCursor": "2"})), None, "a page");
         assert_eq!(Part::of(&json!({"content": []})), None, "a call's result");
     }
 }

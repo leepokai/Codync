@@ -90,6 +90,11 @@ struct Cli {
     cmd: Option<Sub>,
 }
 
+/// Whether this version's command line takes `args` (what follows `codync-host`).
+fn takes_args<'a>(args: impl Iterator<Item = &'a str>) -> bool {
+    Cli::try_parse_from(std::iter::once("codync-host").chain(args)).is_ok()
+}
+
 #[derive(Subcommand)]
 enum Sub {
     /// Run the host in the foreground (what the background service runs).
@@ -665,7 +670,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
     }
     watchdog::start(&hub, service::data_dir(), service::started_by_service());
-    let agent_checks = background::start(&hub);
+    let agent_checks = background::start(&hub, bind);
     tokio::spawn(commit_identity_upgrade());
     tracing::info!(version = env!("CARGO_PKG_VERSION"), %bind, port, "codync-host listening");
     // Peer addresses: some settings may only be changed from this computer.

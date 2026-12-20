@@ -270,7 +270,6 @@ async fn a_task_starts_from_its_brief_alone_and_its_report_comes_back_as_a_turn(
 }
 
 /// The thread's final messages, oldest first.
-#[cfg(unix)]
 async fn finals(host: &Host, bot: &str, thread: &Value) -> Vec<String> {
     let details = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
     let entries = details["entries"].as_array().cloned().unwrap_or_default();
@@ -618,6 +617,31 @@ async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_st
     let asked =
         host.log(&bot, "prompts.jsonl").into_iter().filter(|p| p["text"].as_str().unwrap_or_default().contains(asked));
     assert_eq!(asked.count(), 1, "asked once for its report");
+}
+
+/// A compaction may drop where a thread's fork now is from its context: the next message says it again, after a host
+/// restart too, and once.
+#[tokio::test]
+async fn a_compacted_fork_hears_where_it_is_again_even_after_a_restart() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Docs|Write them").await;
+    let done = task(&host, &bot, "Docs", "done").await;
+    let heard = async |host: &Host, words: &str| {
+        tell(host, &bot, &done, words).await;
+        let reply = format!("Thread {words}:");
+        wait("the thread's answer", async || {
+            finals(host, &bot, &done["thread"]).await.iter().any(|f| f.starts_with(&reply)).then_some(())
+        })
+        .await;
+        let prompts = host.log(&bot, "prompts.jsonl");
+        let prompt = prompts.iter().rev().filter_map(|p| p["text"].as_str()).find(|t| t.contains(words));
+        prompt.expect("its prompt").contains("kind=\"forked_chat\"")
+    };
+    assert!(!heard(&host, "COMPACT").await, "its first message said it");
+    host.restart(|_| {}).await;
+    assert!(heard(&host, "and now").await, "owed since the compaction");
+    assert!(!heard(&host, "once more").await, "said again once");
 }
 
 #[tokio::test]

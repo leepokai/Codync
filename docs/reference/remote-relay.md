@@ -163,7 +163,7 @@ codync://pair?v=4&name=<pct>&id=<computerId>&sk=<signPub>&code=<pairing code>&ur
 
 `sign_claim` 簽之後 5 分鐘內，host 保持中繼連線並在 `hello` 給中繼位址（`owner::wants_relay`、`url_for_phones`），讓手機完成 claim、讓雲端通知 host。電腦不在帳號時 `hello.cloud` 是空的，host 也不掛中繼 socket，只有配對碼有效或剛簽 claim 時才連；平時每 5 分鐘用 HTTP 拉一次 state。帳號改變時，host 關閉 channel（`4011`）讓手機重讀 `hello`，並移除沒有帳號的手機。
 
-**區網探索**：電腦不在帳號時，host 用 mDNS 廣播 service `_codync._tcp`（`remote/discovery.rs`），instance 名稱是 computer ID，TXT 帶 `id`（computer ID）與 `urls`（逗號分隔、只放區網位址、最多 240 bytes；Tailscale 名稱與位址不放，那些位址本來就不靠區網探索）。手機（`LocalDiscovery`）把找到的位址加進直連競速；handshake 仍驗 pin 住的 key，所以找到的內容不被信任。電腦在帳號裡就不廣播。
+**區網探索**：電腦不在帳號、且不是只監聽本機（`--bind 127.0.0.1`）時，host 用 mDNS 廣播 service `_codync._tcp`（`remote/discovery.rs`），instance 名稱是 computer ID，TXT 帶 `id`（computer ID）與 `urls`（逗號分隔、只放區網位址、最多 240 bytes；Tailscale 名稱與位址不放，那些位址本來就不靠區網探索）。手機（`LocalDiscovery`）把找到的位址加進直連競速；handshake 仍驗 pin 住的 key，所以找到的內容不被信任。電腦在帳號裡就不廣播。
 
 `Caller::Pairing` 的 channel 只接受 `pair`：第一個 inner 訊息不是 `pair`、或 `pair` 之後還有任何訊息 → 關閉 `4002 protocolError`。
 

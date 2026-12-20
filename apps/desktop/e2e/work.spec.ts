@@ -90,8 +90,10 @@ async function openDetailsFromCapsule(page: Page) {
 const section = (details: Locator, title: string) =>
   details.locator('.details-section', { has: details.page().locator('.details-section-title', { hasText: new RegExp(`^${title}$`) }) })
 
-/** A task's row in a section. */
-const row = (details: Locator, title: string, task: string) => section(details, title).locator('.work-row[data-work-status]', { hasText: task })
+/** A task's row in a section, not the row of the bot's conversation with its thread (`<bot> ⇄ <task>`, beside it while
+ * the bot answers there). */
+const row = (details: Locator, title: string, task: string) =>
+  section(details, title).locator('.work-row[data-work-status]', { hasText: task }).filter({ hasNotText: '⇄' })
 
 /** The pane's tab shown, from its tab row only: a view's own tabs (Memory's About you / This bot / Dreams) are not the pane's. */
 const shownTab = (details: Locator) => details.locator('.panel-tabs-row').getByRole('tab', { selected: true })

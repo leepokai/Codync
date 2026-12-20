@@ -1,6 +1,6 @@
 # Warm patch and rebase
 
-**Status: phases 1 and 3 to 5 built** ([phases](#phases); decided 2026-12-19; the whole design approved 2026-12-20, explained with its reasons and
+**Status: built, all five phases** ([phases](#phases); decided 2026-12-19; the whole design approved 2026-12-20, explained with its reasons and
 worked examples in [agent prompt and cache](../architecture/agent-prompt-and-cache.md)). The maintainer named the terms on 2026-12-19, asked for every scenario
 where they apply, every agent Codync runs, and the cache's time to live (TTL) read live per turn instead of guessed,
 and decided the [questions](#decisions) the plan raised. The same day they replaced the per-agent routes with one
@@ -451,11 +451,11 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
    threshold, each agent's pings turned off per process and the user's own config read (`codync-agent`), the switches
    on iOS, Android, desktop and the terminal UI next to *Summarize long chats*, the website's pictures of that panel,
    the user manual, analytics. What stands is on [context and memory](../features/context-and-memory.md#compaction-and-rollover-hostsrcagentbotcompactionrs-rules-in-codync_memcompaction).
-   Until phase 5 the switch turns today's idle compaction on or off, not the rebase. Not built with it: the cloud CI
+   Since phase 5 the switch turns the idle rebase on or off. Not built with it: the cloud CI
    scenarios that check each agent's Off route (`tools/agent-upstream` has none), so pi's and oh-my-pi's Off and
    OpenCode's On are read from their source, not seen in a run; OpenCode's `idle_compaction` running in ACP is
    unverified by a run as well.
-2. **Live TTL**: Claude's adapter passes `cache_creation` on (`cacheWrites`), and Codex's keeps
+2. **Built: live TTL** (#1331): Claude's adapter passes `cache_creation` on (`cacheWrites`), and Codex's keeps
    `cacheWriteInputTokens`. The overage signal, the per-session record with its two bounds and its sources per
    agent. Its consumers: idle stop, idle compaction, rollover. Analytics. `codync-mem` raised.
 3. **Built: what the switch says**: the *Compact while idle* row says what runs: "On · Codync runs <agent>'s own

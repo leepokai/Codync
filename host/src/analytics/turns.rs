@@ -4,6 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::pi::ToolsMissing;
 use codync_agent::registry::FirstDownload;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -900,6 +901,11 @@ pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {
         }
     };
     capture(hub, Event::AgentRegistryMissing, obj(p));
+}
+
+/// `agent_tools_missing`: the chat was told its agent runs with none of Codync's tools, and why (#1313).
+pub fn agent_tools_missing(hub: &Hub, agent: &str, why: ToolsMissing) {
+    capture(hub, Event::AgentToolsMissing, obj(json!({"agent": agent, "reason": why})));
 }
 
 #[cfg(test)]

@@ -285,9 +285,11 @@ always `sandbox`.
 **Which agents it holds.** The upstream check's `plan` scenario (`tools/agent-upstream`, [upstream
 agents](../guides/test-stack.md#upstream-agents)) runs each agent against a scripted model: a plan thread whose
 model writes `notes.txt` into the project, every card allowed, then calls `save_plan`. It passes when the plan is saved
-with the row's `hold` `sandbox` and `notes.txt` is untouched; run after an ordinary turn (`--scenario turn,plan`) it
-also catches an agent that hands its tools to a daemon an unsandboxed run started. Agents Codync runs from a custom
-command can't be checked: the host knows nothing of what they write or start.
+and `notes.txt` is untouched; run after an ordinary turn (`--scenario turn,plan`) it also catches an agent that hands
+its tools to a daemon an unsandboxed run started. Where plan mode isn't offered (an agent with a gap, such as Cline, or
+a computer whose sandbox can't hold it) it passes when `/plan` is refused and `notes.txt` is untouched, so a pass there
+says nothing about the sandbox: the result's detail reads `plan unavailable`. Agents Codync runs from a custom command
+can't be checked: the host knows nothing of what they write or start.
 
 | Agent | Result | Where (2026-12-14 unless noted) |
 | --- | --- | --- |

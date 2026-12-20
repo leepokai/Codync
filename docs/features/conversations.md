@@ -353,7 +353,7 @@ the conversation line, the thread's question row and the quoted line a thread sh
 **Wire.** A row is a notice with `data.conversation`: `{id, name, status, incoming, lead?, app?: {label}}`, `status`
 `queued`, `sent`, `completed`, `failed` or `cancelled`, `lead` `handedOut` or `asked`
 (`team::conversation::{Link, link, mark}`). A conclusion is a notice with `data.conclusion`: `{conversation, from, text,
-level}`, `conversation` null when none took the report. The conversation's own bot row carries `conversation`: `level`
+level}`, `conversation` is an empty string when no conversation took the report. The conversation's own bot row carries `conversation`: `level`
 (read from the rules as they are now; a rule change sends the rows again), `threads` (`{id, taskId, title, botId}`: the
 sides that are threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
 

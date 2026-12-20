@@ -52,14 +52,19 @@ impl Actor {
         for first in [self.relay.carried.take(), self.handoff.take()].into_iter().flatten() {
             prompt = format!("{first}\n\n{prompt}");
         }
-        if snapshot.unprompted
-            && let Some(note) = self.fork_note(sid)
-        {
+        // A compaction may have dropped what the session's first message carried: a fork's note, a profile.
+        let compacted = self.compacted_away.remove(sid);
+        let note_due = self.fork_note_due(sid);
+        let fork_note = if snapshot.unprompted || note_due.is_some() { self.fork_note(sid) } else { None };
+        self.turn_told.extend(note_due.map(|due| (due, String::new())));
+        // A fork's copied history holds its source's profile, and the memory notices that session heard
+        // (`context::fork`): only where it now is is news, unless its source had yet to send them (`uncopied`).
+        let forked = snapshot.unprompted && !snapshot.uncopied && fork_note.is_some();
+        if let Some(note) = fork_note {
             prompt = format!("{note}\n\n{prompt}");
         }
-        // A compaction may have dropped the profile the session's first message carried.
-        let resend = instructions == Instructions::FirstMessage && self.profile_resend.remove(sid);
-        if snapshot.unprompted || resend {
+        let resend = instructions == Instructions::FirstMessage && compacted;
+        if (snapshot.unprompted && !forked) || resend {
             // The instructions reaching the agent now hold memory as it was when they were rendered.
             memory::opened(&self.hub.store, self.cfg.owner(), sid, &snapshot.memory)?;
         }
@@ -79,7 +84,7 @@ impl Actor {
         // What it may do on the other computers, and the connectors it has, changed since it was told: said first,
         // never by rewriting its instructions or its tools.
         let computers = crate::remote_work::notice::due(&self.hub, &self.cfg, sid);
-        let connectors = crate::market::told::due(&self.hub.store, &self.cfg.id, sid, self.connectors_enabled());
+        let connectors = crate::market::told::due(&self.hub.store, &self.cfg.id, sid, &self.connectors_enabled());
         let remote_rules = crate::remote_work::folder::instructions_due(&self.hub, &self.cfg, sid).await;
         let dues =
             [(Some(PatchKind::Computers), computers), (Some(PatchKind::Connectors), connectors), (None, remote_rules)];
@@ -94,7 +99,7 @@ impl Actor {
         if snapshot.unprompted {
             self.first_prompt = Some(snapshot.clone());
         }
-        if snapshot.unprompted && instructions == Instructions::FirstMessage {
+        if snapshot.unprompted && !forked && instructions == Instructions::FirstMessage {
             // A rebased session (`context::rebase`) has had a profile before: this one replaces it.
             let again = resend || self.conversation(sid).last_turn != 0;
             let profile = Element::new(Tag::BotProfile);

@@ -51,6 +51,8 @@ fn well_known_dirs_for(home: &Path, data_local: Option<&Path>) -> Vec<PathBuf> {
         "Library/pnpm",
         ".npm-global/bin",
         ".opencode/bin",
+        // MiniMax Code's installer.
+        ".minimax-code/bin",
         ".deno/bin",
         "go/bin",
     ] {
@@ -260,6 +262,18 @@ mod tests {
         // Codync's Node comes last, listed before it exists.
         assert_eq!(path, [stand_ins, jdk, brew, system, extra, node]);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// An installer's own folder is only on the PATH its shell file sets, which a host that couldn't read the login
+    /// shell doesn't have.
+    #[test]
+    fn minimax_codes_install_folder_is_searched_without_the_login_shells_path() {
+        let home = std::env::temp_dir().join(format!("codync-minimax-{}", uuid::Uuid::new_v4()));
+        let bin = home.join(".minimax-code/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let path = search_dirs("", "", "", well_known_dirs_for(&home, None), vec![]);
+        std::fs::remove_dir_all(&home).unwrap();
+        assert!(path.contains(&bin));
     }
 
     #[test]

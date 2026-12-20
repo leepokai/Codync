@@ -124,8 +124,8 @@ the search path from three places and exports it as the process's `PATH` (every 
    sandbox's stand-in agent CLIs (`npm run dev -- --cdp`);
 2. the process's own `PATH`;
 3. the usual install folders: Homebrew, `~/.local/bin`, bun, cargo, volta, asdf, mise, fnm, pnpm, `~/.npm-global`,
-   `~/.opencode/bin`, deno, go, every nvm Node (newest first), and on Windows npm's, Node's, oh-my-pi's and
-   Hermes's folders.
+   `~/.opencode/bin`, `~/.minimax-code/bin` (MiniMax Code's installer), deno, go, every nvm Node (newest first), and
+   on Windows npm's, Node's, oh-my-pi's and Hermes's folders.
 
 Codync's own Node comes last, so the computer's own wins. Only `PATH` is taken from the login shell: its other
 variables reach an agent only when the user imports them into a [login profile](login-profiles.md)

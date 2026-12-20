@@ -99,7 +99,7 @@ impl Actor {
         if self.tools_missing.replace(why) == Some(why) {
             return;
         }
-        crate::analytics::agent_tools_missing(&self.hub, &self.cfg.backend, why);
+        analytics::agent_tools_missing(&self.hub, &self.cfg.backend, why);
         let (cause, fix) = match why {
             ToolsMissing::Off => (
                 "its built-in MCP support is turned off, or another Pi extension replaced it",

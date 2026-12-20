@@ -42,6 +42,14 @@ import kotlin.time.TimeSource
     val hasDefaultLogin: Boolean get() = defaultLogin ?: (signedIn != false)
     /** Runs on Node.js and the computer has none yet. */
     val needsNode: Boolean get() = node == "missing"
+    /** The agent as the Agent pickers name it: one that can't run here says why, as its card under Extensions does. */
+    val pickerName: String get() = when {
+        available -> name
+        !installed && curated -> "$name (not installed)"
+        needsNode -> "$name (needs Node.js)"
+        installed -> "$name (can't run yet)"
+        else -> "$name (not installed)"
+    }
     /** Its login profiles sign in through the agent, in a browser on the computer: no terminal opens. */
     val signsInBrowser: Boolean get() = loginProfileSignIn == "browser"
 }

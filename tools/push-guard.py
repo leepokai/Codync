@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""pre-push (.githooks/pre-push): refuse a push to an open pull request's branch while its gate still waits for a
+reviewer or a check on the head GitHub has (tools/pr-gate.py exit 2), so the fixes for a round go up in one push.
+
+python3 tools/push-guard.py <remote> <url> < <git's pre-push lines>
+
+Each push to a pull request's branch cancels its CI runs in progress (their `concurrency`) and starts every reviewer
+again, so fixing the first finding that comes in, then the next, reruns the whole CI each time (#1352: three runs of
+21 minutes cancelled). The batch rule (docs/guides/after-code-change.md#one-push-a-round): wait until every check and
+reviewer has reported on the head (`pr-gate.py <n> --watch` settles), fix everything, push once. A branch with no open
+pull request, a push to another repository or a deletion passes; so does a push the gate can't be read for (no `gh`,
+offline): the hook never stands in for the gate. CODYNC_PUSH_UNSETTLED=<why> pushes anyway (a conflict with dev, a CI
+fix the other checks don't depend on), printing the reason.
+"""
+
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+
+spec = importlib.util.spec_from_file_location("gate", pathlib.Path(__file__).with_name("pr-gate.py"))
+gate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gate)
+
+ZERO = re.compile(r"^0+$")
+OVERRIDE = "CODYNC_PUSH_UNSETTLED"
+
+
+def ours(url):
+    """Whether the remote is this repository on GitHub (https or ssh, with or without .git)."""
+    return re.search(r"github\.com[:/]" + re.escape(gate.REPO) + r"(\.git)?/?$", url, re.I) is not None
+
+
+def branches(lines):
+    """The branches a push updates or creates; deletions and tags don't count."""
+    out = []
+    for line in lines:
+        parts = line.split()
+        if len(parts) == 4 and not ZERO.match(parts[1]) and parts[2].startswith("refs/heads/"):
+            out.append(parts[2].removeprefix("refs/heads/"))
+    return out
+
+
+def open_pr(branch):
+    """The number of this repository's open pull request from `branch`, or None."""
+    found = gate.gh("pr", "list", "--repo", gate.REPO, "--head", branch, "--state", "open", "--json", "number")
+    return found[0]["number"] if found else None
+
+
+def check(url, lines, env, find=open_pr, read=gate.state):
+    """(exit code, message): 1 refuses the push, 0 lets it through (with a note, or none)."""
+    if not ours(url):
+        return 0, ""
+    notes = []
+    for branch in branches(lines):
+        try:
+            pr = find(branch)
+            s = read(pr, None) if pr else None
+        except (subprocess.CalledProcessError, OSError, json.JSONDecodeError) as e:
+            notes.append(f"push-guard: the gate of {branch} could not be read ({e}); pushing without it.")
+            continue
+        if not s or gate.exit_code(s) != 2:
+            continue
+        waiting = gate.waiting_on(s)
+        if env.get(OVERRIDE):
+            notes.append(f"push-guard: pushing to #{pr} while it waits on {waiting}: {env[OVERRIDE]}")
+            continue
+        return 1, (f"push-guard: pull request #{pr} still waits on {waiting} for {s['head'][:7]}. A push now cancels "
+                   f"its CI runs in progress and restarts every reviewer. Wait with `python3 tools/pr-gate.py {pr} "
+                   "--watch --approve-ci <sha>` until it settles, fix everything it lists, then push once "
+                   "(docs/guides/after-code-change.md#one-push-a-round). Only when a push can't wait (a conflict "
+                   f"with dev): {OVERRIDE}='<why>' git push.")
+    return 0, "\n".join(notes)
+
+
+def main():
+    if len(sys.argv) != 3:
+        print(__doc__.splitlines()[2].strip(), file=sys.stderr)
+        sys.exit(64)
+    code, message = check(sys.argv[2], sys.stdin.read().splitlines(), os.environ)
+    if message:
+        print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()

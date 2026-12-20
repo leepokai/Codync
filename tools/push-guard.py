@@ -66,7 +66,7 @@ def open_pr(branch):
     return found[0]["number"] if found else None
 
 
-def check(url, lines, env, find=open_pr, read=gate.activity, tested=lambda sha: host_tests.check(sha, "origin/dev") == 0):
+def check(url, lines, env, find=open_pr, read=lambda pr: gate.state(pr, None), tested=lambda sha: host_tests.check(sha, "origin/dev") == 0):
     """(exit code, message): 1 refuses the push, 0 lets it through (with a note, or none)."""
     if not ours(url):
         return 0, ""

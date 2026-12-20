@@ -20,10 +20,10 @@ def gate_state(code, **extra):
     """A gathered gate state that exits `code`: 2 waits on CI and Greptile, 0 is ready, 1 settled red."""
     base = {"head": sha, "head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "approved": [],
             "awaiting_approval": [], "missing": [], "deferred": [], "labeled": False, "proven": False,
-            "require_proven": False, "greptile": {"score": 5, "commit": sha, "current": True}, "min_score": 4,
+            "require_proven": False, "greptile": {"score": 5, "commit": sha, "current": True, "out_of_credits": None, "skipped": False}, "min_score": 4,
             "unhandled": [], "codex_pending": False, "waited_out": False, "title_problems": []}
     if code == 2:
-        base |= {"ci": "pending", "running": [1], "greptile": {"score": None, "commit": None, "current": False}}
+        base |= {"ci": "pending", "running": [1], "greptile": {"score": None, "commit": None, "current": False, "out_of_credits": None, "skipped": False}}
     if code == 1:
         base |= {"ci": "fail"}
     s = {**base, **extra}

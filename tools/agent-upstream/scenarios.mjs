@@ -425,6 +425,26 @@ const mode = {
   },
 };
 
+/** pi-acp mirrors pi's thinking levels into ACP's older `modes` field (#1312): Pi's Permissions offer Codync's own Ask
+ * me and Approve automatically, never a thinking level, and a bot in a mode that asks nothing (one Pi took over from
+ * Claude Code or Codex) still gets its turn. */
+const thinkingModes = {
+  name: "thinking-modes",
+  agents: ["pi"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const { modes = [] } = await t.api("agentModels", { backend: t.backend });
+    const ids = modes.map((m) => m.id);
+    if (!ids.includes("approveAll") || modes.some((m) => /thinking/iu.test(m.name ?? ""))) {
+      throw new Error(`Pi's Permissions offer ${JSON.stringify(modes)}`);
+    }
+    const bot = await t.bot({ mode: "bypassPermissions" });
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    completed(answer, await t.history(bot.id));
+    return `Permissions: ${ids.join(", ")}; a bypassPermissions bot answered`;
+  },
+};
+
 /** Codex's own question (`request_user_input`) waits on a choice card; the option the user presses is what the model
  * gets back, never an answer Codync made up. */
 const question = {
@@ -620,5 +640,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, thinkingModes, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

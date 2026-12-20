@@ -11,17 +11,17 @@ The desktop app says **The host isn't running**, with **Try again**, and a line 
 
 ## Quitting Codync stops it
 
-**Quit Codync** (in the menu bar or tray menu, or ⌘Q / Ctrl+Q) stops all of Codync on that computer, the app and its host: your bots stop, routines (such as the lead bot's **Check in**) don't run, and your phone can't reach the computer until you open Codync again. Codync asks first. To keep everything running, close the window instead: Codync stays in the menu bar or tray.
+On macOS and Windows, **Quit Codync** (⌘Q or Ctrl+Q) asks for confirmation before stopping the app and its bundled host. Your bots stop, routines such as **Check in** pause, and your phone can't reach this computer until Codync opens again. To keep everything running, close the window. Codync stays in the menu bar or system tray.
 
-After you restart or log in to the computer, Codync and its host start by themselves only when **Open at login** is on (in Settings, or the menu bar or tray's Settings). With it off, nothing of Codync runs until you open the app: your bots, routines and phone access wait for it. At login, Codync stays in the menu bar or tray without opening a chat window. Turn it on to keep the computer reachable from your phone after a restart.
+With **Open at login** on, signing in starts the app and host without opening a chat window. With it off, both wait for you to open Codync. You can change this in Settings.
 
-If an older version left a host running, you can stop it from a terminal. It starts again at your next login:
+On Linux, quitting the app leaves the independently installed host running. If you want to stop that host or one left running by an older app, use the command for your system.
 
 - **Mac:** `/Applications/Codync.app/Contents/Resources/codync-host stop`
 - **Windows (PowerShell):** `& "$env:LOCALAPPDATA\Programs\codync-desktop\resources\codync-host.exe" stop`
 - **Linux:** `codync-host stop`
 
-To keep it from starting at login, run `uninstall` instead of `stop`. That removes only the background service: your bots, chats and pairings stay, and opening the Codync app sets the service up again. To stop one bot's routine instead, pause it in that bot's settings ([Routines](/docs/routines#test-pause-delete)).
+To keep it from starting at login, run `uninstall` instead of `stop`. Your bots, chats and pairings stay. On macOS and Windows, opening the app sets up the bundled service again. On Linux, run `codync-host install` to restore it. To stop one bot's routine instead, pause it in that bot's settings ([Routines](/docs/routines#test-pause-delete)).
 
 ## The phone can't reach the computer
 

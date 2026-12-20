@@ -1330,7 +1330,7 @@ only recalled, never listed.
   offer **Add a fallback** (`data.addFallback`, without the `stopReason` of the thread's own), file messages
   (`data.files`) and artifact cards (`data.artifact`).
 - Bot: `maxThreads`, set with `updateBot` (1 to `hello.maxThreadsLimit`, or `null` for Unlimited where `hello.unlimitedThreads`).
-- Bot: `groupChats`: its [chats in groups](groups-and-replies.md) that work now or wait on the user (a card in
+- Bot: `groupChats`: its [chats in groups](groups-and-replies.md), conversations included, that work now or wait on the user (a card in
   their group), oldest first, `[{group, status, activity, startedAt}]` (`status` `working` or `needsYou`;
   `chat::group::chats::working`, read from the runtimes, so a group chat's turn starting or ending re-sends the
   member, as any thread's does, and so does a group chat deleted mid-turn, in `Hub::delete_bot`). Absent on an older host: none.
@@ -1514,7 +1514,8 @@ counted, the heading's own card being the dashed one when there are no seats to 
 (`planOpen`, a plan whose turn ended with no work started from it, its line **Planning**, never under Recent), as the
 seated rows (same actions, the row opens its thread or its card), then the bot's `groupChats`, each the group's
 name, what it does (else *Replying in the group*; *Needs you* while a card waits) and its time, opening the group's
-chat. Each of these rows ends with an icon-only info button (`info.circle`, label *Outside the thread limit*; the
+chat. A conversation's side at work (with another bot, or with one of the bot's own threads: `<bot> ⇄ <task>`, beside that
+thread's own row) is one of them, its symbol labelled *Conversation*, and opens the conversation. Each of these rows ends with an icon-only info button (`info.circle`, label *Outside the thread limit*; the
 terminal a dimmed marker at the row's end) whose popover says it takes none of the bot's seats under Threads at once.
 The heading's count stays the seats (`2 / 3`). Threads shows while any task is live or waits and it has a row (a
 thread of either kind or a free seat). An older host (before 2.55.0) lends the seat of a thread of the bot's own that

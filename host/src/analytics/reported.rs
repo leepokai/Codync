@@ -308,6 +308,15 @@ pub enum Reported {
     PreviewOpened {
         from: PreviewFrom,
     },
+    /// A plan thread's plan shown in its panel tab: the version shown.
+    PlanViewed {
+        version: u32,
+    },
+    /// A plan thread's `v<n>` button or `Plan saved` row opened its plan as a tab of the bot's panel, or found no tab
+    /// for it (`no_tab`: before 2.59.0 it showed the empty view chooser).
+    PlanTabOpened {
+        outcome: PlanTabOutcome,
+    },
     /// Group by computer or Group by status switched on a desktop list.
     ListLayoutChanged {
         list: ListName,
@@ -773,6 +782,16 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    #[serde(other)]
+    Other,
+}
+
+/// Whether a plan opened as a tab of its bot's panel (`Reported::PlanTabOpened`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanTabOutcome {
+    Shown,
+    NoTab,
     #[serde(other)]
     Other,
 }
@@ -1434,6 +1453,24 @@ mod tests {
             assert_eq!(name, event.name(), "the catalog name");
             assert_eq!(read_json(&body), Some((event, expected)), "{body}");
         }
+    }
+
+    /// The desktop's plan panel reported these from 2.59.0 on, and the host refused both as unknown events.
+    #[test]
+    fn the_desktop_plan_events_get_through() {
+        let cases = [
+            (json!({"event": "plan_viewed", "app": "desktop", "version": 2}), "plan_viewed"),
+            (json!({"event": "plan_tab_opened", "app": "desktop", "outcome": "shown"}), "plan_tab_opened"),
+            (json!({"event": "plan_tab_opened", "app": "desktop", "outcome": "no_tab"}), "plan_tab_opened"),
+        ];
+        for (body, name) in cases {
+            let (event, properties) = read_json(&body).unwrap_or_else(|| panic!("{body} is refused"));
+            let mut expected = body.clone();
+            expected.as_object_mut().unwrap().remove("event");
+            assert_eq!((event.name(), properties), (name, expected));
+        }
+        let odd = read_json(&json!({"event": "plan_tab_opened", "outcome": "sideways"}));
+        assert_eq!(odd.map(|(_, p)| p), Some(json!({"app": "desktop", "outcome": "other"})));
     }
 
     #[test]

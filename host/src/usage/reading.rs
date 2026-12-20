@@ -162,4 +162,21 @@ mod tests {
         assert!(!hub.report_failure(&key, agent, Err(Stage::NoCommand)), "and a skip after it isn't one");
         assert!(!FAILING.locked().contains(&key), "it clears the failure");
     }
+
+    #[test]
+    fn a_skipped_reading_is_reported_once_per_reason() {
+        let (agent, profile) = ("usage-test-skipped", "one");
+        let key = codync_agent::usage::profile_key(agent, profile);
+        let sent = analytics::tests::queued(|hub| {
+            for _ in 0..2 {
+                hub.report_failure(&key, agent, Err(Stage::SignedOut));
+            }
+            hub.report_failure(&key, agent, Err(Stage::NoCommand));
+        });
+        let skipped: Vec<_> = sent.iter().filter(|e| e["event"] == "usage_read_skipped").collect();
+        let reasons: Vec<_> = skipped.iter().map(|e| e["properties"]["reason"].clone()).collect();
+        assert_eq!(reasons, ["signed_out", "no_command"], "{sent:?}");
+        assert!(skipped.iter().all(|e| e["properties"]["agent"] == agent));
+        assert!(!sent.iter().any(|e| e["event"] == "usage_read_failed"), "a skip is no failure");
+    }
 }

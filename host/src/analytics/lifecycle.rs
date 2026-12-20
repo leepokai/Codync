@@ -65,13 +65,12 @@ pub fn host_update_finished(hub: &Hub, trigger: crate::update::Trigger, stage: O
 }
 
 fn update_finished(trigger: crate::update::Trigger, stage: Option<crate::update::Stage>) -> Map<String, Value> {
-    let word = |v: Value| v.as_str().unwrap_or("other").to_owned();
     let mut p = Map::from_iter([
-        ("trigger".into(), word(serde_json::to_value(trigger).unwrap_or_default()).into()),
+        ("trigger".into(), serde_json::json!(trigger)),
         ("outcome".into(), (if stage.is_some() { "failed" } else { "installed" }).into()),
     ]);
     if let Some(stage) = stage {
-        p.insert("stage".into(), word(serde_json::to_value(stage).unwrap_or_default()).into());
+        p.insert("stage".into(), serde_json::json!(stage));
     }
     p
 }

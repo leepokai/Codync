@@ -30,24 +30,36 @@ on:
   push:
     branches: ["release/**"]
   pull_request:
-    # A release PR into main already runs on its branch's push.
+    # A release PR into main already runs on its branch's push. labeled: the ready-to-merge label starts a pull
+    # request's final run (final-run.yml).
     branches-ignore: [main]
+    types: [opened, synchronize, reopened, labeled]
     paths: ["tools/agent-upstream/**", ".github/workflows/agent-upstream.yml", "host/crates/agent/**", "host/src/agent/**", "host/crates/sandbox/**", "host/src/sandbox/**", "host/src/chat/work/plan/**"]
 
 permissions:
   contents: read
 
-# A targeted manual run (only or scenario) has a group of its own, so it never cancels the full run of the same branch.
+# A targeted manual run (only or scenario) has a group of its own, so it never cancels the full run of the same branch;
+# so has another label's run (which runs nothing).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.only }}-${{ inputs.scenario }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.only }}-${{ inputs.scenario }}${{ github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
+  # The pull request's final run decides whether the jobs run now (final-run.yml,
+  # docs/guides/after-code-change.md#the-final-run); a label other than ready-to-merge starts nothing.
+  final:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ready-to-merge'
+    uses: ./.github/workflows/final-run.yml
+    permissions:
+      statuses: write
+
   check:
     # The release gate requires `agent-upstream / check` (tools/pr-gate.py RELEASE_CHECKS): a targeted manual run tests
     # only part of the agents, so it reports under another name and never stands in for the full check.
     name: ${{ (inputs.only || inputs.scenario) && 'check (targeted)' || 'check' }}
-    if: inputs.only != 'cursor'
+    needs: final
+    if: needs.final.outputs.run == 'true' && inputs.only != 'cursor'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -100,7 +112,8 @@ jobs:
   # account behind CURSOR_API_KEY, pinned to the cheapest model. Only this job has the agent-upstream environment, and
   # only its last step sees the key, so none of the other agents' CLIs (check, above) ever runs beside it.
   cursor:
-    if: inputs.only == 'cursor' || (!inputs.only && !inputs.scenario)
+    needs: final
+    if: needs.final.outputs.run == 'true' && (inputs.only == 'cursor' || (!inputs.only && !inputs.scenario))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: agent-upstream

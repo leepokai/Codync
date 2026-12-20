@@ -2,7 +2,7 @@
 """Merge gate for a pull request: CI on its head commit, Greptile's confidence score for that same commit, and every
 reviewer's finding answered.
 
-python3 tools/pr-gate.py <pr> [--watch [--budget SECONDS]] [--approve-ci SHA] [--require-proven]
+python3 tools/pr-gate.py <pr> [--watch [--budget SECONDS]] [--approve-ci SHA] [--require-proven] [--final]
 python3 tools/pr-gate.py --run <run id> --watch [--budget SECONDS]
 
 Prints one JSON object (with --watch, one GATE line: watch() below). Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
@@ -11,6 +11,12 @@ base, a title into dev that isn't a Conventional Commit subject (tools/commit-ms
 is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting approval or just approved,
 or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
 Exit 5: fork runs await an approval this call can't give: security-check the head, then rerun with --approve-ci SHA.
+Exit 6 (final_due): everything else passes, but the head's slow e2e (Desktop e2e, Android e2e, agent-upstream) only
+deferred themselves: on a pull request into dev they run once its reviews are settled, on its final run
+(docs/guides/after-code-change.md#the-final-run). Each such workflow leaves a pending `e2e final run: <workflow>`
+commit status, which is what `deferred` lists; a workflow its paths didn't start leaves none and holds nothing.
+--final starts that run: on a final_due verdict it labels the pull request FINAL_LABEL, which reruns those workflows
+in full on the same head, and waits for them; the label stays, so every later push runs them in full too.
 It settles only once everything is in, so one round of fixes takes all of it: every check and workflow run on the head
 finished, also when one already failed, Greptile's review of the head and Codex's review. The Claude review's model
 run (ADVISORY) is waited for while it runs, but its failing or never running holds nothing: a missing or refused
@@ -142,6 +148,10 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: S
       pageInfo { hasNextPage endCursor }
       nodes { isResolved path line comments(first: 100) { nodes { author { login } body url } } }
     } } } }"""
+# The commit status a slow e2e workflow leaves while it defers its jobs to the final run, and the label that starts
+# that run (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml: their `final` job).
+FINAL_CONTEXT = "e2e final run: "
+FINAL_LABEL = "ready-to-merge"
 REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]{40})\)")
 
 
@@ -311,13 +321,24 @@ def superseded(check, rollup, succeeded):
                for c in rollup)
 
 
+def final_status(check):
+    """Whether a check is a slow e2e workflow's final-run status (FINAL_CONTEXT), which deferred() reads, not ci()."""
+    return check.get("__typename") == "StatusContext" and (check.get("context") or "").startswith(FINAL_CONTEXT)
+
+
+def deferred(rollup):
+    """The slow e2e workflows that deferred their jobs to the final run on this head: a final-run status still pending."""
+    return sorted(c["context"].removeprefix(FINAL_CONTEXT) for c in rollup
+                  if final_status(c) and c.get("state") in ("PENDING", "EXPECTED"))
+
+
 def ci(rollup, succeeded=frozenset()):
-    """("pass" | "fail" | "pending", failing check names); Greptile's own check is the score, not CI. `succeeded`: the ids
-    of the head's workflow runs that succeeded as a whole (superseded())."""
+    """("pass" | "fail" | "pending", failing check names); Greptile's own check is the score, not CI, and a final-run
+    status is deferred()'s. `succeeded`: the ids of the head's workflow runs that succeeded as a whole (superseded())."""
     failing, pending, seen = [], False, False
     for c in rollup:
         name = c.get("name") or c.get("context") or ""
-        if "greptile" in name.lower():
+        if "greptile" in name.lower() or final_status(c):
             continue
         seen = True
         if c.get("__typename") == "StatusContext":
@@ -422,12 +443,14 @@ def decide(s):
     # Runs approved by this call haven't started yet, whatever the rollup says.
     if s["approved"]:
         return False, False
-    finished = s["ci"] != "pending" and not s["running"] and not s["awaiting_approval"]
+    # Labeled for its final run, the head waits for the runs that label starts.
+    finished = (s["ci"] != "pending" and not s["running"] and not s["awaiting_approval"]
+                and not (s["deferred"] and s["labeled"]))
     ci_done = finished and s["ci"] == "pass" and not s["missing"] and s["mergeable"] == "MERGEABLE"
     scored = s["greptile"]["current"]
     reviews_in = (scored and not s["codex_pending"]) or s["waited_out"]
     ready = (ci_done and reviews_in and scored and s["greptile"]["score"] >= s["min_score"] and not s["unhandled"]
-             and (s["proven"] or not s["require_proven"]))
+             and (s["proven"] or not s["require_proven"]) and not s["deferred"])
     return ready, reviews_in and ((ci_done and scored) or (finished and s["ci"] == "fail"))
 
 
@@ -438,11 +461,15 @@ def exit_code(s):
         return 4
     if not s["settled"] and s["awaiting_approval"]:
         return 5
+    # Ready but for the deferred final run: what --final starts.
+    if s["deferred"] and not s["labeled"] and decide({**s, "deferred": []})[0]:
+        return 6
     return 0 if s["ready"] else 1 if s["settled"] else 2
 
 
-def state(pr, expected, require_proven=False):
-    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,baseRefName,title,mergeable,statusCheckRollup")
+def state(pr, expected, require_proven=False, final=False):
+    view = gh("pr", "view", str(pr), "--repo", REPO, "--json",
+              "headRefOid,baseRefName,title,mergeable,statusCheckRollup,labels")
     head = view["headRefOid"]
     runs = gh("api", f"repos/{REPO}/actions/runs?head_sha={head}&per_page=100",
               "--jq", "[.workflow_runs[] | {id, name, status, conclusion, created_at, run_attempt}]") or []
@@ -473,16 +500,27 @@ def state(pr, expected, require_proven=False):
          "title_problems": title_problems(view["title"], view["baseRefName"]),
          "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven,
          "running": running, "awaiting_approval": waiting, "approved": approved,
+         "deferred": deferred(view["statusCheckRollup"]),
+         "labeled": FINAL_LABEL in {label["name"] for label in view.get("labels") or []}, "final_started": False,
          "greptile": greptile(comments, head), "codex_pending": codex_pending(comments),
          "waited_out": waited_out(runs, datetime.datetime.now(datetime.timezone.utc)),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
          "unhandled": unhandled([t for page in threads
                                  for t in page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]], comments)}
     s["ready"], s["settled"] = decide(s)
+    if final and exit_code(s) == 6:
+        start_final(pr)
+        s["labeled"] = s["final_started"] = True
+        s["ready"], s["settled"] = decide(s)
     return s
 
 
-STATUS = {0: "ready", 1: "not_ready", 2: "waiting", 3: "error", 4: "head_moved", 5: "awaiting_approval"}
+def start_final(pr):
+    """Label the pull request FINAL_LABEL: the slow e2e workflows' `labeled` run is its final run."""
+    gh("api", "-X", "POST", f"repos/{REPO}/issues/{pr}/labels", "-f", f"labels[]={FINAL_LABEL}")
+
+
+STATUS = {0: "ready", 1: "not_ready", 2: "waiting", 3: "error", 4: "head_moved", 5: "awaiting_approval", 6: "final_due"}
 # The most failing checks the line names; the details file has them all.
 SHOWN = 5
 
@@ -546,6 +584,7 @@ def waiting_on(s):
     """What an unsettled gate still waits for."""
     out = ["ci"] if s["ci"] == "pending" or s["running"] or s["approved"] else []
     out += ["release-checks"] if s["missing"] else []
+    out += ["final-run"] if s["deferred"] and s["labeled"] else []
     out += ["greptile"] if not s["greptile"]["current"] else []
     out += ["codex"] if s["codex_pending"] and not s["waited_out"] else []
     return ",".join(out + (["mergeable"] if s["mergeable"] == "UNKNOWN" else [])) or "reviews"
@@ -577,6 +616,8 @@ def gate_line(s, code, details, rerun):
             parts.append(f"failing={failing_field(s['failing'], s.get('logs', []))}")
         if code == 2:
             parts.append(f"waiting={waiting_on(s)}")
+        if s["deferred"]:
+            parts.append(f"deferred={quoted(','.join(s['deferred']))}")
     parts.append(f"details={details}")
     if code in (2, 3):
         parts.append(f"rerun={quoted(rerun)}")
@@ -631,7 +672,7 @@ def listener(pr):
                      "--event", ",".join(EVENTS), "--follow"])
 
 
-def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, hold=0):
+def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, hold=0, final=False):
     """Wait, silent, until the gate settles, the head moves, fork runs need an approval or `budget` seconds pass; then
     write the details and print one line. A failed GitHub call is retried here, never reported mid-budget. `hold`: the
     whole wait lasts at most that many seconds, and a settled verdict waits in it for an event (a reviewer answering a
@@ -642,7 +683,7 @@ def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, h
     STOP = deadline + LOG_ROOM
     while True:
         try:
-            s = state(pr, expected, require_proven)
+            s = state(pr, expected, require_proven, final)
         except subprocess.CalledProcessError as e:
             s = {"pr": pr, "error": (e.stderr or str(e)).strip()}
         code = exit_code(s)
@@ -724,6 +765,7 @@ def main():
     p.add_argument("--hold", type=int, default=0, metavar="SECONDS")
     p.add_argument("--approve-ci", metavar="SHA")
     p.add_argument("--require-proven", action="store_true")
+    p.add_argument("--final", action="store_true")
     a = p.parse_args()
     if (a.pr is None) == (a.run is None):
         p.error("give a pull request number or --run <id>")
@@ -736,11 +778,11 @@ def main():
     if a.watch:
         events = listener(a.pr)
         try:
-            sys.exit(watch(a.pr, a.approve_ci, a.require_proven, budget, events, rerun, hold=a.hold))
+            sys.exit(watch(a.pr, a.approve_ci, a.require_proven, budget, events, rerun, hold=a.hold, final=a.final))
         finally:
             events.stop()
     try:
-        s = state(a.pr, a.approve_ci, a.require_proven)
+        s = state(a.pr, a.approve_ci, a.require_proven, a.final)
     except subprocess.CalledProcessError as e:
         s = {"pr": a.pr, "error": (e.stderr or str(e)).strip()}
     print(json.dumps(s, indent=2))

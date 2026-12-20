@@ -179,7 +179,8 @@ its build ([model selection](marketplace.md#model-selection)).
   An npm package is a name and a version only (`npm::Spec`: no flag, URL, git, file or alias spec), and its command a
   plain path component; a Python one likewise (`uv::Spec`: `name`, `name==version` or `name@version`, no flag, URL,
   path, extra, range or marker). The registry's Python agents on 2026-12-20: fast-agent (`fast-agent-acp`) and
-  minion-code. Packages' own install steps: a Python wheel has none, and a source build runs as under uvx. Its install scripts run, as under `npx`: 12 of the registry's 22 npm agents need them
+  [minion-code](../upstream-agents/minion-code.md). A Python wheel has no install script. Source builds run as under
+  uvx. npm runs install scripts as under `npx` because 12 of the registry's 22 npm agents need them
   (checked 2026-12-20: a postinstall that fetches the agent's own binary for Cline, Droid, Grok, Kilo, Kimi Code and
   Qoder; `node-pty`, `keytar`, `sharp`, `koffi` or `protobufjs` for Auggie, Bob, Dirac, Gemini, Nova and Qwen), and
   they run as the user, as the agent itself then does. The install runs outside an agent's sandbox, and a sandboxed

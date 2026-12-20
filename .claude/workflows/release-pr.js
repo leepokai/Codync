@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'When the user says "pr to main" (or asks for a release): it prepares the release PR and works its gate until it passes, then stops without merging (outcome ready). Merge only when the user explicitly says to merge: rerun with {merge: true}, which picks up the open release PR, rechecks the gate and merges. It also stops for a MIN_APP raise, a finding that needs a decision, a cloud prerequisite only the maintainer can create, or a gate it can\'t pass. args: {allowMinAppRaise?: true, once the user approved releasing a MIN_APP raise; merge?: true, only once the user explicitly said to merge}',
   phases: [
     { title: 'Prepare', detail: 'what the release holds; release branch, version, notes, the PR' },
-    { title: 'Gate', detail: 'CI and Greptile on the head; verified findings fixed on the release branch, at most 4 rounds' },
+    { title: 'Gate', detail: 'CI and Greptile on the head; verified findings fixed on the release branch, round after round until none is left' },
     { title: 'Release', detail: 'only with {merge: true}: cloud prerequisites checked, merge commit into main; CI then deploys main\'s Workers, tags, merges main back into dev, deletes the release branch and opens an issue for a failed release run (.github/workflows/release-followup.yml); only the local worktree is cleaned up here' },
   ],
 }
@@ -16,7 +16,6 @@ const rerunWith = (a) => {
   return set.length ? `rerun with {${set.join(', ')}}` : 'rerun'
 }
 const rerun = rerunWith({ merge: input.merge, allowMinAppRaise: input.allowMinAppRaise })
-const MAX_ROUNDS = 4
 const REPO = 'leepokai/Codync'
 const MAIN_PULL = '`git -C <main checkout> pull --ff-only origin dev`'
 const PATHS = 'The repository is ' + REPO + '. The main checkout is the parent folder of \`git rev-parse --path-format=absolute --git-common-dir\`; other agents work there on dev with uncommitted changes, so never edit, stash, reset or check out anything in it (the one exception: the closing ' + MAIN_PULL + ', which never stashes and leaves the checkout as it is when it would touch someone\'s uncommitted files). Commit with plain \`git commit\` (the clone\'s core.hooksPath runs the hooks; tools/hooks/bash-guard.mjs refuses a \`-c core.hooksPath=\`); never --no-verify, never force-push.'
@@ -173,14 +172,18 @@ let gate = null
 let ready = false
 const fixes = []
 const pushed = []
-for (let round = 1; round <= MAX_ROUNDS; round++) {
+// No cap on rounds (docs/guides/after-code-change.md): fixing goes on until no real finding is left. The guard is against
+// no progress: rounds in a row whose fixes changed no code (only reruns and replies).
+let repeats = 0
+for (let round = 1; ; round++) {
   gate = await gateRound(round, pushed)
   if (gate?.head) pushed.push(gate.head)
   if (!gate || !['ready', 'not_ready'].includes(gate.status)) break
   // Merging pins this exact commit, so a gate that names none never counts as passed.
   if (!/^[0-9a-f]{40}$/.test(gate.head ?? '')) break
   if (gate.status === 'ready' && !gate.findings.length) { ready = true; break }
-  if (round === MAX_ROUNDS) break
+  repeats = fixes.length && !fixes.at(-1).applied.length ? repeats + 1 : 0
+  if (repeats > 2) break
   const fixed = await fixRound(round, gate)
   if (!fixed) break
   fixes.push(fixed)

@@ -103,6 +103,8 @@ class BotComputersTest {
     @Test fun `a typed folder is taken only as a full path there`() {
         assertEquals("/srv/app", remoteFullPath("  /srv/app\n"))
         assertEquals("C:\\work", remoteFullPath("C:\\work"))
+        assertEquals("C:/Users/me/app", remoteFullPath("C:/Users/me/app"))
+        assertNull(remoteFullPath("~/app"))
         assertNull(remoteFullPath("srv/app"))
         assertNull(remoteFullPath("  "))
     }

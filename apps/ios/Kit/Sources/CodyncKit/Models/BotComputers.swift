@@ -303,4 +303,11 @@ public struct RemoteFolder: Codable, Hashable, Sendable {
 
     /// `computer:/path`, as the agent and every client name a remote place.
     public var named: String { "\(computer):\(cwd)" }
+
+    /// A folder typed for another computer, trimmed, when it reads as a full path there (`/srv/app`, `C:\work`,
+    /// `C:/work`); else nil. That computer takes no `~/app`, which its shell alone would expand.
+    public static func fullPath(_ typed: String) -> String? {
+        let path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return path.range(of: #"^(/|[A-Za-z]:[\\/])"#, options: .regularExpression) == nil ? nil : path
+    }
 }

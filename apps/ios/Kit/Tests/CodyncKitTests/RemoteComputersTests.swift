@@ -128,3 +128,12 @@ private func keys(_ change: BotComputerChange) throws -> [String: Any] {
     #expect(card.isGrantRequest)
     #expect(try !decode(EntryData.self, #"{"title":"Start a dev server"}"#).isGrantRequest)
 }
+
+@Test func aTypedFolderIsTakenOnlyAsAFullPathThere() {
+    #expect(RemoteFolder.fullPath("  /srv/app\n") == "/srv/app")
+    #expect(RemoteFolder.fullPath(#"C:\work"#) == #"C:\work"#)
+    #expect(RemoteFolder.fullPath("C:/Users/me/app") == "C:/Users/me/app", "a drive letter with forward slashes")
+    #expect(RemoteFolder.fullPath("~/app") == nil, "that computer doesn't expand ~")
+    #expect(RemoteFolder.fullPath("srv/app") == nil)
+    #expect(RemoteFolder.fullPath("  ") == nil)
+}

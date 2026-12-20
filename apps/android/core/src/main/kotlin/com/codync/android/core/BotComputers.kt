@@ -208,8 +208,13 @@ data class RemoteFolder(val computer: String, val path: String, val worktree: Bo
     }
 }
 
-/** A folder typed for another computer, trimmed, when it reads as a full path there (`/srv/app`, `C:\\work`); else null. */
-fun remoteFullPath(typed: String): String? = typed.trim().takeIf { it.startsWith("/") || it.contains(":\\") }
+/**
+ * A folder typed for another computer, trimmed, when it reads as a full path there (`/srv/app`, `C:\\work`, `C:/work`);
+ * else null. That computer takes no `~/app`, which its shell alone would expand.
+ */
+fun remoteFullPath(typed: String): String? = typed.trim().takeIf { FULL_PATH.containsMatchIn(it) }
+
+private val FULL_PATH = Regex("""^(/|[A-Za-z]:[\\/])""")
 
 /** `remoteBrowse`'s answer: the folders in a folder there (full paths), or with no path the granted folders. */
 fun remoteFolders(value: JsonElement?): List<String> = (value as? JsonObject)?.strings("folders").orEmpty()

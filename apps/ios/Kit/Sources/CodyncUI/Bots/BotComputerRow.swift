@@ -48,9 +48,9 @@ struct BotComputerRow: View {
                     isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                     message: phrase("The full path of a folder on {computer} the bot may work in, such as /srv/app."),
                     field: DialogField("/path/to/folder", text: $typed, keyboard: .URL)) {
-            let path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            let path = RemoteFolder.fullPath(typed) ?? ""
             let ask = asking
-            return [DialogAction(ask == .add ? "Add" : "Turn on", enabled: path.hasPrefix("/") || path.contains(":\\")) {
+            return [DialogAction(ask == .add ? "Add" : "Turn on", enabled: !path.isEmpty) {
                 send(ask == .add ? .adding(path, on: row, botId: botId) : .switchOn(row, botId: botId, folders: [path]))
             }]
         }

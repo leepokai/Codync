@@ -176,10 +176,11 @@ export function foldersChange(row: ComputerRow, folder: string, add: boolean): C
   return { computer: row.computer, on: true, folders }
 }
 
-/** A path typed for a folder on that computer: trimmed, and only a full one (`/srv/app`, `C:\work`, `~/app`). */
+/** A path typed for a folder on that computer: trimmed, and only a full one (`/srv/app`, `C:\work`, `C:/work`); that
+ * computer takes no `~/app`, which its shell alone would expand. */
 export function typedFolder(input: string): string | null {
   const path = input.trim()
-  return /^(\/|~|[A-Za-z]:[\\/])/.test(path) ? path : null
+  return /^(\/|[A-Za-z]:[\\/])/.test(path) ? path : null
 }
 
 /** The computers a new thread's folder may be on besides the bot's own: those that let it read files there. */

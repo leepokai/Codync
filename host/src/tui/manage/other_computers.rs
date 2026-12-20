@@ -5,7 +5,6 @@
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::time::Instant;
 
 use super::super::app::Editor;
 use crate::remote_work::computers::{Allowed, Reach, Row};
@@ -145,13 +144,13 @@ pub struct ComputerPage {
     /// A call is on its way: its answer is the page's next state.
     pub busy: bool,
     pub add: Option<AddFolder>,
-    /// When the last answer came: a `botComputers` event that listing set off itself is let pass.
-    pub answered: Option<Instant>,
+    /// A `botComputers` event came while a call was on its way: the page lists again once it answers.
+    pub stale: bool,
 }
 
 impl ComputerPage {
     pub fn new(bot: String) -> Self {
-        Self { bot, others: None, error: None, cursor: 0, busy: false, add: None, answered: None }
+        Self { bot, others: None, error: None, cursor: 0, busy: false, add: None, stale: false }
     }
 
     /// Every line the cursor stops on, in the order they are drawn.
@@ -181,7 +180,6 @@ impl ComputerPage {
         self.others = Some(Others::parse(v));
         self.busy = false;
         self.error = None;
-        self.answered = Some(Instant::now());
         self.cursor = self.cursor.min(self.lines().len().saturating_sub(1));
     }
 }

@@ -5,7 +5,6 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
-use std::time::Duration;
 
 use super::super::app::{After, App, Editor, Overlay};
 use super::other_computers::{self, AddFolder, ComputerPage, Grant, Line};
@@ -14,8 +13,6 @@ use crate::tui::view::computer_access;
 
 /// The first host that lists other computers.
 const OTHERS_SINCE: &str = "2.65.0";
-/// A `botComputers` event this soon after an answer is the listing's own (it asks every computer again).
-const OWN_EVENT: Duration = Duration::from_secs(2);
 
 impl App {
     /// A group has no computer page; the key does nothing on one.
@@ -210,6 +207,7 @@ impl App {
                 }
             }
         }
+        self.list_if_stale(bot);
     }
 
     /// `remoteBrowse` answered for Add folder on `computer`.
@@ -242,18 +240,35 @@ impl App {
                     page.busy = false;
                     page.error = Some(e);
                 }
+                self.list_if_stale(bot);
             }
         }
     }
 
-    /// The `botComputers` event: an open page for that bot lists again, unless its own listing set it off.
+    /// The `botComputers` event: an open page for that bot lists again, or once the call on its way answers (an Allow
+    /// pressed there meanwhile isn't lost). The host tells only of a change, so a listing's own event ends after one.
     pub(in crate::tui) fn bot_computers_changed(&mut self, bot: &str) {
-        let Some(i) = self.overlays.iter().position(|o| {
-            matches!(o, Overlay::Computer(p) if p.bot == bot && !p.busy
-                && p.answered.is_none_or(|at| at.elapsed() >= OWN_EVENT))
-        }) else {
+        let Some(i) = self.overlays.iter().position(|o| matches!(o, Overlay::Computer(p) if p.bot == bot)) else {
             return;
         };
+        if let Overlay::Computer(page) = &mut self.overlays[i]
+            && page.busy
+        {
+            page.stale = true;
+            return;
+        }
+        self.relist(i);
+    }
+
+    /// The open page for `bot`, its call answered, lists again when an event came meanwhile.
+    fn list_if_stale(&mut self, bot: &str) {
+        let Some(i) = self.overlays.iter().position(|o| matches!(o, Overlay::Computer(p) if p.bot == bot && p.stale))
+        else {
+            return;
+        };
+        if let Overlay::Computer(page) = &mut self.overlays[i] {
+            page.stale = false;
+        }
         self.relist(i);
     }
 
@@ -435,18 +450,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_event_lists_again_unless_the_page_just_listed() {
+    async fn an_event_lists_again_and_one_during_a_call_waits_for_its_answer() {
         let (mut app, mut requests) = listed(json!([])).await;
-        app.bot_computers_changed("b");
-        assert!(!page(&app).busy, "its own listing's event");
-        if let Some(Overlay::Computer(p)) = app.overlays.last_mut() {
-            p.answered = None;
-        }
         app.bot_computers_changed("other");
         assert!(!page(&app).busy, "another bot's");
         app.bot_computers_changed("b");
-        assert!(next_request(&mut requests).await.contains("botComputers"));
+        assert!(next_request(&mut requests).await.contains("botComputers"), "right after an answer too");
+        // An Allow pressed there while that listing is on its way.
+        app.bot_computers_changed("b");
+        assert!(page(&app).stale, "kept for when the call answers");
         app.bot_computers_listed("b", Err("vps refused: no grant"));
         assert_eq!(page(&app).error.as_deref(), Some("vps refused: no grant"), "the host's words");
+        assert!(page(&app).busy && !page(&app).stale, "it lists again");
+        assert!(next_request(&mut requests).await.contains("botComputers"));
+        app.bot_computers_listed("b", Ok(&json!({"inNetwork": true, "computers": []})));
+        assert!(!page(&app).busy, "and stops there");
     }
 }

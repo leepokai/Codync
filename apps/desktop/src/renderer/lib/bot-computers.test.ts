@@ -70,8 +70,9 @@ test('folders are sent as the whole list: one added once, one taken out', () => 
 
 test('a typed folder is a full path on that computer', () => {
   assert.equal(typedFolder('  /srv/app '), '/srv/app')
-  assert.equal(typedFolder('~/app'), '~/app')
+  assert.equal(typedFolder('~/app'), null, 'that computer takes only a full path')
   assert.equal(typedFolder('C:\\work'), 'C:\\work')
+  assert.equal(typedFolder('C:/Users/me/app'), 'C:/Users/me/app')
   assert.equal(typedFolder('srv/app'), null)
   assert.equal(typedFolder('   '), null)
 })

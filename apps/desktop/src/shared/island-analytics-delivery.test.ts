@@ -5,6 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import * as analytics from './analytics.ts'
 import { AnalyticsQueue } from './analytics-queue.ts'
+import * as hostAttached from '../main/host-attached.ts'
 import * as hostSetup from './host-setup.ts'
 import { deferred, loadMainModule, settle } from './test-support/main-module.ts'
 
@@ -43,7 +44,7 @@ function fixture(enabled?: boolean) {
   const main = loadMainModule<typeof import('../main/analytics.ts')>('analytics', {
     'node:crypto': { randomUUID }, 'node:fs': {}, 'node:path': path, electron,
     '../shared/analytics': analytics, '../shared/analytics-queue': { AnalyticsQueue }, '../shared/host-setup': hostSetup,
-    './environment': environment, './host-controller': { ...controller, prefs: preferences },
+    './environment': environment, './host-attached': hostAttached, './host-controller': { ...controller, prefs: preferences },
   }, { Date })
   const proxy = loadMainModule<typeof import('../main/host-proxy.ts')>('host-proxy', {
     electron, './analytics': main, './host-controller': controller,

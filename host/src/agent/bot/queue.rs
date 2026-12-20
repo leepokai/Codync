@@ -1408,6 +1408,7 @@ mod turbo_tests {
     #[tokio::test]
     async fn a_fork_of_a_chat_just_rebased_carries_the_instructions_that_chat_had_yet_to_send() {
         use crate::chat::context;
+        use crate::prompt::Tag;
         crate::agent::init_runtime();
         for (rebased, label) in [(true, "fork-after-rebase"), (false, "fork-of-a-chat-told")] {
             let dir = fixture_dir(label);
@@ -1428,7 +1429,7 @@ mod turbo_tests {
             run_turn(&mut fixture, "go", &done_tx, &mut done_rx).await;
             let prompts = prompts(&wait_for_prompts(&fixture.log, 1, label).await);
             assert!(prompts[0].contains("began as a copy of your own chat"), "{label}: {}", prompts[0]);
-            assert_eq!(prompts[0].contains(&crate::prompt::Tag::BotProfile.open()), rebased, "{label}: {}", prompts[0]);
+            assert_eq!(prompts[0].contains(&Tag::BotProfile.open()), rebased, "{label}: {}", prompts[0]);
         }
     }
 

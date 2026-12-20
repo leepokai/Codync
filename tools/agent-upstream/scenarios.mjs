@@ -711,9 +711,10 @@ const ownTurn = {
   },
 };
 
-/** The session in a `ListAgents` answer that started last: each row reads `<name> [<id>]  ·  …  ·  started <n>s ago`. */
+/** The id of the session in a `ListAgents` answer that started last: each row reads `<name> [<id>]  ·  …  ·  started
+ * <n>s ago`, and two sessions can have one name. */
 function newestPeer(listing) {
-  const rows = [...listing.slice(listing.indexOf("Peer sessions")).matchAll(/^\s*(\S+) \[\w+\].*started (\d+)s ago/gmu)];
+  const rows = [...listing.slice(listing.indexOf("Peer sessions")).matchAll(/^\s*\S+ \[(\w+)\].*started (\d+)s ago/gmu)];
   return rows.sort((a, b) => a[2] - b[2])[0]?.[1];
 }
 

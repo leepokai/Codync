@@ -8,7 +8,7 @@
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, CLAUDE_SKILL } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
@@ -578,12 +578,34 @@ const commands = {
   async run(t, mark) {
     const bot = await t.bot();
     completed(await t.send(bot.id, `${mark}: hello`).done);
-    let names = [];
-    await t.until(async () => (names = ((await t.state(bot.id))?.agentCommands ?? []).map((c) => c.name ?? c)).includes(CLAUDE_SKILL), "the skill among the commands", 1000)
-      .catch(() => {
-        throw new Error(`no ${CLAUDE_SKILL} skill among the bot's commands: ${names.join(", ")}`);
-      });
-    return `${names.length} commands`;
+    return `${(await withSkill(t, bot.id)).length} commands`;
+  },
+};
+
+/** The names of the bot's commands, once the check's skill is among them. */
+async function withSkill(t, botId) {
+  let names = [];
+  await t.until(async () => (names = ((await t.state(botId))?.agentCommands ?? []).map((c) => c.name ?? c)).includes(SKILL), "the skill among the commands", 1000)
+    .catch(() => {
+      throw new Error(`no ${SKILL} skill among the bot's commands: ${names.join(", ")}`);
+    });
+  return names;
+}
+
+/** A Codex skill is among the bot's commands, and a message that opens with `/<skill>` reaches the model with the
+ * skill's body (Codex reads no `/<name>` itself: `native/codex/skills.rs`). */
+const skill = {
+  name: "skill",
+  agents: ["codex"],
+  model: (request) => ({ content: request.messages.some((m) => textOf(m.content).includes(SKILL_WORD)) ? "skill read" : "no skill" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    completed(await t.send(bot.id, `${mark}: hello`).done);
+    await withSkill(t, bot.id);
+    const answer = await t.send(bot.id, `/${SKILL} ${mark}: go`).done;
+    completed(answer);
+    if (answer.reply?.trim() !== "skill read") throw new Error(`a leading /${SKILL}: ${answer.reply}`);
+    return "listed, and it reaches the model with its body";
   },
 };
 
@@ -675,5 +697,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, question, openingMode, compaction, background, commands, skill, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

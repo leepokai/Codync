@@ -95,6 +95,8 @@ pub enum Event {
     MessageSteered,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
+    /// A message opens with a skill the bot's agent has on disk but didn't list, so it went as plain text.
+    AgentSkillUnlisted,
     /// As the host started, saved agent command lists had skills marked wrong (saved by an older host, or a skill's
     /// file came or went since), so they were marked again (`agent::bot::commands::remark_saved`).
     AgentSkillsRemarked,
@@ -781,6 +783,7 @@ impl Event {
             Self::MessageSent => "message_sent",
             Self::MessageSteered => "message_steered",
             Self::AgentCommandSent => "agent_command_sent",
+            Self::AgentSkillUnlisted => "agent_skill_unlisted",
             Self::AgentSkillsRemarked => "agent_skills_remarked",
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::AgentSkillsUnread => "agent_skills_unread",

@@ -768,6 +768,12 @@ pub fn agent_command_sent(hub: &Hub, agent: &str) {
     capture(hub, Event::AgentCommandSent, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `agent_skill_unlisted`: the user's message opens with a skill `agent` has on disk but left out of its command list,
+/// so it went as plain text (#1104). Never which: a skill's name can be the user's own.
+pub fn agent_skill_unlisted(hub: &Hub, agent: &str) {
+    capture(hub, Event::AgentSkillUnlisted, obj(json!({"agent": agent})));
+}
+
 /// Why a turn failed, as a category (plus the agent's JSON-RPC error, for its code and own
 /// category): never the error's text, which can hold paths and agent output.
 pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_agent::acp::RpcError>) {

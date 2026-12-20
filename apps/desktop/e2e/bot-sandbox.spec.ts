@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, rosterRow, setPref, sidePanel } from './sandbox.ts'
+import { animationsDone, api, attach, openDetails, rosterRow, setPref, sidePanel } from './sandbox.ts'
 
 // A bot's Sandbox section (docs/features/codync-sandbox.md): the Codync sandbox holds a bot that asks nothing to its
 // own folders and the added ones, a removed folder is closed again at its next turn, and outside apps' threads are
@@ -84,6 +84,7 @@ test('the Codync sandbox holds a bot to its folders, added and removed in its se
     await page.getByRole('button', { name: 'Go to folder' }).click()
     await expect(page.locator('.workspace-footer')).toContainText(added)
     await page.getByRole('button', { name: 'Use this folder' }).click()
+    await expect(page.locator('.workspace-footer')).toHaveCount(0)
     await expect(details.getByText(added, { exact: true })).toBeVisible()
     expect((await saved(page, bot.id)).folders).toContainEqual({ path: added, kind: 'added' })
     if (shots) await page.screenshot({ path: join(shots, 'desktop-sandbox-on.png') })
@@ -129,7 +130,8 @@ test("outside apps' threads stay isolated until the user confirms they shouldn't
     await expect(toggle).toBeChecked()
 
     await toggle.click()
-    const dialog = page.getByRole('dialog').filter({ hasText: "Run outside apps' threads without a sandbox?" })
+    const dialog = page.getByRole('alertdialog').filter({ hasText: "Run outside apps' threads without a sandbox?" })
+    await animationsDone(dialog)
     await expect(dialog).toContainText("It can also read Codync's sign-in files")
     if (shots) await page.screenshot({ path: join(shots, 'desktop-sandbox-confirm.png') })
     await dialog.getByRole('button', { name: 'Cancel' }).click()

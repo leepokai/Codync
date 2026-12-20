@@ -1,0 +1,73 @@
+# A bot's Sandbox section (Beta) in its settings on the phones (docs/features/codync-sandbox.md): off at first, Codync
+# sandbox lists the folders the bot may change and locks the switch for outside apps' threads on; back at Off that
+# switch turns off only after a second confirmation, and then says Not isolated. Where the computer has no sandbox the
+# choice is shown off and the flow skips it. The phone must already be signed in and paired with the host (a worktree's
+# sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that;
+# the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e SANDBOX_AGENT="$PWD/host/tests/fixtures/sandbox_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - bot-settings
+onFlowComplete:
+  - runScript:
+      file: bot-sandbox.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: bot-sandbox.js
+- runFlow:
+    file: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Codync sandbox.*"
+    centerElement: true
+    timeout: 60000
+- assertVisible: ".*Can change every file your account can.*"
+- takeScreenshot: bot-sandbox-off
+- runFlow:
+    when:
+      true: ${output.bot.held}
+    commands:
+      - tapOn: "Codync sandbox.*"
+      - extendedWaitUntil:
+          visible: "Folders it can change"
+          timeout: 10000
+      - runScript:
+          file: bot-sandbox.js
+          env:
+            WANT_HOLD: "codync"
+      - assertVisible: "Bot's folder.*"
+      - scrollUntilVisible:
+          element: ".*so they always are too.*"
+          centerElement: true
+      - takeScreenshot: bot-sandbox-on
+      - scrollUntilVisible:
+          element: ".*Can change every file your account can.*"
+          direction: UP
+          centerElement: true
+      - tapOn: ".*Can change every file your account can.*"
+      - runScript:
+          file: bot-sandbox.js
+          env:
+            WANT_HOLD: "off"
+- scrollUntilVisible:
+    element: ".*Run in a sandbox.*"
+    centerElement: true
+- waitForAnimationToEnd
+- tapOn: ".*Run in a sandbox.*"
+- assertVisible: "Run outside apps' threads without a sandbox\\?"
+- assertVisible: "(?s).*sign-in files.*"
+- takeScreenshot: bot-sandbox-confirm
+- tapOn: "Don't isolate"
+- runScript:
+    file: bot-sandbox.js
+    env:
+      WANT_APPS: "false"
+- extendedWaitUntil:
+    visible: ".*Not isolated.*"
+    timeout: 10000
+- takeScreenshot: bot-sandbox-not-isolated

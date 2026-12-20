@@ -37,6 +37,8 @@ def load(name, file):
 
 gate = load("gate", "pr-gate.py")
 host_tests = load("host_tests", "host-tests.py")
+# git runs the hook from the top of the worktree being pushed: its branch is the one whose host tests count.
+host_tests.ROOT = pathlib.Path.cwd()
 
 ZERO = re.compile(r"^0+$")
 OVERRIDE = "CODYNC_PUSH_UNSETTLED"

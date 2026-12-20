@@ -57,4 +57,6 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ht.check(later_host, base) == 1, "a later host change needs its own run"
     back = commit("host/src/hub.rs", "fn a() {}")
     assert ht.check(back, base) == 0, "a host/ that passed before, even on another commit, needs no new run"
+    assert ht.toplevel(pathlib.Path(tmp, "host")).resolve() == pathlib.Path(tmp).resolve(), \
+        "the tested checkout is the one the command runs in, not the script's own"
 print("ok")

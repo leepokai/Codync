@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run the host tests of what a branch changed, before each push (docs/guides/pr-loops.md#host-tests-before-each-push).
 
-python3 tools/host-tests.py [--base REF] [--print]
-python3 tools/host-tests.py --check SHA [--base REF]
+python3 tools/host-tests.py [--dir WORKTREE] [--base REF] [--print]
+python3 tools/host-tests.py [--dir WORKTREE] --check SHA [--base REF]
 
 The full host suite (`codync-host / test`, about 24 minutes on each OS) runs in CI only on a pull request's final run,
 so during its review rounds this is what checks the host: `cargo nextest` on the crates and modules the branch changed
@@ -21,7 +21,9 @@ import shutil
 import subprocess
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+# The checkout whose branch is tested: the working directory's (or --dir's), never this script's own, which may be the
+# main checkout's copy run against another worktree.
+ROOT = pathlib.Path.cwd()
 HOST = "codync-host"
 # Changes that reach every test: the manifests, the entry point, the shared test code, vendored crates, nextest's config.
 EVERYTHING = re.compile(r"^host/(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|src/main\.rs|tests/common/|vendor/|\.config/)")
@@ -102,12 +104,23 @@ def check(sha, base):
     return 0 if not changed(base, sha) or passed(sha) else 1
 
 
+def toplevel(path):
+    """The top of the git checkout holding path; exits when there is none."""
+    r = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=path, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"host-tests: {path} is not inside a git checkout")
+    return pathlib.Path(r.stdout.strip())
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--dir", type=pathlib.Path, default=pathlib.Path.cwd(), help="the worktree (default: here)")
     p.add_argument("--base", default="origin/dev")
     p.add_argument("--print", action="store_true", help="print the command, run nothing")
     p.add_argument("--check", metavar="SHA")
     a = p.parse_args()
+    global ROOT
+    ROOT = toplevel(a.dir)
     if a.check:
         sys.exit(check(a.check, a.base))
     cmd = command(changed(a.base))

@@ -31,7 +31,9 @@ const VM = 'python3 -I <main checkout>/tools/untrusted-vm.py'
 const TOOLS = untrusted ? '<main checkout>/tools' : 'tools'
 // The full host suite runs in CI only on the final run, so a push that changes host/ first runs the tests of what it
 // changed here (docs/guides/pr-loops.md#host-tests-before-each-push); the pre-push hook refuses it otherwise.
-const HOST_TESTS = `(when the branch changes host/: commit first, then \`python3 ${TOOLS}/host-tests.py\` until it passes, the tests of the crates and modules it changed as CI runs them, which it records for the pre-push hook; a fix it needs is committed and the script run again)`
+const HOST_TESTS = untrusted
+  ? `(when the branch changes host/: commit first, then run the host tests of what it changed in the VM, \`${VM} run <worktree> -- 'python3 tools/host-tests.py'\`, until they pass; the pre-push hook is off here, so this step is the check)`
+  : `(when the branch changes host/: commit first, then \`python3 ${TOOLS}/host-tests.py\` until it passes, the tests of the crates and modules it changed as CI runs them, which it records for the pre-push hook; a fix it needs is committed and the script run again)`
 const PUSH = theirs
   ? `\`git push <remote> HEAD:${theirs.headRef}\` (<remote> is \`git config branch.$(git branch --show-current).remote\`) ${HOST_TESTS}`
   : `\`git push\` ${HOST_TESTS}`

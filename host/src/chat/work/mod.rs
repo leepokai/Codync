@@ -73,7 +73,9 @@ pub use thread::{
 };
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
-pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
+#[cfg(test)]
+pub use tools::thread_may;
+pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, tools};
 pub use watch::Stuck;
 pub use worktree::{
     Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,

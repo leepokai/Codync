@@ -10,7 +10,11 @@ use codync_agent::footprint;
 use codync_agent::own_sandbox::{By, OwnSandbox, has_own_sandbox, own_sandbox};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::cell::LazyCell;
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 /// Folders the user may add at most.
 pub(crate) const MAX_FOLDERS: usize = 32;
@@ -144,8 +148,9 @@ pub(crate) struct Folder {
 }
 
 /// The folders bot `owner` (never a thread) may change in Codync's sandbox, each checked again as it is now.
-fn listed(owner: &BotConfig) -> Vec<(Folder, Option<PathBuf>)> {
-    let guarded = Guarded::here();
+/// `guarded` is read only for a bot with folders besides its own.
+fn listed(owner: &BotConfig, guarded: impl FnOnce() -> Arc<Guarded>) -> Vec<(Folder, Option<PathBuf>)> {
+    let guarded = LazyCell::new(guarded);
     let own = Folder { path: owner.cwd.clone(), kind: Kind::Own, refused: None };
     let mut out = vec![(own, Some(real(Path::new(&owner.cwd))))];
     let given = owner.projects.iter().map(|p| (p, Kind::Project));
@@ -163,7 +168,8 @@ fn listed(owner: &BotConfig) -> Vec<(Folder, Option<PathBuf>)> {
 /// worktree Codync made of one of them. Fails where `cfg` works in a folder outside them.
 pub(crate) fn folders(store: &Store, cfg: &BotConfig) -> Result<Vec<PathBuf>> {
     let owner = store.bot(cfg.owner())?.map_or_else(|| cfg.clone(), |row| row.config);
-    let mut folders: Vec<PathBuf> = listed(&owner).into_iter().filter_map(|(_, real)| real).collect();
+    let mut folders: Vec<PathBuf> =
+        listed(&owner, || Arc::new(Guarded::here())).into_iter().filter_map(|(_, real)| real).collect();
     let within = |folder: &Path, roots: &[PathBuf]| roots.iter().any(|root| folder.starts_with(root));
     let cwd = real(Path::new(&cfg.cwd));
     if !within(&cwd, &folders) {
@@ -235,13 +241,12 @@ pub(crate) fn wire(store: &Store, cfg: &BotConfig) -> Value {
         return Value::Null;
     }
     let setting = &cfg.sandbox;
-    let own = recent(store, cfg);
+    let Shown { own, unavailable, folders } = recent(store, cfg);
     let in_effect = match (own, setting.hold) {
         (Some(OwnSandbox::On(_)), _) => Held::Agent,
         (_, Hold::Codync) => Held::Codync,
         (_, Hold::Off) => Held::Off,
     };
-    let unavailable = unavailable(store, cfg);
     // A folder the sandbox can't hold is the chat's: an app's thread works in one of its own.
     let apps = unavailable.as_ref().filter(|u| matches!(u.why, super::Why::Agent | super::Why::Computer));
     json!({
@@ -255,28 +260,50 @@ pub(crate) fn wire(store: &Store, cfg: &BotConfig) -> Value {
         }),
         "unavailable": unavailable.as_ref().map(|u| json!({"reason": u.why, "text": u.text})),
         "appsUnavailable": apps.map(|u| &u.text),
-        "folders": listed(cfg).into_iter().map(|(folder, _)| folder).collect::<Vec<_>>(),
+        "folders": folders,
     })
 }
 
-/// [`own`] for showing: a bot goes out on each of its changes, which mustn't read the agent's settings every time.
-fn recent(store: &Store, cfg: &BotConfig) -> Option<OwnSandbox> {
-    use std::collections::HashMap;
-    use std::sync::{LazyLock, Mutex};
-    use std::time::{Duration, Instant};
-    type Key = (String, Option<String>, Option<String>, String);
-    type Read = HashMap<Key, (Instant, Option<OwnSandbox>)>;
-    static READ: LazyLock<Mutex<Read>> = LazyLock::new(Mutex::default);
-    let key = (cfg.backend.clone(), cfg.mode.clone(), cfg.login_profile.clone(), cfg.cwd.clone());
-    let now = Instant::now();
-    if let Some((_, own)) = READ.locked().get(&key).filter(|(at, _)| now - *at < Duration::from_secs(2)) {
-        return *own;
+/// What [`wire`] shows that takes looking at the disk.
+#[derive(Clone)]
+struct Shown {
+    own: Option<OwnSandbox>,
+    unavailable: Option<Unavailable>,
+    folders: Vec<Folder>,
+}
+
+/// [`Shown`] of `cfg`, as it was within the last two seconds: a bot goes out on each of its changes, several for every
+/// tool call, which mustn't look at the agents' settings and every guarded folder each time.
+fn recent(store: &Store, cfg: &BotConfig) -> Shown {
+    type Key = (String, Option<String>, Option<String>, String, Vec<String>, Vec<String>);
+    static READ: LazyLock<Mutex<HashMap<Key, (Instant, Shown)>>> = LazyLock::new(Mutex::default);
+    /// The same for every bot, so listing them all reads them once.
+    static GUARDED: Mutex<Option<(Instant, Arc<Guarded>)>> = Mutex::new(None);
+    const FRESH: Duration = Duration::from_secs(2);
+    let key = (
+        cfg.backend.clone(),
+        cfg.mode.clone(),
+        cfg.login_profile.clone(),
+        cfg.cwd.clone(),
+        cfg.projects.clone(),
+        cfg.sandbox.writable.clone(),
+    );
+    if let Some((_, shown)) = READ.locked().get(&key).filter(|(at, _)| at.elapsed() < FRESH) {
+        return shown.clone();
     }
-    let own = own(store, cfg);
+    let guarded = || {
+        let mut guarded = GUARDED.locked();
+        if guarded.as_ref().is_none_or(|(at, _)| at.elapsed() >= FRESH) {
+            *guarded = Some((Instant::now(), Arc::new(Guarded::here())));
+        }
+        guarded.as_ref().expect("just read").1.clone()
+    };
+    let folders = listed(cfg, guarded).into_iter().map(|(folder, _)| folder).collect();
+    let shown = Shown { own: own(store, cfg), unavailable: unavailable(store, cfg), folders };
     let mut read = READ.locked();
-    read.retain(|_, (at, _)| now - *at < Duration::from_secs(2));
-    read.insert(key, (now, own));
-    own
+    read.retain(|_, (at, _)| at.elapsed() < FRESH);
+    read.insert(key, (Instant::now(), shown.clone()));
+    shown
 }
 
 /// What a client changes of a bot's setting (`setBotSandbox`); a field left out stays.

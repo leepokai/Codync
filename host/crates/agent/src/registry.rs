@@ -350,7 +350,7 @@ pub async fn command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
             };
             let dir = install().await?;
             if let Some(bin) = npm::bin(&dir, spec).await {
-                return Ok(npm_cmd(npx, &bin));
+                return Ok(installed_cmd(npx, &bin));
             }
             // Installed once but its launcher is gone since (a cleaned-up folder): installed again, as `npx -y` would.
             let _ = tokio::fs::remove_file(dir.join(".installed")).await;
@@ -365,11 +365,20 @@ pub async fn command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
                 .and_then(uv::Spec::parse)
                 .ok_or_else(|| anyhow!("registry entry has a bad Python package"))?;
             let mark = uvx["package"].as_str().unwrap_or_default();
-            let dir = install_build(agent, Launch::Uvx, mark, async |dir| {
-                progress(&format!("Downloading {name}…"));
-                uv::install(dir, spec).await
-            })
-            .await?;
+            let install = async || {
+                install_build(agent, Launch::Uvx, mark, async |dir| {
+                    progress(&format!("Downloading {name}…"));
+                    uv::install(dir, spec).await
+                })
+                .await
+            };
+            let dir = install().await?;
+            if let Some(bin) = uv::bin(&dir, spec).await {
+                return Ok(installed_cmd(uvx, &bin));
+            }
+            // As an npm build's: the command it lost is installed again, as `uvx` would.
+            let _ = tokio::fs::remove_file(dir.join(".installed")).await;
+            let dir = install().await?;
             let bin = uv::bin(&dir, spec).await.ok_or_else(|| anyhow!("{name} has no command to run"))?;
             Ok(installed_cmd(uvx, &bin))
         }
@@ -854,16 +863,20 @@ chmod +x "$UV_TOOL_BIN_DIR/fast-agent-acp"
         let first = command(&agent, |_| {}).await.unwrap();
         let again = command(&agent, |_| {}).await.unwrap();
         let after = downloaded(&agent).await;
+        std::fs::remove_file(dir.join("bin/fast-agent-acp")).unwrap();
+        let repaired = command(&agent, |_| {}).await.map_err(|e| format!("{e:#}"));
         let runs = std::fs::read_to_string(tools.join("runs")).unwrap_or_default();
 
         STARTED_FROM.locked().retain(|p| !p.starts_with(dir.parent().unwrap()));
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
         let _ = std::fs::remove_dir_all(&tools);
         assert_eq!((before, after), (Some(false), Some(true)));
-        assert_eq!(runs, "tool install --compile-bytecode -- fast-agent-acp==0.10.66\n", "uv ran once");
+        let install = "tool install --compile-bytecode -- fast-agent-acp==0.10.66\n";
+        assert_eq!(runs, install.repeat(2), "uv ran once, and again for the command it lost");
         let bin = shell::quote(&dir.join("bin/fast-agent-acp").to_string_lossy());
         assert_eq!(first, Cmd { program: format!("env FAST_AGENT_MODEL=codexplan {bin}"), args: "-x".to_owned() });
         assert_eq!(again, first);
+        assert_eq!(repaired, Ok(first));
     }
 
     #[test]

@@ -201,8 +201,9 @@ fn group_by_provider(models: Vec<(Value, Option<String>)>, backend: &str) -> Vec
     }
     placed.sort_by_key(|(_, place)| place.as_ref().map(|(at, _)| *at));
     let mut uses: HashMap<String, usize> = HashMap::new();
-    for (_, short) in placed.iter().filter_map(|(_, place)| place.as_ref()) {
-        *uses.entry(short.clone()).or_default() += 1;
+    for (model, place) in &placed {
+        let short = place.as_ref().map_or_else(|| model["name"].as_str().unwrap_or_default(), |(_, short)| short);
+        *uses.entry(short.to_owned()).or_default() += 1;
     }
     let grouped = placed.into_iter().map(|(mut model, place)| {
         if let Some((at, short)) = place {
@@ -492,6 +493,7 @@ mod tests {
                 {"value": "or/glm", "name": "GLM-5"}]},
             {"group": "deepseek", "options": [{"value": "ds/v4", "name": "V4"}]},
             {"value": "auto", "name": "Auto"},
+            {"value": "v4", "name": "V4"},
             {"group": "openai", "name": "OpenAI", "options": [{"value": "gpt", "name": "GPT-5.4"}]}
         ]));
         let catalog = model_catalog(&session, &Value::Null, "deepseek-harness");
@@ -499,9 +501,10 @@ mod tests {
             names(&catalog),
             [
                 ["Auto", "-", "-", "-"],
+                ["V4", "-", "-", "-"],
                 ["GPT-5.4", "OpenRouter", "GPT-5.4", "GPT-5.4 · OpenRouter"],
                 ["GLM-5", "OpenRouter", "GLM-5", "GLM-5"],
-                ["V4", "deepseek", "V4", "V4"],
+                ["V4", "deepseek", "V4", "V4 · deepseek"],
                 ["GPT-5.4", "OpenAI", "GPT-5.4", "GPT-5.4 · OpenAI"],
             ]
         );

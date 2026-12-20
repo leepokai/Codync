@@ -1010,7 +1010,7 @@ enum WaitingCard {
 /// What a turn's end is news of, by who started it: a message of the user's (or work it led to), else the host.
 const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
     match host_turn {
-        None | Some(HostTurn::Opening) => AlertSource::Reply,
+        None | Some(HostTurn::Opening | HostTurn::Own) => AlertSource::Reply,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
         Some(HostTurn::Watchdog) => AlertSource::Watchdog,
         Some(HostTurn::Conclusions { work: true }) => AlertSource::Report,

@@ -783,7 +783,7 @@ impl Actor {
                     crate::chat::team::conclusion::read(&self.hub, &self.cfg.id, &keys);
                 }
             }
-            Some(HostTurn::Opening | HostTurn::Watchdog) | None => {}
+            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::Own) | None => {}
         }
         ended
     }

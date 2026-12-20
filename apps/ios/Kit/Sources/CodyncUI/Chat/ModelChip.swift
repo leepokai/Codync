@@ -37,6 +37,7 @@ struct ModelChip: View {
                          model: model.chipName(shown), run: bot.fallbackRun)
         }
         .buttonStyle(PressScale())
+        .readsModelName(of: shown, from: model)
         // Saving needs the computer, as the settings' Save does.
         .disabled(model.connection != .online)
         .accessibilityLabel("Model")

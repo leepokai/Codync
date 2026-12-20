@@ -54,6 +54,7 @@ struct ThreadModelChip: View {
                          model: store.chipName(saved), run: task.fallbackRun)
         }
         .buttonStyle(PressScale())
+        .readsModelName(of: saved, from: store)
         // Switching needs the computer, as a bot's model chip does.
         .disabled(store.connection != .online)
         .accessibilityLabel(L10n.tr("Model"))

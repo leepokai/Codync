@@ -52,3 +52,22 @@ onFlowComplete:
             MODEL: south/comet
       - runFlow: subflows/model-panel-close.yaml
       - assertVisible: ".*Comet · South.*"
+      # Opened again, the chip still says the name, though no model panel was.
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - launchApp:
+                appId: com.pokai.Codync.ios.dev
+                arguments:
+                  "-reviewInvitationOff": true
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - launchApp:
+                appId: com.pokai.Codync.android.dev
+      - tapOn: ${output.providers.name}
+      - extendedWaitUntil:
+          visible: ".*Comet · South.*"
+          timeout: 30000

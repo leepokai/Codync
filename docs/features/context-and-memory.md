@@ -228,8 +228,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   acknowledgements. At most 10 changes and never more than a quarter of the lines taken out; it never takes out a
   line the user wrote, never writes one the user had forgotten (an add, a review's rewrite, a pointer below), and
   never rewrites a note.
-  A run waits, without failing, while the agent it runs on rests (`agent::fallback::rest`: a turn found its login, or
-  the model the run would use there, at its limit), and a model its agent no longer offers gives way to the agent's
+  A run waits, without failing, while the agent it runs on rests (`agent::fallback::rest`: a turn found its login at its
+  limit, or the model the run would use there with no next model of its family free; a model resting alone gives way to
+  the next, as a turn does, `chat/memory/dream_rest.rs`), and a model its agent no longer offers gives way to the agent's
   default, as the bot's own turn does (`model_refused`; the turn, not dreaming, clears the stored model).
   **Failures** back off from ten minutes, doubling up to 160, and are never silent: the last one (`at`, `error`
   cut to 500 characters, `failures` in a row) is kept in kv `memory.dream.failure.<bot>` until a run goes through,

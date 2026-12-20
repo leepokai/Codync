@@ -332,18 +332,6 @@ fn tidy_due(store: &Store, bot: &str) -> bool {
     })
 }
 
-/// Whether the agent `job` runs on rests now (`fallback::rest`), as the bot's own turn would skip it: its login, or
-/// the model it runs on there. Claude's cheapest job runs on Haiku, which a rest of the bot's own model doesn't hold.
-fn resting(store: &Store, job: &BotConfig, model: JobModel) -> bool {
-    use crate::agent::fallback;
-    let now = crate::store::now_ms();
-    let haiku = model == JobModel::Cheapest && codync_agent::backends::agent_id(&job.backend) == "claude";
-    if haiku {
-        return fallback::rest::get(store, &fallback::login::of(job), now).is_some();
-    }
-    fallback::head_rest(store, job, now).is_some()
-}
-
 /// Whether a memory names a date the time review may have to turn into the past: a year, a month or day in
 /// Chinese, or an English month next to a number. Other numbers (prices, counts) don't count.
 fn dated(text: &str) -> bool {
@@ -368,7 +356,9 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         return Ok(Ran::Done { more: false });
     };
     // The agent and model it runs on, which its usage brake and failures are about too.
-    let (job, model) = crate::agent::fallback::dreaming(&cfg);
+    let (mut job, model) = crate::agent::fallback::dreaming(&cfg);
+    // The agent's login rests after a turn found it at its limit (`fallback::rest`): a run now would only fail.
+    let waits = super::dream_rest::rests(&hub.store, &mut job, model, crate::store::now_ms());
     report["agent"] = codync_agent::backends::agent_id(&job.backend).into();
     report["rule"] =
         if cfg.dream_agent.is_some() { "fixed".into() } else { serde_json::to_value(cfg.dream_model_rule)? };
@@ -377,8 +367,7 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         JobModel::AsSet => job.model.as_deref().filter(|m| !m.is_empty()).unwrap_or("default"),
     }
     .into();
-    // The agent's login rests after a turn found it at its limit (`fallback::rest`): a run now would only fail.
-    if resting(&hub.store, &job, model) {
+    if waits {
         report["outcome"] = "waited".into();
         report["waited"] = "rest".into();
         return Ok(Ran::Later);

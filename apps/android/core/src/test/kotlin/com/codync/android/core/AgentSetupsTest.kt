@@ -15,6 +15,17 @@ class AgentSetupsTest {
 
     private fun json(text: String) = WireJson.parseToJsonElement(text)
 
+    /** #596: the Agent pickers never call an installed agent "not installed". */
+    @Test fun `an agent that can't run says why in the pickers`() {
+        val pi = AgentBackend("pi", "Pi", installed = true, curated = true, node = "missing")
+        assertEquals("Pi (needs Node.js)", pi.pickerName)
+        assertEquals("Pi", pi.copy(available = true).pickerName)
+        assertEquals("Pi (can't run yet)", pi.copy(node = null).pickerName)
+        assertEquals("Pi (not installed)", pi.copy(installed = false).pickerName)
+        assertEquals("Pi (needs Node.js)", pi.copy(installed = false, curated = false).pickerName)
+        assertEquals("Pi (not installed)", pi.copy(installed = false, curated = false, node = null).pickerName)
+    }
+
     @Test fun `setups from the host are read, and what this app can not read is left out`() {
         val setups = AgentSetup.list(json("""[
             {"backend": "dsh", "step": "install", "term": "a", "command": "npm install -g @deepseek-ai/dsh", "state": "running", "code": null, "elapsed": 3},

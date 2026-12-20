@@ -172,8 +172,9 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
 
 ### Tools
 
-On the `chat` server, by `ChatOf::Plan` (`codync-host mcp chat --plan`): a plan thread's server lists `IN_PLAN` and
-refuses the rest, so anything added later is refused until listed.
+On the `chat` server, by `ChatOf::Plan` (`work::thread_may`): a plan thread calls `IN_PLAN` and is refused the rest,
+so anything added later is refused until listed. Since 2026-12-19 its server lists every chat's tools, as its chat's
+does, since a plan thread is a fork of the chat ([append-only](../architecture/prompt-format.md#append-only)).
 
 | Tool | Plan thread | Elsewhere |
 | --- | --- | --- |

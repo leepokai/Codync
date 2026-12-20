@@ -9,6 +9,7 @@ use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
 use codync_agent::events::{Event, Update};
+use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -91,6 +92,29 @@ impl Actor {
         }
     }
 
+    /// Pi runs without Codync's tools: said in the chat once per reason, not at every start of its process.
+    fn tell_tools_missing(&mut self, why: ToolsMissing) {
+        if self.tools_missing.replace(why) == Some(why) {
+            return;
+        }
+        crate::analytics::agent_tools_missing(&self.hub, &self.cfg.backend, why);
+        let (cause, fix) = match why {
+            ToolsMissing::Off => (
+                "its built-in MCP support is turned off, or another Pi extension replaced it",
+                "turn on mcp under Built-in in pi config, or remove the extension that adds its own /mcp, \
+                 then start a new session",
+            ),
+            ToolsMissing::Unsupported => {
+                ("this version of Pi can't be given MCP servers", "update Pi, then start a new session")
+            }
+            ToolsMissing::Unconnected => ("it couldn't connect to Codync's MCP servers", "start a new session"),
+        };
+        let text = format!(
+            "Pi is running without Codync's tools (memory, routines, files, connectors): {cause}. To fix it, {fix}."
+        );
+        self.notice(&text, super::NoticeStyle::Info);
+    }
+
     pub(super) fn on_update(&mut self, event: Event) {
         self.heard = Instant::now();
         let turn = self.turn.unwrap_or(0);
@@ -100,6 +124,12 @@ impl Actor {
                     codync_agent::pi::turn_error_text(crate::agent::APP, &self.cfg.backend, notice.as_deref(), &text)
                 {
                     self.agent_error = Some(error.to_owned());
+                    return;
+                }
+                if let Some(why) =
+                    codync_agent::pi::tools_missing(crate::agent::APP, &self.cfg.backend, notice.as_deref(), &text)
+                {
+                    self.tell_tools_missing(why);
                     return;
                 }
                 if let Some(limit) =

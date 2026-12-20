@@ -152,7 +152,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         model_moved: false,
         fork_failed: false,
         unfiled: codex_section::Unfiled::default(),
-        profile_resend: HashSet::new(),
+        compacted_away: HashSet::new(),
         compacting: None,
         rebase_ended: None,
         settings_waiting: false,
@@ -212,6 +212,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         heard: Instant::now(),
         exit_tail: None,
         agent_error: None,
+        tools_missing: None,
         agent_text: String::new(),
         pending_limit_notice: None,
         last_chunk_unrecognized_limit: false,
@@ -449,10 +450,10 @@ struct Actor {
     /// The new Codex sessions that aren't in Codex's Codync section yet.
     #[handoff(derived = "Codex's own sessions list, read again")]
     unfiled: codex_section::Unfiled,
-    /// Sessions that compacted away the `<bot_profile>` their first message carried; their next prompt carries
-    /// a fresh one.
-    #[handoff(derived = "not handed over: the profile goes again after the session's next compaction")]
-    profile_resend: HashSet<String>,
+    /// Sessions that compacted away what their first message carried (a `<bot_profile>`, a fork's note on where it
+    /// is): their next prompt carries it again, after the summary.
+    #[handoff(derived = "not handed over: the first message's part goes again after the session's next compaction")]
+    compacted_away: HashSet<String>,
     /// The running turn is a rebase's compaction (`rebase`): the host's, or the user's own `/compact`.
     #[handoff(live = "a compaction ties the agent to the host (`Tie::Compaction`)")]
     compacting: Option<rebase::Rebase>,
@@ -644,6 +645,9 @@ struct Actor {
     /// The error the agent said its turn ended in while answering it as a success (pi, `codync_agent::pi::turn_result`).
     #[handoff(derived = "set and read as a prompt is answered, which ends the turn before a hand-over")]
     agent_error: Option<String>,
+    /// Why pi runs without Codync's tools, as the chat was last told (`tools_missing`).
+    #[handoff(derived = "told again at most once after a take-over")]
+    tools_missing: Option<codync_agent::pi::ToolsMissing>,
     /// The opening of the text the agent streamed this turn (`updates::AGENT_TEXT_KEPT`), so a refusal that opens
     /// with a limit notice can be told from a real one.
     #[handoff(durable)]
@@ -1156,7 +1160,7 @@ for line in sys.stdin:
             model_moved: false,
             fork_failed: false,
             unfiled: super::codex_section::Unfiled::default(),
-            profile_resend: std::collections::HashSet::new(),
+            compacted_away: std::collections::HashSet::new(),
             compacting: None,
             rebase_ended: None,
             settings_waiting: false,
@@ -1216,6 +1220,7 @@ for line in sys.stdin:
             heard: std::time::Instant::now(),
             exit_tail: None,
             agent_error: None,
+            tools_missing: None,
             agent_text: String::new(),
             pending_limit_notice: None,
             last_chunk_unrecognized_limit: false,

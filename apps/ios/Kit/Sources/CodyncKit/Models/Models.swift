@@ -308,6 +308,14 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
 
     /// It can't run until Node.js is added to the computer.
     public var needsNode: Bool { node == "missing" }
+
+    /// The agent as the Agent pickers name it: one that can't run here says why, as its card under Extensions does.
+    public var pickerName: String {
+        if available { return name }
+        if installed != true, curated == true { return "\(name) (not installed)" }
+        if needsNode { return "\(name) (needs Node.js)" }
+        return installed == true ? "\(name) (can't run yet)" : "\(name) (not installed)"
+    }
 }
 
 /// How an agent can be signed in, from asking the agent itself.

@@ -58,7 +58,8 @@ test('a long title gives way to how the row stands, which stays beside it, a gap
 
     await page.locator('.work-capsule .work-capsule-open').click()
     const row = page.locator('.details-panel .work-row', { hasText: 'Read every file' })
-    await expect(row.locator('.work-row-line')).not.toBeEmpty()
+    // Not a longer word it shows for a moment as it starts, which the status's 60% of the line may cut.
+    await expect(row.locator('.work-row-line')).toHaveText('Thinking…')
     const box = await row.evaluate((el) => {
       const rect = (q: string) => el.querySelector(q)!.getBoundingClientRect()
       const line = el.querySelector('.work-row-line')!

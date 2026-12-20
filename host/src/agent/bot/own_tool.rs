@@ -2,6 +2,7 @@
 //! ([`super::tool_label::parse`]); these write it their own way, so the call is read against Codync's servers and tools:
 //!
 //! - GitHub Copilot `memory-read_memory`, Kilo `memory_read_memory`, Goose `memory: read memory · MEMORY.md`;
+//! - Qwen Code `read_memory (memory MCP Server): {"file":"MEMORY.md"}`;
 //! - Hermes `mcp__editor_memory_6050ea2f__read_memory`, the server's name in one of its own;
 //! - Antigravity `MCP Tool read_memory`, the server and tool named in the arguments (`ServerName`, `ToolName`);
 //! - Gemini CLI `read_memory(file: MEMORY.md)`, the server named only in the call's id ([`named_in_id`]);
@@ -44,6 +45,11 @@ pub fn read<'a>(
             return found(tool, Cow::Owned(arguments));
         }
         if let Some(tool) = title.strip_prefix("mcp__editor_").and_then(|rest| hermes(rest, name)) {
+            return found(tool, Cow::Borrowed(input));
+        }
+        if let Some((tool, rest)) = title.split_once(" (")
+            && rest.strip_prefix(name).is_some_and(|rest| rest.starts_with(" MCP Server)"))
+        {
             return found(tool, Cow::Borrowed(input));
         }
         let rest = title.strip_prefix(name)?;
@@ -103,7 +109,7 @@ mod tests {
         read(title, input, renamed, known).map(|call| (call.server, call.tool, call.input.into_owned()))
     }
 
-    /// Each title and input as its agent sent them to the upstream check (CI run 50616588193, 2026-12-20).
+    /// Each title and input as its agent sent them to the upstream check (CI runs 50616588193 and 50622449583, 2026-12-20).
     #[test]
     fn every_agents_own_name_for_a_tool_of_codyncs() {
         let file = json!({"file": "MEMORY.md"});
@@ -111,6 +117,7 @@ mod tests {
             ("memory-read_memory", file.clone()),
             ("memory_read_memory", file.clone()),
             ("memory: read memory · MEMORY.md", file.clone()),
+            ("read_memory (memory MCP Server): {\"file\":\"MEMORY.md\"}", file.clone()),
             ("mcp__editor_memory_6050ea2f__read_memory", file.clone()),
             ("MCP Tool read_memory", json!({"Arguments": file, "ServerName": "memory", "ToolName": "read_memory"})),
             ("execute", json!({"code": "return await tools.memory.read_memory({\"file\":\"MEMORY.md\"});"})),

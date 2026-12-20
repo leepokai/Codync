@@ -81,6 +81,8 @@ impl Answers {
     pub(crate) fn answer(&self, host: &str, answer: Answer) {
         let mut state = self.0.locked();
         match answer {
+            // One that comes after the turn ended (a card too late to show) holds for no turn: the next one asks.
+            Answer::Once | Answer::Deny if !state.asking => {}
             Answer::Once | Answer::Deny => {
                 state.turn.insert(host.to_owned(), answer == Answer::Once);
             }
@@ -154,6 +156,20 @@ mod tests {
         assert_eq!(*open.borrow(), Some(false));
         answers.turn_began();
         first(&answers, "b.com");
+    }
+
+    #[test]
+    fn a_domain_refused_after_the_turn_ended_is_asked_about_in_the_next() {
+        let answers = Answers::default();
+        answers.turn_began();
+        let late = first(&answers, "a.com");
+        answers.turn_ended();
+        assert_eq!(*late.borrow(), Some(false));
+        // Its card came too late to be shown (`Actor::ask_to_reach`).
+        answers.answer("a.com", Answer::Deny);
+        answers.turn_began();
+        assert_eq!(answers.standing("a.com"), None, "nobody was asked");
+        first(&answers, "a.com");
     }
 
     #[test]

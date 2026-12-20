@@ -2,7 +2,7 @@
 """Merge gate for a pull request: CI on its head commit, Greptile's confidence score for that same commit, and every
 reviewer's finding answered.
 
-python3 tools/pr-gate.py <pr> [--watch [--budget SECONDS]] [--approve-ci SHA] [--require-proven]
+python3 tools/pr-gate.py <pr> [--watch [--budget SECONDS]] [--approve-ci SHA] [--require-proven] [--require-score]
 python3 tools/pr-gate.py --run <run id> --watch [--budget SECONDS]
 
 Prints one JSON object (with --watch, one GATE line: watch() below). Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
@@ -17,9 +17,9 @@ run (ADVISORY) is waited for while it runs, but its failing or never running hol
 token, or a model that answered nothing, isn't the change's problem; the findings it did post still need handling.
 REVIEW_WAIT after the head's first run a silent reviewer is no longer waited for, but the head is never ready
 without Greptile's score, unless Greptile is out of credits (out_of_credits(); the rule is in
-docs/guides/clean-code.md#when-greptile-is-out-of-credits): `greptile.out_of_credits` says why it counts as that and links
-the evidence, `greptile.skipped` that the score isn't needed, and `greptile.note` is the comment to post before merging.
-Where the score stays required (skippable()), the gate settles as not ready instead of waiting for it. A conflict,
+docs/guides/clean-code.md#when-greptile-is-out-of-credits): then no pull request needs it, `greptile.out_of_credits` says
+why it counts as that and links the evidence, and `greptile.note` is the comment to post before merging;
+--require-score isn't ready without the score even then (a merge no reviewer of ours reads first). A conflict,
 a moved head or a bad title settles at once. `unhandled` is listed while it waits: findings can be checked, read only,
 before then.
 `min_score` is 4/5, and 5/5 for a pull request into dev that touches a SENSITIVE path (`sensitive` lists them).
@@ -81,12 +81,6 @@ OUTSIDE = "<!-- greptile_outside_diff -->"
 OUTSIDE_ITEM = re.compile(r'^- <img alt="(P\d)".*?`([^`\n]+):(\d+)`\s*<a href="(https://github\.com/[^"]+/blob/[^"]+)"', re.M)
 MIN_SCORE = 4
 SENSITIVE_SCORE = 5
-# Whether a head may merge without Greptile's score while Greptile is out of credits, by kind of pull request: one into
-# dev that touches a SENSITIVE path (after-code-change has its local reviewer read that one instead), a release into
-# main, and one from outside (outside()), which gets no Claude review in the cloud either. Any other may.
-SKIP_SENSITIVE = True
-SKIP_RELEASE = False
-SKIP_OUTSIDE = False
 # How long after our `@greptileai review` for the head no answer at all counts as out of credits.
 ASK_WAIT = 30 * 60
 ASK = re.compile(r"^\s*@greptileai review\b", re.I)
@@ -264,12 +258,6 @@ def writer(login):
     return gh("api", f"repos/{REPO}/collaborators/{login}/permission")["permission"] in ("admin", "write")
 
 
-def outside(view):
-    """Whether a pull request comes from a fork, a bot or someone who can't write to the repository."""
-    author = view["author"] or {}
-    return view["isCrossRepository"] or author.get("is_bot", True) or not writer(author["login"])
-
-
 def greptile_checks(rollup):
     """When each of Greptile's own checks on the head started: seconds after a push with credits, none without."""
     return [c["startedAt"] for c in rollup if "greptile" in (c.get("name") or "").lower() and c.get("startedAt")]
@@ -298,13 +286,6 @@ def out_of_credits(comments, threads, since, now, checks=()):
     if ask and (now - datetime.datetime.fromisoformat(ask["created_at"].replace("Z", "+00:00"))).total_seconds() >= ASK_WAIT:
         return {"reason": "no_answer", "url": ask["html_url"], "since": ask["created_at"]}
     return None
-
-
-def skippable(view, touched):
-    """Whether this pull request may merge without a score while Greptile is out of credits."""
-    if view["baseRefName"] == "main":
-        return SKIP_RELEASE
-    return (SKIP_SENSITIVE or not touched) and (SKIP_OUTSIDE or not outside(view))
 
 
 def skip_note(out, head):
@@ -542,10 +523,9 @@ def decide(s):
     checks_in = finished(s)
     ci_done = checks_in and s["ci"] == "pass" and not s["missing"] and s["mergeable"] == "MERGEABLE"
     g = s["greptile"]
-    # Out of credits, its report won't come: waited for no longer, also where the score stays required. A score for this
-    # head always decides, however it came.
+    # Out of credits, its report won't come and isn't needed. A score for this head always decides, however it came.
     reported = g["current"] or bool(g["out_of_credits"])
-    passes = g["score"] >= s["min_score"] if g["current"] else g["skipped"]
+    passes = g["score"] >= s["min_score"] if g["current"] else reported and not s["require_score"]
     reviews_in = (reported and not s["codex_pending"]) or s["waited_out"]
     ready = (ci_done and reviews_in and passes and not s["unhandled"]
              and (s["proven"] or not s["require_proven"]))
@@ -562,8 +542,8 @@ def exit_code(s):
     return 0 if s["ready"] else 1 if s["settled"] else 2
 
 
-def state(pr, expected, require_proven=False):
-    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,headRefName,baseRefName,author,isCrossRepository,title,mergeable,statusCheckRollup")
+def state(pr, expected, require_proven=False, require_score=False):
+    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,headRefName,baseRefName,title,mergeable,statusCheckRollup")
     head = view["headRefOid"]
     runs = gh("api", f"repos/{REPO}/actions/runs?head_sha={head}&per_page=100",
               "--jq", "[.workflow_runs[] | {id, name, status, conclusion, created_at, run_attempt, event, head_branch}]") or []
@@ -595,9 +575,9 @@ def state(pr, expected, require_proven=False):
          "ci": checks, "failing": failing, "failing_jobs": failing_jobs(view["statusCheckRollup"], failing), "infra_failing": infra_failing(view["statusCheckRollup"], failing),
          "earlier_failures": earlier_failures(runs), "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
          "title_problems": title_problems(view["title"], view["baseRefName"]),
-         "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven,
+         "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven, "require_score": require_score,
          "running": running, "awaiting_approval": waiting, "approved": approved,
-         "greptile": {**greptile(comments, head), "out_of_credits": None, "skipped": False, "note": None}, "codex_pending": codex_pending(comments),
+         "greptile": {**greptile(comments, head), "out_of_credits": None, "note": None}, "codex_pending": codex_pending(comments),
          "waited_out": waited_out(runs, now),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
          "unhandled": unhandled(threads, comments)}
@@ -606,8 +586,7 @@ def state(pr, expected, require_proven=False):
         pushes = [e["createdAt"] for p in pulls for e in p["timelineItems"]["nodes"]]
         out = out_of_credits(comments, threads, head_since(runs, view["headRefName"], pushes), now,
                              greptile_checks(view["statusCheckRollup"]))
-        skipped = bool(out) and skippable(view, touched)
-        s["greptile"].update(out_of_credits=out, skipped=skipped, note=skip_note(out, head) if skipped else None)
+        s["greptile"].update(out_of_credits=out, note=skip_note(out, head) if out else None)
     s["ready"], s["settled"] = decide(s)
     return s
 
@@ -687,10 +666,8 @@ def holding(s):
     out = ["conflict"] if s["mergeable"] == "CONFLICTING" else []
     out += ["title"] if s["title_problems"] else []
     out += ["ci"] if s["ci"] == "fail" else []
-    if g["current"]:
-        out += ["score"] if g["score"] < s["min_score"] else []
-    elif not g["skipped"]:
-        out += ["greptile_out_of_credits"] if g["out_of_credits"] else ["score"]
+    needed = s["require_score"] or not g["out_of_credits"]
+    out += ["score"] if (g["score"] < s["min_score"] if g["current"] else needed) else []
     out += ["unhandled"] if s["unhandled"] else []
     return ",".join(out + (["unproven"] if s["require_proven"] and not s["proven"] else []))
 
@@ -705,7 +682,7 @@ def gate_line(s, code, details, rerun):
         parts += [f"head={s['head'][:7]}", f"ci={s['ci']}",
                   f"score={g['score'] if g['current'] else '-'}/{s['min_score']}", f"unhandled={len(s['unhandled'])}"]
         if g["out_of_credits"]:
-            parts.append(f"greptile={'skipped' if g['skipped'] else 'required'}:{g['out_of_credits']['reason']}")
+            parts.append(f"greptile=skipped:{g['out_of_credits']['reason']}")
         if code == 1:
             parts.append(f"why={holding(s)}")
         if s["failing"]:
@@ -766,7 +743,7 @@ def listener(pr):
                      "--event", ",".join(EVENTS), "--follow"])
 
 
-def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, hold=0):
+def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, hold=0, require_score=False):
     """Wait, silent, until the gate settles, the head moves, fork runs need an approval or `budget` seconds pass; then
     write the details and print one line. A failed GitHub call is retried here, never reported mid-budget. `hold`: the
     whole wait lasts at most that many seconds, and a settled verdict waits in it for an event (a reviewer answering a
@@ -777,7 +754,7 @@ def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, h
     STOP = deadline + LOG_ROOM
     while True:
         try:
-            s = state(pr, expected, require_proven)
+            s = state(pr, expected, require_proven, require_score)
         except subprocess.CalledProcessError as e:
             s = {"pr": pr, "error": (e.stderr or str(e)).strip()}
         code = exit_code(s)
@@ -859,6 +836,7 @@ def main():
     p.add_argument("--hold", type=int, default=0, metavar="SECONDS")
     p.add_argument("--approve-ci", metavar="SHA")
     p.add_argument("--require-proven", action="store_true")
+    p.add_argument("--require-score", action="store_true")
     a = p.parse_args()
     if (a.pr is None) == (a.run is None):
         p.error("give a pull request number or --run <id>")
@@ -871,11 +849,12 @@ def main():
     if a.watch:
         events = listener(a.pr)
         try:
-            sys.exit(watch(a.pr, a.approve_ci, a.require_proven, budget, events, rerun, hold=a.hold))
+            sys.exit(watch(a.pr, a.approve_ci, a.require_proven, budget, events, rerun, hold=a.hold,
+                           require_score=a.require_score))
         finally:
             events.stop()
     try:
-        s = state(a.pr, a.approve_ci, a.require_proven)
+        s = state(a.pr, a.approve_ci, a.require_proven, a.require_score)
     except subprocess.CalledProcessError as e:
         s = {"pr": a.pr, "error": (e.stderr or str(e)).strip()}
     print(json.dumps(s, indent=2))

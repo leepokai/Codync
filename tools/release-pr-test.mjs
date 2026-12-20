@@ -57,6 +57,9 @@ const capture = (answer) => { const f = (p) => { f.prompt = p; return answer }; 
 {
   const { r, calls } = await run({ ...base, 'gate:': [ready] })
   check(r.outcome === 'released' && !calls.some((c) => c.startsWith('fix:')), 'a clean gate merges without a fix round')
+  const merge = capture(merged)
+  await run({ ...base, merge, 'gate:': [ready] })
+  check(merge.prompt.includes(`pr-gate.py 600 --approve-ci ${sha('a')}`) && merge.prompt.indexOf('greptile.note') < merge.prompt.indexOf('gh pr merge'), 'the merge reads the gate once more and posts why there is no Greptile score first')
 }
 {
   const merge = capture(merged)

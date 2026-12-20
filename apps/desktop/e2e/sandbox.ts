@@ -326,6 +326,11 @@ export async function expectPlanUnavailable(page: Page, pick: () => Promise<void
   await expect(page.locator('.composer:not(.thread-chat .composer) .composer-input')).toHaveAttribute('data-value', before ?? '')
 }
 
+/** A task's row in `within`, not the row of a conversation named after it (`<bot> ⇄ <task>`): the bot's conversation
+ * with its thread is listed under Threads too while the bot answers there. */
+export const taskRow = (within: Locator, task: string) =>
+  within.locator('.work-row[data-work-status]', { hasText: task }).filter({ hasNotText: '⇄' })
+
 /** Has a `workBot` add the task `title`, whose thread works until it is stopped (`stopWork`), and waits for it. */
 export async function holdTask(page: Page, botId: string, title: string) {
   await api(page, 'send', { botId, text: `ADD ${title}|HOLD:e2e` })

@@ -5,7 +5,7 @@ use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use codync_agent::pi::ToolsMissing;
-use codync_agent::registry::FirstDownload;
+use codync_agent::registry::{FirstDownload, Installed, Launch};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -930,6 +930,21 @@ pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {
         }
     };
     capture(hub, Event::AgentRegistryMissing, obj(p));
+}
+
+/// `agent_build_installed`: a registry build was installed (`outcome` `installed`, its `seconds`) or failed to (`failed`,
+/// its `error` category). An npm build installed is what makes later starts skip npm (#762).
+pub fn agent_build_installed(hub: &Hub, installed: &Installed) {
+    let kind = match installed.kind {
+        Launch::Download => "download",
+        Launch::Npx => "npm",
+        Launch::Uvx => "uvx",
+    };
+    let p = match installed.outcome {
+        Ok(took) => json!({"agent": installed.agent, "kind": kind, "outcome": "installed", "seconds": took.as_secs()}),
+        Err(error) => json!({"agent": installed.agent, "kind": kind, "outcome": "failed", "error": error}),
+    };
+    capture(hub, Event::AgentBuildInstalled, obj(p));
 }
 
 /// `agent_tools_missing`: the chat was told its agent runs with none of Codync's tools, and why (#1313).

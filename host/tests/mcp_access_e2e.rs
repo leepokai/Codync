@@ -486,11 +486,11 @@ async fn a_host_restart_mid_held_turn_resumes_held_and_the_next_turn_runs_free()
     );
 }
 
-/// The question rows (`data.threadAsk`) in the bot's chat.
+/// The capsules of threads' questions in the bot's chat.
 async fn question_rows(host: &Host, bot: &str) -> Vec<Value> {
     let history = host.call("history", json!({"botId": bot})).await;
     let entries = history["entries"].as_array().expect("entries is a list").iter();
-    entries.filter(|e| e["data"]["threadAsk"].is_object()).map(|e| e["data"]["threadAsk"].clone()).collect()
+    entries.map(|e| e["data"]["conversation"].clone()).filter(|c| c["lead"] == "asked").collect()
 }
 
 #[tokio::test]
@@ -529,7 +529,10 @@ async fn an_apps_thread_asks_the_chat_whose_side_is_held_to_the_app_and_the_chat
     let rows = question_rows(&host, &bot).await;
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["app"]["label"], "AppX", "{rows:?}");
-    assert_eq!((&rows[0]["status"], &rows[0]["held"]), (&json!("done"), &json!("ask")), "{rows:?}");
+    assert_eq!(rows[0]["status"], "completed", "{rows:?}");
+    let snapshot = host.snapshot().await;
+    let talk = snapshot["bots"].as_array().expect("a list").iter().find(|b| b["id"] == rows[0]["id"]);
+    assert_eq!(talk.expect("their conversation")["conversation"]["level"], "ask", "what its capsule draws");
 
     // The bot's own chat was never held: the user's message there runs in the bot's own mode.
     host.reply(&bot, "hello").await;

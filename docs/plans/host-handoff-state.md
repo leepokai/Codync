@@ -423,7 +423,7 @@ Each phase is its own PR into `dev`, through after-code-change.
      with 7 tool calls writes 30 actor rows (and 2 turn rows); a quiet 5 s turn writes 6. Every write is one row by key;
      nothing scans a table.
    - Windows has no shim: its agents stop with the host and their turns resume, as before.
-   **(c) Not built yet**: it waits for [unified conversations](conversations.md) (#1247 and the PRs after it), whose
+   **(c) Not built yet**: it waits for [unified conversations](../features/conversations.md) (#1247 and the PRs after it), whose
    level model it is built on. A turn of a bot-to-bot request is never taken over until then (`Tie::NotResumable`: no
    row, so the agent is stopped and the request handled as today). What (c) does: take over a conversation session's
    turn after a crash, working its level out again from the rule and the conversation's `floor`, and stop the agent

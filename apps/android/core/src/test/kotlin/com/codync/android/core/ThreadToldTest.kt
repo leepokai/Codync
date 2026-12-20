@@ -51,12 +51,4 @@ class ThreadToldTest {
             assertEquals(ThreadTranscript(null, listOf(mine, answer)), threadTranscript(listOf(mine, answer)))
         }
     }
-
-    @Test fun `a thread's question names its app, a lowered answer and work still going`() {
-        fun ask(more: String) = entry("""{"threadAsk":{"taskId":"t1","title":"Fix login"$more}}""", "notice").threadAsk!!
-        assertEquals(listOf("Cursor", "Answer held to Ask", "Working"), ask(""","app":{"label":"Cursor"},"held":"ask","status":"working"""").details { it })
-        assertEquals(emptyList<String>(), ask(""","status":"done"""").details { it })
-        assertEquals(true, ask(""","status":"failed"""").failed)
-        assertNull(entry("""{"text":"Message from x"}""", "notice").threadAsk)
-    }
 }

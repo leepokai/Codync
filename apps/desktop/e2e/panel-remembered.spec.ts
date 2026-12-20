@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { animationsDone, api, attach, echoBot, holdTask, openPage, planUnavailable, rosterRow, setViewport, sidePanel, withPrefs, workBot } from './sandbox.ts'
+import { animationsDone, api, attach, echoBot, holdTask, openPage, planUnavailable, rosterRow, setViewport, sidePanel, taskRow, withPrefs, workBot } from './sandbox.ts'
 
 // Each conversation keeps its side panel as it was left (open or closed, maximized or not) while the app runs.
 
@@ -257,7 +257,7 @@ test("a thread without a bot keeps its panel's tabs but its terminals, and a thr
     await openPage(page, 'Bots')
     await show(page, name)
     await toggle(page).click()
-    await sidePanel(page).locator('.work-row', { hasText: name }).first().click()
+    await taskRow(sidePanel(page), name).click()
     const tab = sidePanel(page).first().locator('.thread-chat')
     await expect(tab.locator('.conversation')).toBeVisible()
     await expect(tab.locator('.conversation')).not.toHaveAttribute('inert', '')

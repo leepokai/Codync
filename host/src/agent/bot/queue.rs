@@ -680,7 +680,7 @@ impl Actor {
                                 self.hub.work.answering(&self.cfg.id, hops);
                             }
                             if let Some(question) = &question {
-                                work::ask_chat::taken(&self.hub, question, self.lowered_to());
+                                work::ask_chat::taken(&self.hub, question);
                             }
                         }
                         Err(e) => self.start_error(e, done_tx).await,

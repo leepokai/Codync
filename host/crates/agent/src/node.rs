@@ -64,7 +64,7 @@ impl State {
 
 /// `None` while the computer has its own Node; otherwise whether Codync's is there.
 pub fn state() -> Option<State> {
-    if backends::which("npx").is_some_and(|npx| !npx.starts_with(root())) {
+    if backends::which("npm").is_some_and(|npm| !npm.starts_with(root())) {
         return None;
     }
     Some(if root().join(".installed").exists() { State::Added } else { State::Missing })

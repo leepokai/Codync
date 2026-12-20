@@ -341,6 +341,9 @@ pub(crate) struct Conn {
     /// The agent reports compactions (`compaction_update`); until it does, a fall in usage stands in for them.
     #[handoff(derived = "learned again from its next `compaction_update`")]
     reports_compaction: bool,
+    /// The pages its web searches found, which a message it sends cites by id.
+    #[handoff(derived = "not handed over: a page found before it leaves its citation out, a later one is linked")]
+    sources: codync_agent::native::codex::citations::Sources,
     /// Each session's context use and window size at its last `usage_update` that reported use (a stream's
     /// provisional zero is skipped, see `record_usage`).
     #[handoff(derived = "its next `usage_update`")]

@@ -213,7 +213,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
-    conversation: raw.conversation ? { peer: raw.conversation.peer ?? null } : null,
+    conversation: raw.conversation ? { peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
     avatarColor: raw.avatarColor ?? 'blue',
@@ -512,33 +512,37 @@ export interface ConnectionRequest {
   [key: string]: unknown
 }
 
-/** A group that is the conversation between two bots: not in any list, reached from a row in a bot's chat. `peer` is
- * the other side when it isn't one of this computer's bots. */
+/** A group that is the conversation between two sides (bots or threads): not in any list, reached from its capsule.
+ * `peer` is the other side when it isn't on this computer, `label` its name apart from `place`, the computer it is on. */
 export interface Conversation {
-  peer: { id: string; name: string } | null
+  peer: { id: string; name: string; label?: string; place?: string } | null
+  /** The level its side session here runs at now: allow | auto | ask. */
+  level: string | null
+  /** The members that are threads, which no list shows. */
+  threads: { id: string; taskId: string; title: string; botId: string }[]
 }
 
-/** notice: a request between bots, in a bot's own chat; it opens their conversation. */
+/** notice: a message of a conversation, in a chat or thread that is one of its sides; its capsule opens it. */
 export interface ConversationLink {
   id: string
-  /** The other bot's name. */
+  /** The other side's name. */
   name: string
   /** queued | sent | completed | failed | cancelled */
   status: string
-  /** The other bot asked; this chat's bot got the request. */
+  /** The other side began it. */
   incoming?: boolean
+  /** What it was when not just a message: a thread's question to its bot, or a task the bot handed out. */
+  lead?: 'asked' | 'handedOut'
+  /** The outside app whose thread the other side is. */
+  app?: { label: string }
 }
 
-/** notice in a bot's chat: a thread the user or an outside app started asked the chat something; it opens that thread. */
-export interface ThreadAsk {
-  taskId: string
-  title: string
-  /** The outside app whose thread it is. */
-  app?: { label: string }
-  /** queued | working | done | failed */
-  status: string
-  /** The level the chat's turn was lowered to for it (`ask`, `auto`); none when it wasn't. */
-  held?: string
+/** notice: what a conversation settled on, under its capsule. `conversation` is empty for a report that came home alone. */
+export interface Conclusion {
+  conversation: string
+  from: string
+  text: string
+  level: string
 }
 
 /** Where a setting's value comes from: `agent`, the user's own agent config (read-only in Codync). */
@@ -628,7 +632,7 @@ export interface ToolLabel {
 
 export interface EntryData {
   conversation?: ConversationLink
-  threadAsk?: ThreadAsk
+  conclusion?: Conclusion
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */

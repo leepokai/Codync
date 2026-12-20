@@ -274,7 +274,7 @@ theirs (`users`).
   (`prompts::relayed(text, Kind::Plan)`): take them into account, go on planning, save again if the plan changes; never
   "your report". Words to one whose turn ended reopen it to plan on with them (`Told::Reopened { kind: Kind::Plan }`;
   the call's note says it plans on and never reports). `tell_thread`'s `reply`, which asked a plan thread a question,
-  went with [conversations](conversations.md#tell_thread-and-steer_task). A text that starts with
+  went with [conversations](../features/conversations.md#tell_thread-and-steer_task). A text that starts with
   `/<skill>` reaches its agent as a message the host wrote does (`market::Words::Written`): the skill is picked.
 - `steer_task` may only `stop` it (no seat to move to, no brief to replace); anything else is refused with that
   reason. Stop, the bot's or the user's `stopWork` naming it, ends an open plan too, though it reads done between

@@ -342,7 +342,7 @@ pub(super) async fn message(
     let origin = super::conversation::at(hub, turn).map(|c| c.id);
     let hops = super::reserve(hub, source, turn, None)?;
     // The level this turn is held to travels with the letter: the other computer holds its side session to the stricter
-    // of it and its own rule for this bot (docs/plans/conversations.md#sending-on-from-a-held-side-session).
+    // of it and its own rule for this bot (docs/features/conversations.md#sending-on-from-a-held-side-session).
     let level = hub.ceilings.carried(turn);
     // ponytail: the slot covers sending only; the other computer bounds the work it takes on.
     let letter = Letter::new(from, to.address.clone(), message).hops(hops).level(level);

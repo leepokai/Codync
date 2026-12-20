@@ -91,6 +91,8 @@ pub enum Event {
     ComputerRenamed,
     BotDeleted,
     MessageSent,
+    /// A bot's message held web citations in its agent's own form (`codync_agent::native::codex::citations`).
+    MessageCitations,
     /// The user had a queued message handled now (`agent::bot::steer`).
     MessageSteered,
     StopCrossedMessage,
@@ -109,6 +111,9 @@ pub enum Event {
     /// A host without a saved ACP registry couldn't download it: `outcome` `failed` at the first try, `recovered` when
     /// a later one got it (`codync_agent::registry::FirstDownload`). Before 2.64.3 the next try was a day later.
     AgentRegistryMissing,
+    /// A registry build was installed into its build folder, or failed to (`codync_agent::registry::Installed`): `agent`,
+    /// `kind` (`download` | `npm`), `outcome`, the failure's `error` category, `seconds`.
+    AgentBuildInstalled,
     /// An agent runs with none of Codync's tools, and the chat said so (`codync_agent::pi::ToolsMissing`).
     AgentToolsMissing,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
@@ -818,6 +823,7 @@ impl Event {
             Self::ComputerRenamed => "computer_renamed",
             Self::BotDeleted => "bot_deleted",
             Self::MessageSent => "message_sent",
+            Self::MessageCitations => "message_citations",
             Self::MessageSteered => "message_steered",
             Self::StopCrossedMessage => "stop_crossed_message",
             Self::AgentCommandSent => "agent_command_sent",
@@ -826,6 +832,7 @@ impl Event {
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::AgentSkillsUnread => "agent_skills_unread",
             Self::AgentRegistryMissing => "agent_registry_missing",
+            Self::AgentBuildInstalled => "agent_build_installed",
             Self::AgentToolsMissing => "agent_tools_missing",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",

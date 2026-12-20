@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-use crate::policy::Policy;
+use crate::policy::{Network, Policy};
 use crate::{Error, Support};
 
 /// Where `bwrap` is looked for: system folders only, never a folder on `PATH` a user or an agent could write to.
@@ -71,33 +71,49 @@ pub(crate) fn status() -> &'static Result<PathBuf, String> {
         let Some(bin) = SYSTEM_BINS.iter().map(PathBuf::from).find(|p| p.is_file()) else {
             return Err(format!("bubblewrap isn't installed (`{INSTALL}`)"));
         };
-        // The namespaces every sandbox uses: refused where unprivileged user namespaces are (Ubuntu 24.04's
-        // AppArmor restriction, `kernel.unprivileged_userns_clone=0`, some containers).
-        // Under the same abstract-socket scope and seccomp filter as a real tree, so a `bwrap` that can't run under
-        // them (a setuid one where user namespaces are off: their `no_new_privs` drops its setuid) counts as one
-        // that can't run.
-        let mut command = Command::new(&bin);
-        command.args(PROBE).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-        let scope = crate::linux::abstract_scope()
-            .map_err(|e| format!("the abstract-socket scope couldn't be set up ({e})"))?;
-        if let Some(scope) = &scope {
-            crate::linux::restrict_in_child(&mut command, scope);
+        probe(&bin, &[]).map(|()| bin)
+    })
+}
+
+/// Runs `bin` with [`PROBE`] and `more`: why it can't, if it can't.
+fn probe(bin: &Path, more: &[&str]) -> Result<(), String> {
+    // The namespaces every sandbox uses: refused where unprivileged user namespaces are (Ubuntu 24.04's
+    // AppArmor restriction, `kernel.unprivileged_userns_clone=0`, some containers).
+    // Under the same abstract-socket scope and seccomp filter as a real tree, so a `bwrap` that can't run under
+    // them (a setuid one where user namespaces are off: their `no_new_privs` drops its setuid) counts as one
+    // that can't run.
+    let mut command = Command::new(bin);
+    command.args(more).args(PROBE).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let scope =
+        crate::linux::abstract_scope().map_err(|e| format!("the abstract-socket scope couldn't be set up ({e})"))?;
+    if let Some(scope) = &scope {
+        crate::linux::restrict_in_child(&mut command, scope);
+    }
+    let filter = crate::seccomp::filter(&Policy::default())
+        .map_err(|e| format!("the seccomp filter couldn't be set up ({e})"))?;
+    crate::seccomp::install_in_child(&mut command, &filter);
+    match command.output() {
+        Ok(out) if out.status.success() => Ok(()),
+        Ok(out) => {
+            let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            Err(format!(
+                "bubblewrap can't create the namespaces it needs here, or is too old ({said}); on Ubuntu 24.04 \
+                 and later, AppArmor restricts unprivileged user namespaces"
+            ))
         }
-        let filter = crate::seccomp::filter(&Policy::default())
-            .map_err(|e| format!("the seccomp filter couldn't be set up ({e})"))?;
-        crate::seccomp::install_in_child(&mut command, &filter);
-        let probe = command.output();
-        match probe {
-            Ok(out) if out.status.success() => Ok(bin),
-            Ok(out) => {
-                let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-                Err(format!(
-                    "bubblewrap can't create the namespaces it needs here, or is too old ({said}); on Ubuntu 24.04 \
-                     and later, AppArmor restricts unprivileged user namespaces"
-                ))
-            }
-            Err(e) => Err(format!("bubblewrap didn't start: {e}")),
-        }
+        Err(e) => Err(format!("bubblewrap didn't start: {e}")),
+    }
+}
+
+/// Gives the tree a network of its own, with nothing in it but its loopback.
+const UNSHARE_NET: &str = "--unshare-net";
+
+/// Why `bwrap` can't give a tree a network of its own here (a container may refuse it), if it can't.
+pub(crate) fn net_gap() -> &'static Option<String> {
+    static GAP: OnceLock<Option<String>> = OnceLock::new();
+    GAP.get_or_init(|| match status() {
+        Err(why) => Some(format!("{}: {why}", crate::linux::LANDLOCK_PORTS)),
+        Ok(bin) => probe(bin, &[UNSHARE_NET]).err(),
     })
 }
 
@@ -158,6 +174,9 @@ pub(crate) fn argv(bin: &Path, policy: &Policy, argv: &[OsString]) -> Result<Vec
     push(&["--dev".as_ref(), "/dev".as_ref(), "--bind-try".as_ref(), "/dev/shm".as_ref(), "/dev/shm".as_ref()]);
     push(&["--proc".as_ref(), "/proc".as_ref()]);
     out.extend(mounts(policy)?);
+    if matches!(policy.network, Network::Ports(_)) {
+        out.push(UNSHARE_NET.into());
+    }
     let tail: [&OsStr; 7] = [
         "--unshare-user".as_ref(),
         "--unshare-pid".as_ref(),

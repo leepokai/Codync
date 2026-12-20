@@ -43,6 +43,8 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "linux")]
+mod relay;
+#[cfg(target_os = "linux")]
 mod seccomp;
 
 use std::ffi::OsString;
@@ -52,6 +54,8 @@ use std::process::Command;
 pub use env::EnvFilter;
 pub use locks::{Restored, Snapshot};
 pub use policy::{Network, Policy, temp_folders};
+#[cfg(target_os = "linux")]
+pub use relay::{ARG as RELAY_ARG, enter as enter_relay};
 
 /// How much of a [`Policy`] this computer's kernel can enforce.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -246,6 +250,10 @@ pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
             "the keyring is kept in reach only through `exec`, which runs its proxy".into(),
         ));
     }
+    #[cfg(target_os = "linux")]
+    if matches!(policy.network, Network::Ports(_)) && backend() == Backend::Bubblewrap {
+        return Err(Error::Unsupported("localhost ports are set up only through `exec`, which relays them".into()));
+    }
     prepare(policy, argv)
 }
 
@@ -319,7 +327,12 @@ fn run_bubblewrap(policy: &Policy, argv: &[OsString]) -> Error {
         policy.writable.push(proxy.dir().to_path_buf());
         policy.keyring = false;
     }
-    let wrapped = match prepare(&policy, argv) {
+    let relay = match relay_of(&mut policy) {
+        Ok(relay) => relay,
+        Err(e) => return e,
+    };
+    let argv = relay.as_ref().map_or_else(|| argv.to_vec(), |(relay, exe)| relay.argv(exe, argv));
+    let wrapped = match prepare(&policy, &argv) {
         Ok(wrapped) => wrapped,
         Err(e) => return e,
     };
@@ -329,7 +342,15 @@ fn run_bubblewrap(policy: &Policy, argv: &[OsString]) -> Error {
     if let Some(proxy) = &proxy {
         command.env("DBUS_SESSION_BUS_ADDRESS", proxy.address());
     }
-    let status = command.status();
+    if let Some((relay, _)) = &relay {
+        relay.configure(&mut command);
+    }
+    let status = command.spawn().and_then(|mut child| {
+        if let Some((relay, _)) = relay {
+            relay.run();
+        }
+        child.wait()
+    });
     // `exit` runs no destructors: the proxy stops and its folder goes here.
     drop(proxy);
     match status {
@@ -337,6 +358,36 @@ fn run_bubblewrap(policy: &Policy, argv: &[OsString]) -> Error {
         Err(e) => Error::Io(PathBuf::from(&wrapped.argv[0]), e),
     }
 }
+
+/// The relay of a tree held to some localhost ports, and the program inside that opens them (this one, which
+/// `policy` then lets the tree read); none for any other.
+#[cfg(target_os = "linux")]
+fn relay_of(policy: &mut Policy) -> Result<Option<(relay::Relay, PathBuf)>, Error> {
+    let Network::Ports(ports) = &policy.network else { return Ok(None) };
+    if let Some(gap) = bwrap::net_gap() {
+        return Err(Error::Unenforceable(gap.clone()));
+    }
+    let relay = relay::Relay::new(ports)?;
+    let exe = std::env::current_exe().map_err(|e| Error::Io("this program".into(), e))?;
+    policy.readable.push(exe.clone());
+    Ok(Some((relay, exe)))
+}
+
+/// Why this computer can't hold a tree to some localhost ports ([`Network::Ports`]), if it can't. A plain sentence.
+pub fn ports_gap() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return None;
+    #[cfg(target_os = "linux")]
+    return bwrap::net_gap().clone();
+    #[cfg(windows)]
+    return Some(WINDOWS_PORTS.into());
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    return Some(probe().reason());
+}
+
+/// MXC opens all of loopback or none of it.
+#[cfg(windows)]
+pub(crate) const WINDOWS_PORTS: &str = "the Windows sandbox can't limit which local programs an agent connects to";
 
 /// Why a policy that asks for the keyring ([`Policy::keyring`]) can't get it on this computer, if it can't: Linux under
 /// bubblewrap with a session bus and no `xdg-dbus-proxy`. A plain sentence that names the fix.

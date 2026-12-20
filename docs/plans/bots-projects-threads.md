@@ -346,7 +346,7 @@ the **queue** and the bot's **view**.
 
 ## 7. Thread profile, no fork
 
-Decided (owner, 2026-11-24): a thread is told only what its task needs, and **no thread forks the chat's session**:
+Reversed (owner, 2026-12-19: a thread begins as a fork of the chat's session, [work](../features/work.md#how-a-threads-session-begins)). Decided (owner, 2026-11-24): a thread is told only what its task needs, and **no thread forks the chat's session**:
 the chat talks about many things that have nothing to do with the task, and the brief is the one place what the task
 needs is written.
 
@@ -526,7 +526,7 @@ reason to fold it into `tell_thread`. Analytics: `work_told` with `reply`, `thre
 6. **A user's thread leaves the bot's queue and the bot's view** (§6).
 7. **Threads are told only their task**: the thread profile, skills kept, memory looked up (§7). A thread the user
    starts with a bot is the bot: its name, description, skills and memory opening, without the chat's paragraphs.
-8. **No session fork** for any thread (§7).
+8. **No session fork** for any thread (§7). Reversed 2026-12-19: threads fork the chat ([append-only](../architecture/prompt-format.md#append-only)).
 9. **The words**: bot, chat, coordinator, task, brief, thread, worker, report, event box.
 
 ## Open

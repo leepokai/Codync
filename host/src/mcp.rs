@@ -10,6 +10,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
+pub mod listed;
 mod local;
 mod push;
 mod remote;
@@ -130,13 +131,10 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
             ("codync-workflows", crate::workflows::INSTRUCTIONS.to_owned(), crate::workflows::tool_list())
         }
         Server::Chat => {
-            let chat = ChatOf::of(&bot);
-            let told = match chat {
-                ChatOf::Bot | ChatOf::Group => crate::chat::outbox::BOT_SERVER.to_owned(),
-                ChatOf::Thread | ChatOf::ThreadSide => crate::chat::outbox::instructions(true),
-                ChatOf::Plan => crate::chat::work::plan::PROMPT.to_owned(),
-            };
-            let mut tools = chat_tools(chat);
+            // One text for every chat, as one list (`chat_tools`): how a thread or a plan thread talks is in its own
+            // instructions (`context::render`), or in the note a fork gets.
+            let told = crate::chat::outbox::BOT_SERVER.to_owned();
+            let mut tools = chat_tools();
             // Only the lead bot suggests plan threads; the host refuses any other's call too.
             if LEAD_CHAT.get() != Some(&true)
                 && let Some(list) = tools.as_array_mut()
@@ -257,19 +255,16 @@ pub(crate) enum ChatOf {
     /// A thread's side session in a conversation: a thread's tools, none of the box's, and none that talk as the
     /// thread itself (its reply there is its answer).
     ThreadSide,
-    /// A plan thread (`chat::work::plan`): its plan tools and what reads, nothing else.
+    /// A plan thread (`chat::work::plan`): it calls its plan tools and what reads, nothing else.
     Plan,
 }
 
-/// Set as a `chat` server starts for a plan thread (`codync-host mcp chat --plan`).
-static PLAN_CHAT: OnceLock<bool> = OnceLock::new();
 /// Set as a `chat` server starts for the lead bot (`--lead`): it lists `open_plan`.
 static LEAD_CHAT: OnceLock<bool> = OnceLock::new();
 
-/// Serves the `chat` server for `bot`, a plan thread's when `plan`, the lead bot's when `lead`.
-pub async fn serve_chat(bot: String, port: u16, plan: bool, lead: bool) -> Result<()> {
+/// Serves the `chat` server for `bot`, the lead bot's when `lead`.
+pub async fn serve_chat(bot: String, port: u16, lead: bool) -> Result<()> {
     // Set once, as the process starts: there is no earlier value to keep.
-    let _ = PLAN_CHAT.set(plan);
     let _ = LEAD_CHAT.set(lead);
     serve(bot, port, Server::Chat).await
 }
@@ -281,9 +276,7 @@ impl ChatOf {
     }
 
     pub(crate) fn of(bot: &str) -> Self {
-        if PLAN_CHAT.get() == Some(&true) {
-            Self::Plan
-        } else if crate::store::is_thread_side_id(bot) {
+        if crate::store::is_thread_side_id(bot) {
             Self::ThreadSide
         } else if crate::store::is_group_chat_id(bot) {
             Self::Group
@@ -295,9 +288,12 @@ impl ChatOf {
     }
 }
 
-/// The `chat` server's tools, from each part of the host that answers them: a bot's all of them; a thread's only
-/// what `work::thread_may` lets it call, a box's thread's with `ask_chat`.
-pub(crate) fn chat_tools(chat: ChatOf) -> Value {
+/// The `chat` server's tools, from each part of the host that answers them: one list for the bot's chat, its threads
+/// and its group chats alike, to the byte, as a session forked from another must list its source's (another list reads
+/// none of the copied history from the prompt cache: docs/architecture/prompt-format.md#append-only). The host refuses
+/// at the call what a chat may not do there (`work::refuse_chat_only`): a plan thread's plan tools are listed for every
+/// chat, and a plan thread lists what changes things.
+pub(crate) fn chat_tools() -> Value {
     let mut tools = crate::chat::outbox::tools();
     if let Some(list) = tools.as_array_mut() {
         list.extend(crate::chat::artifacts::tools());
@@ -307,17 +303,13 @@ pub(crate) fn chat_tools(chat: ChatOf) -> Value {
         list.push(crate::chat::skills::tool());
         list.extend(crate::dev_servers::tools());
         list.extend(crate::chat::work::tools());
+        list.push(crate::chat::work::ask_chat::tool());
         list.extend(crate::chat::work::plan::tools::tools());
-        list.retain(|tool| crate::chat::work::thread_may(chat, tool["name"].as_str().unwrap_or_default()));
-        if chat == ChatOf::Thread {
-            list.push(crate::chat::work::ask_chat::tool());
-            list.extend(crate::chat::work::peer::tools());
-        }
     }
     tools
 }
 
-/// The `computer` tools the host offers `bot` (a plan thread: only those that look); none when it can't be reached.
+/// The `computer` tools the host offers; none when it can't be reached.
 async fn computer_tools(port: u16, token: &str, bot: &str) -> Value {
     let res = crate::http()
         .post(format!("http://127.0.0.1:{port}/api/computerTools"))
@@ -615,9 +607,7 @@ pub(crate) mod tests {
         for (server, tools) in [
             ("workflows", crate::workflows::tool_list()),
             ("routines", crate::routines::tools()),
-            ("chat/bot", chat_tools(ChatOf::Bot)),
-            ("chat/thread", chat_tools(ChatOf::Thread)),
-            ("chat/group", chat_tools(ChatOf::Group)),
+            ("chat", chat_tools()),
             ("manage", crate::chat::manage::tools()),
             ("team", crate::chat::team::tools()),
             ("network", crate::chat::team::assistant::tools()),
@@ -664,36 +654,34 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_threads_chat_server_lists_only_what_a_thread_may_call() {
-        let names = |chat: ChatOf| -> Vec<String> {
-            let tools = chat_tools(chat);
-            tools.as_array().into_iter().flatten().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect()
-        };
-        let (chat, thread, group) = (names(ChatOf::Bot), names(ChatOf::Thread), names(ChatOf::Group));
-        let kept =
-            ["request_decision", "send_file", "publish_artifact", "list_artifacts", "start_dev_server", "ask_chat"];
-        for kept in kept {
-            assert!(thread.iter().any(|n| n == kept), "{kept} missing from {thread:?}");
+    fn every_chat_lists_one_set_of_tools_and_each_may_call_only_its_own() {
+        use crate::chat::work::thread_may;
+        let names: Vec<String> = chat_tools()
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["name"].as_str().map(str::to_owned))
+            .collect();
+        // One list for every chat, a plan thread's too, so a session forked from another lists what that one does.
+        for kept in ["request_decision", "send_file", "publish_artifact", "start_dev_server", "ask_chat", "save_plan"] {
+            assert!(names.iter().any(|n| n == kept), "{kept} missing from {names:?}");
         }
-        let told = crate::chat::outbox::instructions(true);
         for gone in ["send_message", "react", "save_skill", "add_task", "set_name", "set_fallbacks"] {
-            assert!(chat.iter().any(|n| n == gone), "the chat has {gone}");
-            assert!(!thread.iter().any(|n| n == gone), "{gone} offered to a thread");
-            assert!(!told.contains(gone), "a thread is told of {gone}: {told}");
+            assert!(thread_may(ChatOf::Bot, gone), "the chat calls {gone}");
+            assert!(!thread_may(ChatOf::Thread, gone), "a thread calls {gone}");
+            assert!(!thread_may(ChatOf::Plan, gone), "a plan thread calls {gone}");
         }
-        assert!(!told.contains("(pass)"), "{told}");
-        assert!(!chat.iter().any(|n| n == "ask_chat"), "the chat has no bot to ask");
-        // A bot's chat in a group is another chat of the bot's: the same tools (`message_bot` is the team server's,
-        // refused there by `work::acting_as`).
-        assert_eq!(group, chat);
+        assert!(thread_may(ChatOf::Thread, "ask_chat"));
+        assert!(!thread_may(ChatOf::Bot, "save_plan"), "a plan thread's tool, refused elsewhere");
+        assert!(thread_may(ChatOf::Plan, "save_plan"));
         assert_eq!(ChatOf::of("groupchat-g.b"), ChatOf::Group);
-        // A thread's side session in a conversation acts for no box: none of the bot's work tools, nor the thread's
-        // own talk (its reply there is its answer).
+        // A thread's side session acts for no box and doesn't talk as the thread itself (its reply there is its
+        // answer).
         assert_eq!(ChatOf::of("groupchat-g.thread-1"), ChatOf::ThreadSide);
-        let side = names(ChatOf::ThreadSide);
         for gone in ["add_task", "steer_task", "tell_thread", "send_message", "ask_chat", "work_status"] {
-            assert!(!side.iter().any(|n| n == gone), "{gone} offered to a thread's side session");
+            assert!(!thread_may(ChatOf::ThreadSide, gone), "a thread's side session calls {gone}");
         }
+        assert!(!thread_may(ChatOf::Group, crate::chat::work::plan::tools::OPEN));
     }
 
     #[test]

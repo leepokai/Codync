@@ -64,9 +64,13 @@ fn provider_default(backend: &str) -> CacheTtl {
     }
 }
 
+fn ttl_key(bot: &str, session: &str) -> String {
+    format!("cache.{bot}.{session}")
+}
+
 impl Actor {
     fn ttl_key(&self, session: &str) -> String {
-        format!("cache.{}.{session}", self.cfg.id)
+        ttl_key(&self.cfg.id, session)
     }
 
     /// What the session sends ahead of its conversation, and how often it compacted the conversation since it started
@@ -94,7 +98,11 @@ impl Actor {
     }
 
     fn ttl_record(&self, session: &str) -> Option<Record> {
-        self.hub.store.kv_get(&self.ttl_key(session)).and_then(|v| serde_json::from_str(&v).ok())
+        self.ttl_record_in(&self.cfg.id, session)
+    }
+
+    fn ttl_record_in(&self, chat: &str, session: &str) -> Option<Record> {
+        self.hub.store.kv_get(&ttl_key(chat, session)).and_then(|v| serde_json::from_str(&v).ok())
     }
 
     /// The TTL of the session the bot is in.
@@ -106,8 +114,13 @@ impl Actor {
     /// Whether session `session`'s cache is certainly gone: past its TTL's upper bound since its last turn. An unknown
     /// bound, or a session with no turn recorded, is never cold.
     pub(super) fn session_cold(&self, session: &str) -> bool {
-        let last = self.conversation(session).last_turn;
-        let ttl = self.ttl_record(session).map_or_else(|| self.starting_ttl(), |r| r.ttl);
+        self.cold_in(&self.cfg.id, session)
+    }
+
+    /// [`Self::session_cold`] of a session of `chat`, another chat of the same bot's on the same agent (a fork's source).
+    pub(super) fn cold_in(&self, chat: &str, session: &str) -> bool {
+        let last = super::compaction::conversation(&self.hub.store, chat, session).last_turn;
+        let ttl = self.ttl_record_in(chat, session).map_or_else(|| self.starting_ttl(), |r| r.ttl);
         last > 0 && ttl.cold(crate::store::now_ms() - last)
     }
 

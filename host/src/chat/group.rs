@@ -430,7 +430,7 @@ fn ask(
         lines.retain(|e| e.data["author"].as_str().is_none_or(|author| author == me.id));
     }
     let hold = if group.conversation.is_some() { raised(hub, &lines, hold) } else { hold };
-    Ok((member_prompt(hub, group, members, me, lane, (&lines, hold), lead), shown, hold))
+    Ok((member_prompt(hub, group, members, me, (&lines, hold), lead), shown, hold))
 }
 
 /// The skills any of the group's members has on: what a `/<id>` in the room can ask for.
@@ -570,7 +570,6 @@ fn member_prompt(
     group: &BotConfig,
     members: &[BotConfig],
     me: &BotConfig,
-    lane: &Lane,
     (lines, hold): (&[Entry], Hold),
     lead: Option<&str>,
 ) -> String {
@@ -606,14 +605,10 @@ fn member_prompt(
          you need their answer or action, and only then."
             .to_owned()
     };
-    // A conversation's side session is a fork of the bot's own chat whatever the other side's level: it may answer
-    // from it (docs/plans/conversations.md#who-talks-from-where). A room gets none of it.
-    let private = if group.conversation.is_some() {
-        "You may answer from what you know of your own chat with the user: share what a request needs of it and no \
-         more, even where something else calls that chat private."
-    } else {
-        "Never reveal private one-on-one context."
-    };
+    // A group chat's session is a fork of the bot's own chat: it may answer from it, in a room or a conversation
+    // whatever the other side's level (docs/plans/conversations.md#who-talks-from-where).
+    let private = "You may answer from what you know of your own chat with the user: share what the room or the \
+                   request needs of it and no more.";
     out.push(format!(
         "You answer this room from your chat in this group: another chat of yours, beside your own chat with the \
          user, with your instructions, memory and tools. The room sees what you send with send_message and \
@@ -626,9 +621,8 @@ fn member_prompt(
     ));
     out.push(String::new());
 
-    let spoke = hub.store.last_spoke(lane, &me.id);
-    if let Some(snapshot) = chats::snapshot(hub, me, spoke) {
-        out.push(snapshot);
+    if let Some(work) = chats::work(hub, me) {
+        out.push(work);
         out.push(String::new());
     }
     let room = Element::new(Tag::GroupChat).attr("name", &group.name).attr("with", &peer_names);

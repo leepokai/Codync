@@ -149,7 +149,7 @@ impl Actor {
         if crate::remote_work::notice::due(&self.hub, &self.cfg, sid).is_some() {
             kinds.push(PatchKind::Computers);
         }
-        let told = crate::market::told::due(store, &self.cfg.id, sid, self.connectors_enabled()).is_some();
+        let told = crate::market::told::due(store, &self.cfg.id, sid, &self.connectors_enabled()).is_some();
         if told || self.servers_changed(sid).await {
             kinds.push(PatchKind::Connectors);
         }
@@ -167,6 +167,14 @@ impl Actor {
         self.rebases()
             && rules::can_rebase(self.idle_compaction(), self.cache_ttl())
             && (self.compact_command().is_none() || self.reopens())
+    }
+
+    /// Whether a tool given to this chat waits while its session's cache is warm, told as a warm patch meanwhile:
+    /// where a rebase will fold it in, and in a thread or group chat, whose session is append-only
+    /// (docs/architecture/prompt-format.md#append-only) and takes the tools as they are once its cache is gone. One taken
+    /// away never waits.
+    pub(super) fn tools_wait(&self) -> bool {
+        self.cfg.is_thread() || self.can_rebase()
     }
 
     /// Whether the running agent can reopen its session after it stops (an agent not running is taken to): one that

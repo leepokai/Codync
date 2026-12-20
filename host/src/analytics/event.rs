@@ -96,6 +96,8 @@ pub enum Event {
     StopCrossedMessage,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
+    /// A message opens with a skill the bot's agent has on disk but didn't list, so it went as plain text.
+    AgentSkillUnlisted,
     /// As the host started, saved agent command lists had skills marked wrong (saved by an older host, or a skill's
     /// file came or went since), so they were marked again (`agent::bot::commands::remark_saved`).
     AgentSkillsRemarked,
@@ -285,6 +287,13 @@ pub enum Event {
     RoutineRetried,
     /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
     RoutineWebhookRefused,
+    /// A routine run failed because its agent needs the user (`setup`: `sign_in`, `install`), so the routine waits
+    /// for it instead of trying again: `agent`, `probe` (a fire let through to look again that failed the same way)
+    /// and the run's `attempt`.
+    RoutineWaitingForSetup,
+    /// A routine waiting for its agent runs again (`via`: `signed_in`, `answered`, `user`, `installed`,
+    /// `agent_changed`), after `hours`, having skipped `skipped` scheduled fires.
+    RoutineSetupResumed,
     /// A script workflow's run failed because its `workflow-script` child gave no reply (`reason`:
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
@@ -442,8 +451,10 @@ pub enum Event {
     ToolCardRepeated,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
-    /// A thread's agent began a turn by itself, once background work ended (`agent`).
+    /// A thread's agent, or one in a bot's chat, began a turn by itself (`agent`, `chat`).
     ThreadAgentTurn,
+    /// An agent began a turn by itself that no chat shows (`agent`, `why`).
+    OwnTurnUnshown,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
@@ -792,6 +803,7 @@ impl Event {
             Self::MessageSteered => "message_steered",
             Self::StopCrossedMessage => "stop_crossed_message",
             Self::AgentCommandSent => "agent_command_sent",
+            Self::AgentSkillUnlisted => "agent_skill_unlisted",
             Self::AgentSkillsRemarked => "agent_skills_remarked",
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::AgentSkillsUnread => "agent_skills_unread",
@@ -877,6 +889,8 @@ impl Event {
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
+            Self::RoutineWaitingForSetup => "routine_waiting_for_setup",
+            Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
@@ -938,6 +952,7 @@ impl Event {
             Self::ToolCardRepeated => "tool_card_repeated",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
+            Self::OwnTurnUnshown => "own_turn_unshown",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",

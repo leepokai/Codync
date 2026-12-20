@@ -123,8 +123,8 @@ on `main` is one the `to-dev` job didn't move: move it by hand first):
    with `"atLeast": "standard"` when it reaches shipped code, so the walk runs on the affected client. It walks it,
    waits for CI, Greptile and Codex, settles their findings and merges with a merge commit once
    [the gate](clean-code.md#into-dev-through-a-pull-request) passes (5/5 when it touches `.github/` or another
-   sensitive path; a bot's pull request needs the score also while
-   [Greptile is out of credits](clean-code.md#when-greptile-is-out-of-credits)). A title over 72 characters is retitled by the gate step (`gh pr edit --title`).
+   sensitive path; no score while
+   [Greptile is out of credits](clean-code.md#when-greptile-is-out-of-credits), when the local reviewer is what reads it). A title over 72 characters is retitled by the gate step (`gh pr edit --title`).
 7. **Leave the rest to Dependabot.** After a merge it rebases its other open pull requests itself. One we pushed to it
    no longer touches: never comment `@dependabot recreate` or `rebase` on it (that drops our commits); merge
    `origin/dev` into it instead.

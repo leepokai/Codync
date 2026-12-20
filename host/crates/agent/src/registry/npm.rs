@@ -5,6 +5,7 @@
 
 use super::{Failed, InstallError, Why as _, safe_component};
 use crate::shell;
+use anyhow::{Context as _, anyhow};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -64,21 +65,18 @@ pub(super) async fn install(dir: &Path, spec: Spec<'_>) -> Result<(), Failed> {
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true)
         .output();
-    match tokio::time::timeout(INSTALL_AT_MOST, install).await {
-        Ok(Ok(out)) if out.status.success() => {}
-        Ok(Ok(out)) => {
-            let error = npm_error(&String::from_utf8_lossy(&out.stderr)).to_owned();
-            return Err(Failed::new(InstallError::Npm, anyhow::anyhow!("npm install failed: {error}")));
-        }
-        Ok(Err(error)) => {
-            return Err(Failed::new(InstallError::NpmMissing, anyhow::Error::new(error).context("running npm")));
-        }
-        Err(_) => return Err(Failed::new(InstallError::Timeout, anyhow::anyhow!("npm install timed out"))),
+    let out = match tokio::time::timeout(INSTALL_AT_MOST, install).await {
+        Ok(out) => out.context("running npm").why(InstallError::NpmMissing)?,
+        Err(_) => return Err(Failed::new(InstallError::Timeout, anyhow!("npm install timed out"))),
+    };
+    if !out.status.success() {
+        let error = npm_error(&String::from_utf8_lossy(&out.stderr)).to_owned();
+        return Err(Failed::new(InstallError::Npm, anyhow!("npm install failed: {error}")));
     }
     bin(dir, spec)
         .await
         .map(drop)
-        .ok_or_else(|| anyhow::anyhow!("{} has no command to run", spec.name))
+        .ok_or_else(|| anyhow!("{} has no command to run", spec.name))
         .why(InstallError::NoBin)
 }
 

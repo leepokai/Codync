@@ -648,6 +648,10 @@ pub enum Event {
     ThreadsHeadingMark,
     /// A desktop reply showed a `**` as it is: a bold that failed to pair up.
     MarkdownMarkerShown,
+    /// A release's notes were opened in the desktop app's Settings > Updates.
+    ReleaseNotesOpened,
+    /// The release history's request ended in the desktop app's Settings > Updates (`outcome`, `error`).
+    ReleaseHistoryLoaded,
     BotDragRefused,
     /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
     HiddenSectionToggled,
@@ -1032,6 +1036,8 @@ impl Event {
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",
+            Self::ReleaseNotesOpened => "release_notes_opened",
+            Self::ReleaseHistoryLoaded => "release_history_loaded",
             Self::BotDragRefused => "bot_drag_refused",
             Self::HiddenSectionToggled => "hidden_section_toggled",
             Self::BotUnhidden => "bot_unhidden",

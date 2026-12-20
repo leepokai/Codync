@@ -30,6 +30,17 @@ export function parseVersion(version: string): number[] | null {
   return out
 }
 
+/** Which of two versions is newer (`version` − `other`, by their numbers); an unreadable one compares as equal. */
+export function compareVersions(version: string, other: string): number {
+  const v = parseVersion(version)
+  const o = parseVersion(other)
+  if (!v || !o) return 0
+  for (let i = 0; i < 3; i++) {
+    if (v[i]! !== o[i]!) return v[i]! - o[i]!
+  }
+  return 0
+}
+
 /** Whether `version` is below `minimum`; an unreadable version never is. */
 export function isBelow(version: string, minimum: string): boolean {
   const v = parseVersion(version)

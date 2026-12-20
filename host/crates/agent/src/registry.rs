@@ -768,6 +768,7 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
     #[cfg(unix)]
     #[tokio::test]
     async fn an_npm_build_is_installed_once_and_started_from_its_folder() {
+        static REPORTED: Mutex<Vec<Installed>> = Mutex::new(Vec::new());
         let tools = std::env::temp_dir().join(format!("codync-npm-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&tools).unwrap();
         stand_in_npm(&tools);
@@ -776,6 +777,7 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         let agent = |package: &str| json!({"id": id, "name": "Pi", "version": "0.0.36", "distribution": {"npx": {"package": package}}});
         let runs = || std::fs::read_to_string(tools.join("runs")).unwrap_or_default().lines().count();
         let dir = crate::setup::get().data_dir.join("agents").join(&id).join("0.0.36");
+        report_installs(|installed| REPORTED.locked().push(installed));
 
         let before = downloaded(&agent("pi-acp@0.0.36")).await;
         let first = command(&agent("pi-acp@0.0.36"), |_| {}).await.unwrap();
@@ -788,6 +790,12 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         let changed = (runs(), std::fs::read_to_string(dir.join(".installed")).unwrap());
         std::fs::write(tools.join("fail"), "").unwrap();
         let offline = command(&agent("pi-acp@0.0.38"), |_| {}).await.map_err(|e| format!("{e:#}"));
+        let reported: Vec<_> = REPORTED
+            .locked()
+            .iter()
+            .filter(|r| r.agent == id)
+            .map(|r| (r.kind, r.outcome.as_ref().map(|_| ()).map_err(|why| *why)))
+            .collect();
 
         STARTED_FROM.locked().retain(|p| !p.starts_with(dir.parent().unwrap()));
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
@@ -801,6 +809,12 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         assert_eq!(changed, (3, "pi-acp@0.0.37".to_owned()), "a changed package is installed again");
         let offline = offline.expect_err("npm failed");
         assert!(offline.contains("npm install failed: npm error code ENOTFOUND"), "{offline}");
+        let made = (Launch::Npx, Ok(()));
+        assert_eq!(
+            reported,
+            [made, made, made, (Launch::Npx, Err(InstallError::Npm))],
+            "each install reported once, a start from the folder never"
+        );
     }
 
     /// A Python build ran as `uvx <package>`, resolved again on every start, and never counted as on this computer. It

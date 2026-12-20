@@ -399,14 +399,14 @@ impl Actor {
         self.capture_background(kind, outcome, false);
     }
 
-    pub(super) fn capture_detached_completion(&self, queued_due_report: Option<&PendingReport>) {
+    pub(super) fn capture_detached_completion(&self, queued_due_report: Option<&PendingReport>, gave_up: bool) {
         let deferred = queued_due_report.is_some_and(|report| {
             self.independent_reply_active()
                 && self.agent_turn.is_none()
                 && !self.report_blocked()
                 && report.can_request(&self.hub, &self.cfg)
         });
-        self.capture_background(BackgroundKind::Other, "completed", deferred);
+        self.capture_background(BackgroundKind::Other, if gave_up { "gave_up" } else { "completed" }, deferred);
     }
 
     fn capture_background(&self, kind: BackgroundKind, outcome: &str, report_deferred_by_independent_reply: bool) {
@@ -785,12 +785,12 @@ mod tests {
         }
 
         #[track_caller]
-        fn assert_detached_completion_event(actor: &Actor, deferred: bool) {
+        fn assert_detached_completion_event(actor: &Actor, deferred: bool, outcome: &str) {
             const DEFERRED: &str = "report_deferred_by_independent_reply";
             let events = actor.hub.analytics.take_events();
             let mut completions = events
                 .iter()
-                .filter(|event| event["event"] == "thread_background" && event["properties"]["outcome"] == "completed");
+                .filter(|event| event["event"] == "thread_background" && event["properties"]["outcome"] == outcome);
             let completed = completions.next().expect("the detached work completed");
             assert_eq!(completed["properties"]["kind"], "other");
             assert_eq!(completed["properties"].get(DEFERRED), deferred.then_some(&Value::Bool(true)));
@@ -834,7 +834,7 @@ mod tests {
                 assert_eq!(row(actor, "i1")["result"], "done");
                 assert_eq!(row(actor, "i1")["status"], "done");
                 assert_eq!(report_requests(actor), 1);
-                assert_detached_completion_event(actor, true);
+                assert_detached_completion_event(actor, true, if expired { "gave_up" } else { "completed" });
                 actor.kill_agent().await;
                 std::fs::remove_dir_all(dir).unwrap();
             }
@@ -848,7 +848,7 @@ mod tests {
             actor.tend_detached().await;
             assert_eq!(report_requests(actor), 1);
             assert!(matches!(rx.try_recv(), Ok(Cmd::Send { .. })));
-            assert_detached_completion_event(actor, false);
+            assert_detached_completion_event(actor, false, "completed");
             actor.kill_agent().await;
             std::fs::remove_dir_all(dir).unwrap();
         }
@@ -869,7 +869,7 @@ mod tests {
                 .unwrap();
             assert!(actor.queue.is_empty(), "the actor has not received the saved message");
             detach_during_sibling_reply(actor, false).await;
-            assert_detached_completion_event(actor, false);
+            assert_detached_completion_event(actor, false, "completed");
 
             ended(actor, "sibling", "reply", "completed").await;
             actor.tend_own_turn().await;
@@ -933,7 +933,7 @@ mod tests {
                 ended(actor, "sibling", "reply", "completed").await;
                 actor.tend_own_turn().await;
                 assert_eq!(report_requests(actor), 1);
-                assert_detached_completion_event(actor, stale);
+                assert_detached_completion_event(actor, stale, "gave_up");
                 actor.kill_agent().await;
                 std::fs::remove_dir_all(dir).unwrap();
             }

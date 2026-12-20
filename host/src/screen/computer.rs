@@ -87,20 +87,16 @@ impl Screen {
     }
 }
 
-/// The `computer` MCP tools on this computer, for `bot`: a plan thread gets only those that look.
-pub async fn computer_tools(hub: &Arc<Hub>, bot: &str) -> Value {
+/// The `computer` MCP tools on this computer: every session of a bot's lists them all, a plan thread too, as its chat
+/// does (a fork lists its source's tools); [`computer`] refuses a plan thread what changes something.
+pub async fn computer_tools(hub: &Arc<Hub>) -> Value {
     let screen = &hub.screen;
     let mut tools = match backend() {
         Backend::Driver => cua::tools(screen).await,
         #[cfg(target_os = "linux")]
         Backend::Portal => portal_tools::tools(),
     };
-    if looks_only(hub, bot) {
-        let backend = backend();
-        tools.retain(|tool| tool["name"].as_str().is_some_and(|name| reads(backend, name)));
-    } else {
-        tools.push(login::tool());
-    }
+    tools.push(login::tool());
     json!({"tools": tools})
 }
 
@@ -410,17 +406,17 @@ mod tests {
             let refused = computer(&hub, "mika", name, json!({})).await.expect_err("refused").to_string();
             assert!(refused.starts_with("A plan thread may only look at the computer"), "{name}: {refused}");
         }
-        let tools = computer_tools(&hub, "mika").await;
+        // It lists them all, as its chat does: the call is refused.
+        let tools = computer_tools(&hub).await;
         let names: Vec<&str> = tools["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-        assert!(!names.is_empty() && names.iter().all(|name| reads(backend(), name)), "{names:?}");
-        assert!(!names.contains(&TYPE_LOGIN));
+        assert!(names.contains(&TYPE_LOGIN), "{names:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]
     async fn a_bot_gets_every_computer_tool() {
         let (hub, dir) = hub_with_mika(false);
-        let tools = computer_tools(&hub, "mika").await;
+        let tools = computer_tools(&hub).await;
         let names: Vec<&str> = tools["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
         assert!(names.iter().any(|name| !reads(backend(), name)), "{names:?}");
         assert!(names.contains(&TYPE_LOGIN));

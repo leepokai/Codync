@@ -4,6 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::pi::ToolsMissing;
 use codync_agent::registry::FirstDownload;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -266,6 +267,7 @@ pub fn agent_fell_back(
 pub enum Missed {
     NoAttempt,
     OwnTurnNoReason,
+    NotResent,
 }
 
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.
@@ -519,23 +521,37 @@ pub fn agent_idle_held(hub: &Hub, agent: &str, what: IdleHold) {
     capture(hub, Event::AgentIdleHeld, obj(json!({"agent": agent, "what": what})));
 }
 
-/// How a bot's session in a two-bot conversation started: a fork of its own chat, or new and why.
+/// How a session that may begin as a fork of another began: a fork, or new and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ConversationStart {
+pub enum SessionStart {
     Fork,
-    /// The agent can't fork, or the chat is on a fallback agent.
+    /// The agent can't fork, or the session is on a fallback agent.
     Unsupported,
-    /// The bot's own chat has no session yet.
+    /// The session it would copy doesn't exist yet.
     NoSource,
     /// The agent refused the fork.
     Failed,
+    /// A thread on another agent, model or login than its bot's chat.
+    OtherAgent,
 }
 
-/// `conversation_session_started`.
-pub fn conversation_session_started(hub: &Hub, agent: &str, start: ConversationStart) {
-    let p = json!({"agent": agent, "start": start});
-    capture(hub, Event::ConversationSessionStarted, p.as_object().cloned().unwrap_or_default());
+/// Which session [`SessionStart`] is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionKind {
+    /// A two-bot conversation's side session.
+    Conversation,
+    /// The bot's chat in a group the user made.
+    Room,
+    /// A thread (a task's, the user's, a routine run's).
+    Thread,
+}
+
+/// `session_started`.
+pub fn session_started(hub: &Hub, agent: &str, kind: SessionKind, start: SessionStart) {
+    let p = json!({"agent": agent, "kind": kind, "start": start});
+    capture(hub, Event::SessionStarted, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `opencode_logins_imported`: the registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s
@@ -892,6 +908,11 @@ pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {
         }
     };
     capture(hub, Event::AgentRegistryMissing, obj(p));
+}
+
+/// `agent_tools_missing`: the chat was told its agent runs with none of Codync's tools, and why (#1313).
+pub fn agent_tools_missing(hub: &Hub, agent: &str, why: ToolsMissing) {
+    capture(hub, Event::AgentToolsMissing, obj(json!({"agent": agent, "reason": why})));
 }
 
 #[cfg(test)]

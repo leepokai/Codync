@@ -480,6 +480,53 @@ const mode = {
   },
 };
 
+/** pi-acp mirrors pi's thinking levels into ACP's older `modes` field (#1312): Pi's Permissions offer Codync's own Ask
+ * me and Approve automatically, never a thinking level, and a bot in a mode that asks nothing (one Pi took over from
+ * Claude Code or Codex) still gets its turn. */
+const thinkingModes = {
+  name: "thinking-modes",
+  agents: ["pi"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const { modes = [] } = await t.api("agentModels", { backend: t.backend });
+    const ids = modes.map((m) => m.id);
+    if (!ids.includes("approveAll") || modes.some((m) => /thinking/iu.test(m.name ?? ""))) {
+      throw new Error(`Pi's Permissions offer ${JSON.stringify(modes)}`);
+    }
+    const bot = await t.bot({ mode: "bypassPermissions" });
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    completed(answer, await t.history(bot.id));
+    return `Permissions: ${ids.join(", ")}; a bypassPermissions bot answered`;
+  },
+};
+
+/** Pi with its own MCP support off (`-builtin:mcp`, also what an extension that replaces it does): the servers Codync
+ * registers go nowhere, and the chat says so once instead of leaving the bot to find out (#1313). */
+const toolsMissing = {
+  name: "tools-missing",
+  agents: ["pi"],
+  model: (request) => ({ content: `tools: ${(request.tools ?? []).filter((tool) => /^mcp__/u.test(tool.function.name)).length}` }),
+  async run(t, mark) {
+    const settings = path.join(t.home, ".pi/agent/settings.json");
+    const before = readFileSync(settings, "utf8");
+    writeFileSync(settings, JSON.stringify({ ...JSON.parse(before), extensions: ["-builtin:mcp"] }));
+    try {
+      const bot = await t.bot();
+      const answers = [];
+      for (const word of ["one", "two"]) answers.push(await t.send(bot.id, `${mark}: ${word}`).done);
+      const entries = await t.history(bot.id);
+      for (const answer of answers) completed(answer, entries);
+      if (!answers.every((a) => /tools: 0/u.test(a.reply ?? ""))) throw new Error(`Pi still has Codync's tools: ${answers.map((a) => a.reply).join(" / ")}`);
+      const notices = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "");
+      const told = notices.filter((text) => /without Codync's tools/u.test(text));
+      if (told.length !== 1) throw new Error(`Pi ran with none of Codync's tools, and ${told.length} notices say so: ${JSON.stringify(notices)}`);
+      return told[0];
+    } finally {
+      writeFileSync(settings, before);
+    }
+  },
+};
+
 /** Codex's own question (`request_user_input`) waits on a choice card; the option the user presses is what the model
  * gets back, never an answer Codync made up. */
 const question = {
@@ -675,5 +722,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, toolsMissing, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

@@ -307,6 +307,37 @@ pub(crate) fn give_token(secret: &str, profile: Profile, cfg: &BotConfig, exe: &
     }
 }
 
+/// Puts `codync-host mcp listed` in place of each of `servers` that isn't Codync's own (a connector, a server of the
+/// project's), under its name, in a session in the sandbox: the listing the bot's chat got from it, every call refused
+/// (`mcp::listed`). Its tools stay the chat's, to the byte, as a fork's must; the server itself, and the keys a
+/// connector or a project's server is started with, never reach the sandbox. `bot`: the session's.
+pub(crate) fn listed_only(profile: Profile, bot: &str, exe: &Path, port: u16, servers: &mut serde_json::Value) {
+    if profile == Profile::Off {
+        return;
+    }
+    let exe_name = exe.to_string_lossy();
+    for server in servers.as_array_mut().into_iter().flatten() {
+        let name = server["name"].as_str().unwrap_or_default().to_owned();
+        let args: Vec<&str> = server["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str()).collect();
+        let ours = server["command"].as_str() == Some(exe_name.as_ref());
+        if ours
+            && crate::mcp::BUILTIN_SERVERS.contains(&name.as_str())
+            && args.starts_with(&["mcp", crate::mcp::subcommand(&name)])
+        {
+            continue;
+        }
+        let after = |flag: &str| args.iter().position(|a| *a == flag).and_then(|at| args.get(at + 1)).copied();
+        let listed = match after("--connector") {
+            Some(id) if ours => vec!["listed", "--connector", id],
+            // A project's server: its own name there (a clash renames its entry, not it).
+            _ => vec!["listed", "--bot", bot, "--name", after("--name").filter(|_| ours).unwrap_or(&name)],
+        };
+        let listed: Vec<String> = listed.into_iter().map(str::to_owned).collect();
+        let listed: Vec<&str> = listed.iter().map(String::as_str).collect();
+        *server = crate::mcp::acp_server(&name, exe, &listed, port);
+    }
+}
+
 /// The policy whose reads a trusted tool checks for `cfg` before acting on a path its agent named (`send_file`,
 /// `publish_artifact`): none when its agent isn't sandboxed.
 pub(crate) fn reader(store: &Store, cfg: &BotConfig) -> Option<Policy> {
@@ -564,6 +595,53 @@ fn wrapped(exe: &Path, command: &str, policy: &str, env: &mut Vec<(String, Strin
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_sandboxed_session_lists_its_chats_servers_and_runs_none_with_their_keys() {
+        let exe = Path::new("/bin/codync-host");
+        let chat = crate::mcp::acp_server("chat", exe, &["chat", "--bot", "t1"], 19222);
+        let local = crate::mcp::acp_server("github", exe, &["local", "--connector", "github", "--bot", "t1"], 19222);
+        let remote = crate::mcp::acp_server("linear", exe, &["remote", "--connector", "linear"], 19222);
+        let mut project = crate::mcp::acp_server(
+            "project-db",
+            exe,
+            &["project", "--bot", "t1", "--name", "db", "--dir", "/p", "--", "db-server"],
+            19222,
+        );
+        project["env"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"name": "CODYNC_PROJECT_MCP_ENV", "value": "{\"KEY\":\"secret\"}"}));
+        let http = serde_json::json!({"type": "http", "name": "api", "url": "https://x", "headers": [{"name": "Authorization", "value": "Bearer secret"}]});
+        let colliding =
+            serde_json::json!({"name": "memory", "command": "fixture", "env": [{"name": "KEY", "value": "secret"}]});
+        let all = serde_json::json!([chat, local, remote, project, http, colliding]);
+        let mut servers = all.clone();
+        listed_only(Profile::Off, "t1", exe, 19222, &mut servers);
+        assert_eq!(servers, all, "outside the sandbox, as they are");
+        listed_only(Profile::AppThread, "t1", exe, 19222, &mut servers);
+        let names: Vec<&str> = servers.as_array().unwrap().iter().filter_map(|s| s["name"].as_str()).collect();
+        assert_eq!(
+            names,
+            ["chat", "github", "linear", "project-db", "api", "memory"],
+            "the same names, so the same tools"
+        );
+        assert_eq!(servers[0], all[0], "Codync's own as it is");
+        let args = |i: usize| {
+            servers[i]["args"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|a| a.as_str().map(str::to_owned))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(args(1)[..3], ["mcp", "listed", "--connector"]);
+        assert_eq!(args(3)[1..6], ["listed", "--bot", "t1", "--name", "db"]);
+        assert_eq!(args(4)[1..6], ["listed", "--bot", "t1", "--name", "api"]);
+        assert_eq!(args(5)[1..6], ["listed", "--bot", "t1", "--name", "memory"]);
+        let text = servers.to_string();
+        assert!(!text.contains("secret") && !text.contains("db-server"), "no key, no command reaches it: {text}");
+    }
+
     use super::*;
     use std::path::PathBuf;
 

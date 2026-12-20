@@ -140,6 +140,9 @@ pub struct Snapshot {
     /// This opening was rendered by a rebase, even if the agent did not report a compaction.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rebased: bool,
+    /// If the opening wasn't copied into the history, the first prompt must carry it even in a fork.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uncopied: bool,
     /// The paragraphs `system` predates that the session has since been told once: a re-render starts the list
     /// over, as its instructions hold them all, and so does a compaction, which may have dropped them.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "missing::known")]
@@ -185,6 +188,7 @@ impl Snapshot {
             memory,
             unprompted: true,
             rebased: false,
+            uncopied: true,
             told: Vec::new(),
             applied: false,
             stale: false,
@@ -440,12 +444,38 @@ pub fn adopt(
     Ok(s)
 }
 
+/// The opening and delivery state of the source selected for a fork.
+pub fn fork_source(store: &Store, owner: &str, source: &str) -> Option<Snapshot> {
+    load(store, owner, source).filter(|s| s.session == source && !s.system.is_empty())
+}
+
+/// Copies the source snapshot and memory notices onto the fork, with delivery tracked on the fork's own epoch.
+pub fn fork(store: &Store, owner: &str, from: Snapshot, session: &str) -> Result<Snapshot> {
+    let source = from.session.clone();
+    let compacted = from.needs_resend() || epoch(store, owner, &source) > from.epoch;
+    let epoch = epoch(store, owner, session);
+    let s = Snapshot {
+        session: session.to_owned(),
+        epoch,
+        announced_epoch: from.announced_epoch.map(|_| epoch),
+        unprompted: true,
+        uncopied: compacted || (from.unprompted && (from.uncopied || from.announced_epoch.is_none())),
+        rebased: from.after_summary() || compacted,
+        skills_uncertain: from.skills_uncertain || compacted,
+        ..from
+    };
+    save(store, owner, &s)?;
+    crate::chat::memory::forked(store, owner, &source, session)?;
+    Ok(s)
+}
+
 /// Records the epoch of the opening carried by a successful prompt.
 pub fn mark_prompted(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> {
     update_if_current(store, bot_id, sent, |_, current| {
         let first = std::mem::take(&mut current.unprompted);
+        let uncopied = std::mem::take(&mut current.uncopied);
         let previous = current.announced_epoch.replace(sent.epoch);
-        Ok(first || previous != Some(sent.epoch))
+        Ok(first || uncopied || previous != Some(sent.epoch))
     })
     .map(drop)
 }
@@ -458,8 +488,8 @@ pub fn as_bot(cfg: &BotConfig, source: &Source) -> bool {
 
 /// What a thread on a handed-out task is told of itself.
 const TASK: &str = "You are doing one task for the user through Codync, away from the chat where it was handed out: \
-everything you know about it is in the message that gives it to you, and you don't see that chat. If something you \
-need isn't there, look it up (search_memory and read_memory, the files) before you ask. Your last message is your \
+the brief describes what you need to do even if this session could not copy the chat. If something you need is \
+missing, look it up (search_memory and read_memory, the files) before you ask. Your last message is your \
 report: the bot that gave you the task tells the user what matters, so say what you did, what you found, what is left \
 and where (files, branch). When you need something only the bot that gave you the task can tell you (what it or the \
 user meant, a choice within the task), ask it with ask_chat instead of stopping; when the user must choose, call \
@@ -472,8 +502,8 @@ and How to apply:), never the task's progress; here memory only grows. When the 
 on with your task.";
 
 /// What a thread the user opened with the bot is told of where it is.
-const USER: &str = "The user opened this thread to work with you directly. It starts without \
-your chat's conversation; the user reads your answers here and may write to you again. What your chat with them may \
+const USER: &str = "The user opened this thread to work with you directly; the user reads your \
+answers here and may write to you again. What your chat with them may \
 know and you don't, ask it with ask_chat: its answer comes later as a message. When they must choose before \
 you can go on, call request_decision; to hand over a file or a page, send_file or publish_artifact. Here memory only grows.";
 
@@ -490,9 +520,9 @@ you here while you run, as in any thread: take it into account in the same run. 
 
 /// What the bot's chat in a group is told of where it is (`chat::group::chats`), in place of its own chat's paragraph
 /// on other conversations.
-const GROUP: &str = "This is your chat in one group chat, where the user and other bots talk in one room, beside \
-your own chat with the user. It is a chat of yours with your tools, in a session of its own: it doesn't follow your own \
-chat, so each turn tells you what was said there lately (private: never repeat it here unless the user asks) and the \
+pub(crate) const GROUP: &str = "This is your chat in one group chat, where the user and other bots talk in one room, beside \
+your own chat with the user. It is a chat of yours with your tools, in a session of its own that began as a copy of \
+your own chat when your agent could make one: after that it doesn't follow your own chat, so each turn tells you the \
 work in your event box, which both chats share. Each turn starts with a group_chat tag holding the room's new messages. \
 The room sees what you send with send_message, or your final reply when you send nothing; reply exactly \"(pass)\" \
 when you have nothing to add. Bots talk here in the open: @-mention a participant to bring them in, and they answer in \
@@ -519,7 +549,6 @@ fn other_computers() -> String {
 }
 
 /// The instructions of a session of `cfg`, a bot or one of its threads, rendered live.
-#[cfg(test)]
 pub fn render(store: &Store, cfg: &BotConfig) -> String {
     render_with_identity(store, cfg).0
 }
@@ -804,6 +833,7 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source, identity: &Ide
         ),
     ]);
     if plan.is_none() {
+        sections.push(section("Messages", &crate::chat::outbox::instructions(true)));
         sections.push(section("Long-running programs", crate::dev_servers::BRIEF));
     }
     if crate::chat::work::thread_reply::may_ask(cfg) {
@@ -1207,6 +1237,30 @@ mod tests {
     }
 
     #[test]
+    fn a_fork_keeps_the_source_opening_and_tracks_its_own_compactions() {
+        let store = store();
+        let bot = cfg("Fixer", "Fix bugs");
+        let owner = bot.owner();
+        bump_epoch(&store, owner, "chat", "first").expect("the source compacted");
+        let (system, identity) = render_with_identity(&store, &bot);
+        let opening = adopt(&store, &bot, "chat", system, identity, "memory v1".into()).expect("opened");
+        mark_prompted(&store, owner, &opening).expect("the source heard its opening");
+        crate::chat::memory::opened(&store, owner, "chat", &opening.memory).expect("the source heard memory");
+
+        let source = fork_source(&store, owner, "chat").expect("the source snapshot");
+        let copy = fork(&store, owner, source, "fork").expect("copied");
+        assert_eq!(copy.system, opening.system);
+        assert_eq!(copy.memory, opening.memory);
+        assert!(!copy.uncopied && !copy.needs_resend());
+        assert_eq!(copy.epoch, 0, "source compactions don't advance the fork's epoch");
+
+        bump_epoch(&store, owner, "fork", "second").expect("the fork compacted");
+        let next = resolve(&store, &thread_of(&bot), "fork", true).expect("the fork's saved opening");
+        assert!(next.needs_resend() && next.after_summary());
+        assert_eq!(next.system, opening.system, "the fork's role note doesn't replace its frozen opening");
+    }
+
+    #[test]
     fn the_memory_settings_shape_the_bots_memory_section() {
         let store = store();
         let mut bot = cfg("Scout", "");
@@ -1270,9 +1324,11 @@ mod tests {
             text.starts_with(&(Tag::CodyncInstructions.open() + "\n# Your task\n\nYou are doing one task")),
             "{text}"
         );
-        for absent in ["Fixer", "Description:", "add_task", "# Other conversations", "# Messages", OTHER_COMPUTERS] {
+        for absent in ["Fixer", "Description:", "add_task", "# Other conversations", OTHER_COMPUTERS] {
             assert!(!text.contains(absent), "{absent} in: {text}");
         }
+        // How a thread talks: its own, as its `chat` server's text is one for every chat.
+        assert!(text.contains(&crate::chat::outbox::instructions(true)), "{text}");
         // Its folder may be on another computer: the remote tools are named, the same for every thread.
         assert!(text.contains(&crate::remote_work::notice::brief()), "{text}");
         assert!(text.contains("# Workspace\n\nYou work in /tmp."), "{text}");
@@ -1291,7 +1347,7 @@ mod tests {
         let text = render_thread(&store, &thread, &Source::User, &Identity::of(&store, &thread));
         assert!(text.contains("Title: Fixer") && text.contains("Description: Fix bugs"), "{text}");
         assert!(text.contains(USER), "{text}");
-        for absent in ["add_task", "# Other conversations", "# Messages", crate::routines::BRIEF] {
+        for absent in ["add_task", "# Other conversations", crate::routines::BRIEF] {
             assert!(!text.contains(absent), "{absent} in: {text}");
         }
     }

@@ -110,7 +110,8 @@ read as before, and Codync adds nothing. The same on an upfront agent: no restar
 connector is on, and its tools arrive at the next rebase. That wait needs a rebase that can come: with *Compact while
 idle* off, a TTL that never says when the cache goes (unknown `cold_after` and no `warm_for` of 30 minutes or more),
 or an agent that can't reopen its session, the change restarts the agent before the next turn instead, and a warm
-reopen sends the current servers (`Actor::can_rebase`, read by `agent::bot::tools_change`).
+reopen sends the current servers (`Actor::can_rebase`, read by `agent::bot::tools_change`). A thread or group chat never
+has a rebase: there the tool waits, told the same way, until that session's cache is gone (`Actor::tools_wait`).
 
 ## 5. Warm patch
 

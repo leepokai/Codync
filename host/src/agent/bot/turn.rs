@@ -56,14 +56,19 @@ impl Actor {
         for first in [self.relay.carried.take(), self.handoff.take()].into_iter().flatten() {
             prompt = format!("{first}\n\n{prompt}");
         }
-        if snapshot.unprompted
-            && let Some(note) = self.fork_note(sid)
-        {
+        // A compaction may have dropped the fork's note. The persisted snapshot epoch handles its profile.
+        let note_due = self.fork_note_due(sid);
+        let fork_note = if snapshot.unprompted || note_due.is_some() { self.fork_note(sid).await? } else { None };
+        self.turn_told.extend(note_due.map(|due| (due, String::new())));
+        // A fork's copied history holds its source's profile, and the memory notices that session heard
+        // (`context::fork`): only where it now is is news, unless its source had yet to send them (`uncopied`).
+        let forked = snapshot.unprompted && !snapshot.uncopied && fork_note.is_some();
+        if let Some(note) = fork_note {
             prompt = format!("{note}\n\n{prompt}");
         }
         // A compaction may have dropped the profile the session's first message carried.
         let resend = instructions == Instructions::FirstMessage && snapshot.needs_resend();
-        if snapshot.unprompted || resend {
+        if (snapshot.unprompted && !forked) || resend {
             // The instructions reaching the agent now hold memory as it was when they were rendered.
             memory::opened(&self.hub.store, self.cfg.owner(), sid, &snapshot.memory)?;
         }
@@ -82,7 +87,7 @@ impl Actor {
         // What it may do on the other computers, and the connectors it has, changed since it was told: said first,
         // never by rewriting its instructions or its tools.
         let computers = crate::remote_work::notice::due(&self.hub, &self.cfg, sid);
-        let connectors = crate::market::told::due(&self.hub.store, &self.cfg.id, sid, self.connectors_enabled());
+        let connectors = crate::market::told::due(&self.hub.store, &self.cfg.id, sid, &self.connectors_enabled());
         let remote_rules = crate::remote_work::folder::instructions_due(&self.hub, &self.cfg, sid).await;
         let dues =
             [(Some(PatchKind::Computers), computers), (Some(PatchKind::Connectors), connectors), (None, remote_rules)];
@@ -100,7 +105,7 @@ impl Actor {
         let resend_system_update = instructions == Instructions::SystemPrompt && snapshot.needs_resend();
         let resend_claude_task_skills = instructions == Instructions::ClaudeMeta && !as_bot && snapshot.needs_resend();
         let mut resend_skills = resend_system_update || resend_claude_task_skills;
-        if instructions == Instructions::FirstMessage && (snapshot.unprompted || resend) {
+        if instructions == Instructions::FirstMessage && ((snapshot.unprompted && !forked) || resend) {
             let previously_announced = snapshot.announced.clone();
             let intro = if as_bot {
                 snapshot.announced = snapshot.system_identity.clone();

@@ -75,7 +75,9 @@ pub use thread::{
 };
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
-pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
+#[cfg(test)]
+pub use tools::thread_may;
+pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, tools};
 pub use watch::Stuck;
 pub use worktree::{
     Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
@@ -836,13 +838,8 @@ pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
 }
 
 fn report_message(why: SettleWhy, carried: codync_network::Access) -> Value {
-    let (said, told) = prompts::settle(why);
-    let mut data = json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told});
-    if carried.is_ceiling() {
-        level::stamp(&mut data, carried);
-        data[level::CARRIED] = true.into();
-    }
-    data
+    let hold = crate::chat::team::Hold { carried, ..crate::chat::team::Hold::FREE };
+    host_message(hold, prompts::settle(why))
 }
 
 fn queued_report(why: SettleWhy, task: &Task, carried: codync_network::Access) -> Value {
@@ -872,6 +869,19 @@ fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy, carried: cody
         return false;
     }
     true
+}
+
+/// The host's message to a thread (as it shows it, then as the agent hears it), with its saved hold.
+fn host_message(hold: crate::chat::team::Hold, (said, told): (String, String)) -> Value {
+    let mut data = json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told});
+    level::stamp_hold(&mut data, hold);
+    data
+}
+
+/// The host's request that thread `cfg` go on with the turn its agent began by itself, which no agent could answer
+/// now: kept while the turn runs, whose level it carries, and posted once one can (`agent::fallback::resend`).
+pub fn go_on_request(hub: &Hub, cfg: &BotConfig) -> Value {
+    host_message(hub.ceilings.held(&cfg.id), prompts::go_on())
 }
 
 /// `thread_settled`: what came of the host's request for thread `cfg`'s report (`action`: `asked`, `reported`,
@@ -1267,14 +1277,15 @@ fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
     let (resumed, idle, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
         let recheck = worktree::recheck(tasks);
         // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
-        // the background, which the task waits on), or waits on for another bot's answer (`team::restart`); when it
-        // won't, nothing of the thread runs.
+        // the background, which the task waits on), or waits on for another bot's answer (`team::restart`) or for a
+        // limit or the network (`fallback::resend`, armed again after this); when it won't, nothing of the thread runs.
         let working = tasks.iter().filter(|i| i.status == Status::Working && i.thread.is_some());
         let (resumed, cut_off): (Vec<&Task>, Vec<&Task>) = working.partition(|i| {
             let thread = i.thread.as_deref().unwrap_or_default();
             asked.contains(&i.id)
                 || crate::agent::bot::resumable(&hub.store, thread)
                 || crate::agent::shim::left_running(&hub.store, thread)
+                || crate::agent::fallback::resend::waits(&hub.store, thread)
         });
         let threads = |of: Vec<&Task>| of.into_iter().filter_map(|i| i.thread.clone()).collect::<Vec<_>>();
         let (resumed, cut_off) = (threads(resumed), threads(cut_off));
@@ -1324,7 +1335,10 @@ fn ask_again(hub: &Arc<Hub>, bot: &str, cfg: &BotConfig) {
         let mut tasks = tasks::load(&hub.store, bot);
         let Some(task) = tasks::of_thread_mut(&mut tasks, &cfg.id) else { return Ok(()) };
         let Some(settling) = task.settling else { return Ok(()) };
-        if crate::agent::bot::resumable(&hub.store, &cfg.id) || thread::unheard(&hub.store, &cfg.id) {
+        if crate::agent::bot::resumable(&hub.store, &cfg.id)
+            || thread::unheard(&hub.store, &cfg.id)
+            || crate::agent::fallback::resend::waits(&hub.store, &cfg.id)
+        {
             return Ok(());
         }
         let carried = crate::access::stricter(

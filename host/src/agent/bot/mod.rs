@@ -218,6 +218,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         heard: Instant::now(),
         exit_tail: None,
         agent_error: None,
+        tools_missing: None,
         agent_text: String::new(),
         pending_limit_notice: None,
         last_chunk_unrecognized_limit: false,
@@ -676,6 +677,9 @@ struct Actor {
     /// The error the agent said its turn ended in while answering it as a success (pi, `codync_agent::pi::turn_result`).
     #[handoff(derived = "set and read as a prompt is answered, which ends the turn before a hand-over")]
     agent_error: Option<String>,
+    /// Why pi runs without Codync's tools, as the chat was last told (`tools_missing`).
+    #[handoff(derived = "told again at most once after a take-over")]
+    tools_missing: Option<codync_agent::pi::ToolsMissing>,
     /// The opening of the text the agent streamed this turn (`updates::AGENT_TEXT_KEPT`), so a refusal that opens
     /// with a limit notice can be told from a real one.
     #[handoff(durable)]
@@ -1271,6 +1275,7 @@ for line in sys.stdin:
             heard: std::time::Instant::now(),
             exit_tail: None,
             agent_error: None,
+            tools_missing: None,
             agent_text: String::new(),
             pending_limit_notice: None,
             last_chunk_unrecognized_limit: false,

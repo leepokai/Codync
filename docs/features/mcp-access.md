@@ -65,8 +65,9 @@ bots are in reach, and the answer comes back to the thread, not to the app's inb
 
 **The sandbox.** A thread an app starts below Allow runs in the OS sandbox ([Codync sandbox](codync-sandbox.md),
 `sandbox::Profile::AppThread`): its folder (and its repository's `.git`, where its commits go) writable, what git,
-editors and agents run later locked in it, Codync's data folder and the user's credentials hidden. Its Codync servers (`chat`,
-`memory`, `computer`, `workflows`, and `team` for `list_bots` and `message_bot`; no connectors, `composio`, `manage` or `routines`) call the host with a
+editors and agents run later locked in it, Codync's data folder and the user's credentials hidden. It lists its chat's servers, as the fork of that chat it is
+([append-only](../architecture/prompt-format.md#append-only)): a connector or a project's server there answers with the
+listing the chat got and never runs in the sandbox. Its Codync servers call the host with a
 token of their own (`CODYNC_TOKEN`, kind `app`), which the host takes only for those servers' methods and always as
 that thread (`api::http`, `scoped`), so the thread's ceiling holds every call it makes. Where the sandbox can't hold
 it (`sandbox::unavailable_in`: no sandbox on this computer, a folder it can't hold, an agent with a `sandbox_gap`; on

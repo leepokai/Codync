@@ -106,6 +106,8 @@ pub enum Event {
     /// A host without a saved ACP registry couldn't download it: `outcome` `failed` at the first try, `recovered` when
     /// a later one got it (`codync_agent::registry::FirstDownload`). Before 2.64.3 the next try was a day later.
     AgentRegistryMissing,
+    /// An agent runs with none of Codync's tools, and the chat said so (`codync_agent::pi::ToolsMissing`).
+    AgentToolsMissing,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
@@ -312,9 +314,10 @@ pub enum Event {
     ConversationRoundsLimited,
     /// The user wrote in two bots' conversation.
     ConversationMessaged,
-    /// A bot's session in a two-bot conversation opened (`start`: [`ConversationStart`](super::ConversationStart),
+    /// A session that may begin as a fork opened: a conversation's, a room's or a thread's (`kind`:
+    /// [`SessionKind`](super::SessionKind); `start`: [`SessionStart`](super::SessionStart),
     /// `agent`).
-    ConversationSessionStarted,
+    SessionStarted,
     /// A conversation between two sides opened (`kind`: `bot_bot`; `other`: `local`, `computer`, `app`, `session`,
     /// `cloud`; `level`: what its first side session runs at) (`team::conversation::between`).
     ConversationStarted,
@@ -803,6 +806,7 @@ impl Event {
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::AgentSkillsUnread => "agent_skills_unread",
             Self::AgentRegistryMissing => "agent_registry_missing",
+            Self::AgentToolsMissing => "agent_tools_missing",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
             Self::CommandBubbleUnresolved => "command_bubble_unresolved",
@@ -899,7 +903,7 @@ impl Event {
             Self::BotRequestStoppedStarting => "bot_request_stopped_starting",
             Self::ConversationRoundsLimited => "conversation_rounds_limited",
             Self::ConversationMessaged => "conversation_messaged",
-            Self::ConversationSessionStarted => "conversation_session_started",
+            Self::SessionStarted => "session_started",
             Self::ConversationStarted => "conversation_started",
             Self::ConversationTurn => "conversation_turn",
             Self::ConversationSettled => "conversation_settled",

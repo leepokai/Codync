@@ -10,7 +10,7 @@ task's report comes back as the bot's own message. A run of one of the bot's rou
 | | The chat | A thread |
 |---|---|---|
 | The agent working in it ([names](../architecture/file-structure.md#names)) | The coordinator | A worker |
-| Session | The bot's main one | Its own, new, told its task and nothing of the chat ([how it begins](#how-a-threads-session-begins)) |
+| Session | The bot's main one | Its own, usually copied from the chat, then told its task ([how it begins](#how-a-threads-session-begins)) |
 | Agent process | The bot's | Its own |
 | Transcript | The chat | Its own, read from the task's details |
 | Who talks to it | The user | It gets tasks, one at a time; the user may write to the [thread](#talking-to-a-thread) of the bot's own task |
@@ -432,29 +432,46 @@ tool call where the agent can). Refused: a plan thread (`read_only`; its footer 
 
 ## How a thread's session begins
 
-Every thread starts in a session of its own (`session/new`), never a fork of the chat's, and is told nothing of the
-chat: the chat may have talked about many things the task has nothing to do with, so the brief is where what the task
-needs is written (`work::BRIEF` and `add_task`'s `brief` say so). What its instructions hold depends on where its
-task came from (`chat::context::render_thread`, by the task's `Source`):
+A thread's session is a fork of its bot's chat (`session/fork`, `Actor::conversation_start`): it knows what the chat
+knows, and its first turn reads that history from the prompt cache ([append-only](../architecture/prompt-format.md#append-only)).
+The user decided this on 2026-12-19, over the earlier rule that a thread starts from its brief alone: a thread
+without the chat's context spends more tokens finding out what the chat already knew. The brief still says what the
+task needs (`work::BRIEF`): the chat may have talked about many things the task has nothing to do with.
 
-| Task from | Told who the bot is | Told where it is | Servers besides `chat`, `memory`, connectors, `workflows` |
-| --- | --- | --- | --- |
-| The bot (`add_task`) | No: the task alone (`context::TASK`); memory is looked up with the `memory` server | Its folder; its last message is its report | none |
-| The user (`startThread`) | Yes: name, description, memory opening | Away from the chat; the user reads it here | none |
-| A routine's run | Yes | Running a routine; its reply is the run's result | `routines`, `team` |
+The fork keeps the chat's instructions and tools to the byte. What the thread is comes as the first message after
+the copied history: a `codync_note kind="forked_chat"` saying it is a thread now, then its own instructions
+(`chat::context::render_thread`, by the task's `Source`), then its task's message. That note comes again after a
+compaction.
 
-Whatever its task, a thread also gets `computer` when its bot has computer use and `manage` when it has Manage the
-team, as the chat does.
+A thread starts a new session instead, told its own instructions as its system prompt (or `<bot_profile>`), when:
+it runs another agent, model or login than the chat ([Thread settings](#thread-settings)); its agent can't fork or runs a fallback; the
+chat has no session yet; or the agent refused the fork. The `session_started` event (`kind: thread`) says which.
+
+What its own instructions hold depends on where its task came from:
+
+| Task from | Told who the bot is | Told where it is |
+| --- | --- | --- |
+| The bot (`add_task`) | No: the task alone (`context::TASK`); memory is looked up with the `memory` server | Its folder; its last message is its report |
+| The user (`startThread`) | Yes: name, description, memory opening | Away from the chat; the user reads it here |
+| A routine's run | Yes | Running a routine; its reply is the run's result |
 
 Every thread is also told it runs inside Codync, that Codync's instructions are defaults the user's own settings
-and instructions outrank where they conflict (`context::PRECEDENCE`, as the bot's sessions are), its folder (the bot's, a project, or a worktree Codync made), how
-dev servers work, the bot's skills and the compaction keep-list. None hears the chat's own paragraphs (Messages,
-Other conversations, `routines::BRIEF` outside a run or request, `work::BRIEF`). A thread's `chat` server lists only
-what a thread may call: `ask_chat`, its own [`tell_thread` and `work_status`](#threads-talking-to-each-other), `request_decision`, `send_file`, artifacts and dev servers; not `send_message` (its last
-message is its report), `react`, `save_skill`, the box's other tools, the profile's or the fallbacks' (`mcp::chat_tools`, `work::chat_only`;
-a call to one is still refused, and counted as `thread_tool_refused`). Its instructions are kept with its bot's
-sessions (`context::resolve` keys by `BotConfig::owner`), and a profile update is announced only to a thread that was
-told who the bot is. A task handed out by a bot hears changes to its enabled skills on its next message.
+and instructions outrank where they conflict (`context::PRECEDENCE`), its folder (the bot's, a project, or a
+worktree Codync made), how it talks (Messages: `outbox::instructions(true)`), how dev servers work, the bot's skills
+and the compaction keep-list.
+
+**Tools.** A thread gets its bot's chat's servers and tools, the same list (`Actor::home`, `mcp::chat_tools`): one
+list for every chat of the bot's, so a fork's is its source's. The host refuses at the call what a thread may not do
+there, and says so: `send_message` (its last message is its report), `react`, `save_skill`, the box's other tools,
+the profile's and the fallbacks' (`work::chat_only`, counted as `thread_tool_refused`); `routines` outside a routine's
+run, and `team` beyond asking another bot, on its bot's own work (`work::acting_as`). `tell_thread` and `work_status`
+are its own there ([threads talking to each other](#threads-talking-to-each-other)), and `ask_chat` is a thread's
+(the chat's call is refused). A plan thread and an outside app's sandboxed thread list them too: in Codync's sandbox
+the host refuses what they may not do (a plan thread reads and plans; an app's thread has what its app was given),
+and a connector or a project's server answers there with the listing the chat got, never running in the sandbox
+([append-only](../architecture/prompt-format.md#append-only)).
+Its instructions are kept with its bot's sessions (`context::resolve` keys by `BotConfig::owner`), and a profile
+update is announced only to a thread that was told who the bot is. A task handed out by a bot hears changes to its enabled skills on its next message.
 
 A thread's message for a task says what it is, gives the brief, the user's own words and what they said since, and
 how its words reach the user (`prompts::task_prompt`). A task that follows another is the thread's next message in
@@ -505,8 +522,9 @@ also checks, as a fact, never from the message's wording (`Actor::left_running`,
 - otherwise, a process the agent runs detached, in a session of its own (`background_work`), that wasn't there when the task's
   round began (`Actor::detached_before`, noted as its first turn starts and kept while the task goes on with what a
   turn left running), where nothing listens: a server left listening is meant to stay and shows among the bot's
-  [dev servers](dev-servers.md). Unsure counts as nothing, so no task waits on a guess; Windows can't tell (no
-  sessions there), so it never waits on a process.
+  [dev servers](dev-servers.md). A session that only runs Codync's MCP servers, behind a helper process the agent
+  started them with (Freehand), is the agent's own and doesn't count (`wraps_codyncs_server`). Unsure counts as
+  nothing, so no task waits on a guess; Windows can't tell (no sessions there), so it never waits on a process.
 
 Either way the task stays working (`Outcome::Waiting`, `work::finished`) in the [`background` phase](#phases-and-whose-move-it-is):
 its last message is kept as progress (`Task::progress`), no report goes out, and the agent and its session stay as
@@ -602,7 +620,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   explicitly by other sessions stay in effect while the session reopens, and live work can keep a failed reopen
   from stopping the agent.
 - Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
-  (listed work met a `session/load`; should stay at zero); `other` for
+  (listed work met a `session/load`; should stay at zero), `gave_up` (still ran after 4 hours); `other` for
   what a turn left running detached) and `thread_agent_turn` (`agent`, `afterEnd`: its task had already ended, a
   progress line taken as the report; `endedBy`: how that task ended, `done`, `stopped` or `failed_<failure>`).
 
@@ -673,7 +691,10 @@ computer's, so the chat and every thread skip a resting login together.
   thread's model](#a-threads-model)). A thread takes it when it starts; a change reaches its threads at once
   (`work::bot_changed`, from `Hub::update_bot`), for their next agent, each keeping its head.
 - **Every agent resting for a limit**: with *Resend when the limit resets* on, the task waits, needing the user, until
-  the first rest ends, then its messages go out again in the same thread (`fallback::resend`); its row reads `wait:
+  the first rest ends, then its messages go out again in the same thread (`fallback::resend`). A turn the agent began
+  by itself, about work it ran in the background, has no message: the host asks the thread to go on with it then
+  (`work::go_on_request`, held to the level that turn was). A host restart keeps the thread and its wait
+  (`work::restore`). Its row reads `wait:
   {kind: "limitReset", at}` (`dispatch::Wait::LimitReset`, also in the bot's `work_status`) and its transcript the
   notice with Cancel (`cancelResend {botId, taskId}` stops the task). Stopping the task otherwise lets the resend go too,
   and one whose task ended by then never goes out.
@@ -966,8 +987,8 @@ and the bot doesn't see it (its box summary, `work_status` and `recall_task` lea
 and `tell_thread` refuse it, `users`). A [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) is
 the exception: it is the user's too, but it opens from the bot's chat, so the bot sees and talks to it
 (`Task::seen_by_bot`). Its thread opens with that message as the
-user's own (no `from: "host"`), in a new session that is told it is a thread the user opened and who the bot is, and
-gets nothing of the chat. It is the bot's own work for the user everywhere else: it takes messages ([talking to a
+user's own (no `from: "host"`), after its thread instructions and any history the new session copied from the chat
+([how it begins](#how-a-threads-session-begins)). It is the bot's own work for the user everywhere else: it takes messages ([talking to a
 thread](#talking-to-a-thread)), can be steered, stopped and tried again, and on the wire it has no `source`. **Its
 result takes no turn of the bot's**: the user reads it in the thread. Only a bot starts one (not a group, not a
 thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host that has the method.
@@ -997,8 +1018,8 @@ worktree there by the same rule as in the bot's.
 
 A run of one of the bot's routines is a task in the bot's box (`sources.rs`), so the chat stays free while it works
 and it waits for a free thread under `maxThreads` like anything else. Its task's `source` is `routine` with the
-routine's id. It starts, like every task, in a new session that knows nothing of the chat; it is told who the bot is
-([how a thread's session begins](#how-a-threads-session-begins)) and the routine's own prompt, not a task's brief, and
+routine's id. It usually forks the bot's chat ([how a thread's session begins](#how-a-threads-session-begins)) and
+gets the routine's own prompt, not a task's brief, and
 **its result takes no turn of the bot's**: when a thread takes it, the run begins as it did in the chat (the latest
 instruction and progress note, the `Routine · <name>` line). Its last message is posted in the chat as the bot's
 message, in the turn that line took, and the run's outcome is saved: the alert, `(pass)`, the failure line, the retries
@@ -1692,7 +1713,7 @@ turn with no turn of the bot's, `(pass)`, its progress note, the refusals of a r
 run, try again, never giving way, an agent that can't start, a host restart mid-run; a task added while answering
 another bot reporting to their conversation and answering the request; a
 thread's choice card answered by a press, and by the user's message in its thread but not in the chat, ended by stopping its task and not by the chat's
-Stop, its file and artifact in the chat and kept with the bot; a run that never sees the chat; a thread's `edit_memory` adding and refused a removal while the user's own turn runs in the chat; a thread
+Stop, its file and artifact in the chat and kept with the bot; a run that starts as a fork of the chat; a thread's `edit_memory` adding and refused a removal while the user's own turn runs in the chat; a thread
 beside another in a repository working in its worktree, an untouched one removed with its branch, a touched one
 kept and named in the report, the switch off, a project folder that is no repository and a bot's own folder (a
 repository, never a worktree); a message to a working thread

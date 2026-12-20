@@ -90,18 +90,22 @@ fn chat_only(name: &str) -> bool {
         || fallbacks::TOOLS.contains(&name)
 }
 
-/// Whether `chat`'s `chat` server lists and answers tool `name`: a bot's every tool, in its own chat or a group's, a
-/// thread's none of the [`chat_only`] ones.
+/// Whether `chat`'s `chat` server answers tool `name` (listing is shared, `mcp::chat_tools`):
+/// a bot's every tool (`ask_chat` refuses a chat itself), a thread's none of the [`chat_only`] ones.
 pub fn thread_may(chat: ChatOf, name: &str) -> bool {
     use super::plan::tools::{IN_PLAN, OPEN, PLAN_ONLY};
     match chat {
         // A plan thread: its plan tools and what reads, and anything added later is refused until listed.
         ChatOf::Plan => IN_PLAN.contains(&name),
         _ if PLAN_ONLY.contains(&name) => false,
-        // The bot's chats with the user (only the lead bot's call to open a plan goes through).
-        ChatOf::Bot | ChatOf::Group => true,
+        // The bot's chat with the user (only the lead bot's call to open a plan goes through).
+        ChatOf::Bot => true,
         _ if name == OPEN => false,
-        ChatOf::Thread | ChatOf::ThreadSide => !chat_only(name),
+        // The bot's chat in a group: its own chat's tools, but for opening a plan.
+        ChatOf::Group => true,
+        ChatOf::Thread => !chat_only(name),
+        // A thread's side session answers there: it asks its chat nothing.
+        ChatOf::ThreadSide => !chat_only(name) && name != super::ask_chat::TOOL,
     }
 }
 
@@ -119,6 +123,12 @@ pub fn refuse_chat_only(hub: &Hub, bot: &str, name: &str) -> Result<()> {
     if super::plan::tools::PLAN_ONLY.contains(&name) {
         bail!("{name} works only in a plan thread");
     }
+    // Every chat lists the same tools (`mcp::chat_tools`), so the call is where it hears what isn't its.
+    if matches!(chat, ChatOf::Group | ChatOf::ThreadSide) {
+        let properties = json!({"tool": name});
+        analytics::capture(hub, Event::ThreadToolRefused, properties.as_object().cloned().unwrap_or_default());
+        bail!("{name} isn't available in this conversation: answer here, and leave it to your own chat or thread");
+    }
     refuse_in_thread(hub, bot, name)
 }
 
@@ -126,10 +136,10 @@ pub fn tools() -> Vec<Value> {
     vec![
         json!({
             "name": ADD,
-            "description": "Put long work in your event box as a task: one of your threads does it away from this chat, in a session of its own that sees nothing of this chat, and you stay free to answer the user. It starts when this turn ends and a thread is free; until then it waits its turn. Its report comes back to you later as a message by itself, so no follow-up is needed to wait for it. One task per piece of work.",
+            "description": "Put long work in your event box as a task: one of your threads does it away from this chat, in a session of its own that begins as a copy of this chat (one on a different agent starts from the brief alone), and you stay free to answer the user. It starts when this turn ends and a thread is free; until then it waits its turn. Its report comes back to you later as a message by itself, so no follow-up is needed to wait for it. One task per piece of work.",
             "inputSchema": {"type": "object", "properties": {
                 "title": {"type": "string", "description": "A few words the user sees while it works, e.g. \"Fix the login redirect\"."},
-                "brief": {"type": "string", "description": "Everything needed to do the work, standing alone (the thread sees nothing of this chat): the goal, what you already know, the user's words that matter, what done looks like (with the steps the user's own instructions require for it where they set any, like a workflow to run after a change)."},
+                "brief": {"type": "string", "description": "Everything needed to do the work, standing alone (a thread on another agent sees nothing of this chat): the goal, what you already know, the user's words that matter, what done looks like (with the steps the user's own instructions require for it where they set any, like a workflow to run after a change)."},
                 "after": {"type": "string", "description": "The id of a task that is working or waiting: this one is done after it, in the same thread, knowing what that one did. For more of the same work."},
                 "folder": {"type": "string", "description": "The full path of the folder the thread works in: one of your projects, or another folder the user named. On another of the user's computers that lets you work there, write it computer:/path (vps:/srv/app): the thread works there with the remote tools. Leave out for your default project (your own folder when you have none). With after, it works where that task does."},
                 "place": {"type": "string", "enum": ["here", "worktree"], "description": "Where in a git repository it works. here: in the folder itself, e.g. to build on what the task before it left there. worktree: in a git worktree of its own from the last commit, away from the user's checkout, e.g. when it edits code the user may be touching. Leave out for your worktree mode's choice. Your own folder never gets a worktree."},
@@ -149,9 +159,9 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": TELL,
-            "description": "Pass words on to one of your threads, in the session that does its task: what the user added about the work (\"also check the tests\"), a fact it needs, a nudge when it goes the wrong way, or the go-ahead to go on. A thread whose task waits reads them when it starts. A working one gets them once its current turn ends, before it reports; with now, at its next step instead (an agent that can't take a message mid-turn stops its current turn for them, so use now only when it should change course). One whose task is done or failed goes on from them in the same session, with what it did in mind (say it was waiting on CI, and CI is green now), and reports to you again; it needs a free thread. To start a task over, use steer_task replace. A plan thread (kind plan in work_status) takes them as a message to plan with. You never wait for an answer: a thread answers what you ask in its report, or asks you itself (ask_chat) in your conversation with it. To have the thread use one of its skills, start text with /<skill>.",
+            "description": "From your chat: pass words on to one of your threads, in the session that does its task: what the user added about the work (\"also check the tests\"), a fact it needs, a nudge when it goes the wrong way, or the go-ahead to go on. A thread whose task waits reads them when it starts. A working one gets them once its current turn ends, before it reports; with now, at its next step instead (an agent that can't take a message mid-turn stops its current turn for them, so use now only when it should change course). One whose task is done or failed goes on from them in the same session, with what it did in mind (say it was waiting on CI, and CI is green now), and reports to you again; it needs a free thread. To start a task over, use steer_task replace. A plan thread (kind plan in work_status) takes them as a message to plan with. You never wait for an answer: a thread answers what you ask in its report, or asks you itself (ask_chat) in your conversation with it. To have the thread use one of its skills, start text with /<skill>. From a thread: send a message to another working thread of your bot (work_status lists them), only when it needs it: you changed something it must follow (a function signature, a data format, a name, a repo-wide convention: say what changed, from what to what, and what it has to do, once), you need to agree on a conflict Codync told you about, or you can't go on without a fact it has. Never progress reports or the files you are working on. It answers from a copy of its session at once, without stopping its own work, and that answer comes back to you as a message: your task waits for it. Only a working thread takes it: one that waits to start or has ended refuses. Not for talking to your chat or the user (ask_chat, request_decision).",
             "inputSchema": {"type": "object", "properties": {
-                "thread": {"type": "string", "description": "The thread: the taskId of the task it works or worked on."},
+                "thread": {"type": "string", "description": "The thread: from your chat, the taskId of the task it works or worked on; from a thread, the other thread's id, from work_status or from the message it sent you."},
                 "text": {"type": "string", "description": "What to pass on, as the thread should read it."},
                 "now": {"type": "boolean", "description": "Hand it to a working thread at its next step."},
             }, "required": ["thread", "text"]},
@@ -159,7 +169,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "work_status",
-            "description": "Your event box: every task that is working or waiting, and those ended in the last day, with its status, what it does now, how long, and its result. Plan threads opened from this chat are listed too, with kind plan, the latest saved plan's planVersion and the tasks started from it (workStarted).",
+            "description": "From your chat: your event box, every task that is working or waiting, and those ended in the last day, with its status, what it does now, how long, and its result. Plan threads opened from this chat are listed too, with kind plan, the latest saved plan's planVersion and the tasks started from it (workStarted). From a thread: the other threads of your bot that are working now, one a line: id · title · branch. Only these can be sent a message (tell_thread).",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true},
         }),

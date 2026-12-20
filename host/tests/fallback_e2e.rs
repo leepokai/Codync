@@ -912,6 +912,26 @@ async fn a_turn_pi_ended_in_an_error_says_so() {
     assert!(notice["data"]["text"].as_str().unwrap().contains("upstream busy"), "{notice}");
 }
 
+/// #1313: pi runs with none of Codync's tools. The chat says so once, and the extension's words stay out of the reply.
+#[tokio::test]
+async fn a_pi_without_codyncs_tools_says_so_once() {
+    let host = Host::start().await;
+    let bot = json!({"name": "Pi", "backend": "pi", "command": agent("primary"), "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    std::fs::write(host.workspace(&bot).join("primary.toolless"), "").expect("write the test file");
+
+    host.reply(&bot, "Fix the login tests").await;
+    host.reply(&bot, "And the signup tests").await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let texts = |kind: &str| -> Vec<&str> {
+        entries.iter().filter(|e| e["kind"] == kind).filter_map(|e| e["data"]["text"].as_str()).collect()
+    };
+    assert_eq!(texts("agent"), ["primary answered", "primary answered"], "{history}");
+    let told = texts("notice").into_iter().filter(|text| text.contains("without Codync's tools")).count();
+    assert_eq!(told, 1, "{history}");
+}
+
 #[tokio::test]
 async fn a_switch_the_user_makes_carries_the_conversation_and_says_so() {
     let host = Host::start().await;

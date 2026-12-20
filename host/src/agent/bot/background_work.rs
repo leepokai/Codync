@@ -388,17 +388,22 @@ fn detached_sessions(
     sessions.sort_unstable();
     sessions.dedup();
     sessions.retain(|&sid| {
-        !watches_git(&descendants, sid, &session) && !wraps_codyncs_server(&descendants, sid, host, &session)
+        !watches_git(&descendants, sid, &session) && !wraps_codyncs_server(&descendants, sid, &codync, &session)
     });
     Some(sessions)
 }
 
 /// Whether session `sid` is there only to run Codync's MCP servers: everything in it is one of them, what they start, or
 /// a helper that started them (Freehand runs each MCP server under a Python process leading a session of its own, #1288).
-/// A shell is no helper: the agent's shell tool runs commands under one, Codync's own CLI included.
+/// A shell is no helper: the agent's shell tool runs commands under one, Codync's own CLI included. `codync`: whether a
+/// process is one of those servers or runs under one.
 #[cfg(any(unix, test))]
-fn wraps_codyncs_server(tree: &[JobProcess], sid: i32, host: &str, session: impl Fn(u32) -> Option<i32>) -> bool {
-    let codync = process::under_program(tree, host);
+fn wraps_codyncs_server(
+    tree: &[JobProcess],
+    sid: i32,
+    codync: impl Fn(&JobProcess) -> bool,
+    session: impl Fn(u32) -> Option<i32>,
+) -> bool {
     let starts_codync = |p: &JobProcess| process::descendants(tree, p.pid).iter().any(&codync);
     tree.iter()
         .filter(|p| session(p.pid) == Some(sid) && !codync(p))

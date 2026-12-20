@@ -3,7 +3,8 @@
 //! `PI_ACP_PI_COMMAND`, so [`env`] points it at a launcher that starts pi with an extension of the app's: it
 //! registers the servers it finds in `<APP>_PI_MCP_SERVERS` (`pi.registerMcpServer`, pi 0.99 or later), and says
 //! the error pi ended a turn in as a notification, which [`turn_error_text`] and [`turn_result`] turn back into a
-//! failed turn. A pi that connects none of those servers says why the same way ([`tools_missing`]). `app` names the app in the files, the variable and the notice (`codync`).
+//! failed turn. A pi that connects none of those servers says why the same way ([`tools_missing`]). `app` names the
+//! app in the files, the variable and the notices (`codync`).
 // ponytail: drop the MCP registration once pi-acp passes `mcpServers` to pi itself (svkozak/pi-acp#164); the launcher
 // stays while the turn-error hook does.
 

@@ -23,7 +23,8 @@ for path in ("host/Cargo.toml", "host/Cargo.lock", "host/src/main.rs", "host/tes
              "host/crates/nope/src/a.rs", "host/README.md"):
     assert ht.filterset([path]) is None, path
 assert ht.command([]) is None
-assert ht.command(["host/src/hub.rs"])[-2:] == ["-E", "(package(codync-host) & test(/^hub::/))"]
+# A module with no test of its own selects none: that passes (nextest's default fails it), so its pass is recorded.
+assert ht.command(["host/src/hub.rs"])[-3:] == ["-E", "(package(codync-host) & test(/^hub::/))", "--no-tests=pass"]
 assert "-E" not in ht.command(["host/Cargo.toml"])
 
 # --check: a commit is pushable when it changes nothing under host/, or a recorded pass covers its host/.

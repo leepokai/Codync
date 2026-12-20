@@ -76,7 +76,9 @@ def command(paths):
         return None
     expr = filterset(paths)
     run = ["node", "../tools/temp-home.mjs", "cargo", "nextest", "run", "--workspace", "--profile", "ci"]
-    return run if expr is None else [*run, "-E", expr]
+    # A changed module with no test of its own (host/src/local_api.rs) matches nothing, which nextest fails by default
+    # (exit 4): it still builds, and passes.
+    return run if expr is None else [*run, "-E", expr, "--no-tests=pass"]
 
 
 def stamp_file():

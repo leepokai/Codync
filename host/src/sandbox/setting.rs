@@ -470,7 +470,9 @@ impl Guarded {
         if self.home.starts_with(&real) {
             bail!("{named} holds your whole home folder: pick a folder in it");
         }
-        if SYSTEM.iter().any(|system| real.starts_with(system)) {
+        // Resolved too: a canonical Windows path starts with `\\?\`, which the plain one never matches.
+        let system = |system: &&str| real.starts_with(system) || real.starts_with(super::canonical(Path::new(system)));
+        if SYSTEM.iter().any(system) {
             bail!("{named} is a system folder");
         }
         if self.private.iter().any(|private| real.starts_with(private) || private.starts_with(&real)) {

@@ -174,9 +174,7 @@ impl Proxy {
 
 /// Whether `host` (as `rules::host` gives it) is this computer by its name or address.
 fn is_here(host: &str) -> bool {
-    host == "localhost"
-        || host.ends_with(".localhost")
-        || host.parse().is_ok_and(|ip: IpAddr| ip.to_canonical().is_loopback())
+    rules::is_localhost(host) || host.parse().is_ok_and(|ip: IpAddr| ip.to_canonical().is_loopback())
 }
 
 /// What one proxy lets through.
@@ -352,8 +350,7 @@ impl Gate {
         Ok(server)
     }
 
-    /// Counts a refusal, once per domain and reason, never with the domain. What the user denied is counted as their
-    /// answer.
+    /// Counts a refusal, once per domain and reason, never with the domain.
     fn count(&self, why: Blocked, host: &str) {
         if why != Blocked::Telemetry && self.told.locked().insert((why, host.to_owned())) {
             tracing::info!(bot = %self.bot, host, ?why, "the sandbox blocked a connection");

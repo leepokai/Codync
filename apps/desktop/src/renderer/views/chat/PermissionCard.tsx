@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Entry, EntryData, FileDiff, PermissionOption } from '@shared/models'
+import type { Entry, EntryData, FileDiff, NetworkRequest, PermissionOption } from '@shared/models'
 import { Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
@@ -183,7 +183,7 @@ function GrantCard({ entry, answering, respond }: { entry: Entry; answering: str
 /** The bot's sandbox asking about a domain that isn't on its allowlist: the connection waits for the answer. */
 function NetworkCard({ entry, network, hostName, answering, respond }: {
   entry: Entry
-  network: { host: string; bot: string }
+  network: NetworkRequest
   hostName: string
   answering: string | null
   respond: (option: string | null) => void

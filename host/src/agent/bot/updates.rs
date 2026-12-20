@@ -330,11 +330,12 @@ impl Actor {
 
     /// Back to work once no card of this turn waits.
     pub(super) fn continue_when_answered(&self) {
-        let waits = !(self.perms.is_empty()
+        if self.perms.is_empty()
             && self.asked.is_empty()
             && self.action_cards.is_empty()
-            && self.network_cards.is_empty());
-        if !waits && self.turn.is_some() {
+            && self.network_cards.is_empty()
+            && self.turn.is_some()
+        {
             self.hub.set_runtime(&self.cfg.id, |r| {
                 r.status = BotStatus::Working;
                 r.activity = "Continuing…".into();

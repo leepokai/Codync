@@ -418,6 +418,12 @@ export interface BotSandbox {
 /** Anywhere, its model and a list (it asks about the rest), or its model alone. */
 export type SandboxNetwork = 'open' | 'allowlist' | 'modelOnly'
 
+/** What a network card asks: may `bot` connect to `host`. */
+export interface NetworkRequest {
+  host: string
+  bot: string
+}
+
 /** A folder a sandboxed bot may change; `refused` says why the sandbox keeps it read only all the same. */
 export interface SandboxFolder {
   path: string
@@ -740,7 +746,7 @@ export interface EntryData {
   options?: PermissionOption[]
   selected?: string
   /** permission: the bot's sandbox asks whether it may connect to this domain (`isNetworkRequest`). */
-  network?: { host: string; bot: string }
+  network?: NetworkRequest
   /** An additive notice card; older clients still display its text. Its `status` is a `DecisionStatus`. */
   decision?: boolean
   /** What the bot asks the user to choose (`request_decision`). */

@@ -1,5 +1,5 @@
 import { fill } from '../../../shared/fill.ts'
-import type { Entry, EntryData, PermissionOption } from '@shared/models'
+import type { Entry, EntryData, NetworkRequest, PermissionOption } from '@shared/models'
 
 const nativeName = (name?: string | null) => (typeof name === 'string' ? name.trim() : '')
 
@@ -27,7 +27,7 @@ export function permissionOptionLabel(o: PermissionOption, tr: (s: string) => st
 }
 
 /** Whether an approval card is the bot's sandbox asking about a domain that isn't on its allowlist. */
-export const isNetworkRequest = (data: EntryData): data is EntryData & { network: { host: string; bot: string } } => typeof data.network?.host === 'string'
+export const isNetworkRequest = (data: EntryData): data is EntryData & { network: NetworkRequest } => typeof data.network?.host === 'string'
 
 /** How a network card reads in a line; null for any other request. */
 export const networkTitle = (data: EntryData, tr: (s: string) => string): string | null =>

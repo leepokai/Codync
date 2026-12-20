@@ -26,7 +26,7 @@ pub(crate) fn checked(text: &str) -> Result<String> {
         Ok(_) => return Ok(host),
         Err(_) => {}
     }
-    if host == "localhost" || host.ends_with(".localhost") {
+    if is_localhost(&host) {
         bail!("localhost is this computer: add the port under local ports instead");
     }
     let letters = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
@@ -49,6 +49,11 @@ pub(super) fn host(name: &str) -> Option<String> {
         Host::Ipv4(ip) => Some(ip.to_string()),
         Host::Ipv6(ip) => Some(ip.to_string()),
     }
+}
+
+/// Whether `host` (from [`host`]) names this computer.
+pub(super) fn is_localhost(host: &str) -> bool {
+    host == "localhost" || host.ends_with(".localhost")
 }
 
 /// Whether `host` (from [`host`]) is one `pattern` names: [`checked`]'s, or one of an agent's own

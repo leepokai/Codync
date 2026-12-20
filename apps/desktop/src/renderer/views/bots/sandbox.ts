@@ -84,7 +84,7 @@ export function networkCaption({ network, networkUnavailable }: BotSandbox): Phr
 export const networkPicks = ({ network, networkUnavailable }: BotSandbox) => !networkUnavailable || (network ?? 'open') !== 'open'
 
 /** `list` with `item` at its end; null when it has it already. */
-export const withItem = <T,>(list: readonly T[] | undefined, item: T) => (list?.includes(item) ? null : [...(list ?? []), item])
+export const withItem = <T,>(list: readonly T[], item: T) => (list.includes(item) ? null : [...list, item])
 
 /** A typed port the host takes (1024 to 65535); null for anything else. */
 export function typedPort(text: string): number | null {

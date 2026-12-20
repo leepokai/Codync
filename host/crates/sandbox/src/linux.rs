@@ -18,10 +18,10 @@ use landlock::{
 };
 
 use crate::policy::{Network, Policy};
+use crate::{Error, Support};
 
 /// Why a tree under Landlock can't be held to some ports: its rules name a port, never an address, and no UDP.
 pub(crate) const LANDLOCK_PORTS: &str = "limiting the network needs bubblewrap (`sudo apt install bubblewrap`)";
-use crate::{Error, Support};
 
 /// The newest Landlock ABI this backend knows; older kernels get what they support (best effort).
 const TARGET: ABI = ABI::V6;

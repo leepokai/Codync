@@ -624,7 +624,7 @@ def state(pr, expected, require_proven=False, final=False):
         approved, waiting = waiting, []
     checks, failing = ci(view["statusCheckRollup"], {r["id"] for r in runs if r["conclusion"] == "success"})
     final_runs = ran_final(view["statusCheckRollup"])
-    if checks == "pass" and not running and (unran := skipped_final(view["statusCheckRollup"], final_runs)):
+    if checks == "pass" and not running and (unran := skipped_final(view["statusCheckRollup"])):
         checks, failing = "fail", failing + unran
     pages = gh("api", "--paginate", "--slurp", f"repos/{REPO}/issues/{pr}/comments")
     comments = [c for page in pages for c in page]
@@ -682,13 +682,21 @@ def ran_final(rollup):
     return {c["context"].removeprefix(FINAL_CONTEXT) for c in rollup if final_status(c) and c.get("state") == "SUCCESS"}
 
 
-def skipped_final(rollup, final_runs):
-    """The final run's failures that no job shows: a workflow whose final-run status says it ran, finished with no job
-    of its own (beside the `final` job that decides) succeeded on this head. Its slow jobs were skipped, so the status
-    alone proves nothing about them."""
-    done = {c.get("workflowName") for c in rollup if c.get("__typename") == "CheckRun" and c.get("conclusion") == "SUCCESS"
-            and not (c.get("name") or "").startswith("final")}
-    return sorted(f"{FINAL_CONTEXT}{w} (no slow job ran)" for w in final_runs - done)
+def skipped_final(rollup):
+    """The final run's failures that no job shows: a final-run status that says it ran, whose run (the status's link)
+    finished with no job of its own, beside the `final` job that decides, succeeded on this head. Its slow jobs were
+    skipped, so the status alone proves nothing; a success from another run of that workflow (the push run's lint)
+    doesn't count either."""
+    done = {run_id(c) for c in rollup if c.get("__typename") == "CheckRun" and c.get("conclusion") == "SUCCESS"
+            and not (c.get("name") or "").startswith("final")} - {0}
+    return sorted(f"{c['context']} (no slow job ran)" for c in rollup
+                  if final_status(c) and c.get("state") == "SUCCESS" and status_run(c) not in done)
+
+
+def status_run(status):
+    """The id of the Actions run a final-run status links to, 0 when it links none."""
+    run = re.search(r"/actions/runs/(\d+)$", status.get("targetUrl") or "")
+    return int(run[1]) if run else 0
 
 
 def rerun_final(rollup, failing, runs, final_runs):

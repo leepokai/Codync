@@ -421,11 +421,12 @@ gate.gh = final_gh(["ready-to-merge"], posted)
 assert gate.exit_code(gate.state(1, None, final=True)) == 2 and posted == []
 # The final run's status went green but no slow job ran: the gate fails it, never passes it.
 host_ok = {**ok, "workflowName": "codync-host"}
-ran = {**pending_final, "state": "SUCCESS"}
-gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, "workflowName": "Android e2e", "name": "final / decide"}])
+ran = {**pending_final, "state": "SUCCESS", "targetUrl": "https://github.com/leepokai/Codync/actions/runs/70"}
+in_run = {"detailsUrl": "https://github.com/leepokai/Codync/actions/runs/70/job/71"}
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, **in_run, "workflowName": "Android e2e", "name": "final / decide"}])
 s = gate.state(1, None)
 assert s["ci"] == "fail" and s["failing"] == ["final run: Android e2e (no slow job ran)"] and not s["ready"], s
-gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, "workflowName": "Android e2e", "name": "flows"}])
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, **in_run, "workflowName": "Android e2e", "name": "flows"}])
 assert gate.exit_code(gate.state(1, None)) == 0
 gate.gh = fake_gh
 
@@ -441,10 +442,16 @@ gate.gh = lambda *args: reran.append(args)
 roll = [final_ok, e2e_failed]
 assert gate.ran_final(roll) == {"Android e2e"}
 # A final run whose status says it ran but whose slow jobs were all skipped (a broken `run` output) passes nothing.
-e2e_ok = {**ok, "workflowName": "Android e2e", "name": "Android emulator · 1 of 6"}
-decide_ok = {**ok, "workflowName": "Android e2e", "name": "final / decide"}
-assert gate.skipped_final([final_ok, decide_ok], {"Android e2e"}) == ["final run: Android e2e (no slow job ran)"]
-assert gate.skipped_final([final_ok, decide_ok, e2e_ok], {"Android e2e"}) == []
+linked = {**final_ok, "targetUrl": "https://github.com/leepokai/Codync/actions/runs/40"}
+e2e_ok = {**ok, "workflowName": "Android e2e", "name": "Android emulator · 1 of 6", "detailsUrl": e2e_url}
+decide_ok = {**e2e_ok, "name": "final / decide"}
+assert gate.skipped_final([linked, decide_ok]) == ["final run: Android e2e (no slow job ran)"]
+assert gate.skipped_final([linked, decide_ok, e2e_ok]) == []
+# Only a job of the final run itself counts: the push run's success in the same workflow (host's lint) doesn't, nor
+# does a status that links no run.
+push_ok = {**e2e_ok, "name": "lint", "detailsUrl": "https://github.com/leepokai/Codync/actions/runs/39/job/1"}
+assert gate.skipped_final([linked, decide_ok, push_ok]) == ["final run: Android e2e (no slow job ran)"]
+assert gate.skipped_final([final_ok, e2e_ok]) == ["final run: Android e2e (no slow job ran)"]
 assert gate.rerun_final(roll, ["Android emulator · 1 of 6"], first, {"Android e2e"}) == [40]
 assert reran == [("api", "-X", "POST", "repos/leepokai/Codync/actions/runs/40/rerun-failed-jobs")], reran
 reran.clear()

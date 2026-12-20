@@ -623,8 +623,12 @@ impl Store {
     }
 
     /// The rows of threads' questions to their bot's chat (`chat::work::ask_chat`) the last host left open.
-    pub fn open_thread_asks(&self) -> Result<Vec<Entry>> {
-        self.entries_where("notice", "json_extract(data, '$.threadAsk.status') IN ('queued', 'working')")
+    pub fn open_asks(&self) -> Result<Vec<Entry>> {
+        self.entries_where(
+            "notice",
+            "json_extract(data, '$.conversation.lead') = 'asked' \
+             AND json_extract(data, '$.conversation.status') IN ('queued', 'sent')",
+        )
     }
 
     fn requests_where(&self, condition: &str) -> Result<Vec<Entry>> {

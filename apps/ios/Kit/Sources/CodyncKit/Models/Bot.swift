@@ -242,17 +242,38 @@ public extension Bot {
     struct Conversation: Codable, Hashable, Sendable {
         /// The other side when it isn't a bot of this computer (another computer's bot, a coding agent session).
         public var peer: Peer?
+        /// The level its side session here runs at now: allow | auto | ask.
+        public var level: String?
+        /// The members that are threads, which no list shows.
+        public var threads: [Side]?
 
-        public init(peer: Peer? = nil) { self.peer = peer }
+        public init(peer: Peer? = nil, level: String? = nil, threads: [Side]? = nil) {
+            self.peer = peer
+            self.level = level
+            self.threads = threads
+        }
+
+        /// A thread that is one of the sides: `id` its row, `botId` its bot.
+        public struct Side: Codable, Hashable, Sendable {
+            public var id: String
+            public var taskId: String
+            public var title: String
+            public var botId: String
+        }
     }
 
     struct Peer: Codable, Hashable, Sendable {
         public var id: String
         public var name: String
+        /// Its name apart from `place`, the computer it is on.
+        public var label: String?
+        public var place: String?
 
-        public init(id: String, name: String) {
+        public init(id: String, name: String, label: String? = nil, place: String? = nil) {
             self.id = id
             self.name = name
+            self.label = label
+            self.place = place
         }
     }
 }

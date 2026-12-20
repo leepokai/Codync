@@ -114,8 +114,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var botReply: Bool?
     /// user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); nil when it wasn't.
     public var held: String?
-    /// notice in a bot's chat: a thread asked the chat something (`ThreadAsk.swift`).
-    public var threadAsk: ThreadAsk?
+    /// notice: what a conversation settled on.
+    public var conclusion: Conclusion?
     /// notice: what was said on a realtime call, oldest first.
     public var transcript: [CallLine]?
     /// agent: an artifact card, the bot's artifact as published then (the newest version shows).

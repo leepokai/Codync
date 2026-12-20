@@ -35,7 +35,7 @@ a cloud assistant). Its `name` is "A ⇄ B", kept current by the host.
 - The reply is an ordinary `agent` entry; a failure or cancellation is an error notice there.
 - Each of this computer's two bots gets a link row in its own chat: a `notice` with `data: {text, style: "info",
   conversation: {id, name, status, incoming}}` (`text` the request, shortened; `name` the other side's; `incoming` on
-  the asked bot's, so its chat reads "Message from" rather than "Messaged"). A thread that asks has the row in its own
+  the asked bot's, so its chat reads "From" rather than "Messaged"). A thread that asks has the row in its own
   transcript too.
 - A thread's request names it: `data.fromThread {taskId, title, botId, app?}` on the request and on the rows. The clients
   put it after the author's name in the [words a thread's own quotes use](work.md#whose-words-a-thread-got), and it
@@ -70,7 +70,7 @@ opens: the first request, the other bot's first turn there, and again after the 
 was lost. The first message says it is a copy and that anything unfinished in it stays the chat's. In a conversation (not a
 group) the bot may answer from its chat with you, sharing what a request needs of it, whatever the other side's level:
 you decided the shared prefix (and the prompt cache it keeps warm) is worth that a less-trusted side may hear of your
-chat ([conversations](../plans/conversations.md#who-talks-from-where)). To keep a computer or an app from it, lower or
+chat ([conversations](conversations.md#who-talks-from-where)). To keep a computer or an app from it, lower or
 deny its rule. The chat goes on
 untouched, also when it is in the middle of a turn. Every conversation therefore carries the chat's context, and costs
 more usage than a session that starts empty.

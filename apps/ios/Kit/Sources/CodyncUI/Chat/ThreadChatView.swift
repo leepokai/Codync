@@ -180,7 +180,7 @@ struct ThreadChatView: View {
             .rewindDialog($rewinding)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil && previewing == nil)
             .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
-            .conversationDestination($pushedChat, model: model)
+            .conversationDestination($pushedChat, model: model, overChat: false)
             .codyncSheet(item: $details) { request in
                 BotDetailsView(botId: botId, request: request) { picked in
                     details = nil
@@ -340,7 +340,7 @@ struct ThreadChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationLinkRow(botId: botId, entries: entries) { id in
+            ConversationCapsuleRow(botId: botId, entries: entries) { id in
                 Analytics.shared.capture(.conversationOpened(found: model.bots[id] != nil))
                 if model.bots[id] != nil { pushedChat = PushedChat(id: id) }
             }

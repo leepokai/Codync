@@ -528,7 +528,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
 
     // That side session may message the desk too, whose rule for the laptop is `allow`: the letter carries the level
     // the side session is held to, so the reviewer's side session there is held to Ask all the same, in a conversation
-    // of its own floored at it (docs/plans/conversations.md#sending-on-from-a-held-side-session).
+    // of its own floored at it (docs/features/conversations.md#sending-on-from-a-held-side-session).
     // The reviewer hands the chain back to the lead's side session, which sends the desk a request needing approval.
     let carried = r#"{"target":"reviewer@desk","message":"PERMISSION carried"}"#;
     std::fs::write(common::folder(&desk.home, "Reviewer").join("handoff.json"), r#"{"target":"lead@laptop"}"#).unwrap();
@@ -586,7 +586,7 @@ async fn a_chain_past_eight_handoffs_reaches_another_computer_until_its_bots_rou
 
 /// Every turn of a conversation with a computer under `ask` is held, the user's own words there included, at the rule
 /// as it is now: raised, the next turn runs as the bot is set; lowered again, held again, across a restart too, since
-/// nothing about the level is kept. The bot's own chat is never held (docs/plans/conversations.md#the-one-rule).
+/// nothing about the level is kept. The bot's own chat is never held (docs/features/conversations.md#the-one-rule).
 #[tokio::test]
 async fn every_turn_of_a_conversation_with_a_computer_under_ask_is_held_at_the_rule_as_it_is_now() {
     let (mut desk, laptop, reviewer, lead) = two_computers().await;
@@ -653,7 +653,7 @@ async fn an_answer_from_a_computer_under_ask_is_read_in_the_side_session_never_t
 
 /// A conversation with a computer under `ask` settles and its conclusion wakes the bot's own chat, never held, framed
 /// as that computer's words at `ask` and shown under the conversation's line; a restart doesn't hand it on again
-/// (docs/plans/conversations.md#below-allow-framed-not-held).
+/// (docs/features/conversations.md#below-allow-framed-not-held).
 #[tokio::test]
 async fn a_conclusion_from_a_computer_under_ask_wakes_the_chat_framed_and_only_once() {
     let (mut desk, laptop, reviewer, lead) = two_computers().await;

@@ -151,7 +151,7 @@ mod tests {
     }
 
     fn marker(ids: &[&str]) -> String {
-        let ids: String = ids.iter().map(|id| format!("\u{e202}{id}")).collect();
+        let ids: String = ids.iter().flat_map(|id| ["\u{e202}", *id]).collect();
         format!("\u{e200}cite{ids}\u{e201}")
     }
 

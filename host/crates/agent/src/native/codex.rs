@@ -358,7 +358,7 @@ mod tests {
             streamed += &shown(read("item/agentMessage/delta", json!({"itemId": "m", "delta": piece})));
         }
         let message = |id: &str| json!({"item": {"id": id, "type": "agentMessage", "text": CITED}});
-        assert!(read("item/completed", message("m")).is_empty());
+        assert_eq!(read("item/completed", message("m")), [] as [Event; 0]);
         assert_eq!(streamed, "One. ([example.com](https://example.com/a))");
         assert_eq!(shown(read("item/completed", message("whole"))), streamed);
     }

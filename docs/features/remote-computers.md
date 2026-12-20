@@ -125,7 +125,9 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
 
 ### What the agent is told
 
-Every session's instructions carry the same paragraph naming the remote tools (`remote_work::notice::brief`). What
+Every session's instructions carry the same paragraph naming the remote tools (`remote_work::notice::brief`), and an
+outside app's sandboxed thread lists them as its bot's chat does, though the host refuses its calls
+(`sandbox::Grant::allows`). What
 the computers let this bot do reaches it only as a note at the start of the next turn after it changed: a
 `<warm_patch kind="computers">` listing each computer, its grants and folders (and, while it is off, that its
 commands run without the sandbox), and what changed (`notice::due`, kept

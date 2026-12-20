@@ -302,9 +302,10 @@ pub enum Event {
     ConversationRoundsLimited,
     /// The user wrote in two bots' conversation.
     ConversationMessaged,
-    /// A bot's session in a two-bot conversation opened (`start`: [`ConversationStart`](super::ConversationStart),
+    /// A session that may begin as a fork opened: a conversation's, a room's or a thread's (`kind`:
+    /// [`SessionKind`](super::SessionKind); `start`: [`SessionStart`](super::SessionStart),
     /// `agent`).
-    ConversationSessionStarted,
+    SessionStarted,
     /// A conversation between two sides opened (`kind`: `bot_bot`; `other`: `local`, `computer`, `app`, `session`,
     /// `cloud`; `level`: what its first side session runs at) (`team::conversation::between`).
     ConversationStarted,
@@ -873,7 +874,7 @@ impl Event {
             Self::BotRequestStoppedStarting => "bot_request_stopped_starting",
             Self::ConversationRoundsLimited => "conversation_rounds_limited",
             Self::ConversationMessaged => "conversation_messaged",
-            Self::ConversationSessionStarted => "conversation_session_started",
+            Self::SessionStarted => "session_started",
             Self::ConversationStarted => "conversation_started",
             Self::ConversationTurn => "conversation_turn",
             Self::ConversationSettled => "conversation_settled",

@@ -273,11 +273,23 @@ pub fn never_interrupts(data: &Value) -> bool {
 /// The hop that work `bot`'s running turn adds, or has go on, takes in its chain (work that goes on in a row with no
 /// message of the user's in between: a report's turn adding the next task, or telling an ended thread to go on). Near
 /// the usage limit of `bot`'s agent or the one its threads start on, the chain pauses (`limit`): the user gets the
-/// Continue notice in `chat` and the bot [`limit::PAUSED`].
-fn next_hop(hub: &Hub, bot: &BotConfig, chat: &str, turn: &str) -> Result<u8, &'static str> {
+/// Continue notice in `chat` and the bot [`limit::PAUSED`]. Past `bot`'s brake on rounds (`limit::rounds`), refused.
+fn next_hop(hub: &Hub, bot: &BotConfig, chat: &str, turn: &str) -> Result<u8, Brake> {
     use crate::chat::team::limit;
-    let hops = limit::brake(hub, chat, turn, limit::Via::Work, [bot, &crate::agent::fallback::threads(bot)])?;
-    Ok(hops.saturating_add(1))
+    let hops = limit::brake(hub, chat, turn, limit::Via::Work, [bot, &crate::agent::fallback::threads(bot)])
+        .map_err(Brake::Usage)?
+        .saturating_add(1);
+    limit::rounds(hub, bot, hops).map_err(Brake::Rounds)?;
+    Ok(hops)
+}
+
+/// Why work couldn't take one more hop ([`next_hop`]).
+#[derive(Debug)]
+enum Brake {
+    /// The chain paused near the usage limit.
+    Usage(&'static str),
+    /// It went as far as the bot's brake on rounds.
+    Rounds(String),
 }
 
 /// Whether a task `bot` added from group `group` hasn't ended.

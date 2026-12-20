@@ -15,7 +15,7 @@ Design decision (2026-12): how threads of one bot avoid breaking each other's wo
 | Anything else (progress, which files I touch, "FYI") | nobody | not said |
 
 Not built, on purpose: file locks, periodic syncs, broadcasting progress, a model judging overlap, a new limit switch
-(`limits.threadMessages` stays as it is, off). The notice is on by default: it is a feature, not a brake.
+(the old `limits.threadMessages` is gone since 2.65.0: the bot's **Limit conversation rounds** covers a chain between threads, off by default). The notice is on by default: it is a feature, not a brake.
 
 ## Why
 

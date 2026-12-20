@@ -561,6 +561,10 @@ fn mentions(text: &str, handle: &str) -> bool {
         .any(|(i, _)| lower[i + needle.len()..].chars().next().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_')))
 }
 
+/// How a side session talks in its conversation: guidance, not a limit (docs/plans/conversations.md#round-limits).
+const GUIDANCE: &str = "Each message here starts a turn on the other side: ask only what you can't go on without, \
+answer in one message, send no thanks, acknowledgements or progress notes, and stop once you have what you need.";
+
 fn member_prompt(
     hub: &Hub,
     group: &BotConfig,
@@ -594,7 +598,7 @@ fn member_prompt(
     let calls = if group.conversation.is_some() {
         format!(
             "This is your conversation with {peer_names}: its requests to you arrive here, and anything you send it \
-             with message_bot answers the open one. @-mentions call no one here. {}",
+             with message_bot answers the open one. @-mentions call no one here. {GUIDANCE} {}",
             crate::chat::team::conclusion::ask()
         )
     } else {

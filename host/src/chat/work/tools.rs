@@ -206,6 +206,8 @@ enum Admission {
     Full,
     /// A chain without the user paused near the usage limit.
     Usage,
+    /// The chain went as far as the bot's brake on rounds.
+    Rounds,
     Failed,
 }
 
@@ -322,6 +324,14 @@ struct Target {
     hops: u8,
 }
 
+/// Why a chain's next task can't be added.
+fn brake(brake: super::Brake) -> (Admission, anyhow::Error) {
+    match brake {
+        super::Brake::Usage(why) => (Admission::Usage, anyhow!(why)),
+        super::Brake::Rounds(why) => (Admission::Rounds, anyhow!(why)),
+    }
+}
+
 /// Where a call of `chat`'s puts its task, or why it can't: only from a chat of the bot's with the user, its own or
 /// one of its group chats while it answers there (the task reports back to that chat).
 fn target(hub: &Hub, chat: &str) -> Result<Target, Refusal> {
@@ -336,7 +346,7 @@ fn target(hub: &Hub, chat: &str) -> Result<Target, Refusal> {
             return Err((Admission::Elsewhere, why));
         };
         // A pause near the usage limit tells the user in the group, where the chain runs.
-        let hops = super::next_hop(hub, &owner, &group.id, chat).map_err(|why| (Admission::Usage, anyhow!(why)))?;
+        let hops = super::next_hop(hub, &owner, &group.id, chat).map_err(brake)?;
         let words = users_words(hub, chat);
         return Ok(Target { owner, chat: tasks::TaskChat::Group(group), words, hops });
     }
@@ -346,7 +356,7 @@ fn target(hub: &Hub, chat: &str) -> Result<Target, Refusal> {
         let why = anyhow!("add_task works only in your own chat with the user: its report comes back there");
         return Err((Admission::Elsewhere, why));
     }
-    let hops = super::next_hop(hub, &cfg, chat, chat).map_err(|why| (Admission::Usage, anyhow!(why)))?;
+    let hops = super::next_hop(hub, &cfg, chat, chat).map_err(brake)?;
     Ok(Target { words: users_words(hub, chat), owner: cfg, chat: tasks::TaskChat::Own, hops })
 }
 

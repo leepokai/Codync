@@ -109,8 +109,10 @@ async fn daemon(dir: &Path, connector: &Connector, args: &[String]) -> Result<()
         tokio::select! {
             Some(m) = inbox.recv() => {
                 let kind = if m.wake { "" } else { " (notice)" };
-                // This computer's rule holds the sender to a ceiling: whoever reads the letter acts no more freely.
-                let level = if m.access.is_ceiling() { format!(" ({})", m.access.word()) } else { String::new() };
+                // This computer's rule, or the level the letter carries, holds it to a ceiling: whoever reads it acts no
+                // more freely.
+                let access = m.access.max(m.level);
+                let level = if access.is_ceiling() { format!(" ({})", access.word()) } else { String::new() };
                 println!("← {}{kind}{level} [{}]: {}", m.from, m.id, m.body);
             }
             line = lines.next_line(), if typing => match line {

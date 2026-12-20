@@ -1,7 +1,8 @@
 # Conversations
 
-**Status: being built** (2026-12-18): the owner answered every question of the drafts the same day. PRs 1 to 3
-(side sessions and the conversation's level, conclusions, threads as sides) are built; PRs 4 and 5 follow.
+**Status: being built** (2026-12-18): the owner answered every question of the drafts the same day. PRs 1 to 4
+(side sessions and the conversation's level, conclusions, threads as sides, limits as guidance) are built; PR 5
+follows.
 Points the owner decided are marked **decided**; the rest is **proposed**, this plan's own, open to change while it
 is built. Once built, this page supersedes [trust domains § only the turn](trust-domains.md#conversations-with-other-computers) and
 the per-turn rules of that page, the round limits in [bot messaging limits](bot-messaging-limits.md), the task and
@@ -196,7 +197,7 @@ lower a rule rather than raise it when unsure of a computer.
 
 ### Sending on from a held side session
 
-**Proposed** (bitter lesson): a held side session may `message_bot` and message threads like any session; the block on
+**Built** (bitter lesson; on other computers since PR 4): a held side session may `message_bot` and message threads like any session; the block on
 `message_bot` / `ask_chat` / `answer_thread` for words from elsewhere (`MESSAGING_UNDER_CEILING`) goes. The safety comes
 from the level travelling with the words instead: the conversation it opens stores the sender's held level as its
 `floor`, and every turn of the receiving side is held to `stricter(rule now, floor)`. Example: Reviewer's side
@@ -207,6 +208,17 @@ The floor is set only at the open and never raised; a conversation with a floor 
 bots' own (Reviewer ⇄ Scout opened from Reviewer's chat has none), so the floor never lowers their direct talk.
 A host before 2.65.0 kept the level on each request instead; the first start after the update makes the strictest one
 its conversation's floor (`store::schema`, schema 19), and the two bots' next direct message opens a new one.
+
+To another computer the level travels in the letter (built in PR 4; the wire was this plan's own pick, the owner
+decided only that it travels): `Letter::level` (`Envelope.level`, left out at `allow`) is the turn's carried level
+(`Ceilings::carried`, what floors a conversation here). The receiving computer opens its conversation at that floor
+(`Message::level`, `remote::requested`), so its side session is held to `stricter(its rule for the sender now,
+floor)`; `deny` read off a letter counts as `ask`, and a letter carrying a level to a coding agent's session there is
+refused like one under a ceiling. A held turn's `message_bot` to a session or a cloud assistant on this computer is
+refused too: neither can be held. A letter that carries a level goes as its own request, `deliverHeld`, which a host
+from before codync-network 0.6 can't read: it never takes such a letter unheld, and the letter waits in the outbox as
+for a computer that is away until that host updates (a day at most). That is the one concession to older peers, and
+it is a refusal, not compatibility code.
 
 ### The private chat is never held
 
@@ -438,13 +450,28 @@ whole (AGENTS.md). Stacked PRs, merged in order.
      chat instead could start a new turn there that answers into a conversation already settled. Only (bot, thread)
      conversations count a thread's work for settling. The boundary checks (`check_target`, the refusal texts,
      `threadMessages`) and the `fromThread` row stay; a restart ends a waiting thread's message as interrupted.
-4. **Host: limits as guidance.** `conversationRounds` (rename and widen `botRounds`), delete `threadMessages` and
+4. **Host: limits as guidance** (built). `conversationRounds` (rename and widen `botRounds`), delete `threadMessages` and
    `MAX_HOPS`; the floor travels with a letter to another computer (decided 2026-12-18: the receiving computer holds the
    side session to the stricter of its rule for the sender and the level the letter carries, which can only make it
-   stricter), so a held side session may message other computers too, `minHost` raised if needed; the guidance paragraph, the rewritten tool descriptions. Docs: usage limits, bot messaging limits.
+   stricter), so a held side session may message other computers too, `minHost` raised if needed; the guidance paragraph, the rewritten tool descriptions. Docs: usage limits, bot messaging limits. Settled while building it (2026-12-19):
+   - **One check, on the receiving bot** (`team::limit::rounds`): `message_bot` to a bot here (`team::reserve`), a
+     thread's `tell_thread` to a sibling (`team::tell_thread`), `add_task` and an ended thread told to go on
+     (`work::next_hop`, outcome/error `rounds`), and a letter from another computer, checked there
+     (`remote::requested`, answered failed with the reason). A thread's limits are its bot's. Stored `botRounds` and
+     `threadMessages` (and a task's `messaged` count) are dropped by the readers, not migrated.
+   - **The wire**: the level as above (`deliverHeld`). `minHost` is unchanged: it is the clients' floor for a host, and
+     nothing a client reads changed for it. `MIN_APP` rises to 2.65.0 here, with the limit keys (the wire shape
+     snapshot counts a removed key as breaking), in the release that ships PRs 4 and 5 together; PR 5 keeps it.
+     The clients' Limits rows are renamed in PR 4 itself (iOS, Android, desktop; the terminal UI has none), so its
+     CI passes.
+     Older apps only lose the two rows (they show the limits a host sends).
+   - `codync-network` goes to 0.6.0 (a new request and letter field, `guard::MAX_HOPS` and `check_hops` removed).
+   - The guidance is `chat::group::GUIDANCE`, in every side session's prompt (threads' too); `message_bot`'s tool text
+     says the same instead of naming limits. The group's own room limits and their notice stay (rooms, not
+     conversations).
 5. **Clients: the capsule.** iOS, Android, desktop and the terminal UI in one PR (cross-platform rule): the capsule, the
    header capsule, the conclusion under it, the composer caption, the Limits rows; the website's demo and mock-ups;
-   `MIN_APP` raised. Playwright (`conversation.spec.ts`, `thread-sources.spec.ts`, `work.spec.ts`), Maestro
+   `MIN_APP` already raised in PR 4. Playwright (`conversation.spec.ts`, `thread-sources.spec.ts`, `work.spec.ts`), Maestro
    (`bot-conversation`, `thread-asker`, `thread-sources`, `tasks`), terminal snapshot tests. Docs: UI conventions,
    visual language (the capsule section), the manual's teamwork and threads pages.
 

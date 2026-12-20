@@ -27,7 +27,8 @@ impl std::fmt::Display for Full {
 impl std::error::Error for Full {}
 
 /// Nothing waits on a message, so there is no wait graph: capacity bounds what bots can start, and a chain without the
-/// user pauses near the usage limit (`limit`). Hops are counted, capped only by the sender's `limits.botRounds`.
+/// user pauses near the usage limit (`limit`). Hops are counted, capped only by the recipient's
+/// `limits.conversationRounds` (`limit::rounds`).
 #[derive(Default)]
 pub struct Requests(pub(super) Mutex<RequestState>);
 

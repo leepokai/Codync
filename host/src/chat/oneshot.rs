@@ -194,6 +194,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         if profile.is_some() {
             bots_mode(&acp, cfg, &sid, &session).await?;
         }
+        let on = acp::models::current(&session).or_else(|| cfg.model.clone());
         let prompt =
             async { acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await };
         tokio::pin!(prompt);
@@ -240,7 +241,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         while let Ok(inc) = conn.rx.try_recv() {
             collect(Some(inc), &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit);
         }
-        reply(answer, out, pending_limit)
+        reply(answer, out, pending_limit).map_err(|e| acp::provider_auth::prompt_error(e, &cfg.backend, on.as_deref()))
     }
     .await;
     if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {

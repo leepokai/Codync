@@ -98,7 +98,7 @@ Items 1 to 8 are the principles the built sandbox follows; 9 to 12 are the maint
 13. **#1036 stays, as a setting that is on by default** (2026-12-20, formerly open as D9): an outside app's thread below
     Allow runs isolated in Codync's sandbox unless the user turns that off for the bot. It is a switch of its own in
     the bot's Sandbox section, apart from the bot's field. Off, the thread runs at the app's level outside the sandbox
-    (Auto is Auto; Ask still asks before each action) and keeps only its own token, with no connectors; turning it
+    (Auto is Auto; Ask still asks before each action) and keeps only its own token, with no working connectors; turning it
     off names the risk, asks a second time and leaves a *Not isolated* mark in the settings. On where the computer or
     the agent can't be held: as before, Auto asks before each action, and the section says why. While Codync's sandbox
     holds the bot itself, the switch is locked on.

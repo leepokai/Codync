@@ -321,8 +321,8 @@ impl Actor {
             return;
         }
         let servers = match self.session_id.clone() {
-            Some(sid) => self.servers_changed(&sid).await,
-            None => false,
+            Some(sid) if !self.tools_wait() => self.servers_changed(&sid).await,
+            _ => false,
         };
         if self.settings_waiting || servers {
             self.restart_before_turn = true;
@@ -332,11 +332,11 @@ impl Actor {
     }
 
     /// How a change to the bot's tools reaches its session (`tools_change`): by the agent it runs, and whether the
-    /// session may wait for the rebase (its cache may still be warm, and a rebase can come: `can_rebase`; no session:
+    /// session may go on with the tools it has (its cache may still be warm, and they wait: `tools_wait`; no session:
     /// nothing to keep).
     fn connectors_reach(&self, change: tools_change::Change) -> Apply {
         let warm = self.session_id.as_deref().is_some_and(|sid| !self.session_cold(sid));
-        tools_change::reach(change, self.adapter().defers_mcp_tools(), warm && self.can_rebase())
+        tools_change::reach(change, self.adapter().defers_mcp_tools(), warm && self.tools_wait())
     }
 
     /// A turbo process is a permission boundary: a turn may only reuse it while the bot's mode and this turn's
@@ -1359,6 +1359,81 @@ mod turbo_tests {
         );
         assert!(prompts[1].contains("Ships releases"), "{}", prompts[1]);
         assert!(!prompts[2].contains("kind=\\\"profile\\\""), "said once: {}", prompts[2]);
+    }
+
+    /// A thread of bot `owner`'s, which is saved as `cfg` is, with its own chat's id.
+    fn thread_of(hub: &crate::hub::Hub, owner: &str, cfg: crate::store::BotConfig) -> crate::store::BotConfig {
+        let bot = crate::store::BotConfig { id: owner.into(), ..cfg.clone() };
+        hub.store.save_bot(&bot).expect("the bot");
+        crate::store::BotConfig { thread_of: Some(owner.into()), ..cfg }
+    }
+
+    #[tokio::test]
+    async fn a_thread_keeps_the_tools_it_opened_with_while_its_cache_is_warm_though_no_rebase_comes_to_it() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("thread-warm-reopen");
+        let mut cfg = turbo_cfg("thread-warm-reopen", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let hub = hub();
+        let cfg = thread_of(&hub, "warm-owner", cfg);
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
+        assert!(!fixture.actor.can_rebase());
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+
+        // Its bot is given a server and a connector while the thread's cache is warm, and its agent stops.
+        let mut bot = hub.store.bot("warm-owner").expect("read").expect("the bot").config;
+        bot.manage_team = true;
+        hub.store.save_bot(&bot).expect("saved");
+        let mut on = fixture.actor.cfg.clone();
+        on.connectors = vec!["github".into()];
+        fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(on)), &done_tx).await;
+        assert!(!fixture.actor.restart_before_turn, "its tools stay as the cache holds them");
+        fixture.actor.kill_agent().await;
+        run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
+
+        // Once its cache is gone, the reopen takes the servers as they are now.
+        let ttl = codync_mem::cache_ttl::CacheTtl::exact(1, codync_mem::cache_ttl::Source::Setting);
+        let record = json!({"ttl": ttl, "prefix": ""}).to_string();
+        hub.store.kv_set(&format!("cache.{}.{SID}", fixture.actor.cfg.id), &record).expect("a TTL");
+        let mut c = fixture.actor.conversation(SID);
+        c.last_turn = now_ms() - 60_000;
+        fixture.actor.save_conversation(SID, &c);
+        fixture.actor.kill_agent().await;
+        run_turn(&mut fixture, "third", &done_tx, &mut done_rx).await;
+
+        let opens = opens(&wait_for_prompts(&fixture.log, 3, "a thread's reopens").await);
+        assert_eq!(opens.len(), 3, "{opens:?}");
+        assert_eq!(opens[1].1, opens[0].1, "warm: the set it opened with: {opens:?}");
+        assert!(opens[2].1.iter().any(|(name, _)| name == "\"manage\""), "cold: the current set: {opens:?}");
+    }
+
+    #[tokio::test]
+    async fn a_fork_of_a_chat_just_rebased_carries_the_instructions_that_chat_had_yet_to_send() {
+        use crate::chat::context;
+        use crate::prompt::Tag;
+        crate::agent::init_runtime();
+        for (rebased, label) in [(true, "fork-after-rebase"), (false, "fork-of-a-chat-told")] {
+            let dir = fixture_dir(label);
+            let mut cfg = turbo_cfg(label, &dir, None, false);
+            cfg.mode = Some("default".into());
+            let hub = hub();
+            let cfg = thread_of(&hub, "fork-owner", cfg);
+            let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+            let bot = hub.store.bot("fork-owner").expect("read").expect("the bot").config;
+            let told = context::adopt(&hub.store, &bot, "chat", "SYSTEM v1".into(), String::new()).expect("adopt");
+            context::mark_prompted(&hub.store, &bot.id, &told).expect("told");
+            if rebased {
+                context::rebase(&hub.store, &bot, "chat").expect("rebase");
+            }
+            context::fork(&hub.store, &bot.id, "chat", SID).expect("fork").expect("its snapshot");
+            hub.store.kv_set(&format!("conversation.fork.{}", fixture.actor.cfg.id), SID).expect("a fork");
+            let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+            run_turn(&mut fixture, "go", &done_tx, &mut done_rx).await;
+            let prompts = prompts(&wait_for_prompts(&fixture.log, 1, label).await);
+            assert!(prompts[0].contains("began as a copy of your own chat"), "{label}: {}", prompts[0]);
+            assert_eq!(prompts[0].contains(&Tag::BotProfile.open()), rebased, "{label}: {}", prompts[0]);
+        }
     }
 
     #[tokio::test]

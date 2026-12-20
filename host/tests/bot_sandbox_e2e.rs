@@ -366,10 +366,10 @@ async fn an_apps_threads_isolation_is_the_users_switch() {
         place.thread_said(&bot).await
     };
     let isolated = run().await;
-    assert!(isolated.contains("servers=chat,memory,team,workflows; token=own; write=refused"), "{isolated}");
+    assert!(isolated.contains("servers=chat,connectors,memory,team,workflows; token=own; write=refused"), "{isolated}");
     place.set(&bot, json!({"isolateApps": false})).await;
     let free = run().await;
-    assert!(free.contains("servers=chat,memory,team,workflows; token=own; write=wrote"), "{free}");
+    assert!(free.contains("servers=chat,connectors,memory,team,workflows; token=own; write=wrote"), "{free}");
     place.set(&bot, json!({"hold": "codync"})).await;
     let held = run().await;
     assert!(held.contains("token=own; write=refused"), "never freer than its bot: {held}");

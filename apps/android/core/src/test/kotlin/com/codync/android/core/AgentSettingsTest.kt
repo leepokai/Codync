@@ -32,6 +32,19 @@ class AgentSettingsTest {
         assertEquals("b", ModelOption("effort", "Effort", levels(listOf("a", "b", "c")), default = "max").selection(1))
     }
 
+    @Test fun `models of several providers list under their headings`() {
+        val catalog = WireJson.decodeFromString<AgentModels>("""{"models":[{"id":"auto","name":"Auto"},
+            {"id":"or/gpt","name":"GPT-5.4","group":{"name":"OpenRouter","model":"GPT-5.4","label":"GPT-5.4 · OpenRouter"}},
+            {"id":"or/glm","name":"GLM-5","group":{"name":"OpenRouter","model":"GLM-5","label":"GLM-5"}},
+            {"id":"gpt","name":"GPT-5.4","group":{"name":"OpenAI","model":"GPT-5.4","label":"GPT-5.4 · OpenAI"}}],"currentModelId":"or/glm"}""")
+        val choices = catalog.options("gone")
+        assertEquals("a saved model the list lacks comes before the first provider", listOf(null, "gone", "auto", "or/gpt", "or/glm", "gpt"), choices.map { it.id })
+        assertEquals(listOf("Default · GLM-5", "gone", "Auto", "GPT-5.4", "GLM-5", "GPT-5.4"), choices.map { it.name })
+        assertEquals("GPT-5.4 · OpenAI", choices.last().label)
+        assertEquals(mapOf<String?, String>("or/gpt" to "OpenRouter", "gpt" to "OpenAI"), choices.headings())
+        assertEquals(listOf("or/gpt", "or/glm"), choices.filter { it.matches("openrouter") }.map { it.id })
+    }
+
     @Test fun `agent default folds into one choice while an unknown saved model survives`() {
         val catalog = WireJson.decodeFromString<AgentModels>("""{"models":[{"id":"default-id","name":"Default (recommended)","description":"Agent choice"},{"id":"on-host","name":"Host model"}],"currentModelId":"on-host","future":true}""")
         val choices = catalog.options("removed-model")

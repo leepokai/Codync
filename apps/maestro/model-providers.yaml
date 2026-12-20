@@ -1,0 +1,54 @@
+# The model panel of an agent with models of two providers (#1092, #734): each provider's name heads its models, and the
+# chip says the provider where another one has a model of the same name. The phone must already be signed in and paired
+# with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags model-chip \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - model-chip
+onFlowComplete:
+  - runScript:
+      file: model-providers.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: model-providers.js
+- runFlow:
+    when:
+      true: ${output.providers != null}
+    commands:
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - launchApp:
+                appId: com.pokai.Codync.ios.dev
+                arguments:
+                  "-reviewInvitationOff": true
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - launchApp:
+                appId: com.pokai.Codync.android.dev
+      - tapOn: ${output.providers.name}
+      - tapOn: "Model"
+      - runFlow: subflows/model-panel-shown.yaml
+      - extendedWaitUntil:
+          visible: "North"
+          timeout: 60000
+      - assertVisible:
+          text: "Comet"
+          below: "North"
+      - assertVisible: "Meteor"
+      - takeScreenshot: model-providers
+      - tapOn:
+          text: "Comet"
+          below: "South"
+      - runScript:
+          file: model-providers.js
+          env:
+            STEP: saved
+            MODEL: south/comet
+      - runFlow: subflows/model-panel-close.yaml
+      - assertVisible: ".*Comet · South.*"

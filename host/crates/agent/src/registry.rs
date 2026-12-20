@@ -336,11 +336,20 @@ pub async fn command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
                 .as_str()
                 .and_then(npm::Spec::parse)
                 .ok_or_else(|| anyhow!("registry entry has a bad npm package"))?;
-            let dir = install_build(agent, Launch::Npx, spec.spec, async |dir| {
-                progress(&format!("Downloading {name}…"));
-                npm::install(dir, spec).await
-            })
-            .await?;
+            let install = async || {
+                install_build(agent, Launch::Npx, spec.spec, async |dir| {
+                    progress(&format!("Downloading {name}…"));
+                    npm::install(dir, spec).await
+                })
+                .await
+            };
+            let dir = install().await?;
+            if let Some(bin) = npm::bin(&dir, spec).await {
+                return Ok(npm_cmd(npx, &bin));
+            }
+            // Installed once but its launcher is gone since (a cleaned-up folder): installed again, as `npx -y` would.
+            let _ = tokio::fs::remove_file(dir.join(".installed")).await;
+            let dir = install().await?;
             let bin = npm::bin(&dir, spec).await.ok_or_else(|| anyhow!("{name} has no command to run"))?;
             Ok(npm_cmd(npx, &bin))
         }
@@ -717,11 +726,12 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
     }
 
     /// #762: an npm build ran as `npx -y <package>`, which asked the npm registry on every start (about 2 s, and no
-    /// start without it). It is installed once into its build folder and started from there; an install cut short, or
-    /// a package the registry changed under the same version, is installed again.
+    /// start without it). It is installed once into its build folder and started from there; an install cut short, one
+    /// that lost its launcher, or a package the registry changed under the same version, is installed again.
     #[cfg(unix)]
     #[tokio::test]
     async fn an_npm_build_is_installed_once_and_started_from_its_folder() {
+        static REPORTED: Mutex<Vec<Installed>> = Mutex::new(Vec::new());
         let tools = std::env::temp_dir().join(format!("codync-npm-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&tools).unwrap();
         stand_in_npm(&tools);
@@ -730,7 +740,6 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         let agent = |package: &str| json!({"id": id, "name": "Pi", "version": "0.0.36", "distribution": {"npx": {"package": package}}});
         let runs = || std::fs::read_to_string(tools.join("runs")).unwrap_or_default().lines().count();
         let dir = crate::setup::get().data_dir.join("agents").join(&id).join("0.0.36");
-        static REPORTED: Mutex<Vec<Installed>> = Mutex::new(Vec::new());
         report_installs(|installed| REPORTED.locked().push(installed));
 
         let before = downloaded(&agent("pi-acp@0.0.36")).await;
@@ -742,6 +751,8 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         let cut_short = runs();
         command(&agent("pi-acp@0.0.37"), |_| {}).await.unwrap();
         let changed = (runs(), std::fs::read_to_string(dir.join(".installed")).unwrap());
+        std::fs::remove_file(dir.join("node_modules/.bin/pi-acp")).unwrap();
+        let repaired = command(&agent("pi-acp@0.0.37"), |_| {}).await.map(|_| runs()).map_err(|e| format!("{e:#}"));
         std::fs::write(tools.join("fail"), "").unwrap();
         let offline = command(&agent("pi-acp@0.0.38"), |_| {}).await.map_err(|e| format!("{e:#}"));
 
@@ -755,6 +766,7 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         assert_eq!(after, (Some(true), 1), "npm ran once");
         assert_eq!(cut_short, 2, "an install without its mark is made again");
         assert_eq!(changed, (3, "pi-acp@0.0.37".to_owned()), "a changed package is installed again");
+        assert_eq!(repaired, Ok(4), "an install that lost its launcher is installed again");
         let offline = offline.expect_err("npm failed");
         assert!(offline.contains("npm install failed: npm error code ENOTFOUND"), "{offline}");
         let reported: Vec<_> =
@@ -762,7 +774,7 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         let made = (Launch::Npx, Ok(()));
         assert_eq!(
             reported,
-            [made, made, made, (Launch::Npx, Err(InstallError::Npm))],
+            [made, made, made, made, (Launch::Npx, Err(InstallError::Npm))],
             "each install is reported once"
         );
     }

@@ -383,8 +383,8 @@ impl Adoptions {
         self.agents.locked().iter().filter(|(_, k)| k.side.is_some()).map(|(bot, _)| bot.clone()).collect()
     }
 
-    pub(crate) fn recipient(&self, delivery: crate::agent::bot::Delivery) -> Option<String> {
-        self.deliveries.locked().get(&delivery).cloned()
+    pub(crate) fn recipient(&self, delivery: &crate::agent::bot::Delivery) -> Option<String> {
+        self.deliveries.locked().get(delivery).cloned()
     }
 
     pub(crate) fn requests_ready(&self) {

@@ -281,11 +281,12 @@ async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart_or_crash() {
 
 #[cfg(unix)]
 fn side_row(host: &Host, kind: &str) -> Option<Value> {
-    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    use rusqlite::OptionalExtension;
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the test host database");
     let sql = "SELECT json_extract(value, '$.side') FROM durable WHERE kind='actor'
                AND json_extract(value, '$.side.delivery.' || ?1) IS NOT NULL";
-    let side: String = db.query_row(sql, [kind], |r| r.get(0)).ok()?;
-    Some(serde_json::from_str(&side).unwrap())
+    let side: String = db.query_row(sql, [kind], |r| r.get(0)).optional().expect("read the side row")?;
+    Some(serde_json::from_str(&side).expect("a side row is JSON"))
 }
 
 #[cfg(unix)]

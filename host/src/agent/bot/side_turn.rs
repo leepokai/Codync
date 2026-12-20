@@ -1,4 +1,4 @@
-//! Only local message_bot turns have both a durable destination and a sender whose wait can be rebuilt.
+//! Only local `message_bot` turns have both a durable destination and a sender whose wait can be rebuilt.
 use super::{Actor, Inflight};
 use crate::access::Level;
 use crate::agent::shim::Unkept;
@@ -65,7 +65,7 @@ impl Actor {
 
     pub(super) fn restore_side(&self, saved: &SideTurn) -> Result<GroupTurn, Unkept> {
         let talk = conversation::get(&self.hub.store, &saved.group).ok_or(Unkept::NoMark)?;
-        if !talk.conversation.as_ref().is_some_and(|c| c.peer.is_none())
+        if talk.conversation.as_ref().is_none_or(|c| c.peer.is_some())
             || !self.cfg.is_group_chat()
             || chats::group_of(&self.hub, &self.cfg, &saved.group).is_none()
             || !crate::access::local_level(&self.hub.store).sends()

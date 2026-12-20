@@ -45,7 +45,7 @@ pub fn restore(hub: &Arc<Hub>) {
     match hub.store.unrelayed_replies() {
         Ok(requests) => requests
             .iter()
-            .filter(|entry| hub.adoptions.recipient(Delivery::Reply(entry.id.clone())).is_none())
+            .filter(|entry| hub.adoptions.recipient(&Delivery::Reply(entry.id.clone())).is_none())
             .for_each(|request| relay(hub, request)),
         Err(error) => host_error!(hub, "couldn't read the replies bots never took", error: &error),
     }
@@ -104,7 +104,7 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
         // Its actor claimed the turn, or its threads or their reports are still on the way.
         Ok(cfg)
             if started
-                && (hub.adoptions.recipient(Delivery::Request(record.id.clone())).as_deref()
+                && (hub.adoptions.recipient(&Delivery::Request(record.id.clone())).as_deref()
                     == Some(&crate::chat::group::chats::id(&entry.bot_id, &cfg.id))
                     || crate::chat::work::unfinished_from(&hub.store, &cfg.id, &entry.bot_id)
                     || crate::chat::work::reporting_to(&hub.store, &cfg.id, &entry.bot_id)) =>

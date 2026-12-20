@@ -434,7 +434,7 @@ struct Actor {
     /// The session the current turn prompts.
     #[handoff(durable)]
     turn_session: Option<String>,
-    /// Only a local request or reply survives, as SideTurn. Its live room waiter ends with the host.
+    /// Only a local request or reply survives, as `SideTurn`. Its live room waiter ends with the host.
     #[handoff(durable)]
     active_group: Option<GroupTurn>,
     #[handoff(live = "a workflow step ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]

@@ -35,9 +35,10 @@ test("models of several providers are listed under each provider's name", async 
 
     const search = panel.getByRole('textbox', { name: 'Search models' })
     await search.fill('south')
-    await expect(rows).toHaveCount(1)
-    expect(await lines()).toEqual(['South', 'Comet'])
-    await rows.click()
+    // What is typed is no listed model's name, so it is offered as a model ID too, last.
+    await expect(rows).toHaveCount(2)
+    expect(await lines()).toEqual(['South', 'Comet', 'south'])
+    await panel.getByRole('option', { name: 'Comet, South' }).click()
     await expect.poll(model).toBe('south/comet')
     await search.fill('')
     await panel.getByRole('option', { name: 'Comet, South' }).and(page.locator('[aria-selected="true"]')).waitFor()
@@ -51,6 +52,14 @@ test("models of several providers are listed under each provider's name", async 
     await page.keyboard.press('Escape')
     await expect(chip).toContainText('Meteor')
     await expect(chip).not.toContainText('North')
+
+    // A saved model the list lacks stands before the first provider's heading, not under the last one's.
+    await api(page, 'updateBot', { id: bot.id, model: 'gone/nova' })
+    await expect(chip).toContainText('gone/nova')
+    await chip.click()
+    await expect(rows).toHaveCount(5)
+    expect((await lines()).slice(1, 3)).toEqual(['gone/nova', 'North'])
+    await page.keyboard.press('Escape')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     if (profileId) await dropLoginProfile(page, profileId)

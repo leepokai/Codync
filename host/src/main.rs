@@ -90,6 +90,11 @@ struct Cli {
     cmd: Option<Sub>,
 }
 
+/// Whether this version's command line takes `args` (what follows `codync-host`).
+fn takes_args<'a>(args: impl Iterator<Item = &'a str>) -> bool {
+    Cli::try_parse_from(std::iter::once("codync-host").chain(args)).is_ok()
+}
+
 #[derive(Subcommand)]
 enum Sub {
     /// Run the host in the foreground (what the background service runs).

@@ -139,7 +139,7 @@ so every turn reads it from the prompt cache. What changes is said after it, as 
   (a routine's run too) the bot's own chat. It keeps the source's instructions and snapshot (what the source heard:
   its identity, the paragraphs it was told, its memory notices), and where it now is comes as the first message after
   the copied history, a `codync_note kind="forked_chat"` (a group chat's role; a thread's own instructions). That note
-  comes again after a compaction.
+  comes again after a compaction, kept across a host restart until a prompt takes it (`Actor::fork_note_due`).
 - **One tool list** (`Actor::home`, `mcp::chat_tools`): the bot's chat, its threads (plan threads and outside apps'
   threads too) and its group chats get the same servers with the same tools and server text, built from the bot's
   own setup, so a fork lists what its source lists. Where the source's session keeps the servers it opened with while its
@@ -153,8 +153,10 @@ so every turn reads it from the prompt cache. What changes is said after it, as 
   listing (`initialize`, `tools/list`) the bot's chat got from that server, recorded by the chat's relays
   (`mcp::listed::Recorder`, the host's `mcpListed`), and refuses every call. So the keys a connector or a project's
   server starts with never reach the sandbox (`connectorRuntime` and `connectorTarget` stay outside the token's
-  grant), and the list is still the chat's. A server the chat hasn't listed yet, a project's HTTP server (the agent
-  reaches it directly, so no relay records it) and a tool list that pages (`nextCursor`) answer with no tools there.
+  grant), and the list is still the chat's. A session reads only the
+  listings of its own bot's servers (`mcp::listed::listing`). A tool list over several pages (`nextCursor`) is kept
+  whole. A server the chat hasn't listed yet and a project's HTTP server (the agent reaches it directly, so no relay
+  records it) answer with no tools there.
 - **Exceptions, which start a new session** (`analytics::SessionStart`, the `session_started` event): a thread on
   another agent, model or login than its chat (`other_agent`); an agent that can't fork, or a session on a fallback
   agent (`unsupported`); a chat with no session yet (`no_source`); a fork the agent refused (`failed`). A workflow's step always starts new, to keep its context clean and its own. The chat's

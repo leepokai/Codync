@@ -54,7 +54,9 @@ impl Actor {
         }
         // A compaction may have dropped what the session's first message carried: a fork's note, a profile.
         let compacted = self.compacted_away.remove(sid);
-        let fork_note = if snapshot.unprompted || compacted { self.fork_note(sid) } else { None };
+        let note_due = self.fork_note_due(sid);
+        let fork_note = if snapshot.unprompted || note_due.is_some() { self.fork_note(sid) } else { None };
+        self.turn_told.extend(note_due.map(|due| (due, String::new())));
         // A fork's copied history holds its source's profile, and the memory notices that session heard
         // (`context::fork`): only where it now is is news.
         let forked = snapshot.unprompted && fork_note.is_some();

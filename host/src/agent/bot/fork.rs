@@ -19,6 +19,11 @@ fn key(chat: &str) -> String {
     format!("conversation.fork.{chat}")
 }
 
+/// The session of a conversation chat whose compaction may have dropped its fork's note, until a prompt says it again.
+fn due_key(chat: &str) -> String {
+    format!("conversation.fork_note_due.{chat}")
+}
+
 /// Where a thread forked from its bot's chat now is, before its own instructions.
 const FORKED_THREAD: &str = "This session began as a copy of your own chat with the user: everything before this \
 message is that chat, yours to work from. You are now one of your threads, away from that chat, and its user won't \
@@ -131,6 +136,22 @@ impl Actor {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't note a forked session");
         }
         analytics::session_started(&self.hub, &self.cfg.backend, kind, start);
+    }
+
+    /// Session `sid` was compacted: where a fork now is goes with its next prompt again ([`Self::fork_note_due`]), kept
+    /// across a restart until one is sent.
+    pub(super) fn fork_compacted(&self, sid: &str) {
+        if self.hub.store.kv_get(&key(&self.cfg.id)).as_deref() == Some(sid)
+            && let Err(error) = self.hub.store.kv_set(&due_key(&self.cfg.id), sid)
+        {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't note a fork's compaction");
+        }
+    }
+
+    /// The mark that fork `sid`'s note is owed again since its compaction, which the prompt that says it clears.
+    pub(super) fn fork_note_due(&self, sid: &str) -> Option<String> {
+        let due = due_key(&self.cfg.id);
+        (self.hub.store.kv_get(&due).as_deref() == Some(sid)).then_some(due)
     }
 
     /// What the first message of a forked session says about where it now is: a group chat's role, or a thread's

@@ -652,6 +652,21 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The user's messages still queued in a bot's chat, up to the entry `seq`.
+    pub fn queued_until(&self, bot_id: &str, seq: i64) -> Vec<Entry> {
+        let c = self.db.locked();
+        let read = || -> rusqlite::Result<Vec<Entry>> {
+            let mut st = c.prepare_cached(&format!(
+                "SELECT {ENTRY_COLS} FROM entries
+                  WHERE bot_id = ?1 AND seq <= ?2 AND kind = 'user' AND json_extract(data, '$.status') = 'queued'
+                    AND {NOT_REMOVED}
+                  ORDER BY seq"
+            ))?;
+            st.query_map(params![bot_id, seq], row_entry)?.collect()
+        };
+        logged("queued messages", read()).unwrap_or_default()
+    }
+
     /// [`Self::expire_pending_but`] with no agent kept.
     #[cfg(test)]
     pub fn expire_pending(&self) -> Result<Expired> {

@@ -48,6 +48,9 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Watchdog(s) if s.thread() == stuck.thread()));
                 self.enqueue(Queued::Watchdog(stuck), done_tx).await;
             }
+            // Stopped before it got here (`stop_on_the_way`).
+            Cmd::Send { entry_id, .. }
+                if self.hub.store.entry(&entry_id).is_some_and(|e| e.data["status"] == "cancelled") => {}
             Cmd::Send { lane, entry_id, mut text } => {
                 // What the user writes where a card waits answers it (a thread's too): the agent reads it.
                 if !self.try_decision_message(&lane, &entry_id, &mut text) {
@@ -121,7 +124,10 @@ impl Actor {
             Cmd::PostArtifact { data, reply } => {
                 reply.answer(|| self.post_artifact(data));
             }
-            Cmd::Stop => self.stop().await,
+            Cmd::Stop { seen } => {
+                self.stop().await;
+                self.stop_on_the_way(seen);
+            }
             Cmd::StopHung { step } => {
                 if self.turn.is_some() && self.queue.is_empty() && work::hung_at(&self.hub, &self.cfg.id, step) {
                     self.hub.end_turn(&self.cfg.id);
@@ -417,6 +423,16 @@ impl Actor {
             self.hub.set_runtime(&self.id(), |r| r.background.clear());
             self.kill_agent().await;
             self.turn_over(Outcome::Stopped);
+        }
+    }
+
+    /// Cancels the user's messages up to `seen` that the chat shows as queued while this actor doesn't have them yet
+    /// (`chat::messages` saves a message, then hands it over): Stop came in between, and they would run after it.
+    fn stop_on_the_way(&self, seen: i64) {
+        for mut message in self.hub.store.queued_until(&self.cfg.id, seen) {
+            message.data["status"] = "cancelled".into();
+            self.hub.set_entry(&message.id, &message.data);
+            crate::analytics::stop_crossed_message(&self.hub, &self.cfg.backend);
         }
     }
 

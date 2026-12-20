@@ -2,7 +2,7 @@ import Foundation
 
 // A bot's fallback agents: when its own agent can't answer (out of usage, rate limited, signed out, won't start),
 // the next one carries the same turn on in the same chat (docs/features/agent-fallback.md). Reasons on the wire:
-// usageLimit, outOfCredits, rateLimited, overloaded, signedOut, notStarting, modelMissing, modeMissing.
+// usageLimit, outOfCredits, rateLimited, overloaded, signedOut, providerAuth, notStarting, modelMissing, modeMissing.
 
 /// One step of a bot's fallback chain: another agent (or the bot's own on another login profile) and the model to use on it.
 public struct BotFallback: Codable, Hashable, Sendable {

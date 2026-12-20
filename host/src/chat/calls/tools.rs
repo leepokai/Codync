@@ -1,7 +1,6 @@
 //! The voice's tools (`callTool`): what it may do for the user on the call. They run here, on the bot's chat.
 
 use super::context::{self, RECENT};
-use crate::agent::bot::Cmd;
 use crate::hub::{Hub, Runtime};
 use crate::store::{BotConfig, Entry, EntryKind};
 use anyhow::{Result, anyhow};
@@ -179,7 +178,7 @@ fn stop(hub: &Arc<Hub>, cfg: &BotConfig) -> Result<Value> {
     if cfg.is_group() {
         crate::chat::group::stop(hub, &cfg.id);
     } else {
-        hub.send_cmd(&cfg.id, Cmd::Stop)?;
+        hub.stop_bot(&cfg.id)?;
         // Its work in the background too: "stop" on a call means all of it.
         crate::chat::work::stop(hub, &cfg.id, None)?;
     }

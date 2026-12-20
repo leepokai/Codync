@@ -43,6 +43,12 @@ test('known chrome becomes Chinese and everything else stays', () => {
   // The speech helper's message for Siri and Dictation off reaches the user translated.
   assert.match(translate('Siri and Dictation are off on this Mac. Turn on Dictation in System Settings → Keyboard, or pick OpenAI or Gemini for voice.', 'zh', false), /打开听写/)
   assert.equal(translate('Claude Code (not installed)', 'zh', false), 'Claude Code（未安装）')
+  assert.equal(translate('Pi (needs Node.js)', 'zh', false), 'Pi（需要 Node.js）')
+  assert.equal(translate("Antigravity (can't run yet)", 'zh', false), 'Antigravity（还不能运行）')
+  assert.equal(
+    translate('Pi is installed, but it needs Node.js to run in Codync. Add Node.js from Pi in Extensions.', 'zh', false),
+    'Pi 已安装，但需要 Node.js 才能在 Codync 中运行。请在“扩展”里的 Pi 添加 Node.js。',
+  )
   assert.equal(translate('Copy template', 'zh', false), '复制模板')
   assert.equal(translate('Siri and Dictation are disabled', 'zh', false), 'Siri 和听写已关闭')
   assert.equal(

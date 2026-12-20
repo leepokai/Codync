@@ -37,6 +37,21 @@ pub enum TurnSource {
     Watchdog,
 }
 
+impl TurnSource {
+    /// Its analytics word (`source`).
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Routine => "routine",
+            Self::Group => "group",
+            Self::Bot => "bot",
+            Self::Host => "host",
+            Self::FollowUp => "follow_up",
+            Self::Watchdog => "watchdog",
+        }
+    }
+}
+
 /// Whether a turn requested or ran under Antigravity's Turbo launch flag (`turn_finished`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TurboTurn {
@@ -116,16 +131,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         }
         _ => "other",
     };
-    let source = match source {
-        TurnSource::User => "user",
-        TurnSource::Routine => "routine",
-        TurnSource::Group => "group",
-        TurnSource::Bot => "bot",
-        TurnSource::Host => "host",
-        TurnSource::FollowUp => "follow_up",
-        TurnSource::Watchdog => "watchdog",
-    };
-    let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000, "context_bytes": context_bytes, "reminders": reminders, "patches": patches});
+    let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source.word(), "seconds": ms.max(0) / 1000, "context_bytes": context_bytes, "reminders": reminders, "patches": patches});
     if let Some(ttl) = cache {
         p["cache_ttl_source"] = ttl.source.as_str().into();
         p["cache_warm_minutes"] = (ttl.warm_for / 60_000).into();
@@ -550,6 +556,12 @@ pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent:
 pub fn thread_phase_invalid(hub: &Hub, agent: &str, found_by: &str) {
     let p = json!({"agent": agent, "found_by": found_by});
     capture(hub, Event::ThreadPhaseInvalid, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `work_started_late`: `count` waiting tasks of a bot could start, and only the hourly look found them.
+pub fn work_started_late(hub: &Hub, count: usize) {
+    let p = json!({"count": count});
+    capture(hub, Event::WorkStartedLate, p.as_object().cloned().unwrap_or_default());
 }
 
 /// How Codync summarizes a bot's chat (`context_compacted`'s `how`).

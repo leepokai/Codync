@@ -10,7 +10,7 @@ Design decision (2026-12): how threads of one bot avoid breaking each other's wo
 |---|---|---|
 | The chat knows two tasks will change the same code | the chat | queues the later one with `after`; if they must run side by side, says in each brief what the other one is doing (prompt only) |
 | Two working threads' changes would conflict now | the host, in the watchdog's look | merges the two checkouts in memory (`git merge-tree`), every working thread of the bot whoever started it, one in the project's own folder too; tells the later thread once per file (without leaking unseen titles to an app thread), no reply wanted |
-| The told thread's change goes the opposite way to the other's (not only the same lines) | the told thread | `tell_thread` once: what it does and why. The other may answer once (agree, or its own way and why) or not at all; that answer gets none, and whatever is left the one that merges second resolves (prompt only; one round at most) |
+| The told thread's change goes the opposite way to the other's (not only the same lines) | the told thread | `tell_thread` once: what it does and why. The other answers from a copy of its session (agree, or its own way and why), and what they settle on reaches it as a note; whatever is left the one that merges second resolves (prompt only) |
 | A thread changed something others must follow (a function signature, a data format, a name, a repo-wide convention) | that thread | `tell_thread` to each working thread it concerns, once: what changed, from what to what, what they must do |
 | Anything else (progress, which files I touch, "FYI") | nobody | not said |
 
@@ -126,9 +126,12 @@ itself and not use those workarounds. The sending side can stay a tool (`tell_th
 delivery goes over ACP.* Checked against the code and the ACP spec, this is **right**, with three details to keep
 straight:
 
-- **Right: the host delivers directly.** A message to a thread is saved in the thread's transcript (`post_to`) and
-  handed to its actor, which gives it to the agent over ACP: `_session/steering` into the running turn, or as the next
-  prompt (`agent/bot/steer.rs`). Nothing goes over a network, a mailbox or a hook. codync-network exists for the
+- **Right: the host delivers directly.** A message from one thread to another is a request of their conversation
+  ([work](../features/work.md#threads-talking-to-each-other)): the host forks the receiver's session into a side
+  session (`groupchat-<conv>.<thread>`) and prompts it over ACP, and that side session's reply goes back to the
+  sender, whose task waits for it; the receiving thread's own turn is never interrupted, and what the conversation
+  settles on reaches it as words at its next step (`_session/steering` into a running turn, or its next prompt,
+  `agent/bot/steer.rs`). Nothing goes over a network, a mailbox or a hook. codync-network exists for the
   agents the host does *not* run: bots on other computers (a letter over iroh, turned into a bot request there) and
   coding agents the user started themselves (Claude Code, Codex and the rest, which get a mailbox they read with
   `check_inbox`, told of new mail by an inbox socket, a hook or on their next call:
@@ -137,7 +140,8 @@ straight:
 - **Detail: the sending side is a tool, as the scope above allows.** An agent says something to the host only by calling a tool; ACP has no
   channel for "send this to another session". So `tell_thread` is a tool on Codync's `chat` MCP server (and
   `work_status` the same). What the host skips is the receiving side's workaround, not MCP altogether.
-- **Detail: ACP doesn't insert a message mid-turn.** In ACP v1, which Codync speaks, the client can only cancel a turn
+- **Detail: ACP doesn't insert a message mid-turn** (this is how the chat's words and a conversation's conclusion reach
+  a thread). In ACP v1, which Codync speaks, the client can only cancel a turn
   (`session/cancel`) and send the next prompt after it ends
   (<https://agentclientprotocol.com/protocol/v1/prompt-turn>). Joining a running turn is Codync's own extension,
   `_session/steering` (`Capabilities::steering`), which its Claude and Codex adapters and omp offer. ACP v2, a preview,

@@ -77,6 +77,11 @@ export const CHECKS = [
     message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md).",
   },
   {
+    name: 'analytics-catalogue',
+    run: (src) => analyticsCatalogue(src),
+    message: 'Keep docs/reference/analytics-events.md and the code that sends events in step: a new event gets its row (who sends it, when, its properties) in the same change, a removed one loses its row, and every event the desktop app reports through `track` is an `analytics::Reported` variant in host/src/analytics/reported.rs, else the host refuses it and it never reaches PostHog (docs/features/analytics.md#adding-a-feature).',
+  },
+  {
     name: 'hidden-unicode',
     run: (src) => src.grep(HIDDEN_UNICODE, ['.'], ['-I'], '-P').map(escapeHidden),
     message: 'Take out the invisible or reordering character (zero-width space, bidi override or isolate, word joiner, BOM, tag character): it hides or reorders text a reviewer reads (trojan source). Write it as an escape (`\\u202e`) where code needs one (docs/guides/security-check.md#tools).',
@@ -138,6 +143,74 @@ const promptFormat = (src) => {
     const [, , text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
     return text !== undefined && !/^\s*(\/\/|#|\*)/.test(text)
   })
+}
+
+/** The analytics catalogue: every event has a row in one of its `| Event |` tables. */
+const ANALYTICS_CATALOGUE = 'docs/reference/analytics-events.md'
+/**
+ * Where each sender names its events, and how a name is written there. `mentioned`: the catalogue names it in prose
+ * (the website's section), not in a table row.
+ */
+const ANALYTICS_SENDERS = [
+  { file: 'host/src/analytics/event.rs', name: /Self::\w+ => "([a-z0-9_]+)"/g },
+  { file: 'apps/desktop/src/shared/analytics.ts', name: /event: '([a-z0-9_]+)'/g },
+  { file: 'apps/desktop/src/main/analytics.ts', name: /send\('([a-z0-9_]+)'/g },
+  { file: 'apps/ios/Kit/Sources/CodyncKit/Analytics/AnalyticsEvent.swift', name: /case \.\w+(?:\([^)]*\))?: "([a-z0-9_$]+)"/g },
+  { file: 'apps/android/app/src/main/kotlin/com/codync/android/AnalyticsEvent.kt', name: /AnalyticsEvent\("([a-z0-9_$]+)"\)/g },
+  { file: 'cloud/src/analytics.ts', name: /event: "([a-z0-9_]+)"/g },
+  { file: 'web/app/analytics.tsx', name: /event: "([a-z0-9_]+)"/g, mentioned: true },
+]
+/** What the host's `track` accepts (`analytics::Reported`): the desktop's events must each be one of its variants. */
+const ANALYTICS_REPORTED = 'host/src/analytics/reported.rs'
+const ANALYTICS_DESKTOP = 'apps/desktop/src/shared/analytics.ts'
+const snakeCase = (name) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+/** The first-column names of the catalogue's `| Event | …` tables. */
+const catalogueRows = (text) => {
+  const rows = new Set()
+  let inTable = false
+  for (const line of text.split('\n')) {
+    if (/^\| Event \|/.test(line)) inTable = true
+    else if (!line.startsWith('|')) inTable = false
+    else if (inTable) {
+      const name = line.match(/^\| `([a-z0-9_$]+)` \|/)?.[1]
+      if (name) rows.add(name)
+    }
+  }
+  return rows
+}
+/** Events a sender names that the catalogue lacks, catalogue rows no sender names, and desktop events `track` refuses. */
+const analyticsCatalogue = (src) => {
+  const paths = [ANALYTICS_CATALOGUE, ANALYTICS_REPORTED, ...ANALYTICS_SENDERS.map((sender) => sender.file)]
+  if (!src.exists(ANALYTICS_CATALOGUE) || !src.files(paths).length) return []
+  const catalogue = src.read(ANALYTICS_CATALOGUE)
+  const rows = catalogueRows(catalogue)
+  const findings = []
+  const sent = new Map()
+  for (const { file, name, mentioned } of ANALYTICS_SENDERS) {
+    if (!src.exists(file)) {
+      findings.push(`${file}: gone; point ANALYTICS_SENDERS in tools/repo-lint.mjs at where its events are named now`)
+      continue
+    }
+    const names = [...src.read(file).matchAll(name)].map((m) => m[1])
+    if (!names.length) findings.push(`${file}: no event names read; update its pattern in ANALYTICS_SENDERS`)
+    for (const event of names) {
+      sent.set(event, file)
+      const listed = rows.has(event) || (mentioned && catalogue.includes(`\`${event}\``))
+      if (!listed) findings.push(`${ANALYTICS_CATALOGUE}: no row for \`${event}\`, which ${file} sends`)
+    }
+  }
+  for (const event of rows) if (!sent.has(event)) findings.push(`${ANALYTICS_CATALOGUE}: \`${event}\` has a row, but nothing sends it`)
+  if (src.exists(ANALYTICS_REPORTED) && src.exists(ANALYTICS_DESKTOP)) {
+    const reported = src.read(ANALYTICS_REPORTED)
+    const start = reported.indexOf('pub enum Reported {')
+    const body = start < 0 ? '' : reported.slice(start, reported.indexOf('\n}\n', start))
+    const accepted = new Set([...body.matchAll(/^ {4}([A-Z]\w*)\b/gm)].map((m) => snakeCase(m[1])))
+    if (!accepted.size) findings.push(`${ANALYTICS_REPORTED}: no \`Reported\` variants read`)
+    else for (const event of new Set([...src.read(ANALYTICS_DESKTOP).matchAll(/event: '([a-z0-9_]+)'/g)].map((m) => m[1]))) {
+      if (!accepted.has(event)) findings.push(`${ANALYTICS_DESKTOP}: \`${event}\` isn't an \`analytics::Reported\` variant, so the host's \`track\` refuses it`)
+    }
+  }
+  return findings
 }
 
 /** A gradient's direction as `start>end`, in iOS `UnitPoint` names. */

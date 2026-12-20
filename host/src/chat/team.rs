@@ -263,7 +263,7 @@ impl BotReply {
 
 /// Hands `reply` to `sender` where it asked: the thread of its that did, `asker` (`work::thread_reply`), its chat in
 /// the conversation `origin`, while it is still in it, else its own chat. The private chat is never held
-/// (docs/plans/conversations.md#the-private-chat-is-never-held): a reply from a side below Allow goes to the sender's
+/// (docs/features/conversations.md#the-private-chat-is-never-held): a reply from a side below Allow goes to the sender's
 /// side session in the request's conversation instead.
 fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, asker: Option<&Asker>, reply: BotReply) {
     if let Some(asker) = asker

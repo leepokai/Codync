@@ -5,6 +5,7 @@
 use super::{Acp, text};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -16,17 +17,17 @@ const SETTINGS_BUDGET: Duration = Duration::from_secs(30);
 const UNREAD: &str = "Couldn't load model settings: the agent took too long.";
 
 /// The catalog of `backend`'s models in `session` (a `session/new` answer), for an app's model settings:
-/// `{models: [{id, name, description, options}], currentModelId, defaultModelOptions, fastMode, modes}`. Settings
-/// that depend on the model are read by switching a session meant for this alone to each model in turn: never a
-/// session that does work. Models not reached within [`SETTINGS_BUDGET`] are listed without settings, each with
-/// `optionsUnread`, counted in `settingsUnread`.
+/// `{models: [{id, name, description, options, group?}], currentModelId, defaultModelOptions, fastMode, modes}`
+/// (`group`: [`group_by_provider`]). Settings that depend on the model are read by switching a session meant for this
+/// alone to each model in turn: never a session that does work. Models not reached within [`SETTINGS_BUDGET`] are
+/// listed without settings, each with `optionsUnread`, counted in `settingsUnread`.
 pub async fn catalog(acp: &Acp, session: &Value, backend: &str) -> Result<Value> {
     let options = if backend == "cursor" {
         acp.request("cursor/list_available_models", json!({})).await.unwrap_or_default()
     } else {
         Value::Null
     };
-    let mut catalog = model_catalog(session, &options);
+    let mut catalog = model_catalog(session, &options, backend);
     catalog["modes"] = crate::modes::Modes::from_session(session, backend).map_or(json!([]), |m| m.catalog());
     if backend != "cursor" {
         discover_options(acp, session, &mut catalog, SETTINGS_BUDGET).await;
@@ -123,38 +124,42 @@ pub fn current(session: &Value) -> Option<String> {
 
 /// The model ids the agent lists, in its order.
 pub fn model_ids(session: &Value) -> Vec<String> {
-    let catalog = model_catalog(session, &Value::Null);
+    let catalog = model_catalog(session, &Value::Null, "");
     catalog["models"].as_array().into_iter().flatten().filter_map(|m| text(&m["id"])).collect()
 }
 
-/// `{models: [{id, name, description, options}], currentModelId, fastMode}`; `options` is
+/// `{models: [{id, name, description, options, group?}], currentModelId, fastMode}`; `options` is
 /// Cursor's `cursor/list_available_models` answer (`Null` for other agents).
-fn model_catalog(session: &Value, options: &Value) -> Value {
-    fn collect(options: &Value, out: &mut Vec<Value>) {
+fn model_catalog(session: &Value, options: &Value, backend: &str) -> Value {
+    /// Each listed model, with the name of the provider it is listed under (an ACP `SessionConfigSelectGroup`).
+    fn collect(options: &Value, provider: Option<&str>, out: &mut Vec<(Value, Option<String>)>) {
         for option in options.as_array().into_iter().flatten() {
             if option["options"].is_array() {
-                collect(&option["options"], out);
+                collect(&option["options"], text(&option["name"]).or_else(|| text(&option["group"])).as_deref(), out);
             } else if let Some(id) = text(&option["value"])
-                && !out.iter().any(|v| v["id"] == id)
+                && !out.iter().any(|(v, _)| v["id"] == id)
             {
-                out.push(json!({"id": id, "name": text(&option["name"]).unwrap_or(id),
-                    "description": text(&option["description"])}));
+                let model = json!({"id": id, "name": text(&option["name"]).unwrap_or(id),
+                    "description": text(&option["description"])});
+                out.push((model, provider.map(str::to_owned)));
             }
         }
     }
     let mut models = Vec::new();
     if let Some(config) = model_config(session) {
-        collect(&config["options"], &mut models);
+        collect(&config["options"], None, &mut models);
     } else {
         for model in session["models"]["availableModels"].as_array().into_iter().flatten() {
             if let Some(id) = text(&model["modelId"])
-                && !models.iter().any(|v| v["id"] == id)
+                && !models.iter().any(|(v, _)| v["id"] == id)
             {
-                models.push(json!({"id": id, "name": text(&model["name"]).unwrap_or(id),
-                    "description": text(&model["description"])}));
+                let model = json!({"id": id, "name": text(&model["name"]).unwrap_or(id),
+                    "description": text(&model["description"])});
+                models.push((model, None));
             }
         }
     }
+    let mut models = group_by_provider(models, backend);
     let initial_options = reasoning_options(session);
     for model in &mut models {
         let own = model_options(options, model["id"].as_str().unwrap_or_default());
@@ -163,6 +168,58 @@ fn model_catalog(session: &Value, options: &Value) -> Value {
     json!({"models": models, "currentModelId": current(session),
         "defaultModelOptions": true,
         "fastMode": crate::config::fast_mode_config(session).is_some()})
+}
+
+/// The models with those of one provider together, each with its `group`: `{name, model, label}`, the provider a picker
+/// puts it under, what the row there calls it, and what it's called where no heading says the provider (the closed
+/// chip: that name, with the provider where another one has a model of the same name). Providers keep the agent's
+/// order, models under none come first, and a list with one provider has no groups. The provider is the group the
+/// agent lists the model under, or what `OpenCode` (and its fork Kilo) writes before the model in a flat list's names
+/// (`OpenRouter / GPT-5.4`). `name` stays as the agent gives it.
+fn group_by_provider(models: Vec<(Value, Option<String>)>, backend: &str) -> Vec<Value> {
+    let in_names = matches!(crate::backends::agent_id(backend), "opencode" | "kilo");
+    let mut providers: Vec<String> = Vec::new();
+    // Each model with its provider's place in `providers` and its name there.
+    let mut placed: Vec<(Value, Option<(usize, String)>)> = Vec::with_capacity(models.len());
+    for (model, provider) in models {
+        let name = model["name"].as_str().unwrap_or_default();
+        let (provider, short) = match name.split_once(" / ").filter(|_| in_names && provider.is_none()) {
+            Some((provider, short)) => (Some(provider.trim().to_owned()), short.trim()),
+            None => (provider, name),
+        };
+        let place = provider.map(|provider| {
+            let at = providers.iter().position(|p| *p == provider).unwrap_or_else(|| {
+                providers.push(provider);
+                providers.len() - 1
+            });
+            (at, short.to_owned())
+        });
+        placed.push((model, place));
+    }
+    if providers.len() < 2 {
+        return placed.into_iter().map(|(model, _)| model).collect();
+    }
+    placed.sort_by_key(|(_, place)| place.as_ref().map(|(at, _)| *at));
+    let mut uses: HashMap<String, usize> = HashMap::new();
+    for (model, place) in &placed {
+        let short = place.as_ref().map_or_else(|| model["name"].as_str().unwrap_or_default(), |(_, short)| short);
+        *uses.entry(short.to_owned()).or_default() += 1;
+    }
+    let grouped = placed.into_iter().map(|(mut model, place)| {
+        if let Some((at, short)) = place {
+            let provider = &providers[at];
+            let label = if uses[&short] > 1 { format!("{short} · {provider}") } else { short.clone() };
+            model["group"] = json!({"name": provider, "model": short, "label": label});
+        }
+        model
+    });
+    grouped.collect()
+}
+
+/// How many providers a [`catalog`] lists its models under (0: it has no groups).
+pub fn provider_count(catalog: &Value) -> usize {
+    let models = catalog["models"].as_array().into_iter().flatten();
+    models.filter_map(|m| m["group"]["name"].as_str()).collect::<HashSet<_>>().len()
 }
 
 /// One model's options as `[{id, name, values: [{id, name}], default}]`, from Cursor's
@@ -277,7 +334,7 @@ mod tests {
     async fn read_within(session: &Value, budget: Duration) -> Value {
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/model_options_agent.py");
         let (acp, _inbox) = Acp::spawn(&crate::shell::python(&fixture), env!("CARGO_MANIFEST_DIR"), &[]).unwrap();
-        let mut catalog = model_catalog(session, &Value::Null);
+        let mut catalog = model_catalog(session, &Value::Null, "test");
         discover_options(&acp, session, &mut catalog, budget).await;
         acp.kill().await;
         catalog
@@ -335,7 +392,7 @@ mod tests {
             {"id": "mode", "category": "mode", "type": "select", "options": [{"value": "bypassPermissions"}]},
             {"id": "fast", "type": "boolean"}
         ]});
-        let catalog = model_catalog(&session, &Value::Null);
+        let catalog = model_catalog(&session, &Value::Null, "test");
         let options = catalog["models"][0]["options"].as_array().unwrap();
         assert_eq!(options.len(), 1);
         assert_eq!(options[0]["id"], "effort");
@@ -353,7 +410,7 @@ mod tests {
             ]}]
         }], "models": {"availableModels": [{"modelId": "legacy", "name": "Legacy"}]}});
         assert_eq!(model_config(&session).unwrap()["id"], "provider-model");
-        let result = model_catalog(&session, &Value::Null);
+        let result = model_catalog(&session, &Value::Null, "test");
         assert_eq!(result["currentModelId"], "m2");
         assert_eq!(result["models"].as_array().unwrap().len(), 2);
         assert_eq!(result["models"][0]["id"], "m1");
@@ -372,11 +429,12 @@ mod tests {
                 ]
             }}),
             &Value::Null,
+            "test",
         );
         assert_eq!(result["models"].as_array().unwrap().len(), 1);
         assert_eq!(result["models"][0]["description"], "Available here");
         assert_eq!(
-            model_catalog(&json!({}), &Value::Null),
+            model_catalog(&json!({}), &Value::Null, "test"),
             json!({"models": [], "currentModelId": null, "fastMode": false, "defaultModelOptions": true})
         );
     }
@@ -391,7 +449,7 @@ mod tests {
             {"id": "fast", "type": "select", "currentValue": "true", "options": [{"value": "false", "name": "Off"}, {"value": "true"}]},
             {"id": "verbose", "type": "boolean"}
         ]}]});
-        let result = model_catalog(&session, &listed);
+        let result = model_catalog(&session, &listed, "cursor");
         assert_eq!(
             result["models"][0]["options"],
             json!([
@@ -413,5 +471,65 @@ mod tests {
         ]});
         assert_eq!(model_config(&session).unwrap()["id"], "engine");
         assert!(model_config(&json!({"configOptions": [{"id": "model", "type": "boolean"}]})).is_none());
+    }
+
+    fn names(catalog: &Value) -> Vec<[&str; 4]> {
+        catalog["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                let group = &m["group"];
+                [&m["name"], &group["name"], &group["model"], &group["label"]].map(|v| v.as_str().unwrap_or("-"))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn models_listed_under_several_providers_keep_them_as_groups() {
+        let list = |options: Value| json!({"configOptions": [{"id": "model", "category": "model", "type": "select", "options": options}]});
+        let session = list(json!([
+            {"group": "or", "name": "OpenRouter", "options": [{"value": "or/gpt", "name": "GPT-5.4"},
+                {"value": "or/glm", "name": "GLM-5"}]},
+            {"group": "deepseek", "options": [{"value": "ds/v4", "name": "V4"}]},
+            {"value": "auto", "name": "Auto"},
+            {"value": "v4", "name": "V4"},
+            {"group": "openai", "name": "OpenAI", "options": [{"value": "gpt", "name": "GPT-5.4"}]}
+        ]));
+        let catalog = model_catalog(&session, &Value::Null, "deepseek-harness");
+        assert_eq!(
+            names(&catalog),
+            [
+                ["Auto", "-", "-", "-"],
+                ["V4", "-", "-", "-"],
+                ["GPT-5.4", "OpenRouter", "GPT-5.4", "GPT-5.4 · OpenRouter"],
+                ["GLM-5", "OpenRouter", "GLM-5", "GLM-5"],
+                ["V4", "deepseek", "V4", "V4 · deepseek"],
+                ["GPT-5.4", "OpenAI", "GPT-5.4", "GPT-5.4 · OpenAI"],
+            ]
+        );
+        assert_eq!(provider_count(&catalog), 3);
+        let one = list(json!([{"group": "openai", "name": "OpenAI", "options": [{"value": "a"}, {"value": "b"}]}]));
+        let one = model_catalog(&one, &Value::Null, "deepseek-harness");
+        assert!(one["models"].as_array().unwrap().iter().all(|m| m.get("group").is_none()), "one provider: {one}");
+        assert_eq!(provider_count(&one), 0);
+    }
+
+    #[test]
+    fn opencodes_flat_names_are_read_as_provider_and_model() {
+        let session = json!({"configOptions": [{"id": "model", "category": "model", "type": "select", "options": [
+            {"value": "openrouter/z-ai/glm-5", "name": "OpenRouter / Z.ai / GLM-5"},
+            {"value": "opencode/pickle", "name": "OpenCode Zen / Big Pickle"},
+            {"value": "openrouter/gpt", "name": "OpenRouter / GPT-5.4"}]}]});
+        assert_eq!(
+            names(&model_catalog(&session, &Value::Null, "opencode")),
+            [
+                ["OpenRouter / Z.ai / GLM-5", "OpenRouter", "Z.ai / GLM-5", "Z.ai / GLM-5"],
+                ["OpenRouter / GPT-5.4", "OpenRouter", "GPT-5.4", "GPT-5.4"],
+                ["OpenCode Zen / Big Pickle", "OpenCode Zen", "Big Pickle", "Big Pickle"],
+            ]
+        );
+        let other = model_catalog(&session, &Value::Null, "claude");
+        assert!(other["models"][0].get("group").is_none(), "another agent's name is only a name");
     }
 }

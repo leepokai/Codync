@@ -35,6 +35,9 @@ impl Hub {
         // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
         v["agentCompactSize"] =
             compacts.then(|| crate::agent::bot::agents_own_size(&self.store, &cfg.id)).flatten().into();
+        if cfg.conversation.is_some() {
+            v["conversation"] = crate::chat::team::conversation::wire(self, cfg);
+        }
         if !cfg.is_group() {
             v["harnessMemoryShared"] = crate::agent::own_memory::shared(cfg).into();
             v["sharedMemory"] = crate::chat::memory::shared(cfg).into();

@@ -147,7 +147,7 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
                     val detail = when {
                         c.suggested -> suggested
                         c.unknown -> unknown
-                        chain.any { it.login == c.step.login } -> modelsOf(c.step.login)?.models?.firstOrNull { it.id == c.step.model }?.name ?: default
+                        chain.any { it.login == c.step.login } -> modelsOf(c.step.login)?.models?.firstOrNull { it.id == c.step.model }?.label ?: default
                         else -> null
                     }
                     MenuItem(names[c.step.login].orEmpty(), verbatim = true, detail = detail, enabled = !c.unknown, divider = i == firstOther && i > 0) { add(c.step, open = !c.suggested) }

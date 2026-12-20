@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tokio::sync::{mpsc, oneshot};
 
+mod citations;
 mod dream;
 mod dream_failure;
 pub mod errors;
@@ -30,6 +31,7 @@ mod side;
 mod skills;
 mod turns;
 
+pub use citations::{Citations, CitedVia, message_citations};
 pub use dream::{dream_failed, dream_ran, memory_edited, memory_imported, memory_tool, refusal as memory_refusal};
 pub use dream_failure::why_failed as dream_why_failed;
 pub use event::Event;

@@ -119,7 +119,7 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   a reason that may quote the recipient's agent is left out then, and stays in the conversation (`team::under_row`).
 - In a group the user made, a turn reads the room's words only as far as its hold covers them: what a held turn says
   there carries its hold (`data.level`, `Actor::add`), and a freer turn reads that such a message is there, never its
-  words (`group::covers`), which wait for a turn held as strictly. A [conversation](../plans/conversations.md)'s side
+  words (`group::covers`), which wait for a turn held as strictly. A [conversation](../features/conversations.md)'s side
   session reads all of its conversation, every word: each turn of it is held to the level the rules give the other side,
   read again at each turn (`conversation::level`, `Actor::side_hold`), and to the strictest level on the messages that
   turn reads or quotes there (`group::raised`), the user's own turn too. This computer's own row holds each
@@ -203,7 +203,7 @@ A thread and its bot's chat:
   (`cant_hold`).
 - **The answer** is the side session's reply, which goes to the thread at the question's level. An app gets what the
   side session says, which may come from the user's private chat with that bot (it is a fork of it,
-  [conversations](../plans/conversations.md#who-talks-from-where)). There is no `answer_thread`: the chat can't
+  [conversations](../features/conversations.md#who-talks-from-where)). There is no `answer_thread`: the chat can't
   answer or tell a thread the user or an app started anything else (`users`).
 - **Reports**: what an outside app's or the user's thread comes to is reported nowhere: it never becomes a turn of
   the chat (`work::deliver`). A routine's run reports to the routine; the chat's own tasks report to the chat.

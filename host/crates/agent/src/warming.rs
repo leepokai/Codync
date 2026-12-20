@@ -16,7 +16,7 @@
 //! - Hermes Agent and Devin: always on for ACP sessions, with no setting to turn them off (Hermes' developer guide:
 //!   "no config key"; Devin's comes from its server).
 
-use crate::user_config::{json_file, merge_opencode_config, opencode_configs, set, var, yaml_file};
+use crate::user_config::{OMP_OVERLAY, json_file, merge_opencode_config, omp_configs, opencode_configs, set, var};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::path::Path;
@@ -48,8 +48,6 @@ pub fn default_on(id: &str) -> Option<bool> {
     }
 }
 
-const OMP_OVERLAY: &str = "PI_CONFIG_FILES";
-
 /// Blocking: whether the user's own config for agent `id` sets its pings (on or off), for a process started with `env`
 /// in `cwd`; none where it doesn't, and an app may set them.
 pub fn users_own(id: &str, env: &[(String, String)], cwd: &Path) -> Option<bool> {
@@ -60,17 +58,7 @@ pub fn users_own(id: &str, env: &[(String, String)], cwd: &Path) -> Option<bool>
             let mode = json_file(&dir.join("settings.json"))?;
             mode["cacheWarming"].as_str().map(|m| m != "off")
         }
-        "omp" => {
-            // The user's own overlays rank above the rest.
-            let overlays = var(env, OMP_OVERLAY).map(|v| std::env::split_paths(&v).collect::<Vec<_>>());
-            let global = var(env, "PI_CODING_AGENT_DIR").or_else(|| Some(home?.join(".omp").join("agent")));
-            let files = overlays
-                .into_iter()
-                .flatten()
-                .chain(global.into_iter().flat_map(|d| [d.join("config.yml"), d.join("config.yaml")]))
-                .chain([cwd.join(".omp").join("config.yml"), cwd.join(".omp").join("config.yaml")]);
-            files.filter_map(|f| yaml_file(&f)).find_map(|c| omp_pings(&c))
-        }
+        "omp" => omp_configs(env, cwd).find_map(|c| omp_pings(&c)),
         "opencode" => opencode_configs(env, cwd).find_map(|c| opencode_pings(&c)),
         "droid" => {
             let user = home.map(|h| h.join(".factory"));
@@ -141,7 +129,7 @@ fn write_whole(file: &Path, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user_config::OPENCODE_CONFIG_CONTENT;
+    use crate::user_config::{OPENCODE_CONFIG_CONTENT, yaml_file};
     use serde_json::json;
     use std::path::PathBuf;
 

@@ -65,6 +65,23 @@ pub(crate) fn opencode_configs(env: &[(String, String)], cwd: &Path) -> impl Ite
     inline.into_iter().chain(files.into_iter().filter_map(|f| json_file(&f)))
 }
 
+/// oh-my-pi's overlay files, above its other configs.
+pub(crate) const OMP_OVERLAY: &str = "PI_CONFIG_FILES";
+
+/// oh-my-pi's configs for a process started with `env` in `cwd`: the user's own overlays, which rank above the rest,
+/// the global one, then the project's `.omp` folder's.
+pub(crate) fn omp_configs(env: &[(String, String)], cwd: &Path) -> impl Iterator<Item = Value> {
+    let overlays = var(env, OMP_OVERLAY).map(|v| std::env::split_paths(&v).collect::<Vec<_>>());
+    let global = var(env, "PI_CODING_AGENT_DIR").or_else(|| Some(dirs::home_dir()?.join(".omp").join("agent")));
+    let files: Vec<PathBuf> = overlays
+        .into_iter()
+        .flatten()
+        .chain(global.into_iter().flat_map(|d| [d.join("config.yml"), d.join("config.yaml")]))
+        .chain([cwd.join(".omp").join("config.yml"), cwd.join(".omp").join("config.yaml")])
+        .collect();
+    files.into_iter().filter_map(|f| yaml_file(&f))
+}
+
 pub(crate) fn yaml_file(path: &Path) -> Option<Value> {
     serde_saphyr::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }

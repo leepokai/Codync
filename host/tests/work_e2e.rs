@@ -270,7 +270,6 @@ async fn a_task_starts_from_its_brief_alone_and_its_report_comes_back_as_a_turn(
 }
 
 /// The thread's final messages, oldest first.
-#[cfg(unix)]
 async fn finals(host: &Host, bot: &str, thread: &Value) -> Vec<String> {
     let details = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
     let entries = details["entries"].as_array().cloned().unwrap_or_default();

@@ -479,12 +479,12 @@ impl Actor {
             anyhow::bail!("no turn is running");
         }
         let target = match (&self.active_group, self.turn_entries.last()) {
-            (Some(g), _) => crate::chat::reactions::in_room(&self.hub, &g.lane, self.cfg.owner(), to, g.shown)?,
+            (Some(g), _) => crate::chat::reactions::in_room(&self.hub, &g.lane, self.side(), to, g.shown)?,
             (None, Some(id)) => id.clone(),
             (None, None) => anyhow::bail!("react works only on a message you're answering in a chat or a group chat"),
         };
         let in_chat = self.active_group.is_none();
-        if crate::chat::reactions::reacted_lately(&self.hub, &self.lane, self.cfg.owner(), &target)? {
+        if crate::chat::reactions::reacted_lately(&self.hub, &self.lane, self.side(), &target)? {
             if in_chat {
                 self.reacted = Reacted::Refused;
                 self.last_text = None;
@@ -569,25 +569,8 @@ impl Actor {
     }
 
     pub(super) fn close_seg(&mut self) {
-        self.end_seg(true);
-    }
-
-    /// Closes the open segment. `mid_turn`: more of the turn may follow, so a message that answers the bot's question
-    /// isn't the turn's report; at the turn's end (`close_attempt`) it stands as that too, the turn's last text.
-    pub(super) fn end_seg(&mut self, mid_turn: bool) {
         self.flush(true);
-        let text = match std::mem::replace(&mut self.seg, Seg::None) {
-            Seg::Open { kind: SegKind::Text, entry_id, buf, .. } if !buf.trim().is_empty() => Some((entry_id, buf)),
-            _ => None,
-        };
-        // A thread's message that answers its bot's question (`tell_thread`'s `reply`) goes to the bot, not into its report.
-        if let Some((entry_id, text)) = text
-            && crate::chat::work::reply::answered(&self.hub, &self.cfg, &text)
-            && mid_turn
-            && self.last_text.as_deref() == Some(entry_id.as_str())
-        {
-            self.last_text = None;
-        }
+        self.seg = Seg::None;
     }
 }
 

@@ -4,7 +4,6 @@
 //! task keeps (`Task::settling`) because the host holds a deadline on it across restarts. A working task with none of
 //! these is a bug: nothing would ever move it (`thread_phase_invalid`).
 
-use super::ask_chat::On;
 use super::tasks::{Status, Task};
 use crate::LockExt;
 use crate::hub::{BotStatus, Hub};
@@ -37,8 +36,6 @@ pub enum Await {
     User,
     /// Its `ask_chat` question, while its call waits for the bot's answer.
     Chat,
-    /// Another thread's answer to its message (`tell_thread`'s `reply`).
-    Thread,
     /// Another bot's answer to a routine run's `message_bot` (`thread_reply`).
     Bot,
     /// Its turn waits to go out again: a usage limit's reset, the network.
@@ -55,8 +52,6 @@ pub enum Next {
     User,
     /// The bot's chat: a question to answer.
     Chat,
-    /// Another thread's: a message to send back.
-    OtherThread,
     /// Another bot's: a request to answer.
     OtherBot,
     /// The host's: a timer of its own (a limit's reset, the report's deadline).
@@ -180,7 +175,6 @@ impl Phase {
             Self::Turn | Self::Background => Next::Thread,
             Self::Awaiting(Await::User) => Next::User,
             Self::Awaiting(Await::Chat) => Next::Chat,
-            Self::Awaiting(Await::Thread) => Next::OtherThread,
             Self::Awaiting(Await::Bot) => Next::OtherBot,
             Self::Awaiting(Await::Resend) | Self::Settling => Next::Host,
         }
@@ -207,8 +201,8 @@ impl Phase {
 pub struct Facts {
     pub settling: bool,
     pub needs_user: bool,
-    /// Whom its open question went to: its bot's chat, or another thread.
-    pub asked: Option<Await>,
+    /// Its question to its bot (`ask_chat`) waits for the answer.
+    pub asked: bool,
     pub resend: bool,
     pub turn: bool,
     pub background: bool,
@@ -226,8 +220,8 @@ pub fn decide(f: Facts) -> Option<Phase> {
         Phase::Awaiting(Await::Resend)
     } else if f.needs_user {
         Phase::Awaiting(Await::User)
-    } else if let Some(on) = f.asked {
-        Phase::Awaiting(on)
+    } else if f.asked {
+        Phase::Awaiting(Await::Chat)
     } else if f.turn {
         Phase::Turn
     } else if f.background {
@@ -246,10 +240,7 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
     }
     let thread = task.thread.as_deref()?;
     let rt = hub.runtime(thread);
-    let asked = hub.work.questions.locked().get(thread).map(|w| match w.on {
-        On::Chat(_) => Await::Chat,
-        On::Thread { .. } => Await::Thread,
-    });
+    let asked = hub.work.questions.locked().contains_key(thread);
     decide(Facts {
         settling: task.settling.is_some(),
         needs_user: rt.status == BotStatus::NeedsYou,
@@ -319,7 +310,7 @@ mod tests {
 
     #[test]
     fn the_first_fact_that_holds_is_the_phase() {
-        let asked = Some(Await::Chat);
+        let asked = true;
         let all =
             Facts { settling: true, needs_user: true, asked, resend: true, turn: true, background: true, bot: true };
         assert_eq!(decide(all), Some(Phase::Settling), "the turn asked for the report reports");

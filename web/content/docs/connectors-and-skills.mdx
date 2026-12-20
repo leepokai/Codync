@@ -93,10 +93,7 @@ A connector or skill you add is turned on for every bot, and new bots start with
 - **iPhone and Android:** tap the bot's name at the top of the chat, then **Settings**.
 - **Terminal UI:** press `e` on the bot. The settings form has the same switches.
 
-The bot picks up the change on its next turn, in the same conversation. A connector you turn off is gone from
-that turn on. One you turn on reaches Claude Code bots on their next turn too. While their conversation is
-still cached, other agents are told on their next turn that the connector is on and get its tools after the next
-summary. That preserves the cached conversation. A connector the bot asked you to set up comes at once.
+The bot picks up the change on its next turn, in the same conversation. A connector you turn off is gone from that turn on. One you turn on reaches Claude Code bots on their next turn too. Other agents, while their conversation is still cached, are told on their next turn that it's on and get its tools after Codync next summarizes the conversation (with **Compact while idle** on, before the cache expires), so the cached conversation isn't paid for again. With **Compact while idle** off, or for an agent whose cache Codync can't time, it reaches them on their next turn as well. A connector the bot asked you to set up comes at once.
 
 Tasks pick up skill changes when they continue. If a skill update was interrupted, the task gets the current list
 when the conversation resumes, including when it switches back from a fallback agent. When Claude Code summarizes a

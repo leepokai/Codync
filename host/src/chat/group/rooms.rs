@@ -162,6 +162,24 @@ impl Rooms {
         self.start(lane, false).0.expect("a new group room turn").epoch
     }
 
+    #[cfg(all(test, unix))]
+    pub(crate) fn reports_for_test(&self, group: &str, member: &str) -> Vec<crate::chat::work::Report> {
+        use super::speak::Why;
+        self.rooms
+            .locked()
+            .get(group)
+            .into_iter()
+            .flat_map(|room| &room.speaking)
+            .filter(|speak| speak.member == member)
+            .filter_map(|speak| match &speak.why {
+                Why::Reports(reports) => Some(reports),
+                _ => None,
+            })
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
     pub fn current(&self, lane: &Lane, epoch: u64) -> bool {
         self.rooms.locked().get(&lane.chat).is_some_and(|room| room.epoch == epoch)
     }

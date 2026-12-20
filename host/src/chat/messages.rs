@@ -2,7 +2,6 @@
 
 use crate::agent::bot::Cmd;
 use crate::analytics;
-use crate::chat::work::peer;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow};
@@ -85,7 +84,7 @@ pub fn left_queued(hub: &Hub) -> Vec<Entry> {
 
 /// At host start, once the bots' actors run: the messages [`left_queued`] read go to their bots again, oldest first,
 /// each behind whatever its bot takes over or resumes. One with no chat to run in (its bot gone, a thread whose task
-/// ended) is marked failed, and a thread that sent it hears so.
+/// ended) is marked failed.
 pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
     for e in queued {
         let outcome = hand_on_again(hub, &e);
@@ -93,7 +92,6 @@ pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
             let mut data = e.data.clone();
             data["status"] = "failed".into();
             hub.set_entry(&e.id, &data);
-            peer::undelivered(hub, &e.bot_id, std::slice::from_ref(&data), peer::Undelivered::Restart);
         }
         analytics::queued_message_restored(hub, outcome);
     }

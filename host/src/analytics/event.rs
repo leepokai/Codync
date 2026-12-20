@@ -248,8 +248,12 @@ pub enum Event {
     OwnFolderVersioned,
     /// Saving a version of a bot's own folder failed (`stage`).
     OwnFolderSaveFailed,
-    /// Codync started summarizing a bot's chat (`agent::bot::compaction`).
+    /// A bot's agent summarized its chat by itself, mid-turn at its context limit (`agent::bot::compaction`); every
+    /// compaction Codync starts is a `rebase`.
     ContextCompacted,
+    /// Codync rebased a bot's chat (`agent::bot::rebase`): `agent`, `cache`, `cause`, `via`, `reasons`, `outcome`,
+    /// and `held` when skipped.
+    Rebase,
     /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized, or Claude
     /// Code's compaction left no summary (`reason`: `analytics::CompactionFailure`).
     ContextCompactionFailed,
@@ -303,8 +307,9 @@ pub enum Event {
     BotRequestEnded,
     /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,
-    /// `message_bot` was refused because its chain already went as far as the bot's `limits.botRounds` (`limit`).
-    BotRoundsLimited,
+    /// A message (`message_bot`, `tell_thread` between threads, `add_task`, a letter from another computer) was refused
+    /// because its chain already went as far as the receiving bot's `limits.conversationRounds` (`limit`).
+    ConversationRoundsLimited,
     /// The user wrote in two bots' conversation.
     ConversationMessaged,
     /// A bot's session in a two-bot conversation opened (`start`: [`ConversationStart`](super::ConversationStart),
@@ -316,10 +321,14 @@ pub enum Event {
     /// A conversation settled and a side handed its conclusion home (`kind`, `level`, `conclusion`: `written`,
     /// `last_message`) (`team::conclusion`).
     ConversationSettled,
-    /// A home session's turn read the conclusions handed to it (`home`: `chat`; `level`).
+    /// A home session read the conclusions handed to it (`home`: `chat`, `thread`; `level`).
     ConclusionRead,
-    /// A conversation settled and its side had nothing to hand home (`kind`): must stay rare (Bug fixes dashboard).
+    /// A conversation settled and handed nothing home (`kind`; `why`: `nothing_said`, `home_ended`): must stay rare
+    /// (Bug fixes dashboard).
     ConclusionLost,
+    /// A turn of a bot's own chat (not a side session, a group's chat or a thread) started held below Allow (`level`;
+    /// `source`: what started it): that chat is never held, so this must stay zero (Bug fixes dashboard).
+    MainChatHeld,
     /// A side session's turn began (`kind`, `level`, `round`: 1, 2, 3, `4-9`, `10+`; `by`: `message`, `user`, `self`).
     ConversationTurn,
     /// `message_bot` was refused because too many requests already waited to start (`queue`:
@@ -341,6 +350,8 @@ pub enum Event {
     ThreadToolRefused,
     /// A task was moved, cut in, replaced, stopped, dropped or tried again (`how`), by the bot or the user (`by`).
     WorkSteered,
+    /// Tasks that could start waited for the hourly look (`count`): the pass that should have started them missed them.
+    WorkStartedLate,
     /// More of a bot's work took seats than its `maxThreads` (`cause`: `reopened`, the user wrote to a thread that had
     /// ended; `dispatch`, a dispatcher pass seated work past it, the bug fixed in 2.55.0), with how many past it (`over`).
     WorkOverCeiling,
@@ -449,9 +460,6 @@ pub enum Event {
     ThreadPhaseInvalid,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), `now` and `reply`.
     WorkTold,
-    /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
-    /// chat, answered but not delivered there, or its task ended first.
-    ThreadReplied,
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
     /// A message crossed trust domains (`from`, `to`: `local` | `app` | `session` | `cloud`; `via`: `tell` |
@@ -461,22 +469,14 @@ pub enum Event {
     ThreadOverlapNoticed,
     /// Looking for threads whose changes conflict failed for a thread (`stage`), once a host run.
     ThreadOverlapFailed,
-    /// A thread's wait for another thread's answer ended.
-    ThreadWaitEnded,
-    /// A thread's message never reached the thread it was for (`after`, `told`: whether the sender heard so).
-    ThreadMessageUndelivered,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
-    /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
-    /// first.
+    /// A thread's open `ask_chat` question closed (`outcome`): its bot's side session's answer reached it, or no answer
+    /// came (its task ended, or the side session's turn failed or said nothing).
     ChatAnswered,
     /// Another bot answered a routine run's `message_bot` request (`outcome`): it went to the run, reopened it, or, as
     /// the run couldn't take it, to the bot's chat.
     RunReplied,
-    /// A bot's `answer_thread` came out (`outcome`): it answered its thread's question (`question`), answered the
-    /// thread's choice card for the user on their word (`card`), passed words on (`told`), or was refused (`error`:
-    /// why; `awaits_user` is a thread waiting on the user that a plain answer doesn't reach, the old silent no-op).
-    ThreadAnswered,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
     /// A worktree whose task was over, untouched or merged, couldn't be removed (`reason`: `locked`, `unlink`, `move`,
@@ -553,6 +553,8 @@ pub enum Event {
     SshStepAfterDisconnect,
     /// An SSH computer stopped connecting, once per change of why: away, its host gone quiet, or never installed (desktop).
     SshConnectProblem,
+    /// An SSH sign-in left the key exchange to this computer's ssh, with no post-quantum one put first (desktop).
+    SshKexGap,
     /// An agent's install or sign-in terminal gave up, and why (desktop; the phones send it themselves).
     SetupTerminalFailed,
     /// A tap on a computer's heading in the bot list; the desktop sends Reconnect on an offline one.
@@ -699,6 +701,8 @@ pub enum Event {
     RemoteCallServed,
     /// What a bot of another computer may do here changed (`remote_work::grants`): which grants, how many folders.
     RemoteGrantChanged,
+    /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
+    RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
     RemotePathMixed,
     /// A bot's grant on another computer was asked for or given up from here (`remote_work::requests`): `on`,
@@ -863,6 +867,7 @@ impl Event {
             Self::OwnFolderVersioned => "own_folder_versioned",
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
+            Self::Rebase => "rebase",
             Self::ContextCompactionFailed => "context_compaction_failed",
             Self::ContextRolledOver => "context_rolled_over",
             Self::UsageReadFailed => "usage_read_failed",
@@ -892,7 +897,7 @@ impl Event {
             Self::BotMessageSent => "bot_message_sent",
             Self::BotRequestEnded => "bot_request_ended",
             Self::BotRequestStoppedStarting => "bot_request_stopped_starting",
-            Self::BotRoundsLimited => "bot_rounds_limited",
+            Self::ConversationRoundsLimited => "conversation_rounds_limited",
             Self::ConversationMessaged => "conversation_messaged",
             Self::ConversationSessionStarted => "conversation_session_started",
             Self::ConversationStarted => "conversation_started",
@@ -900,6 +905,7 @@ impl Event {
             Self::ConversationSettled => "conversation_settled",
             Self::ConclusionRead => "conclusion_read",
             Self::ConclusionLost => "conclusion_lost",
+            Self::MainChatHeld => "main_chat_held",
             Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
@@ -909,6 +915,7 @@ impl Event {
             Self::WorkFinished => "work_finished",
             Self::ThreadToolRefused => "thread_tool_refused",
             Self::WorkSteered => "work_steered",
+            Self::WorkStartedLate => "work_started_late",
             Self::WorkOverCeiling => "work_over_ceiling",
             Self::UsageGuard => "usage_guard",
             Self::WorktreesTidied => "worktrees_tidied",
@@ -950,17 +957,13 @@ impl Event {
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",
-            Self::ThreadReplied => "thread_replied",
             Self::ThreadMessaged => "thread_messaged",
             Self::CrossDomainMessage => "cross_domain_message",
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
             Self::ThreadOverlapFailed => "thread_overlap_failed",
-            Self::ThreadWaitEnded => "thread_wait_ended",
-            Self::ThreadMessageUndelivered => "thread_message_undelivered",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
             Self::RunReplied => "run_replied",
-            Self::ThreadAnswered => "thread_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
@@ -998,6 +1001,7 @@ impl Event {
             Self::ChatWindowPageShort => "chat_window_page_short",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
             Self::SshConnectProblem => "ssh_connect_problem",
+            Self::SshKexGap => "ssh_kex_gap",
             Self::SetupTerminalFailed => "setup_terminal_failed",
             Self::ComputerHeadingTapped => "computer_heading_tapped",
             Self::RemoteScreenOpened => "remote_screen_opened",
@@ -1080,6 +1084,7 @@ impl Event {
             Self::RemoteCall => "remote_call",
             Self::RemoteCallServed => "remote_call_served",
             Self::RemoteGrantChanged => "remote_grant_changed",
+            Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::BotComputerChanged => "bot_computer_changed",
             Self::RemoteFolderUsed => "remote_folder_used",

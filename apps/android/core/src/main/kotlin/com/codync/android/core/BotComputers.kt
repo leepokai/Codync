@@ -31,12 +31,38 @@ enum class RemoteReach {
     }
 }
 
+/** Whether the bot's commands on that computer run in its sandbox: on unless the user turned it off there. */
+enum class RemoteSandbox(val wire: String) {
+    On("on"), Off("off");
+
+    companion object {
+        /** Left out by an older computer, which always sandboxes where it can. */
+        fun decode(value: String?): RemoteSandbox = if (value == "off") Off else On
+    }
+}
+
+/** Whether a computer can run the sandbox at all, as it says; null from one too old to say (and to take the switch). */
+enum class SandboxSupport {
+    Full, Partial, Unsupported;
+
+    companion object {
+        fun decode(value: String?): SandboxSupport? = when (value) {
+            "full" -> Full
+            "partial" -> Partial
+            "unsupported" -> Unsupported
+            else -> null
+        }
+    }
+}
+
 /** What a computer lets the bot do (or what the bot asked for there): Files, Shell, Use the computer, in [folders]. */
-data class RemoteGrant(val files: Boolean = false, val shell: Boolean = false, val screen: Boolean = false, val folders: List<String> = emptyList()) {
+data class RemoteGrant(val files: Boolean = false, val shell: Boolean = false, val screen: Boolean = false, val folders: List<String> = emptyList(),
+    val sandbox: RemoteSandbox = RemoteSandbox.On) {
     companion object {
         fun decode(value: JsonElement?): RemoteGrant? {
             val fields = value as? JsonObject ?: return null
-            return RemoteGrant(fields.flag("files"), fields.flag("shell"), fields.flag("screen"), fields.strings("folders"))
+            return RemoteGrant(fields.flag("files"), fields.flag("shell"), fields.flag("screen"), fields.strings("folders"),
+                RemoteSandbox.decode(fields.scalar("sandbox")))
         }
     }
 }
@@ -75,6 +101,10 @@ data class OtherComputer(
     val pending: RemoteGrant? = null,
     /** Its screen can be used now (its computer access set up there). */
     val computerUse: Boolean = false,
+    /** Whether it can run the sandbox; null from a computer too old to say. */
+    val sandboxSupport: SandboxSupport? = null,
+    /** What its sandbox doesn't hold there, or why it can't run one (the host's words). */
+    val sandboxGaps: String = "",
     val os: String = "",
     val version: String = "",
     /** When it last answered (Unix ms); 0 never. */
@@ -103,6 +133,12 @@ data class OtherComputer(
     /** Use the computer can be turned on only while its screen can be used there; one already on can always go off. */
     val screenToggleable: Boolean get() = computerUse || shown?.screen == true
 
+    /** Its Sandbox switch shows: Shell is on and that computer can run the sandbox and says so. */
+    val hasSandboxSwitch: Boolean get() = shown?.shell == true && (sandboxSupport == SandboxSupport.Full || sandboxSupport == SandboxSupport.Partial)
+
+    /** Shell is on there and that computer can't run the sandbox: its commands run as they are. */
+    val runsUnsandboxed: Boolean get() = shown?.shell == true && sandboxSupport == SandboxSupport.Unsupported
+
     /** What its row says beside its name. */
     val status: RemoteStatus get() = when {
         reach == RemoteReach.TooOld -> RemoteStatus.TooOld
@@ -117,7 +153,8 @@ data class OtherComputer(
             val jobs = (fields["jobs"] as? JsonArray)?.mapNotNull(RemoteJob::decode)
             return OtherComputer(name, fields.scalar("computerId").orEmpty(), fields.scalar("network").orEmpty(), fields.flag("online"),
                 RemoteReach.decode(fields.scalar("reach")), RemoteGrant.decode(fields["allowed"]), RemoteGrant.decode(fields["pending"]),
-                fields.flag("computerUse"), fields.scalar("os").orEmpty(), fields.scalar("version").orEmpty(), fields.number("answeredAt") ?: 0, jobs)
+                fields.flag("computerUse"), SandboxSupport.decode(fields.scalar("sandboxSupport")), fields.scalar("sandboxGaps").orEmpty(),
+                fields.scalar("os").orEmpty(), fields.scalar("version").orEmpty(), fields.number("answeredAt") ?: 0, jobs)
         }
     }
 }
@@ -156,7 +193,7 @@ data class BotComputers(val inNetwork: Boolean = false, val computers: List<Othe
  * Shell raises Files and Files lowered lowers Shell there too; every toggle off is the switch off.
  */
 data class BotComputerChange(val on: Boolean, val files: Boolean? = null, val shell: Boolean? = null, val screen: Boolean? = null,
-    val folders: List<String>? = null) {
+    val folders: List<String>? = null, val sandbox: RemoteSandbox? = null) {
     fun body(botId: String, computer: String): JsonObject = buildJsonObject {
         put("botId", botId)
         put("computer", computer)
@@ -164,12 +201,16 @@ data class BotComputerChange(val on: Boolean, val files: Boolean? = null, val sh
         files?.let { put("files", it) }
         shell?.let { put("shell", it) }
         screen?.let { put("screen", it) }
+        sandbox?.let { put("sandbox", it.wire) }
         folders?.let { list -> put("folders", buildJsonArray { list.forEach { add(JsonPrimitive(it)) } }) }
     }
 
     companion object {
         /** The switch on: Files in [folder], what the switch asks for first. */
         fun turnOn(folder: String) = BotComputerChange(on = true, files = true, folders = listOf(folder))
+
+        /** The Sandbox switch: off waits for Allow on that computer, back on applies at once. */
+        fun sandbox(on: Boolean) = BotComputerChange(on = true, sandbox = if (on) RemoteSandbox.On else RemoteSandbox.Off)
 
         /** [folder] added to [grant]'s folders (once). */
         fun adding(grant: RemoteGrant, folder: String) = BotComputerChange(on = true, folders = (grant.folders + folder).distinct())

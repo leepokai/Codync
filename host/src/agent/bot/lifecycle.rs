@@ -10,7 +10,7 @@ use super::adopt::HandoffEnd;
 use super::background_tasks::AgentTurn;
 use super::background_work::{background_work, holds_restart, what_holds};
 use super::{Actor, Conn, Done, UnpreparedReopen};
-use crate::analytics::{IdleStop, IdleTimer, LockRestoreReason, Retired};
+use crate::analytics::{IdleStop, IdleTimer, LockRestoreReason, RebaseCause, Retired};
 use crate::sandbox::{self, Ran};
 use codync_agent::acp::{Incoming, Request};
 use codync_mem::cache_ttl::CacheTtl;
@@ -176,8 +176,8 @@ impl Actor {
         idle_stop(!self.cfg.is_thread(), self.adapter().resume_reads_cache(), ttl)
     }
 
-    /// Runs on the actor's tick: at most every [`CHECK_EVERY`], with no turn, queue or active request.
-    /// A failed reopen can close while another session works. Otherwise background work and then idle compaction go first.
+    /// Runs on the actor's tick: at most every [`CHECK_EVERY`], and only while the bot has nothing
+    /// running, queued or waiting on the user. A failed reopen is cleaned up first; otherwise a rebase due goes first (`rebase::check_rebase`).
     pub(super) async fn release_idle(&mut self) {
         if self.idle_checked.elapsed() < check_every() || !self.at_rest() {
             return;
@@ -196,6 +196,10 @@ impl Actor {
         }
         self.idle_checked = Instant::now();
         self.tend_idle();
+        // The rebase due while the bot rests goes first (the tick then starts it), its agent kept for it.
+        if self.queue.is_empty() {
+            self.check_rebase(RebaseCause::IdleTick).await;
+        }
         if !self.queue.is_empty() {
             return;
         }
@@ -212,7 +216,7 @@ impl Actor {
         }
         let after = self.idle_stop().after;
         let release = plan(&conn.loaded, conn.started, conn.sessions.close, conn.spent, after, Instant::now());
-        if release == Release::Nothing || (release == Release::Agent(Retired::Idle) && self.idle_compaction_ahead()) {
+        if release == Release::Nothing {
             return;
         }
         if background_work(&conn.acp).await {
@@ -1038,7 +1042,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn failed_reopen_cleanup_saves_two_ready_replies_and_reports_only_the_first() {
-        use super::super::Cmd;
+        use super::super::test_support::hold_task_reports;
         use crate::chat::{calls::context::tests::bot, work};
 
         const FIRST: &str = "The task finished.";
@@ -1050,7 +1054,7 @@ mod tests {
             hub.store.save_bot(&bot("owner", "Owner", &actor.cfg.cwd)).unwrap();
             hub.store.save_bot(&actor.cfg).unwrap();
             work::put_working_for_test(&hub.store, "owner", &actor.cfg.id);
-            let mut reports = hub.attach_bot_for_test("owner");
+            let talk = hold_task_reports(&hub, &actor.cfg);
             let _commands = hub.attach_bot_with_turn_for_test(&actor.cfg.id, actor.thread_turn.clone());
 
             let conn = actor.conn.as_mut().unwrap();
@@ -1101,7 +1105,10 @@ mod tests {
             };
             assert!(!finished, "the last reply still needs to finish normally");
             assert!(hub.has_actor(&actor.cfg.id), "finishing the first reply must not stop the thread");
-            let first_report = reports.try_recv();
+            let first_reports = hub.groups.reports_for_test(&talk, "owner");
+            let [first_report] = first_reports.as_slice() else { panic!("expected the first task report") };
+            assert_eq!(first_report.task, "i1");
+            assert_eq!(first_report.outcome.as_deref(), Ok(FIRST));
             let done = done_rx.try_recv().expect("the last completion follows the normal done path");
             actor.turn_ended(done, &done_tx).await;
 
@@ -1109,9 +1116,7 @@ mod tests {
             let replies: Vec<_> = entries.iter().filter(|e| e.kind == "agent" && e.data["final"] == true).collect();
             assert_eq!(replies.iter().map(|e| e.data["text"].as_str().unwrap()).collect::<Vec<_>>(), [FIRST, SECOND]);
             assert!(replies[0].turn < replies[1].turn);
-            assert!(matches!(first_report, Ok(Cmd::TaskReport(report))
-                if report.task == "i1" && report.outcome.as_deref() == Ok(FIRST)));
-            assert!(reports.try_recv().is_err(), "the second reply is not a task report");
+            assert_eq!(hub.groups.reports_for_test(&talk, "owner").len(), 1, "the second reply is not a task report");
             assert!(done_rx.try_recv().is_err(), "neither completion is handled twice");
             actor.kill_agent().await;
             fs::remove_dir_all(locked.parent().unwrap()).unwrap();

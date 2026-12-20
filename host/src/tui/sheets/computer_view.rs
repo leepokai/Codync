@@ -96,7 +96,9 @@ fn keys(app: &App, page: &ComputerPage) -> String {
         ComputerLine::Own if app.screen.is_null() => "j/k move · esc close",
         ComputerLine::Own if switchable(app, &page.bot) => "space use the computer · j/k move · esc close",
         ComputerLine::Own => "j/k move · esc close",
-        ComputerLine::Computer(_) => "space switch · f files · s shell · u use the computer · a add folder · esc",
+        ComputerLine::Computer(_) => {
+            "space switch · f files · s shell · b sandbox · u use the computer · a add folder · esc"
+        }
         ComputerLine::Folder(..) => "x remove folder · a add folder · j/k move · esc",
         ComputerLine::Job(..) => "x stop · j/k move · esc",
     };

@@ -48,8 +48,8 @@ is the `agent_server_started` event ([analytics events](../reference/analytics-e
 
 Not defects, but handled here:
 
-- `agy acp` advertises both `session/load` and `session/resume`; Codync reopens its sessions with `resume`
-  (`acp/capabilities.rs` `reopen`, by its `agentInfo.name`), the registry build's with `load`, as other agents.
+- `agy acp` advertises both `session/load` and `session/resume`; Codync reopens its sessions with `resume`, as it
+  does every agent's that has it (`acp/capabilities.rs` `reopen`), the registry build's too.
 - Before every start, a saved auth state naming `gemini-api-key` (`antigravity-acp/acp-auth-state.json` or
   `antigravity-acp/cache/acp-auth-state.json` in the login's folder) is removed (`clear_stale_auth_state`); its tokens
   stay.

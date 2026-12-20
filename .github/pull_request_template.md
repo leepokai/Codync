@@ -20,6 +20,9 @@ A PR from outside the project fails CI when it changes dependencies or lockfiles
 git hooks or agent instructions (a version bump included): take those out and open an issue saying what you need
 (CONTRIBUTING.md#build-and-dependency-changes).
 
+Adding your own service as a Codync Cloud provider? Email kevin@codync.dev about a test key, never paste one here
+(CONTRIBUTING.md#cloud-computer-providers).
+
 CI fails a PR into dev whose title isn't a Conventional Commit subject (`fix(host): keep the queue`, 72 characters
 at most).
 

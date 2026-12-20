@@ -1,0 +1,391 @@
+//! The rebase ([warm patch and rebase](../../../../docs/plans/cold-rebase.md#the-rebase)): the one action that folds
+//! what changed since a session opened back into its opening, the same for every agent. The agent's own compact
+//! command runs first, in the session as it opened (its recorded servers and frozen prompt, so the summary reads the
+//! cache), as a hidden turn with dreaming first; then the agent stops, always, and its next start takes the current
+//! launch settings and reopens the session (`session/resume` first), the next message carrying the latest
+//! instructions where they live in the first message. An agent with no compact command gets a new session seeded
+//! with Codync's recap instead. Every compaction Codync starts is one: the user's own (`/compact`), the *Summarize
+//! long chats* threshold's, and the one condition's ([`Actor::check_rebase`]), checked on every input that can
+//! change it.
+
+use super::{Actor, Adapter, Done, Queued};
+use crate::analytics::{self, CompactionFailure, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia};
+use crate::chat::{context, handoff, memory};
+use crate::prompt::PatchKind;
+use crate::store::{Lane, now_ms};
+use codync_mem::compaction::{self as rules, Cache, IdleCompaction};
+use tokio::sync::mpsc;
+
+/// A rebase decided on: what started it, the cache it runs on, and what it folds in (read as it starts).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Rebase {
+    pub(super) cause: RebaseCause,
+    pub(super) cache: Cache,
+    pub(super) patches: Vec<PatchKind>,
+    /// The context was past the size alone rebases it for.
+    pub(super) size: bool,
+}
+
+impl Rebase {
+    pub(super) fn new(cause: RebaseCause, cache: Cache) -> Self {
+        Self { cause, cache, patches: Vec::new(), size: false }
+    }
+}
+
+/// A wall-clock gap between two of the actor's ticks (300 ms apart) past this is the computer waking from sleep, or the
+/// host starting: the rebase condition is checked again.
+const WOKE_AFTER_MS: i64 = 60_000;
+
+fn after_key(bot: &str) -> String {
+    format!("rebase.after.{bot}")
+}
+
+impl Actor {
+    /// Whether this bot's own chat is one Codync rebases: not a thread's (its sessions are spent with their task) nor a
+    /// group's.
+    pub(super) fn rebases(&self) -> bool {
+        !self.cfg.is_thread() && !self.cfg.is_group()
+    }
+
+    /// What `cause` changed may make the rebase due: checks the condition, and starts the rebase when it holds.
+    pub(super) async fn rebase_if_due(&mut self, cause: RebaseCause, done_tx: &mpsc::UnboundedSender<Done>) {
+        if self.check_rebase(cause).await && self.turn.is_none() {
+            self.next_in_queue(done_tx).await;
+        }
+    }
+
+    /// The rebase condition ([the rule](../../../../docs/plans/cold-rebase.md#the-rule)): the bot at rest, something
+    /// to fold, and the cache about to expire or gone, with *Compact while idle* on and not already tried on these
+    /// inputs. When it holds, the rebase goes first in the queue (a `Message`'s turn waits behind it) and the attempt
+    /// is recorded before it starts; when only the bot's work holds it, `rebase` says so once. A rollover that is due
+    /// goes first: its new session is rendered fresh. Whether it queued one.
+    pub(super) async fn check_rebase(&mut self, cause: RebaseCause) -> bool {
+        let Some(sid) = self.session_id.clone().filter(|_| self.rebases()) else { return false };
+        if !self.can_rebase() || self.compacting.is_some() || self.queue.iter().any(|q| matches!(q, Queued::Rebase(_)))
+        {
+            return false;
+        }
+        let (mut c, at, ttl, now) = (self.conversation(&sid), self.threshold(), self.cache_ttl(), now_ms());
+        if rules::rebase_cache(&c, ttl, now).is_none()
+            || handoff::pending(&self.hub.store, &self.cfg.id).is_some()
+            || rules::rollover_due(&c, at, ttl, now)
+        {
+            return false;
+        }
+        let patches = self.waiting_patches(&sid).await;
+        let Some(due) = rules::rebase_due(&c, at, self.idle_compaction(), !patches.is_empty(), ttl, now) else {
+            return false;
+        };
+        let rebase = Rebase { cause, cache: due.cache, patches, size: due.size };
+        if let Some(held) = self.rebase_held(cause).await {
+            if !std::mem::replace(&mut c.rebase_held, true) {
+                self.save_conversation(&sid, &c);
+                let via = if self.compact_command().is_some() { RebaseVia::Compact } else { RebaseVia::Fresh };
+                self.report(&rebase, via, RebaseOutcome::Skipped(held));
+            }
+            return false;
+        }
+        // Recorded before it starts: one that fails isn't tried again until something it depends on changes.
+        c.rebase_tried = true;
+        self.save_conversation(&sid, &c);
+        self.queue.push_front(Queued::Rebase(rebase));
+        true
+    }
+
+    /// What holds a rebase that is otherwise due: a turn or a card waiting on the user, something queued (but the
+    /// message or thread report a `Message` or `ThreadEnd` check runs ahead of), work the agent runs detached, a thread of the bot's at work, or an
+    /// agent taken over from the last host still to be replaced.
+    async fn rebase_held(&self, cause: RebaseCause) -> Option<RebaseHeld> {
+        let busy = self.turn.is_some()
+            || !self.perms.is_empty()
+            || !self.asked.is_empty()
+            || self.open_card.is_some()
+            || self.active_group.is_some()
+            || self.active_workflow.is_some()
+            || self.cancel_deadline.is_some();
+        if busy {
+            Some(RebaseHeld::Turn)
+        } else if !matches!(cause, RebaseCause::Message | RebaseCause::ThreadEnd) && !self.queue.is_empty() {
+            Some(RebaseHeld::Queue)
+        } else if self.runs_detached().await {
+            Some(RebaseHeld::Background)
+        } else if crate::chat::work::threads_working(&self.hub.store, &self.cfg.id) {
+            Some(RebaseHeld::Threads)
+        } else if self.restart_when_free || self.kept_live.is_some() || self.handoff_end.is_some() {
+            Some(RebaseHeld::Adopted)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the agent runs work detached, which the rebase's stop would end; asked only once nothing else holds it.
+    async fn runs_detached(&self) -> bool {
+        match &self.conn {
+            _ if self.runs_in_background() => true,
+            Some(conn) if conn.unprepared_reopen.is_some() => true,
+            Some(conn) => super::background_work::background_work(&conn.acp).await,
+            None => false,
+        }
+    }
+
+    /// The warm patches other than memory's own that wait for session `sid`, read without taking any: its
+    /// instructions (paragraphs it predates, or a re-render it waits for), its profile, a memory switch, its computers,
+    /// its connectors or a server set that differs from the one it opened with, and settings the agent reads as it
+    /// starts.
+    pub(super) async fn waiting_patches(&self, sid: &str) -> Vec<PatchKind> {
+        let (store, owner) = (&self.hub.store, self.cfg.owner());
+        let mut kinds = Vec::new();
+        if let Some(snapshot) = context::load(store, owner, sid) {
+            let known = codync_agent::backends::harness(&self.cfg.backend).is_some();
+            if snapshot.stale || !super::turn::reminders(&snapshot.system, &snapshot.told, true, known).0.is_empty() {
+                kinds.push(PatchKind::Instructions);
+            }
+            if context::profile_update(store, &snapshot, &self.cfg, false).is_some_and(|(text, _)| text.is_some()) {
+                kinds.push(PatchKind::Profile);
+            }
+        }
+        if memory::switch_waits(store, owner, sid) {
+            kinds.push(PatchKind::MemorySwitch);
+        }
+        if crate::remote_work::notice::due(&self.hub, &self.cfg, sid).is_some() {
+            kinds.push(PatchKind::Computers);
+        }
+        let told = crate::market::told::due(store, &self.cfg.id, sid, self.connectors_enabled()).is_some();
+        if told || self.servers_changed(sid).await {
+            kinds.push(PatchKind::Connectors);
+        }
+        if self.settings_waiting {
+            kinds.push(PatchKind::Settings);
+        }
+        kinds
+    }
+
+    /// Whether a rebase can ever come to this session, the one answer a change that would wait for it reads
+    /// (`tools_change`, a warm reopen's servers): the bot's own chat, with *Compact while idle* on, a TTL that can hold
+    /// the condition (`rules::can_rebase`), and an agent that can reopen its session after compacting (or has no
+    /// compact command, so a new session follows). Anywhere else a change applies now.
+    pub(super) fn can_rebase(&self) -> bool {
+        self.rebases()
+            && rules::can_rebase(self.idle_compaction(), self.cache_ttl())
+            && (self.compact_command().is_none() || self.reopens())
+    }
+
+    /// Whether the running agent can reopen its session after it stops (an agent not running is taken to): one that
+    /// can't keeps its process after a compaction, its changes going on as warm patches.
+    fn reopens(&self) -> bool {
+        self.conn.as_ref().is_none_or(|c| c.sessions.reopen().is_some())
+    }
+
+    /// Starts a rebase from the queue: the compact command as a hidden turn (the rest follows when it ends,
+    /// [`Self::finish_rebase`]), or a fresh session where the agent has no command. The threshold's, decided as its
+    /// turn ended, runs only while still due: another turn or a change of the setting may have come first.
+    pub(super) async fn start_rebase(&mut self, mut rebase: Rebase, done_tx: &mpsc::UnboundedSender<Done>) {
+        let Some(sid) = self.session_id.clone().filter(|_| self.rebases()) else { return };
+        if rebase.cause == RebaseCause::Threshold
+            && rules::at_turn_end(&self.conversation(&sid), self.threshold(), now_ms()) != rules::Decision::Compact
+        {
+            return;
+        }
+        self.read_reasons(&mut rebase).await;
+        let Some(command) = self.compact_command() else {
+            return self.rebase_fresh(rebase).await;
+        };
+        if self.adapter() == Adapter::Other
+            && super::commands::compaction_command_shadowed(&self.hub.store, &self.cfg, &command)
+        {
+            analytics::context_compaction_failed(&self.hub, &self.cfg.backend, CompactionFailure::SkillShadowed);
+        }
+        let _ = self.dreamer.send(memory::DreamEvent::Flush);
+        self.compacting = Some(rebase);
+        self.compaction_notice = None;
+        self.raw_prompt = true;
+        // A compaction has no messages to send again: nothing of an earlier turn is restored into it.
+        self.forget_tried();
+        if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx).await {
+            self.start_failed(&e);
+        }
+    }
+
+    /// The user's own compaction (`/compact`, typed or picked, alone or with what to keep) in the bot's chat: the same
+    /// rebase, its compaction the user's turn. A bare command takes Codync's keep-list. Returns the text to send.
+    pub(super) async fn manual_rebase(&mut self, text: &str) -> Option<String> {
+        if !self.rebases() || self.session_id.is_none() {
+            return None;
+        }
+        let command = self.compact_command()?;
+        if !self.is_compact(text) {
+            return None;
+        }
+        let _ = self.dreamer.send(memory::DreamEvent::Flush);
+        let mut rebase = Rebase::new(RebaseCause::Manual, self.cache_now());
+        self.read_reasons(&mut rebase).await;
+        self.compacting = Some(rebase);
+        self.compaction_notice = None;
+        self.raw_prompt = true;
+        Some(if text.trim() == command.split_whitespace().next().unwrap_or_default() { command } else { text.into() })
+    }
+
+    /// Whether `text` is the agent's compact command, the user's own compaction.
+    pub(super) fn is_compact(&self, text: &str) -> bool {
+        self.compact_command().is_some_and(|command| typed_compact(self.adapter(), &command, text))
+    }
+
+    /// The cache as it stands now, for a rebase that doesn't wait for the condition (the user's, the threshold's).
+    pub(super) fn cache_now(&self) -> Cache {
+        let c = self.session_id.as_deref().map(|sid| self.conversation(sid)).unwrap_or_default();
+        let away = now_ms() - c.last_turn;
+        if c.last_turn != 0 && self.cache_ttl().cold(away) { Cache::Cold } else { Cache::Warm }
+    }
+
+    /// A rebase's compaction turn ended (`ok`: it went through): the agent stops, and the session's records start over
+    /// from what its next start opens with. One that failed leaves the session as it was, as does an agent that
+    /// couldn't reopen it.
+    pub(super) async fn finish_rebase(&mut self, rebase: Rebase, ok: bool) {
+        let outcome = match self.session_id.clone() {
+            // Compacted, but nothing rebased: not the first turn after one.
+            Some(_) if ok && !self.reopens() => return self.report(&rebase, RebaseVia::Compact, RebaseOutcome::Done),
+            // The user's or the threshold's compaction while the agent runs work detached: the stop would end that
+            // work, so the process stays, its changes going on as warm patches until the condition's rebase.
+            Some(_) if ok && self.runs_detached().await => {
+                let held = RebaseOutcome::Skipped(RebaseHeld::Background);
+                return self.report(&rebase, RebaseVia::Compact, held);
+            }
+            Some(sid) if ok => {
+                self.kill_agent().await;
+                match self.rebased(&sid).await {
+                    Ok(()) => RebaseOutcome::Done,
+                    Err(error) => {
+                        tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the rebase");
+                        RebaseOutcome::Failed
+                    }
+                }
+            }
+            _ => RebaseOutcome::Failed,
+        };
+        self.report_folded(&rebase, RebaseVia::Compact, outcome);
+    }
+
+    /// No compact command: the agent stops and the chat goes on in a new session, which hears the conversation so
+    /// far from Codync's recap (kept across a host restart) and opens with the current launch settings.
+    async fn rebase_fresh(&mut self, rebase: Rebase) {
+        // Its stop would end work the agent runs detached: held, as the condition holds for it.
+        if self.runs_detached().await {
+            return self.report(&rebase, RebaseVia::Fresh, RebaseOutcome::Skipped(RebaseHeld::Background));
+        }
+        let _ = self.dreamer.send(memory::DreamEvent::Flush);
+        self.kill_agent().await;
+        self.owe_rebase();
+        self.forget_session();
+        self.settings_waiting = false;
+        self.report_folded(&rebase, RebaseVia::Fresh, RebaseOutcome::Done);
+    }
+
+    /// Session `sid` was compacted and its agent stopped: what it opened with starts over. Its instructions are
+    /// rendered anew (taken on the agent's system channel as it starts, else in the next message's profile, which a
+    /// compaction already owes), memory is heard at the current revision, the servers it reopens with become its
+    /// record (and with them what it knows of its connectors), what it was told of its computers is what its new
+    /// instructions say, and its cache's TTL is learned anew.
+    async fn rebased(&mut self, sid: &str) -> anyhow::Result<()> {
+        let (hub, cfg, session) = (self.hub.clone(), self.cfg.clone(), sid.to_owned());
+        let snapshot = tokio::task::spawn_blocking(move || context::rebase(&hub.store, &cfg, &session)).await??;
+        memory::rebased(&self.hub.store, self.cfg.owner(), sid, &snapshot.memory)?;
+        super::opened_servers::forget_session(&self.hub.store, &self.cfg.id, sid);
+        // Its connectors start over from the servers its next start sends (`opened_with`), and its computers are in the
+        // instructions just rendered: neither is owed as a warm patch any more.
+        crate::market::told::forget(&self.hub.store, &self.cfg.id, sid);
+        if let Some(due) = crate::remote_work::notice::due(&self.hub, &self.cfg, sid) {
+            crate::remote_work::notice::mark_told(&self.hub.store, &due.key, &due.told);
+        }
+        self.forget_ttl(sid);
+        self.settings_waiting = false;
+        Ok(())
+    }
+
+    /// What `rebase` folds in, read before it starts: the patches waiting, and whether the context is past the size.
+    async fn read_reasons(&self, rebase: &mut Rebase) {
+        let Some(sid) = self.session_id.clone() else { return };
+        rebase.patches = self.waiting_patches(&sid).await;
+        rebase.size = rules::rebase_for_size(&self.conversation(&sid), self.threshold(), now_ms());
+    }
+
+    /// A rebase's compaction that couldn't run (its session turned out new, with nothing to compact, or the turn
+    /// couldn't start).
+    pub(super) fn rebase_dropped(&mut self, reason: CompactionFailure) {
+        if let Some(rebase) = self.compacting.take() {
+            analytics::context_compaction_failed(&self.hub, &self.cfg.backend, reason);
+            self.report_folded(&rebase, RebaseVia::Compact, RebaseOutcome::Failed);
+        }
+    }
+
+    /// `rebase` for one that ran, and on success the next turn marked as the first after it.
+    fn report_folded(&self, rebase: &Rebase, via: RebaseVia, outcome: RebaseOutcome) {
+        self.report(rebase, via, outcome);
+        if outcome == RebaseOutcome::Done
+            && let Err(error) = self.hub.store.kv_set(&after_key(&self.cfg.id), rebase.cache.as_str())
+        {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't mark the rebase");
+        }
+    }
+
+    fn report(&self, rebase: &Rebase, via: RebaseVia, outcome: RebaseOutcome) {
+        let Rebase { cause, cache, ref patches, size } = *rebase;
+        let agent = &self.cfg.backend;
+        analytics::rebase(&self.hub, &analytics::Rebase { agent, cache, cause, via, patches, size, outcome });
+    }
+
+    /// The bot's own chat's turn that just finished is the first after a rebase: the cache it ran on, once.
+    pub(super) fn take_rebased(&self) -> Option<Cache> {
+        let key = after_key(&self.cfg.id);
+        let cache = match self.hub.store.kv_get(&key)?.as_str() {
+            "cold" => Cache::Cold,
+            _ => Cache::Warm,
+        };
+        if let Err(error) = self.hub.store.kv_delete(&key) {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't clear the rebase mark");
+        }
+        Some(cache)
+    }
+
+    /// Something the rebase depends on changed (a warm patch was added, a message came): a rebase tried or held on the
+    /// old inputs may run again.
+    pub(super) fn rebase_input(&self) {
+        let Some(sid) = &self.session_id else { return };
+        let mut c = self.conversation(sid);
+        if c.rebase_tried || c.rebase_held {
+            c.new_input();
+            self.save_conversation(sid, &c);
+        }
+    }
+
+    /// Runs on every tick of the actor: a wall-clock gap since the last one is the computer waking (or the host
+    /// starting), whose cache may have gone cold meanwhile.
+    pub(super) async fn tend_wake(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
+        let now = now_ms();
+        let last = std::mem::replace(&mut self.ticked_at, now);
+        if last == 0 || now - last > WOKE_AFTER_MS {
+            self.rebase_if_due(RebaseCause::Wake, done_tx).await;
+        }
+    }
+
+    /// The user's *Compact while idle*, read off the bot as saved: a fallback agent doesn't change it.
+    pub(super) fn idle_compaction(&self) -> IdleCompaction {
+        // The user's switch, or what their own agent config sets (`agent::idle_compaction`).
+        if crate::agent::idle_compaction::on(&self.hub.store, &self.cfg) {
+            IdleCompaction::On
+        } else {
+            IdleCompaction::Off
+        }
+    }
+}
+
+/// Whether `text` the user typed is `command`, the agent's compaction. Codex's adapter compacts only on the bare
+/// command (`input::is_compact`): with words after it, Codex takes it as a message, so it's no compaction there.
+fn typed_compact(adapter: Adapter, command: &str, text: &str) -> bool {
+    let name = |t: &str| crate::market::slash_command(t).map(|(name, _)| name.to_owned());
+    let typed = name(text).is_some_and(|typed| Some(typed) == name(command));
+    typed && (adapter != Adapter::Codex || text.trim() == command)
+}
+
+#[cfg(test)]
+#[path = "rebase_tests.rs"]
+mod tests;

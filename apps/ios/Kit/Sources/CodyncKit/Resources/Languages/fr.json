@@ -2780,8 +2780,6 @@
   "Answer held to {level}": "Réponse en « {level} »",
   "Waiting for another thread": "En attente d’un autre fil",
   "Waiting for another bot": "En attente d’un autre bot",
-  "Limit messages between threads": "Limiter les messages entre fils",
-  "One task's thread can't send the bot's other threads more than this many messages.": "Le fil d’une tâche ne peut pas envoyer plus de messages que ce nombre aux autres fils du bot.",
   "Limit waiting tasks": "Limiter les tâches en attente",
   "The bot can't add more tasks to its box while this many wait to start.": "Le bot ne peut plus ajouter de tâches tant que ce nombre attend de démarrer.",
   "Limit follow-ups in a row": "Limiter les suivis à la suite",
@@ -2987,8 +2985,8 @@
   "m permissions · v Fast · c summarize": "m autorisations · v Rapide · c résumer",
   "Waiting for you": "Vous attend",
   "Didn't complete": "Non terminé",
-  "Limit bot-to-bot rounds": "Limiter les échanges entre bots",
-  "How many times bots can pass a request back and forth before it stops.": "Nombre de fois que les bots peuvent se renvoyer une demande avant qu’elle s’arrête.",
+  "Limit conversation rounds": "Limiter les tours de conversation",
+  "How many times bots and threads, here or on other computers, can pass messages on in a row before one more to this bot stops.": "Combien de fois des bots et des threads, ici ou sur d'autres ordinateurs, peuvent se passer des messages d'affilée avant que le suivant vers ce bot s'arrête.",
   "From conversation {name}": "De la conversation {name}",
   "{used} of {cap}": "{used} sur {cap}",
   "Lines you delete are forgotten: neither the bot nor dreaming writes them back.": "Les lignes supprimées sont oubliées : ni le bot ni Dreaming ne les réécriront.",
@@ -3115,5 +3113,10 @@
   "Folders on {computer}": "Dossiers sur {computer}",
   "No folders on this computer yet.": "Aucun dossier sur cet ordinateur pour l'instant.",
   "Ended": "Terminé",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ ajouter · ↓ choisir un dossier de la liste · → l'ouvrir · esc retour"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ ajouter · ↓ choisir un dossier de la liste · → l'ouvrir · esc retour",
+  "Sandbox": "Bac à sable",
+  "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.": "Ses commandes ne peuvent modifier que ses dossiers sur {computer} ; vos identifiants et les données de Codync restent cachés.",
+  "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.": "Désactivé : ses commandes atteignent tout ce que l'utilisateur de {computer} peut atteindre, données de Codync comprises, donc les limites de dossiers ne tiennent plus.",
+  "{computer} can't run the sandbox: its commands run as its user, without one.": "{computer} ne peut pas exécuter le bac à sable : ses commandes s'exécutent en tant que son utilisateur, sans bac à sable.",
+  "Not held on {computer}: {reason}": "Non couvert sur {computer} : {reason}"
 }

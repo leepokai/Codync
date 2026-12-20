@@ -1,9 +1,10 @@
 //! The MCP server set each session opened with, kept in `kv` as `context.servers.<bot>.<session>`: each server's
 //! name and, for Codync's own, its arguments, never a port or a token. An agent stopped while its session's cache
 //! still holds (its idle stop, a crash, a host restart) reopens with that set, so the tool list the cache holds stays
-//! as it was; a server added since waits for the conversation to be folded in, and one taken away never comes back
-//! ([warm reopen](../../../../docs/plans/cold-rebase.md#the-rule)). After a compaction, a session whose servers
-//! differ from the current ones restarts into them before its next turn (`Actor::servers_after_compaction`).
+//! as it was; a server added since waits for the conversation to be folded in (a set that differs from the current one
+//! is a warm patch to fold, `Actor::waiting_patches`), and one taken away never comes back
+//! ([warm reopen](../../../../docs/plans/cold-rebase.md#the-rule)). A rebase forgets the session's record, so it
+//! reopens with the current set and records that ([`forget_session`]).
 
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
@@ -81,7 +82,7 @@ pub(super) fn forget(store: &Store, bot: &str) {
     }
 }
 
-/// A compaction or a reopen retry changes only this session's opening.
+/// A rebase or a retry with the current servers forgets only this session's opening.
 pub(super) fn forget_session(store: &Store, bot: &str, session: &str) {
     forget_key(store, bot, &key(bot, session));
 }
@@ -90,28 +91,6 @@ fn forget_key(store: &Store, bot: &str, key: &str) {
     if let Err(error) = store.kv_delete(key) {
         tracing::warn!(bot, error = format!("{error:#}"), "couldn't forget the servers a session opened with");
     }
-}
-
-fn compacted_key(bot: &str, session: &str) -> String {
-    format!("context.compacted.{bot}.{session}")
-}
-
-/// Session `session` was compacted (by Codync or by its agent): before its next turn, its servers are checked against
-/// the current ones ([`take_compacted`]).
-pub(super) fn compacted(store: &Store, bot: &str, session: &str) {
-    if let Err(error) = store.kv_set(&compacted_key(bot, session), "1") {
-        tracing::warn!(bot, error = format!("{error:#}"), "couldn't note a session's compaction");
-    }
-}
-
-/// Whether session `session` was compacted since it was last checked; the mark goes.
-pub(super) fn take_compacted(store: &Store, bot: &str, session: &str) -> bool {
-    let key = compacted_key(bot, session);
-    let marked = store.kv_get(&key).is_some();
-    if marked && let Err(error) = store.kv_delete(&key) {
-        tracing::warn!(bot, error = format!("{error:#}"), "couldn't clear a session's compaction mark");
-    }
-    marked
 }
 
 pub(super) fn load(store: &Store, bot: &str, session: &str) -> Option<Vec<Opened>> {

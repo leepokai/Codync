@@ -116,7 +116,7 @@ impl Actor {
                 self.announce = Some((snapshot.clone(), snapshot.announced.clone()));
             }
             let mut profile = Element::new(Tag::BotProfile);
-            if !snapshot.unprompted {
+            if resend || self.conversation(sid).last_turn != 0 {
                 profile = profile.ours(intro);
             }
             prompt = format!("{}\n\n{prompt}", profile.rendered(&snapshot.system));
@@ -234,6 +234,22 @@ impl Actor {
         entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).any(own)
     }
 
+    /// A bot's own chat is never held (only its side sessions and threads are): a turn of it that starts held anyway is
+    /// a bug, counted (`main_chat_held`) so it stays zero.
+    pub(super) fn check_main_chat_unheld(&self) {
+        if self.cfg.is_thread() || !self.hub.ceilings.holds(&self.cfg.id) {
+            return;
+        }
+        let level = crate::access::Level::of(self.hub.ceilings.access(&self.cfg.id));
+        tracing::warn!(bot = %self.cfg.id, level = level.word(), "a bot's own chat started a turn held");
+        let properties = json!({"level": level.word(), "source": self.source().word()});
+        analytics::capture(
+            &self.hub,
+            analytics::Event::MainChatHeld,
+            properties.as_object().cloned().unwrap_or_default(),
+        );
+    }
+
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
     pub(super) async fn start_turn(
         &mut self,
@@ -254,6 +270,7 @@ impl Actor {
         self.begin_task_source();
         // What holds the turn is known now: a privileged process goes before any of its setup or prompt.
         self.enforce_turn_turbo_boundary().await;
+        self.check_main_chat_unheld();
         let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
             // A resumed turn (hidden) carries on in the one that was cut off.
             || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),
@@ -319,8 +336,6 @@ impl Actor {
         let text = rebuilt.as_deref().unwrap_or(text);
         self.note_detached().await;
         let (written, users) = self.written_to_thread(entry_ids);
-        // A question of its bot's among them: the thread's next message answers it.
-        work::reply::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
         self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
         if let Some(sid) = session {
@@ -329,15 +344,9 @@ impl Actor {
             self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
             self.sync_fast_mode(&sid).await;
         }
-        if hidden && self.session_fresh {
+        if (hidden || self.compacting.is_some()) && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
-            if self.compacting.take().is_some() {
-                analytics::context_compaction_failed(
-                    &self.hub,
-                    &self.cfg.backend,
-                    analytics::CompactionFailure::FreshSession,
-                );
-            }
+            self.rebase_dropped(analytics::CompactionFailure::FreshSession);
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             self.turn = None;
             self.end_host_turn(false);
@@ -879,7 +888,7 @@ impl Actor {
     /// answered after the turn) and tool calls the agent never closed out (they'd spin forever in the trace).
     pub(super) fn close_attempt(&mut self, failed: bool) {
         self.files.cancel();
-        self.end_seg(false);
+        self.close_seg();
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
         self.expire_unbound_kept(true);
@@ -955,6 +964,12 @@ impl Actor {
             adapter,
             turbo,
             cache: (!self.cfg.is_thread() && self.in_main_chat()).then(|| self.cache_ttl()),
+            rebased: (self.rebases()
+                && self.in_main_chat()
+                && self.rebase_ended.is_none()
+                && self.compacting.is_none())
+            .then(|| self.take_rebased())
+            .flatten(),
         };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }
@@ -1027,7 +1042,7 @@ impl Actor {
 /// What a turn's prompt ends with, for a session whose frozen instructions are `system` and which was already
 /// `told` some paragraphs they lack: the paragraphs still owed (returned too, to record once delivered), then, in the
 /// bot's own chat with a harness Codync knows (`known`), [`work::EACH_TURN`] unless the whole box brief goes now.
-fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Vec<Missing>, Vec<String>) {
+pub(super) fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Vec<Missing>, Vec<String>) {
     let owed: Vec<Missing> = Missing::of(system, own_chat).into_iter().filter(|m| !told.contains(m)).collect();
     let mut texts: Vec<String> = Missing::patch(&owed).into_iter().collect();
     if own_chat && known && !owed.contains(&Missing::Work) {
@@ -1048,10 +1063,10 @@ enum WaitingCard {
 const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
     match host_turn {
         None | Some(HostTurn::Opening) => AlertSource::Reply,
-        Some(HostTurn::TaskReport) => AlertSource::Report,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
         Some(HostTurn::Watchdog) => AlertSource::Watchdog,
-        Some(HostTurn::TaskAnswer | HostTurn::Conclusions) => AlertSource::Continuation,
+        Some(HostTurn::Conclusions { work: true }) => AlertSource::Report,
+        Some(HostTurn::Conclusions { work: false }) => AlertSource::Continuation,
     }
 }
 
@@ -1099,7 +1114,7 @@ mod tests {
         actor.turn_session = Some(SID.into());
         actor.report_turn(false, None, "end_turn");
         actor.cfg.thread_of = Some("owner".into());
-        assert!(actor.in_main_chat(), "a thread can still compact its own conversation");
+        assert!(actor.in_main_chat(), "the thread is in its own session");
         actor.report_turn(false, None, "end_turn");
 
         let events = actor.hub.analytics.take_events();
@@ -1172,8 +1187,7 @@ mod tests {
         context::mark_told(&hub.store, "b1", &old, &[Missing::FollowUp]).unwrap();
         let next = context::resolve(&hub.store, &bot, "s1", false).unwrap();
         assert!(reminders(&next.system, &next.told, true, true).0.is_empty(), "told once, not each turn");
-        context::invalidate(&hub.store, "b1").unwrap();
-        let fresh = context::resolve(&hub.store, &bot, "s1", false).unwrap();
+        let fresh = context::rebase(&hub.store, &bot, "s1").unwrap();
         assert!(fresh.told.is_empty() && fresh.system.contains(crate::routines::BRIEF));
     }
 }

@@ -414,48 +414,64 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   on an API key), the provider's documented range (Codex: 30 minutes to a day; Kimi: five minutes), and what turns
   after a pause show (a read raises `warmFor` to the gap; a cold read with the same prefix, lowers `coldAfter` to it;
   the prefix is a fingerprint of the session's instructions, model and options, tool settings and compactions, and a
-  turn with no cache figures teaches nothing). The idle stop and idle compaction read at most an hour of `warmFor`. pi's `PI_CACHE_RETENTION`, Qwen Code's `cacheRetention` and
+  turn with no cache figures teaches nothing). The idle stop and the rebase condition read at most an hour of `warmFor`; the rebase forgets the record. pi's `PI_CACHE_RETENTION`, Qwen Code's `cacheRetention` and
   OpenCode's `cache.ttl` depend on the model the user picked, so those agents learn from turns. Each turn's cached
   read and write tokens are logged (`turn usage`; Codex's writes too, `cacheWriteInputTokens`).
-- **Compacting ahead of time**, when the user's threshold asks for it (Early's rules here), in the bot's own chat
-  only (never rooms, routines or bot requests):
-  - at the end of a turn past three quarters of the window or 200k tokens, whichever is less;
-  - while idle, with a cache kept at least 30 minutes and over 100k in use, five minutes before its lower bound (at most
-    an hour) ends, once per stretch
-    of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
-    it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
-    This one follows *Compact while idle* rather than the threshold: under Auto too, once the context is over
-    Early's 100k (or the size the user set).
-    Being replaced by the rebase, which also folds in what changed since the session opened
-    ([warm patch and rebase](../plans/cold-rebase.md#the-rule)).
+- **Every compaction Codync starts is the rebase** (`agent/bot/rebase.rs`, [warm patch and rebase](../plans/cold-rebase.md#the-rebase)),
+  in the bot's own chat only (never threads, rooms, routines or bot requests): the user's own `/compact` (typed or
+  picked; a bare one takes the keep-list), the threshold's at the end of a turn (past three quarters of the window or
+  200k tokens, whichever is less, under Early; run only if still due when its turn comes), and the one condition's.
+  One sequence for every agent:
+  1. the agent's own command compacts the session as it opened (its recorded servers, its frozen prompt), as a
+     hidden turn, dreaming first: `/compact <keep-list>` for Claude, `/compact` for Codex (whose keep-list is its
+     `CODEX_CONFIG` `compact_prompt`), another agent's the one it lists (`/compact`, `/compress`;
+     `codync_agent::compaction::command`);
+  2. the agent stops, always;
+  3. its next start takes the current launch settings and reopens the session, `session/resume` first
+     (`Capabilities::reopen`), with the current servers; the session's instruction snapshot is rendered anew
+     (`chat::context::rebase`: taken on the agent's system channel as it starts, else the next message's replacing
+     `<bot_profile>`), memory is heard at its current revision, and the session's ledgers (connectors, computers,
+     servers it opened with, its TTL record) start over from that opening.
 
-  It runs as a hidden turn: dreaming first, then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose
-  keep-list is its `CODEX_CONFIG` `compact_prompt`. Another agent gets its compaction command (`/compact`,
-  `/compress`, or `/summarize`, including Kilo's unlisted `/compact`). The host ignores listed skills but doesn't
-  let a same-named Codync skill hide the agent's command from automatic compaction. An agent without a compaction
-  command gets a handoff card instead (reason `long`).
-
-  The keep-list is one text for every agent (`chat::context::keep_list`), also in the opening: codync-mem's `KEEP`
-  (what a summary keeps word for word), then the tags whose content Codync gives again after a summary
-  (`codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`, `memory_update`,
-  `agent_profile_update`, `skills_update`, and `warm_patch`), for the summary to leave out. The old memory and
-  profile update tags still matter for stored history. `codync_note` isn't among them, since most notes are sent once.
-  A compaction queued behind another turn runs only if it is still due when its turn comes.
+  An agent that lists no compact command goes on in a new session instead, whose first message carries Codync's
+  recap of the chat (`Change::Rebase`, kept across a host restart). An agent that can't reopen a session (neither
+  `session/resume` nor `session/load`) keeps its process after the compaction, and what changed goes on as warm
+  patches; the condition doesn't run for it. The agent's own compaction at its limit is not a rebase: it keeps its
+  process and session as before. The user's own `/compact` doesn't count toward the loop guard (its notice says
+  `byHost: false`). The keep-list is also in the opening. It is one text for every agent
+  (`chat::context::keep_list`): codync-mem's `KEEP` (what a summary keeps word for word), then a sentence naming the
+  tags whose content Codync gives again after a summary (`codync_instructions`, `agent_profile`, `bot_profile`,
+  `bot_skills`, `bot_memory`, `memory_update`, `agent_profile_update`, `skills_update` and `warm_patch`), for the summary to leave out; `codync_note` isn't among them, since most notes
+  are sent once.
+- **The rebase condition** (`codync_mem::compaction::rebase_due`, `Actor::check_rebase`), checked on every input
+  that can change it: a turn's end, a background job's end, a thread's report (the rebase goes before the report's
+  turn), a warm patch added (a setting, a
+  connector), the computer waking (a gap between the actor's ticks), a message (the rebase runs first and the
+  message waits), and the idle tick. It holds when *Compact while idle* is on; the bot is at rest (no turn, card,
+  queued work, background job, working thread, or agent taken over from the last host still to replace); something
+  is to fold (a warm patch other than memory waits, or the context is past Early's 100k or the size the user set,
+  and not thrashing); and the cache is about to expire (past `warmFor` minus five minutes, read at most an hour,
+  where `warmFor` is at least 30 minutes) or certainly gone (past `coldAfter`). A rollover that is due goes first.
+  A stopped agent is started for it. One tried (or found held) isn't tried again until a new input
+  (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
-  reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no end-of-turn compaction or rollover from the host, only the idle compaction of
+  reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no end-of-turn compaction or rollover from the host, only the rebase of
   *Compact while idle*; the harness compacts on its
   own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
-  steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps idle compaction and
+  steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps the rebase for size and
   the cold rollover away until the context reaches it. The bot's JSON carries `compaction`
   (`null` for an agent other than Claude Code or Codex until it has reported its window on the bot's own login) and
   `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept per login in
   `fallback.window.<bot>.<login>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
-- **Compact while idle** (bot field `idleCompaction`, on by default; in the *Summarize long chats* menu, below its
-  choices, on every client): whether idle compaction runs at all, whatever the threshold.
-  Only where `compaction` is shown. It uses the same agent command as above, even when a Codync skill takes that
-  name for typed messages. The bot carries it as `idleCompactionVia` (the command, or `null` if there is no command
-  or no switch). The row says "On · Codync runs <agent>'s own /compact", "On · a new session with a summary" for
-  an agent without a command, or "Off". The agents' self-triggered idle compaction
+- **Compact while idle** (bot field `idleCompaction`, on by default and labelled recommended; in the *Summarize long
+  chats* menu, below its choices, on every client): whether the rebase condition runs at all, whatever the threshold (the user's `/compact` and the threshold's still
+  rebase).
+  Only where `compaction` is shown. The compaction is always the agent's own command: Claude Code's and Codex's
+  `/compact`, another agent's the one it lists (`/compact`, `/compress`; `codync_agent::compaction::command`), or a
+  new session with a summary where it lists none. A same-named Codync skill can take precedence for typed messages
+  without hiding the agent command from automatic compaction. The bot carries it as `idleCompactionVia` (the command, or `null`
+  for a new session; `null` too where `idleCompaction` is), so the row says what runs: "On · Codync runs <agent>'s
+  own /compact", "On · a new session with a summary", or "Off". The agents' self-triggered idle compaction
   (`codync_agent::idle_compaction`, [the agents' own](../plans/cold-rebase.md#compact-while-idle)) always stays off in
   Codync's launch, so no session is compacted twice and none without the latest prompt: Claude Code's
   `idleCompaction` off in the session `settings` (it never runs under `-p` stream-json anyway: its idle timer needs an
@@ -472,7 +488,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - **Keep the cache warm** (bot field `cacheWarming`, off by default and labelled recommended off; beside it, only for
   agents that send keep-warm pings of their own: pi, oh-my-pi, OpenCode, Factory Droid, Hermes, Devin;
   `codync_agent::warming`, `agent::warming`): pings spend usage to keep a cache the bot may never read again, and
-  idle compaction keeps the next turn cheap instead. Off is set per process, never in the user's files: pi through
+  the rebase keeps the next turn cheap instead. Off is set per process, never in the user's files: pi through
   Codync's pi extension (`cache_warming_decision` → `stop`), oh-my-pi through an overlay (`PI_CONFIG_FILES`) that
   turns `providers.cacheWarming` and `providers.anthropic.cacheKeepalive` off; OpenCode's are off already, and On sets
   `warming` through `OPENCODE_CONFIG_CONTENT`; both overlays go after or into the user's own values of those variables.
@@ -480,7 +496,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   a cloud CI scenario runs them). Droid's default is undocumented, so Codync only reads it; Hermes and
   Devin have no setting to turn theirs off ([upstream rows](../upstream-agents/README.md)). What the user set in the
   agent's own config wins and shows read-only, `cacheWarmingFrom: "agent"`. A change restarts the agent before its
-  next turn, into the same session.
+  next turn, into the same session (now, not at the rebase: pings spend the user's usage, and a pinging agent's cache
+  never shows cold).
 - **The agent's own threshold follows a size** (`compaction::agent_compact_at`): a size also goes to the agent when it
   starts, so it compacts there itself, mid-turn too, in every session of the bot (threads, rooms, routines): Claude
   Code's top-level `autoCompactWindow` in the session `settings` (`_meta.claudeCode.options.settings`, the flag
@@ -488,8 +505,11 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   under Claude Code's 100k minimum; one past the model's window is held to it), Codex's
   `model_auto_compact_token_limit` in `CODEX_CONFIG` (`launch::codex_config`). Auto, Early and Near the limit leave
   the agent's own setting. Claude Code compacts somewhat before its window (room for the reply, about 33k by its
-  code), so its own compaction usually runs before the host's end-of-turn one. A change restarts the agent before
-  the next turn, into the same session; a bot's threads take the change too (`chat::work::bot_changed`). The apps also show the choice at the
+  code), so its own compaction usually runs before the host's end-of-turn one. The agent reads it as it starts, so a
+  change waits for the rebase where one can come (a `settings` reason of it; any start of the agent before then takes
+  it too; with no rebase to come, `Actor::can_rebase`, the agent restarts for it before the next turn), as do
+  the agent's session messaging and its own memory where it resumes (`tools_change::setting`); a bot's threads take
+  the change too (`chat::work::bot_changed`). The apps also show the choice at the
   bottom right of the chat's model panel, beside the permissions; a thread's panel has none and the thread inherits
   the bot's.
 - **The agent's own size, beside Auto** (`compaction::agents_own_size`, bot field `agentCompactSize`): before each
@@ -549,10 +569,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   pause) restarts it the same way on an agent that defers its MCP tools behind tool search (Claude Code: it tells the
   model of the new tools itself, and the cached prefix stays), or once the session's cache is gone; on an agent that
   loads its tools upfront while the cache is warm, there is no restart: a `<warm_patch kind="connectors">` says the
-  connector is on and its tools arrive after the conversation is next summarized: after any compaction, a session
-  whose servers differ from the current ones restarts into them before its next turn, or a turn after it while the
-  agent runs work in the background that a restart would end (`agent::bot::tools_change`, `market::told`). A
-  Composio app turned on restarts it at once on every agent: no warm patch lists apps. A connection the bot asked for (`request_connection`) comes at once on every agent. An edit to a
+  connector is on and its tools arrive at the next rebase, where one can come (`Actor::can_rebase`: *Compact while
+  idle* on, a TTL that can hold its condition, an agent that can reopen its session); else it restarts now as well
+  (`agent::bot::tools_change`,
+  `market::told`). A Composio app turned on restarts it at once on every agent: no warm patch lists apps. A connection the bot asked for (`request_connection`) comes at once on every agent. An edit to a
   connector the bot has on restarts that one too, once its turn ends, told the conversation so far ([connector
   credentials](connector-credentials.md)).
 - **Warm reopen.** An agent stopped while its session's cache still holds (its idle stop, a crash, a host restart)
@@ -561,7 +581,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   its `.mcp.json` says now), not the set as it is now: a server added since waits, and one taken away never comes
   back. One whose tool list changes anyway, a server it opened with gone by then (a connector paused), opens with
   the current set and records it. A session whose cache is gone (its TTL's upper bound passed, [live TTL](../plans/cold-rebase.md#live-ttl)),
-  or a restart it is due for, opens with the current set; an unknown TTL counts as warm (`agent::bot::opened_servers`).
+  a session no rebase can come to (`Actor::can_rebase`), or a restart it is due for, opens with the current set; an
+  unknown TTL counts as warm (`agent::bot::opened_servers`).
 - *New session* (`newSession`, from the bot's menu after a confirm, or `/new` sent alone in its chat with none,
   `via: "command"`; never a group's) cancels the running turn as Stop does (tasks that
   turn added to the event box are dropped) but keeps the queue: waiting messages and follow-ups run in the new

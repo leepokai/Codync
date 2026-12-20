@@ -115,7 +115,7 @@ async fn the_next_agent_carries_the_turn_on_and_the_bot_goes_back() {
     assert!(last.contains("Files changed, newest first:\n- standin.txt (modified)\n</ledger>"), "{last}");
     assert!(!last.contains("a.txt (created)") && !last.contains("npm test"), "{last}");
     let primary = host.log(&bot, "primary.jsonl");
-    assert!(primary.iter().any(|r| r["method"] == "session/load"), "it resumes the session it had");
+    assert!(primary.iter().any(|r| r["method"] == "session/resume"), "it resumes the session it had");
 
     // Both out of usage: the turn fails, and says how each agent is.
     std::fs::write(folder.join("primary.limit"), "").unwrap();
@@ -844,7 +844,7 @@ async fn a_process_with_a_replaced_sign_in_starts_again_before_asking_to_sign_in
     assert_eq!(prompts(), 3, "the old process's try and the new one's");
     let opened = |method: &str| host.log(&bot, "primary.jsonl").iter().filter(|r| r["method"] == method).count();
     assert_eq!(
-        (opened("session/new"), opened("session/load")),
+        (opened("session/new"), opened("session/resume")),
         (1, 1),
         "the new process goes on in the chat's session"
     );
@@ -878,7 +878,7 @@ async fn a_new_process_that_cant_start_signed_out_keeps_the_chats_session() {
     std::fs::remove_file(folder.join("primary.nostart")).unwrap();
     host.reply(&bot, "Again").await;
     let opened = |method: &str| host.log(&bot, "primary.jsonl").iter().filter(|r| r["method"] == method).count();
-    assert_eq!((opened("session/new"), opened("session/load")), (1, 1));
+    assert_eq!((opened("session/new"), opened("session/resume")), (1, 1));
 }
 
 /// #470: pi's model request fails (a 503 after a provider queue), and pi-acp ends the turn as `end_turn` with no
@@ -1051,7 +1051,7 @@ mod other_logins {
         host.reply(&bot, "And the signup tests").await;
         let log = host.log(&bot, "primary.jsonl");
         let calls = |method: &str| log.iter().filter(|r| r["method"] == method).count();
-        assert_eq!((calls("session/new"), calls("session/load")), (1, 1), "the new login reopened the session");
+        assert_eq!((calls("session/new"), calls("session/resume")), (1, 1), "the new login reopened the session");
         let prompt = last_prompt(&host, &bot, "primary");
         assert!(!prompt.contains("<handoff>") && !prompt.contains("Fix the login tests"), "nothing to tell: {prompt}");
         let done = wait_for(&host, &bot, "same-session line", |e| e["id"] == line["id"] && state(e, "switched")).await;
@@ -1190,7 +1190,7 @@ mod other_logins {
 
         tell(&host, &bot, &task, "And the signup tests").await;
         let (log, prompt) = heard_in(&folder, 2).await;
-        assert!(log.iter().any(|r| r["method"] == "session/load"), "the new login reopened the session");
+        assert!(log.iter().any(|r| r["method"] == "session/resume"), "the new login reopened the session");
         assert!(!prompt.contains("<handoff>") && !prompt.contains("Fix the login tests"), "nothing to tell: {prompt}");
         let done =
             in_thread(&host, &bot, &task, "same-session line", |e| e["id"] == line["id"] && state(e, "switched")).await;
@@ -1206,7 +1206,7 @@ mod other_logins {
 
         tell(&host, &bot, &task, "And the signup tests").await;
         let (log, prompt) = heard_in(&folder, 2).await;
-        assert!(log.iter().any(|r| r["method"] == "session/load"), "the new login tried the session");
+        assert!(log.iter().any(|r| r["method"] == "session/resume"), "the new login tried the session");
         // A new session: the thread picks its work up from what it was (`work::picked_up`), not as the same session.
         assert!(prompt.contains("Fix the login tests") && prompt.contains("primary answered"), "{prompt}");
         let ended = |e: &Value| e["id"] == line["id"] && (state(e, "handedOff") || state(e, "switched"));

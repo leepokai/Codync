@@ -508,7 +508,13 @@ async fn a_retried_first_prompt_revokes_a_skill_from_its_frozen_opening() {
     let retried = prompt(&host, &bot, retry).await;
     assert_eq!(retried["session"], rejected["session"]);
     let (opening, rest) = text(&retried).split_once("</bot_profile>").unwrap();
-    assert_eq!(opening, frozen, "compaction did not rewrite the opening");
+    let frozen_body = frozen.strip_prefix("<bot_profile>\n").unwrap();
+    let opening_body = opening
+        .strip_prefix(
+            "<bot_profile>\nYour context was summarized. This is your profile and memory again; it replaces any earlier bot profile in this conversation.\n",
+        )
+        .expect("compacted retry carries the post-summary profile intro");
+    assert_eq!(opening_body, frozen_body, "compaction did not rewrite the opening");
     assert!(rest.contains(PROFILE_UPDATE) && rest.contains("\nSkills: none.\n"), "{rest}");
     host.reply(&bot, "continue without the revoked skill").await;
     let next = prompt(&host, &bot, "continue without the revoked skill").await;

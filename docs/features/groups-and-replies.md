@@ -156,7 +156,7 @@ Deleting either bot deletes the conversation.
 ## Starting work from a group
 
 A member can hand what the room decided to its own work: its chat in the group has the box's tools of its own chat
-(`add_task` with `after`, `steer_task`, `tell_thread`, `recall_task`, `work_status`, `answer_thread`), the same path
+(`add_task` with `after`, `steer_task`, `tell_thread`, `recall_task`, `work_status`), the same path
 (`work::tools::admit`), all working on the bot's one box (`work::chat_owner`). Any of its chats may steer, write to or
 recall any task of the box.
 

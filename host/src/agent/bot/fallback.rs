@@ -478,6 +478,7 @@ impl Actor {
                 Change::Folder => Carried::Move,
                 Change::Model => Carried::Model,
                 Change::Rewind => Carried::Rewind,
+                Change::Rebase => Carried::Rebase,
             };
             let (text, history) = self.recap_text(from, from_session, room, change)?;
             (kind, room, text, history)
@@ -593,7 +594,7 @@ impl Actor {
     }
 
     /// What the failing attempt did (`carry::so_far`): files it changed, commands it ran, other actions, messages it
-    /// sent the user and its last progress notes. Call once its streamed text is flushed (`end_seg`).
+    /// sent the user and its last progress notes. Call once its streamed text is flushed (`close_seg`).
     fn so_far(&self) -> Option<String> {
         let mut tools: Vec<_> = self.tools.values().filter_map(|id| self.hub.store.entry(id)).collect();
         tools.sort_by_key(|e| e.seq);
@@ -673,7 +674,7 @@ impl Actor {
             };
             // Its streamed text is flushed first, so the summary holds its last note; a tool still open reads
             // "didn't finish" there, before `close_attempt` marks it failed.
-            self.end_seg(false);
+            self.close_seg();
             let done = self.so_far();
             let done_bytes = done.as_ref().map_or(0, String::len);
             crate::analytics::agent_fell_back(&self.hub, &agent, on_profile, reason, kind, done_bytes);

@@ -250,7 +250,7 @@ async fn request_response_roundtrip() {
     let res = acp.request("initialize", json!({})).await.unwrap();
     assert_eq!(res["ok"], true);
     match rx.recv().await.unwrap() {
-        Incoming::Update(update) => assert_eq!(update.event, crate::events::Event::Other(Value::Null)),
+        Incoming::Update(update) => assert_eq!(update.event, Event::Other(Value::Null)),
         _ => panic!("expected an update"),
     }
     assert!(matches!(rx.recv().await.unwrap(), Incoming::Closed { .. }));

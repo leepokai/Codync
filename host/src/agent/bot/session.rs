@@ -146,7 +146,9 @@ impl Actor {
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
         // is a chat of the bot's: both (there `message_bot` is refused, `work::acting_as`).
-        let bots_own = !self.cfg.is_thread() || self.cfg.is_group_chat() || !self.task_source.own();
+        // A thread's side session in a conversation is the thread's: `team` (to answer there), not `routines`.
+        let group_chat = self.cfg.is_group_chat() && !self.cfg.is_thread_side();
+        let bots_own = !self.cfg.is_thread() || group_chat || !self.task_source.own();
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
@@ -184,46 +186,31 @@ impl Actor {
         if self.cfg.plain || self.cfg.plan || self.app_thread() { &[] } else { &self.cfg.connectors }
     }
 
-    /// The servers session `slot` opened with, when it will be reopened while its cache holds: not one the agent holds
-    /// now, nor one whose cache is gone.
+    /// The servers to keep for a warm reopen, or to summarize the old session with before folding in the new set.
     fn kept_servers(&mut self, slot: Option<&str>) -> Option<Vec<opened_servers::Opened>> {
         let sid = self.session_for(slot)?;
-        if self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(&sid)) || self.session_cold(&sid) {
+        if self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(&sid))
+            || (self.compacting.is_none() && (self.session_cold(&sid) || !self.can_rebase()))
+        {
             return None;
         }
         opened_servers::load(&self.hub.store, &self.cfg.id, &sid)
     }
 
-    /// After a compaction of session `slot` (`opened_servers::compacted`), whose summary already rewrote its history:
-    /// when the servers it opened with differ from the current ones, the agent restarts into it with the current
-    /// set before this turn, so a server added while the cache was warm arrives now; while it runs work in the
-    /// background, which a restart would end, the restart waits for a turn after it (`restart_when_free`). An agent
-    /// not running reopens with them anyway.
-    async fn servers_after_compaction(&mut self, slot: Option<&str>) {
-        let Some(sid) = self.session_for(slot) else { return };
-        let (store, bot) = (&self.hub.store, self.cfg.id.clone());
-        if !opened_servers::take_compacted(store, &bot, &sid) {
-            return;
-        }
-        if self.conn.as_ref().is_none_or(|c| !c.loaded.contains_key(&sid)) {
-            opened_servers::forget_session(store, &bot, &sid);
-            return;
-        }
-        let Some(opened) = opened_servers::load(store, &bot, &sid) else { return };
+    /// Whether the servers session `sid` opened with differ from the ones it would get now: a connector or project
+    /// server that waits for the rebase. A session with no record says nothing.
+    pub(super) async fn servers_changed(&self, sid: &str) -> bool {
+        let Some(opened) = opened_servers::load(&self.hub.store, &self.cfg.id, sid) else { return false };
         let mut servers = match self.mcp_servers() {
             Ok(servers) => servers,
             Err(error) => {
-                tracing::warn!(bot = %bot, error = format!("{error:#}"), "couldn't list the servers after a compaction");
-                return;
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't list the bot's servers");
+                return false;
             }
         };
-        self.add_project_servers(&mut servers).await;
+        self.add_project_servers(&mut servers, false).await;
         let exe = opened_servers::own_exe();
-        if opened_servers::of(&servers, &exe) != opened {
-            tracing::info!(bot = %bot, "its servers changed since the session opened; restarting into it after its compaction");
-            opened_servers::forget_session(store, &bot, &sid);
-            self.restart_when_free = true;
-        }
+        opened_servers::of(&servers, &exe) != opened
     }
 
     /// Session `sid` opened (or reopened) with the servers `sent`: what it opened with, and what it knows of its
@@ -235,18 +222,18 @@ impl Actor {
     }
 
     /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before the
-    /// agent starts, and the project's `.mcp.json` servers beside Codync's in every session.
-    async fn add_project_servers(&self, servers: &mut Value) {
+    /// agent starts (`sync`), and the project's `.mcp.json` servers beside Codync's in every session.
+    async fn add_project_servers(&self, servers: &mut Value, sync: bool) {
         // Nor a project's own servers.
         if self.cfg.plan || !crate::agent::project_settings::applies(&self.cfg) {
             return;
         }
-        let (hub, cfg, starting) = (self.hub.clone(), self.cfg.clone(), self.conn.is_none());
+        let (hub, cfg) = (self.hub.clone(), self.cfg.clone());
         let codync = servers.as_array().cloned().unwrap_or_default();
         let Ok(exe) = std::env::current_exe() else { return };
         let port = self.hub.port;
         let project = tokio::task::spawn_blocking(move || {
-            if starting {
+            if sync {
                 crate::agent::project_settings::sync(&hub, &cfg);
             }
             crate::agent::project_settings::session_servers(&hub.store, &cfg, &codync, &exe, port)
@@ -390,7 +377,6 @@ impl Actor {
         let stale = self.restart_before_turn;
         let restart = stale && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some());
         if reopen_blocker.is_none() {
-            Box::pin(self.servers_after_compaction(slot)).await;
             self.restart_before_turn = false;
             let when_free = std::mem::take(&mut self.restart_when_free);
             if let Some(conn) = self.conn.as_ref().filter(|c| (stale || when_free) && c.sessions.reopen().is_some()) {
@@ -423,7 +409,7 @@ impl Actor {
             crate::chat::work::plan::available(&self.hub, backend, self.cfg.login_profile.as_deref(), folder, at)?;
         }
         let mut servers = self.mcp_servers()?;
-        self.add_project_servers(&mut servers).await;
+        self.add_project_servers(&mut servers, self.conn.is_none()).await;
         // A reopen while the session's cache holds sends the servers it opened with; a restart it is due for (its
         // tools changed: `restart_before_turn`) sends them as they are now.
         let exe = opened_servers::own_exe();
@@ -493,6 +479,8 @@ impl Actor {
             conn.codex_home =
                 env.iter().find(|(key, home)| key == "CODEX_HOME" && !home.is_empty()).map(|(_, home)| home.clone());
             self.conn = Some(conn);
+            // A new process reads the bot's settings as they are now.
+            self.settings_waiting = false;
         }
         self.note_agents_own_size().await;
         if self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Codex) {
@@ -907,8 +895,7 @@ mod tests {
         conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
         let original = conn.acp.clone();
         let failed_probe = ReopenServerProbe::Fixed(Err("private process details"));
-        let compacted_key = format!("context.compacted.{}.{SID}", actor.cfg.id);
-        opened_servers::compacted(&actor.hub.store, &actor.cfg.id, SID);
+        actor.restart_when_free = true;
 
         let error = actor.ensure_turn_session_with_probe(None, failed_probe).await.unwrap_err();
         assert_eq!(
@@ -918,11 +905,12 @@ mod tests {
         assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &original));
         assert!(actor.conn.as_ref().unwrap().unprepared_reopen.is_some());
         assert!(!actor.runs_in_background());
-        assert!(actor.hub.store.kv_get(&compacted_key).is_some(), "don't consume the server rebase while blocked");
+        assert!(actor.restart_when_free, "don't consume the pending restart while blocked");
 
         actor.ensure_turn_session_with_probe(Some("open"), failed_probe).await.unwrap();
         assert_eq!(actor.turn_session.as_deref(), Some("already-open"));
         assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &original));
+        assert!(actor.restart_when_free, "using a loaded session doesn't consume the pending restart");
 
         updates
             .send(Incoming::Update(task_update(
@@ -947,7 +935,7 @@ mod tests {
         actor.ensure_turn_session_with_probe(None, ReopenServerProbe::Fixed(Ok(false))).await.unwrap();
         assert_eq!(actor.turn_session.as_deref(), Some(SID));
         assert!(!actor.runs_in_background());
-        assert!(actor.hub.store.kv_get(&compacted_key).is_none());
+        assert!(!actor.restart_when_free);
         let conn = actor.conn.as_ref().unwrap();
         assert!(!Arc::ptr_eq(&conn.acp, &original), "the idle guarded agent was retired before reopening");
         assert!(conn.unprepared_reopen.is_none());

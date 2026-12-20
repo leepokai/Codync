@@ -160,9 +160,6 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
         ("chat", "tell_thread") => {
             with(I::Thread, "Message thread", "Message thread: {title}", "{title}", task("thread"))
         }
-        ("chat", "answer_thread") => {
-            with(I::Thread, "Answer thread", "Answer thread: {title}", "{title}", task("thread"))
-        }
         ("chat", "ask_chat") => Some((I::Question, "Ask the main chat".into())),
         ("chat" | "team" | "codync", "message_bot") => Some(asking(server, arg("botId"), names)),
         ("chat", "request_decision") => Some((I::Decision, "Ask you to choose".into())),

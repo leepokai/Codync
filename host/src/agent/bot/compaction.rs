@@ -1,17 +1,19 @@
 //! The bot's conversations as they fill up ([design](../../../../docs/design/bot-memory.md#compaction)): what the
-//! agent reports about its context and its own compactions, and the compactions and rollovers the host starts. The
-//! rules are `codync_mem::compaction`; this records what it needs and acts on what it decides.
+//! agent reports about its context and its own compactions, and the rollovers the host starts; the compactions it
+//! starts are rebases (`rebase`). The rules are `codync_mem::compaction`; this records what it needs and acts on what
+//! it decides.
 
 use std::collections::HashMap;
 
-use super::cache_ttl::held;
 use super::fallback::context_window;
+use super::rebase::Rebase;
 use super::{Actor, Adapter, Conn, Done, Queued, commands};
 use crate::agent::fallback::login;
-use crate::analytics::{CompactBy, CompactionFailure};
+use crate::analytics::{CompactionFailure, RebaseCause};
 use crate::chat::{context, handoff, memory};
-use crate::store::{BotConfig, EntryKind, Lane, Store, now_ms};
-use codync_mem::compaction::{self as rules, Conversation, Decision, IdleCompaction, Threshold};
+use crate::store::{BotConfig, EntryKind, Store, now_ms};
+use codync_agent::acp::StopReason;
+use codync_mem::compaction::{self as rules, Cache, Conversation, Decision, Threshold};
 use serde_json::{Value, json};
 
 /// Context use below which a fall isn't read as a compaction: a short session has little to summarize.
@@ -40,7 +42,7 @@ pub(super) fn agent_compact_at(cfg: &BotConfig) -> Option<u64> {
 }
 
 /// The configured backend's compaction command, as the apps show it (`idleCompactionVia`).
-/// Without one, Codync uses a handoff instead of a compaction turn.
+/// Without one, a rebase starts a new session with a recap instead of running a compaction turn.
 pub(crate) fn compact_command(store: &Store, cfg: &BotConfig) -> Option<String> {
     command_of(store, cfg, harness_adapter(&cfg.backend))
 }
@@ -98,12 +100,6 @@ fn read_agents_own_size(store: &Store, cfg: &BotConfig) -> Option<u64> {
     home.own_compact_window(&names)
 }
 
-/// The session whose user kept it over a `long` handoff card: its agent lists no command to compact it, so it isn't
-/// offered a new conversation again after every turn, until the setting changes or another session starts.
-fn long_kept_key(bot: &str) -> String {
-    format!("compaction.longKept.{bot}")
-}
-
 fn conversation_key(bot: &str, session: &str) -> String {
     format!("compaction.{bot}.{session}")
 }
@@ -122,29 +118,13 @@ impl Actor {
         conversation(&self.hub.store, &self.cfg.id, session)
     }
 
-    fn save_conversation(&self, session: &str, c: &Conversation) {
+    pub(super) fn save_conversation(&self, session: &str, c: &Conversation) {
         let saved = serde_json::to_string(c)
             .map_err(anyhow::Error::from)
             .and_then(|v| self.hub.store.kv_set(&self.conversation_key(session), &v));
         if let Err(error) = saved {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the conversation");
         }
-    }
-
-    /// An idle compaction can run in the agent running now: a stopped agent isn't started again for one, nor an adopted
-    /// one replaced (the next turn takes a new process).
-    fn compacts_here(&self) -> bool {
-        self.conn.is_some() && !self.restart_when_free && self.compact_command().is_some()
-    }
-
-    /// The bot's chat has an idle compaction coming before its cache expires that this agent can run: the agent waits
-    /// for it instead of stopping at its idle stop (`lifecycle.rs`).
-    pub(super) fn idle_compaction_ahead(&self) -> bool {
-        let Some(sid) = &self.session_id else { return false };
-        let c = self.conversation(sid);
-        c.last_turn != 0
-            && self.compacts_here()
-            && rules::idle_compaction_ahead(&c, self.threshold(), self.idle_compaction(), self.held_ttl(), now_ms())
     }
 
     /// The bot's own chat, not a room or a workflow step: the conversation the user comes
@@ -162,25 +142,16 @@ impl Actor {
         self.conn.as_ref().map_or_else(|| harness_adapter(&self.cfg.backend), Conn::adapter)
     }
 
-    /// The running agent's compaction command, with the keep-list for Claude.
-    fn compact_command(&self) -> Option<String> {
+    /// The command that makes the agent compact, with the keep-list where it takes one; for another agent, the one it
+    /// lists for that, if any ([`codync_agent::compaction::command`]).
+    pub(super) fn compact_command(&self) -> Option<String> {
         let adapter = self.adapter();
         let command = command_of(&self.hub.store, &self.cfg, adapter)?;
         Some(if adapter == Adapter::Claude { format!("{command} {}", context::keep_list()) } else { command })
     }
 
-    fn threshold(&self) -> Threshold {
+    pub(super) fn threshold(&self) -> Threshold {
         threshold(&self.hub.store, &self.cfg, self.conn.as_ref().map(Conn::adapter))
-    }
-
-    /// The user's *Compact while idle*, read off the bot as saved: a fallback agent doesn't change it.
-    fn idle_compaction(&self) -> IdleCompaction {
-        // The user's switch, or what their own agent config sets (`agent::idle_compaction`).
-        if crate::agent::idle_compaction::on(&self.hub.store, &self.cfg) {
-            IdleCompaction::On
-        } else {
-            IdleCompaction::Off
-        }
     }
 
     /// Keeps `now` under `key` (none: drops it) and resyncs the bot, unless it already holds `was`, the same.
@@ -238,7 +209,8 @@ impl Actor {
 
     /// The agent summarized its context: the next turn is told again what the summary may have dropped (see
     /// `context`, `memory::compacted`), a harness that got its instructions in its first message gets them again, and
-    /// the chat shows the summary.
+    /// the chat shows the summary. One Codync didn't start (the agent's own, mid-turn at its limit) is
+    /// `context_compacted`; the rebase condition applies once its turn ends.
     pub(super) fn compacted(&mut self, id: &str, summary: Option<String>) {
         let Some(sid) = self.turn_session.clone() else { return };
         match context::bump_epoch(&self.hub.store, self.cfg.owner(), &sid, id) {
@@ -264,15 +236,19 @@ impl Actor {
         }
         crate::remote_work::notice::compacted(&self.hub.store, &self.cfg.id, &sid);
         crate::market::told::compacted(&self.hub.store, &self.cfg.id, &sid);
-        super::opened_servers::compacted(&self.hub.store, &self.cfg.id, &sid);
+        if self.compacting.is_none() {
+            crate::analytics::context_compacted(&self.hub, &self.cfg.backend, self.threshold());
+        }
+        // The user's own `/compact` is theirs, not the host's: it doesn't count toward the loop guard.
+        let by_host = self.compacting.as_ref().is_some_and(|r| r.cause != RebaseCause::Manual);
         let mut c = self.conversation(&sid);
-        c.compacted(self.compacting.is_some(), self.compacting == Some(true), now_ms());
+        c.compacted(by_host, now_ms());
         self.save_conversation(&sid, &c);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
         let data = json!({
             "text": "Earlier context was summarized to make room.",
             "style": "info",
-            "compaction": {"summary": Value::Null, "byHost": self.compacting.is_some()},
+            "compaction": {"summary": Value::Null, "byHost": by_host},
         });
         self.compaction_notice = self.add(EntryKind::Notice, self.turn.unwrap_or(0), data).map(|e| e.id);
         if let Some(summary) = summary {
@@ -293,14 +269,17 @@ impl Actor {
         }
     }
 
-    /// After a turn in the main chat: record it, learn the cache's life from it, and compact or prepare a rollover
-    /// when that's due.
+    /// After a turn in the main chat: record it, learn the cache's life from it, and rebase or prepare a rollover
+    /// when that's due. A rebase whose compaction this turn was goes on once the turn is over
+    /// (`Actor::finish_rebase`).
     pub(super) fn after_turn(&mut self, done: &Done) {
-        let compacting = self.settle_compaction(done);
+        let rebase = self.settle_compaction(done);
+        let compacting = rebase.is_some();
+        self.rebase_ended = rebase;
         self.settle_summary(done);
         // The compaction turn itself is no turn of the conversation: its usage says nothing of the cache's TTL.
         let ttl = match (done, &self.turn_session) {
-            (Ok(answer), Some(sid)) if compacting.is_none() && self.in_main_chat() => {
+            (Ok(answer), Some(sid)) if !compacting && self.in_main_chat() => {
                 let (sid, c) = (sid.clone(), self.conversation(sid));
                 // The pause before this turn: from the last one's end to this one's start (none on a session's first).
                 let started = self.hub.runtime(&self.id()).started_at;
@@ -339,42 +318,36 @@ impl Actor {
             }
         }
         // The compaction turn itself is no turn of the conversation: it neither counts nor resets the idle clock.
-        if compacting.is_some() {
+        if compacting {
             self.save_conversation(&sid, &c);
             return;
         }
-        if c.rollover_declined
-            && let Err(error) = self.hub.store.kv_set(&long_kept_key(&self.cfg.id), &sid)
-        {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the kept conversation");
-        }
         c.turn_ended(now);
         self.save_conversation(&sid, &c);
-        let decision = rules::at_turn_end(&c, self.threshold(), now);
-        match self.rollover_reason(decision) {
-            Some(handoff::Reason::Long) if self.hub.store.kv_get(&long_kept_key(&self.cfg.id)) == Some(sid.clone()) => {
-            }
-            Some(reason) => {
-                if self.draft_handoff(&sid, reason) {
-                    let (agent, at) = (&self.cfg.backend, self.threshold());
-                    if let Decision::Rollover(guard) = decision {
-                        crate::analytics::context_rolled_over(&self.hub, agent, at, guard);
-                    } else {
-                        crate::analytics::context_compacted(&self.hub, agent, false, at, CompactBy::Rollover);
-                    }
+        if !self.rebases() {
+            return;
+        }
+        match rules::at_turn_end(&c, self.threshold(), now) {
+            Decision::Rollover(guard) => {
+                if self.draft_handoff(&sid, handoff::Reason::Full) {
+                    crate::analytics::context_rolled_over(&self.hub, &self.cfg.backend, self.threshold(), guard);
                 }
             }
-            None if decision == Decision::Compact => self.queue.push_back(Queued::Compact { idle: false }),
-            None => {}
+            Decision::Compact => self.queue.push_back(Queued::Rebase(Rebase::new(RebaseCause::Threshold, Cache::Warm))),
+            Decision::Keep => {}
         }
     }
 
-    /// Settles the host's compaction turn that just ended, if this was one, and returns whether it was (idle or not).
-    /// An agent that sends no `compaction_update`, and whose usage didn't visibly fall, still ran the command it lists
-    /// for compacting: it counts, so the loop guard and the next turn's instructions see it.
-    fn settle_compaction(&mut self, done: &Done) -> Option<bool> {
-        self.compacting?;
+    /// Settles the host's compaction turn that just ended, if this was one, and returns its rebase with whether it went
+    /// through: one stopped (by the user, or the agent answering `cancelled`) or failed didn't. An agent that sends no
+    /// `compaction_update`, and whose usage didn't visibly fall, still ran the command it lists for compacting: it
+    /// counts, so the loop guard and the next turn's instructions see it.
+    fn settle_compaction(&mut self, done: &Done) -> Option<(Rebase, bool)> {
+        self.compacting.as_ref()?;
+        let cancelled =
+            self.stop_requested || done.as_ref().is_ok_and(|answer| StopReason::of(answer) == StopReason::Cancelled);
         let unconfirmed = done.is_ok()
+            && !cancelled
             && self.compaction_notice.is_none()
             && self.conn.as_ref().is_some_and(|c| !c.reports_compaction);
         if unconfirmed {
@@ -382,13 +355,15 @@ impl Actor {
         }
         let failure = match done {
             Err(_) => Some(CompactionFailure::TurnFailed),
+            Ok(_) if cancelled => Some(CompactionFailure::Cancelled),
             Ok(_) if unconfirmed => Some(CompactionFailure::Unconfirmed),
             Ok(_) => None,
         };
         if let Some(reason) = failure {
             crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, reason);
         }
-        self.compacting.take()
+        let ok = done.is_ok() && !cancelled;
+        self.compacting.take().map(|rebase| (rebase, ok))
     }
 
     /// Tells when a compaction Claude Code reported in the turn that just ended, whoever started it, left no summary:
@@ -401,20 +376,12 @@ impl Actor {
         }
     }
 
-    /// The new conversation the end-of-turn decision starts from a handoff, and why: a rollover, or a compaction for
-    /// an agent that lists no command for it.
-    fn rollover_reason(&self, decision: Decision) -> Option<handoff::Reason> {
-        match decision {
-            Decision::Rollover(_) => Some(handoff::Reason::Full),
-            Decision::Compact if self.compact_command().is_none() => Some(handoff::Reason::Long),
-            Decision::Compact | Decision::Keep => None,
-        }
-    }
-
-    /// While the bot is at rest: compact before an hour-long cache expires, in the agent still running (never by starting
-    /// a stopped one again), and once the next message should start a new conversation, put the
-    /// handoff in the chat for the user to review.
+    /// While the bot is at rest: once the next message should start a new conversation, put the handoff in the chat
+    /// for the user to review.
     pub(super) fn tend_idle(&mut self) {
+        if !self.rebases() {
+            return;
+        }
         let Some(sid) = self.session_id.clone() else { return };
         let c = self.settle_kept(&sid);
         if c.last_turn == 0 {
@@ -423,11 +390,7 @@ impl Actor {
         let now = now_ms();
         let ttl = self.cache_ttl();
         let at = self.threshold();
-        if self.compacts_here()
-            && rules::while_idle(&c, at, self.idle_compaction(), held(ttl), now) == Decision::Compact
-        {
-            self.queue.push_back(Queued::Compact { idle: true });
-        } else if rules::rollover_due(&c, at, ttl, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
+        if rules::rollover_due(&c, at, ttl, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
             let reason = if ttl.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
             self.draft_handoff(&sid, reason);
         }
@@ -446,14 +409,11 @@ impl Actor {
     /// The user changed when the chat is summarized: a fresh conversation the new setting doesn't call for is
     /// withdrawn, and the old one goes on.
     pub(super) fn threshold_changed(&self) {
-        if let Err(error) = self.hub.store.kv_delete(&long_kept_key(&self.cfg.id)) {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't forget the kept conversation");
-        }
         let Some(sid) = &self.session_id else { return };
         let Some((card, _)) = handoff::pending(&self.hub.store, &self.cfg.id) else { return };
         let (c, at, now) = (self.conversation(sid), self.threshold(), now_ms());
         if !rules::rollover_due(&c, at, self.cache_ttl(), now)
-            && self.rollover_reason(rules::at_turn_end(&c, at, now)).is_none()
+            && !matches!(rules::at_turn_end(&c, at, now), Decision::Rollover(_))
         {
             handoff::withdraw(&self.hub, &self.cfg.id, &card);
         }
@@ -482,47 +442,12 @@ impl Actor {
         }
     }
 
-    /// Runs a compaction the host decided on, as a hidden turn in the main chat. Dreaming goes first; the session and
-    /// its instructions stay as they are.
-    pub(super) async fn start_compaction(&mut self, idle: bool, done_tx: &tokio::sync::mpsc::UnboundedSender<Done>) {
-        let (Some(sid), Some(command)) = (self.session_id.clone(), self.compact_command()) else { return };
-        // Decided when it was queued; another turn or a change of the setting may have come first.
-        let (mut c, at, now) = (self.conversation(&sid), self.threshold(), now_ms());
-        let due = if idle {
-            rules::while_idle(&c, at, self.idle_compaction(), self.held_ttl(), now)
-        } else {
-            rules::at_turn_end(&c, at, now)
-        };
-        if due != Decision::Compact {
-            return;
-        }
-        if idle {
-            // Tried once per stretch of idle: a compaction that fails isn't queued again every check, holding the agent.
-            c.idle_compacted = true;
-            self.save_conversation(&sid, &c);
-        }
-        if self.adapter() == Adapter::Other
-            && commands::compaction_command_shadowed(&self.hub.store, &self.cfg, &command)
-        {
-            crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, CompactionFailure::SkillShadowed);
-        }
-        crate::analytics::context_compacted(&self.hub, &self.cfg.backend, idle, at, CompactBy::Command);
-        let _ = self.dreamer.send(memory::DreamEvent::Flush);
-        self.compacting = Some(idle);
-        self.compaction_notice = None;
-        self.raw_prompt = true;
-        // A compaction has no messages to send again: nothing of an earlier turn is restored into it.
-        self.forget_tried();
-        if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx).await {
-            self.compacting = None;
-            crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, CompactionFailure::StartFailed);
-            self.start_failed(&e);
-        }
-    }
-
     /// Before the user's message in the main chat: a handoff waiting for it starts a new conversation. Returns the
     /// handoff to put before the message.
     pub(super) fn take_handoff(&mut self) -> Option<String> {
+        if !self.rebases() {
+            return None;
+        }
         // A rollover that came due since the last tick gets its card now, without the chance to edit it.
         if let Some(sid) = self.session_id.clone()
             && handoff::pending(&self.hub.store, &self.cfg.id).is_none()
@@ -598,7 +523,7 @@ mod tests {
         );
         let (done_tx, _done_rx) = tokio::sync::mpsc::unbounded_channel();
 
-        actor.start_compaction(false, &done_tx).await;
+        actor.start_rebase(Rebase::new(RebaseCause::Threshold, Cache::Warm), &done_tx).await;
         assert_eq!(actor.session_id.as_deref(), Some(SID), "a fresh session was opened");
         assert!(actor.prompt_id.is_none(), "the new session did not get the compact command");
         assert!(actor.compacting.is_none());
@@ -607,9 +532,9 @@ mod tests {
         actor.start_turn(actor.lane.clone(), &[], "resume a stopped turn", true, &done_tx).await.unwrap();
         assert_eq!(actor.session_id.as_deref(), Some(SID));
         let events = actor.hub.analytics.take_events();
-        assert!(
-            events.iter().any(|event| event["event"] == "context_compacted" && event["properties"]["how"] == "command")
-        );
+        assert!(events.iter().any(|event| event["event"] == "rebase"
+            && event["properties"]["cause"] == "threshold"
+            && event["properties"]["outcome"] == "failed"));
         let failures: Vec<_> = events.iter().filter(|event| event["event"] == "context_compaction_failed").collect();
         assert_eq!(failures.len(), 1, "only the skipped compaction is counted");
         assert_eq!(failures[0]["properties"]["reason"], "fresh_session");

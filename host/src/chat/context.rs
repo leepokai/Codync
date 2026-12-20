@@ -5,7 +5,7 @@
 //! and kept as a [`Snapshot`] keyed by the ACP session and its *compaction
 //! epoch*. How it reaches the agent depends on the harness (`agent::bot::Instructions`).
 //! The snapshot stays byte-identical, so the prompt cache stays warm, for as
-//! long as the session lasts: only a new session renders it anew.
+//! long as the session lasts: only a new session, or a rebase of this one ([`rebase`]), renders it anew.
 //! Profile edits in between are announced once as a `<warm_patch kind="profile">`
 //! block on the next message. Memory changes in between are told on the next message the same way
 //! (see `memory::change_notice`), and the paragraphs its instructions predate once ([`Missing`]). When the agent
@@ -145,6 +145,10 @@ pub struct Snapshot {
     /// same prompt, which tells it nothing it hasn't heard.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub applied: bool,
+    /// `system` was rendered before a change that rewrote the instructions as a whole ([`invalidate`]): it stays as
+    /// the cache holds it, and the session's next rebase renders it anew.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -159,6 +163,30 @@ struct PendingAnnouncement {
 }
 
 impl Snapshot {
+    fn opening(session: &str, epoch: u32, system: String, identity: Identity, memory: String) -> Self {
+        Self {
+            session: session.to_owned(),
+            epoch,
+            system,
+            system_identity: identity.clone(),
+            announced: identity,
+            announced_epoch: None,
+            had_announced_skills: false,
+            confirmed_skill_withdrawal: Some(false),
+            withdrawn_skill_ids: BTreeSet::new(),
+            pre_compaction_skill_ids: None,
+            pending_announcement: None,
+            confirmed_opening_skills: None,
+            pending_reopen_skills: None,
+            skills_uncertain: false,
+            memory,
+            unprompted: true,
+            told: Vec::new(),
+            applied: false,
+            stale: false,
+        }
+    }
+
     pub fn needs_resend(&self) -> bool {
         self.announced_epoch.is_some_and(|announced| announced < self.epoch)
     }
@@ -309,24 +337,8 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt:
                 ..old
             },
             None => Snapshot {
-                session: session.to_owned(),
-                epoch,
-                system,
-                system_identity: identity.clone(),
-                announced: identity,
-                announced_epoch: None,
-                had_announced_skills: false,
-                confirmed_skill_withdrawal: Some(false),
-                withdrawn_skill_ids: BTreeSet::new(),
-                pre_compaction_skill_ids: None,
-                pending_announcement: None,
-                confirmed_opening_skills: None,
-                pending_reopen_skills: None,
-                skills_uncertain: false,
-                memory,
                 unprompted: opening_in_prompt && epoch > 0,
-                told: Vec::new(),
-                applied: false,
+                ..Snapshot::opening(session, epoch, system, identity, memory)
             },
         };
         write_snapshot(tx, &snapshot_key, &snapshot)?;
@@ -349,18 +361,50 @@ fn keep_opening(tx: &Connection, key: &str, mut s: Snapshot, epoch: u32) -> Resu
     Ok(s)
 }
 
-/// Every session of the bot renders its instructions again on its next turn (after the move from the old memory).
+/// Every session of the bot has instructions to fold in at its next rebase (after the move from the old memory): a
+/// warm one keeps the prompt its cache holds until then.
 pub fn invalidate(store: &Store, bot_id: &str) -> Result<()> {
     for k in store.kv_prefix(&format!("context.{bot_id}.")) {
-        match store.kv_get(&k).and_then(|v| parse(&v)) {
-            Some(mut s) => {
-                s.system.clear();
-                save(store, bot_id, &s)?;
+        store.with_immediate(|tx| {
+            if let Some(mut s) = read_snapshot(tx, &k)? {
+                s.stale = true;
+                write_snapshot(tx, &k, &s)?;
             }
-            None => store.kv_set(&k, "")?,
-        }
+            Ok(())
+        })?;
     }
     Ok(())
+}
+
+/// The session was rebased (`agent::bot::rebase`): its instructions are rendered anew, as the bot is now, for the
+/// agent to take on its system channel as it starts again, or in a fresh profile with the next message (owed like a
+/// new session's, `unprompted`, so a host restart before that message still sends it). Keep skill delivery history:
+/// the summary may still mention a withdrawn skill and not every agent replaces its system prompt on reopen.
+pub fn rebase(store: &Store, cfg: &BotConfig, session: &str) -> Result<Snapshot> {
+    let owner = cfg.owner();
+    let memory = crate::chat::memory::current_revision(store, owner);
+    let (system, identity) = render_with_identity(store, cfg);
+    let mut s = Snapshot::opening(session, epoch(store, owner, session), system, identity, memory);
+    let snapshot_key = key(owner, session);
+    store.with_immediate(|tx| {
+        if let Some(old) = read_snapshot(tx, &snapshot_key)?.filter(|old| old.session == session) {
+            s.had_announced_skills = old.had_announced_skills || !old.announced.skills_brief.is_empty();
+            let withdrew_all = old.has_confirmed_empty_withdrawal() && s.announced.skills_brief.is_empty();
+            s.confirmed_skill_withdrawal = Some(withdrew_all);
+            s.skills_uncertain = old.skills_uncertain
+                || old.pending_reopen_skills.is_some()
+                || old.pending_announcement.is_some()
+                || old.announced.skills_brief != s.announced.skills_brief;
+            s.withdrawn_skill_ids = old.withdrawn_skill_ids;
+            s.withdrawn_skill_ids.extend(old.announced.skill_ids);
+            s.withdrawn_skill_ids.extend(old.pre_compaction_skill_ids.into_iter().flatten());
+            s.withdrawn_skill_ids.retain(|id| !s.announced.skill_ids.contains(id));
+            s.skills_uncertain |= withdrew_all || !s.withdrawn_skill_ids.is_empty();
+            s.confirmed_opening_skills = old.confirmed_opening_skills;
+        }
+        write_snapshot(tx, &snapshot_key, &s)?;
+        Ok(s)
+    })
 }
 
 /// Records `system` (already handed to a new session), rendered with `identity` at memory revision `memory`, as that
@@ -377,24 +421,10 @@ pub fn adopt(
     let confirmed_opening_skills = Some(identity.skills_brief.clone());
     let had_announced_skills = !identity.skills_brief.is_empty();
     let s = Snapshot {
-        session: session.to_owned(),
-        epoch: epoch(store, bot_id, session),
-        system,
-        system_identity: identity.clone(),
-        announced: identity,
-        announced_epoch: None,
         had_announced_skills,
-        confirmed_skill_withdrawal: Some(false),
-        withdrawn_skill_ids: BTreeSet::new(),
-        pre_compaction_skill_ids: None,
-        pending_announcement: None,
         confirmed_opening_skills,
-        pending_reopen_skills: None,
-        skills_uncertain: false,
-        memory,
-        unprompted: true,
-        told: Vec::new(),
         applied: true,
+        ..Snapshot::opening(session, epoch(store, bot_id, session), system, identity, memory)
     };
     save(store, bot_id, &s)?;
     Ok(s)
@@ -1555,7 +1585,8 @@ mod tests {
         let saved = resolve(&store, &bot, "s1", false).expect("read snapshot");
         assert!(!saved.skills_uncertain && saved.pending_reopen_skills.is_none());
 
-        invalidate(&store, &bot.id).expect("invalidate the old opening");
+        bump_epoch(&store, &bot.id, "s1", "summary").expect("compact");
+        rebase(&store, &bot, "s1").expect("replace the old opening");
         assert!(mark_standard_reopen_uncertain(&store, &bot.id, &snapshot, Some("new skills")).is_err());
     }
 
@@ -1746,15 +1777,19 @@ mod tests {
     }
 
     #[test]
-    fn a_memory_change_re_renders_but_keeps_what_the_agent_heard() {
+    fn a_memory_move_waits_for_the_rebase_which_renders_the_bot_as_it_is() {
         let store = store();
         let a = cfg("Fixer", "Fix bugs");
         adopt(&store, &a, "s1", "SYSTEM v1".into(), Identity::of(&store, &a), String::new()).expect("adopt");
         let b = cfg("Fixer", "Fix bugs and write tests");
         invalidate(&store, &a.id).expect("invalidate");
         let snap = resolve(&store, &b, "s1", true).expect("resolve");
-        assert!(snap.system.contains("Description: Fix bugs and write tests"), "re-rendered");
+        assert_eq!((snap.system.as_str(), snap.stale), ("SYSTEM v1", true), "the cache's prompt, to fold in");
         assert!(profile_update(&store, &snap, &b, false).is_some(), "the agent never heard the new description");
+        let rebased = rebase(&store, &b, "s1").expect("rebase");
+        assert!(rebased.system.contains("Description: Fix bugs and write tests") && !rebased.stale);
+        assert!(profile_update(&store, &rebased, &b, false).is_none(), "the new opening names it");
+        assert!(!rebased.applied && rebased.told.is_empty());
     }
 
     #[test]
@@ -1830,9 +1865,8 @@ mod tests {
             );
         }
         // A prompt rendered anew names the bot as it is now, the first time it is applied.
-        invalidate(&store, &a.id).expect("invalidate");
         let c = cfg("Fixer", "Only tests");
-        let fresh = resolve(&store, &c, "s1", false).expect("resolve");
+        let fresh = rebase(&store, &c, "s1").expect("rebase");
         assert!(!fresh.applied);
         mark_applied(&store, &a.id, &fresh).expect("applied");
         assert!(profile_update(&store, &resolve(&store, &c, "s1", false).unwrap(), &c, false).is_none());
@@ -1987,5 +2021,39 @@ mod tests {
         let (update, _) = profile_update(&store, &snap, &owner, false).expect("new skill must still be announced");
         let update = update.expect("skill update");
         assert!(update.contains("- Deploy: Ship releases"), "{update}");
+    }
+
+    #[test]
+    fn a_rebased_sessions_new_profile_stays_owed_across_a_restart_until_a_prompt_carried_it() {
+        let store = store();
+        let mut a = cfg("Fixer", "Fix bugs");
+        let (system, identity) = render_with_identity(&store, &a);
+        let first = adopt(&store, &a, "s1", system, identity, String::new()).expect("adopt");
+        mark_prompted(&store, &a.id, &first).expect("mark");
+        a.description = "Ships releases".into();
+        let rebased = rebase(&store, &a, "s1").expect("rebase");
+        let back = resolve(&store, &a, "s1", true).expect("resolve");
+        assert!(back.unprompted && back.system.contains("Ships releases"), "survives a restart");
+        mark_prompted(&store, &a.id, &rebased).expect("mark");
+        assert!(!resolve(&store, &a, "s1", true).expect("resolve").unprompted);
+    }
+
+    #[test]
+    fn a_rebased_session_reasserts_a_withdrawal_if_the_summary_kept_the_skill() {
+        let store = store();
+        let mut bot = cfg("Fixer", "");
+        store
+            .kv_set("skills", r#"[{"id":"deploy","name":"Deploy","description":"Ship releases"}]"#)
+            .expect("save skills");
+        bot.skills = vec!["deploy".into()];
+        let (system, identity) = render_with_identity(&store, &bot);
+        adopt(&store, &bot, "s1", system, identity, String::new()).expect("adopt");
+        bot.skills.clear();
+        bump_epoch(&store, bot.owner(), "s1", "summary").expect("compact");
+        let rebased = rebase(&store, &bot, "s1").expect("rebase");
+        assert!(!rebased.system.contains("Ship releases"));
+        let reopened = resolve(&store, &bot, "s1", false).expect("reopen the rebased snapshot");
+        let (update, _) = profile_update(&store, &reopened, &bot, false).expect("withdraw the old skill explicitly");
+        assert!(update.expect("a replacement skill list").contains("Skills: none."));
     }
 }

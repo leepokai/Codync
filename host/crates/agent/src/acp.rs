@@ -4,7 +4,7 @@
 
 use super::process::Process;
 use crate::LockExt;
-use crate::events::Update;
+use crate::events::{Event, TaskChange, TaskKind, Update};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -337,7 +337,7 @@ pub struct Acp {
     next_id: AtomicI64,
     pending: Pending,
     owner: Owner,
-    /// The process group leader on Unix, the job's launch shell on Windows.
+    /// The process Codync started: the process group leader on Unix, the shell running the command line on Windows.
     pid: Option<u32>,
     /// What the embedder ties to this process's life (a cloud computer's keeper grants): dropped once it is stopped,
     /// or gone.
@@ -392,10 +392,7 @@ impl Acp {
                     let mut lines = BufReader::new(stdout).lines();
                     let mut calls = calls::Calls::default();
                     while let Ok(Some(line)) = lines.next_line().await {
-                        if let Dispatched::Incoming(incoming) = dispatch(&line, &mut calls, &pending, &requests_writer)
-                        {
-                            let _ = tx.send(incoming);
-                        }
+                        dispatch(&line, &mut calls, &tx, &pending, &requests_writer);
                     }
                 };
                 // Once the agent exited by itself, what it wrote last is read for a moment, not until stdout closes: a
@@ -566,17 +563,37 @@ pub struct Attached {
 }
 
 /// What [`dispatch`] did with a line from the agent's stdout.
+#[derive(Clone, Copy)]
 enum Dispatched {
-    /// A message for the inbox.
-    Incoming(Incoming),
+    /// Queued in the inbox.
+    Queued,
+    /// Queued an automatic turn start in the inbox.
+    TurnStarted,
     /// Answered pending request `id`.
     Answered(#[cfg_attr(not(unix), expect(dead_code, reason = "only the Unix shim tracks answer lines"))] i64),
     /// Ignored or dropped.
     None,
 }
 
-/// Hands a response to its request's waiter and returns other messages for the inbox.
-fn dispatch(line: &str, calls: &mut calls::Calls, pending: &Pending, requests_writer: &Weak<Writer>) -> Dispatched {
+fn queue(inbox: &mpsc::UnboundedSender<Incoming>, incoming: Incoming) -> Dispatched {
+    let starts_turn = matches!(&incoming, Incoming::Update(Update { event: Event::Task(task), .. })
+        if matches!(task.change, TaskChange::Started { kind: TaskKind::Turn, .. }));
+    match inbox.send(incoming) {
+        Ok(()) if starts_turn => Dispatched::TurnStarted,
+        Ok(()) => Dispatched::Queued,
+        Err(_) => Dispatched::None,
+    }
+}
+
+/// Hands one line the agent wrote to whoever waits for it: a response to its request's waiter, anything else to
+/// `inbox`.
+fn dispatch(
+    line: &str,
+    calls: &mut calls::Calls,
+    inbox: &mpsc::UnboundedSender<Incoming>,
+    pending: &Pending,
+    requests_writer: &Weak<Writer>,
+) -> Dispatched {
     let Ok(mut msg) = serde_json::from_str::<Value>(line) else {
         tracing::debug!(target: "agent", stdout = %line, "ignoring non-JSON output");
         return Dispatched::None;
@@ -588,13 +605,13 @@ fn dispatch(line: &str, calls: &mut calls::Calls, pending: &Pending, requests_wr
                 calls.permission(&mut msg["params"]);
             }
             let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
-            Dispatched::Incoming(Incoming::Request(request))
+            queue(inbox, Incoming::Request(request))
         }
         (Some(method), _) if method == "session/update" => {
             calls.update(&mut msg["params"]);
-            Dispatched::Incoming(Incoming::Update(Update::parse(&msg["params"])))
+            queue(inbox, Incoming::Update(Update::parse(&msg["params"])))
         }
-        (Some(method), _) => Dispatched::Incoming(Incoming::Notification { method, params: msg["params"].clone() }),
+        (Some(method), _) => queue(inbox, Incoming::Notification { method, params: msg["params"].clone() }),
         (None, Some(id)) => {
             if let Some(id) = id.as_i64()
                 && let Some(waiter) = pending.locked().remove(&id)

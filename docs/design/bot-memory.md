@@ -440,7 +440,7 @@ doubles the write cost on API billing.
 | Trigger | When | Why |
 |---|---|---|
 | **End of turn** | `used ≥ min(0.75 × size, 200k)` when a turn ends, leaving room for the summary (about 20k tokens) | The cache is hot, so reading the history costs ≈1/10. Nothing stalls mid-task. |
-| **Idle** | 1-hour TTL: at TTL − 5 min when `used ≥ 100k`, main lane only. 5-minute TTL: no idle compaction. | Cheaper than a cold read on return. The threshold sits above break-even because compaction loses detail. |
+| **Rebase** (was *Idle*) | At rest, at `warm_for` − 5 min (`warm_for` ≥ 30 min, read at most an hour) or past `cold_after`, when `used ≥ 100k` or a warm patch other than memory waits, main lane only ([warm patch and rebase](../plans/cold-rebase.md#the-rule)). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
 | **Rollover** | Any of: (1) returning with a cold cache and `used ≥ 100k`; (2) away ≥ 8 hours with ≥ 3 compactions; (3) the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
 | **Safety net** | A single turn fills the window | The harness's own auto-compaction |
 
@@ -448,16 +448,16 @@ These are Early's rules. Each bot whose agent reports its context use has a **Su
 config, `codync_mem::compaction::Threshold`) that decides whether they apply and moves the end-of-turn trigger. Its
 default is Auto: the host stays out and the harness compacts on its own.
 
-| Setting | End-of-turn trigger | Idle compaction and cold rollover |
+| Setting | End-of-turn trigger | Rebase for size and cold rollover |
 |---|---|---|
-| Auto (`"off"`, the default) | None | Idle compaction past 100k, as Early, while *Compact while idle* is on; no cold rollover. Otherwise the harness's own auto-compaction |
+| Auto (`"off"`, the default) | None | The rebase past 100k, as Early, while *Compact while idle* is on; no cold rollover. Otherwise the harness's own auto-compaction |
 | Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k, as above |
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
 | A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
 
 A size also becomes the agent's own threshold when it starts, so it compacts there itself, mid-turn too: Claude
 Code's `autoCompactWindow` (left out under its 100k minimum), Codex's `model_auto_compact_token_limit`. Auto, Early
-and Near the limit leave the agent's own setting; a change restarts the agent before its next turn. Claude Code
+and Near the limit leave the agent's own setting; the agent reads a change as it starts, so it waits for the rebase. Claude Code
 compacts somewhat before its window (it keeps room for the reply, about 33k by its code), so with a size its own
 compaction usually comes first and the host's end-of-turn one (and its dream flush) runs less often
 ([how it is passed](../features/context-and-memory.md)).

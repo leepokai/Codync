@@ -207,6 +207,8 @@ impl Actor {
             analytics::capture(&self.hub, Analytics::ThreadBackgroundLegacyEndRecovered, serde_json::Map::new());
         }
         self.idle_from_now();
+        self.rebase_input();
+        self.check_rebase(analytics::RebaseCause::BackgroundEnd).await;
         self.tend_own_turn().await;
         true
     }

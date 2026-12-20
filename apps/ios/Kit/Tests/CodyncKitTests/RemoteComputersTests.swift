@@ -137,3 +137,23 @@ private func keys(_ change: BotComputerChange) throws -> [String: Any] {
     #expect(RemoteFolder.fullPath("srv/app") == nil)
     #expect(RemoteFolder.fullPath("  ") == nil)
 }
+
+@Test func theSandboxSwitchShowsBesideShellOnAComputerThatRunsItAndSendsOnlyItself() throws {
+    let olderVps = try decode(BotComputer.self, vps)
+    #expect(olderVps.allowed?.sandbox == .on, "an older computer sandboxes where it can")
+    #expect(olderVps.sandboxSupport == nil && !olderVps.hasSandboxSwitch, "and doesn't take the switch")
+
+    let shell = #"{"computer":"vps","online":true,"reach":"ready","allowed":{"files":true,"shell":true,"screen":false,"sandbox":"off","folders":["/srv/app"]},"sandboxSupport":"partial","sandboxGaps":"Unix sockets aren't limited"}"#
+    let row = try decode(BotComputer.self, shell)
+    #expect(row.allowed?.sandbox == .off && row.sandboxSupport == .partial && row.hasSandboxSwitch)
+    #expect(row.sandboxGaps == "Unix sockets aren't limited")
+
+    let on = try keys(.sandbox(true, on: row, botId: "lead"))
+    #expect(on.keys.sorted() == ["botId", "computer", "on", "sandbox"] && on["sandbox"] as? String == "on")
+
+    var unsupported = row
+    unsupported.sandboxSupport = .unsupported
+    #expect(!unsupported.hasSandboxSwitch && unsupported.runsUnsandboxed, "nothing to turn off: it says so")
+    let files = BotComputer(computer: "vps", allowed: RemoteGrant(files: true, folders: ["/a"]))
+    #expect(!files.hasSandboxSwitch, "only beside Shell")
+}

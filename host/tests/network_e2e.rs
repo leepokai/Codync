@@ -24,8 +24,23 @@ impl Drop for Host {
 impl Host {
     async fn start() -> Self {
         let home = std::env::temp_dir().join(format!("codync-network-e2e-{}", uuid::Uuid::new_v4()));
+        Self::start_in(home, &[]).await
+    }
+
+    /// A host whose remote commands run in the OS sandbox where the computer has one (the test host's own default is
+    /// off), its home outside the temporary folders, which the sandbox leaves writable. Unix only, like its tests.
+    #[cfg(unix)]
+    async fn sandboxed() -> Self {
+        let user = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("network-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&user).expect("create the test home");
+        let env: [(&str, &std::ffi::OsStr); 2] = [("CODYNC_SANDBOX", "on".as_ref()), ("HOME", user.as_os_str())];
+        // Codync's data inside the user's home, as installed: the folders granted are beside it.
+        Self::start_in(user.join(".codync"), &env).await
+    }
+
+    async fn start_in(home: PathBuf, env: &[(&str, &std::ffi::OsStr)]) -> Self {
         std::fs::create_dir_all(&home).expect("create the test folder");
-        let (child, base) = common::serve(&home).await;
+        let (child, base) = common::serve_with(&home, env).await;
         let token = std::fs::read_to_string(home.join("token")).expect("read the file").trim().to_owned();
         Self { child, home, base, token }
     }
@@ -511,15 +526,62 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     let in_chat = chat["entries"].as_array().expect("entries").iter().any(relayed("Relayed: reply: third"));
     assert!(!in_chat, "the private chat never reads a held answer");
 
-    // That side session messages only this computer's bots: a letter to another computer doesn't carry its level.
+    // That side session may message the desk too, whose rule for the laptop is `allow`: the letter carries the level
+    // the side session is held to, so the reviewer's side session there is held to Ask all the same, in a conversation
+    // of its own floored at it (docs/plans/conversations.md#sending-on-from-a-held-side-session).
+    // The reviewer hands the chain back to the lead's side session, which sends the desk a request needing approval.
+    let carried = r#"{"target":"reviewer@desk","message":"PERMISSION carried"}"#;
     std::fs::write(common::folder(&desk.home, "Reviewer").join("handoff.json"), r#"{"target":"lead@laptop"}"#).unwrap();
-    std::fs::write(common::folder(&laptop.home, "Lead").join("handoff.json"), r#"{"target":"reviewer@desk"}"#).unwrap();
+    std::fs::write(common::folder(&laptop.home, "Lead").join("handoff.json"), carried).unwrap();
+    let before = switched(&desk, "Reviewer").len();
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk CHAIN"})).await;
-    let stopped = laptop
-        .wait_for(&talk, |e| is_final(e) && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Chain stopped")))
-        .await;
-    let text = stopped["data"]["text"].as_str().unwrap();
-    assert!(text.contains("may message only this computer's bots"), "{text}");
+    let card = desk.card().await;
+    assert_eq!(switched(&desk, "Reviewer")[before..], ["default"], "held to asking, though the rule is allow");
+    let sync = common::snapshot(&desk.base, &desk.token).await;
+    let floored = sync["bots"].as_array().expect("bots").iter().find(|b| b["id"] == card["botId"]).cloned();
+    assert_eq!(floored.expect("the conversation")["conversation"]["floor"], "ask");
+    desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    laptop.wait_for(&talk, relayed("Relayed: reply: PERMISSION carried")).await;
+}
+
+/// A chain between computers is no longer capped at 8 handoffs: past them, the laptop's lead still reaches the desk.
+/// Only the receiving bot's own brake on rounds (Limit conversation rounds, off by default) stops it, there.
+#[tokio::test]
+async fn a_chain_past_eight_handoffs_reaches_another_computer_until_its_bots_rounds_stop_it() {
+    let (desk, laptop, reviewer, lead) = two_computers().await;
+    let helper = laptop.bot("Helper").await;
+    let handoff = |host: &Host, bot: &str, to: Value| {
+        std::fs::write(common::folder(&host.home, bot).join("handoff.json"), to.to_string()).expect("write handoff");
+    };
+    let prompts = |host: &Host, bot: &str| {
+        std::fs::read_to_string(common::folder(&host.home, bot).join("prompts.jsonl")).unwrap_or_default()
+    };
+    // Lead and Helper pass a chain back and forth on the laptop, well past 8 handoffs, then Lead hands it to the desk.
+    let deep = async |message: &str| {
+        handoff(&laptop, "Lead", json!({"target": helper}));
+        handoff(&laptop, "Helper", json!({"target": lead}));
+        let start = prompts(&laptop, "Lead").lines().count();
+        laptop.call("send", json!({"botId": lead, "text": "CHAIN"})).await;
+        let past = async || prompts(&laptop, "Lead").lines().count() >= start + 12;
+        common::eventually("the chain went past 8 handoffs", Duration::from_mins(1), past).await;
+        handoff(&laptop, "Lead", json!({"target": "reviewer@desk", "message": message}));
+    };
+    deep("deep one").await;
+    let reached = async || prompts(&desk, "Reviewer").contains("deep one");
+    common::eventually("the desk took the deep chain", Duration::from_mins(1), reached).await;
+
+    // With the reviewer's brake on rounds on, the desk refuses the chain reaching it, with the reason.
+    desk.call("updateBot", json!({"id": reviewer, "limits": {"conversationRounds": {"on": true, "at": 4}}})).await;
+    deep("deep two").await;
+    let refused =
+        async || {
+            let sync = common::snapshot(&laptop.base, &laptop.token).await;
+            sync["entries"].as_array().expect("entries").iter().any(|e| {
+                e["data"]["request"]["detail"].as_str().is_some_and(|d| d.contains("Limit conversation rounds"))
+            })
+        };
+    common::eventually("the desk refused the chain past its rounds", Duration::from_mins(1), refused).await;
+    assert!(!prompts(&desk, "Reviewer").contains("deep two"), "the reviewer never took it");
 }
 
 /// Every turn of a conversation with a computer under `ask` is held, the user's own words there included, at the rule
@@ -1017,4 +1079,95 @@ async fn an_agents_hook_tells_its_session_of_new_mail_in_the_shape_its_agent_rea
     let text = grok_told["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
     assert!(text.contains("1 letter(s)"), "{grok_told}");
     assert_eq!(host.call("agentCall", tool("codex", "t1", "whoami", json!({}))).await["tier"], "turn");
+}
+
+/// docs/features/remote-computers.md#the-grant: the sandbox of a grant's commands is on by default; the bot's own
+/// computer can only ask to turn it off (an Allow card there), the computer itself turns it off, and that shows in its
+/// activity list and on the bot's row at home.
+#[tokio::test]
+async fn a_remote_grants_sandbox_is_on_until_that_computer_turns_it_off() {
+    let (desk, laptop, reviewer, lead) = two_computers().await;
+    // Where an asked-for grant waits for Allow.
+    desk.call("setLead", json!({"botId": reviewer})).await;
+    let folder = desk.home.join("work");
+    std::fs::create_dir_all(&folder).expect("made the folder");
+    let folder = dunce::canonicalize(&folder).expect("real").to_string_lossy().into_owned();
+    let grant = |sandbox: &str| json!({"computer": "laptop", "bot": "*", "files": true, "shell": true, "sandbox": sandbox, "folders": [folder]});
+    // Left out, the sandbox is on.
+    let set = desk
+        .call("setRemoteGrants", json!({"computer": "laptop", "bot": "*", "shell": true, "folders": [folder]}))
+        .await;
+    assert_eq!(set["grants"][0]["sandbox"], "on", "{set}");
+
+    let row = |listed: &Value| listed["computers"].as_array().and_then(|r| r.first()).cloned().unwrap_or_default();
+    let listed = laptop.call("botComputers", json!({"botId": lead})).await;
+    assert_eq!(row(&listed)["allowed"]["sandbox"], "on", "{listed}");
+    assert!(row(&listed)["sandboxSupport"].is_string(), "the computer says whether it can run one: {listed}");
+
+    // The bot's own computer asks: it waits for Allow there, and nothing changes meanwhile.
+    let asked =
+        laptop.call("setBotComputer", json!({"botId": lead, "computer": "desk", "on": true, "sandbox": "off"})).await;
+    assert_eq!(row(&asked)["pending"]["sandbox"], "off", "{asked}");
+    let grants = desk.call("remoteGrants", json!({})).await;
+    assert_eq!(grants["grants"][0]["sandbox"], "on", "only that computer turns it off: {grants}");
+
+    // That computer turns it off: kept in its activity list, and the bot's row says so.
+    desk.call("setRemoteGrants", grant("off")).await;
+    let activity = desk.call("remoteActivity", json!({})).await;
+    let said = activity["activity"].as_array().cloned().unwrap_or_default();
+    assert!(said.iter().any(|r| r["op"] == "sandbox" && r["target"] == "off"), "{activity}");
+    let listed = laptop.call("botComputers", json!({"botId": lead})).await;
+    assert_eq!(row(&listed)["allowed"]["sandbox"], "off", "{listed}");
+
+    // Back on from the bot's computer only takes away: it applies at once.
+    laptop.call("setBotComputer", json!({"botId": lead, "computer": "desk", "on": true, "sandbox": "on"})).await;
+    let grants = desk.call("remoteGrants", json!({})).await;
+    let rows = grants["grants"].as_array().cloned().unwrap_or_default();
+    let own = rows.iter().find(|g| g["bot"] != "*").expect("the bot's own grant");
+    assert_eq!(own["sandbox"], "on", "{grants}");
+}
+
+/// The sandbox switch on a computer that runs the sandbox: on, a command of the bot's can't write outside its folder;
+/// off, it can; back on, the command left running without it stops. Unix shell commands (Windows: its own VM checks).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_remote_command_runs_in_the_sandbox_until_that_computer_turns_it_off() {
+    let (desk, laptop) = (Host::sandboxed().await, Host::start().await);
+    desk.call("networkCreate", json!({"name": "desk", "connector": "private"})).await;
+    let invite = desk.call("networkInvite", json!({})).await["invite"].as_str().expect("invite").to_owned();
+    laptop.call("networkJoin", json!({"invite": invite, "name": "laptop", "connector": "private"})).await;
+    let lead = laptop.bot("Lead").await;
+    let user = desk.home.parent().expect("the user's home").to_path_buf();
+    let (folder, outside) = (user.join("work"), user.join("elsewhere"));
+    for dir in [&folder, &outside] {
+        std::fs::create_dir_all(dir).expect("made the folder");
+    }
+    let folder = dunce::canonicalize(&folder).expect("real").to_string_lossy().into_owned();
+    let grant = |sandbox: &str| json!({"computer": "laptop", "bot": "*", "files": true, "shell": true, "sandbox": sandbox, "folders": [folder]});
+    desk.call("setRemoteGrants", grant("on")).await;
+    let listed = laptop.call("botComputers", json!({"botId": lead})).await;
+    let support = listed["computers"][0]["sandboxSupport"].clone();
+    if support == "unsupported" {
+        eprintln!("skipped: this computer can't run the sandbox: {listed}");
+        return;
+    }
+    let bash = |command: String, background: bool| {
+        let arguments = json!({"computer": "desk", "command": command, "cwd": folder, "background": background});
+        laptop.call("remoteCall", json!({"botId": lead, "name": "remote_bash", "arguments": arguments}))
+    };
+    let mark = |name: &str| outside.join(name);
+    let said = bash(format!("touch {}; echo ran", mark("on").display()), false).await.to_string();
+    assert!(said.contains("ran"), "{said}");
+    assert!(!mark("on").exists(), "the sandbox keeps it to its folder: {said}");
+
+    desk.call("setRemoteGrants", grant("off")).await;
+    let said = bash(format!("touch {}; echo ran", mark("off").display()), false).await.to_string();
+    assert!(mark("off").exists(), "without the sandbox it reaches outside: {said}");
+    bash("sleep 60".to_owned(), true).await;
+    let jobs = |listed: &Value| listed["computers"][0]["jobs"].as_array().map_or(0, Vec::len);
+    assert_eq!(jobs(&laptop.call("botComputers", json!({"botId": lead})).await), 1);
+
+    desk.call("setRemoteGrants", grant("on")).await;
+    let listed = laptop.call("botComputers", json!({"botId": lead})).await;
+    assert_eq!(jobs(&listed), 0, "its unsandboxed job stopped: {listed}");
 }

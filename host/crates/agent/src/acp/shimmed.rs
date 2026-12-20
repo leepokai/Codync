@@ -2,10 +2,9 @@
 //! [`detach`](Acp::detach) and leave it running, and a later app [`attach`](Acp::attach) to it again.
 
 use super::{
-    Acp, Answer, Attached, Dispatched, Incoming, Owner, Pending, STARTED, Sink, Writer, calls, dispatch, exit,
+    Acp, Answer, Attached, Dispatched, Incoming, Owner, Pending, STARTED, Sink, Writer, calls, dispatch, exit, queue,
 };
 use crate::LockExt;
-use crate::events::{Event, TaskChange, TaskKind, Update};
 use crate::shim::record;
 use crate::shim::{ANSWER, FromShim, ToShim, VERSION, frame, stop_grace};
 use anyhow::{Context, Result};
@@ -93,27 +92,25 @@ struct Numbers {
 }
 
 impl Numbers {
-    fn read(&mut self, seq: u64, dispatched: Dispatched, inbox: &mpsc::UnboundedSender<Incoming>) {
+    fn read(&mut self, seq: u64, dispatched: Dispatched) {
         self.last = self.last.max(seq);
-        let incoming = match dispatched {
-            Dispatched::Incoming(incoming) => incoming,
+        match dispatched {
+            Dispatched::Queued | Dispatched::TurnStarted => {
+                self.after_turn_start = if matches!(dispatched, Dispatched::TurnStarted) {
+                    Some(0)
+                } else {
+                    self.after_turn_start.map(|after| after.saturating_add(1))
+                };
+                self.live = self.live.saturating_add(1);
+                self.queued.push_back((seq > 0).then_some(seq));
+                if self.queued.len() > NUMBERED {
+                    self.queued.pop_front();
+                }
+            }
             Dispatched::Answered(id) if seq > 0 => {
                 self.answered.insert(id, seq);
-                return;
             }
-            Dispatched::Answered(_) | Dispatched::None => return,
-        };
-        let starts_turn = matches!(&incoming, Incoming::Update(Update { event: Event::Task(task), .. })
-            if matches!(task.change, TaskChange::Started { kind: TaskKind::Turn, .. }));
-        if inbox.send(incoming).is_err() {
-            return;
-        }
-        self.after_turn_start =
-            if starts_turn { Some(0) } else { self.after_turn_start.map(|after| after.saturating_add(1)) };
-        self.live = self.live.saturating_add(1);
-        self.queued.push_back((seq > 0).then_some(seq));
-        if self.queued.len() > NUMBERED {
-            self.queued.pop_front();
+            Dispatched::Answered(_) | Dispatched::None => {}
         }
     }
 
@@ -425,8 +422,8 @@ fn read_shim(
                     if legacy_repeated && (seq == 0 || seq <= numbers.last) {
                         continue;
                     }
-                    let dispatched = dispatch(&line, &mut calls, &pending, &writer);
-                    numbers.read(seq, dispatched, &inbox);
+                    let dispatched = dispatch(&line, &mut calls, &inbox, &pending, &writer);
+                    numbers.read(seq, dispatched);
                 }
                 Ok(FromShim::Stderr { line }) => {
                     tracing::debug!(target: "agent", stderr = %line);
@@ -456,7 +453,7 @@ fn read_shim(
         {
             // Counted as a message no line made, so the inbox and the numbers still match message for message.
             let mut numbers = numbers.locked();
-            numbers.read(0, Dispatched::Incoming(Incoming::Closed { stderr_tail }), &inbox);
+            numbers.read(0, queue(&inbox, Incoming::Closed { stderr_tail }));
             if received_close && let Some(replay) = replayed.take_if(|replay| replay.legacy) {
                 numbers.live = 0;
                 let _ = replay.ready.send(());
@@ -468,22 +465,17 @@ fn read_shim(
 
 #[cfg(test)]
 mod tests {
-    use super::{Dispatched, Incoming, Numbers, Update, mpsc};
+    use super::{Dispatched, Incoming, Numbers, Pending, Weak, calls, dispatch, mpsc, queue};
     use serde_json::json;
-
-    fn notification() -> Dispatched {
-        Dispatched::Incoming(Incoming::Notification { method: "notice".into(), params: json!({}) })
-    }
 
     #[test]
     fn the_last_line_handled_is_the_one_before_the_first_unread_message() {
-        let (tx, _rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers::default();
-        numbers.read(1, notification(), &tx);
+        numbers.read(1, Dispatched::Queued);
         // A response: it reached its waiter, not the inbox.
-        numbers.read(2, Dispatched::Answered(7), &tx);
-        numbers.read(3, notification(), &tx);
-        numbers.read(4, notification(), &tx);
+        numbers.read(2, Dispatched::Answered(7));
+        numbers.read(3, Dispatched::Queued);
+        numbers.read(4, Dispatched::Queued);
         assert_eq!(numbers.handled(0, None), 4);
         assert_eq!(numbers.handled(1, None), 3);
         assert_eq!(numbers.handled(2, None), 2);
@@ -492,39 +484,36 @@ mod tests {
 
     #[test]
     fn an_app_that_attaches_starts_from_what_the_one_before_it_handled() {
-        let (tx, _rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers { last: 57, acked: 57, ..Numbers::default() };
         // The agent's request the last app never answered, sent again: it reads no further.
-        numbers.read(0, notification(), &tx);
+        numbers.read(0, Dispatched::Queued);
         assert_eq!(numbers.handled(1, None), 57);
         assert_eq!(numbers.handled(0, None), 57);
         assert_eq!(numbers.advance(numbers.handled(0, None)), None, "the shim knows that much already");
-        numbers.read(58, notification(), &tx);
+        numbers.read(58, Dispatched::Queued);
         assert_eq!(numbers.advance(numbers.handled(0, None)), Some(58));
     }
 
     #[test]
     fn a_request_sent_again_doesnt_hold_back_what_was_handled() {
-        let (tx, _rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers::default();
-        numbers.read(0, notification(), &tx);
-        numbers.read(5, notification(), &tx);
+        numbers.read(0, Dispatched::Queued);
+        numbers.read(5, Dispatched::Queued);
         assert_eq!(numbers.handled(2, None), 4);
-        numbers.read(6, Dispatched::None, &tx);
+        numbers.read(6, Dispatched::None);
         assert_eq!(numbers.handled(1, None), 4);
         assert_eq!(numbers.handled(0, None), 6);
     }
 
     #[test]
     fn the_message_taken_last_has_its_own_line_whatever_was_read_since() {
-        let (tx, _rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers::default();
         assert_eq!(numbers.taken(0), None, "nothing was read");
-        numbers.read(0, notification(), &tx);
-        numbers.read(5, notification(), &tx);
-        numbers.read(6, notification(), &tx);
+        numbers.read(0, Dispatched::Queued);
+        numbers.read(5, Dispatched::Queued);
+        numbers.read(6, Dispatched::Queued);
         // Read, but nothing for the inbox.
-        numbers.read(7, Dispatched::None, &tx);
+        numbers.read(7, Dispatched::None);
         assert_eq!(numbers.taken(3), None, "nothing was taken");
         assert_eq!(numbers.taken(2), None, "a request sent again");
         assert_eq!(numbers.taken(1), Some(5));
@@ -534,12 +523,11 @@ mod tests {
     /// The agent ending puts a message no line made in the inbox: the lines before it keep their own numbers.
     #[test]
     fn a_close_behind_unread_lines_leaves_their_numbers_alone() {
-        let (tx, _rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers::default();
-        numbers.read(5, notification(), &tx);
-        numbers.read(6, notification(), &tx);
+        numbers.read(5, Dispatched::Queued);
+        numbers.read(6, Dispatched::Queued);
         // `Closed`, as `read_shim` counts it.
-        numbers.read(0, Dispatched::Incoming(Incoming::Closed { stderr_tail: String::new() }), &tx);
+        numbers.read(0, Dispatched::Queued);
         assert_eq!(numbers.taken(2), Some(5));
         assert_eq!(numbers.taken(1), Some(6));
         assert_eq!(numbers.taken(0), None, "the close is no line");
@@ -550,11 +538,10 @@ mod tests {
     /// until the caller stops holding that prompt id.
     #[test]
     fn handled_holds_back_an_answered_request_while_checkpointing_earlier_updates() {
-        let (tx, _rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers::default();
-        numbers.read(10, notification(), &tx);
-        numbers.read(11, notification(), &tx);
-        numbers.read(12, Dispatched::Answered(7), &tx);
+        numbers.read(10, Dispatched::Queued);
+        numbers.read(11, Dispatched::Queued);
+        numbers.read(12, Dispatched::Answered(7));
         assert_eq!(numbers.handled(2, Some(7)), 9);
         assert_eq!(numbers.handled(1, Some(7)), 10);
         assert_eq!(numbers.handled(0, Some(7)), 11, "held before the prompt's answer line");
@@ -565,11 +552,10 @@ mod tests {
 
     #[test]
     fn live_messages_do_not_hold_the_replay_boundary() {
-        let (tx, _rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers::default();
-        numbers.read(4, notification(), &tx);
+        numbers.read(4, Dispatched::Queued);
         numbers.live = 0;
-        numbers.read(5, notification(), &tx);
+        numbers.read(5, Dispatched::Queued);
         assert!(numbers.replaying(2), "the replayed update is still unread");
         assert!(!numbers.replaying(1), "only a live update is unread");
     }
@@ -578,19 +564,26 @@ mod tests {
     fn the_latest_turn_start_is_counted_by_inbox_position_without_changing_ack_or_replay() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers { last: 3, acked: 3, ..Numbers::default() };
-        let task = |event, id| {
-            Dispatched::Incoming(Incoming::Update(Update::parse(&json!({
-                "sessionId": "session", "update": {"sessionUpdate": event, "asyncTaskId": id, "taskType": "turn"},
-            }))))
+        let mut calls = calls::Calls::default();
+        let pending = Pending::default();
+        let writer = Weak::new();
+        let mut task = |event, id| {
+            let line = json!({
+                "method": "session/update",
+                "params": {
+                    "sessionId": "session", "update": {"sessionUpdate": event, "asyncTaskId": id, "taskType": "turn"},
+                }
+            });
+            dispatch(&line.to_string(), &mut calls, &tx, &pending, &writer)
         };
-        numbers.read(4, task("async_task_spawned", "replayed"), &tx);
-        numbers.read(5, Dispatched::None, &tx);
-        numbers.read(0, notification(), &tx);
+        numbers.read(4, task("async_task_spawned", "replayed"));
+        numbers.read(5, Dispatched::None);
+        numbers.read(0, queue(&tx, Incoming::Notification { method: "notice".into(), params: json!({}) }));
         numbers.live = 0;
-        numbers.read(6, task("async_task_spawned", "live"), &tx);
-        numbers.read(7, Dispatched::None, &tx);
-        numbers.read(8, task("async_task_progress", "live"), &tx);
-        numbers.read(0, Dispatched::Incoming(Incoming::Closed { stderr_tail: String::new() }), &tx);
+        numbers.read(6, task("async_task_spawned", "live"));
+        numbers.read(7, Dispatched::None);
+        numbers.read(8, task("async_task_progress", "live"));
+        numbers.read(0, queue(&tx, Incoming::Closed { stderr_tail: String::new() }));
         assert_eq!(numbers.turn_start_prefix(rx.len()), 3);
         assert!(numbers.replaying(rx.len()));
         assert_eq!(numbers.advance(numbers.handled(rx.len(), None)), None);
@@ -601,7 +594,7 @@ mod tests {
         assert!(!numbers.replaying(rx.len()));
         assert_eq!(numbers.turn_start_prefix(rx.len()), 1);
         rx.close();
-        numbers.read(9, task("async_task_spawned", "not queued"), &tx);
+        numbers.read(9, task("async_task_spawned", "not queued"));
         assert_eq!(numbers.turn_start_prefix(rx.len()), 1);
         rx.try_recv().unwrap();
         assert_eq!(numbers.turn_start_prefix(rx.len()), 0);

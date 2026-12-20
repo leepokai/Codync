@@ -922,7 +922,7 @@ mod tests {
 
     #[cfg(unix)]
     async fn final_replies_before_send(legacy: bool, waiting: Waiting, replies: &[&str]) {
-        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use super::super::test_support::{SID, hold_task_reports, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::{bot, hub};
         use crate::chat::{messages, work};
         use codync_network::Access;
@@ -936,7 +936,7 @@ mod tests {
         hub.store.save_bot(&cfg).unwrap();
         hub.set_runtime("owner", |r| r.status = BotStatus::Working);
         work::put_working_for_test(&hub.store, "owner", &cfg.id);
-        let mut reports = hub.attach_bot_for_test("owner");
+        let talk = hold_task_reports(&hub, &cfg);
         let mut fixture = turbo_test_actor(hub.clone(), cfg.clone(), &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         let mut requests = hub.attach_bot_with_turn_for_test(&cfg.id, actor.thread_turn.clone());
@@ -997,7 +997,7 @@ mod tests {
             Waiting::User => ("done", Some(("next question", message.unwrap().id))),
             Waiting::None => (FIRST_REPLY, None),
             Waiting::Dependent => {
-                assert_first_report(&mut reports);
+                assert_task_reports(&hub, &talk, &[("i1", FIRST_REPLY)]);
                 let tasks = thread_tasks(&hub);
                 assert_eq!(tasks[0]["result"], FIRST_REPLY);
                 assert_eq!(tasks[1]["status"], "working", "the dependent must not settle on replay");
@@ -1012,8 +1012,7 @@ mod tests {
                 assert!(requests.try_recv().is_err(), "the dependent was handed on only once");
                 Box::pin(run_prompt(actor, send, &entry_id, DEPENDENT, &fixture.log, &done_tx, &mut done_rx)).await;
                 assert_eq!(thread_tasks(&hub)[1]["result"], "done");
-                assert!(matches!(reports.try_recv().unwrap(), super::super::Cmd::TaskReport(report)
-                    if report.task == "i2" && report.outcome.as_ref().is_ok_and(|text| text == "done")));
+                assert_task_reports(&hub, &talk, &[("i1", FIRST_REPLY), ("i2", "done")]);
                 (FIRST_REPLY, None)
             }
         };
@@ -1057,10 +1056,13 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn assert_first_report(reports: &mut mpsc::UnboundedReceiver<super::super::Cmd>) {
-        assert!(matches!(reports.try_recv().unwrap(), super::super::Cmd::TaskReport(report)
-            if report.task == "i1" && report.outcome.as_ref().is_ok_and(|text| text == FIRST_REPLY)));
-        assert!(reports.try_recv().is_err(), "only the original task reported during replay");
+    fn assert_task_reports(hub: &Hub, talk: &str, expected: &[(&str, &str)]) {
+        let reports = hub.groups.reports_for_test(talk, "owner");
+        let actual: Vec<_> = reports
+            .iter()
+            .map(|report| (report.task.as_str(), report.outcome.as_deref().expect("a completed task's report")))
+            .collect();
+        assert_eq!(actual.as_slice(), expected, "each completed task reports exactly once");
     }
 
     #[cfg(unix)]
@@ -1237,7 +1239,7 @@ mod tests {
 
     #[cfg(unix)]
     async fn reply_starts_beyond_late_budget(waiting: Waiting) {
-        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use super::super::test_support::{SID, hold_task_reports, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::{bot, hub};
         use crate::chat::messages;
         use codync_network::Access;
@@ -1249,7 +1251,7 @@ mod tests {
         hub.store.save_bot(&bot("owner", "Owner", &dir.to_string_lossy())).unwrap();
         hub.store.save_bot(&cfg).unwrap();
         work::put_working_for_test(&hub.store, "owner", &cfg.id);
-        let mut reports = hub.attach_bot_for_test("owner");
+        let talk = hold_task_reports(&hub, &cfg);
         let mut fixture = turbo_test_actor(hub.clone(), cfg.clone(), &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         let mut requests = hub.attach_bot_with_turn_for_test(&cfg.id, actor.thread_turn.clone());
@@ -1291,7 +1293,7 @@ mod tests {
         if message.is_some() {
             assert!(actor.on_cmd(requests.try_recv().unwrap(), &done_tx).await);
         } else {
-            assert_first_report(&mut reports);
+            assert_task_reports(&hub, &talk, &[("i1", FIRST_REPLY)]);
             work::dispatch(&hub, "owner");
             assert_eq!(thread_tasks(&hub)[1]["status"], "waiting");
         }
@@ -1330,7 +1332,7 @@ mod tests {
         assert!(!fixture.log.exists(), "the old link has finished but no prompt went out");
         actor.turn_ended(old_link_done, &done_tx).await;
         let last_reply = assert_final_replies(&hub, &[FIRST_REPLY, SECOND_REPLY, third]);
-        let reported_task = if let Some(message) = message {
+        if let Some(message) = message {
             let sent = hub.store.entry(&message.id).unwrap();
             assert_eq!(sent.data["status"], "sent");
             assert!(sent.rev > last_reply.rev, "the old link's reply was saved before sending the queued message");
@@ -1344,7 +1346,7 @@ mod tests {
             assert_eq!(calls.lines().filter(|line| line.contains("session/prompt")).count(), 1);
             assert!(calls.contains("next question"));
             assert_eq!(thread_tasks(&hub)[0]["result"], "done");
-            "i1"
+            assert_task_reports(&hub, &talk, &[("i1", "done")]);
         } else {
             assert_eq!(thread_tasks(&hub)[0]["result"], FIRST_REPLY);
             assert_eq!(thread_tasks(&hub)[1]["status"], "working");
@@ -1358,11 +1360,8 @@ mod tests {
             assert!(requests.try_recv().is_err());
             Box::pin(run_prompt(actor, send, &entry_id, DEPENDENT, &fixture.log, &done_tx, &mut done_rx)).await;
             assert_eq!(thread_tasks(&hub)[1]["result"], "done");
-            "i2"
-        };
-        assert!(matches!(reports.try_recv().unwrap(), super::super::Cmd::TaskReport(report)
-            if report.task == reported_task && report.outcome.as_ref().is_ok_and(|text| text == "done")));
-        assert!(reports.try_recv().is_err());
+            assert_task_reports(&hub, &talk, &[("i1", FIRST_REPLY), ("i2", "done")]);
+        }
         let events = hub.analytics.take_events();
         assert_idle_adoption(&events, false, true, true);
         actor.kill_agent().await;

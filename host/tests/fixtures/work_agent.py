@@ -1,7 +1,7 @@
 """Deterministic ACP agent for the tests of a bot's box: a bot that adds and steers work, and the thread that does it.
 
 In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<here or worktree>]`, `STEER how|title[|brief, or the title that gives way]`,
-`TELL title|words[|now][|reply]` (passes words on to a thread, or with `reply` asks it), `ANSWER title|answer[|for]` (`answer_thread`; `for`: on its card, for the user), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
+`TELL title|words[|now]` (passes words on to a thread), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result, thread's steps and, while it works, phase). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
 `release-<name>` is there), `ASK` asks the user to
@@ -27,9 +27,9 @@ after which the agent begins a turn by itself that reports (with `STOP`: it is s
 `LOOP` makes the same tool call six times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`),
 which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
-A thread's question (`ask_chat`) the chat answers with `answer_thread` (`Chat: <the question>`) and `(pass)`;
-`QUIET` in it: it doesn't answer; `DECIDE`: it tries `request_decision` first (logged to `chat_decision.jsonl`)
-and answers that only the user can decide.
+A thread's question (`ask_chat`, each `CHATQ:` in a brief) the bot's side session answers with its reply,
+`Chat: <the question>`; `QUIET` in it: it passes, so no answer comes; `DECIDE`: it tries `request_decision` first
+(logged to `chat_decision.jsonl`) and answers that only the user can decide.
 The watchdog's turn in the chat answers `Watchdog: <why the task looks stuck>`, or `(pass)` for a task whose title
 has `PASS`.
 
@@ -55,8 +55,7 @@ session can't be picked up again. `claude` uses the native system prompt; `sessi
 `resume-only` exchanges load for resume in that mode. `defer-system` keeps the original system across reopens.
 In that mode, `apply-system-<session>` permits replacing the active opening and `COMPACT_AGAIN` emits a second compaction.
 `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
-ends with `joined <the message>`; the bot's question (`tell_thread`'s `reply`) it answers at once with `Answer: <the question>` (`SLOW` in it: after 3 seconds), and
-the answer's turn in the chat replies `Answered: <the answer>`. A `no-start` file in its folder: it doesn't start.
+ends with `joined <the message>`. A `no-start` file in its folder: it doesn't start.
 A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread-signedout` / `thread-limit`: a thread's
 turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit. A brief that
 says `SIGNIN` does that once: its turn leaves a `sign-in-asked` file and fails asking to sign in, and the message,
@@ -289,29 +288,26 @@ def ask_bot(words):
     return [said(result, "Asked bot: ")[:200]]
 
 
-def tell_sibling(thread, words, reply=False):
-    result = chat_tool("tell_thread", {"thread": thread, "text": words, "reply": reply})
+def tell_sibling(thread, words):
+    result = chat_tool("tell_thread", {"thread": thread, "text": words})
     log("peer.jsonl", result)
     return said(result, "Sent: ")[:200 if result.get("isError") else 60]
 
 
 def ask_sibling(words):
-    """`PEERQ:<title>;`: asks the working thread listed with that title or app."""
+    """`PEERQ:<title>;`: asks the working thread listed with that title or app (nothing waits for its answer)."""
     sibling = re.search(r"PEERQ:([^;]+);", words)
     if not sibling:
         return []
     listed = json.loads(chat_tool("work_status", {})["content"][0]["text"])["working"]
     thread = next(line.split(" · ")[0] for line in listed.splitlines() if sibling.group(1) in line)
-    return [tell_sibling(thread, "what will you change?", reply=True)]
+    return [tell_sibling(thread, "what will you change?")]
 
 
 def heard_sibling(text):
-    """A turn on another thread's message: a question is answered."""
-    message = first(text, "thread_message")
-    words = message.lines()[-1]
+    """A turn on another thread's message."""
+    words = first(text, "thread_message").lines()[-1]
     hold(words)
-    if "It waits for your answer" in message.body:
-        return f"Answered {words}: " + tell_sibling(message.get("thread"), "only new files")
     return "Heard thread: " + words
 
 
@@ -324,9 +320,8 @@ def work(text, session):
              "saw the chat" if "[The chat you come from, so far]" in text else "no chat"]
     if note(text, "cut_in") is not None:
         notes.append("again")
-    asked = re.search(r"CHATQ:([^;]+);", brief)
-    if asked:
-        result = chat_tool("ask_chat", {"question": asked.group(1)})
+    for asked in re.findall(r"CHATQ:([^;]+);", brief):
+        result = chat_tool("ask_chat", {"question": asked})
         log("ask_chat.jsonl", result)
         notes.append(said(result, "Chat said: ")[:120])
     notes.extend(ask_sibling(brief))
@@ -579,37 +574,18 @@ def thread(text, session):
     return f"Thread {' + '.join(words)}: " + "; ".join(notes)
 
 
-def asked_of(text):
-    """The bot's question to its thread (`tell_thread`'s `reply`), or None."""
-    asked = first(text, "passed_on", ask="true")
-    return asked.lines()[:-1][-1] if asked else None
-
-
-def answer_asked(session, question):
-    """The bot's question, steered into a running turn: one short message, closed by a step, then on with the task.
-    `SLOW` in it answers a moment later, long after the bot's call returned."""
-    if "SLOW" in question:
-        cancel.wait(3)
-    for update in ({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Answer: " + question}},
-                   {"sessionUpdate": "tool_call", "toolCallId": "after-answer", "title": "Go on", "status": "completed"}):
-        send({"method": "session/update", "params": {"sessionId": session, "update": update}})
-
-
 def chat_answer(text):
-    """The chat's turn on its thread's question (`ask_chat`): answers it with `answer_thread`, then passes."""
-    asked = first(text, "thread_question")
-    task, question = asked.get("task"), asked.lines()[1]
+    """The bot's side session's turn on its thread's question (`ask_chat`): its reply is the answer."""
+    question = first(text, "thread_question").lines()[1]
     if "QUIET" in question:
         return "(pass)"
     hold(question, "PAUSE")
     if cancel.is_set():
         return ""
-    answer = "Chat: " + question
     if "DECIDE" in question:
         log("chat_decision.jsonl", chat_tool("request_decision", {"question": "Deploy?", "options": ["Yes", "No"]}))
-        answer = "Only the user can decide that: ask them"
-    log("answer_thread.jsonl", chat_tool("answer_thread", {"thread": task, "answer": answer}))
-    return "(pass)"
+        return "Only the user can decide that: ask them"
+    return "Chat: " + question
 
 
 def settled(text, session):
@@ -684,17 +660,12 @@ def plan(text, session):
 def answer(text, session):
     """What this turn replies."""
     if has(text, "conclusion"):
-        # A conclusion carries another side's words: never read them as commands.
-        return "Noted"
+        # A conclusion carries another side's words: never read them as commands. The chat says what came of it.
+        return "\n\n".join(tag.body for tag in find(text, "conclusion"))
     if "PLAN:" in text:
         return plan(text, session)
     if "the chat is waiting for your report" in text:
         return settled(text, session)
-    if asked_of(text):
-        # An agent that can't take it mid-turn: the question is a turn of its own.
-        return "Answer: " + asked_of(text)
-    if has(text, "thread_answer"):
-        return "Answered: " + first(text, "thread_answer").lines()[1]
     if has(text, "watchdog"):
         return "(pass)" if "PASS" in text else "Watchdog: " + text.split("looks stuck: ", 1)[1].split(". Look at it", 1)[0]
     if has(text, "thread_question"):
@@ -704,6 +675,8 @@ def answer(text, session):
     if has(text, "thread_message"):
         return heard_sibling(text)
     if has(text, "bot_reply") and note(text, "bot_replies") is None:
+        # `AWAIT:<name>` in the answer: the turn on it works until released.
+        hold(text, "AWAIT")
         return "Heard bot: " + " ".join(first(text, "bot_reply").lines())
     # A waiting task's first turn carries what was passed on to it after its brief: that turn is the task's.
     if has(text, "passed_on") and not (has(text, "task_brief", turn="first") or has(text, "task_brief", turn="next")):
@@ -716,7 +689,7 @@ def answer(text, session):
         return elsewhere("Routine", text)
     if has(text, "bot_request"):
         return elsewhere("Request", text)
-    command = re.search(r"^(ADD|STEER|TELL|ANSWER|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
+    command = re.search(r"^(ADD|STEER|TELL|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
         # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.
         hold(text, "PAUSE")
@@ -754,12 +727,8 @@ def answer(text, session):
         return said(chat_tool("steer_task", arguments), "Steered: ")
     if name == "TELL":
         title, words, *flags = rest.split("|")
-        arguments = {"thread": task_id(title), "text": words, "now": "now" in flags, "reply": "reply" in flags}
+        arguments = {"thread": task_id(title), "text": words, "now": "now" in flags}
         return said(chat_tool("tell_thread", arguments), "Told: ")
-    if name == "ANSWER":
-        title, words, *flags = rest.split("|")
-        arguments = {"thread": task_id(title), "answer": words, "forUser": "for" in flags}
-        return said(chat_tool("answer_thread", arguments), "Answered thread: ")
     if name == "RECALL":
         found = json.loads(chat_tool("recall_task", {"query": rest})["content"][0]["text"])["tasks"]
         if not found:
@@ -995,10 +964,7 @@ for line in sys.stdin:
     elif method == "_session/steering" and CAN_STEER:
         # The user's words, inside Codync's tags (their message's, and a thread's note after it).
         text = check(params["prompt"][0]["text"])
-        if asked_of(text):
-            threading.Thread(target=answer_asked, args=(params["sessionId"], asked_of(text)), daemon=True).start()
-        else:
-            joined.append(words_of(text)[-1])
+        joined.append(words_of(text)[-1])
         send({"id": message["id"], "result": {"outcome": "injected"}})
     elif method == "session/cancel":
         cancel.set()

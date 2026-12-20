@@ -1,7 +1,7 @@
 //! The live cache TTL of the bot's sessions (`codync_mem::cache_ttl`): what each one starts with, what its turns and
 //! its account's state say, kept per session in `kv` as `cache.<bot>.<session>`
-//! ([cold rebase, live TTL](../../../../docs/plans/cold-rebase.md#live-ttl)). Idle compaction and the idle stop read
-//! its lower bound, the rollover for a cold cache its upper one.
+//! ([cold rebase, live TTL](../../../../docs/plans/cold-rebase.md#live-ttl)). The rebase condition and the idle stop
+//! read its lower bound, the rollover for a cold cache and a cold rebase its upper one; the rebase forgets it.
 
 use super::{Actor, Adapter, opened_servers};
 use crate::chat::context;
@@ -168,6 +168,13 @@ impl Actor {
         let ttl = learned(before, &answer["usage"], pause_ms, same_prefix);
         self.save_ttl(session, &Record { ttl, prefix });
         ttl
+    }
+
+    /// Forgets session `session`'s TTL record: after the rebase its prefix is new, so its cache is learned anew.
+    pub(super) fn forget_ttl(&self, session: &str) {
+        if let Err(error) = self.hub.store.kv_delete(&self.ttl_key(session)) {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't forget a session's cache TTL");
+        }
     }
 
     fn save_ttl(&self, session: &str, record: &Record) {

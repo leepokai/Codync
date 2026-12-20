@@ -1,4 +1,5 @@
 import type { Bot, CompactionSizes, CompactionThreshold } from '@shared/models'
+import { fill } from '../../shared/fill.ts'
 import type { MenuItem } from '../components/Menu'
 
 const PRESETS: { id: Exclude<CompactionThreshold, number>; title: string }[] = [
@@ -48,6 +49,15 @@ export interface CacheSwitch {
   on: boolean | null
   fromAgent: boolean
   set: (on: boolean) => void
+  /** *Compact while idle*'s: what Codync runs. */
+  via?: IdleVia
+}
+
+/** What *Compact while idle* runs: the agent's own compact `command` (`/compact`), named with the `agent` it belongs
+ *  to, or, where the agent has none (null), a new session seeded with a summary. */
+export interface IdleVia {
+  agent: string
+  command: string | null
 }
 
 /** The menu's switches: *Compact while idle* and *Keep the cache warm*, each null where it isn't shown. */
@@ -59,15 +69,17 @@ export interface CacheSwitches {
 /** What flipping one sends with the bot's update: that field alone. */
 export type CacheSwitchPatch = { idleCompaction: boolean } | { cacheWarming: boolean }
 
-type SwitchFields = Pick<Bot, 'idleCompaction' | 'idleCompactionFrom' | 'cacheWarming' | 'cacheWarmingFrom'>
+type SwitchFields = Pick<Bot, 'idleCompaction' | 'idleCompactionFrom' | 'idleCompactionVia' | 'cacheWarming' | 'cacheWarmingFrom'>
 
-/** The bot's switches as its fields show them: *Compact while idle* where it has a value (beside the threshold),
- *  *Keep the cache warm* where its agent sends pings (a value, or the agent's own config with the state unknown).
- *  A flip goes to `send` as its patch. */
-export function cacheSwitches(bot: SwitchFields, send: (patch: CacheSwitchPatch) => void): CacheSwitches {
+/** The bot's switches as its fields show them: *Compact while idle* where it has a value (beside the threshold), with
+ *  what it runs in `agent` (the bot's agent's name); *Keep the cache warm* where its agent sends pings (a value, or the
+ *  agent's own config with the state unknown). A flip goes to `send` as its patch. */
+export function cacheSwitches(bot: SwitchFields, send: (patch: CacheSwitchPatch) => void, agent: string): CacheSwitches {
   return {
-    idle: bot.idleCompaction === null ? null
-      : { on: bot.idleCompaction, fromAgent: bot.idleCompactionFrom === 'agent', set: (on) => send({ idleCompaction: on }) },
+    idle: bot.idleCompaction === null ? null : {
+      on: bot.idleCompaction, fromAgent: bot.idleCompactionFrom === 'agent', set: (on) => send({ idleCompaction: on }),
+      via: { agent, command: bot.idleCompactionVia },
+    },
     warm: bot.cacheWarming === null && bot.cacheWarmingFrom === null ? null
       : { on: bot.cacheWarming, fromAgent: bot.cacheWarmingFrom === 'agent', set: (on) => send({ cacheWarming: on }) },
   }
@@ -76,30 +88,42 @@ export function cacheSwitches(bot: SwitchFields, send: (patch: CacheSwitchPatch)
 const FROM_AGENT = "From your agent's settings"
 
 const SWITCHES = [
-  { key: 'idle', title: 'Compact while idle', detail: 'Recommended. Summarizes a long chat before its cache expires, so the next message costs less.' },
-  { key: 'warm', title: 'Keep the cache warm', detail: 'Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.' },
+  { key: 'idle', title: 'Compact while idle' },
+  { key: 'warm', title: 'Keep the cache warm' },
 ] as const
 
+/** A switch's line under its name, in the app's language: where the agent's own config decides it, says so; *Compact
+ *  while idle* says what runs ("On · Codync runs Claude Code's own /compact", "On · a new session with a summary") or
+ *  Off; *Keep the cache warm* what it does. */
+export function switchDetail(s: CacheSwitch, tr: (text: string) => string): string {
+  if (s.fromAgent) return tr(FROM_AGENT)
+  if (!s.via) return tr('Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.')
+  if (s.on !== true) return tr('Off')
+  if (s.via.command === null) return tr('On · a new session with a summary')
+  return fill(tr("On · Codync runs {agent}'s own {command}"), { agent: s.via.agent, command: s.via.command })
+}
+
 /** The switches' rows, checked when on; one the agent's own config decides is dimmed and says so. */
-function switchRows(switches: CacheSwitches): MenuItem[] {
-  return SWITCHES.flatMap(({ key, title, detail }) => {
+function switchRows(switches: CacheSwitches, tr: (text: string) => string): MenuItem[] {
+  return SWITCHES.flatMap(({ key, title }) => {
     const s = switches[key]
     if (!s) return []
     return [{
-      title, detail: s.fromAgent ? FROM_AGENT : detail, selected: s.on === true, disabled: s.fromAgent,
+      title, detail: switchDetail(s, tr), selected: s.on === true, disabled: s.fromAgent,
       action: () => { if (!s.fromAgent) s.set(s.on !== true) },
     }]
   })
 }
 
-/** The setting's states on hover, after its name: the threshold, then each switch shown (On, Off, or the agent's). */
+/** The setting's states on hover, after its name: the threshold, then each switch shown (what *Compact while idle*
+ *  runs, On or Off, or the agent's). */
 export function compactionTooltip(choice: string, hasThreshold: boolean, switches: CacheSwitches, tr: (text: string) => string): string {
   const lines = [`${tr('Summarize long chats')}: ${choice}`]
   if (hasThreshold) lines.push(tr('Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.'))
   for (const { key, title } of SWITCHES) {
     const s = switches[key]
     if (!s) continue
-    const state = s.on === null ? tr(FROM_AGENT) : tr(s.on ? 'On' : 'Off')
+    const state = s.on === null ? tr(FROM_AGENT) : s.via ? switchDetail(s, tr) : tr(s.on ? 'On' : 'Off')
     lines.push(`${tr(title)}: ${state}`)
   }
   return lines.join('\n')
@@ -108,12 +132,12 @@ export function compactionTooltip(choice: string, hasThreshold: boolean, switche
 /**
  * The presets, then "Set a size" opening the window's few listed sizes and "Custom size…" (`custom`); before the
  * window is known, a line saying when they come. Where Codync sets no threshold (`selection` null) only the switches
- * show, under the setting's name; otherwise they follow a divider.
+ * show, under the setting's name; otherwise they follow a divider. `tr` puts the switches' lines in the app's language.
  */
 export function compactionMenu(selection: CompactionThreshold | null, sizes: CompactionSizes | null,
   pick: (threshold: CompactionThreshold) => void, custom: () => void,
-  switches: CacheSwitches = { idle: null, warm: null }): MenuItem[] {
-  const rows = switchRows(switches)
+  switches: CacheSwitches = { idle: null, warm: null }, tr: (text: string) => string = (text) => text): MenuItem[] {
+  const rows = switchRows(switches, tr)
   if (selection === null) return rows.map((r, i) => (i === 0 ? { ...r, heading: 'Summarize long chats' } : r))
   const after = rows.map((r, i) => (i === 0 ? { ...r, divider: true } : r))
   const presets: MenuItem[] = PRESETS.map((p) => ({ title: p.title, selected: selection === p.id, action: () => pick(p.id) }))

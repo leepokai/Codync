@@ -438,17 +438,24 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   `fallback.window.<bot>.<login>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
 - **Compact while idle** (bot field `idleCompaction`, on by default and labelled recommended; in the *Summarize long
   chats* menu, below its choices, on every client): whether idle compaction runs at all, whatever the threshold.
-  Only where `compaction` is shown. Some agents compact idle sessions themselves (`codync_agent::idle_compaction`,
-  [the agents' own](../plans/cold-rebase.md#every-agent)): where one does in the mode Codync drives it in (OpenCode's
-  experimental `idle_compaction`) and the user turned it on in its config, Codync's own stays off, so no session is
-  compacted twice. Claude Code's runs only in its own apps (not `-p` or the SDK), so Codync compacts there and turns
-  Claude Code's `idleCompaction` off in the session `settings`, unless the user set it in their own settings. A value
-  the user set in the agent's own config (Claude Code's `idleCompaction`, oh-my-pi's `compaction.idleEnabled`,
-  OpenCode's `experimental.idle_compaction`, its inline `OPENCODE_CONFIG_CONTENT` first) is the setting's value: read
-  at each start (`agent::idle_compaction`, kept per bot, agent and login as `idle.own.<bot>.<agent>.<login>`, so a
-  fallback's reading never shows as the bot's own), shown read-only with `idleCompactionFrom: "agent"` ("From your
-  agent's settings"). A client sending the bot back as it got it (a `null` switch, or one `…From: "agent"`) leaves
-  the bot's own switch as it is (`hub::patch`).
+  Only where `compaction` is shown. The compaction is always the agent's own command: Claude Code's and Codex's
+  `/compact`, another agent's the one it lists (`/compact`, `/compress`; `codync_agent::compaction::command`), or a
+  new session with a summary where it lists none. The bot carries it as `idleCompactionVia` (the command, or `null`
+  for a new session; `null` too where `idleCompaction` is), so the row says what runs: "On · Codync runs <agent>'s
+  own /compact", "On · a new session with a summary", or "Off". The agents' self-triggered idle compaction
+  (`codync_agent::idle_compaction`, [the agents' own](../plans/cold-rebase.md#compact-while-idle)) always stays off in
+  Codync's launch, so no session is compacted twice and none without the latest prompt: Claude Code's
+  `idleCompaction` off in the session `settings` (it never runs under `-p` stream-json anyway: its idle timer needs an
+  attended session, read from the 2.1.337 binary), OpenCode's experimental `idle_compaction` out of `OPENCODE_FLAGS`
+  and off in `OPENCODE_CONFIG_CONTENT` (merged into the user's own value) for its process; oh-my-pi's and Hermes' don't
+  run in ACP. A value the user set in the agent's own config (Claude Code's `idleCompaction`, oh-my-pi's
+  `compaction.idleEnabled`, OpenCode's `experimental.idle_compaction` or `OPENCODE_FLAGS`, its inline
+  `OPENCODE_CONFIG_CONTENT` first) is the switch's value, read at each start before Codync turns the agent's own off
+  (`agent::idle_compaction`, kept per bot, agent and login as `idle.own.<bot>.<agent>.<login>`, so a fallback's
+  reading never shows as the bot's own), shown read-only with `idleCompactionFrom: "agent"` ("From your agent's
+  settings"); on there, Codync runs it through the agent's own command, never by turning the agent's self-trigger on.
+  A client sending the bot back as it got it (a `null` switch, or one `…From: "agent"`) leaves the bot's own switch as
+  it is (`hub::patch`).
 - **Keep the cache warm** (bot field `cacheWarming`, off by default and labelled recommended off; beside it, only for
   agents that send keep-warm pings of their own: pi, oh-my-pi, OpenCode, Factory Droid, Hermes, Devin;
   `codync_agent::warming`, `agent::warming`): pings spend usage to keep a cache the bot may never read again, and

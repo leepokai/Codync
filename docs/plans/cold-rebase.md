@@ -452,9 +452,11 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
 2. **Live TTL**: Claude's adapter passes `cache_creation` on (`cacheWrites`), and Codex's keeps
    `cacheWriteInputTokens`. The overage signal, the per-session record with its two bounds and its sources per
    agent. Its consumers: idle stop, idle compaction, rollover. Analytics. `codync-mem` raised.
-3. **What the switch says**: the *Compact while idle* row says what runs: "On · Codync runs <agent>'s own /compact"
-   (or "a new session with a summary"), "Off", and "From your agent's settings" where the user's own config decides
-   ([settings](#compact-while-idle)), on every client and the website.
+3. **Built: what the switch says**: the *Compact while idle* row says what runs: "On · Codync runs <agent>'s own
+   /compact" (or "a new session with a summary"), "Off", and "From your agent's settings" where the user's own config
+   decides ([settings](#compact-while-idle)), on every client and the website, from the bot's `idleCompactionVia`;
+   the agents' self-triggered idle compaction kept off in Codync's launch even where the user turned it on (their
+   value is the switch's, run through the agent's own command). What stands is on [context and memory](../features/context-and-memory.md#compaction-and-rollover-hostsrcagentbotcompactionrs-rules-in-codync_memcompaction).
 4. **Built: warm patch**: `Tag::WarmPatch` and `PatchKind`, the existing notes moved onto it (`<memory_update>`,
    `<agent_profile_update>` and the `codync_note kind="instructions"` resend are gone; the words inside are the
    same, and each note kept its place before or after the message), ledgers for computers and connectors

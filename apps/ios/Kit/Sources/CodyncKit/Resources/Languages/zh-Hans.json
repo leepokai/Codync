@@ -3091,7 +3091,8 @@
   "Computer offline": "电脑离线",
   "Checking computer access": "正在检查电脑访问",
   "Compact while idle": "空闲时压缩",
-  "Recommended. Summarizes a long chat before its cache expires, so the next message costs less.": "建议开启。在缓存过期前先压缩长对话，下一条消息就更省。",
+  "On · Codync runs {agent}'s own {command}": "开 · Codync 运行 {agent} 自己的 {command}",
+  "On · a new session with a summary": "开 · 以摘要新开一个会话",
   "Keep the cache warm": "保持缓存",
   "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.": "建议关闭。agent 会自己发送请求让缓存不过期，这会用掉你的套餐额度。",
   "From your agent's settings": "来自你的 agent 设置"

@@ -266,6 +266,7 @@ pub fn agent_fell_back(
 pub enum Missed {
     NoAttempt,
     OwnTurnNoReason,
+    NotResent,
 }
 
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.

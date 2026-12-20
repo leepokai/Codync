@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 /// Names kept off the agent's list: Codync's own side questions, new session, plan threads and the terminal's dev
 /// servers take them first, and `fast` is Fast mode, which Codync sets per bot (its run options, the bot's settings)
 /// so the agent's own `/fast` would switch it behind Codync's back.
-const BUILT_IN: [&str; 5] = ["fast", "side", "new", "servers", "plan"];
+const BUILT_IN: [&str; 6] = ["fast", "side", "new", "servers", "plan", "codync-context"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

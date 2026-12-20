@@ -35,6 +35,12 @@ impl Hub {
         // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
         v["agentCompactSize"] =
             compacts.then(|| crate::agent::bot::agents_own_size(&self.store, &cfg.id)).flatten().into();
+        // How full the bot's own chat is, last turn's cache, and the live TTL: the slim head a Context sheet starts from.
+        if !cfg.is_group() && !cfg.is_thread() {
+            v["context"] = crate::chat::insight::bot_wire(&self.store, &cfg.id, row.session_id.as_deref()).into();
+            v["lastTurn"] = crate::chat::insight::last_turn_wire(&self.store, &cfg.id).into();
+            v["cacheTtl"] = crate::chat::insight::ttl_wire(&self.store, &cfg.id, row.session_id.as_deref()).into();
+        }
         if !cfg.is_group() {
             v["harnessMemoryShared"] = crate::agent::own_memory::shared(cfg).into();
             v["sharedMemory"] = crate::chat::memory::shared(cfg).into();

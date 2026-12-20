@@ -139,7 +139,11 @@ impl Actor {
                     "output": "",
                     "diffs": [],
                     "locations": call.locations.unwrap_or_default(),
+                    "startedAt": crate::store::now_ms(),
                 });
+                if matches!(data["status"].as_str(), Some("completed" | "failed" | "cancelled")) {
+                    data["completedAt"] = crate::store::now_ms().into();
+                }
                 merge_tool_content(&mut data, call.content.as_deref());
                 merge_subagent(&mut data, call.parent, call.subagent);
                 self.label_tool(&mut data, call.input.as_ref(), true);
@@ -167,6 +171,14 @@ impl Actor {
                 }
                 merge_tool_content(&mut e.data, call.content.as_deref());
                 merge_subagent(&mut e.data, call.parent, call.subagent);
+                if e.data.get("startedAt").is_none() {
+                    e.data["startedAt"] = e.created_at.into();
+                }
+                if matches!(e.data["status"].as_str(), Some("completed" | "failed" | "cancelled"))
+                    && e.data.get("completedAt").is_none()
+                {
+                    e.data["completedAt"] = crate::store::now_ms().into();
+                }
                 self.label_tool(&mut e.data, call.input.as_ref(), true);
                 mark_bookkeeping(&self.cfg, &mut e.data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);

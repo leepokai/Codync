@@ -54,6 +54,12 @@ impl Actor {
             if self.session_id.as_deref() != sid && crate::store::is_side_id(&self.cfg.id) {
                 crate::chat::work::context_use::forget(&self.hub, &self.cfg.id);
             }
+            if self.session_id.as_deref() != sid && !crate::store::is_side_id(&self.cfg.id) {
+                if let Some(old) = self.session_id.clone() {
+                    crate::chat::insight::record_event(&self.hub.store, &self.cfg.id, &old, "newSession", None, None);
+                }
+                crate::chat::insight::forget_bot(&self.hub, &self.cfg.id);
+            }
             self.session_id = sid.map(str::to_owned);
             if let Err(error) = self.hub.store.set_session(&self.cfg.id, sid) {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't store the session");

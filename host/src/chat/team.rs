@@ -123,10 +123,21 @@ pub struct BotRequest {
     /// The bot asked, and the conversation it works on the request in.
     member: String,
     conversation: String,
+    /// When it was asked (ms): what tells a request to a thread's ended task from one to the task that followed it.
+    asked_at: i64,
     lifetime: MessageLifetime,
 }
 
 impl BotRequest {
+    /// An open request `id` to `member`, asked at `asked_at`, that nobody here hears the end of.
+    #[cfg(test)]
+    pub(crate) fn open_for_test(hub: &Arc<Hub>, id: &str, member: &str, asked_at: i64) {
+        let back = Back::Assistant { request: id.to_owned() };
+        let lifetime = MessageLifetime::new(hub, id, "hi", back, member, 0);
+        let (member, conversation) = (member.to_owned(), "c".to_owned());
+        hub.team.push(Self { lead: String::new(), member, conversation, asked_at, lifetime }, false);
+    }
+
     pub fn member(&self) -> &str {
         &self.member
     }
@@ -440,8 +451,13 @@ impl MessageLifetime {
         }
         self.admitted = true;
         let id = self.request_id.clone();
-        let request =
-            BotRequest { lead, member: target.to_owned(), conversation: conversation.to_owned(), lifetime: self };
+        let request = BotRequest {
+            lead,
+            member: target.to_owned(),
+            conversation: conversation.to_owned(),
+            asked_at: crate::store::now_ms(),
+            lifetime: self,
+        };
         hub.team.push(request, false);
         crate::chat::group::speak::request(&hub, conversation, target, id);
         Ok(())

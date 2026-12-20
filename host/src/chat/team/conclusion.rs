@@ -169,10 +169,12 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
     }
     for member in &talk.members {
         let side = chats::id(group, member);
-        if hub.unsettled.locked().contains_key(&side)
-            && settled(hub, &talk, member)
-            && let Some(said) = hub.unsettled.locked().remove(&side)
-        {
+        if !hub.unsettled.locked().contains_key(&side) || !settled(hub, &talk, member) {
+            continue;
+        }
+        // Let go before the conclusion goes home, which may take a box's lock.
+        let said = hub.unsettled.locked().remove(&side);
+        if let Some(said) = said {
             conclude(hub, &talk, member, &said);
         }
     }
@@ -374,7 +376,7 @@ fn home(hub: &Hub, home: &str) {
 }
 
 /// The conclusions waiting for `thread` go to it as words, each once it has them; one for a thread whose task ended
-/// is dropped.
+/// is dropped. One that couldn't be handed over waits for the next that comes, or the next host start.
 fn to_thread(hub: &Arc<Hub>, thread: &BotConfig) {
     for key in waiting(hub, &thread.id) {
         let Some(conclusion) = hub.store.kv_get_json::<Conclusion>(&key) else { continue };
@@ -382,6 +384,9 @@ fn to_thread(hub: &Arc<Hub>, thread: &BotConfig) {
         let told = prompt(std::slice::from_ref(&conclusion), Home::Thread);
         match work::conclude(hub, thread, &shown, &told) {
             Ok(()) => read_in(hub, Home::Thread, &thread.id, std::slice::from_ref(&key)),
+            Err(error) if analytics::category(&error) != work::TASK_ENDED => {
+                tracing::warn!(thread = %thread.id, error = format!("{error:#}"), "couldn't hand a thread a conclusion");
+            }
             Err(error) => {
                 tracing::info!(thread = %thread.id, error = format!("{error:#}"), "a conclusion's thread ended");
                 if let Some(talk) = conversation::get(&hub.store, &conclusion.conversation) {
@@ -557,6 +562,82 @@ mod tests {
         restore(&hub);
         let again = hub.store.history("thread-1", i64::MAX, 10).expect("read");
         assert_eq!(again.iter().filter(|e| e.data["concluded"] == true).count(), 1);
+    }
+
+    /// Only an ended task loses its conclusion: one a thread couldn't be handed, as its transcript wouldn't save, stays
+    /// for the next try.
+    #[tokio::test]
+    async fn a_conclusion_a_thread_couldnt_be_handed_waits_for_the_next_try() {
+        use crate::chat::calls::context::tests::bot;
+        let dir = std::env::temp_dir().join(format!("codync-conclusion-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let db = dir.join("t.db");
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("an identity");
+        let store = crate::store::Store::open(&db).expect("a store");
+        let hub = Hub::new(store, "conclusion-test".into(), identity, "test".into(), 0);
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        let tasks = json!([{"id": "a", "title": "OAuth", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+            "startedAt": 1, "thread": "thread-1"}]);
+        hub.store.kv_set("work.b1", &tasks.to_string()).expect("saved");
+        let conclusion = Conclusion {
+            conversation: "c".into(),
+            from: "Refactor".into(),
+            text: "kept".into(),
+            level: Level::Allow,
+            work: false,
+            hops: 0,
+        };
+        hub.store.kv_set_json(&pending_key("groupchat-c.thread-1", 3), &conclusion).expect("saved");
+        let broken = "CREATE TRIGGER no_lines BEFORE INSERT ON entries BEGIN SELECT RAISE(FAIL, 'full'); END";
+        let other = rusqlite::Connection::open(&db).expect("open");
+        other.execute_batch(broken).expect("broken");
+        restore(&hub);
+        assert_eq!(waiting(&hub, "thread-1").len(), 1, "kept");
+        other.execute_batch("DROP TRIGGER no_lines").expect("mended");
+        restore(&hub);
+        assert!(waiting(&hub, "thread-1").is_empty(), "handed over");
+        let heard = hub.store.history("thread-1", i64::MAX, 10).expect("read");
+        assert_eq!(heard.iter().filter(|e| e.data["concluded"] == true).count(), 1, "{heard:?}");
+    }
+
+    /// A conclusion on its way to a thread waits for the box's lock; who holds that may look at what is unsettled.
+    #[tokio::test]
+    async fn a_conclusion_going_home_to_a_thread_holds_up_no_other_side() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let thread = |id: &str| BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/tmp") };
+        let (one, two) = (thread("thread-1"), thread("thread-2"));
+        for cfg in [&one, &two] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = conversation::between(&hub, &one, conversation::Side::Bot(&two), Access::Allow).expect("made").id;
+        hub.add_entry(&Lane::main(&talk), EntryKind::User, 1, &json!({"text": "hi"}));
+        let (ending, handle) = (hub.clone(), tokio::runtime::Handle::current());
+        work::with_boxes_held(&hub, || {
+            let ends = std::thread::spawn(move || {
+                let _runtime = handle.enter();
+                let said = Some("done");
+                turn_ended(
+                    &ending,
+                    "thread-1",
+                    &talk,
+                    &Ended { said, hops: 0, report: false, card_open: false, waiting: &[] },
+                );
+            });
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while waiting(&hub, "thread-1").is_empty() {
+                assert!(std::time::Instant::now() < until, "its conclusion is kept before it goes home");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            assert!(hub.unsettled.try_lock().is_ok(), "another side may go on meanwhile");
+            ends
+        })
+        .join()
+        .expect("ended");
     }
 
     /// A report of the bot's own work that came home without its conversation is a conclusion of its own: shown, read

@@ -3,12 +3,14 @@
 //! `PI_ACP_PI_COMMAND`, so [`env`] points it at a launcher that starts pi with an extension of the app's: it
 //! registers the servers it finds in `<APP>_PI_MCP_SERVERS` (`pi.registerMcpServer`, pi 0.99 or later), and says
 //! the error pi ended a turn in as a notification, which [`turn_error_text`] and [`turn_result`] turn back into a
-//! failed turn. `app` names the app in the files, the variable and the notice (`codync`).
+//! failed turn. A pi that connects none of those servers says why the same way ([`tools_missing`]). `app` names the
+//! app in the files, the variable and the notices (`codync`).
 // ponytail: drop the MCP registration once pi-acp passes `mcpServers` to pi itself (svkozak/pi-acp#164); the launcher
 // stays while the turn-error hook does.
 
 use crate::acp::{INTERNAL_ERROR, RpcError, StopReason};
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -20,13 +22,29 @@ pub const THINKING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high
 /// pi already has them, and registering them twice would stop pi. A server that can't register (another extension
 /// already has its name) is the only one left out: pi doesn't start when an extension throws. Once pi is done
 /// retrying a failed model request, it says the error behind [`turn_error_prefix`].
+/// `registerMcpServer` only notes a server down; pi's built-in `mcp` extension connects it, and nothing does where the
+/// user turned that off or another extension replaced it (#1313). So after a turn the extension looks once whether any
+/// of the servers has a tool, and says why none does behind [`tools_missing_prefix`]. A server may still be starting in
+/// the first 30 s, so the next turn looks again.
 // ponytail: drop the turn-error hook once pi-acp ends such a turn with an error itself.
 fn extension(app: &str) -> String {
     let (servers, failed, warming) = (servers_var(app), turn_error_prefix(app), warming_var(app));
+    let missing = tools_missing_prefix(app);
     format!(
         r#"export default function (pi) {{
   if (process.env.{warming} === "off") pi.on("cache_warming_decision", () => ({{ action: "stop" }}));
   let last;
+  const servers = process.env.PI_ACP_MCP_SERVERS ? {{}} : JSON.parse(process.env.{servers} || "{{}}");
+  const registers = typeof pi.registerMcpServer === "function";
+  const started = Date.now();
+  let looked = Object.keys(servers).length === 0;
+  const missing = () => {{
+    const spaces = Object.keys(servers).map((name) => `mcp__${{name}}__`.replace(/[^A-Za-z0-9_]/g, "_"));
+    if (pi.getAllTools().some((tool) => spaces.some((space) => tool.name.startsWith(space)))) return undefined;
+    if (!registers) return "unsupported";
+    const connects = (command) => command.name === "mcp" && command.sourceInfo?.path === "builtin:mcp";
+    return pi.getCommands().some(connects) ? "unconnected" : "off";
+  }};
   pi.on("message_end", (event) => {{
     if (event.message?.role === "assistant") last = event.message;
   }});
@@ -35,9 +53,13 @@ fn extension(app: &str) -> String {
       ctx.ui.notify("{failed}" + (last.errorMessage || "pi's model request failed"), "error");
     }}
     last = undefined;
+    if (looked) return;
+    const why = missing();
+    if (why === "unconnected" && Date.now() - started < 30000) return;
+    looked = true;
+    if (why) ctx.ui.notify("{missing}" + why, "error");
   }});
-  if (typeof pi.registerMcpServer !== "function" || process.env.PI_ACP_MCP_SERVERS) return;
-  const servers = JSON.parse(process.env.{servers} || "{{}}");
+  if (!registers) return;
   for (const [name, config] of Object.entries(servers)) {{
     try {{
       pi.registerMcpServer(name, config);
@@ -67,6 +89,11 @@ fn turn_error_prefix(app: &str) -> String {
     format!("[{app}: turn failed] ")
 }
 
+/// Leads the notification the extension sends when pi has none of the servers' tools.
+fn tools_missing_prefix(app: &str) -> String {
+    format!("[{app}: tools missing] ")
+}
+
 /// pi-acp's own command for pi (its file name and text), with the extension `<app>.js` beside it.
 fn launcher(app: &str) -> (String, String) {
     if cfg!(windows) {
@@ -94,6 +121,27 @@ pub fn turn_error_text<'a>(app: &str, backend: &str, notice: Option<&str>, text:
         return None;
     }
     text.strip_prefix(turn_error_prefix(app).as_str())
+}
+
+/// Why a running pi has none of the tools of the servers it was given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolsMissing {
+    /// Its built-in MCP support is turned off, or another extension replaced it.
+    Off,
+    /// It is older than 0.99, which can't be given servers.
+    Unsupported,
+    /// It connects MCP servers, and none of these.
+    Unconnected,
+}
+
+/// The reason reply text carries when it's the extension's notification, as [`turn_error_text`] reads one. Only for pi.
+pub fn tools_missing(app: &str, backend: &str, notice: Option<&str>, text: &str) -> Option<ToolsMissing> {
+    if backend != "pi" || notice != Some("error") {
+        return None;
+    }
+    let reason = text.strip_prefix(tools_missing_prefix(app).as_str())?;
+    serde_json::from_value(reason.trim().into()).ok()
 }
 
 /// The prompt's answer `done`, failed with `error` when pi ended the turn in one and pi-acp still answered `end_turn`.
@@ -179,6 +227,20 @@ mod tests {
         assert!(js.contains("ctx.ui.notify(\"[codync: turn failed] \" + "));
         assert!(js.contains("console.error(`codync: ${name}: ${e.message}`);"));
         assert!(js.contains("process.env.CODYNC_PI_CACHE_WARMING === \"off\""), "its pings turn off by the variable");
+    }
+
+    #[test]
+    fn only_the_extension_says_why_tools_are_missing() {
+        assert!(extension("codync").contains("ctx.ui.notify(\"[codync: tools missing] \" + why, \"error\")"));
+        let said = |backend, notice, reason: &str| {
+            tools_missing("app", backend, notice, &format!("{}{reason}", tools_missing_prefix("app")))
+        };
+        assert_eq!(said("pi", Some("error"), "off"), Some(ToolsMissing::Off));
+        assert_eq!(said("pi", Some("error"), "unsupported"), Some(ToolsMissing::Unsupported));
+        assert_eq!(said("pi", Some("error"), "unconnected"), Some(ToolsMissing::Unconnected));
+        assert_eq!(said("pi", None, "off"), None, "quoted in a reply, it is the reply's text");
+        assert_eq!(said("claude", Some("error"), "off"), None);
+        assert_eq!(tools_missing("app", "pi", Some("error"), "a reply"), None);
     }
 
     #[test]

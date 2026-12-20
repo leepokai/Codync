@@ -109,6 +109,8 @@ pub enum Event {
     /// A registry build was installed into its build folder, or failed to (`codync_agent::registry::Installed`): `agent`,
     /// `kind` (`download` | `npm`), `outcome`, the failure's `error` category, `seconds`.
     AgentBuildInstalled,
+    /// An agent runs with none of Codync's tools, and the chat said so (`codync_agent::pi::ToolsMissing`).
+    AgentToolsMissing,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
@@ -790,6 +792,7 @@ impl Event {
             Self::AgentSkillsUnread => "agent_skills_unread",
             Self::AgentRegistryMissing => "agent_registry_missing",
             Self::AgentBuildInstalled => "agent_build_installed",
+            Self::AgentToolsMissing => "agent_tools_missing",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
             Self::CommandBubbleUnresolved => "command_bubble_unresolved",

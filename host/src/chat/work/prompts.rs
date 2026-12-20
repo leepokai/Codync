@@ -89,6 +89,16 @@ pub(super) fn settle(why: super::SettleWhy) -> (String, String) {
     (said, told)
 }
 
+/// The host's request that a thread go on with a turn its agent began by itself, about the work it ran in the
+/// background, after that turn stopped (a usage limit, the network). As the thread shows it, then as its agent hears it.
+pub(super) fn go_on() -> (String, String) {
+    let said = "The work you ran in the background has ended, and you were stopped while answering it. Go on: check \
+                what it left and finish the task. Your last message is the report."
+        .to_owned();
+    let told = note(NoteKind::ReportDue, &said);
+    (said, told)
+}
+
 /// The prompt of the turn the watchdog starts in the bot's chat for `task`, which looks stuck (`evidence`: what
 /// shows it).
 pub(super) fn stuck(task: &Task, evidence: &str) -> String {

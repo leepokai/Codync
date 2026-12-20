@@ -4,6 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::pi::ToolsMissing;
 use codync_agent::registry::{FirstDownload, Installed, Launch};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -266,6 +267,7 @@ pub fn agent_fell_back(
 pub enum Missed {
     NoAttempt,
     OwnTurnNoReason,
+    NotResent,
 }
 
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.
@@ -911,6 +913,11 @@ pub fn agent_build_installed(hub: &Hub, installed: &Installed) {
         Err(error) => json!({"agent": installed.agent, "kind": kind, "outcome": "failed", "error": error}),
     };
     capture(hub, Event::AgentBuildInstalled, obj(p));
+}
+
+/// `agent_tools_missing`: the chat was told its agent runs with none of Codync's tools, and why (#1313).
+pub fn agent_tools_missing(hub: &Hub, agent: &str, why: ToolsMissing) {
+    capture(hub, Event::AgentToolsMissing, obj(json!({"agent": agent, "reason": why})));
 }
 
 #[cfg(test)]

@@ -124,8 +124,8 @@ the search path from three places and exports it as the process's `PATH` (every 
    sandbox's stand-in agent CLIs (`npm run dev -- --cdp`);
 2. the process's own `PATH`;
 3. the usual install folders: Homebrew, `~/.local/bin`, bun, cargo, volta, asdf, mise, fnm, pnpm, `~/.npm-global`,
-   `~/.opencode/bin`, deno, go, every nvm Node (newest first), and on Windows npm's, Node's, oh-my-pi's and
-   Hermes's folders.
+   `~/.opencode/bin`, `~/.minimax-code/bin` (MiniMax Code's installer), deno, go, every nvm Node (newest first), and
+   on Windows npm's, Node's, oh-my-pi's and Hermes's folders.
 
 Codync's own Node comes last, so the computer's own wins. Only `PATH` is taken from the login shell: its other
 variables reach an agent only when the user imports them into a [login profile](login-profiles.md)
@@ -215,10 +215,11 @@ the launch with `fallback: archived`. Kimi Code signs in apart from it (`~/.kimi
 - **Keys stay off the command line**: `env` is set on the process. An empty value takes a variable away instead of
   setting it.
 - **Proxy variables** (`proxy.rs`): the agent's connections to this computer go direct and the rest go through the
-  user's proxy. With a proxy in the environment, loopback is added to `no_proxy`. With none, on macOS, the system
-  proxy (HTTP and HTTPS, its bypass list plus loopback) is passed on as variables: Python's `urllib` would otherwise
-  read the system proxy by itself and send even `localhost` to it, and a system SOCKS proxy then broke every
-  Antigravity session. The SOCKS proxy itself isn't passed on. It is read when the agent starts, so an agent keeps
+  user's proxy. With a proxy in the environment, loopback is added to `no_proxy`. With none, the system proxy
+  of macOS or Windows (HTTP and HTTPS, its bypass list plus loopback) is passed on as variables. On macOS Python's
+  `urllib` would otherwise read it by itself and send even `localhost` to it, and a system SOCKS proxy then broke every
+  Antigravity session; on Windows agents on Node.js, Rust or Go would miss it and have no way out (#1093). Windows' comes
+  from the user's Internet Settings (`proxy/windows.rs`), its address wildcards (`192.168.*`) as ranges. The SOCKS proxy itself isn't passed on. It is read when the agent starts, so an agent keeps
   the proxy it started with until its process starts again.
 - **Its own process tree** (`process.rs`): see [stopping](#stopping-and-the-process-tree).
 - **Refused once the host is stopping**: after `acp::stop_all` no agent starts ("the host is stopping"), as
@@ -523,7 +524,7 @@ The protocol, what the host leaves running and how the next host takes a turn ov
 | Command lines | `sh -c` | `sh -c` | `cmd /c`, the line in a variable |
 | Process tree | its own session | its own session | job object, started suspended |
 | Shim | yes | yes; under systemd in a scope of its own | none: agents end with the app (`acp/unshimmed.rs`) |
-| System proxy passed on | yes | no (Python reads only the environment) | no (its bypass list covers loopback) |
+| System proxy passed on | yes | no (programs read only the environment) | yes; not a setup script (`AutoConfigURL`) |
 | Login `PATH` | login shell | login shell | registry |
 | Account folders | symlinks | symlinks | junctions; a file is copied once |
 | WorkBuddy | yes | not offered | yes |

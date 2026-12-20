@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { withoutDefaultLogins } from './app-model.ts'
+import { showAgentAs, withoutDefaultLogins } from './app-model.ts'
 import { agents, api, appPage, attach, dropLoginProfile, keyedLogin, openDetails, openPage, standInAgent, steerBot } from './sandbox.ts'
 
 test("the bot's settings pick its agent and login in the model panel's rail, each login once", async () => {
@@ -28,7 +28,7 @@ test("the bot's settings pick its agent and login in the model panel's rail, eac
     const listed = await agents(page)
     const out = listed.filter((b) => b.defaultLogin === false && !b.loginProfiles?.some((p) => p.signedIn))
     expect(out.length, 'the registry lists agents this computer has no login of').toBeGreaterThan(0)
-    for (const b of out) expect(labels.filter((l) => l?.startsWith(`${b.name} (not installed)`) || l === b.name || l?.startsWith(`${b.name} · `)), b.id).toEqual([])
+    for (const b of out) expect(labels.filter((l) => l?.startsWith(`${b.name} (`) || l === b.name || l?.startsWith(`${b.name} · `)), b.id).toEqual([])
     expect(labels.filter((l) => l?.startsWith('Kiro CLI') && l.endsWith('E2E key'))).toHaveLength(1)
     await page.screenshot({ path: 'test-results/agent-picker-logins.png' })
 
@@ -40,6 +40,34 @@ test("the bot's settings pick its agent and login in the model panel's rail, eac
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     if (login) await dropLoginProfile(page, login).catch(() => {})
+    await browser.close()
+  }
+})
+
+// #596: an agent whose CLI is there but that can't run yet was called "not installed".
+test("an installed agent that can't run says why in the picker, not that it isn't installed", async () => {
+  const { browser, page } = await attach()
+  const name = `Can't run e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const agent = (await agents(page)).find((b) => b.id === 'pi')!
+    botId = (await steerBot(page, name, 1)).id
+    await page.locator('.roster-row', { hasText: name }).click()
+    await openDetails(page, 'Settings')
+    await page.locator('.details-panel .model-picker-field').click()
+    const seat = page.locator(`.model-picker .model-picker-agent[aria-label^="${agent.name} ("]`).first()
+    const listed = { installed: true, available: false, curated: true, defaultLogin: true, loginProfiles: undefined }
+    await showAgentAs(page, agent.id, { ...listed, node: 'missing' })
+    await expect(seat).toHaveAttribute('aria-label', `${agent.name} (needs Node.js)`)
+    await seat.hover()
+    await page.screenshot({ path: 'test-results/agent-picker-needs-node.png' })
+    await showAgentAs(page, agent.id, { ...listed, node: null })
+    await expect(seat).toHaveAttribute('aria-label', `${agent.name} (can't run yet)`)
+    await showAgentAs(page, agent.id, { ...listed, installed: false, node: null })
+    await expect(seat).toHaveAttribute('aria-label', `${agent.name} (not installed)`)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await page.reload() // Back to the agents as this computer has them.
     await browser.close()
   }
 })

@@ -13,11 +13,11 @@
     },
     "github-copilot-cli": {
       "backend": "copilot",
-      "version": "1.0.127",
+      "version": "1.0.129",
       "mode": "auto",
       "known": {
         "stop-early": {
-          "reason": "copilot --acp sometimes holds a cancel written right after the prompt until the model's first answer has streamed out (1.0.125 and 1.0.126), so the host's kill ends the turn, a row of docs/upstream-agents/copilot.md",
+          "reason": "copilot --acp sometimes holds a cancel written right after the prompt until the model's first answer has streamed out (1.0.125 to 1.0.129), so the host's kill ends the turn, a row of docs/upstream-agents/copilot.md",
           "match": "s to end \\(the host's kill, not the agent\\)"
         }
       }
@@ -28,12 +28,12 @@
     },
     "opencode": {
       "backend": "opencode",
-      "version": "2.6.0",
+      "version": "2.6.5",
       "mode": "build"
     },
     "grok-build": {
       "backend": "grok",
-      "version": "1.0.114",
+      "version": "1.0.117",
       "known": {
         "mcp": {
           "reason": "Codync's MCP tools sit behind Grok's own search_tool / use_tool, not in the model's tool list by name, a row of docs/upstream-agents/grok-build.md",
@@ -100,12 +100,12 @@
     },
     "gemini": {
       "backend": "gemini",
-      "version": "0.73.0",
+      "version": "0.74.1",
       "mode": "default"
     },
     "qwen-code": {
       "backend": "qwen",
-      "version": "0.29.10",
+      "version": "0.30.8",
       "mode": "default"
     },
     "kilo": {
@@ -114,7 +114,7 @@
     },
     "goose": {
       "backend": "goose",
-      "version": "1.63.0"
+      "version": "1.64.0"
     },
     "kimi-code": {
       "backend": "kimi",
@@ -122,15 +122,11 @@
     },
     "cline": {
       "backend": "cline",
-      "version": "3.0.76",
+      "version": "3.0.77",
       "known": {
         "mcp": {
           "reason": "Codync's MCP tools never reach the model's tool list in Cline's ACP sessions (run in its hub), a row of docs/upstream-agents/cline.md",
           "match": "no /read_memory\\$/u tool among"
-        },
-        "plan": {
-          "reason": "Cline is a sandbox_gap (its sessions run in its hub), so the plan thread keeps its throwaway copy, which refuses the write; save_plan isn't in its tool list like every Codync MCP tool, a row of docs/upstream-agents/cline.md",
-          "match": "^the plan thread ended \\w+ without a plan: .*\"hold\":\"copy\".*no /save_plan\\$/u tool among"
         }
       }
     },

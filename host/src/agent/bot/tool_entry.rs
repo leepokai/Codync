@@ -1,6 +1,7 @@
 //! Tool-call entries: ACP content folded into output and diffs, the working line a call shows,
 //! and which calls are the bot's own bookkeeping.
 
+use super::own_tool;
 use super::tool_input;
 use super::tool_label::{self, Fallback, Names};
 use crate::chat::memory::files;
@@ -154,7 +155,7 @@ impl Names for HubNames<'_> {
 /// Writes a call's `input` (its arguments, secrets hidden and long ones cut) when the update carries them, and its
 /// `tool` label from its title, kind and arguments. `codex`: Codex titles an MCP call `server.tool` and gives it no
 /// kind. Returns the server and tool of a label that newly fell back to the tool's own name, for analytics, once per
-/// call however many updates relabel it.
+/// call however many updates relabel it; or the server of a call of Codync's it couldn't read, with no tool.
 pub(super) fn merge_label(
     data: &mut Value,
     input: Option<&Value>,
@@ -165,18 +166,26 @@ pub(super) fn merge_label(
     if let Some(kept) = input.and_then(tool_input::kept) {
         data["input"] = kept;
     }
-    let title = data["title"].as_str().unwrap_or_default();
+    let title = title_of(data);
     let dotted = codex && data["toolKind"].as_str().is_none_or(|kind| kind == "other");
-    let Some((label, fallback)) = tool_label::label(title, dotted, &data["input"], renamed, names) else {
+    let read = |title: &str, dotted| tool_label::label(title, dotted, &data["input"], renamed, names);
+    let named = data["toolCallId"].as_str().and_then(own_tool::named_in_id);
+    let Some((label, fallback)) = read(title, dotted).or_else(|| read(named?, false)) else {
         if let Some(map) = data.as_object_mut() {
             map.remove("tool");
         }
-        return None;
+        // Asked only when the update carries the arguments, not again for each one after it.
+        let server = input.and_then(|_| own_tool::unread(title_of(data), &data["input"], renamed))?;
+        return Some((Fallback::Unread, server.to_owned(), String::new()));
     };
     let new = data["tool"]["server"] != label.server.as_str() || data["tool"]["name"] != label.name.as_str();
     let why = fallback.filter(|_| new).map(|f| (f, label.server.clone(), label.name.clone()));
     data["tool"] = serde_json::to_value(&label).expect("a label is plain strings");
     why
+}
+
+fn title_of(data: &Value) -> &str {
+    data["title"].as_str().unwrap_or_default()
 }
 
 /// The working line for a flagged tool call: composing a message reads as typing, and memory stays out of the
@@ -268,6 +277,15 @@ mod tests {
         assert_eq!(data["bookkeeping"], false);
         data["title"] = "mcp__memory__edit_memory".into();
         assert_eq!(marked(data)["bookkeeping"], true);
+    }
+
+    #[test]
+    fn geminis_call_is_read_from_its_id() {
+        let id = "mcp_memory_read_memory__mcp_memory_read_memory_1797765248548_0";
+        let read = marked(json!({"toolCallId": id, "title": "read_memory(file: MEMORY.md)"}));
+        assert_eq!((&read["tool"]["server"], &read["bookkeeping"]), (&json!("memory"), &json!(true)));
+        let outside = marked(json!({"toolCallId": "mcp_github_read_memory__1", "title": "read_memory()"}));
+        assert_eq!(outside.get("tool"), None);
     }
 
     #[test]

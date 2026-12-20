@@ -180,7 +180,10 @@ shown stays where it is. The facts come from Claude's adapter only
 
 An MCP tool call never shows its raw name (`mcp__chat__add_task`, Codex's `chat.add_task`, an approval's
 `chat-add_task: add_task`). The host reads all three (and a server an agent knows by another name, `codync-chat`)
-in `agent/bot/tool_label.rs` and writes the call's `tool` on its tool and approval entries: `server` (Codync's
+in `agent/bot/tool_label.rs`, with the names other agents make up for Codync's own tools (`agent/bot/own_tool.rs`:
+Copilot's `memory-read_memory`, Kilo's `memory_read_memory`, Goose's `memory: read memory`, Hermes's
+`mcp__editor_memory_<hash>__read_memory`, Antigravity's arguments, Gemini CLI's call id, and a line of code of oh-my-pi's or OpenCode's that
+is that one call), and writes the call's `tool` on its tool and approval entries: `server` (Codync's
 name for it), `name`, `title` and `icon`, plus `site` for an outside service it knows. Clients only map `icon`
 to a symbol; a call without `tool` (a command, a file, an older host) keeps its own `title`.
 

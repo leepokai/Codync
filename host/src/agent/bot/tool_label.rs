@@ -3,6 +3,7 @@
 //! they draw beside it. One label serves the working line, the steps, Full conversation, the approval card and the
 //! push: docs/features/chat-messages.md, "Tool calls".
 
+use super::own_tool;
 use codync_agent::mcp_names::Renamed;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -56,12 +57,15 @@ pub struct ToolLabel {
 pub enum Fallback {
     /// One of Codync's servers, a tool with no sentence yet (a new tool, or one renamed).
     UnknownBuiltIn,
+    /// A call that names one of Codync's servers in a way [`own_tool`] can't read: it has no label at all.
+    Unread,
 }
 
 impl Fallback {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::UnknownBuiltIn => "unknown_builtin",
+            Self::Unread => "unread",
         }
     }
 }
@@ -104,7 +108,7 @@ fn requested<'a>(server: &'a str, renamed: &'a Renamed) -> (&'a str, bool) {
         .map_or((server, !renamed.contains_key(server)), |(asked, _)| (asked.as_str(), true))
 }
 
-/// The call's label, and why it fell back to the tool's own name when it did. `None` for a call that isn't an MCP
+/// The call's label ([`own_tool`] reads the names agents make up themselves), and why it fell back to the tool's own name when it did. `None` for a call that isn't an MCP
 /// tool (a command, a file read), which keeps the agent's own title. `dotted` reads `server.tool` too ([`parse`]).
 pub fn label(
     title: &str,
@@ -113,8 +117,15 @@ pub fn label(
     renamed: &Renamed,
     names: &dyn Names,
 ) -> Option<(ToolLabel, Option<Fallback>)> {
-    let (server, tool) = parse(title, dotted)?;
-    let (server, ours) = requested(server, renamed);
+    let has = |server: &str, tool: &str| built_in(server, tool, &Value::Null, names).is_some();
+    let own = own_tool::read(title, input, renamed, has);
+    let (server, tool, input, ours) = if let Some(call) = &own {
+        (call.server, call.tool.as_str(), call.input.as_ref(), true)
+    } else {
+        let (server, tool) = parse(title, dotted)?;
+        let (server, ours) = requested(server, renamed);
+        (server, tool, input, ours)
+    };
     let made =
         |icon, title: String, site| ToolLabel { server: server.to_owned(), name: tool.to_owned(), title, icon, site };
     if ours && let Some((icon, title)) = built_in(server, tool, input, names) {
@@ -333,6 +344,13 @@ mod tests {
         assert_eq!(parse("chat.add_task", false), None, "a dotted title is a file unless the call has no kind");
         assert_eq!(parse("Read src/main.rs", true), None);
         assert_eq!(parse("ls -la", true), None);
+    }
+
+    #[test]
+    fn a_tool_an_agent_names_its_own_way_reads_the_same() {
+        let input = json!({"ServerName": "chat", "ToolName": "add_task", "Arguments": {"title": "Fix login"}});
+        let (l, why) = label("MCP Tool add_task", false, &input, &Renamed::new(), &Known).expect("a label");
+        assert_eq!((l.server.as_str(), l.title.as_str(), why), ("chat", "Add task: Fix login", None));
     }
 
     #[test]

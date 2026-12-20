@@ -41,6 +41,7 @@ mod model_refused;
 mod modes;
 mod opencode_logins;
 mod opened_servers;
+mod own_tool;
 mod queue;
 mod rebase;
 mod recall;

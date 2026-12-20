@@ -320,6 +320,9 @@ def prompt(request):
         by_user = bool(lines) and lines[-1].get("from") == "user"
         last = lines[-1].body if lines else ""
         reply = "reply: group" if by_user else "(pass)"
+        # A thread's question is answered, whoever spoke last.
+        if has(text, "thread_question"):
+            reply = "reply: group"
         if by_user and "PING" in last:
             reply = "@b over to you"
         # Speaking up by itself (a report, a follow-up): what it says comes from what it speaks up about.

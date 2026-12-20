@@ -7,6 +7,8 @@ use super::{Outcome, finished, of, prompts};
 use crate::LockExt;
 use crate::agent::fallback;
 use crate::analytics::errors::host_error;
+use crate::chat::team::RequestStatus;
+use crate::chat::team::conversation::{self, Lead, Link};
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, THREAD_PREFIX, now_ms};
 use anyhow::{Context as _, Result};
@@ -529,7 +531,8 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
         hub.work.answering(&thread.id, task.hops);
         // Handed out by its bot: the two talk in a conversation of their own, which this task opens.
         if task.source == Source::Bot
-            && let Err(error) = crate::chat::team::conversation::handed(hub, bot, &thread.id, &task.id)
+            && let Err(error) = conversation::handed(hub, bot, &thread.id, &task.id)
+                .and_then(|talk| show_handed_out(hub, bot, task, &talk.id))
         {
             tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't open a thread's conversation");
         }
@@ -571,6 +574,23 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
         host_error!(hub, "couldn't hand work to a thread", error: &error, thread = %thread.id);
         finished(hub, thread, Outcome::not_dispatched(&error));
     }
+}
+
+/// The capsule in `bot`'s chat of `task`, which it handed out from there: it leads to `conversation`, and follows the
+/// task's status from here on (`tasks::change`). Under the box's lock.
+fn show_handed_out(hub: &Hub, bot: &str, task: &Task, conversation: &str) -> Result<()> {
+    if task.chat.group().is_some() {
+        return Ok(());
+    }
+    let text = format!("Handed out {}", task.title);
+    let lead = Some(Lead::HandedOut);
+    let link = Link { conversation, name: &task.title, incoming: false, lead, app: None, text: &text };
+    let Some(row) = conversation::link(hub, bot, hub.store.max_turn(bot), &link) else { return Ok(()) };
+    conversation::mark(hub, &row, RequestStatus::Sent, |_| false);
+    tasks::change_held(hub, bot, |tasks| {
+        tasks::find(tasks, &task.id)?.capsule = Some(row);
+        Ok(())
+    })
 }
 
 /// The files the user started a task of `bot`'s with, copied from the bot's uploads to `thread`'s, where the thread

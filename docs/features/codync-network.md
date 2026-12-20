@@ -457,7 +457,7 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 ### Ceilings: `auto` and `ask`
 
 A letter that came in under a ceiling carries it (`Message::access`). It is a message of the bot's
-[conversation](../plans/conversations.md) with the sender, and the bot answers it from its **side session** there: a
+[conversation](conversations.md) with the sender, and the bot answers it from its **side session** there: a
 fork of its chat (at every level, the user's decision: the shared prefix keeps the prompt cache warm, and a less-trusted
 computer may hear of the chat). **Every turn of that side session is held** to the level this computer's rules give
 the sender, read again at each turn (`team::conversation::level`, `Actor::side_hold`): requests, answers, the user's own

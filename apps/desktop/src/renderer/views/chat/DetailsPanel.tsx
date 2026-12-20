@@ -103,8 +103,9 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
   const threads = panelThreads(bot, thread?.id)
   // A plan thread's plan opens as a tab too, named by its task with the plan's symbol.
   const plans = threads.filter((t) => t.planDoc)
-  // Its threads' conversations too, which a thread's own page opens in this panel.
-  const sides = new Set([bot?.id, ...panelThreads(bot).map((t) => t.thread)])
+  // Its threads' conversations too, which a thread's own page opens in this panel: the one shown as well, which the
+  // bot's work no longer carries once it ended over a day ago.
+  const sides = new Set([bot?.id, thread?.thread, ...panelThreads(bot).map((t) => t.thread)])
   const conversations = bot && !group ? store.conversations.filter((c) => c.members.some((id) => sides.has(id))) : []
   const fixed: PaneView[] = [
     ...own, ...(sideChat ? [SIDE_CHAT] : []), ...(plan ? [PLAN_VIEW] : []),
@@ -183,7 +184,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
                 >
                   {multi ? <MultiTab bot={bot} thread={thread?.thread} tab={pane.shown!} />
                     : pane.shown === SIDE_CHAT.id ? sideChat
-                    : talk ? <SideChat key={talk.id} botId={talk.id} />
+                    : talk ? <SideChat key={talk.id} botId={talk.id} home={thread ? undefined : () => setStored(closeView(layout, at, conversationTab(talk.id)))} />
                     : pane.shown === PLAN_VIEW.id ? <div key={PLAN_VIEW.id} className="fade-in">{plan}</div>
                     : planOf ? <div key={planTab(planOf.id)} className="fade-in"><PlanPanel botId={bot.id} task={planOf} version={planVersions[planOf.id] ?? null} pick={(v) => pickPlanVersion(planOf.id, v)} /></div>
                     : task ? /* No window's bar here: the thread's status shows in the tab. */ <WindowBarSlots.Provider key={task.id} value={NO_BAR_SLOTS}><OpenPanelPlan.Provider value={openPlan}><ThreadChat bot={bot} task={task} openChat={() => openCard(task.id)} /></OpenPanelPlan.Provider></WindowBarSlots.Provider>

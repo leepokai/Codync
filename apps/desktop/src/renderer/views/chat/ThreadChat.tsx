@@ -22,7 +22,7 @@ import { closeView, multiView, PANEL_VIEWS, showView, type PanelPane as Pane } f
 import { buildChat, type ChatItem } from './chat-items'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { SideChat } from './ChatView'
-import { ConversationLinkRow } from './ConversationLinkRow'
+import { ConversationCapsule } from './ConversationCapsule'
 import { DetailsPanel, OpenConversation, OpenPanelPlan, showPanelView } from './DetailsPanel'
 import { ChatLog, useDockHeight } from './ChatLog'
 import { BackgroundCapsule } from './BackgroundCapsule'
@@ -169,7 +169,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
     if (it.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
     if (it.kind === 'conversation') {
-      return <div className="chat-row notice"><OpenConversation.Provider value={openConversation}><ConversationLinkRow botId={bot.id} entries={it.entries} /></OpenConversation.Provider></div>
+      return <div className="chat-row notice"><OpenConversation.Provider value={openConversation}><ConversationCapsule botId={bot.id} entries={it.entries} /></OpenConversation.Provider></div>
     }
     const e = it.entry
     const start = it.kind === 'entry' && it.groupStart

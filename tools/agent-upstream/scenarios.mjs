@@ -223,7 +223,7 @@ const stopEarlyMany = {
   model: () => ({ content: LONG_TEXT }),
   async run(t, mark) {
     const held = [];
-    const tries = 80;
+    const tries = 150;
     for (let i = 0; i < tries; i += 1) {
       const bot = await t.bot();
       await t.send(bot.id, "CODYNC-WARM: hello").done;
@@ -234,6 +234,12 @@ const stopEarlyMany = {
       } catch (error) {
         held.push(`${i}: ${error.message}`);
         console.log(`PROBE held ${i}: ${error.message}`);
+        const state = await t.state(bot.id).catch((e) => e.message);
+        console.log(`PROBE state ${JSON.stringify(state).slice(0, 1500)}`);
+        for (const e of await t.history(bot.id)) console.log(`PROBE entry ${e.createdAt} ${e.kind} ${JSON.stringify(e.data).slice(0, 300)}`);
+        const late = await Promise.race([sent.done, new Promise((r) => setTimeout(() => r(null), 60_000) /* sleep-ok: the deadline of the race */)]);
+        console.log(`PROBE late ${JSON.stringify(late)?.slice(0, 600)} asked ${JSON.stringify(t.requests(mark).length)}`);
+        console.log(`PROBE time ${Date.now()} files ${readFileSync("/proc/loadavg", "utf8").trim()}`);
       }
       await t.api("deleteBot", { botId: bot.id }).catch((error) => console.log(`PROBE delete: ${error.message}`));
     }

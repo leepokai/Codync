@@ -3,7 +3,7 @@
 //! they draw beside it. One label serves the working line, the steps, Full conversation, the approval card and the
 //! push: docs/features/chat-messages.md, "Tool calls".
 
-use super::own_tool;
+use super::own_tool::OwnCall;
 use codync_agent::mcp_names::Renamed;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -57,7 +57,7 @@ pub struct ToolLabel {
 pub enum Fallback {
     /// One of Codync's servers, a tool with no sentence yet (a new tool, or one renamed).
     UnknownBuiltIn,
-    /// A call that names one of Codync's servers in a way [`own_tool`] can't read: it has no label at all.
+    /// A call that names one of Codync's servers in a way [`own_tool`](super::own_tool) can't read: it has no label at all.
     Unread,
 }
 
@@ -109,8 +109,7 @@ fn requested<'a>(server: &'a str, renamed: &'a Renamed) -> (&'a str, bool) {
 }
 
 /// The call's label, and why it fell back to the tool's own name when it did. `None` for a call that isn't an MCP
-/// tool (a command, a file read), which keeps the agent's own title. [`own_tool`] reads the names agents make up
-/// themselves; `dotted` reads `server.tool` too ([`parse`]).
+/// tool (a command, a file read), which keeps the agent's own title. `dotted` reads `server.tool` too ([`parse`]).
 pub fn label(
     title: &str,
     dotted: bool,
@@ -118,25 +117,33 @@ pub fn label(
     renamed: &Renamed,
     names: &dyn Names,
 ) -> Option<(ToolLabel, Option<Fallback>)> {
-    let has = |server: &str, tool: &str| built_in(server, tool, &Value::Null, names).is_some();
-    let own = own_tool::read(title, input, renamed, has);
-    let (server, tool, input, ours) = if let Some(call) = &own {
-        (call.server, call.tool.as_str(), call.input.as_ref(), true)
-    } else {
-        let (server, tool) = parse(title, dotted)?;
-        let (server, ours) = requested(server, renamed);
-        (server, tool, input, ours)
-    };
+    let (server, tool) = parse(title, dotted)?;
+    let (server, ours) = requested(server, renamed);
+    Some(labeled(server, tool, input, ours, names))
+}
+
+/// The label of a call an agent named its own way ([`own_tool`](super::own_tool)).
+pub fn own_label(call: &OwnCall, names: &dyn Names) -> (ToolLabel, Option<Fallback>) {
+    labeled(call.server, &call.tool, &call.input, true, names)
+}
+
+/// Whether Codync's `server` has `tool`, as far as a sentence for it says.
+pub fn has(server: &str, tool: &str, names: &dyn Names) -> bool {
+    built_in(server, tool, &Value::Null, names).is_some()
+}
+
+/// The label of `tool` on `server`, `ours` one of Codync's.
+fn labeled(server: &str, tool: &str, input: &Value, ours: bool, names: &dyn Names) -> (ToolLabel, Option<Fallback>) {
     let made =
         |icon, title: String, site| ToolLabel { server: server.to_owned(), name: tool.to_owned(), title, icon, site };
     if ours && let Some((icon, title)) = built_in(server, tool, input, names) {
-        return Some((made(icon, title, None), None));
+        return (made(icon, title, None), None);
     }
     if ours && let Some(icon) = server_icon(server) {
-        return Some((made(icon, words(tool), None), Some(Fallback::UnknownBuiltIn)));
+        return (made(icon, words(tool), None), Some(Fallback::UnknownBuiltIn));
     }
     let (shown, site) = names.connector(server).unwrap_or_else(|| (brand(server), known_site(server)));
-    Some((made(ToolIcon::Mcp, format!("{shown} · {}", words(tool)), site), None))
+    (made(ToolIcon::Mcp, format!("{shown} · {}", words(tool)), site), None)
 }
 
 /// The symbol of each of Codync's servers.
@@ -318,6 +325,7 @@ pub fn connector_site(registry_name: Option<&str>, url: Option<&str>) -> Option<
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::borrow::Cow;
 
     struct Known;
     impl Names for Known {
@@ -349,8 +357,8 @@ mod tests {
 
     #[test]
     fn a_tool_an_agent_names_its_own_way_reads_the_same() {
-        let input = json!({"ServerName": "chat", "ToolName": "add_task", "Arguments": {"title": "Fix login"}});
-        let (l, why) = label("MCP Tool add_task", false, &input, &Renamed::new(), &Known).expect("a label");
+        let input = Cow::Owned(json!({"title": "Fix login"}));
+        let (l, why) = own_label(&OwnCall { server: "chat", tool: "add_task".into(), input }, &Known);
         assert_eq!((l.server.as_str(), l.title.as_str(), why), ("chat", "Add task: Fix login", None));
     }
 

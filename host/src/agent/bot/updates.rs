@@ -1,7 +1,10 @@
 //! Agent → client: `session/update`s, permission requests and streamed text mapped onto entries.
 
 use super::fast_mode::Listing;
-use super::tool_entry::{HubNames, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content};
+use super::own_tool::Spelling;
+use super::tool_entry::{
+    HubNames, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
+};
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
 use crate::hub::BotStatus;
@@ -363,8 +366,8 @@ impl Actor {
     /// own name.
     fn label_tool(&self, data: &mut Value, input: Option<&Value>, report: bool) {
         let names = HubNames { hub: &self.hub, bot: self.cfg.owner() };
-        let codex = self.adapter() == Adapter::Codex;
-        let fallback = merge_label(data, input, codex, self.renamed(), &names);
+        let titles = Titles { dotted: self.adapter() == Adapter::Codex, spelling: Spelling::of(&self.cfg.backend) };
+        let fallback = merge_label(data, input, titles, self.renamed(), &names);
         let Some((why, server, tool)) = fallback.filter(|_| report) else { return };
         let properties = json!({"reason": why.as_str(), "server": server, "tool": tool});
         crate::analytics::capture(

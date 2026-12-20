@@ -95,7 +95,10 @@ impl Actor {
             self.first_prompt = Some(snapshot.clone());
         }
         if snapshot.unprompted && instructions == Instructions::FirstMessage {
-            let profile = Element::new(Tag::BotProfile).rendered(&snapshot.system);
+            // A rebased session (`context::rebase`) has had a profile before: this one replaces it.
+            let again = resend || self.conversation(sid).last_turn != 0;
+            let profile = Element::new(Tag::BotProfile);
+            let profile = if again { profile.ours(PROFILE_AGAIN) } else { profile }.rendered(&snapshot.system);
             prompt = format!("{profile}\n\n{prompt}");
         } else if resend {
             context::mark_announced(&self.hub.store, self.cfg.owner(), &snapshot, snapshot.system_identity.clone())?;

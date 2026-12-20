@@ -241,6 +241,12 @@ impl Actor {
         let outcome = match self.session_id.clone() {
             // Compacted, but nothing rebased: not the first turn after one.
             Some(_) if ok && !self.reopens() => return self.report(&rebase, RebaseVia::Compact, RebaseOutcome::Done),
+            // The user's or the threshold's compaction while the agent runs work detached: the stop would end that
+            // work, so the process stays, its changes going on as warm patches until the condition's rebase.
+            Some(_) if ok && self.runs_detached().await => {
+                let held = RebaseOutcome::Skipped(RebaseHeld::Background);
+                return self.report(&rebase, RebaseVia::Compact, held);
+            }
             Some(sid) if ok => {
                 self.kill_agent().await;
                 match self.rebased(&sid).await {
@@ -259,6 +265,10 @@ impl Actor {
     /// No compact command: the agent stops and the chat goes on in a new session, which hears the conversation so
     /// far from Codync's recap (kept across a host restart) and opens with the current launch settings.
     async fn rebase_fresh(&mut self, rebase: Rebase) {
+        // Its stop would end work the agent runs detached: held, as the condition holds for it.
+        if self.runs_detached().await {
+            return self.report(&rebase, RebaseVia::Fresh, RebaseOutcome::Skipped(RebaseHeld::Background));
+        }
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
         self.kill_agent().await;
         self.owe_rebase();

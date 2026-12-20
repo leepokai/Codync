@@ -471,7 +471,9 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
    compaction restarting into a session whose server set changed, `servers_after_compaction`) is gone with phase 5: the rebase
    folds a changed server set in, and holds while the agent runs work in the background, which a stop would end.
 5. **Built: rebase** (`host/src/agent/bot/rebase.rs`): the one sequence (compact in the session as it opened, as a
-   hidden turn with dreaming first; stop the agent, always; its next start takes the current launch settings and
+   hidden turn with dreaming first; stop the agent, always, unless it runs work detached, which the user's or the
+   threshold's compaction then leaves running, its changes going on as warm patches; a stopped compaction is no
+   rebase; its next start takes the current launch settings and
    reopens the session, `session/resume` first (`Capabilities::reopen`, Antigravity's registry build included); the
    snapshot rendered anew by `context::rebase` and the memory, connectors, computers, opened-servers and TTL records
    reset to it; or, with no compact command, a new session seeded with Codync's recap, `Change::Rebase`). Every

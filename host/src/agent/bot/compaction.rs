@@ -12,6 +12,7 @@ use crate::agent::fallback::login;
 use crate::analytics::{CompactionFailure, RebaseCause};
 use crate::chat::{context, handoff, memory};
 use crate::store::{BotConfig, EntryKind, Store, now_ms};
+use codync_agent::acp::StopReason;
 use codync_mem::compaction::{self as rules, Cache, Conversation, Decision, Threshold};
 use serde_json::{Value, json};
 
@@ -282,7 +283,7 @@ impl Actor {
     pub(super) fn after_turn(&mut self, done: &Done) {
         let rebase = self.settle_compaction(done);
         let compacting = rebase.is_some();
-        self.rebase_ended = rebase.map(|rebase| (rebase, done.is_ok()));
+        self.rebase_ended = rebase;
         self.settle_summary(done);
         // The compaction turn itself is no turn of the conversation: its usage says nothing of the cache's TTL.
         let ttl = match (done, &self.turn_session) {
@@ -342,12 +343,16 @@ impl Actor {
         }
     }
 
-    /// Settles the host's compaction turn that just ended, if this was one, and returns its rebase. An agent that
-    /// sends no `compaction_update`, and whose usage didn't visibly fall, still ran the command it lists for
-    /// compacting: it counts, so the loop guard and the next turn's instructions see it.
-    fn settle_compaction(&mut self, done: &Done) -> Option<Rebase> {
+    /// Settles the host's compaction turn that just ended, if this was one, and returns its rebase with whether it went
+    /// through: one stopped (by the user, or the agent answering `cancelled`) or failed didn't. An agent that sends no
+    /// `compaction_update`, and whose usage didn't visibly fall, still ran the command it lists for compacting: it
+    /// counts, so the loop guard and the next turn's instructions see it.
+    fn settle_compaction(&mut self, done: &Done) -> Option<(Rebase, bool)> {
         self.compacting.as_ref()?;
+        let cancelled =
+            self.stop_requested || done.as_ref().is_ok_and(|answer| StopReason::of(answer) == StopReason::Cancelled);
         let unconfirmed = done.is_ok()
+            && !cancelled
             && self.compaction_notice.is_none()
             && self.conn.as_ref().is_some_and(|c| !c.reports_compaction);
         if unconfirmed {
@@ -355,13 +360,15 @@ impl Actor {
         }
         let failure = match done {
             Err(_) => Some(CompactionFailure::TurnFailed),
+            Ok(_) if cancelled => Some(CompactionFailure::Cancelled),
             Ok(_) if unconfirmed => Some(CompactionFailure::Unconfirmed),
             Ok(_) => None,
         };
         if let Some(reason) = failure {
             crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, reason);
         }
-        self.compacting.take()
+        let ok = done.is_ok() && !cancelled;
+        self.compacting.take().map(|rebase| (rebase, ok))
     }
 
     /// Tells when a compaction Claude Code reported in the turn that just ended, whoever started it, left no summary:

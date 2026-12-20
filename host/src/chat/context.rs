@@ -200,9 +200,10 @@ pub fn invalidate(store: &Store, bot_id: &str) -> Result<()> {
 }
 
 /// The session was rebased (`agent::bot::rebase`): its instructions are rendered anew, as the bot is now, for the
-/// agent to take on its system channel as it starts again, or in a fresh profile with the next message. Nothing it
-/// heard before stands: it has heard the identity now, none of the paragraphs are owed, and the new prompt counts as
-/// applied only once the agent takes it.
+/// agent to take on its system channel as it starts again, or in a fresh profile with the next message (owed like a
+/// new session's, `unprompted`, so a host restart before that message still sends it). Nothing it heard before
+/// stands: it hears the identity now, none of the paragraphs are owed, and the new prompt counts as applied only once
+/// the agent takes it.
 pub fn rebase(store: &Store, cfg: &BotConfig, session: &str) -> Result<Snapshot> {
     let owner = cfg.owner();
     let identity = Identity::of(store, cfg);
@@ -213,7 +214,7 @@ pub fn rebase(store: &Store, cfg: &BotConfig, session: &str) -> Result<Snapshot>
         system_identity: identity.clone(),
         announced: identity,
         memory: crate::chat::memory::current_revision(store, owner),
-        unprompted: false,
+        unprompted: true,
         told: Vec::new(),
         applied: false,
         stale: false,
@@ -1035,6 +1036,20 @@ mod tests {
         let first = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
         assert!(resolve(&store, &a, "s1").expect("resolve").unprompted, "survives a restart");
         mark_prompted(&store, &a.id, &first).expect("mark");
+        assert!(!resolve(&store, &a, "s1").expect("resolve").unprompted);
+    }
+
+    #[test]
+    fn a_rebased_sessions_new_profile_stays_owed_across_a_restart_until_a_prompt_carried_it() {
+        let store = store();
+        let mut a = cfg("Fixer", "Fix bugs");
+        let first = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
+        mark_prompted(&store, &a.id, &first).expect("mark");
+        a.description = "Ships releases".into();
+        let rebased = rebase(&store, &a, "s1").expect("rebase");
+        let back = resolve(&store, &a, "s1").expect("resolve");
+        assert!(back.unprompted && back.system.contains("Ships releases"), "survives a restart");
+        mark_prompted(&store, &a.id, &rebased).expect("mark");
         assert!(!resolve(&store, &a, "s1").expect("resolve").unprompted);
     }
 }

@@ -249,6 +249,7 @@ impl Actor {
                     self.changed_in_place(Change::Model);
                 }
                 self.cfg = cfg;
+                self.apply_stranded().await;
                 if new_login || new_model {
                     // Read again for the new one on its next turn (`note_agents_own_size`), from its own agent.
                     self.set_agents_own_size(None);
@@ -317,6 +318,24 @@ impl Actor {
         let mut applies: Vec<Apply> = tools.into_iter().map(|change| self.connectors_reach(change)).collect();
         applies.push(tools_change::setting(settings, self.can_rebase()));
         applies
+    }
+
+    /// Changes that waited for the rebase apply before the next turn once none can come to the session (*Compact
+    /// while idle* turned off, in this edit or after the one that made them wait): a setting the agent reads as it
+    /// starts, or a server set that differs from the one it opened with.
+    async fn apply_stranded(&mut self) {
+        if self.restart_before_turn || self.conn.is_none() || self.can_rebase() {
+            return;
+        }
+        let servers = match self.session_id.clone() {
+            Some(sid) => self.servers_changed(&sid).await,
+            None => false,
+        };
+        if self.settings_waiting || servers {
+            self.restart_before_turn = true;
+            self.settings_waiting = false;
+            opened_servers::forget(&self.hub.store, &self.cfg.id);
+        }
     }
 
     /// How a change to the bot's tools reaches its session (`tools_change`): by the agent it runs, and whether the
@@ -1724,6 +1743,79 @@ mod turbo_tests {
         fixture.actor.rebase_input();
         assert!(fixture.actor.check_rebase(RebaseCause::BackgroundEnd).await, "once the work is done");
         assert!(matches!(fixture.actor.queue.front(), Some(Queued::Rebase(_))), "the rebase goes first");
+    }
+
+    #[tokio::test]
+    async fn the_users_compaction_keeps_the_agent_running_while_it_runs_work_in_the_background() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("manual-rebase-background");
+        let mut cfg = turbo_cfg("manual-rebase-background", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        lists_compact(&fixture.actor);
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        let (hub, id) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone());
+        let build = crate::hub::BackgroundTask {
+            id: "build".into(),
+            kind: crate::hub::BackgroundKind::Shell,
+            name: "npm run dev".into(),
+            activity: None,
+            started_at: 0,
+        };
+        hub.set_runtime(&id, |r| r.background = vec![build]);
+
+        // The user's `/compact` (as the threshold's) doesn't wait for the condition: the compaction runs, the stop that
+        // would end the dev server doesn't.
+        let compact = fixture.actor.manual_rebase("/compact").await.expect("the user's compaction");
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.start_turn(lane, &[], &compact, true, &done_tx).await.expect("the compaction starts");
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        assert!(fixture.actor.conn.is_some(), "the agent keeps running the dev server");
+        let after = format!("rebase.after.{id}");
+        assert!(hub.store.kv_get(&after).is_none(), "nothing rebased");
+    }
+
+    #[tokio::test]
+    async fn a_stopped_rebase_compaction_neither_stops_the_agent_nor_starts_its_session_over() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebase-cancelled");
+        let mut cfg = turbo_cfg("rebase-cancelled", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        lists_compact(&fixture.actor);
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+
+        let rebase = super::super::rebase::Rebase::new(RebaseCause::IdleTick, codync_mem::compaction::Cache::Warm);
+        fixture.actor.start_rebase(rebase, &done_tx).await;
+        assert!(fixture.actor.compacting.is_some());
+        // The user pressed Stop: the agent may still answer the prompt without an error.
+        fixture.actor.stop_requested = true;
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        assert!(fixture.actor.conn.is_some(), "a stopped compaction isn't a rebase");
+        let after = format!("rebase.after.{}", fixture.actor.cfg.id);
+        assert!(fixture.actor.hub.store.kv_get(&after).is_none(), "nothing rebased");
+    }
+
+    #[tokio::test]
+    async fn turning_compact_while_idle_off_applies_what_waited_for_the_rebase() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebase-switched-off");
+        let mut cfg = turbo_cfg("rebase-switched-off", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        // A setting the agent reads as it starts waits for the rebase (an earlier edit).
+        rebase_due_now(&mut fixture.actor, 10 * 60_000);
+        assert!(fixture.actor.conn.is_some() && fixture.actor.can_rebase() && fixture.actor.settings_waiting);
+
+        let mut off = fixture.actor.cfg.clone();
+        off.idle_compaction = false;
+        fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(off)), &done_tx).await;
+        assert!(fixture.actor.restart_before_turn, "no rebase comes now: the next turn starts the agent with it");
+        assert!(!fixture.actor.settings_waiting);
     }
 
     #[tokio::test]

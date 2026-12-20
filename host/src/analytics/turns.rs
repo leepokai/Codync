@@ -671,6 +671,8 @@ pub fn context_rolled_over(
 pub enum CompactionFailure {
     /// The command's turn ended in an error.
     TurnFailed,
+    /// The command's turn was stopped (by the user, or the agent answered `cancelled`): nothing is rebased.
+    Cancelled,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
     Unconfirmed,
     /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.

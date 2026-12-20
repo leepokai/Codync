@@ -16,8 +16,12 @@ finished, also when one already failed, Greptile's review of the head and Codex'
 run (ADVISORY) is waited for while it runs, but its failing or never running holds nothing: a missing or refused
 token, or a model that answered nothing, isn't the change's problem; the findings it did post still need handling.
 REVIEW_WAIT after the head's first run a silent reviewer is no longer waited for, but the head is never ready
-without Greptile's score. A conflict, a moved head or a bad title settles at once. `unhandled` is listed while it
-waits: findings can be checked, read only, before then.
+without Greptile's score, unless Greptile is out of credits (out_of_credits(); the rule is in
+docs/guides/clean-code.md#when-greptile-is-out-of-credits): `greptile.out_of_credits` says why it counts as that and links
+the evidence, `greptile.skipped` that the score isn't needed, and `greptile.note` is the comment to post before merging.
+Where the score stays required (skippable()), the gate settles as not ready instead of waiting for it. A conflict,
+a moved head or a bad title settles at once. `unhandled` is listed while it waits: findings can be checked, read only,
+before then.
 `min_score` is 4/5, and 5/5 for a pull request into dev that touches a SENSITIVE path (`sensitive` lists them).
 Every finding of Greptile, Codex and the Claude review workflow needs a reply from someone else (REVIEWERS), also one
 its reviewer resolved itself. A review thread is handled once it has that reply and is resolved; a finding in
@@ -77,6 +81,19 @@ OUTSIDE = "<!-- greptile_outside_diff -->"
 OUTSIDE_ITEM = re.compile(r'^- <img alt="(P\d)".*?`([^`\n]+):(\d+)`\s*<a href="(https://github\.com/[^"]+/blob/[^"]+)"', re.M)
 MIN_SCORE = 4
 SENSITIVE_SCORE = 5
+# Whether a head may merge without Greptile's score while Greptile is out of credits, on the two kinds of pull request
+# that keep needing it: one into dev that touches a SENSITIVE path, and a release into main. Any other may.
+SKIP_SENSITIVE = False
+SKIP_RELEASE = False
+# How long after our `@greptileai review` for the head no answer at all counts as out of credits.
+ASK_WAIT = 30 * 60
+ASK = re.compile(r"^\s*@greptileai review\b", re.I)
+# Greptile's one notice that its credits ran out: on one pull request of the repository, not on each. The whole comment
+# is matched, so one that only quotes the marker (a summary of this very file's diff) isn't a notice; reworded, it is
+# no longer recognised and the ask decides.
+CREDIT_PAUSE = re.compile(r"\AYour organization's [\w -]*credits are used up\..*\n<!-- greptile-credit-pause:[0-9a-f-]{36} -->\s*\Z", re.S)
+# Credits come back monthly: an older notice says nothing about now.
+PAUSE_DAYS = 31
 # How long after the head's first workflow run a reviewer that hasn't reported is still waited for.
 REVIEW_WAIT = 30 * 60
 # Paths whose pull requests into dev need Greptile's 5/5 (docs/guides/clean-code.md#into-dev-through-a-pull-request):
@@ -138,9 +155,11 @@ JOB = re.compile(r"/job/(\d+)")
 RUN = re.compile(r"/actions/runs/(\d+)/")
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], last: 1) {
+      nodes { ... on HeadRefForcePushedEvent { createdAt } } }
     reviewThreads(first: 100, after: $endCursor) {
       pageInfo { hasNextPage endCursor }
-      nodes { isResolved path line comments(first: 100) { nodes { author { login } body url } } }
+      nodes { isResolved path line comments(first: 100) { nodes { author { login } body url createdAt } } }
     } } } }"""
 REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]{40})\)")
 
@@ -200,6 +219,82 @@ def greptile(comments, head):
         sha = shas[-1] if shas else None
         return {"score": int(scores[-1]), "commit": sha, "current": sha == head}
     return {"score": None, "commit": None, "current": False}
+
+
+def by_greptile(comment):
+    return comment["user"]["login"] == GREPTILE and comment["user"].get("type") == "Bot"
+
+
+def credit_pause(now):
+    """Greptile's newest notice that its credits ran out, when it has posted no review on any pull request since; else
+    None. Reads the repository's comments, last updated first: a review edits its pull request's summary (the score
+    marker) or outside-diff comment, while a reply in a thread is neither, and it answers those without credits too.
+    Whichever comes first decides, so this is one page while Greptile works. A failed call raises: never a pause."""
+    since = (now - datetime.timedelta(days=PAUSE_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    pause, page = None, 1
+    while True:
+        comments = gh("api", f"repos/{REPO}/issues/comments?sort=updated&direction=desc&since={since}&per_page=100&page={page}") or []
+        for c in comments:
+            # A notice edited later sits above the reviews between its creation and that edit, so read on down to it.
+            if pause and c["updated_at"] < pause["created_at"]:
+                return pause
+            if not by_greptile(c):
+                continue
+            if "greptile_confidence_score:" in c["body"] or c["body"].startswith(OUTSIDE):
+                return None
+            if CREDIT_PAUSE.match(c["body"]) and c["created_at"] >= since:
+                pause = pause or c
+        if len(comments) < 100:
+            return pause
+        page += 1
+
+
+def head_since(runs, branch, force_pushes):
+    """When the head became this pull request's: its first pull_request run for the branch, or the last force push when
+    that came later (one back to an earlier commit finds that commit's old runs). A commit's own date says nothing: its
+    author sets it. None when no run says."""
+    started = [r["created_at"] for r in runs if r["event"] == "pull_request" and r["head_branch"] == branch]
+    return max([min(started), *force_pushes]) if started else None
+
+
+def writer(login):
+    """Whether this GitHub user can write to the repository; "collaborator" alone also covers those who can only read."""
+    return gh("api", f"repos/{REPO}/collaborators/{login}/permission")["permission"] in ("admin", "write")
+
+
+def unanswered(comments, threads, since):
+    """Our `@greptileai review` comments for the head, oldest first, that Greptile has answered with nothing: no comment
+    or edit on this pull request and no thread reply after them. Only those of people who can write count."""
+    if not since:
+        return []
+    heard = [c["updated_at"] for c in comments if c["user"]["login"] == GREPTILE]
+    heard += [c["createdAt"] for t in threads for c in t["comments"]["nodes"]
+              if bot((c["author"] or {}).get("login")) == bot(GREPTILE)]
+    return [c for c in comments if c["created_at"] > since and not any(h >= c["created_at"] for h in heard)
+            and ASK.match(c["body"]) and c["author_association"] in ("OWNER", "MEMBER", "COLLABORATOR")
+            and writer(c["user"]["login"])]
+
+
+def out_of_credits(comments, threads, since, now):
+    """Why Greptile counts as out of credits, or None: its own notice, else an ask left unanswered for ASK_WAIT."""
+    if pause := credit_pause(now):
+        return {"reason": "credits_used_up", "url": pause["html_url"], "since": pause["created_at"]}
+    for c in unanswered(comments, threads, since)[:1]:
+        if (now - datetime.datetime.fromisoformat(c["created_at"].replace("Z", "+00:00"))).total_seconds() >= ASK_WAIT:
+            return {"reason": "no_answer", "url": c["html_url"], "since": c["created_at"]}
+    return None
+
+
+def skippable(base, touched):
+    """Whether this pull request may merge without a score while Greptile is out of credits."""
+    return SKIP_RELEASE if base == "main" else SKIP_SENSITIVE or not touched
+
+
+def skip_note(out, head):
+    """The pull request comment that says why it merges without a Greptile score."""
+    why = (f"its credits are used up ([its notice]({out['url']}))" if out["reason"] == "credits_used_up" else
+           f"it did not answer the [review request]({out['url']}) within {ASK_WAIT // 60} minutes, so its credits count as used up")
+    return f"Merging {head[:7]} without a Greptile score: {why}. Every other gate condition passed."
 
 
 def bot(login):
@@ -415,6 +510,11 @@ def proven(rollup, paths):
     return ("Prove", "proven") in passed(rollup) and not edits_it
 
 
+def finished(s):
+    """Whether every check and workflow run on the head has ended."""
+    return s["ci"] != "pending" and not s["running"] and not s["awaiting_approval"]
+
+
 def decide(s):
     """(ready, settled) from a gathered state."""
     if s["head_moved"] or s["mergeable"] == "CONFLICTING" or s["title_problems"]:
@@ -422,13 +522,16 @@ def decide(s):
     # Runs approved by this call haven't started yet, whatever the rollup says.
     if s["approved"]:
         return False, False
-    finished = s["ci"] != "pending" and not s["running"] and not s["awaiting_approval"]
-    ci_done = finished and s["ci"] == "pass" and not s["missing"] and s["mergeable"] == "MERGEABLE"
-    scored = s["greptile"]["current"]
-    reviews_in = (scored and not s["codex_pending"]) or s["waited_out"]
-    ready = (ci_done and reviews_in and scored and s["greptile"]["score"] >= s["min_score"] and not s["unhandled"]
+    ci_done = finished(s) and s["ci"] == "pass" and not s["missing"] and s["mergeable"] == "MERGEABLE"
+    g = s["greptile"]
+    # Out of credits, its report won't come: waited for no longer, also where the score stays required. A score for this
+    # head always decides, however it came.
+    reported = g["current"] or bool(g["out_of_credits"])
+    passes = g["score"] >= s["min_score"] if g["current"] else g["skipped"]
+    reviews_in = (reported and not s["codex_pending"]) or s["waited_out"]
+    ready = (ci_done and reviews_in and passes and not s["unhandled"]
              and (s["proven"] or not s["require_proven"]))
-    return ready, reviews_in and ((ci_done and scored) or (finished and s["ci"] == "fail"))
+    return ready, reviews_in and ((ci_done and reported) or (finished(s) and s["ci"] == "fail"))
 
 
 def exit_code(s):
@@ -442,10 +545,10 @@ def exit_code(s):
 
 
 def state(pr, expected, require_proven=False):
-    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,baseRefName,title,mergeable,statusCheckRollup")
+    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,headRefName,baseRefName,title,mergeable,statusCheckRollup")
     head = view["headRefOid"]
     runs = gh("api", f"repos/{REPO}/actions/runs?head_sha={head}&per_page=100",
-              "--jq", "[.workflow_runs[] | {id, name, status, conclusion, created_at, run_attempt}]") or []
+              "--jq", "[.workflow_runs[] | {id, name, status, conclusion, created_at, run_attempt, event, head_branch}]") or []
     # A fork run awaiting approval reads status "completed", conclusion "action_required"; approved, it is queued.
     waiting = [r["id"] for r in runs if r["conclusion"] == "action_required"]
     running = [r["id"] for r in runs if r["status"] != "completed"]
@@ -458,8 +561,10 @@ def state(pr, expected, require_proven=False):
     pages = gh("api", "--paginate", "--slurp", f"repos/{REPO}/issues/{pr}/comments")
     comments = [c for page in pages for c in page]
     owner, name = REPO.split("/")
-    threads = gh("api", "graphql", "--paginate", "--slurp", "-F", f"owner={owner}", "-F", f"name={name}",
+    pulls = gh("api", "graphql", "--paginate", "--slurp", "-F", f"owner={owner}", "-F", f"name={name}",
                  "-F", f"number={pr}", "-f", f"query={THREADS}") or []
+    pulls = [page["data"]["repository"]["pullRequest"] for page in pulls]
+    threads = [t for p in pulls for t in p["reviewThreads"]["nodes"]]
     # A release into main keeps MIN_SCORE whatever it touches (SENSITIVE), so its files aren't read.
     files = [] if view["baseRefName"] == "main" else [
         f for page in gh("api", "--paginate", "--slurp", f"repos/{REPO}/pulls/{pr}/files?per_page=100")
@@ -467,17 +572,23 @@ def state(pr, expected, require_proven=False):
     # A rename counts by its old path too: moving a sensitive file away is a change to it.
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
     touched = sensitive(paths)
+    now = datetime.datetime.now(datetime.timezone.utc)
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
          "ci": checks, "failing": failing, "failing_jobs": failing_jobs(view["statusCheckRollup"], failing), "infra_failing": infra_failing(view["statusCheckRollup"], failing),
          "earlier_failures": earlier_failures(runs), "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
          "title_problems": title_problems(view["title"], view["baseRefName"]),
          "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven,
          "running": running, "awaiting_approval": waiting, "approved": approved,
-         "greptile": greptile(comments, head), "codex_pending": codex_pending(comments),
-         "waited_out": waited_out(runs, datetime.datetime.now(datetime.timezone.utc)),
+         "greptile": {**greptile(comments, head), "out_of_credits": None, "skipped": False, "note": None}, "codex_pending": codex_pending(comments),
+         "waited_out": waited_out(runs, now),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
-         "unhandled": unhandled([t for page in threads
-                                 for t in page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]], comments)}
+         "unhandled": unhandled(threads, comments)}
+    # Only when it can decide something: the notice may lie pages back in the repository's comments.
+    if finished(s) and not approved and not s["greptile"]["current"]:
+        pushes = [e["createdAt"] for p in pulls for e in p["timelineItems"]["nodes"]]
+        out = out_of_credits(comments, threads, head_since(runs, view["headRefName"], pushes), now)
+        skipped = bool(out) and skippable(view["baseRefName"], touched)
+        s["greptile"].update(out_of_credits=out, skipped=skipped, note=skip_note(out, head) if skipped else None)
     s["ready"], s["settled"] = decide(s)
     return s
 
@@ -546,7 +657,7 @@ def waiting_on(s):
     """What an unsettled gate still waits for."""
     out = ["ci"] if s["ci"] == "pending" or s["running"] or s["approved"] else []
     out += ["release-checks"] if s["missing"] else []
-    out += ["greptile"] if not s["greptile"]["current"] else []
+    out += ["greptile"] if not s["greptile"]["current"] and not s["greptile"]["out_of_credits"] else []
     out += ["codex"] if s["codex_pending"] and not s["waited_out"] else []
     return ",".join(out + (["mergeable"] if s["mergeable"] == "UNKNOWN" else [])) or "reviews"
 
@@ -557,7 +668,10 @@ def holding(s):
     out = ["conflict"] if s["mergeable"] == "CONFLICTING" else []
     out += ["title"] if s["title_problems"] else []
     out += ["ci"] if s["ci"] == "fail" else []
-    out += ["score"] if not g["current"] or g["score"] < s["min_score"] else []
+    if g["current"]:
+        out += ["score"] if g["score"] < s["min_score"] else []
+    elif not g["skipped"]:
+        out += ["greptile_out_of_credits"] if g["out_of_credits"] else ["score"]
     out += ["unhandled"] if s["unhandled"] else []
     return ",".join(out + (["unproven"] if s["require_proven"] and not s["proven"] else []))
 
@@ -571,6 +685,8 @@ def gate_line(s, code, details, rerun):
         g = s["greptile"]
         parts += [f"head={s['head'][:7]}", f"ci={s['ci']}",
                   f"score={g['score'] if g['current'] else '-'}/{s['min_score']}", f"unhandled={len(s['unhandled'])}"]
+        if g["out_of_credits"]:
+            parts.append(f"greptile={'skipped' if g['skipped'] else 'required'}:{g['out_of_credits']['reason']}")
         if code == 1:
             parts.append(f"why={holding(s)}")
         if s["failing"]:

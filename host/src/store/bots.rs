@@ -183,6 +183,8 @@ impl Store {
         c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
         // The versions of its folder its turns started from (`agent::versions::at_key`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
+        // What held its agent at its last turn (`agent::bot::session`, `tell_held`).
+        c.execute("DELETE FROM kv WHERE k = ?1", [format!("sandbox-held:{id}")])?;
         // Its artifacts' details (`chat::artifacts`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
         c.commit()?;
@@ -543,6 +545,7 @@ mod tests {
             "compaction.own.b1",
             "cache.b1.s1",
             "rebase.after.b1",
+            "sandbox-held:b1",
         ];
         for k in compaction {
             s.kv_set(k, "1").unwrap();

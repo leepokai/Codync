@@ -43,7 +43,7 @@ does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
 session can't be picked up again. `claude`: it says it is Claude's adapter, so it takes the instructions as a system prompt;
-each `session/load` is logged to `loads.jsonl`, and `COMPACT` in a thread's message summarizes its context. It always advertises `session/fork`, which no thread may take. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
+each `session/load` is logged to `loads.jsonl`, and `COMPACT` in a thread's message summarizes its context. It always advertises `session/fork` (each one logged to `forks.jsonl`). `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
 ends with `joined <the message>`. A `no-start` file in its folder: it doesn't start.
 A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread-signedout` / `thread-limit`: a thread's
 turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit. A brief that
@@ -116,7 +116,6 @@ output_lock = threading.Lock()
 cancel = threading.Event()
 permission = threading.Event()
 servers = []
-forked = set()
 # The host asked for the work it runs in the background (`asyncTasks`).
 reports_tasks = False
 count = 0
@@ -278,7 +277,8 @@ def work(text, session):
     task = next(b for b in find(text, "task_brief") if b.get("turn") in ("first", "next"))
     title = task.get("title")
     brief = "\n".join(task.lines()[1:] if task.get("turn") == "next" else task.lines())
-    notes = ["next" if task.get("turn") == "next" else "forked" if session in forked else "briefed",
+    # A thread's session may be a fork of its bot's chat (forks.jsonl says): either way its task starts from its brief.
+    notes = ["next" if task.get("turn") == "next" else "briefed",
              "saw the chat" if "[The chat you come from, so far]" in text else "no chat"]
     if note(text, "cut_in") is not None:
         notes.append("again")
@@ -746,7 +746,6 @@ for line in sys.stdin:
         servers = params.get("mcpServers", servers)
         session = params["sessionId"] if method == "session/load" else new_session()
         if method == "session/fork":
-            forked.add(session)
             log("forks.jsonl", {"from": params["sessionId"], "to": session})
         if method != "session/load":
             log("servers.jsonl", {"session": session, "servers": [s["name"] for s in servers]})

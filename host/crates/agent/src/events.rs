@@ -131,7 +131,7 @@ pub struct ToolCall {
     /// The tool's input as the agent sent it (ACP's `rawInput`; the whole `input` of a native tool call).
     pub input: Option<Value>,
     /// The pages a finished web search found, which the text after it cites by id (Codync's Codex adapter only).
-    pub sources: Option<Sources>,
+    pub sources: Sources,
 }
 
 impl ToolCall {
@@ -149,7 +149,7 @@ impl ToolCall {
             parent: claude::parent(u),
             subagent: claude::subagent(u),
             input: Some(&u["rawInput"]).filter(|v| !v.is_null()).cloned(),
-            sources: Some(Sources::parse(&u["_meta"]["codync"]["sources"])).filter(|s| !s.is_empty()),
+            sources: Sources::parse(&u["_meta"]["codync"]["sources"]),
         }
     }
 }

@@ -134,9 +134,7 @@ impl Reader {
             "contextCompaction" => Some(Event::Compaction(Compaction { id, done: true, summary: None })),
             kind if tool_kind(kind).is_some() => {
                 let call = ended(&id, item);
-                if let Some(found) = &call.sources {
-                    self.sources.extend(found.clone());
-                }
+                self.sources.extend(call.sources.clone());
                 Some(Event::ToolUpdated(Box::new(call)))
             }
             _ => None,
@@ -182,7 +180,7 @@ fn ended(id: &str, item: &Value) -> ToolCall {
         call.locations = file_locations(item);
         return call;
     }
-    call.sources = Some(Sources::of_item(item)).filter(|s| !s.is_empty());
+    call.sources = Sources::of_item(item);
     let output = match item["type"].as_str() {
         Some("commandExecution") => text(&item["aggregatedOutput"]),
         _ => text(&item["result"]["content"][0]["text"]).or_else(|| text(&item["error"]["message"])),
@@ -351,7 +349,7 @@ mod tests {
             json!({"item": {"id": "s", "type": "webSearch", "query": "q", "action": null,
                 "results": [{"type": "text_result", "ref_id": "turn0search0", "url": "https://example.com/a"}]}}),
         );
-        assert!(matches!(&found[..], [Event::ToolUpdated(call)] if call.sources.is_some()), "{found:?}");
+        assert!(matches!(&found[..], [Event::ToolUpdated(call)] if !call.sources.is_empty()), "{found:?}");
         let shown = |events: Vec<Event>| -> String {
             events.into_iter().map(|e| if let Event::Text { text, .. } = e { text } else { panic!("{e:?}") }).collect()
         };

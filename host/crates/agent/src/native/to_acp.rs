@@ -72,8 +72,8 @@ fn tool_call(kind: &str, call: &ToolCall) -> Value {
     if !claude.is_empty() {
         meta.insert("claudeCode".into(), claude.into());
     }
-    if let Some(sources) = &call.sources {
-        meta.insert("codync".into(), json!({"sources": sources.to_value()}));
+    if !call.sources.is_empty() {
+        meta.insert("codync".into(), json!({"sources": call.sources.to_value()}));
     }
     if !meta.is_empty() {
         u.insert("_meta".into(), meta.into());

@@ -157,8 +157,8 @@ impl Actor {
                 let call = *call;
                 self.flush_pending_limit_notice();
                 self.last_chunk_unrecognized_limit = false;
-                if let (Some(found), Some(conn)) = (call.sources, self.conn.as_mut()) {
-                    conn.sources.extend(found);
+                if let Some(conn) = self.conn.as_mut() {
+                    conn.sources.extend(call.sources);
                 }
                 let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
                 let Some(mut e) = self.hub.store.entry(&entry_id) else { return };

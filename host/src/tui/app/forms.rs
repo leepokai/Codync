@@ -695,6 +695,16 @@ mod tests {
         );
     }
 
+    /// Every limit the apps show is set here too: a bot's in its form, a group's in its own.
+    #[test]
+    fn every_limit_has_a_field() {
+        let missing: Vec<_> = crate::store::LimitKey::ALL
+            .into_iter()
+            .filter(|key| !FIELDS.contains(&Field::Limit(*key)) && !crate::tui::app::ui::GROUP_LIMITS.contains(key))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
     #[tokio::test]
     async fn a_host_without_limits_shows_no_limit_fields() {
         let mut app = test_app();
@@ -903,8 +913,8 @@ mod tests {
         let f = press(&mut app, f, [KeyCode::Tab]);
         assert_eq!(
             f.field,
-            at + 13,
-            "past the fields it doesn't have: Worktree per thread, this one, the two usage brakes, the nine limits and \
+            at + 14,
+            "past the fields it doesn't have: Worktree per thread, this one, the two usage brakes, the ten limits and \
              the agent's own session messaging"
         );
         let f = press(&mut app, f, [KeyCode::BackTab]);

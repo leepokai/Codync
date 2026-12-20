@@ -960,7 +960,9 @@ pub fn tell_thread(
     told: ThreadTold<'_>,
 ) -> Result<String> {
     let asker = thread_reply::asking(hub, &from.id).ok_or_else(|| anyhow!("only a working thread tells another"))?;
-    let hops = hub.team.reserve_message_in(&bot.id, &from.id, None)?;
+    // The chain's hops so far, also when they came through work, as `reserve` counts them.
+    let through_work = limit::hops(hub, &from.id).saturating_add(1);
+    let hops = hub.team.reserve_message_in(&bot.id, &from.id, None)?.max(through_work);
     if let Err(why) = limit::rounds(hub, to, hops) {
         hub.team.release_message(&bot.id);
         bail!(why);

@@ -1825,7 +1825,7 @@ async fn a_threads_edit_memory_is_its_own_turns_so_it_adds_and_never_takes_out()
         .filter_map(|p| p["text"].as_str())
         .find(|t| t.contains("<task_report ") && t.contains("title=\"Notes\""))
         .expect("the report's turn");
-    assert!(heard.contains("<memory_update>\nMemory updated: your MEMORY.md."), "{heard}");
+    assert!(heard.contains("<warm_patch kind=\"memory\">\nMemory updated: your MEMORY.md."), "{heard}");
 }
 
 /// git in `dir` alone: a pre-commit hook running these tests sets `GIT_DIR` and `GIT_INDEX_FILE` for the commit

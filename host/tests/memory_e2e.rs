@@ -337,9 +337,9 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     host.reply(&standard, "again").await;
     host.reply(&standard, "and again").await;
     let prompts = host.prompts(&standard);
-    assert!(prompts[1].starts_with("<memory_update>\nMemory updated: your MEMORY.md."), "{}", prompts[1]);
+    assert!(prompts[1].starts_with("<warm_patch kind=\"memory\">\nMemory updated: your MEMORY.md."), "{}", prompts[1]);
     assert!(!prompts[1].contains("Plays the piano"), "named, not sent: {}", prompts[1]);
-    assert!(!prompts[2].contains("<memory_update>"), "told once");
+    assert!(!prompts[2].contains("<warm_patch kind=\"memory\">"), "told once");
     assert_eq!(host.requests(&standard, "session/new").len(), 1);
 
     // Others get it in the first message, and again once after the agent reports a compaction.
@@ -389,8 +389,8 @@ async fn a_session_taken_up_again_isnt_told_again_what_it_heard() {
         prompts[1].contains("Memory updated: your MEMORY.md.") && prompts[1].contains("Reopens Again"),
         "{prompts:?}"
     );
-    assert_eq!(told("<memory_update>"), 1, "{prompts:?}");
-    assert_eq!(told("<agent_profile_update>"), 1, "{prompts:?}");
+    assert_eq!(told("<warm_patch kind=\"memory\">"), 1, "{prompts:?}");
+    assert_eq!(told("<warm_patch kind=\"profile\">"), 1, "{prompts:?}");
 }
 
 /// A first prompt that failed may never have reached the agent: its retry (even after a host restart) still

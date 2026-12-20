@@ -103,6 +103,14 @@ impl Actor {
         recorded.unwrap_or_else(|| self.starting_ttl())
     }
 
+    /// Whether session `session`'s cache is certainly gone: past its TTL's upper bound since its last turn. An unknown
+    /// bound, or a session with no turn recorded, is never cold.
+    pub(super) fn session_cold(&self, session: &str) -> bool {
+        let last = self.conversation(session).last_turn;
+        let ttl = self.ttl_record(session).map_or_else(|| self.starting_ttl(), |r| r.ttl);
+        last > 0 && ttl.cold(crate::store::now_ms() - last)
+    }
+
     /// The TTL the idle stop and idle compaction time themselves by: a bound past an hour (up to a day for Codex) holds no
     /// agent process and puts off no compaction that long.
     pub(super) fn held_ttl(&self) -> CacheTtl {

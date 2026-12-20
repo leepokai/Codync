@@ -63,12 +63,12 @@ test('a long title gives way to how the row stands, which stays beside it, a gap
       const rect = (q: string) => el.querySelector(q)!.getBoundingClientRect()
       const line = el.querySelector('.work-row-line')!
       const [name, status] = [rect('.work-row-name'), rect('.work-row-line')]
-      return { gap: status.left - name.right, overlap: Math.min(name.bottom, status.bottom) - Math.max(name.top, status.top), width: status.width, truncated: line.scrollWidth > line.clientWidth }
+      return { gap: status.left - name.right, overlap: Math.min(name.bottom, status.bottom) - Math.max(name.top, status.top), width: status.width, text: line.textContent, truncated: line.scrollWidth > line.clientWidth }
     })
     expect(box.overlap).toBeGreaterThan(0)
     expect(box.gap).toBeGreaterThanOrEqual(7.5)
     expect(box.width).toBeGreaterThan(0)
-    expect(box.truncated).toBe(false)
+    expect(box.truncated, `"${box.text}" is cut short`).toBe(false)
   } finally {
     await cleanUp(page, botId)
     await browser.close()

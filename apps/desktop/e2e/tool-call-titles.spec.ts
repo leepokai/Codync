@@ -99,11 +99,11 @@ for (const { backend, reads, others } of [
       await expect(steps).toContainText('Tidy up and read memory')
       await page.screenshot({ path: test.info().outputPath('own-tool-names.png') })
       await expect(page.locator('.message.agent', { hasText: 'All calls made.' })).toBeVisible({ timeout: 20_000 })
-      // The bot's memory, read the agent's way, is bookkeeping.
-      const { entries } = await api<{ entries: { data: { title?: string; tool?: { name: string }; bookkeeping?: boolean } }[] }>(
+      // The bot's memory, read the agent's way, is bookkeeping; by another's way it is no call of Codync's.
+      const { entries } = await api<{ entries: { data: { title?: string; tool?: { server: string; name: string }; bookkeeping?: boolean } }[] }>(
         page, 'history', { botId, limit: 100 },
       )
-      const memory = entries.filter((entry) => entry.data.tool?.name === 'read_memory')
+      const memory = entries.filter(({ data }) => data.tool?.server === 'memory' && data.tool.name === 'read_memory')
       expect(memory.map((entry) => entry.data.bookkeeping)).toEqual([true])
     } finally {
       await setPref(page, 'showThinkingDetails', false).catch(() => {})

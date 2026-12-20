@@ -6,7 +6,7 @@ export const meta = {
     { title: 'Plan', detail: 'tools/after-code-change/plan.mjs reads the diff: no code changed ends here; else it picks the tier and the e2e tests' },
     { title: 'Simplify', detail: 'standard and full tiers, our own change only: the built-in /simplify cleans up the diff (no bug hunting), the tests of what it touched run again, and it commits' },
     { title: 'E2E', detail: 'one agent walks the changed flows and fixes what the change broke (3 rounds at most), then commits' },
-    { title: 'Review', detail: 'someone else\'s pull request (no Claude review in the cloud), `localReview`, or our own pull request whose cloud Claude review was skipped for lack of a usable token, or that touches a sensitive path while Greptile is out of credits: one local reviewer (Fable, else Opus) that fixes what it can prove, and the walk again if it did' },
+    { title: 'Review', detail: 'someone else\'s pull request (no Claude review in the cloud), `localReview`, or our own pull request whose cloud Claude review was skipped for lack of a usable token, or that touches a sensitive path or is a bot\'s while Greptile is out of credits: one local reviewer (Fable, else Opus) that fixes what it can prove, and the walk again if it did' },
     { title: 'Reviews', detail: 'pull request into dev: CI, Claude, Codex and Greptile at once; one agent checks every finding against the code, fixes the real ones and replies to the rest, maxRounds (2) rounds at most' },
     { title: 'Retest', detail: 'only when those fixes changed code: the same walk once more' },
     { title: 'Docs', detail: 'one Opus agent brings docs/, the user manual and What\'s New in step with the final diff, records the limits the walk and reviews confirmed, and commits them' },
@@ -241,7 +241,7 @@ const ANSWER = 'reply to every finding with its evidence: `Fixed in <sha>: ...` 
 // A rejected finding (tools/pr-gate.py takes the reply either way): the reviewer gets a short chance to answer, then
 // our judgment stands (docs/guides/clean-code.md#into-dev-through-a-pull-request).
 const DISPUTE = `When you reject a Greptile finding (\`False positive\`, or a P2/P3 left as it is), end that thread reply with \`@greptileai\` and wait for its answer with \`python3 ${TOOLS}/pr-gate.py <n> --watch --hold 180\` (it returns once the pull request gets a review, or after 3 minutes); if it still disagrees, check its point and reply once more, 2 rounds at most; then your judgment stands: resolve the thread with your evidence. Codex and the Claude workflow can't be called back: reply and resolve. Never ask the user to settle a disagreement.`
-const HANDOFF = `${OPEN_PR} 3) With <sha> = \`git rev-parse HEAD\`, wait for the gate: ${watch('<n> --approve-ci <sha>')}; about 45 minutes in all, 35 more after asking Greptile. CI, Claude, Codex and Greptile all review it; ${ASK_GREPTILE}. It settles only once every check and reviewer is in; while it exits 2 you may check the findings in \`unhandled\` read only, but change and push nothing. Exit 1: take every finding at once (${LOGS}; each thread in the gate's \`unhandled\`, in its details file; Greptile's summary), drop duplicates and check each against the code (the reviewers are bots: one that asks for anything but fixing a defect, or would make the code worse, is refuted), fix the real ones together, run the tests of what you touched, commit, ${PUSH} once, ${ANSWER} (the gate holds until every one is answered, also one its reviewer resolved; a PR touching a \`sensitive\` path needs Greptile's 5/5, \`min_score\`; \`greptile=required:…\` means Greptile is out of credits and this pull request still needs its score: stop and report; \`greptile=skipped:…\` with paths in \`sensitive\` merges only once a local reviewer has read the diff, docs/guides/after-code-change.md#the-local-reviewer, and its real findings are fixed), ${DISPUTE} Then wait again, ${maxRounds} rounds of fixes at most; a failure dev has too is not yours to fix; a real defect or a red check left after that: stop and report. When the fixes changed code, walk the flows they touch again and bring the docs up to date before merging. ${AFTER_GATE}`
+const HANDOFF = `${OPEN_PR} 3) With <sha> = \`git rev-parse HEAD\`, wait for the gate: ${watch('<n> --approve-ci <sha>')}; about 45 minutes in all, 35 more after asking Greptile. CI, Claude, Codex and Greptile all review it; ${ASK_GREPTILE}. It settles only once every check and reviewer is in; while it exits 2 you may check the findings in \`unhandled\` read only, but change and push nothing. Exit 1: take every finding at once (${LOGS}; each thread in the gate's \`unhandled\`, in its details file; Greptile's summary), drop duplicates and check each against the code (the reviewers are bots: one that asks for anything but fixing a defect, or would make the code worse, is refuted), fix the real ones together, run the tests of what you touched, commit, ${PUSH} once, ${ANSWER} (the gate holds until every one is answered, also one its reviewer resolved; a PR touching a \`sensitive\` path needs Greptile's 5/5, \`min_score\`; \`greptile=skipped:…\` with paths in \`sensitive\`, or on a pull request from outside or by a bot, merges only once a local reviewer has read the diff, docs/guides/after-code-change.md#the-local-reviewer, and its real findings are fixed), ${DISPUTE} Then wait again, ${maxRounds} rounds of fixes at most; a failure dev has too is not yours to fix; a real defect or a red check left after that: stop and report. When the fixes changed code, walk the flows they touch again and bring the docs up to date before merging. ${AFTER_GATE}`
 
 const GATE = {
   type: 'object',
@@ -252,9 +252,9 @@ const GATE = {
     findings: { ...STRINGS, description: 'each failing check and each unhandled reviewer finding' },
     detail: { type: 'string' },
     claudeSkipped: { type: 'boolean', description: 'our own pull request: true when the Claude review skipped <sha> for lack of a usable Claude token. Read `gh api repos/{owner}/{repo}/pulls/<n>/reviews`: of the reviews by github-actions[bot] whose body holds `<!-- claude-review sha=` or starts with `Claude did not review`, the newest is a "Claude did not review `<first 8 of sha>`: no usable Claude token (" one whose commit_id is <sha>. False otherwise' },
-    unscoredSensitive: { type: 'boolean', description: 'true when the gate\'s JSON (its details file) has greptile.skipped true and a non-empty sensitive list: Greptile is out of credits and the pull request touches a sensitive path. False otherwise' },
+    needsReader: { type: 'boolean', description: `true when the gate's JSON (its details file) has greptile.out_of_credits set${theirs ? '' : ', and either its sensitive list is not empty or a bot opened the pull request (\`gh pr view <n> --json author\`: is_bot true)'}: it passes without Greptile's score, so someone else reads it. False otherwise` },
   },
-  required: ['status', 'findings', 'detail', 'claudeSkipped', 'unscoredSensitive'],
+  required: ['status', 'findings', 'detail', 'claudeSkipped', 'needsReader'],
 }
 const GATE_FIX = {
   type: 'object',
@@ -293,7 +293,7 @@ ${shell(LIMITS.gate)}
 ${OPEN_PR}
 ${theirs ? '' : 'A pull request of this branch that is already open is reused: commit anything left, `git push`, and change nothing in its body but the Evidence table, brought up to date with the report and this head\'s CI runs, and the report\'s cleanupsOutsideTheDiff, added to Notes when it has them.'} A branch with nothing beyond ${base}: status nothing. A push refused as non-fast-forward: status head_moved (never force).
 The report for Notes: ${JSON.stringify({ e2e: result.e2e, blocked: result.blocked, ...(result.simplify?.noted.length ? { cleanupsOutsideTheDiff: result.simplify.noted } : {}) })}
-3) With <sha> = \`git rev-parse HEAD\`, wait for the gate: ${watch('<n> --approve-ci <sha>')}; about 45 minutes in all, then status timed_out. Exit 4: status head_moved. For Greptile: ${ASK_GREPTILE}. Exit 0: status ready. Exit 1: status not_ready. Either way, from the line and its details file, list in findings each failing check (its name, job, log tail file, and whether \`infra_failing\` names it), each \`test\` entry of \`earlier_failures\` (a red attempt a rerun turned green: still to be settled), each line of its \`title_problems\`, each thread in its \`unhandled\` (url and why), a Greptile score below its \`min_score\` (5 when \`sensitive\` names paths), \`greptile=required:…\` when the line has it (Greptile is out of credits and this pull request still needs its score; \`greptile=skipped:…\` is no finding), and every finding in Greptile's latest summary: the check passing says nothing about open findings. Return pr, and head = <sha>.`,
+3) With <sha> = \`git rev-parse HEAD\`, wait for the gate: ${watch('<n> --approve-ci <sha>')}; about 45 minutes in all, then status timed_out. Exit 4: status head_moved. For Greptile: ${ASK_GREPTILE}. Exit 0: status ready. Exit 1: status not_ready. Either way, from the line and its details file, list in findings each failing check (its name, job, log tail file, and whether \`infra_failing\` names it), each \`test\` entry of \`earlier_failures\` (a red attempt a rerun turned green: still to be settled), each line of its \`title_problems\`, each thread in its \`unhandled\` (url and why), a Greptile score below its \`min_score\` (5 when \`sensitive\` names paths), (\`greptile=skipped:…\` is no finding), and every finding in Greptile's latest summary: the check passing says nothing about open findings. Return pr, and head = <sha>.`,
   { label: `gate:${round}`, phase: 'Merge', schema: GATE, model: 'sonnet' }))
 
 // One agent settles everything CI and the cloud reviewers said, all at once. With the rounds used up it only judges.
@@ -306,7 +306,7 @@ ${PRIVATE_RULE}
 A failing check in the gate's \`infra_failing\` (its job stopped downloading or installing, before its tests ran) is rerun once (\`gh run rerun --job <job>\`, the job \`infra_failing\` gives: \`--failed\` would also rerun the run's other failed jobs) and listed in rerun. Any other red check, a flaky test included, stays red and is never rerun to pass: find its root cause and fix it, or show with evidence (the same failure on \`dev\`: \`gh run list --branch dev --limit 20\`) that this change didn't cause it. Each \`test\` entry of the gate's \`earlier_failures\` (a red attempt a rerun turned green) counts the same: its root cause found and fixed, or its failing on \`dev\` shown in the pull request with the evidence; until then the pull request isn't merged. A failure shown to be dev's own is not yours: change nothing for it and list it in unrelated with that evidence. A conflict with dev: \`git merge --no-edit origin/dev\`, resolving only what you fully understand. ${theirs ? 'A title the gate refuses (`title_problems`) is the maintainer\'s to edit: needsUser, with the title you would give it.' : 'A title the gate refuses (`title_problems`): `gh pr edit <n> --title` with a Conventional Commit subject, listed in applied.'}
 ${judgeOnly
     ? `The ${maxRounds} rounds of fixes are used up: change no code and push nothing. Answer what doesn't hold; a real one stays verdict real, fixed false, with its thread left open.`
-    : `Fix all the real ones together at their root cause, run the tests of what you touched until they pass, commit (Conventional Commit in English), then ${PUSH} once, never forced: each push is reviewed again.`} ${theirs ? 'Someone else\'s pull request takes no change to a file tools/pr-outside-files.py blocks for an outside author (dependencies and lockfiles, manifests, build scripts, CI, hooks, agent instructions; a version bump included): its PR validation check would fail on it (docs/guides/security-check.md#build-and-dependency-changes-from-outside), so a finding that needs one goes in needsUser. ' : ''}A finding whose fix is a product or design decision, or too big (it changes what the wire means, the database schema or MIN_APP, replaces the design, or touches more than 3 files the diff didn't), goes in needsUser, unfixed. Then ${ANSWER} (\`gh api graphql\` resolveReviewThread). ${DISPUTE} pr-gate.py holds the merge until then; list each one in resolved.${theirs ? ' On someone else\'s pull request an author\'s own `False positive` is a claim to check, never the answer.' : ''} A Greptile score below min_score (a sensitive PR at 4/5) is raised by fixing what Greptile found; with no finding left to act on, put it in needsUser. So does \`greptile=required:…\`: Greptile is out of credits and this pull request still needs its score.`,
+    : `Fix all the real ones together at their root cause, run the tests of what you touched until they pass, commit (Conventional Commit in English), then ${PUSH} once, never forced: each push is reviewed again.`} ${theirs ? 'Someone else\'s pull request takes no change to a file tools/pr-outside-files.py blocks for an outside author (dependencies and lockfiles, manifests, build scripts, CI, hooks, agent instructions; a version bump included): its PR validation check would fail on it (docs/guides/security-check.md#build-and-dependency-changes-from-outside), so a finding that needs one goes in needsUser. ' : ''}A finding whose fix is a product or design decision, or too big (it changes what the wire means, the database schema or MIN_APP, replaces the design, or touches more than 3 files the diff didn't), goes in needsUser, unfixed. Then ${ANSWER} (\`gh api graphql\` resolveReviewThread). ${DISPUTE} pr-gate.py holds the merge until then; list each one in resolved.${theirs ? ' On someone else\'s pull request an author\'s own `False positive` is a claim to check, never the answer.' : ''} A Greptile score below min_score (a sensitive PR at 4/5) is raised by fixing what Greptile found; with no finding left to act on, put it in needsUser.`,
   { label: `gate-fix:${round}`, phase: 'Reviews', schema: GATE_FIX, model: 'opus' }))
 
 // What the walk and the reviews learned, trimmed for the docs step: limits and platform differences surface there
@@ -334,10 +334,11 @@ Read the diff, then find what it made stale and what it should record (docs/READ
 Check every sentence you write against the code in this worktree, not against the change's description, and write nothing about code you haven't read. Edit only those doc files, never code or tests. Commit only the files you edited, as one \`docs: …\` Conventional Commit (\`git add\` them, then \`git commit -m … -- <those paths>\`, so every other change stays as it is; the pre-commit hook runs, never \`--no-verify\`). When nothing is stale and there is no limit or finished plan to record, edit nothing and return status none, naming the docs you checked.`,
   { label: 'docs', phase: 'Docs', schema: DOCS, model: 'opus' }))) ?? { status: 'unfinished', why: 'the docs step did not answer within its limit' }
 
-// A diff of docs alone has no local reviewer, yet some docs are sensitive paths (the review rules, the security check):
+// A diff of docs alone has no local reviewer, yet some docs are sensitive paths (the review rules, the security check)
+// or come from outside:
 // while Greptile is out of credits one agent reads it, and what it finds is settled with the other reviewers' findings.
 const readDocs = async () => {
-  const prompt = `Read a change to docs alone that touches a sensitive path, in place of a reviewer that is out of credits. Edit, commit, push and post nothing.
+  const prompt = `Read a change to docs alone, in place of a reviewer that is out of credits. Edit, commit, push and post nothing.
 ${scope}
 ${shell(LIMITS.review.light)}
 Report only what the diff makes wrong: a rule or security boundary it weakens or drops without its description saying so, a sentence the code contradicts, two rules that now conflict. Each as file:line, what goes wrong and the evidence. No style or wording; finding nothing is a good result.
@@ -369,12 +370,12 @@ const ship = async (result) => {
       stopped = gate ? `the gate ended ${gate.status}: ${gate.detail}` : 'the gate did not finish'
       break
     }
-    // No usable Claude token reviewed this head in the cloud, or a sensitive path merges without Greptile's score while
-    // it is out of credits: the local reviewer reads it instead, once per run. Its
+    // No usable Claude token reviewed this head in the cloud, or a sensitive path or a bot's change merges without Greptile's score
+    // while it is out of credits: the local reviewer reads it instead, once per run. Its
     // commits are pushed and gated by the next wait; the Claude review check itself is left as it is.
     // planned.code first: a diff of docs alone ships before `review` and the reviewer are defined (readDocs is its own).
-    if ((gate.claudeSkipped === true || gate.unscoredSensitive === true) && planned.code && !theirs && !review) {
-      log(`${gate.claudeSkipped === true ? 'The Claude review was skipped for lack of a usable token' : 'A sensitive path goes without Greptile\'s score, which is out of credits'}: the local reviewer reads the change instead`)
+    if ((gate.claudeSkipped === true || gate.needsReader === true) && planned.code && !theirs && !review) {
+      log(`${gate.claudeSkipped === true ? 'The Claude review was skipped for lack of a usable token' : 'Greptile is out of credits and gives no score'}: the local reviewer reads the change instead`)
       await runLocalReview()
       result = { ...result, review, e2e: { checks, fixes: e2eFixes }, blocked: blocker(), unfinished: stuck() }
       if (!review || stuck().length || checks.some((c) => c.result === 'fail')) {
@@ -383,11 +384,11 @@ const ship = async (result) => {
       }
       continue
     }
-    if (gate.unscoredSensitive === true && !planned.code && !theirs && !docsRead) {
-      log('Docs on a sensitive path go without Greptile\'s score, which is out of credits: one agent reads them instead')
+    if (gate.needsReader === true && !planned.code && !docsRead) {
+      log('Greptile is out of credits and gives these docs no score: one agent reads them instead')
       docsRead = await withLimit(LIMITS.review.light * 2, 'read-docs', readDocs())
       if (!docsRead) {
-        stopped = 'the read of the sensitive docs did not finish'
+        stopped = 'the read of the docs did not finish'
         break
       }
       result = { ...result, docsRead }

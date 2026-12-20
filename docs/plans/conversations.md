@@ -1,8 +1,8 @@
 # Conversations
 
-**Status: being built** (2026-12-18): the owner answered every question of the drafts the same day. PRs 1 to 4
-(side sessions and the conversation's level, conclusions, threads as sides, limits as guidance) are built; PR 5
-follows.
+**Status: being built** (2026-12-18): the owner answered every question of the drafts the same day. PRs 1 to 5
+(side sessions and the conversation's level, conclusions, threads as sides, limits as guidance, append-only
+sessions) are built; PR 6 (the clients' capsule) follows.
 Points the owner decided are marked **decided**; the rest is **proposed**, this plan's own, open to change while it
 is built. Once built, this page supersedes [trust domains § only the turn](trust-domains.md#conversations-with-other-computers) and
 the per-turn rules of that page, the round limits in [bot messaging limits](bot-messaging-limits.md), the task and
@@ -419,9 +419,9 @@ whole (AGENTS.md). Stacked PRs, merged in order.
    `replace` opens a new conversation and `stop` settles one; delete `answer_thread`, `tell_thread`'s `reply`,
    `Work::questions`, `TaskReport`, `TaskAnswer`, `threadAsk`. Host e2e in
    `work_e2e`. Docs: work, conversation runtime, permissions. Settled while building it (2026-12-18):
-   - **The wire waits for PR 5.** PR 3 changes the host's flow only: the rows the clients draw today (the `threadAsk`
+   - **The wire waits for PR 6.** PR 3 changes the host's flow only: the rows the clients draw today (the `threadAsk`
      notice, a thread's told and relay rows) are still sent, with the same data, and the clients and their Playwright
-     and Maestro checks are untouched. PR 5 deletes them with the capsule, every old row and check with them.
+     and Maestro checks are untouched. PR 6 deletes them with the capsule, every old row and check with them.
    - **Sides are read, not stored.** A thread is already a bot row, so a conversation's `members` hold this computer's
      sides (bots and threads) and `peer` is the side elsewhere: `sides` is read from `members` + `peer`, so no
      migration and no wire change; only `origin` is added.
@@ -461,22 +461,35 @@ whole (AGENTS.md). Stacked PRs, merged in order.
      `threadMessages` (and a task's `messaged` count) are dropped by the readers, not migrated.
    - **The wire**: the level as above (`deliverHeld`). `minHost` is unchanged: it is the clients' floor for a host, and
      nothing a client reads changed for it. `MIN_APP` rises to 2.65.0 here, with the limit keys (the wire shape
-     snapshot counts a removed key as breaking), in the release that ships PRs 4 and 5 together; PR 5 keeps it.
-     The clients' Limits rows are renamed in PR 4 itself (iOS, Android, desktop; the terminal UI has none), so its
-     CI passes.
+     snapshot counts a removed key as breaking), in the release that ships PRs 4 to 6 together; PR 6 keeps it. The
+     clients' Limits rows are renamed in PR 4 itself (iOS, Android, desktop, the terminal UI), so its CI passes.
      Older apps only lose the two rows (they show the limits a host sends).
    - `codync-network` goes to 0.6.0 (a new request and letter field, `guard::MAX_HOPS` and `check_hops` removed).
    - The guidance is `chat::group::GUIDANCE`, in every side session's prompt (threads' too); `message_bot`'s tool text
      says the same instead of naming limits. The group's own room limits and their notice stay (rooms, not
      conversations).
-5. **Clients: the capsule.** iOS, Android, desktop and the terminal UI in one PR (cross-platform rule): the capsule, the
+5. **Host: append-only sessions** (built; added 2026-12-19, the owner's "strictly append-only"). A fork copies its
+   source's tools, instructions and snapshot to the byte, and where it now is comes as a message after the copied
+   history; the bot's chat, its threads and its group chats list one set of tools (`Actor::home`,
+   `mcp::chat_tools`), the host refusing at the call what one may not do. Group chats the user made fork the bot's
+   chat too, and the three "private: never repeat it here" rules and the six-line snapshot of the chat go (the owner:
+   don't hide the chat); threads and routine runs fork the bot's chat, reversing
+   [bots, projects and threads](bots-projects-threads.md) decision 7 (2026-11-24), plan threads and outside apps'
+   threads too (the owner, 2026-12-19): in the sandbox a connector or a project's server answers with the listing the
+   chat got and never runs there, so its keys stay outside (`sandbox::listed_only`, `mcp::listed`). A thread on
+   another agent, model or login, and a workflow's steps start new; so does the chat's own rollover. Measured with Claude Code 2.1.349: `--resume`/`--fork-session` keep the
+   system prompt the session recorded (a new `--append-system-prompt` is ignored), a fork from another folder reads
+   its source's history from the cache, and one tool more or less reads none of it. Claude Code's own session
+   messaging (`ListAgents`) is the same in every session of a bot through the separate *agent session limits* change.
+   [Prompt format § append-only](../architecture/prompt-format.md#append-only).
+6. **Clients: the capsule.** iOS, Android, desktop and the terminal UI in one PR (cross-platform rule): the capsule, the
    header capsule, the conclusion under it, the composer caption, the Limits rows; the website's demo and mock-ups;
    `MIN_APP` already raised in PR 4. Playwright (`conversation.spec.ts`, `thread-sources.spec.ts`, `work.spec.ts`), Maestro
    (`bot-conversation`, `thread-asker`, `thread-sources`, `tasks`), terminal snapshot tests. Docs: UI conventions,
    visual language (the capsule section), the manual's teamwork and threads pages.
 
 A minor version bump rides on PR 1, with the `codync-network` crate's version for PR 4. This plan moves to
-`docs/features/conversations.md` when PR 5 merges.
+`docs/features/conversations.md` when PR 6 merges.
 
 ## Decided (2026-12-18)
 

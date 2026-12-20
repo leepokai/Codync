@@ -16,9 +16,11 @@ versions it last passed ([upstream agents](../guides/test-stack.md#upstream-agen
 longer does one of those or loses part of it; a failure it already knows is listed there as `known`, with its row on
 the agent's page. The other rows here are what a person found by reading and testing.
 
-Last checked: **2026-11-02**. Versions in the ACP registry then: claude-acp 0.99.1, codex-acp 2.5.0, pi-acp 0.0.34,
-cursor 2026.10.22, gemini 0.66.0, github-copilot-cli 1.0.105, grok-build 1.0.73, kilo 7.8.18, opencode 2.2.5,
-qwen-code 0.26.5.
+Last checked: **2026-12-20**: every row marked **Not patched** that the check can reach, on the versions then in the
+ACP registry: antigravity-acp 1.5.32, cline 3.0.77, gemini 0.74.1, github-copilot-cli 1.0.129, goose 1.64.0,
+grok-build 1.0.117, kilo 7.8.32, opencode 2.6.5, pi-acp 0.0.36, qwen-code 0.30.8
+([run 50610426648](https://github.com/leepokai/Codync/actions/runs/50610426648)). The other rows were last gone through on
+2026-11-02.
 
 ## Pages
 

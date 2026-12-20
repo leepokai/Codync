@@ -84,7 +84,6 @@ export interface SessionContext {
   ttl: CacheTtlHead | null
   compactions: number | null
   snapshotBytes: number | null
-  compaction: number | null
   rebasePending: boolean
   cache: string
   series: OccupancyPoint[]
@@ -251,7 +250,6 @@ export function normalizeSessionContext(raw: unknown): SessionContext {
     ttl: cacheTtlOf(r.ttl),
     compactions: num(r.compactions),
     snapshotBytes: num(r.snapshotBytes),
-    compaction: num(r.compaction),
     rebasePending: r.rebasePending === true,
     cache: typeof r.cache === 'string' ? r.cache : 'none',
     series: listOf(r.series, occupancyPointOf),

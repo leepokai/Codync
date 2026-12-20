@@ -113,8 +113,7 @@ struct ContextSheet: View {
     private func series(_ points: [OccupancyPoint]) -> some View {
         CardSection("This session") {
             Text(points.map { point in
-                let size = max(point.size, 1)
-                return "\(min(100, point.used * 100 / size))%"
+                "\(WorkTask.Context(used: point.used, size: point.size).percent)%"
             }.joined(separator: " · "))
             .font(.footnote.monospacedDigit())
             .foregroundStyle(Palette.secondary)

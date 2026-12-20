@@ -115,7 +115,7 @@ function ContextBody({ insight, threadId }: { insight: SessionContext; threadId?
       {insight.series.length ? (
         <CardSection title="This session">
           <Text size="footnote" tone="secondary" tabular>
-            {insight.series.map((point) => `${Math.min(100, Math.floor((point.used * 100) / Math.max(point.size, 1)))}%`).join(' · ')}
+            {insight.series.map((point) => `${contextPercent(point)}%`).join(' · ')}
           </Text>
         </CardSection>
       ) : null}

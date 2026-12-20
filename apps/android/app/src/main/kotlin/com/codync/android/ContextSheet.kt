@@ -24,11 +24,10 @@ import com.codync.android.core.FamilyRow
 import com.codync.android.core.FileActivity
 import com.codync.android.core.OccupancyPoint
 import com.codync.android.core.SessionContext
+import com.codync.android.core.WorkContext
 import com.codync.android.core.cacheHitLine
 import com.codync.android.core.fill
 import com.codync.android.design.*
-import kotlin.math.max
-import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -122,8 +121,7 @@ import kotlinx.coroutines.CancellationException
     CardSection("This session") {
         row {
             Text(points.joinToString(" · ") { point ->
-                val size = max(point.size, 1)
-                "${min(100, point.used * 100 / size)}%"
+                "${WorkContext(point.used, point.size).percent}%"
             }, style = Type.footnote.monospacedDigit, color = Palette.secondary)
         }
     }

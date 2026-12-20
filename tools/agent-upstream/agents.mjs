@@ -143,7 +143,8 @@ const AGENTS = {
   // that key and endpoint rather than signing in with Google.
   antigravity: ({ url, home }) => {
     put(home, ".gemini/antigravity-acp/settings.json", JSON.stringify({ auth: { type: "gemini-api-key" }, modelProvider: "gemini" }));
-    return { GEMINI_API_KEY: "aimock", GOOGLE_GEMINI_BASE_URL: url };
+    // Gemini CLI is its fallback in `limit-fallback`: on the same key and mock, from the same folder.
+    return AGENTS.gemini({ url, home });
   },
 
   // Gemini CLI on an API key (its settings' auth type), its Gemini client pointed at the mock. Folder trust off: Gemini

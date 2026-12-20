@@ -35,6 +35,10 @@ pub struct Grant {
     pub shell: bool,
     /// See and control this computer's screen; separate from files and shell.
     pub screen: bool,
+    /// Whether `shell`'s commands run in this computer's sandbox: on unless the user turned it off here (always on
+    /// without shell). Grants saved before the switch read as on.
+    #[serde(default)]
+    pub sandbox: Sandbox,
     /// Canonical folders on this computer the file and shell tools stay in.
     #[serde(default)]
     pub folders: Vec<String>,
@@ -50,7 +54,31 @@ pub struct Grant {
     pub at: i64,
 }
 
+/// Whether a grant's commands run in this computer's sandbox (`sandbox::remote_shell`). Off is the user's choice
+/// here, never a bot's: asking for it from another computer waits for Allow ([`super::requests`]).
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Sandbox {
+    #[default]
+    On,
+    Off,
+}
+
+impl Sandbox {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+}
+
 impl Grant {
+    /// Whether its commands run without the sandbox, by the user's choice: shell on, the sandbox turned off.
+    pub fn unsandboxed(&self) -> bool {
+        self.shell && self.sandbox == Sandbox::Off
+    }
+
     /// Grants nothing: kept as no grant at all.
     pub fn is_empty(&self) -> bool {
         !self.files && !self.shell && !self.screen
@@ -111,6 +139,10 @@ pub fn set(hub: &Hub, mut grant: Grant) -> Result<Changed> {
         bail!("a grant names a network, a computer and a bot");
     }
     grant.files |= grant.shell;
+    // The sandbox's switch belongs to shell: without it, the next shell starts sandboxed again.
+    if !grant.shell {
+        grant.sandbox = Sandbox::On;
+    }
     grant.folders = if grant.files { folders(&grant.folders)? } else { Vec::new() };
     if grant.files && grant.folders.is_empty() {
         bail!("files and shell need at least one folder on this computer");
@@ -214,6 +246,32 @@ mod tests {
         let revoked = set(&hub, Grant { files: false, shell: false, ..grant("k1", "lead") }).expect("revoked");
         assert!(revoked.before.is_some() && revoked.after.is_none());
         assert!(!of(&hub, "k1", "lead").expect("back to the computer's").shell);
+    }
+
+    #[test]
+    fn the_sandbox_is_on_unless_turned_off_and_comes_back_without_shell() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let shell = Grant { shell: true, ..grant("k1", "lead") };
+        assert_eq!(set(&hub, shell.clone()).expect("set").after.expect("kept").sandbox, Sandbox::On, "on by default");
+        let off = set(&hub, Grant { sandbox: Sandbox::Off, ..shell }).expect("set").after.expect("kept");
+        assert!(off.unsandboxed());
+        let files_only = Grant { sandbox: Sandbox::Off, ..grant("k1", "lead") };
+        assert_eq!(
+            set(&hub, files_only).expect("set").after.expect("kept").sandbox,
+            Sandbox::On,
+            "no shell, no switch"
+        );
+    }
+
+    #[test]
+    fn grants_saved_before_the_switch_read_with_the_sandbox_on() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let old = r#"[{"network":"home","computerId":"k1","computer":"laptop","bot":"lead","files":true,"shell":true,
+            "screen":false,"folders":["/tmp"],"at":1}]"#;
+        hub.store.kv_set(KV, old).expect("saved");
+        let read = of(&hub, "k1", "lead").expect("read");
+        assert_eq!(read.sandbox, Sandbox::On);
+        assert!(!read.unsandboxed());
     }
 
     #[test]

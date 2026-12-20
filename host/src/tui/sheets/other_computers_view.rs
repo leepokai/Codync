@@ -4,6 +4,8 @@
 use ratatui::style::Style;
 
 use super::{App, Buffer, Rect, centered, frame_box, put, row, theme, window};
+use crate::remote_work::computers::SandboxSupport;
+use crate::remote_work::grants::Sandbox;
 use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{AddFolder, ComputerLine, ComputerPage, ComputerState, Other};
 use crate::tui::md::truncate;
@@ -75,8 +77,13 @@ fn computer_rows(rows: &mut Vec<Shown>, i: usize, other: &Other) {
     }
     let wanted = other.wanted();
     let mark = |on: bool| if on { "✓" } else { "–" };
+    let sandbox = if other.sandbox_switch() {
+        format!("   {} {}", tr("Sandbox"), mark(wanted.sandbox == Sandbox::On))
+    } else {
+        String::new()
+    };
     let toggles = format!(
-        "    {} {}   {} {}   {} {}",
+        "    {} {}   {} {}{sandbox}   {} {}",
         tr("Files"),
         mark(wanted.files),
         tr("Shell"),
@@ -94,6 +101,7 @@ fn computer_rows(rows: &mut Vec<Shown>, i: usize, other: &Other) {
             ),
             t.dim,
         ));
+        sandbox_rows(rows, other);
     }
     if !other.row.computer_use {
         let how = fill(&tr("Set up Computer access on {computer} first."), &[("computer", name)]);
@@ -117,6 +125,39 @@ fn computer_rows(rows: &mut Vec<Shown>, i: usize, other: &Other) {
         };
         let command = if job.command.is_empty() { job.job.as_str() } else { job.command.as_str() };
         rows.push(Shown::line(ComputerLine::Job(i, j), format!("    ▶ {command}"), t.text).right(when, style));
+    }
+}
+
+/// Under Shell: what the sandbox keeps its commands to, what turning it off gives up, or that the computer can't run it.
+fn sandbox_rows(rows: &mut Vec<Shown>, other: &Other) {
+    let t = theme();
+    let name = [("computer", other.name())];
+    let mut say = |text: String, style: Style| rows.push(Shown::text(format!("    {} · {text}", tr("Sandbox")), style));
+    match other.row.sandbox_support {
+        None => {}
+        Some(SandboxSupport::Unsupported) => {
+            say(
+                fill(&tr("{computer} can't run the sandbox: its commands run as its user, without one."), &name),
+                t.amber,
+            );
+        }
+        Some(_) if other.wanted().sandbox == Sandbox::Off => say(
+            fill(
+                &tr(
+                    "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.",
+                ),
+                &name,
+            ),
+            t.amber,
+        ),
+        Some(support) => {
+            let text = "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.";
+            say(fill(&tr(text), &name), t.dim);
+            if support == SandboxSupport::Partial && !other.row.sandbox_gaps.is_empty() {
+                let gaps = [("computer", other.name()), ("reason", other.row.sandbox_gaps.as_str())];
+                say(fill(&tr("Not held on {computer}: {reason}"), &gaps), t.dim);
+            }
+        }
     }
 }
 
@@ -225,6 +266,36 @@ mod tests {
         }
         page.error = Some("vps refused: not allowed".into());
         assert!(shown(&app, &page).contains("vps refused: not allowed"), "the host's words");
+    }
+
+    #[tokio::test]
+    async fn shell_shows_the_sandbox_its_switch_and_what_turning_it_off_gives_up() {
+        let app = app();
+        let mut page = ComputerPage::new("b".into());
+        let shell = json!({"files": true, "shell": true, "screen": false, "folders": ["/srv/app"]});
+        let mut on = row("vps", shell.clone(), Value::Null);
+        on["sandboxSupport"] = "partial".into();
+        on["sandboxGaps"] = "Unix sockets aren't limited".into();
+        let mut off = row(
+            "mini",
+            json!({"files": true, "shell": true, "screen": false, "sandbox": "off", "folders": ["/w"]}),
+            Value::Null,
+        );
+        off["sandboxSupport"] = "full".into();
+        let mut none = row("win", shell, Value::Null);
+        none["sandboxSupport"] = "unsupported".into();
+        page.show(&json!({"inNetwork": true, "computers": [on, off, none]}));
+        let text = shown(&app, &page);
+        for want in [
+            "Shell ✓   Sandbox ✓",
+            "Its commands can change only its folders on vps",
+            "Not held on vps: Unix sockets aren't limited",
+            "Sandbox –",
+            "Off: its commands reach everything mini's user can",
+            "win can't run the sandbox",
+        ] {
+            assert!(text.contains(want), "{want}: {text}");
+        }
     }
 
     #[tokio::test]

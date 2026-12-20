@@ -10,11 +10,18 @@ import { fill } from '../../shared/fill.ts'
 /** Whether a computer can serve remote work, as far as the home computer knows. */
 export type Reach = 'ready' | 'tooOld' | 'away'
 
+/** Whether the bot's commands there run in that computer's sandbox: on unless the user turned it off there. */
+export type Sandbox = 'on' | 'off'
+
+/** Whether that computer can run the sandbox at all (an older one doesn't say, and can't take the switch). */
+export type SandboxSupport = 'full' | 'partial' | 'unsupported'
+
 /** What a computer lets the bot do there, or what the bot asked it for. */
 export interface Allowed {
   files: boolean
   shell: boolean
   screen: boolean
+  sandbox: Sandbox
   folders: string[]
 }
 
@@ -38,6 +45,9 @@ export interface ComputerRow {
   pending: Allowed | null
   /** That computer's screen can be used now (its own Computer access is set up). */
   computerUse: boolean
+  sandboxSupport: SandboxSupport | null
+  /** What its sandbox doesn't hold there, or why it can't run one (the host's words). */
+  sandboxGaps: string
   os: string
   version: string
   /** When it last answered (ms), 0 never. */
@@ -61,6 +71,7 @@ export interface ComputerChange {
   files?: boolean
   shell?: boolean
   screen?: boolean
+  sandbox?: Sandbox
   folders?: string[]
 }
 
@@ -77,6 +88,8 @@ function parseAllowed(raw: unknown): Allowed | null {
     files: a.files === true,
     shell: a.shell === true,
     screen: a.screen === true,
+    // Left out by an older computer, which always sandboxes where it can.
+    sandbox: a.sandbox === 'off' ? 'off' : 'on',
     folders: strings(a.folders),
   }
 }
@@ -99,6 +112,7 @@ function parseJobs(raw: unknown): RemoteJob[] {
 }
 
 const REACHES: Reach[] = ['ready', 'tooOld', 'away']
+const SUPPORTS: SandboxSupport[] = ['full', 'partial', 'unsupported']
 
 /** `botComputers`' answer (also `setBotComputer`'s); a row without a name is left out. */
 export function parseBotComputers(raw: unknown): BotComputers {
@@ -117,6 +131,8 @@ export function parseBotComputers(raw: unknown): BotComputers {
         allowed: parseAllowed(row.allowed),
         pending: parseAllowed(row.pending),
         computerUse: row.computerUse === true,
+        sandboxSupport: SUPPORTS.includes(row.sandboxSupport as SandboxSupport) ? row.sandboxSupport as SandboxSupport : null,
+        sandboxGaps: text(row.sandboxGaps),
         os: text(row.os),
         version: text(row.version),
         answeredAt: number(row.answeredAt),
@@ -168,6 +184,13 @@ export const switchChange = (row: ComputerRow, on: boolean, folders: string[] = 
 
 /** One toggle moved: only that one is sent. Shell turning Files on, and Files off taking Shell along, are the host's. */
 export const toggleChange = (row: ComputerRow, grant: Grant, on: boolean): ComputerChange => ({ computer: row.computer, on: true, [grant]: on })
+
+/** Whether the row shows the Sandbox switch: Shell is on and that computer can run the sandbox and says so. */
+export const hasSandboxSwitch = (row: ComputerRow) =>
+  (shownGrant(row)?.shell ?? false) && (row.sandboxSupport === 'full' || row.sandboxSupport === 'partial')
+
+/** The Sandbox switch moved: off waits for Allow on that computer, back on applies at once (the host decides). */
+export const sandboxChange = (row: ComputerRow, on: boolean): ComputerChange => ({ computer: row.computer, on: true, sandbox: on ? 'on' : 'off' })
 
 /** The folders with `folder` added (once) or taken out, as the whole list the host keeps. */
 export function foldersChange(row: ComputerRow, folder: string, add: boolean): ComputerChange {

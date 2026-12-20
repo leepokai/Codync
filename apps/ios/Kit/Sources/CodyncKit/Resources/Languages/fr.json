@@ -3115,5 +3115,10 @@
   "Folders on {computer}": "Dossiers sur {computer}",
   "No folders on this computer yet.": "Aucun dossier sur cet ordinateur pour l'instant.",
   "Ended": "Terminé",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ ajouter · ↓ choisir un dossier de la liste · → l'ouvrir · esc retour"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ ajouter · ↓ choisir un dossier de la liste · → l'ouvrir · esc retour",
+  "Sandbox": "Bac à sable",
+  "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.": "Ses commandes ne peuvent modifier que ses dossiers sur {computer} ; vos identifiants et les données de Codync restent cachés.",
+  "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.": "Désactivé : ses commandes atteignent tout ce que l'utilisateur de {computer} peut atteindre, données de Codync comprises, donc les limites de dossiers ne tiennent plus.",
+  "{computer} can't run the sandbox: its commands run as its user, without one.": "{computer} ne peut pas exécuter le bac à sable : ses commandes s'exécutent en tant que son utilisateur, sans bac à sable.",
+  "Not held on {computer}: {reason}": "Non couvert sur {computer} : {reason}"
 }

@@ -12,7 +12,7 @@ A computer lets a bot do three things, each switched on its own. All three are o
 | **Shell** | Run commands on that computer as its user, with one of the picked folders as the working folder, and leave long ones running in the background. Turning Shell on turns Files on too. |
 | **Use the computer** | See and control that computer's screen, signed-in apps included. It's separate: it gives no files, and Files gives no screen. |
 
-Files and Shell need at least one folder, up to 32. A folder is a full path on that computer (`/srv/app`, or `C:/Users/me/app` on Windows), and the bot reaches what's inside it only. Codync's own data folder, your credentials (such as SSH keys and cloud logins) and the inside of a `.git` folder stay out of reach, whatever folder you pick.
+Files and Shell need at least one folder, up to 32. A folder is a full path on that computer (`/srv/app`, or `C:/Users/me/app` on Windows), and the bot reaches what's inside it only. Codync's own data folder, your credentials (such as SSH keys and cloud logins) and the inside of a `.git` folder stay out of reach, whatever folder you pick (for its commands, only while the [sandbox](#the-sandbox) is on).
 
 Shell is code running on that computer: give it only to a bot you'd let work there yourself. A bot that reads text on one computer can be talked into acting on the other, so keep secrets out of the folders you pick, and keep the bot's [Permissions](/docs/bots#permissions) as careful as the work needs.
 
@@ -22,7 +22,7 @@ Open the bot's details (click or tap the bot's name at the top of the chat) and 
 
 - **Desktop:** the **Computer** tab, and the bot's **Settings** beside **Use the computer**. Changes apply on that computer at once, not with **Save**.
 - **iPhone and Android:** the **Computer** tab in the bot's details.
-- **Terminal UI:** press `O` on the bot. `Space` turns the selected computer on or off, `f`, `s` and `u` toggle **Files**, **Shell** and **Use the computer**, `a` adds a folder, and `x` removes the selected folder or stops the selected job.
+- **Terminal UI:** press `O` on the bot. `Space` turns the selected computer on or off, `f`, `s` and `u` toggle **Files**, **Shell** and **Use the computer**, `b` toggles **Sandbox**, `a` adds a folder, and `x` removes the selected folder or stops the selected job.
 
 To turn a computer on:
 
@@ -30,7 +30,7 @@ To turn a computer on:
 2. The bot asks for **Files** in that folder. Turn on **Shell** or **Use the computer** too if it needs them; each has a line under it saying what it gives.
 3. Add more folders with **Add folder** (+), and remove one with **Remove folder**.
 
-Asking for more than the bot has (turning a computer on, raising a toggle, adding a folder) waits for someone to allow it on that computer, and the row says "Waiting for Allow on vps". Asking for less (a toggle off, a folder removed) applies at once. Turning the switch off takes back everything the bot had there, and stops its jobs and its hold on that screen.
+Asking for more than the bot has (turning a computer on, raising a toggle, adding a folder, turning **Sandbox** off) waits for someone to allow it on that computer, and the row says "Waiting for Allow on vps". Asking for less (a toggle off, a folder removed, **Sandbox** back on) applies at once. Turning the switch off takes back everything the bot had there, and stops its jobs and its hold on that screen.
 
 **Use the computer** can be turned on only once that computer's own [computer access](/docs/computer-use#set-up-computer-access) is set up; until then it reads "Set up Computer access on vps first".
 
@@ -46,7 +46,7 @@ A request lands as a card in the chat of that computer's [lead bot](/docs/bots#y
 - A card waits up to a day. A new request from the same bot replaces the one waiting, and at most 20 wait at once.
 - That computer keeps a list of what each grant was used for (time, computer, bot, the file or command, and how it went) for 30 days. It stays on that computer and isn't sent anywhere.
 
-On the other computer's terminal you can also do it by hand: `codync-host network grants` lists what other computers' bots may do there, `codync-host network grants set <computer> <bot> --files --shell --screen --folder <path>` sets a grant (with no flags it takes it back), and `codync-host network grants activity` shows what they did. A computer removed from the network loses its grants at once.
+On the other computer's terminal you can also do it by hand: `codync-host network grants` lists what other computers' bots may do there, `codync-host network grants set <computer> <bot> --files --shell --screen --folder <path>` sets a grant (with no flags it takes it back; add `--no-sandbox` to run its commands without the sandbox), and `codync-host network grants activity` shows what they did. A computer removed from the network loses its grants at once.
 
 ## Files and commands there
 
@@ -59,7 +59,14 @@ The bot works there through tools of its own, named for the other computer, and 
 
 ### The sandbox
 
-Commands run there inside Codync's sandbox wherever that computer can run it: the system is read-only, only the folders you picked are writable, Git's hooks and settings are locked, secrets in the environment are dropped, and Codync's data and your credentials are hidden. The network stays on. A computer that can't run the sandbox (for example Windows before 11 24H2, see [when plan mode isn't available](/docs/conversations#when-plan-mode-isnt-available)) runs the command as it is, as its user.
+Commands run there inside Codync's sandbox wherever that computer can run it: the system is read-only, only the folders you picked are writable, Git's hooks and settings are locked, secrets in the environment are dropped, and Codync's data and your credentials are hidden. The network stays on. A computer that can't run the sandbox (for example Windows before 11 24H2, see [when plan mode isn't available](/docs/conversations#when-plan-mode-isnt-available)) runs the command as it is, as its user, and the row says so under **Shell**.
+
+The sandbox is on for every bot. With **Shell** on, a **Sandbox** switch under it lets you turn it off for that bot on that computer, for work that needs what the sandbox hides (a tool's own sign-in, a system-wide install). Think twice: without it, the bot's commands reach everything that computer's user can, your credentials and Codync's own data included, so the folders you picked and the other switches no longer limit that bot there.
+
+- Turning it off from the bot's home computer waits for **Allow** on that computer, like any other request; the card says "no sandbox". Turning it back on applies at once.
+- Commands already running keep how they started. Turning the sandbox back on stops the ones that run without it.
+- Each change is in that computer's activity list, and turning **Shell** off turns the sandbox back on for next time.
+- Where the sandbox there leaves some gaps, they're listed under the switch. A computer whose Codync doesn't have the switch yet shows none: its commands always run in the sandbox where it can.
 
 ## Threads in a folder there
 
@@ -84,5 +91,5 @@ With **Use the computer** on, the bot gets that computer's own computer-use tool
 - **No saved logins there.** Your [saved sign-ins](/docs/computer-use#saved-sign-ins) stay on the bot's home computer: the bot can't type one on another computer.
 - **A `.mcp.json` in a folder there is never run.**
 - **Ports aren't forwarded.** A dev server the bot starts there listens on that computer; your home computer and phone don't reach it through Codync.
-- **Commands are sandboxed only where that computer can run the sandbox** ([the sandbox](#the-sandbox)).
+- **Commands are sandboxed only where that computer can run the sandbox**, and not for a bot you turned it off for ([the sandbox](#the-sandbox)).
 - Both computers have to be in the same network and online; one that's away shows "Away since" and its time.

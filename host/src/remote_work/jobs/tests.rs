@@ -199,3 +199,46 @@ async fn a_command_whose_grant_changed_while_it_started_doesnt_run() {
     assert!(started.is_err(), "a command started under a grant that changed");
     assert_eq!(jobs(&here)["jobs"], json!([]), "nothing left running under the old grant");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_sandbox_turned_off_runs_bare_and_back_on_stops_only_those_jobs() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let dir = folder();
+    let here = owner();
+    let granted = |sandbox: Sandbox| Grant {
+        network: "n".into(),
+        computer_id: here.computer_id.clone(),
+        computer: "laptop".into(),
+        bot: here.bot.clone(),
+        sandbox,
+        ..grant(&dir)
+    };
+    let args = json!({"command": "sleep 30", "cwd": dir, "background": true});
+    // The test binary can't run the sandbox: a job of a grant that keeps it on runs as it is (`Unavailable`), and
+    // stays when the switch moves.
+    grants::set(&hub, granted(Sandbox::On)).expect("granted");
+    let kept_id = id();
+    let kept = answered(bash(&as_served(&hub, &here), here.clone(), &kept_id, &args, std::future::pending()).await);
+    assert_eq!(kept["sandboxed"], false);
+    grants::set(&hub, granted(Sandbox::Off)).expect("turned off");
+    recheck(&hub, &here.computer_id);
+    let bare_id = id();
+    answered(bash(&as_served(&hub, &here), here.clone(), &bare_id, &args, std::future::pending()).await);
+    let isolation_of = |job_id: &str| JOBS.locked().get(job_id).map(|j| j.isolation);
+    assert_eq!(isolation_of(&bare_id), Some(Isolation::Off), "runs without the sandbox");
+    assert_eq!(isolation_of(&kept_id), Some(Isolation::Unavailable), "a job keeps how it started");
+
+    grants::set(&hub, granted(Sandbox::On)).expect("back on");
+    recheck(&hub, &here.computer_id);
+    let listed: Vec<Value> = jobs(&here)["jobs"].as_array().cloned().unwrap_or_default();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0]["job"], kept_id.as_str(), "the bare job stopped, the other runs on");
+    job(&here, &json!({"id": kept_id, "action": "stop"})).await.expect("stopped");
+}
+
+#[test]
+fn a_grant_with_the_sandbox_off_runs_bare_whatever_this_computer_supports() {
+    assert_eq!(isolation(Sandbox::Off), Isolation::Off);
+    assert_ne!(isolation(Sandbox::On), Isolation::Off);
+}

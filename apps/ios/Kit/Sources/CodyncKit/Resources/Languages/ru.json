@@ -3115,5 +3115,10 @@
   "Folders on {computer}": "Папки на {computer}",
   "No folders on this computer yet.": "На этом компьютере пока нет папок.",
   "Ended": "Завершено",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ добавить · ↓ выбрать папку из списка · → открыть · esc назад"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ добавить · ↓ выбрать папку из списка · → открыть · esc назад",
+  "Sandbox": "Песочница",
+  "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.": "Его команды могут менять только его папки на {computer}; ваши учётные данные и данные Codync скрыты.",
+  "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.": "Выключено: его команды достают до всего, что доступно пользователю {computer}, включая данные Codync, поэтому ограничения по папкам больше не действуют.",
+  "{computer} can't run the sandbox: its commands run as its user, without one.": "{computer} не может запустить песочницу: его команды выполняются от имени пользователя без неё.",
+  "Not held on {computer}: {reason}": "Не защищено на {computer}: {reason}"
 }

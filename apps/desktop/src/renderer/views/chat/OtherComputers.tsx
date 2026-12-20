@@ -7,8 +7,8 @@ import { Dialog, DialogField } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import {
-  canChange, foldersChange, isOn, rowState, rowStatus, shownGrant, switchChange, toggleChange, typedFolder,
-  type ComputerRow, type Grant,
+  canChange, foldersChange, hasSandboxSwitch, isOn, rowState, rowStatus, sandboxChange, shownGrant, switchChange,
+  toggleChange, typedFolder, type ComputerRow, type Grant,
 } from '../../lib/bot-computers'
 import { useTr } from '../../lib/use-language'
 import type { BotComputersModel } from '../../store/bot-computers'
@@ -138,6 +138,7 @@ function Grants({ model, row, ready, askFolder }: { model: BotComputersModel; ro
     <VStack gap={0} className="other-computer-grants">
       <GrantRow label="Files" detail={fill(tr('Reads and changes files in its folders on {computer}.'), name)} on={grant?.files ?? false} disabled={!ready} set={(on) => set('files', on)} />
       <GrantRow label="Shell" detail={fill(tr('Runs commands on {computer} as its user.'), name)} on={grant?.shell ?? false} disabled={!ready} set={(on) => set('shell', on)} />
+      <SandboxRow model={model} row={row} ready={ready} />
       <GrantRow
         label="Use the computer"
         detail={row.computerUse ? fill(tr("Sees and controls {computer}'s screen, signed-in apps included."), name) : fill(tr('Set up Computer access on {computer} first.'), name)}
@@ -172,6 +173,35 @@ function Grants({ model, row, ready, askFolder }: { model: BotComputersModel; ro
         </VStack>
       </Reveal>
     </VStack>
+  )
+}
+
+/** Under Shell: the Sandbox switch with what it keeps the commands to, or what turning it off gives up; or that the
+ * computer can't run one. Nothing from an older computer, which ignores the switch. */
+function SandboxRow({ model, row, ready }: { model: BotComputersModel; row: ComputerRow; ready: boolean }) {
+  const tr = useTr()
+  const grant = shownGrant(row)
+  const name = { computer: row.computer }
+  const unsupported = (grant?.shell ?? false) && row.sandboxSupport === 'unsupported'
+  const on = grant?.sandbox !== 'off'
+  const detail = on
+    ? tr("Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.")
+    : tr("Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.")
+  const gaps = row.sandboxSupport === 'partial' && on && row.sandboxGaps ? fill(tr('Not held on {computer}: {reason}'), { ...name, reason: row.sandboxGaps }) : ''
+  return (
+    <>
+      <Reveal show={hasSandboxSwitch(row)}>
+        <VStack gap={0}>
+          <GrantRow label="Sandbox" detail={fill(detail, name)} on={on} disabled={!ready} set={(value) => void model.change(sandboxChange(row, value))} />
+          <Reveal show={gaps !== ''}>
+            <Text as="div" size="caption" tone="secondary" className="other-computer-line">{gaps}</Text>
+          </Reveal>
+        </VStack>
+      </Reveal>
+      <Reveal show={unsupported}>
+        <Text as="div" size="caption" tone="attention" className="other-computer-line">{fill(tr("{computer} can't run the sandbox: its commands run as its user, without one."), name)}</Text>
+      </Reveal>
+    </>
   )
 }
 

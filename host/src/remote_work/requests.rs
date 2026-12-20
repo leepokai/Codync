@@ -39,7 +39,7 @@ pub fn request(
 ) -> Result<Value> {
     let wanted: Allowed =
         serde_json::from_value(args.clone()).context("a request names files, shell, screen, folders")?;
-    let wanted = Allowed { files: wanted.files || wanted.shell, ..wanted };
+    let wanted = wanted.normal();
     if wanted.named().is_empty() {
         bail!("a request asks for at least one of files, shell, screen");
     }
@@ -53,7 +53,8 @@ pub fn request(
             actions::withdraw(hub, row, "asked again");
         }
         let payload = json!({"network": network, "computerId": computer_id, "computer": computer, "bot": bot,
-            "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen, "folders": wanted.folders});
+            "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen, "sandbox": wanted.sandbox,
+            "folders": wanted.folders});
         // Asking for no more than it has (a toggle lowered, a folder dropped) needs nobody's Allow: it only takes away.
         if grants::of(hub, computer_id, bot).is_some_and(|g| within(&wanted, &g)) {
             execute(hub, &payload)?;
@@ -68,7 +69,7 @@ pub fn request(
         let ask = actions::Ask {
             kind: Kind::RemoteGrant,
             payload,
-            title: format!("{bot} on {computer} asks to use this computer: {}", wanted.named().join(", ")),
+            title: format!("{bot} on {computer} asks to use this computer: {}", asked(&wanted).join(", ")),
             detail: detail(&wanted, computer),
             gate: Gate::Always,
             deadline: tokio::time::Instant::now() + WAITS,
@@ -85,7 +86,17 @@ pub fn request(
     Ok(json!({"pending": true}))
 }
 
-/// Whether `wanted` gives nothing `grant` doesn't: no toggle it lacks, every folder inside one of its folders.
+/// What the card's title names: the grants, and the sandbox turned off.
+fn asked(wanted: &Allowed) -> Vec<&'static str> {
+    let mut named = wanted.named();
+    if wanted.unsandboxed() {
+        named.push("no sandbox");
+    }
+    named
+}
+
+/// Whether `wanted` gives nothing `grant` doesn't: no toggle it lacks, every folder inside one of its folders, and no
+/// sandbox taken away (turning it off is more, never less).
 fn within(wanted: &Allowed, grant: &Grant) -> bool {
     let inside = |folder: &String| {
         let real = super::paths::real(std::path::Path::new(folder));
@@ -94,6 +105,7 @@ fn within(wanted: &Allowed, grant: &Grant) -> bool {
     (!wanted.files || grant.files)
         && (!wanted.shell || grant.shell)
         && (!wanted.screen || grant.screen)
+        && (!wanted.unsandboxed() || grant.unsandboxed())
         && wanted.folders.iter().all(inside)
 }
 
@@ -105,6 +117,14 @@ fn detail(wanted: &Allowed, computer: &str) -> String {
     }
     if wanted.shell {
         lines.push(format!("Shell: runs commands on this computer as you, from {computer}, in those folders."));
+    }
+    if wanted.unsandboxed() {
+        lines.push(
+            "No sandbox: its commands reach everything you can on this computer, not only those folders: your \
+             credentials, secrets in the environment, Git hooks, and Codync's own data, with which it could give itself \
+             more."
+                .to_owned(),
+        );
     }
     if wanted.screen {
         lines.push("Use the computer: sees and controls this screen, signed-in apps included.".to_owned());
@@ -137,6 +157,7 @@ pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
         files: wanted.files || wanted.shell,
         shell: wanted.shell,
         screen: wanted.screen,
+        sandbox: wanted.sandbox,
         folders: wanted.folders,
         made: Vec::new(),
         generation: 0,
@@ -150,6 +171,7 @@ pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::remote_work::grants::Sandbox;
 
     #[tokio::test]
     async fn a_second_quick_request_replaces_the_first_before_either_card_is_up() {
@@ -178,9 +200,46 @@ mod tests {
 
     #[test]
     fn a_card_says_what_each_grant_gives() {
-        let wanted = Allowed { files: true, shell: true, screen: false, folders: vec!["/srv/app".into()] };
+        let wanted = Allowed { files: true, shell: true, folders: vec!["/srv/app".into()], ..Allowed::default() };
         let text = detail(&wanted, "laptop");
         assert!(text.contains("/srv/app") && text.contains("runs commands") && !text.contains("controls this screen"));
+        assert!(!text.contains("No sandbox"));
+        let bare = Allowed { sandbox: Sandbox::Off, ..wanted };
+        assert!(detail(&bare, "laptop").contains("No sandbox: its commands reach everything you can"));
+        assert_eq!(asked(&bare), ["files", "shell", "no sandbox"]);
+    }
+
+    #[tokio::test]
+    async fn turning_the_sandbox_off_from_another_computer_waits_for_allow_and_on_applies_at_once() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let lead: crate::store::BotConfig = serde_json::from_value(json!({
+            "id": "5f0c7a52-0000-4000-8000-0000000000ab", "name": "Lead", "backend": "claude", "cwd": "/tmp", "lead": true,
+        }))
+        .expect("a bot");
+        hub.store.save_bot(&lead).expect("saved");
+        let folder = dunce::canonicalize(std::env::temp_dir()).expect("temp").to_string_lossy().into_owned();
+        let shell = Grant {
+            network: "n".into(),
+            computer_id: "k1".into(),
+            computer: "laptop".into(),
+            bot: "coder".into(),
+            files: true,
+            shell: true,
+            folders: vec![folder.clone()],
+            ..Grant::default()
+        };
+        grants::set(&hub, shell.clone()).expect("granted");
+        let ask = |sandbox: &str| {
+            let args = json!({"files": true, "shell": true, "screen": false, "sandbox": sandbox, "folders": [folder]});
+            request(&hub, "n", "k1", "laptop", "coder", &args)
+        };
+        assert_eq!(ask("off").expect("asked"), json!({"pending": true}), "the bot's own computer can't turn it off");
+        assert_eq!(grants::of(&hub, "k1", "coder").expect("kept").sandbox, Sandbox::On);
+        assert_eq!(waiting_for(&hub, "k1", "coder").map(|w| w.sandbox), Some(Sandbox::Off));
+
+        grants::set(&hub, Grant { sandbox: Sandbox::Off, ..shell }).expect("turned off here");
+        assert_eq!(ask("on").expect("asked"), json!({"granted": true}), "back on only takes away");
+        assert_eq!(grants::of(&hub, "k1", "coder").expect("kept").sandbox, Sandbox::On);
     }
 
     #[test]
@@ -190,6 +249,16 @@ mod tests {
         let root = dunce::canonicalize(&dir).expect("real");
         let grant =
             Grant { files: true, shell: true, folders: vec![root.to_string_lossy().into_owned()], ..Grant::default() };
+        let shell = Allowed {
+            files: true,
+            shell: true,
+            folders: vec![root.join("sub").to_string_lossy().into_owned()],
+            ..Allowed::default()
+        };
+        assert!(within(&shell, &grant), "shell in the sandbox it has");
+        assert!(!within(&Allowed { sandbox: Sandbox::Off, ..shell.clone() }, &grant), "the sandbox turned off");
+        let bare = Grant { sandbox: Sandbox::Off, ..grant.clone() };
+        assert!(within(&shell, &bare), "the sandbox back on");
         let sub = root.join("sub").to_string_lossy().into_owned();
         let less = Allowed { files: true, folders: vec![sub], ..Allowed::default() };
         assert!(within(&less, &grant));

@@ -4,7 +4,8 @@ import { BotComputersModel, ComputerWatch, type RemoteComputerCalls } from './bo
 import type { BotComputers, ComputerChange } from '../lib/bot-computers.ts'
 
 const view = (computer = 'vps'): BotComputers => ({ inNetwork: true, computers: [{
-  computer, computerId: 'c1', online: true, reach: 'ready', allowed: null, pending: null, computerUse: false, os: '', version: '', answeredAt: 0, jobs: [],
+  computer, computerId: 'c1', online: true, reach: 'ready', allowed: null, pending: null, computerUse: false, sandboxSupport: 'full', sandboxGaps: '', os: '', version: '',
+  answeredAt: 0, jobs: [],
 }] })
 
 /** A host's answers, each call settled by the test. */

@@ -63,6 +63,15 @@ for all its bots, and what it gives:
 | `shell` | running commands with a granted folder as the working directory, as this computer's user | files |
 | `screen` | seeing and controlling this computer's screen | — (separate) |
 
+With `shell`, the grant also keeps whether its commands run in this computer's sandbox (`sandbox`: `on`, the default
+for every new grant and for grants saved before the switch existed, or `off`). Off is the user's choice here, a
+security downgrade: an unsandboxed command reaches everything this computer's user can, Codync's data folder (its
+token, the saved grants) and the credentials included, so the folder limits and the other toggles no longer hold that
+bot. Without `shell` the switch goes back to on. Turning it off or back on is kept in the activity list (op
+`sandbox`, `off` / `on`) and counted (`remote_sandbox_changed`). Where this computer can't run the sandbox
+(`Unsupported`, Windows before 11 24H2) commands run as they are whatever the switch says; where it is `Partial` the
+gaps are shown under the switch.
+
 - Folders are checked when set: full paths of folders that exist here, kept canonical (symlinks followed), at most 32.
   Files and shell need at least one.
 - A computer that leaves the network loses its grants here at once (`remote_work::prune` on every roster change,
@@ -73,12 +82,13 @@ for all its bots, and what it gives:
 
 Methods (any device that reaches this computer, a paired phone included; never a bot's sandboxed token):
 `remoteGrants` (every grant, with its computer's name now and whether it is online), `setRemoteGrants {network?,
-computer, bot, files, shell, screen, folders}` (all off revokes), `remoteActivity {computerId?, bot?, limit?}`;
+computer, bot, files, shell, screen, sandbox?, folders}` (all off revokes; `sandbox: "off"` turns the sandbox off, left
+out it is on), `remoteActivity {computerId?, bot?, limit?}`;
 and on the home side `remoteGrantsThere {network?, computer, bot}`, which asks that computer now (`computer` may also
 be `name.network`).
 
-The terminal: `codync-host network grants` lists them, `grants set <computer> <bot> --files --shell --screen --folder
-<path>` sets one (no flags revokes), `grants ask <computer> <bot>` asks another computer what it lets this one's bot
+The terminal: `codync-host network grants` lists them, `grants set <computer> <bot> --files --shell --screen
+[--no-sandbox] --folder <path>` sets one (no flags revokes), `grants ask <computer> <bot>` asks another computer what it lets this one's bot
 do, `grants activity` shows what other computers' bots did here.
 
 ## The `remote` tools
@@ -100,12 +110,15 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
   start, outside any sandbox). A copy writes each file to its own partial file beside it, never through a link. `remote_read` numbers lines (2,000 from an offset, 256 KiB), sends images (scaled to
   1,568 px), describes binaries; `remote_write` at most 1 MiB, keeping the file's mode; `remote_glob` and
   `remote_grep` follow `.gitignore` and skip `.git`.
-- **Commands** (`remote_bash`): run on that computer in a granted folder, as its user, **always in the sandbox** where
-  that computer has one (`sandbox::remote_shell`: the system read-only, the granted folders writable, git's hooks and
-  config locked, secrets in the environment dropped, Codync's data and the credentials hidden, network on). Output
+- **Commands** (`remote_bash`): run on that computer in a granted folder, as its user, **in the sandbox** where that
+  computer has one, unless the user turned the grant's sandbox off there ([the grant](#the-grant);
+  `sandbox::remote_shell`: the system read-only, the granted folders writable, git's hooks and config locked, secrets
+  in the environment dropped, Codync's data and the credentials hidden, network on). Each job keeps how it started
+  (`jobs::Isolation`: sandboxed, unavailable here, or off by the user's choice). Output
   over 30 000 characters keeps its first and last 15 000. Past its `timeout` (2 min by default, at most 10) or with
   `background`, the command goes on as a **job** the bot reads and stops with `remote_job`; a job nobody read for a day
-  stops, and every job of a bot stops when its grant loses shell or any folder the job's sandbox was started with.
+  stops, and every job of a bot stops when its grant loses shell or any folder the job's sandbox was started with,
+  and every job it started with the sandbox off stops when the sandbox is turned back on.
   Cancelling the tool stops the command; a lost connection leaves it running as a job.
 - **Copy** (`remote_copy`): a file or folder between this computer and another, or two others, in 160 KiB pieces (at
   most 2 GiB and 20 000 files a copy, 30 minutes); written beside the target and renamed into place when whole.
@@ -114,7 +127,8 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
 
 Every session's instructions carry the same paragraph naming the remote tools (`remote_work::notice::brief`). What
 the computers let this bot do reaches it only as a note at the start of the next turn after it changed: a
-`<warm_patch kind="computers">` listing each computer, its grants and folders, and what changed (`notice::due`, kept
+`<warm_patch kind="computers">` listing each computer, its grants and folders (and, while it is off, that its
+commands run without the sandbox), and what changed (`notice::due`, kept
 per session as told; told again after a compaction). Nothing is said until some computer grants something. The home computer
 keeps what each computer allows (asked by `remote_computers`, `botComputers` and every tool call), and a computer
 whose user changes a grant tells the bot's home at once (`granted`, from `remote_work::grant_changed`), which asks it
@@ -127,19 +141,20 @@ fold what the warm patches said into the instructions; until it is built, they s
 ## Asking for a grant
 
 A device that doesn't reach the remote computer (the bot's Computer tab on the home computer, `setBotComputer`) asks
-it with a `request` call. Asking for no more than the bot has (a toggle lowered, a folder dropped) applies at once;
-anything more becomes an **Allow card** in the chat of that computer's lead bot (a stored action of kind
+it with a `request` call. Asking for no more than the bot has (a toggle lowered, a folder dropped, the sandbox turned back on) applies at
+once; anything more, the sandbox turned off included, becomes an **Allow card** in the chat of that computer's lead bot (a stored action of kind
 `remoteGrant`, so every client shows it and it survives a restart): "lead on laptop asks to use this computer: files,
-shell", with what each grant gives. It waits up to a day; a new request from the same bot replaces the old one; at
+shell", with what each grant gives (with the sandbox off, "no sandbox" and what that lets its commands reach). It waits up to a day; a new request from the same bot replaces the old one; at
 most 20 wait at once (a request is saved before it answers, so two quick ones never both wait). Nothing is granted
 until someone allows it there: a computer never grants itself.
 
 ## The bot's other computers
 
 Methods on the home computer, for the bot's Computer tab on every client (`remote_work/bot_computers.rs`):
-`botComputers {botId}` (`{inNetwork, computers: [{computer, online, reach, allowed, pending, computerUse, os, version,
-jobs}]}`, asked of each computer now, `reach` `ready` / `tooOld` / `away`), `setBotComputer {botId, computer, on,
-files?, shell?, screen?, folders?}` (keeps what it doesn't name; off, or every toggle off, revokes), `stopRemoteWork
+`botComputers {botId}` (`{inNetwork, computers: [{computer, online, reach, allowed, pending, computerUse,
+sandboxSupport, sandboxGaps, os, version, jobs}]}`, `allowed` and `pending` with `sandbox`, `sandboxSupport` `full` /
+`partial` / `unsupported` or missing from a computer too old to take the switch, asked of each computer now, `reach` `ready` / `tooOld` / `away`), `setBotComputer {botId, computer, on,
+files?, shell?, screen?, sandbox?, folders?}` (keeps what it doesn't name; off, or every toggle off, revokes), `stopRemoteWork
 {botId, computer, id}`, `remoteBrowse {botId, computer, path?}`. The answers are kept per bot (kv
 `bot_computers.<bot>`) to list a computer that's away, and a `botComputers` event tells open clients when a row
 changed.
@@ -194,7 +209,11 @@ bot's own computer). It works only while that computer reports `computerUse` (it
   finished, the answer of a call that changed something (write, edit, put, bash, revoke, worktree) is kept 10 minutes
   (`KEEP_ANSWER`) and a retry gets it back without doing it again.
 
+- **A client that doesn't know the sandbox switch turns it back on**: `setRemoteGrants` and a request without `sandbox`
+  read as on (the safe side), so an older app or home host that changes another toggle there also stops the jobs
+  started without the sandbox. Only computers that answer `sandboxSupport` get the switch.
+
 ## Analytics
 
-`remote_call`, `remote_call_served`, `remote_grant_changed`, `remote_path_mixed`, `bot_computer_changed`,
+`remote_call`, `remote_call_served`, `remote_grant_changed`, `remote_sandbox_changed`, `remote_path_mixed`, `bot_computer_changed`,
 `remote_folder_used`: [analytics events](../reference/analytics-events.md). Never a path, a command or a name.

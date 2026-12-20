@@ -167,15 +167,35 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
         let held = hub.ceilings.access(&side);
         hub.unsettled.locked().insert(side, Said { text: said.map(str::to_owned), held, hops, report });
     }
+    settle(hub, &talk);
+}
+
+/// A thread finished without a report turn to bring its bot back to the conversation. Its bot's last reply there
+/// may have been waiting for this, as when a worktree check delivered an earlier report during cancellation.
+pub(crate) fn thread_ended(hub: &Hub, bot: &str, thread: &str) {
+    if hub.routines.stopping() || hub.unsettled.locked().is_empty() {
+        return;
+    }
+    for id in conversation::of(&hub.store, thread) {
+        if let Some(talk) = conversation::get(&hub.store, &id)
+            && talk.members.iter().any(|member| member == bot)
+        {
+            settle(hub, &talk);
+        }
+    }
+}
+
+fn settle(hub: &Hub, talk: &BotConfig) {
+    let group = &talk.id;
     for member in &talk.members {
         let side = chats::id(group, member);
-        if !hub.unsettled.locked().contains_key(&side) || !settled(hub, &talk, member) {
+        if !hub.unsettled.locked().contains_key(&side) || !settled(hub, talk, member) {
             continue;
         }
         // Let go before the conclusion goes home, which may take a box's lock.
         let said = hub.unsettled.locked().remove(&side);
         if let Some(said) = said {
-            conclude(hub, &talk, member, &said);
+            conclude(hub, talk, member, &said);
         }
     }
 }

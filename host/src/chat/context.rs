@@ -137,6 +137,9 @@ pub struct Snapshot {
     /// True from the session's creation until a prompt that carried its instructions has reached the agent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unprompted: bool,
+    /// This opening was rendered by a rebase, even if the agent did not report a compaction.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rebased: bool,
     /// The paragraphs `system` predates that the session has since been told once: a re-render starts the list
     /// over, as its instructions hold them all, and so does a compaction, which may have dropped them.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "missing::known")]
@@ -181,6 +184,7 @@ impl Snapshot {
             skills_uncertain: false,
             memory,
             unprompted: true,
+            rebased: false,
             told: Vec::new(),
             applied: false,
             stale: false,
@@ -189,6 +193,11 @@ impl Snapshot {
 
     pub fn needs_resend(&self) -> bool {
         self.announced_epoch.is_some_and(|announced| announced < self.epoch)
+    }
+
+    /// Whether the profile should replace earlier instructions, not merely retry the first prompt.
+    pub(crate) fn after_summary(&self) -> bool {
+        self.rebased || self.epoch > 0
     }
 
     /// Skill text sent in the opening, which a standard ACP reopen can replace without changing `system`.
@@ -385,6 +394,7 @@ pub fn rebase(store: &Store, cfg: &BotConfig, session: &str) -> Result<Snapshot>
     let memory = crate::chat::memory::current_revision(store, owner);
     let (system, identity) = render_with_identity(store, cfg);
     let mut s = Snapshot::opening(session, epoch(store, owner, session), system, identity, memory);
+    s.rebased = true;
     let snapshot_key = key(owner, session);
     store.with_immediate(|tx| {
         if let Some(old) = read_snapshot(tx, &snapshot_key)?.filter(|old| old.session == session) {
@@ -2029,11 +2039,13 @@ mod tests {
         let mut a = cfg("Fixer", "Fix bugs");
         let (system, identity) = render_with_identity(&store, &a);
         let first = adopt(&store, &a, "s1", system, identity, String::new()).expect("adopt");
+        assert!(!first.after_summary());
         mark_prompted(&store, &a.id, &first).expect("mark");
         a.description = "Ships releases".into();
         let rebased = rebase(&store, &a, "s1").expect("rebase");
         let back = resolve(&store, &a, "s1", true).expect("resolve");
         assert!(back.unprompted && back.system.contains("Ships releases"), "survives a restart");
+        assert!(back.after_summary(), "a rebase replaces the profile even without a compaction update");
         mark_prompted(&store, &a.id, &rebased).expect("mark");
         assert!(!resolve(&store, &a, "s1", true).expect("resolve").unprompted);
     }

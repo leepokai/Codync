@@ -116,7 +116,7 @@ impl Actor {
                 self.announce = Some((snapshot.clone(), snapshot.announced.clone()));
             }
             let mut profile = Element::new(Tag::BotProfile);
-            if resend || self.conversation(sid).last_turn != 0 {
+            if snapshot.after_summary() {
                 profile = profile.ours(intro);
             }
             prompt = format!("{}\n\n{prompt}", profile.rendered(&snapshot.system));
@@ -262,6 +262,7 @@ impl Actor {
         // Drop any idle actor row before async session/mode setup begins, so a crash mid-setup stops the agent instead
         // of adopting a stale idle row.
         self.forget_row();
+        let compact_session = self.compacting.as_ref().and(self.session_id.as_ref()).cloned();
         let raw_prompt = std::mem::take(&mut self.raw_prompt);
         if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
             self.turn_carried = Some(self.entries_hold(entry_ids));
@@ -344,8 +345,9 @@ impl Actor {
             self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
             self.sync_fast_mode(&sid).await;
         }
-        if (hidden || self.compacting.is_some()) && self.session_fresh {
-            // A new session must never silently repeat an interrupted turn, and has nothing to compact.
+        let replaced_compact_session = self.compacting.is_some() && self.turn_session != compact_session;
+        // A hidden turn cannot start a conversation. Manual compaction can use its original session without an opening.
+        if (hidden && self.session_fresh) || replaced_compact_session {
             self.rebase_dropped(analytics::CompactionFailure::FreshSession);
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             self.turn = None;

@@ -729,6 +729,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, turn: Option<
     match ended {
         Ok(Some(over)) => close(hub, bot, over, next),
         Ok(None) => {
+            crate::chat::team::conclusion::thread_ended(hub, bot, &cfg.id);
             next(hub);
         }
         Err(error) => {
@@ -1164,6 +1165,11 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
     let agent = thread.as_ref().map(|thread| thread.config.backend.as_str());
     analytics::capture(hub, Event::WorkFinished, finished_properties(task, agent));
     deliver(hub, bot, task);
+    if task.report.is_none()
+        && let Some(thread) = &task.thread
+    {
+        crate::chat::team::conclusion::thread_ended(hub, bot, thread);
+    }
     // Started from a group with no report for its bot to tell the room: the room still sees it end.
     if let (Some(group), Some(line), None) =
         (task.chat.group(), crate::chat::group::work::line_of(task.status), &task.report)

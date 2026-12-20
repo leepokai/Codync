@@ -3814,7 +3814,10 @@ async fn a_first_message_agent_recovers_an_opening_lost_before_compaction() {
                 stored(&format!("context.epoch.{bot}.{session}")),
                 Some(format!("{session}\t1\tnative-compaction"))
             );
-            assert!(stored(&snapshot_key).is_none(), "the native command skipped the opening");
+            let rebased = wait("the rebased opening to be saved", async || stored(&snapshot_key)).await;
+            let rebased: Value = serde_json::from_str(&rebased).unwrap();
+            assert_eq!(rebased["epoch"], 1);
+            assert_eq!(rebased["unprompted"], true, "the native command did not deliver the opening");
         }
         send("refuse the missing opening FAIL_SKILL_PROMPT").await;
         entry(&host, &bot, "the failed recovery prompt", |e| {
@@ -3840,7 +3843,10 @@ async fn a_first_message_agent_recovers_an_opening_lost_before_compaction() {
         assert_eq!(copies, if compacted { [1, 1, 0] } else { [0, 0, 0] });
         assert_eq!(profile(&rounds[0]), profile(&rounds[1]));
         if compacted {
-            assert!(profile(&rounds[1]).unwrap().contains("Title: Mika"));
+            assert_eq!(host.log(&bot, "loads.jsonl").first(), Some(&json!({"session": session})));
+            assert_ne!(prompts[0]["pid"], rounds[0]["pid"], "the rebase restarted the agent");
+            let opening = profile(&rounds[1]).unwrap();
+            assert!(opening.contains("Your context was summarized") && opening.contains("Title: Mika"), "{opening}");
         }
     }
 }
@@ -4139,7 +4145,7 @@ async fn settle_worktree_and_stop(first: ReleaseFirst) {
     let [initial] = task_prompts_in(folder, title).try_into().unwrap();
     let session = initial["session"].as_str().unwrap();
 
-    // Let only the dispatch publish a bot event while the first report waits in the parent's queue.
+    // Hold the parent chat while the report's side session is free to answer in the thread's conversation.
     host.call("send", json!({"botId": bot, "text": "ADD Hold reporting|Hold the parent turn|hold"})).await;
     task(&host, &bot, "Hold reporting", "waiting").await;
     assert_eq!(row(&host, &bot).await["status"], "working");
@@ -4193,7 +4199,17 @@ async fn settle_worktree_and_stop(first: ReleaseFirst) {
     };
     let turn_settled = match first {
         ReleaseFirst::Worktree => {
+            let conversation = conversation_of(&host, &done).await;
             finish_check().await;
+            reply(&host, &conversation, &format!("Relayed: Report {title}:")).await;
+            wait("the report's side turn to end while cancellation is held", async || {
+                (row(&host, &conversation).await["status"] == "idle").then_some(())
+            })
+            .await;
+            assert!(
+                !history(&host, &bot).await.iter().any(|e| e["data"]["conclusion"]["conversation"] == conversation),
+                "the report must wait for the thread to finish"
+            );
             finish_cancel().await
         }
         ReleaseFirst::Cancel => {

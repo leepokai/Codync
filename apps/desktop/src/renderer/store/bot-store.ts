@@ -15,6 +15,7 @@ import {
   type ReplyQuote,
   type SandboxChange,
   normalizeScreen,
+  sandboxWhileSaving,
   type ScreenState,
   type SharedFile,
   type Usage,
@@ -836,10 +837,8 @@ export class BotStore extends BotSync {
 
   /** The bot's Sandbox setting, saved at once; the host refuses what can't be held, with the reason. */
   setBotSandbox(bot: Bot, change: SandboxChange) {
-    const { writable: _, ...shown } = change
     const before = bot.sandbox
-    // Folders show once the host has checked them.
-    if (before) this.showSandbox(bot.id, { ...before, ...shown, inEffect: before.inEffect === 'agent' ? 'agent' : change.hold ?? before.inEffect })
+    if (before) this.showSandbox(bot.id, sandboxWhileSaving(before, change))
     void this.perform(async (c) => {
       const res = await c.call<{ bot: Bot }>('setBotSandbox', { botId: bot.id, change })
       this.putHostBot(normalizeBot(res.bot))

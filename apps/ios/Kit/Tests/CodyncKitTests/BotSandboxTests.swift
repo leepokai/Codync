@@ -65,3 +65,13 @@ private extension BotSandbox {
     #expect(!agents.appsIsolated && !agents.appsLocked, "back to the user's own value")
     #expect(BotSandbox(appsUnavailable: "no").appsCaption.text.contains("ask before every action"))
 }
+
+@Test func aFolderTakenOutGoesAtOnceSoASecondChangeLeavesItOut() {
+    let two = BotSandbox(folders: folders + [.init(path: "/code/api", kind: "added")])
+    let first = two.whileSaving(SandboxChange(writable: two.added.filter { $0 != "/code/lib" }))
+    #expect(first.added == ["/code/api"] && first.folders.count == 3)
+    #expect(two.whileSaving(SandboxChange(writable: two.added + ["/code/new"])).folders == two.folders)
+    let held = BotSandbox(folders: folders).whileSaving(SandboxChange(hold: .codync))
+    #expect(held.hold == .codync && held.inEffect == .codync)
+    #expect(BotSandbox(inEffect: .agent).whileSaving(SandboxChange(hold: .codync, isolateApps: false)).inEffect == .agent)
+}

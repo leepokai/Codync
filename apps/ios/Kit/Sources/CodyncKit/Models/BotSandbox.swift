@@ -152,6 +152,21 @@ public extension BotSandbox {
 
     /// The folders the user added.
     var added: [String] { folders.filter { $0.kind == "added" }.map(\.path) }
+
+    /// As it shows while `change` is being saved. A folder taken out goes at once, so a second change made before the
+    /// host answers doesn't send it back; one added shows once the host has checked it.
+    func whileSaving(_ change: SandboxChange) -> BotSandbox {
+        var shown = self
+        if let isolateApps = change.isolateApps { shown.isolateApps = isolateApps }
+        if let hold = change.hold {
+            shown.hold = hold
+            if inEffect != .agent { shown.inEffect = hold }
+        }
+        if let writable = change.writable {
+            shown.folders.removeAll { $0.kind == "added" && !writable.contains($0.path) }
+        }
+        return shown
+    }
 }
 
 private extension BotSandbox.Own {

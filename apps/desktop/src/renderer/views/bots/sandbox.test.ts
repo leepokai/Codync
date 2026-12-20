@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotSandbox } from '../../../shared/models.ts'
+import { sandboxWhileSaving, type BotSandbox } from '../../../shared/models.ts'
 import { appIsolation, holdChoices, withFolder, withoutFolder } from './sandbox.ts'
 
 const sandbox = (change: Partial<BotSandbox> = {}): BotSandbox => ({
@@ -53,4 +53,16 @@ test('only the folders the user added are sent back, each once', () => {
   assert.deepEqual(withFolder(sandbox(), '/code/new'), ['/code/lib', '/code/new'])
   assert.equal(withFolder(sandbox(), '/code/app'), null)
   assert.deepEqual(withoutFolder(sandbox(), '/code/lib'), [])
+})
+
+test('a folder taken out goes at once, so taking out a second before the host answers leaves the first out', () => {
+  const two = sandbox({ folders: [...sandbox().folders, { path: '/code/api', kind: 'added' }] })
+  const first = sandboxWhileSaving(two, { writable: withoutFolder(two, '/code/lib') })
+  assert.deepEqual(withoutFolder(first, '/code/api'), [], 'the second change no longer names the first folder')
+  assert.deepEqual(first.folders.map((f) => f.kind), ['own', 'project', 'added'])
+  const adding = sandboxWhileSaving(two, { writable: withFolder(two, '/code/new') ?? [] })
+  assert.deepEqual(adding.folders, two.folders, 'one added shows once the host has checked it')
+  const held = sandboxWhileSaving(sandbox(), { hold: 'codync' })
+  assert.deepEqual([held.hold, held.inEffect], ['codync', 'codync'])
+  assert.equal(sandboxWhileSaving(sandbox({ inEffect: 'agent' }), { hold: 'codync' }).inEffect, 'agent')
 })

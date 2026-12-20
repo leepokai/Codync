@@ -122,7 +122,7 @@ impl Actor {
     async fn runs_detached(&self) -> bool {
         match &self.conn {
             _ if self.runs_in_background() => true,
-            Some(conn) => super::background_work::holds_rebase(&conn.acp).await,
+            Some(conn) => super::background_work::background_work(&conn.acp).await,
             None => false,
         }
     }

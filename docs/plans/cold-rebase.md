@@ -131,7 +131,9 @@ The existing hold set, nothing new:
 - the bot's `at_rest()` (minus the turn a message is about to start): no other turn running, nothing queued
   ahead of it, no open approval or question, no group or workflow turn active, no cancel pending;
 - no detached background work in its agent (`background_work`, `runs_in_background`, the check
-  `restart_when_free` already does);
+  `restart_when_free` already does). On Windows, an agent whose job no longer holds Codync's MCP servers can't tell
+  its own last process from a dev server, so it counts as running one and doesn't rebase until it starts again; the
+  rebase never risks stopping a user's dev server (#1343, the same rule as the idle stop there);
 - none of the bot's threads working (`work` tasks in `working` or `needsYou`): the maintainer's rule. Their sessions
   are their own; a rebuilt chat would describe them anew while they still report into the old picture.
 - no adopted agent waiting to be replaced while it holds work (`restart_when_free`).

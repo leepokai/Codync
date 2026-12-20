@@ -291,32 +291,6 @@ pub(super) async fn background_work(acp: &Acp) -> bool {
     }
 }
 
-/// Whether a rebase's stop would end work the agent runs detached. On Windows that is told only while Codync's MCP
-/// servers run in the agent's job: without them the agent's own last process looks like a dev server there
-/// ([`runs_something_else`]), so the rebase goes on, as an agent that dropped them starts again ([`holds_restart`]).
-#[cfg(unix)]
-pub(super) async fn holds_rebase(acp: &Acp) -> bool {
-    background_work(acp).await
-}
-
-#[cfg(windows)]
-pub(super) async fn holds_rebase(acp: &Acp) -> bool {
-    let Some(own) = host_program() else { return true };
-    match acp.job_processes().await {
-        Ok(processes) => rebase_held_by(&processes, &own),
-        Err(error) => {
-            tracing::warn!(error = format!("{error:#}"), "couldn't list the agent's processes");
-            true
-        }
-    }
-}
-
-/// Whether the job's `processes` hold a rebase on Windows ([`holds_rebase`]; `own`: the host's own program name).
-#[cfg(any(windows, test))]
-fn rebase_held_by(processes: &[JobProcess], own: &str) -> bool {
-    runs_host(processes, Some(own)) && runs_something_else(processes, own)
-}
-
 /// Whether an agent's job holds a process that isn't the agent or Codync's MCP servers (`own`: the host's own
 /// program name, and whatever those servers start). The agent is what leads to them, so anything else that starts
 /// nothing further counts: a dev server from its shell tool, but also an MCP server from the user's own config, a
@@ -614,19 +588,6 @@ mod tests {
         // Pid links that loop (a reused pid) end the walk, and an agent with no server left is unsure.
         assert!(runs_something_else(&[process(1, 2, "a.exe"), process(2, 1, "b.exe"), process(3, 1, "c.exe")], own));
         assert!(runs_something_else(&[process(1, 900, "cmd.exe"), process(3, 1, "node.exe")], own));
-    }
-
-    #[test]
-    fn on_windows_a_rebase_is_held_only_by_work_beside_codyncs_servers() {
-        let own = "codync-host.exe";
-        let agent = vec![process(1, 900, "python.exe"), process(2, 1, "codync-host.exe")];
-        assert!(!rebase_held_by(&agent, own), "the agent and its servers");
-        let mut server = agent.clone();
-        server.push(process(3, 1, "node.exe"));
-        assert!(rebase_held_by(&server, own), "a dev server beside its servers");
-        // No server of Codync's left (or none started): the agent's own process can't be told from a dev server.
-        assert!(!rebase_held_by(&[process(1, 900, "python.exe")], own));
-        assert!(!rebase_held_by(&[process(1, 900, "python.exe"), process(3, 1, "node.exe")], own));
     }
 
     #[cfg(unix)]

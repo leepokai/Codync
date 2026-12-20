@@ -8,7 +8,7 @@
 //! long chats* threshold's, and the one condition's ([`Actor::check_rebase`]), checked on every input that can
 //! change it.
 
-use super::{Actor, Done, Queued};
+use super::{Actor, Adapter, Done, Queued};
 use crate::analytics::{self, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia};
 use crate::chat::{context, handoff, memory};
 use crate::prompt::PatchKind;
@@ -220,8 +220,7 @@ impl Actor {
 
     /// Whether `text` is the agent's compact command, the user's own compaction.
     pub(super) fn is_compact(&self, text: &str) -> bool {
-        let name = |t: &str| crate::market::slash_command(t).map(|(name, _)| name.to_owned());
-        self.compact_command().is_some_and(|command| name(text).is_some_and(|typed| Some(typed) == name(&command)))
+        self.compact_command().is_some_and(|command| typed_compact(self.adapter(), &command, text))
     }
 
     /// The cache as it stands now, for a rebase that doesn't wait for the condition (the user's, the threshold's).
@@ -370,3 +369,15 @@ impl Actor {
         }
     }
 }
+
+/// Whether `text` the user typed is `command`, the agent's compaction. Codex's adapter compacts only on the bare
+/// command (`input::is_compact`): with words after it, Codex takes it as a message, so it's no compaction there.
+fn typed_compact(adapter: Adapter, command: &str, text: &str) -> bool {
+    let name = |t: &str| crate::market::slash_command(t).map(|(name, _)| name.to_owned());
+    let typed = name(text).is_some_and(|typed| Some(typed) == name(command));
+    typed && (adapter != Adapter::Codex || text.trim() == command)
+}
+
+#[cfg(test)]
+#[path = "rebase_tests.rs"]
+mod tests;

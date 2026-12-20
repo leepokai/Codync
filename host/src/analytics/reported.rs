@@ -192,6 +192,9 @@ pub enum Reported {
     SshConnectProblem {
         problem: SshProblem,
     },
+    SshKexGap {
+        reason: SshKexGap,
+    },
     SetupTerminalFailed {
         reason: SetupTerminalFailure,
     },
@@ -512,6 +515,16 @@ pub enum SshProblem {
     Unreachable,
     HostMissing,
     NotInstalled,
+    #[serde(other)]
+    Other,
+}
+
+/// Why an SSH sign-in names no post-quantum key exchange: the computer's ssh has none, or didn't say which it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SshKexGap {
+    Unsupported,
+    Unanswered,
     #[serde(other)]
     Other,
 }
@@ -1292,6 +1305,7 @@ mod tests {
                 json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "host_missing"}),
                 Event::SshConnectProblem,
             ),
+            (json!({"event": "ssh_kex_gap", "app": "desktop", "reason": "unanswered"}), Event::SshKexGap),
             (
                 json!({"event": "setup_terminal_failed", "app": "desktop", "reason": "outdated_host"}),
                 Event::SetupTerminalFailed,

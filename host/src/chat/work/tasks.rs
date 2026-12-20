@@ -1210,6 +1210,11 @@ pub fn thread_works(store: &Store, bot: &str, thread: &str) -> bool {
     of_thread(&load(store, bot), thread).is_some()
 }
 
+/// Whether any of bot `bot`'s threads works on a task now.
+pub fn threads_working(store: &Store, bot: &str) -> bool {
+    working(&load(store, bot)) > 0
+}
+
 /// How the last task thread `thread` (of bot `bot`) worked on ended, for analytics: `done`, `stopped`, or `failed`
 /// with what kept it from finishing (`failed_restart`). None while it still works on one, or never did.
 pub fn thread_ended_by(store: &Store, bot: &str, thread: &str) -> Option<String> {

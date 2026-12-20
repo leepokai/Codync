@@ -203,45 +203,33 @@ impl Actor {
     }
 
     /// The servers session `slot` opened with, when it will be reopened while its cache holds: not one the agent holds
-    /// now, nor one whose cache is gone.
+    /// now, nor one whose cache is gone, nor one whose tools don't wait (`tools_wait`), which would otherwise never get
+    /// a server given while it was warm.
     fn kept_servers(&mut self, slot: Option<&str>) -> Option<Vec<opened_servers::Opened>> {
         let sid = self.session_for(slot)?;
-        if self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(&sid)) || self.session_cold(&sid) {
+        if self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(&sid))
+            || self.session_cold(&sid)
+            || !self.tools_wait()
+        {
             return None;
         }
         opened_servers::load(&self.hub.store, &self.cfg.id, &sid)
     }
 
-    /// After a compaction of session `slot` (`opened_servers::compacted`), whose summary already rewrote its history:
-    /// when the servers it opened with differ from the current ones, the agent restarts into it with the current
-    /// set before this turn, so a server added while the cache was warm arrives now; while it runs work in the
-    /// background, which a restart would end, the restart waits for a turn after it (`restart_when_free`). An agent
-    /// not running reopens with them anyway.
-    async fn servers_after_compaction(&mut self, slot: Option<&str>) {
-        let Some(sid) = self.session_for(slot) else { return };
-        let (store, bot) = (&self.hub.store, self.cfg.id.clone());
-        if !opened_servers::take_compacted(store, &bot, &sid) {
-            return;
-        }
-        if self.conn.as_ref().is_none_or(|c| !c.loaded.contains_key(&sid)) {
-            opened_servers::forget(store, &bot);
-            return;
-        }
-        let Some(opened) = opened_servers::load(store, &bot, &sid) else { return };
+    /// Whether the servers session `sid` opened with differ from the ones it would get now: a connector or project
+    /// server that waits for the rebase. A session with no record says nothing.
+    pub(super) async fn servers_changed(&self, sid: &str) -> bool {
+        let Some(opened) = opened_servers::load(&self.hub.store, &self.cfg.id, sid) else { return false };
         let mut servers = match self.mcp_servers() {
             Ok(servers) => servers,
             Err(error) => {
-                tracing::warn!(bot = %bot, error = format!("{error:#}"), "couldn't list the servers after a compaction");
-                return;
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't list the bot's servers");
+                return false;
             }
         };
-        self.add_project_servers(&mut servers).await;
+        self.add_project_servers(&mut servers, false).await;
         let exe = opened_servers::own_exe();
-        if opened_servers::of(&servers, &exe) != opened {
-            tracing::info!(bot = %bot, "its servers changed since the session opened; restarting into it after its compaction");
-            opened_servers::forget(store, &bot);
-            self.restart_when_free = true;
-        }
+        opened_servers::of(&servers, &exe) != opened
     }
 
     /// Session `sid` opened (or reopened) with the servers `sent`: what it opened with, and what it knows of its
@@ -253,19 +241,19 @@ impl Actor {
     }
 
     /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before the
-    /// agent starts, and the project's `.mcp.json` servers beside Codync's in every session.
+    /// agent starts (`sync`), and the project's `.mcp.json` servers beside Codync's in every session.
     /// A thread or group chat gets its home session's (`Actor::home`), the folder left to the bot's chat to match.
-    async fn add_project_servers(&self, servers: &mut Value) {
+    async fn add_project_servers(&self, servers: &mut Value, sync: bool) {
         let (cfg, _) = self.home();
         if !crate::agent::project_settings::applies(&cfg) {
             return;
         }
-        let (hub, starting) = (self.hub.clone(), self.conn.is_none() && !self.cfg.is_thread());
+        let (hub, sync) = (self.hub.clone(), sync && !self.cfg.is_thread());
         let codync = servers.as_array().cloned().unwrap_or_default();
         let Ok(exe) = std::env::current_exe() else { return };
         let port = self.hub.port;
         let project = tokio::task::spawn_blocking(move || {
-            if starting {
+            if sync {
                 crate::agent::project_settings::sync(&hub, &cfg);
             }
             crate::agent::project_settings::session_servers(&hub.store, &cfg, &codync, &exe, port)
@@ -369,7 +357,6 @@ impl Actor {
         {
             crate::market::vault::unlock(self.hub.clone()).await?;
         }
-        self.servers_after_compaction(slot).await;
         // A stale process starts again and resumes its session. One that can't resume keeps its process and session:
         // its next new session gets the new tools.
         let stale = std::mem::take(&mut self.restart_before_turn);
@@ -403,7 +390,7 @@ impl Actor {
             crate::chat::work::plan::available(&self.hub, backend, self.cfg.login_profile.as_deref(), folder, at)?;
         }
         let mut servers = self.mcp_servers()?;
-        self.add_project_servers(&mut servers).await;
+        self.add_project_servers(&mut servers, self.conn.is_none()).await;
         // A reopen while the session's cache holds sends the servers it opened with; a restart it is due for (its
         // tools changed: `restart_before_turn`) sends them as they are now.
         let exe = opened_servers::own_exe();
@@ -471,6 +458,8 @@ impl Actor {
             conn.codex_home =
                 env.iter().find(|(key, home)| key == "CODEX_HOME" && !home.is_empty()).map(|(_, home)| home.clone());
             self.conn = Some(conn);
+            // A new process reads the bot's settings as they are now.
+            self.settings_waiting = false;
         }
         self.note_agents_own_size().await;
         if self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Codex) {

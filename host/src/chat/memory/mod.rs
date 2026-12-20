@@ -387,6 +387,23 @@ pub fn forked(store: &Store, bot: &str, source: &str, session: &str) -> anyhow::
     Ok(())
 }
 
+/// Whether a switch of memory waits for `session`'s next message: a warm patch other than memory's own, which the
+/// rebase folds in. Read only: the notes stay for the message.
+pub fn switch_waits(store: &Store, bot: &str, session: &str) -> bool {
+    let notes: Vec<String> =
+        store.kv_get(&note_key(bot, session)).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    notes.iter().any(|note| is_switch(note))
+}
+
+/// The session was rebased: its new opening holds memory at `revision` and every switch, so nothing waits for it.
+pub fn rebased(store: &Store, bot: &str, session: &str, revision: &str) -> anyhow::Result<()> {
+    edit_notes(store, bot, session, |waiting, switched| {
+        waiting.clear();
+        switched.clear();
+    });
+    opened(store, bot, session, revision)
+}
+
 /// A session the agent took up again (after it was stopped while idle) holds memory at `revision` in its
 /// instructions, and still holds every notice it heard since in its conversation: what it heard never goes back.
 /// Only a compaction can drop those notices (`compacted`). Returns whether it kept a newer revision than `revision`.

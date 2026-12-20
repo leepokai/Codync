@@ -97,6 +97,8 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
     }
     let owner = Owner { computer_id, bot: call.caller.agent.clone() };
     let grant = super::grant_of(hub, &owner);
+    let sandboxed =
+        op == Op::Bash && grant.as_ref().is_some_and(|g| jobs::isolation(g.sandbox) == jobs::Isolation::Sandboxed);
     let outcome = match refusal(op, grant.as_ref(), &owner.bot) {
         Some(outcome) => outcome,
         None => run(hub, op, &network, &owner, grant.unwrap_or_default(), &mut call).await,
@@ -116,7 +118,6 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
     if !quiet {
         let target = if target.is_empty() { call.args["path"].as_str().unwrap_or_default() } else { target };
         record(hub, &network, &call.computer, &owner.computer_id, &owner.bot, op.as_str(), target, served);
-        let sandboxed = op == Op::Bash && crate::sandbox::support().is_usable();
         crate::analytics::remote_call_served(hub, op, served, failure, sandboxed);
     }
     let (data, answer) = match outcome {

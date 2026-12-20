@@ -359,6 +359,14 @@ What the script does not cover:
 - It does not refuse an @mention; only the instructions of whoever writes the comment keep one out.
 - Replies in reviewers' threads are posted with `gh`, so nothing checks them for a secret or a path of this computer.
 
+### Cloud computer providers
+
+When a provider's own issue or pull request asks to add its service to Codync Cloud and we have no test key for it yet,
+the comment asks them to email kevin@codync.dev about one, with a link to
+[what we ask of providers](../../CONTRIBUTING.md#cloud-computer-providers). A key that arrives is kept where the other
+provider test keys are, under the [secrets rules](../reference/secrets.md#rules)
+([local files](../reference/secrets.md#local-files)): never in the repository, a log or a comment.
+
 ## Outcomes
 
 | Outcome | When | Then |

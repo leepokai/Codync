@@ -1,6 +1,6 @@
 # Warm patch and rebase
 
-**Status: decided, being built** (2026-12-19; the whole design approved 2026-12-20, explained with its reasons and
+**Status: built, all five phases** ([phases](#phases); decided 2026-12-19; the whole design approved 2026-12-20, explained with its reasons and
 worked examples in [agent prompt and cache](../architecture/agent-prompt-and-cache.md)). The maintainer named the terms on 2026-12-19, asked for every scenario
 where they apply, every agent Codync runs, and the cache's time to live (TTL) read live per turn instead of guessed,
 and decided the [questions](#decisions) the plan raised. The same day they replaced the per-agent routes with one
@@ -12,7 +12,7 @@ action, the rebase, run by one condition: the bot at rest, something to fold, an
 |---|---|
 | **warm patch** | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory index, profile, computers, connectors, settings) reaches the agent only as a note with its next message: memory, memory switches, computers and connectors before the message, the profile and the instructions after it. A note is one `<warm_patch kind="…">` element built by `host/src/prompt`. The system prompt and tool list stay byte for byte as the cache holds them. |
 | **rebase** | The one action that rebuilds what was fixed at session start: always the same sequence: the agent's own compaction (its compact command, `codync_agent::compaction::command`) with everything old unchanged, then the agent stopped and started with the latest system prompt, Codync instructions and MCP server set, resuming the session, and the next message carrying the latest instructions marked as replacing; for an agent with no compact command, a new session seeded with a summary (Codync's carry). The warm patches since are folded in, and the session's ledgers are reset to the new opening. The same for every agent. |
-| **rebase condition** | When the rebase runs: the bot at rest, something to fold (a warm patch other than memory, or a context past the idle-compaction size), and the cache about to expire (past `warm_for` minus five minutes) or already gone (past `cold_after`). Checked whenever its inputs change, and run at the first moment it holds: before the cache expires where the bot sits idle, else before the next turn. It replaces idle compaction. |
+| **rebase condition** | When the rebase runs: the bot at rest, something to fold (a warm patch other than memory, or a context past the idle-compaction size), and the cache about to expire (past `warm_for` minus five minutes) or already gone (past `cold_after`). Checked whenever its inputs change, and run at the first moment it holds: before the cache expires where the bot sits idle, else before the next turn. It replaced idle compaction. |
 | **cache expiry** | When the provider drops the cached prefix: the session's last model call plus the TTL of what that call wrote ([live TTL](#live-ttl)). A hit refreshes the TTL on every provider that documents one, so the last call counts, not the first. |
 
 These go into the shared names table ([file structure](../architecture/file-structure.md#names)).
@@ -22,7 +22,8 @@ These go into the shared names table ([file structure](../architecture/file-stru
 - [Idle stop and the prompt cache](idle-and-prompt-cache.md): `CacheTtl` (`host/crates/memory/src/cache_ttl.rs`, which
   replaced `CacheLife`), `Actor::cache_ttl` (`host/src/agent/bot/cache_ttl.rs`), the idle stop
   (`host/src/agent/bot/lifecycle.rs`), the background-work hold (`host/src/agent/bot/background_work.rs`), and idle
-  compaction (`host/src/agent/bot/compaction.rs`, `codync_mem::compaction::while_idle`), which the rebase replaces.
+  compaction (`host/src/agent/bot/compaction.rs`, then `codync_mem::compaction::while_idle`), which the rebase
+  replaced (`host/src/agent/bot/rebase.rs`, `codync_mem::compaction::rebase_due`).
 - `codync_agent::compaction::command` (the agent's compact command: `/compact`, `/compress` or `/summarize` from the
   commands it lists, Kilo's unlisted `/compact`; Claude Code's and Codex's through their native adapters) and
   `agent::fallback::carry` (the summary a new session is seeded with).
@@ -43,9 +44,10 @@ These go into the shared names table ([file structure](../architecture/file-stru
   this plan's first warm patch (`kind="computers"`), proposed to that thread on 2026-12-19 and named so in its plan
   (branch `codync/a`).
 
-## What holds today
+## What held before this plan
 
-Codync already keeps much of a session append-only:
+What this plan started from (the rebase changed the last two points); Codync already kept much of a session
+append-only:
 
 - **Instructions are frozen per session.** `context::resolve` renders a session's instructions once and stores them.
   Profile changes go out as `<agent_profile_update>`, memory changes as `<memory_update>`, the shared-memory switch as
@@ -129,7 +131,11 @@ The existing hold set, nothing new:
 - the bot's `at_rest()` (minus the turn a message is about to start): no other turn running, nothing queued
   ahead of it, no open approval or question, no group or workflow turn active, no cancel pending;
 - no detached background work in its agent (`background_work`, `runs_in_background`, the check
-  `restart_when_free` already does);
+  `restart_when_free` already does). On Windows, which has no sessions, the job's processes are judged by what they
+  are: the process Codync started and the agent its `cmd.exe` runs never count, anything else that starts nothing
+  does (a dev server, alive or orphaned), so the rebase never stops a user's dev server (#1343). An agent behind a
+  launcher of its own (`cmd` → `node` → `codex.exe`) whose MCP servers have all gone still counts as busy and waits
+  until it starts again;
 - none of the bot's threads working (`work` tasks in `working` or `needsYou`): the maintainer's rule. Their sessions
   are their own; a rebuilt chat would describe them anew while they still report into the old picture.
 - no adopted agent waiting to be replaced while it holds work (`restart_when_free`).
@@ -396,14 +402,14 @@ Consumers:
 
 - `warm_patch`: `agent`, `kind`. Sent once per patch that went out.
 - `rebase`: `agent`, `cache` (`warm`: before expiry, `cold`: after it), `cause` (what started it: `manual` (the
-  button or `/compact`), `threshold` (*Summarize long chats* at a turn's end), or what made the condition hold:
+  user's `/compact`), `threshold` (*Summarize long chats* at a turn's end), or what made the condition hold:
   `idle_tick`, `turn_end`, `background_end`, `thread_end`, `patch`, `wake`, `message`), `via` (`compact`: the agent's own command, `fresh`: a new session with
   a summary), `reasons` (the patch kinds folded in, plus `size` when the context was past the idle-compaction size),
   `outcome` (`done`/`failed`/`skipped`), and with `skipped` `held` (`turn`/`queue`/`background`/`threads`/`adopted`).
   It takes the place of `context_compacted` for every compaction Codync triggers; `context_compacted` stays for the
   agent's own mid-turn compaction.
 - `turn_finished` adds `cache` (`read`: most of the input read from cache, `cold`: written in full, `none`: no cache
-  figures), `patches`, and `rebased` (`idle`/`cold`) on the first turn after a rebase. The first turn after a rebase
+  figures), `patches`, and `rebased` (`warm`/`cold`: the cache the rebase ran on) on the first turn after a rebase. The first turn after a rebase
   writes the new prefix in full; `cache: cold` rebases per agent show how often the moment before expiry was missed.
 
 ## Verification
@@ -445,11 +451,11 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
    threshold, each agent's pings turned off per process and the user's own config read (`codync-agent`), the switches
    on iOS, Android, desktop and the terminal UI next to *Summarize long chats*, the website's pictures of that panel,
    the user manual, analytics. What stands is on [context and memory](../features/context-and-memory.md#compaction-and-rollover-hostsrcagentbotcompactionrs-rules-in-codync_memcompaction).
-   Until phase 5 the switch turns today's idle compaction on or off, not the rebase. Not built with it: the cloud CI
+   Since phase 5 the switch turns the idle rebase on or off. Not built with it: the cloud CI
    scenarios that check each agent's Off route (`tools/agent-upstream` has none), so pi's and oh-my-pi's Off and
    OpenCode's On are read from their source, not seen in a run; OpenCode's `idle_compaction` running in ACP is
    unverified by a run as well.
-2. **Live TTL**: Claude's adapter passes `cache_creation` on (`cacheWrites`), and Codex's keeps
+2. **Built: live TTL** (#1331): Claude's adapter passes `cache_creation` on (`cacheWrites`), and Codex's keeps
    `cacheWriteInputTokens`. The overage signal, the per-session record with its two bounds and its sources per
    agent. Its consumers: idle stop, idle compaction, rollover. Analytics. `codync-mem` raised.
 3. **Built: what the switch says**: the *Compact while idle* row says what runs: "On · Codync runs <agent>'s own
@@ -464,26 +470,34 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
    session opened with (`agent::bot::opened_servers`, `context.servers.<bot>.<session>`), and decision 1 for
    connectors in `Cmd::Reconfigure` and `Cmd::RefreshTools` (`agent::bot::tools_change`: turned off or asked for,
    now; turned on or back, now on an agent that defers its tools or once the cache is cold, else a warm patch).
-   Analytics: `warm_patch`, `turn_finished` `patches`. Left for phase 5: `settings` (named, never sent: rows 15, 16
-   and 18 still restart), the other tool rows "as 7" (computer use, team management, project links, Codync's
-   memory, Composio) still restart at once, and a project server's own command and arguments after `--` are read
-   from its `.mcp.json` on a warm reopen (recording them could keep its secrets). Until the rebase lands, every
-   compaction of a session (Codync's or the agent's own) brings what waits: before its next turn, a session whose
-   recorded server set differs from the current one restarts into the same session with the current set
-   (`Actor::servers_after_compaction`, marked by `opened_servers::compacted`); the summary already rewrote the
-   history, so that reopen is cheap, and the recorded set becomes the current one; while the agent runs work in
-   the background (a dev server, a command), which a restart would end, it waits for a turn after that work is done
-   (`restart_when_free`). A connector turned on for an
-   upfront agent while warm therefore says "its tools arrive after this conversation is next summarized", and they
-   do. The rebase absorbs this step.
-5. **Rebase**: the one sequence (`context::rebase`: compact in the session as it opened, stop, start with the current
-   launch settings and resume by `session/resume` first, the next message's replacing `<bot_profile>`; or a fresh
-   session with the summary), its one condition checked on every input (the idle tick, turn, background
-   and thread ends, a patch added, a wake, and in `ensure_session` before a message's turn), replacing idle
-   compaction; the manual compaction and the threshold's compaction run the same rebase, `restart_before_turn` split into *now* (safety, repair, tools on deferring agents, what the
-   conversation is waiting on) and *at the rebase*. The `warm-patch` and `rebase` scenarios in `tools/agent-upstream`,
-   the missing agents added there, and upstream rows for what stays open (Cline's and Cortex's MCP gaps, any agent a
-   scenario refutes).
+   Analytics: `warm_patch`, `turn_finished` `patches`. A project server's own command and arguments after `--` are
+   read from its `.mcp.json` on a warm reopen (recording them could keep its secrets). Its stepping stone (every
+   compaction restarting into a session whose server set changed, `servers_after_compaction`) is gone with phase 5: the rebase
+   folds a changed server set in, and holds while the agent runs work in the background, which a stop would end.
+5. **Built: rebase** (`host/src/agent/bot/rebase.rs`): the one sequence (compact in the session as it opened, as a
+   hidden turn with dreaming first; stop the agent, always, unless it runs work detached, which the user's or the
+   threshold's compaction then leaves running, its changes going on as warm patches; a stopped compaction is no
+   rebase; its next start takes the current launch settings and
+   reopens the session, `session/resume` first (`Capabilities::reopen`, Antigravity's registry build included); the
+   snapshot rendered anew by `context::rebase` and the memory, connectors, computers, opened-servers and TTL records
+   reset to it; or, with no compact command, a new session seeded with Codync's recap, `Change::Rebase`). Every
+   Codync-triggered compaction runs it: the user's `/compact`, the threshold's (run only if still due), and the
+   condition's (`codync_mem::compaction::rebase_due`, `Actor::check_rebase`), checked on the idle tick, a turn's end,
+   a background job's end, a thread's report (before its turn), a warm patch added (`Cmd::Reconfigure`, `Cmd::RefreshTools`), a wake
+   (a gap of over a minute between the actor's ticks) and a message, whose turn waits behind it in the queue. One
+   tried or found held isn't tried again until a new input (`Conversation::rebase_tried`, `rebase_held`). A due
+   rollover goes first; a stopped agent is started for it. The agent's own compaction keeps today's behaviour
+   (`context_compacted`). `restart_before_turn` split by `tools_change::Apply` (`Now`, `AtRebase`): now for another
+   login, Turbo, keep-warm pings, a tool taken away or asked for, a tool given on a deferring agent or a cold cache;
+   at the rebase for a tool given to an upfront agent while warm (computer use, team management, a project link and
+   Codync's memory too, as 7), and for the settings the agent reads as it starts (Claude Code's session messaging,
+   the size it compacts at, its own memory where it resumes), the `settings` reason; a change waits only where a rebase can come (`Actor::can_rebase`: the bot's own chat, *Compact while idle* on, a TTL that can hold the condition, `codync_mem::compaction::can_rebase`, i.e. a known `cold_after` or a `warm_for` of 30 minutes or more, and an agent that can reopen its session or has no compact command); anywhere else it applies now, as before this plan, and a warm reopen there sends the current servers, but a tool given to a thread or group chat, whose session is [append-only](../architecture/prompt-format.md#append-only), waits until its cache is gone (`Actor::tools_wait`). Analytics: `rebase` and
+   `turn_finished` `rebased`. Decided while building: Codex stays on the first-message route (moving live sessions
+   onto `developerInstructions` would change where their instructions live mid-conversation; the replacing
+   `<bot_profile>` carries the latest after each rebase); an agent that can't reopen a session keeps its process
+   after the compaction and isn't rebased by the condition; Codync's carry replaces the `long` handoff card for an
+   agent with no command. The `warm-patch` and `rebase` scenarios in `tools/agent-upstream` run in CI only, never
+   on the maintainer's computers; the upstream rows for Cline's and Cortex's MCP gaps are on their pages.
 
 Docs move with each: [context and memory](../features/context-and-memory.md), [conversation runtime](../architecture/conversation-runtime.md),
 [prompt format](../architecture/prompt-format.md), [idle and prompt cache](idle-and-prompt-cache.md), [analytics

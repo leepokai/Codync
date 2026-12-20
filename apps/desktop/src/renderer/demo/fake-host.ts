@@ -297,8 +297,8 @@ export class FakeHost {
           computers: [
             {
               computer: 'mac-mini', computerId: 'demo-mac-mini', network: 'home', online: true, reach: 'ready',
-              allowed: { files: true, shell: true, screen: false, folders: ['/Users/demo/projects/site'] },
-              pending: null, computerUse: true, os: 'macos', version: '2.65.0', answeredAt: Date.now(),
+              allowed: { files: true, shell: true, screen: false, sandbox: 'on', folders: ['/Users/demo/projects/site'] },
+              pending: null, computerUse: true, sandboxSupport: 'full', sandboxGaps: '', os: 'macos', version: '2.65.0', answeredAt: Date.now(),
               jobs: [{ job: 'demo-job', command: 'npm run dev', cwd: '/Users/demo/projects/site', running: true, started: Date.now() - 7_200_000 }],
             },
             {

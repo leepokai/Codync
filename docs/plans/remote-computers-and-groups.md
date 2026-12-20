@@ -297,9 +297,15 @@ use page and a new section on other computers) change with them.
 The home computer's sandbox ([Codync sandbox](../features/codync-sandbox.md)) holds the home agent; it can't reach the
 remote. **Proposed**: on the remote, `remote_bash` and background jobs run wrapped by codync-sandbox on that host
 (`sandbox::wrap_command`, which takes any shell line, `host/src/sandbox/mod.rs:521`): writable = the granted folders
-plus a temp folder, Codync's data folder and credentials hidden, network on. **Decided**: the sandbox is always on where the
-remote's `probe()` can hold it (no per-grant switch), and the Shell toggle's explanation says what it doesn't hold where
-it is `Partial` or `Unsupported` (Windows before 11 24H2). A plan thread (and `/side`) gets only the read tools, and the remote runs them
+plus a temp folder, Codync's data folder and credentials hidden, network on. **Decided** (first answer, 2026-12-19):
+the sandbox always on where the remote's `probe()` can hold it, no per-grant switch. **Changed** (maintainer,
+2026-12-20): on by default, with a per-grant switch (per bot per remote computer, stored with the grant on the remote)
+the user may turn off: a project whose commands need what the sandbox hides (a tool's own credentials, a system-wide
+install) had no way to work there. Off is a security downgrade, so only what may set grants turns it off (the remote's
+own devices, or its Allow card for a request; never a bot's token), the switch says what it stops protecting, the
+change is in the remote's activity list and counted, and turning it back on stops the jobs started without it. Where
+it is `Partial` the switch lists the gaps; where it is `Unsupported` (Windows before 11 24H2) there is no switch and
+the row says commands run as they are. Built: [the grant](../features/remote-computers.md#the-grant). A plan thread (and `/side`) gets only the read tools, and the remote runs them
 as reads. This needs a sandbox profile of its own (`Profile::RemoteShell`), not tied to a `BotConfig`.
 (Decision 4, answered.)
 
@@ -399,7 +405,8 @@ Feature use only, never paths, commands or content ([analytics](../features/anal
 - `remote_call` (home): `op`, `outcome` (`ok`, `failed`, `refused`, `away`, `timeout`, `cancelled`), `failure`
   (`no_grant`, `outside_folder`, `too_old`, `lost`, `sandbox`, `too_large`), duration and size buckets.
 - `remote_call_served` (remote): `op`, `outcome`, `sandboxed`.
-- `remote_grant_changed` (remote): which grants on/off, `sandbox`, folder count.
+- `remote_grant_changed` (remote): which grants on/off, `sandbox`, folder count; `remote_sandbox_changed` (remote): the
+  sandbox turned `off` or back `on`, `allBots`.
 - `bot_computer_changed` (home): `on`, which toggles, `via` (`direct`, `request`); `remote_folder_used` (home):
   `where` (`project`, `thread`).
 - `remote_screen_call` (both): `tool`, `outcome`, lock wait bucket.
@@ -520,7 +527,8 @@ Additive on the wire: older apps don't show remote folders or remote members (un
 
 **Answered** (2026-12-19): 1 yes, a call kind for tools; 2 off by default per bot, any device that reaches the remote
 (a paired phone included) may grant, plus the grant request allowed on the remote; 3 three toggles, files < shell,
-screen separate; 4 the sandbox always on where available (no per-grant switch); 5 `type_login` left out; 6 a remote
+screen separate; 4 the sandbox always on where available (no per-grant switch), changed 2026-12-20 to on by
+default with a per-grant switch the user may turn off (A.6); 5 `type_login` left out; 6 a remote
 folder's `.mcp.json` never run; 7 ports not forwarded; 10 no extra screen, the Allow cards and the activity list are
 enough; the rest as proposed. A1 as built differs from A.2 in two small ways: the answer starts with a `Started`
 frame (it tells a stale connection and an old computer apart from a slow op), and a retry with the same id while the
@@ -530,7 +538,8 @@ first still runs is refused (the remote keeps finished answers, A.9).
 2. **Who grants**: off by default, per bot; set on the remote by a device that reaches it (a paired phone included),
    otherwise a grant request allowed on the remote (A.3)? Or only from the remote's own desktop app and terminal?
 3. **Grant levels**: three toggles, `files` < `shell`, and `screen` separate (A.3)? Or the switch alone, giving all three?
-4. **Sandbox on the remote**: always on where available, or a per-grant switch the user may turn off (A.6)?
+4. **Sandbox on the remote**: always on where available, or a per-grant switch the user may turn off (A.6)? (Answered
+   twice: always on, then on 2026-12-20 a per-grant switch, on by default.)
 5. **`type_login` on a remote screen**: leave it out (passwords stay home), or allow it with the login sent over the
    network's end-to-end connection (A.5)?
 6. **A remote folder's `.mcp.json`**: never run (proposed), or run its servers on the remote (A.7)?

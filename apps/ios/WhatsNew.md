@@ -9,6 +9,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ## 2.65.0
 ### zh-Hant
 - Bot 可以在你的其他電腦上工作：在 Bot 詳細資料的「電腦」頁，「其他電腦」列出同一網路裡的每台電腦，打開開關並選好資料夾，再決定要給「檔案」、「Shell」或「使用電腦」。要求的權限要先在那台電腦上按「允許」才生效，等待時會顯示「等待 vps 上的允許」；Bot 正在那台電腦上執行的指令也會列出，可以直接停止。
+- 給了「Shell」的電腦下方多了「沙盒」開關，預設開啟：Bot 在那台電腦上的指令只能改你選的資料夾，憑證和 Codync 的資料都看不到。關掉要先在那台電腦上按「允許」，而且關掉後它的指令碰得到那台電腦上的一切；重新打開會立即生效，並停掉沒有沙盒的指令。
 - 其他電腦的 Bot 要求使用這台電腦時，這台電腦主助理的聊天裡會出現卡片，說明它要做什麼，按「允許」前會再確認一次，也可以「拒絕」。
 - 開新 thread 時，資料夾選擇器上方多了電腦列：可以選 Bot 能使用的其他電腦，挑那台電腦上的資料夾讓 thread 在那裡工作；thread 會以「電腦:路徑」標示所在位置。
 - 在另一台電腦上執行的工具會在名稱旁標出電腦名稱；另一台電腦的 Bot 正在使用這台電腦的螢幕時，畫面上會寫出是誰，例如「lead on laptop」。
@@ -35,6 +36,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）摘要長對話，讓下一則訊息更省，選單上會寫出用的是哪個；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
 ### en-US
 - Bots can work on your other computers: in a bot's details, the Computer page lists Other computers in the same network. Turn one on, pick its folders, then choose Files, Shell or Use the computer. What a bot asks for takes effect once someone taps Allow on that computer, and until then the row reads "Waiting for Allow on vps"; the commands the bot runs there are listed, each with Stop.
+- Under Shell, a Sandbox switch, on by default: the bot's commands on that computer can change only the folders you picked, and can't see your credentials or Codync's data. Turning it off waits for Allow on that computer and lets its commands reach everything there; turning it back on applies at once and stops the commands running without it.
 - When another computer's bot asks to use this one, a card in this computer's lead bot chat says what it asks for; Allow asks you to confirm first, or tap Decline.
 - Starting a thread, the folder picker has a row of computers above the folders: pick another computer the bot may use and one of its folders, and the thread works there; the thread shows where it works as computer:path.
 - A tool that ran on another computer shows that computer beside its name, and when another computer's bot is using this computer's screen, the screen says who, such as "lead on laptop".

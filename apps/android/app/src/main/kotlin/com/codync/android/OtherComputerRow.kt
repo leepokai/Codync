@@ -31,7 +31,9 @@ import com.codync.android.core.BotComputerChange
 import com.codync.android.core.OtherComputer
 import com.codync.android.core.RemoteGrant
 import com.codync.android.core.RemoteJob
+import com.codync.android.core.RemoteSandbox
 import com.codync.android.core.RemoteStatus
+import com.codync.android.core.SandboxSupport
 import com.codync.android.core.fill
 import com.codync.android.core.remoteFullPath
 import com.codync.android.design.*
@@ -122,9 +124,32 @@ private fun shown(row: OtherComputer): RemoteGrant = row.shown ?: RemoteGrant()
             { send(BotComputerChange(on = true, files = it)) }, enabled = editable)
         SwitchRow("Shell", phrase("Runs commands on {computer} as its user."), shown.shell,
             { send(BotComputerChange(on = true, shell = it)) }, enabled = editable)
+        Sandbox(row, shown, editable, send)
         SwitchRow("Use the computer",
             phrase(if (row.computerUse || shown.screen) "Sees and controls {computer}'s screen, signed-in apps included." else "Set up Computer access on {computer} first."),
             shown.screen, { send(BotComputerChange(on = true, screen = it)) }, enabled = editable && row.screenToggleable)
+    }
+}
+
+/** Under Shell: the Sandbox switch with what it keeps the commands to, or what turning it off gives up; or that the
+ *  computer can't run one. Nothing from an older computer, which ignores the switch. */
+@Composable private fun Sandbox(row: OtherComputer, shown: RemoteGrant, editable: Boolean, send: (BotComputerChange) -> Unit) {
+    fun phrase(text: String) = fill(text, "computer" to row.computer)
+    val on = shown.sandbox == RemoteSandbox.On
+    AnimatedVisibility(row.hasSandboxSwitch, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
+        exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SwitchRow("Sandbox", phrase(if (on) "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden."
+                else "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold."),
+                on, { send(BotComputerChange.sandbox(it)) }, enabled = editable)
+            if (on && row.sandboxSupport == SandboxSupport.Partial && row.sandboxGaps.isNotEmpty()) {
+                Text(fill(tr("Not held on {computer}: {reason}"), "computer" to row.computer, "reason" to row.sandboxGaps),
+                    style = Type.caption, color = Palette.secondary)
+            }
+        }
+    }
+    AnimatedVisibility(row.runsUnsandboxed, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+        Text(tr(phrase("{computer} can't run the sandbox: its commands run as its user, without one.")), style = Type.caption, color = Palette.attention)
     }
 }
 

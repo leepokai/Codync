@@ -127,10 +127,12 @@ frames its own text in one place:
 ## Append-only
 
 A session's prefix (the agent's tools, then its system prompt, then its history) is never rewritten while it lasts,
-so every turn reads it from the prompt cache. What changes is said after it, as a message.
+so every turn reads it from the prompt cache. What changes is said after it, as a message. The one exception is the
+[rebase](../plans/cold-rebase.md#the-rebase) of a bot's own chat, Codync's every compaction: the history is folded into
+a summary anyway, so the session starts over from fresh instructions and tools. A thread or group chat never has one.
 
-- **Frozen instructions**: a session's instructions are rendered once (`context::resolve`) and kept for its life,
-  compactions included; what changed later reaches it as an update block (`agent_profile_update`, a `warm_patch`, a
+- **Frozen instructions**: a session's instructions are rendered once (`context::resolve`) and kept for its life, the
+  agent's own compactions included, until a rebase; what changed later reaches it as an update block (`agent_profile_update`, a `warm_patch`, a
   `codync_note kind="instructions"`). Claude Code keeps the system prompt a session recorded anyway: measured with
   2.1.349, `--resume` and `--resume --fork-session` ignore a new `--append-system-prompt`.
 - **A fork copies its source to the byte** (`Actor::conversation_start`, `context::fork`): the bot's chat in a group
@@ -139,12 +141,14 @@ so every turn reads it from the prompt cache. What changes is said after it, as 
   (a routine's run too) the bot's own chat. It keeps the source's instructions and snapshot (what the source heard:
   its identity, the paragraphs it was told, its memory notices), and where it now is comes as the first message after
   the copied history, a `codync_note kind="forked_chat"` (a group chat's role; a thread's own instructions). That note
-  comes again after a compaction, kept across a host restart until a prompt takes it (`Actor::fork_note_due`).
+  comes again after a compaction, kept across a host restart until a prompt takes it (`Actor::fork_note_due`). A
+  fork of a chat whose instructions are still to be sent (just rebased) carries them itself (`Snapshot::uncopied`).
 - **One tool list** (`Actor::home`, `mcp::chat_tools`): the bot's chat, its threads (plan threads and outside apps'
   threads too) and its group chats get the same servers with the same tools and server text, built from the bot's
   own setup, so a fork lists what its source lists. Where the source's session keeps the servers it opened with while its
   cache may hold ([warm reopen](../plans/cold-rebase.md#the-rule)), a fork opens with those too, each naming the fork's
-  own chat (`opened_servers::for_chat`), and hears of a connector turned on since as a warm patch. Measured: one tool more or less (or a `permissions.deny` entry)
+  own chat (`opened_servers::for_chat`), and hears of a connector turned on since as a warm patch. It keeps that list while its own cache may hold, and takes
+  the servers as they are once that is gone; one taken away goes at once (`Actor::tools_wait`). Measured: one tool more or less (or a `permissions.deny` entry)
   and a fork reads 0 tokens from the cache. What a chat may not do there the host refuses at the call
   (`work::refuse_chat_only`, `work::acting_as`, `screen::computer` for a plan thread, the sandbox token's
   `Grant::allows` for Codync's other servers), saying so.

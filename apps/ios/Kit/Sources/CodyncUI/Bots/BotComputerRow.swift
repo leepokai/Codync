@@ -102,6 +102,7 @@ struct BotComputerRow: View {
         VStack(alignment: .leading, spacing: 10) {
             grantSwitch(.files, "Files", detail: "Reads and changes files in its folders on {computer}.", shown)
             grantSwitch(.shell, "Shell", detail: "Runs commands on {computer} as its user.", shown)
+            sandbox(shown)
             grantSwitch(.screen, "Use the computer",
                         detail: row.computerUse || shown.screen
                             ? "Sees and controls {computer}'s screen, signed-in apps included."
@@ -110,6 +111,27 @@ struct BotComputerRow: View {
         }
         .padding(.leading, 28)
         .transition(.opacity)
+    }
+
+    /// Under Shell: the Sandbox switch with what it keeps the commands to, or what turning it off gives up; or that the
+    /// computer can't run one. Nothing from an older computer, which ignores the switch.
+    @ViewBuilder private func sandbox(_ shown: RemoteGrant) -> some View {
+        if row.hasSandboxSwitch {
+            let on = shown.sandbox == .on
+            SwitchRow("Sandbox", detail: phrase(on
+                    ? "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden."
+                    : "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold."),
+                isOn: Binding(get: { on }, set: { send(.sandbox($0, on: row, botId: botId)) }))
+                .disabled(!row.editable || busy)
+                .transition(.opacity)
+            if on, row.sandboxSupport == .partial, !row.sandboxGaps.isEmpty {
+                Text(L10n.fill(L10n.tr("Not held on {computer}: {reason}"), ["computer": row.computer, "reason": row.sandboxGaps]))
+                    .font(.caption).foregroundStyle(Palette.secondary)
+            }
+        } else if row.runsUnsandboxed {
+            Text(phrase("{computer} can't run the sandbox: its commands run as its user, without one."))
+                .font(.caption).foregroundStyle(Palette.attention)
+        }
     }
 
     private func grantSwitch(_ kind: RemoteGrant.Kind, _ title: String, detail: String, _ shown: RemoteGrant) -> some View {

@@ -4,7 +4,8 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { PQ_KEX, infoArguments, kexOptions, listsPqKex, pqKexAlgorithms, orphanTunnelPattern, remoteInfoCommand, resolveArguments, tunnelArguments } from '../main/ssh-command.ts'
+import { PQ_KEX, infoArguments, kexOptions, pqKexAlgorithms, orphanTunnelPattern, remoteInfoCommand, resolveArguments, tunnelArguments } from '../main/ssh-command.ts'
+import { signInKex } from '../main/ssh-process.ts'
 import type { SSHProfile } from './ssh.ts'
 import { readInfo } from '../main/ssh-parse.ts'
 
@@ -186,30 +187,49 @@ test('each copy of the app clears only its own leftover tunnels', () => {
   assert.doesNotMatch(tunnel('/Users/me/.codync-dev'), new RegExp(orphanTunnelPattern('/usr/bin/ssh', '/Users/me/.codync-dev-feat-x')))
 })
 
-test('ML-KEM goes first only when this ssh lists it', () => {
-  assert.equal(listsPqKex('curve25519-sha256\nsntrup761x25519-sha512\nmlkem768x25519-sha256\n'), true)
-  assert.equal(listsPqKex('curve25519-sha256\r\nmlkem768nistp256-sha256\r\n'), false)
-  assert.equal(pqKexAlgorithms(false, 'curve25519-sha256'), null)
-  assert.equal(pqKexAlgorithms(true, null), `^${PQ_KEX},sntrup761x25519-sha512@openssh.com`)
-  assert.equal(pqKexAlgorithms(true, `curve25519-sha256,${PQ_KEX},diffie-hellman-group14-sha1`),
-    `${PQ_KEX},sntrup761x25519-sha512@openssh.com,curve25519-sha256,diffie-hellman-group14-sha1`)
+test('the post-quantum key exchanges this ssh has go first, best first, and no other name is added', () => {
+  const sntrup = 'sntrup761x25519-sha512@openssh.com'
+  // OpenSSH 9.9+, 8.9 (which puts classical X25519 first by itself) and one with neither.
+  const both = `curve25519-sha256\n${sntrup}\n${PQ_KEX}\n`
+  const older = `ecdh-sha2-nistp256\r\ncurve25519-sha256\r\n${sntrup}\r\n`
+  const neither = 'curve25519-sha256\nmlkem768nistp256-sha256\n'
+  assert.equal(pqKexAlgorithms(both, null), `^${PQ_KEX},${sntrup}`)
+  assert.equal(pqKexAlgorithms(both, `curve25519-sha256,${PQ_KEX},diffie-hellman-group14-sha1`),
+    `${PQ_KEX},${sntrup},curve25519-sha256,diffie-hellman-group14-sha1`)
+  assert.equal(pqKexAlgorithms(older, null), `^${sntrup}`)
+  assert.equal(pqKexAlgorithms(older, `ecdh-sha2-nistp256,curve25519-sha256,${sntrup}`), `${sntrup},ecdh-sha2-nistp256,curve25519-sha256`)
+  assert.equal(pqKexAlgorithms(neither, 'curve25519-sha256'), null)
+  assert.equal(pqKexAlgorithms('', null), null)
   assert.deepEqual(kexOptions(null), [])
   for (const args of [tunnelArguments(profile, 19333, '/Users/me', null), infoArguments(profile, '/Users/me', null)]) {
     assert.ok(!args.some((a) => a.startsWith('KexAlgorithms=')), args.join(' '))
   }
 })
 
+test('an ssh that did not say which key exchanges it has is asked again at the next sign-in', async () => {
+  const gaps: string[] = []
+  let asked = 0
+  const answers = [{ status: -1, stdout: '' }, { status: 0, stdout: `${PQ_KEX}\n` }]
+  const signIn = () => signInKex(null, (reason) => gaps.push(reason), () => Promise.resolve({ ...answers[asked++]!, stderr: '' }))
+  assert.equal(await signIn(), null)
+  assert.equal(await signIn(), `^${PQ_KEX}`)
+  assert.equal(await signIn(), `^${PQ_KEX}`)
+  assert.equal(asked, 2)
+  assert.deepEqual(gaps, ['unanswered'])
+})
+
 // A host's own `KexAlgorithms` (a plain list, or `+` an old one for an appliance) stays behind the PQ ones.
 for (const hostLines of ['', '  KexAlgorithms diffie-hellman-group14-sha1\n', '  KexAlgorithms +diffie-hellman-group14-sha1\n']) {
   test(`the PQ key exchange leads every connection with ${JSON.stringify(hostLines.trim())}`, { skip: process.platform === 'win32' }, () => {
     const ssh = spawnSync('/usr/bin/ssh', ['-Q', 'kex'], { encoding: 'utf8' })
-    if (!listsPqKex(ssh.stdout)) return
+    const pq = [PQ_KEX, 'sntrup761x25519-sha512@openssh.com'].filter((k) => ssh.stdout.split('\n').includes(k))
+    if (pq.length === 0) return
     withConfig('auto', (config, home) => {
       const own = resolved(config, resolveArguments(profile)).get('kexalgorithms') ?? null
-      const kex = pqKexAlgorithms(true, own)
+      const kex = pqKexAlgorithms(ssh.stdout, own)
       for (const args of [tunnelArguments(profile, 19333, home, kex), infoArguments(profile, home, kex)]) {
         const list = resolved(config, args).get('kexalgorithms')?.split(',') ?? []
-        assert.deepEqual(list.slice(0, 2), [PQ_KEX, 'sntrup761x25519-sha512@openssh.com'])
+        assert.deepEqual(list.slice(0, pq.length), pq)
         for (const k of own?.split(',') ?? []) assert.ok(list.includes(k), `${k} kept`)
       }
     }, hostLines)
@@ -218,7 +238,7 @@ for (const hostLines of ['', '  KexAlgorithms diffie-hellman-group14-sha1\n', ' 
 
 test('the PQ option keeps leftover tunnels recognizable', () => {
   // It sits after `-N -T`, so this copy still recognizes its own leftover tunnels.
-  const tunnel = ['/usr/bin/ssh', ...tunnelArguments(profile, 19333, '/Users/me', pqKexAlgorithms(true, null), '/Users/me/.codync')].join(' ')
+  const tunnel = ['/usr/bin/ssh', ...tunnelArguments(profile, 19333, '/Users/me', pqKexAlgorithms(PQ_KEX, null), '/Users/me/.codync')].join(' ')
   assert.match(tunnel, new RegExp(orphanTunnelPattern('/usr/bin/ssh', '/Users/me/.codync')))
 })
 

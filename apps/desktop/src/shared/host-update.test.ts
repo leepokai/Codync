@@ -299,3 +299,15 @@ for (const platform of ['darwin', 'win32']) {
     assert.deepEqual(f.logins, ['off'])
   })
 }
+
+test('a staged update that cancels Quit can reinstall the removed service', async () => {
+  const f = hostUpdateFixture()
+  await f.host.quit()
+  f.behavior.installed = false
+  await f.host.prepareForUpdate()
+  f.host.resumeAfterCancelledUpdate()
+  await settle()
+  assert.deepEqual(f.calls.at(-1), ['install', '--port', '19222'])
+  await f.tick(1000)
+  assert.equal(f.host.state.kind, 'running')
+})

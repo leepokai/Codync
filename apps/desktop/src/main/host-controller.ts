@@ -332,6 +332,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
   resumeAfterCancelledUpdate() {
     if (!this.preparingForUpdate) return
     this.preparingForUpdate = false
+    this.quitting = null
     if (serviceInstalled()) void this.install()
     else void this.refresh()
   }

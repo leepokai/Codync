@@ -2,6 +2,7 @@ import type { AnalyticsEvent } from '../shared/analytics'
 
 /** What a full Quit needs from the host controller (`HostController`). */
 export interface QuitHost {
+  readonly local: object | null
   readonly ownsService: boolean
   quit(): Promise<boolean>
 }
@@ -38,11 +39,13 @@ export class FullQuit {
   private async run() {
     const { host, confirm, track, quit } = this.deps
     if (!host.ownsService) return quit()
-    if (!(await confirm())) return track({ event: 'app_quit', outcome: 'canceled' })
+    // Tracking waits for an attached host. A failed startup must never prevent Quit.
+    const report = (event: AnalyticsEvent) => host.local ? track(event) : Promise.resolve()
+    if (!(await confirm())) return report({ event: 'app_quit', outcome: 'canceled' })
     // Sent first: the host carries the event, and a host that stops sends nothing after.
-    await track({ event: 'app_quit', outcome: 'quit' })
+    await report({ event: 'app_quit', outcome: 'quit' })
     // A host that couldn't stop still leaves with the app: the person asked to quit.
-    if (!(await host.quit())) await track({ event: 'app_quit', outcome: 'stop_failed' })
+    if (!(await host.quit())) await report({ event: 'app_quit', outcome: 'stop_failed' })
     quit()
   }
 }

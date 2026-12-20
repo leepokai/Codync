@@ -9,6 +9,7 @@ function setup({ ownsService = true, confirmed = true, stops = true } = {}) {
   const quit = new FullQuit({
     host: {
       ownsService,
+      local: {},
       quit: async () => {
         steps.push('stop host')
         return stops
@@ -58,4 +59,16 @@ test('a second Quit while the prompt is up asks only once', async () => {
   const { quit, steps } = setup()
   await Promise.all([quit.request(), quit.request()])
   assert.deepEqual(steps, ['ask', 'stop host', 'quit app'])
+})
+
+test('Quit never waits for telemetry from a host that has not attached', { timeout: 1000 }, async () => {
+  const steps: string[] = []
+  const quit = new FullQuit({
+    host: { ownsService: true, local: null, quit: async () => { steps.push('stop'); return true } },
+    confirm: async () => true,
+    track: () => new Promise(() => {}),
+    quit: () => steps.push('quit'),
+  })
+  await quit.request()
+  assert.deepEqual(steps, ['stop', 'quit'])
 })

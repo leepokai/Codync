@@ -55,9 +55,11 @@ async fn real_registry_builds_start_from_their_install() {
         let installed_in = began.elapsed();
         let installed = cmd.program.contains(&*build_dir(&agent).expect("its folder").to_string_lossy());
         let reused = command(&agent, |_| {}).await.is_ok_and(|again| again == cmd);
-        // The old way twice: the first run fills npm's or uv's cache, the second is a start as a host made it every time.
+        // Each way twice, the second timed: the first run of the old way fills npm's or uv's cache, and the second is a
+        // start as a host made it every time.
         let old = old_cmd(&agent).acp();
         let _ = initialize(&old, &cwd, &[]).await;
+        let _ = initialize(&cmd.acp(), &cwd, &[]).await;
         let (new, old) = (initialize(&cmd.acp(), &cwd, &[]).await, initialize(&old, &cwd, &[]).await);
         println!(
             "{id} {} ({kind:?}): installed in {:.1} s; initialize from the install {}, through {} {}; started as {}",
@@ -68,7 +70,8 @@ async fn real_registry_builds_start_from_their_install() {
             old.as_ref().map_or_else(|e| format!("failed: {e:#}"), |t| format!("{:.2} s", t.as_secs_f64())),
             cmd.acp(),
         );
-        if !installed || !reused || new.is_err() {
+        // An agent that doesn't start the old way either (minion-code 0.1.44 exits at once) fails only its install.
+        if !installed || !reused || (new.is_err() && old.is_ok()) {
             failures
                 .push(format!("{id}: started from its folder {installed}, the same command again {reused}, {new:?}"));
         }

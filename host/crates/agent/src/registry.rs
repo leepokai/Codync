@@ -838,7 +838,7 @@ chmod +x "$UV_TOOL_BIN_DIR/fast-agent-acp"
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
         let _ = std::fs::remove_dir_all(&tools);
         assert_eq!((before, after), (Some(false), Some(true)));
-        assert_eq!(runs, "tool install -- fast-agent-acp==0.10.66\n", "uv ran once");
+        assert_eq!(runs, "tool install --compile-bytecode -- fast-agent-acp==0.10.66\n", "uv ran once");
         let bin = shell::quote(&dir.join("bin/fast-agent-acp").to_string_lossy());
         assert_eq!(first, Cmd { program: format!("env FAST_AGENT_MODEL=codexplan {bin}"), args: "-x".to_owned() });
         assert_eq!(again, first);

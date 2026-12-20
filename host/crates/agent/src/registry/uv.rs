@@ -37,11 +37,13 @@ impl<'a> Spec<'a> {
 }
 
 /// `uv tool install`s `spec` into the empty folder `dir`, as uvx would run it: on the Python uv picks (downloading one
-/// when the computer has none it can use).
+/// when the computer has none it can use), its modules compiled.
 pub(super) async fn install(dir: &Path, spec: Spec<'_>) -> Result<(), Failed> {
     let mut install = tokio::process::Command::new(shell::program("uv"));
     install
-        .args(["tool", "install", "--", &spec.requirement()])
+        // Compiled now, not on the first start: without it the first start compiled every module (fast-agent: 3.6 s
+        // to its ACP answer, against 1.9 s through uvx, whose cache had them).
+        .args(["tool", "install", "--compile-bytecode", "--", &spec.requirement()])
         .env("UV_TOOL_DIR", dir.join("tool"))
         .env("UV_TOOL_BIN_DIR", dir.join("bin"));
     run_installer(install, dir, "uv tool install", uv_error, (InstallError::UvMissing, InstallError::Uv)).await?;

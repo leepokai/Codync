@@ -243,6 +243,18 @@ pub fn cli_path(id: &str) -> Option<std::path::PathBuf> {
 
 // MARK: listing + launching
 
+/// What gets `name` running where its CLI is installed but Codync has nothing to run it with: its adapter runs on
+/// Node.js (`node`, missing here), or has no build the registry names yet.
+fn cant_run(name: &str, node: Option<node::State>) -> String {
+    if node == Some(node::State::Missing) {
+        format!("{name} is installed, but it needs Node.js to run in Codync. Add Node.js from {name} in Extensions.")
+    } else {
+        format!(
+            "{name} is installed, but Codync can't run it yet. Update {name} and check this computer's internet connection."
+        )
+    }
+}
+
 /// [`list`] off the async threads, once a new host's first registry download has ended (or takes too long).
 pub async fn list_async() -> anyhow::Result<Vec<Value>> {
     registry::first_download().await;
@@ -266,14 +278,15 @@ pub fn list() -> Vec<Value> {
             let runnable = build || if h.id == "antigravity" { antigravity::cli().is_ok() } else { native };
             let needs_node = if native { workbuddy::runs_on_node(h.id) } else { reg.is_some_and(registry::needs_node) };
             let node = if needs_node { node::state() } else { None };
+            let installed = path.is_some();
             json!({
                 "id": h.id,
                 "name": h.name,
-                "installed": path.is_some(),
-                "available": path.is_some() && runnable,
+                "installed": installed,
+                "available": installed && runnable,
                 "path": path.map(|p| p.to_string_lossy().into_owned()),
                 "description": reg.and_then(|a| a["description"].as_str()).unwrap_or_default(),
-                "installHint": h.setup,
+                "installHint": if installed && !runnable { cant_run(h.name, node) } else { h.setup.to_owned() },
                 "signedIn": signed_in(h.id),
                 "canInstall": h.install.and_then(Install::command).is_some(),
                 "node": node.map(node::State::name),

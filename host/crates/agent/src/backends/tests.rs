@@ -281,6 +281,30 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     registry::set_cache(None);
 }
 
+/// #596: an agent whose CLI is installed but whose adapter needs the Node.js this computer lacks is listed as
+/// installed, with what it lacks instead of how to install it.
+#[cfg(unix)]
+#[test]
+fn an_installed_agent_without_the_node_its_adapter_needs_says_so() {
+    let dir = TempDir::new();
+    for cli in ["pi", "codex"] {
+        write_versioned_cli(&dir.0, cli, "1.0.0");
+    }
+    let _path = TestSearchPath::set(dir.0.clone());
+    registry::set_cache(Some(json!({"agents": [{"id": "pi-acp", "distribution": {"npx": {"package": "pi-acp"}}}]})));
+    let listed = list();
+    registry::set_cache(None);
+    let entry = |id: &str| listed.iter().find(|a| a["id"] == id).unwrap();
+    let pi = entry("pi");
+    assert_eq!((&pi["installed"], &pi["available"], &pi["node"]), (&json!(true), &json!(false), &json!("missing")));
+    assert!(pi["installHint"].as_str().unwrap().starts_with("Pi is installed, but it needs Node.js"), "{pi}");
+    // Codex runs on its own CLI through Codync's adapter, with no Node.js.
+    let codex = entry("codex");
+    assert_eq!((&codex["installed"], &codex["available"], &codex["node"]), (&json!(true), &json!(true), &json!(null)));
+    let goose = entry("goose");
+    assert!(goose["installHint"].as_str().unwrap().starts_with("Install"), "one that isn't there: {goose}");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_list_asked_for_during_the_first_registry_download_holds_what_it_adds() {

@@ -87,8 +87,8 @@ cargo add codync-agent --features usage
   **`events`** types what the agent says (below);
   **`process`** owns the process tree each agent starts,
   so stopping the agent stops everything under it (a session of its own on Unix, a job object on Windows).
-  Each agent also starts with proxy variables: its connections to the computer itself go direct, and on macOS the
-  system proxy (which `urllib` would otherwise send even `localhost` to) is passed on as variables, as it is then.
+  Each agent also starts with proxy variables: its connections to the computer itself go direct, and on macOS
+  and Windows the system proxy is passed on as variables, as it is then.
 - **`shim`** (macOS and Linux) keeps an agent running while the app that drives it restarts: a small process of its own
   (your app's binary running `shim::serve`) holds the agent's stdio on a Unix socket; start it with
   `Acp::spawn_shimmed`, leave it with `Acp::detach` and reach it again from the next process with `Acp::attach`. A

@@ -1,7 +1,7 @@
 # Host handoff state: the database as the source of truth
 
 **Status: approved** (2026-12-12; the owner approved the design and every recommendation, see
-[decisions](#decisions)). Phases 0, 1 and 2 are **Built**; phase 3 is being built (its parts (a) and (b) are **Built**); phase 4 is not built yet. The owner asked for the host's in-memory working state to be recorded through one
+[decisions](#decisions)). Phases 0 through 3 are **Built**. Phase 4 is not built yet. The owner asked for the host's in-memory working state to be recorded through one
 database mechanism, so that whatever a new host needs from the old one goes through a single consistent design and
 fewer things are forgotten ("盡量把在 RAM 裡面的工作狀態都 DUMP 出來透過統一 DB 架構紀錄，未來 host 有新的需要交接的資料也可以透過一致化的架構減少錯誤").
 
@@ -428,6 +428,9 @@ Each phase is its own PR into `dev`, through after-code-change.
    wait before replay, without sending the prompt or delivering the reply twice. Check the rule and floor again,
    refusing a changed hold in either direction. Keep ordinary chats' and threads' `Inflight.hold` and `RowLowered`
    checks. Other room turns and remote waits keep their existing restart behavior.
+   In one local exchange at Ask, SQLite triggers counted four inserts or updates of a side actor row across the
+   request and reply, including one up to the first prompt and none in the next five quiet seconds. Before (c)
+   these turns had no actor row (`Tie::NotResumable`).
 4. **Everything else**, kind by kind: ceilings, remote waits, assistant replies, memory write credit, the network
    outbox and dedupe, sign-ins in progress (short-lived, with expiry), the remaining kv families onto `Durable`. The
    repo lint for hub service state turns on once the table of registered types is complete.

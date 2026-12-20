@@ -267,6 +267,15 @@ async fn the_agents_tools_keep_it_in_the_sandbox() {
     })
     .await;
 
+    // One the user stopped stays so through a change.
+    let server = common::bot(&place.host.snapshot().await, &bot)["devServers"][0].clone();
+    place.host.call("devServerStop", json!({"botId": bot, "id": server["id"]})).await;
+    std::fs::remove_file(outside.join("out.txt")).expect("its line");
+    place.set(&bot, json!({"writable": []})).await;
+    place.set(&bot, json!({"writable": [outside]})).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!outside.join("out.txt").exists(), "it didn't start again");
+
     // The token its servers hold never sets the setting.
     let servers = place.ask(&bot, "DO:servers DO:token").await;
     assert!(servers.contains("manage") && servers.contains("token=own"), "{servers}");

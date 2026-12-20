@@ -1,8 +1,8 @@
 //! Where an agent connects to work at all: its model and its sign-in, for an app that limits the network of the
 //! process it runs in. What isn't here only means the app asks its user, or refuses.
 //!
-//! Hosts are patterns: `example.com` that host, `*.example.com` its subdomains, and a star elsewhere a part of one name
-//! (`*-x.example.com`, `api.*.example.com`).
+//! Hosts are patterns: `example.com` that host, `*.example.com` its subdomains, `*-x.example.com` those ending so. `<region>` stands
+//! for the name of an AWS region and nothing else: `<bucket>.s3.amazonaws.com` is anyone's.
 
 use crate::user_config::{json_file, opencode_configs, var};
 use std::path::Path;
@@ -75,14 +75,14 @@ const OTHER_PROVIDERS: &[&str] = &[
 /// Claude Code's on Amazon Bedrock, and the sign-ins of its AWS credentials. Never all of `amazonaws.com`: anyone can
 /// have a bucket or a server of their own there.
 const BEDROCK: &[&str] = &[
-    "bedrock.*.amazonaws.com",
-    "bedrock-runtime.*.amazonaws.com",
-    "bedrock-fips.*.amazonaws.com",
-    "bedrock-runtime-fips.*.amazonaws.com",
+    "bedrock.<region>.amazonaws.com",
+    "bedrock-runtime.<region>.amazonaws.com",
+    "bedrock-fips.<region>.amazonaws.com",
+    "bedrock-runtime-fips.<region>.amazonaws.com",
     "sts.amazonaws.com",
-    "sts.*.amazonaws.com",
-    "oidc.*.amazonaws.com",
-    "portal.sso.*.amazonaws.com",
+    "sts.<region>.amazonaws.com",
+    "oidc.<region>.amazonaws.com",
+    "portal.sso.<region>.amazonaws.com",
 ];
 
 const SENTRY: &str = "*.sentry.io";
@@ -225,8 +225,10 @@ mod tests {
     fn bedrock_is_its_own_hosts_never_all_of_amazon() {
         let env = [("CLAUDE_CODE_USE_BEDROCK".to_owned(), "1".to_owned())];
         let hosts = reach("claude", &env).hosts;
-        assert!(hosts.contains(&"bedrock-runtime.*.amazonaws.com") && hosts.contains(&"sts.*.amazonaws.com"));
-        assert!(!hosts.iter().any(|host| host.starts_with("*.")), "{hosts:?}");
+        assert!(
+            hosts.contains(&"bedrock-runtime.<region>.amazonaws.com") && hosts.contains(&"sts.<region>.amazonaws.com")
+        );
+        assert!(!hosts.iter().any(|host| host.contains('*')), "{hosts:?}");
     }
 
     #[test]

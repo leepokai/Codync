@@ -177,6 +177,15 @@ pub(crate) fn limited(store: &Store, cfg: &BotConfig, profile: super::Profile) -
     holds.then_some((setting.network, setting.local_ports))
 }
 
+/// Where a dev server of bot `cfg` may connect to, as [`limited`]: by the user's choice alone, as its folders are
+/// (`super::bots_shell`). The agent's own sandbox holds none, and a bot that goes back to Codync's finds its servers
+/// limited already.
+pub(crate) fn limited_servers(store: &Store, cfg: &BotConfig) -> Option<(Network, Vec<u16>)> {
+    let setting = of(store, cfg);
+    let limits = setting.hold == Hold::Codync && setting.network != Network::Open;
+    limits.then_some((setting.network, setting.local_ports))
+}
+
 /// Why this computer can't limit the network, as clients show it.
 pub(crate) fn network_gap() -> Option<String> {
     codync_sandbox::ports_gap()
@@ -461,14 +470,28 @@ pub(crate) fn set(hub: &Arc<Hub>, id: &str, change: Change) -> Result<Value> {
     };
     let Some((before, cfg)) = saved else { return Ok(hub.bot_value(id).unwrap_or(Value::Null)) };
     crate::analytics::sandbox_setting_changed(hub, &cfg.backend, &before, &cfg.sandbox);
-    if before.holds_otherwise(&cfg.sandbox) && !hub.dev_servers.active(id).is_empty() {
-        let (hub, bot) = (hub.clone(), id.to_owned());
-        tokio::spawn(async move { crate::dev_servers::reenter_sandbox(&hub, &bot).await });
+    if before.holds_otherwise(&cfg.sandbox) {
+        restart_servers(hub, id);
     }
     // Its actor keeps its own copy of the bot.
     let _ = hub.offer_cmd(id, crate::agent::bot::Cmd::Reconfigure(Box::new(cfg)));
     hub.emit_bot(id);
     Ok(hub.bot_value(id).unwrap_or(Value::Null))
+}
+
+/// The projects of bot `cfg` changed: in Codync's sandbox its dev servers may change only the ones it has now.
+pub(crate) fn servers_changed(hub: &Arc<Hub>, cfg: &BotConfig) {
+    if cfg.sandbox.hold == Hold::Codync {
+        restart_servers(hub, &cfg.id);
+    }
+}
+
+fn restart_servers(hub: &Arc<Hub>, bot: &str) {
+    if hub.dev_servers.active(bot).is_empty() {
+        return;
+    }
+    let (hub, bot) = (hub.clone(), bot.to_owned());
+    tokio::spawn(async move { crate::dev_servers::reenter_sandbox(&hub, &bot).await });
 }
 
 /// Adds `domain` to the list of `cfg`'s bot: the user's Always allow on its card. Blocking.
@@ -757,6 +780,8 @@ mod tests {
         // The agent's own took Codync's place in the bot's chat: its saved network counts nowhere.
         let codex = held_bot(&hub, "codex", "agent");
         assert_eq!(network(&codex, Profile::SideReadOnly), None);
+        let servers = limited_servers(&hub.store, &codex).map(|(network, _)| network);
+        assert_eq!(servers, Some(Network::ModelOnly), "its servers may outlive that");
     }
 
     #[test]

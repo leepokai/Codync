@@ -24,7 +24,7 @@ pub(crate) use proxy::{Answer, Answers, Blocked, Proxy};
 pub(crate) use run::{RUN_ARG, run_args};
 pub(crate) use setting::{
     CantHold, Held, Hold, Network, OutsideFolders, Sandbox, add_domain, box_in, fixed_in_settings, folders, held,
-    keeps_fallbacks, of as setting_of, saved, set, wire,
+    keeps_fallbacks, limited_servers, of as setting_of, saved, servers_changed, set, wire,
 };
 pub(crate) use token::{ENV as TOKEN_ENV, Grant, Kind as GrantKind, check as check_token, token_for};
 
@@ -164,7 +164,7 @@ pub(crate) async fn ready(
     original: Option<&Path>,
     answers: &Arc<Answers>,
 ) -> Result<Ready> {
-    let proxy = proxy_for(hub, cfg, profile, env, answers)
+    let proxy = proxy_for(hub, cfg, setting::limited(&hub.store, cfg, profile), env, answers)
         .await
         .inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))?;
     let ports = proxy.as_ref().map(Proxy::ports);
@@ -190,16 +190,16 @@ pub(crate) async fn ready(
     ready.map(|ready| Ready { proxy, ..ready }).inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))
 }
 
-/// Starts the proxy an agent of `cfg` under `profile` goes out through and points its launch environment `env` at it; none where its
-/// bot's network isn't limited. Fails where this computer can't limit it (any more).
+/// Starts the proxy an agent or dev server of `cfg` goes out through, held to `limits`, and points its launch
+/// environment `env` at it; none without limits. Fails where this computer can't limit it (any more).
 pub(crate) async fn proxy_for(
     hub: &Arc<Hub>,
     cfg: &BotConfig,
-    profile: Profile,
+    limits: Option<(Network, Vec<u16>)>,
     env: &mut Vec<(String, String)>,
     answers: &Arc<Answers>,
 ) -> Result<Option<Proxy>> {
-    let Some((network, ports)) = setting::limited(&hub.store, cfg, profile) else { return Ok(None) };
+    let Some((network, ports)) = limits else { return Ok(None) };
     if let Some(gap) = setting::network_gap() {
         bail!(CantHold { agent: crate::agent::fallback::name(&cfg.backend), why: gap });
     }

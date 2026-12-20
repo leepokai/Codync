@@ -57,8 +57,8 @@ pub(super) fn is_localhost(host: &str) -> bool {
 }
 
 /// Whether `host` (from [`host`]) is one `pattern` names: [`checked`]'s, or one of an agent's own
-/// (`codync_agent::network`), where a star may also stand for a part of one name (`*-x.example.com`,
-/// `api.*.example.com`).
+/// (`codync_agent::network`), where a star may also stand for the start of a name (`*-x.example.com`)
+/// and `<region>` for an AWS region.
 pub(super) fn matches(pattern: &str, host: &str) -> bool {
     if let Some(domain) = pattern.strip_prefix("**.") {
         return host == domain || under(host, domain);
@@ -66,13 +66,26 @@ pub(super) fn matches(pattern: &str, host: &str) -> bool {
     if let Some(domain) = pattern.strip_prefix("*.") {
         return under(host, domain);
     }
+    let between = |start: &str, end: &str| host.strip_prefix(start).and_then(|rest| rest.strip_suffix(end));
+    if let Some((start, end)) = pattern.split_once("<region>") {
+        return between(start, end).is_some_and(is_aws_region);
+    }
     match pattern.split_once('*') {
-        Some((start, end)) => host
-            .strip_prefix(start)
-            .and_then(|rest| rest.strip_suffix(end))
-            .is_some_and(|part| !part.is_empty() && !part.contains('.')),
+        Some((start, end)) => between(start, end).is_some_and(|part| !part.is_empty() && !part.contains('.')),
         None => host == pattern,
     }
+}
+
+/// `us-east-1`, `us-gov-west-1`: words of letters, then a number. `s3` and `s3-us-west-2`, where a bucket of anyone's
+/// has any name, aren't.
+fn is_aws_region(name: &str) -> bool {
+    let letters = |word: &str| !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase());
+    name.rsplit_once('-').is_some_and(|(words, number)| {
+        words.contains('-')
+            && words.split('-').all(letters)
+            && !number.is_empty()
+            && number.bytes().all(|b| b.is_ascii_digit())
+    })
 }
 
 fn under(host: &str, domain: &str) -> bool {
@@ -136,12 +149,14 @@ mod tests {
         assert!(matches("*-pa.googleapis.com", "eu-pa.googleapis.com"));
         assert!(!matches("*-pa.googleapis.com", "evil.x-pa.googleapis.com"));
         assert!(!matches("*-pa.googleapis.com", "-pa.googleapis.com"));
-        let bedrock = "bedrock-runtime.*.amazonaws.com";
-        assert!(matches(bedrock, "bedrock-runtime.us-east-1.amazonaws.com"));
-        for other in
-            ["evil.s3.amazonaws.com", "bedrock-runtime.evil.s3.amazonaws.com", "bedrock-runtime..amazonaws.com"]
+        let bedrock = "bedrock-runtime.<region>.amazonaws.com";
+        for region in ["us-east-1", "us-gov-west-1", "ap-southeast-2"] {
+            assert!(matches(bedrock, &format!("bedrock-runtime.{region}.amazonaws.com")), "{region}");
+        }
+        for anyones in
+            ["s3", "s3-us-west-2", "s3-accelerate", "s3-website-us-east-1", "evil.us-east-1", "", "us-east-", "x-1"]
         {
-            assert!(!matches(bedrock, other), "{other}");
+            assert!(!matches(bedrock, &format!("bedrock-runtime.{anyones}.amazonaws.com")), "{anyones}");
         }
     }
 

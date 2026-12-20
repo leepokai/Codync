@@ -454,7 +454,8 @@ runs themselves (`HTTPS_PROXY` in the agent's environment) carries what Codync's
 once more itself, so where an allowed name leads is then that proxy's to decide.
 
 - **Always open**: the agent's model and sign-in domains (`codync_agent::network`, with the address a custom endpoint
-  names, such as `ANTHROPIC_BASE_URL`; on Amazon Bedrock its own hosts and the AWS sign-in's, not all of `amazonaws.com`)
+  names, such as `ANTHROPIC_BASE_URL`; on Amazon Bedrock only its own hosts and the AWS sign-in's, by region, since anyone can have a bucket under
+  `amazonaws.com`)
   and the host's port. An agent's own telemetry is refused without a card.
 - **Domains**: `example.com`, `*.example.com` (its subdomains), `**.example.com` (both), or an IP address; every port of
   it. At most 200. A listed name that leads to an address of the local network or of this computer is refused; a
@@ -468,11 +469,11 @@ once more itself, so where an allowed name leads is then that proxy's to decide.
   at a time; it expires with its turn. Only the user's press answers it: no approval level, voice call or outside app does.
 - **Changes**: the domains apply at once, to a running agent too. The network choice and the local ports are the
   sandbox's own rules, so the agent starts again before its next turn. Its running dev servers start again at once when
-  anything but the domains changes; one the new setting can't hold stops, with the reason in its log. The apps send a list
+  anything but the domains changes, its projects included; one the new setting can't hold stops, with the reason in its log. The apps send a list
   whole, so they take one change at a time: the section waits for the computer's answer.
 - **All of a bot's agents** are held to it: its threads, plan threads, `/side` questions, dev servers and outside apps'
   threads, on another agent too, since any of them would be a way out for the rest. One whose agent's own sandbox holds it
-  follows that one's network instead.
+  follows that one's network instead. A dev server follows the user's choice even then.
 - **The proxy can't start**: the turn ends with the reason. If it stops, nothing connects.
 
 | Computer | Network limit |

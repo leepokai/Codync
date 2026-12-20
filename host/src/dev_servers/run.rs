@@ -114,8 +114,8 @@ async fn start(hub: Arc<Hub>, saved: Saved) -> Result<()> {
 async fn held_line(hub: &Arc<Hub>, saved: &Saved) -> Result<(String, Vec<(String, String)>, Option<Proxy>)> {
     let bot = hub.store.bot(&saved.bot)?.context("the server's bot is gone")?.config;
     let mut env = Vec::new();
-    let profile = crate::sandbox::Profile::of_in(&hub.store, &bot);
-    let proxy = crate::sandbox::proxy_for(hub, &bot, profile, &mut env, &Arc::default()).await?;
+    let limits = crate::sandbox::limited_servers(&hub.store, &bot);
+    let proxy = crate::sandbox::proxy_for(hub, &bot, limits, &mut env, &Arc::default()).await?;
     let ports = proxy.as_ref().map(Proxy::ports);
     let (hub, saved) = (hub.clone(), saved.clone());
     let (line, env) = tokio::task::spawn_blocking(move || {
@@ -282,8 +282,23 @@ pub async fn reenter_sandbox(hub: &Arc<Hub>, bot: &str) {
         while hub.dev_servers.live.locked().get(id).is_some_and(|s| s.run.is_none() && s.status == Status::Starting) {
             tokio::time::sleep(EXIT_POLL).await;
         }
-        if hub.dev_servers.view(bot, id).is_ok_and(|server| server.status.active())
-            && let Err(error) = restart(hub, bot, id).await
+        // It stays wanted meanwhile, so one the user stops now stays stopped, and a host that stops brings it back.
+        let wanted = || hub.dev_servers.live.locked().get(id).is_some_and(|s| s.saved.wanted);
+        let run = hub
+            .dev_servers
+            .live
+            .locked()
+            .get(id)
+            .filter(|s| s.saved.wanted)
+            .and_then(|s| Some(s.run.as_ref()?.ask_to_stop()));
+        let Some(mut ended) = run else { return };
+        if tokio::time::timeout(STOP_WAIT, ended.wait_for(|done| *done)).await.is_err() {
+            tracing::warn!("a dev server didn't stop in time to start in its bot's new sandbox");
+            return;
+        }
+        if wanted()
+            && !hub.is_stopping()
+            && let Err(error) = launch(hub, id).await
         {
             tracing::warn!(error = format!("{error:#}"), "a dev server didn't start in its bot's new sandbox");
         }

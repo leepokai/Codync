@@ -20,7 +20,7 @@ agents is [the study](codync-sandbox-upstream.md); outside sources' part of the 
 - **Decided** by the maintainer: on 2026-12-17 one field, off by default everywhere, a card on a network block, 3a
   before 3b, the outside-PR proposal parked; on 2026-12-20 that #1036 stays as a setting (D9) and how Codync's sandbox
   and an agent's own take turns ([decided 13 to 15](#decided)).
-- **Open**: the [list below](#open-decisions). 3a follows this page's recommendation on D3, D4, D5, D6, D11 and D33,
+- **Open**: the [list below](#open-decisions). 3a follows this page's recommendation on D3, D4, D6, D11 and D33,
   which the maintainer can still change.
 
 Sources of truth: [Codync sandbox](../features/codync-sandbox.md), [plan threads](plan-threads.md),
@@ -132,12 +132,10 @@ hasn't decided it.
   a card "Allow Bot X to change ~/other-repo from now on?" that widens the setting and restarts the agent (domains
   apply at once): never "run once outside", and the user presses it, not Codync. (B) Settings only, always. (C) Run
   once outside, as Codex: not recommended, it contradicts [decided 6](#decided) and restarts the whole tree outside.
-- **D5. Codex and Antigravity modes inside.** Narrowed by decided 14: a bot in Codync's sandbox runs Codex in full access
-  only, so its other modes never run inside. What is left is built as recommended (A), the maintainer can change it. (A, recommended) Send Codex `externalSandbox` and, with the sandbox on,
-  show only its approval choices (Ask, Auto review, Full): its Read Only can't hold inside Codync's sandbox (Seatbelt
-  can't nest in a deny-default profile). Handle Antigravity's Auto the same way, since its terminal sandbox can't run
-  inside either (below). (B) Keep `dangerFullAccess` and every mode listed: fewer changes, but Read Only isn't read
-  only.
+- **D5. Codex and Antigravity modes inside.** Settled for a bot by decided 14: an agent whose mode turns its own sandbox
+  on can't be in Codync's, so Codex runs inside in full access only and Antigravity in no mode that uses its terminal
+  sandbox. No mode list had to change, and Codync keeps sending Codex `dangerFullAccess` there. Sending `externalSandbox`
+  instead matters only once the network can be limited (3b), where it also tells Codex's commands so.
 - **D6. The network when the sandbox is turned on.** Built as recommended (A), the maintainer can change it. (A, recommended) It starts Open. (The default itself is
   decided: off, [decided 10](#decided).)
 - **D7. Loopback in allowlist modes.** Open. The owner's 2026-12-14 call to keep loopback open (local models, local HTTP MCP
@@ -219,7 +217,13 @@ The owner's ask: a per-bot setting that lets a bot work (Bypass included) while 
 was given.
 
 **Built** 2026-12-20 on iOS, Android, desktop and the terminal, marked Beta. How it works now, and its limits:
-[a bot's Sandbox setting](../features/codync-sandbox.md#a-bots-sandbox-setting). What 3b adds to it:
+[a bot's Sandbox setting](../features/codync-sandbox.md#a-bots-sandbox-setting).
+
+Two ideas of the earlier proposal aren't in the design the maintainer approved and aren't built: a sandbox mark beside
+the bot's name or in the chat header, and marking a custom command or Cursor *unverified* in the section (they can
+be put in the sandbox like any other agent).
+
+What 3b adds to it:
 
 - **Setting**: `network` (an enum: open, allowlist, model only; open by default), `domains`, and `localPorts`, the
   loopback ports allowed in the two narrow modes, such as a local model's. `hello.sandbox` adds

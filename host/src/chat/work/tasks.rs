@@ -4,6 +4,7 @@ use super::dispatch::{self, Standing, Wait};
 use super::worktree::{Left, Place, PlaceChoice, Worktree};
 use super::{Failure, Report, phase};
 use crate::LockExt;
+use crate::chat::team::RequestStatus;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Store, now_ms};
 use anyhow::{Result, anyhow, ensure};
@@ -491,6 +492,9 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
+    /// Its capsule in the bot's chat (`dispatch::begin`), which follows its status ([`change`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capsule: Option<String>,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -594,6 +598,7 @@ impl Task {
             copy_of: None,
             start_card: None,
             chat: TaskChat::Own,
+            capsule: None,
         }
     }
 
@@ -692,13 +697,33 @@ fn decode(json: &str) -> Vec<Task> {
 // ponytail: one lock for every bot's box; a lock per bot if boxes ever change often enough to wait on each other.
 pub(super) fn change<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
     let _g = hub.work.boxes.locked();
-    change_locked(hub, bot, change)
+    change_held(hub, bot, change)
 }
 
-pub(super) fn change_locked<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
+/// [`change`] for a caller that holds the box's lock.
+pub(super) fn change_held<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
     let mut tasks = load(&hub.store, bot);
+    let before: HashMap<String, Status> = tasks.iter().map(|t| (t.id.clone(), t.status)).collect();
     let out = change(&mut tasks)?;
+    let mut moved = Vec::new();
+    for task in tasks.iter_mut().filter(|t| before.get(&t.id).is_some_and(|was| *was != t.status)) {
+        let Some(capsule) = task.capsule.clone() else { continue };
+        // Set aside, it starts again in another thread, in another conversation, with a capsule of its own.
+        if task.status == Status::Waiting {
+            task.capsule = None;
+        }
+        moved.push((capsule, task.status));
+    }
     hub.store.kv_set(&key(bot), &serde_json::to_string(&tasks)?)?;
+    for (capsule, status) in moved {
+        let status = match status {
+            Status::Working | Status::NeedsYou => RequestStatus::Sent,
+            Status::Done => RequestStatus::Completed,
+            Status::Failed => RequestStatus::Failed,
+            Status::Waiting | Status::Stopped => RequestStatus::Cancelled,
+        };
+        crate::chat::team::conversation::mark(hub, &capsule, status, |_| false);
+    }
     Ok(out)
 }
 

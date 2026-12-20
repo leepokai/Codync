@@ -571,7 +571,7 @@ fn mentions(text: &str, handle: &str) -> bool {
         .any(|(i, _)| lower[i + needle.len()..].chars().next().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_')))
 }
 
-/// How a side session talks in its conversation: guidance, not a limit (docs/plans/conversations.md#round-limits).
+/// How a side session talks in its conversation: guidance, not a limit (docs/features/conversations.md#round-limits).
 const GUIDANCE: &str = "Each message here starts a turn on the other side: ask only what you can't go on without, \
 answer in one message, send no thanks, acknowledgements or progress notes, and stop once you have what you need.";
 
@@ -616,7 +616,7 @@ fn member_prompt(
             .to_owned()
     };
     // A group chat's session is a fork of the bot's own chat: it may answer from it, in a room or a conversation
-    // whatever the other side's level (docs/plans/conversations.md#who-talks-from-where).
+    // whatever the other side's level (docs/features/conversations.md#who-talks-from-where).
     let private = "You may answer from what you know of your own chat with the user: share what the room or the \
                    request needs of it and no more.";
     out.push(format!(
@@ -728,7 +728,12 @@ fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, hold: Option<Ho
         format!("{} (you)", me.name)
     } else {
         let away = group.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|p| p.id == author);
-        away.map_or_else(|| hub.bot_name(author), |p| p.name.clone())
+        // A thread that is a side goes by its task's title: its row has its bot's name.
+        let side = || {
+            let row = group.members.iter().any(|m| m == author).then(|| hub.store.bot(author).ok().flatten()).flatten();
+            row.map(|row| crate::chat::work::side_name(&hub.store, &row.config))
+        };
+        away.map(|p| p.name.clone()).or_else(side).unwrap_or_else(|| hub.bot_name(author))
     };
     message.attr("from", from).data(&format!("{text}{reacted}"))
 }

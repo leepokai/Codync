@@ -378,7 +378,7 @@ pub(super) fn thread_details(
     } else if let Some(block) = block.filter(|_| s.pick.is_some()) {
         Keys::BlockedReference(block)
     } else if let Some(e) = pickable.iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
-        if e.conversation_link().is_some() {
+        if e.conversation().is_some() {
             Keys::Conversation
         } else {
             let opens = e.artifact().is_some();
@@ -552,7 +552,7 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
                 picked = Some(out.len());
             }
             out.extend(shared_entry_lines(app, b, e, width));
-        } else if (e.kind == Kind::Decision || e.conversation_link().is_some())
+        } else if (e.kind == Kind::Decision || e.capsule())
             && let Some(b) = app.bots.get(&s.bot)
         {
             // A plan thread's own card (its start card, its questions), and what it asked another bot: drawn and

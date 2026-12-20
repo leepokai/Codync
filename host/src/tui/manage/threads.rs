@@ -457,7 +457,7 @@ impl App {
 
     /// What `thread`'s page picks with `tab`, oldest first: what it put in `bot`'s chat, and its requests to other bots.
     pub fn pickable(&self, bot: &str, thread: &str) -> Vec<&Entry> {
-        let asked = self.thread_entries.of(thread).filter(|e| e.conversation_link().is_some());
+        let asked = self.thread_entries.of(thread).filter(|e| e.conversation().is_some());
         let mut lines: Vec<&Entry> = self.shared(bot, thread).into_iter().chain(asked).collect();
         lines.sort_by_key(|e| e.created_at);
         lines
@@ -1455,7 +1455,7 @@ impl App {
                 s.pick = None;
                 return Some(Overlay::Thread(s));
             };
-            Some((id, row.pending(), row.conversation_link().map(|(conversation, ..)| conversation.to_owned())))
+            Some((id, row.pending(), row.conversation().map(str::to_owned)))
         } else {
             None
         };
@@ -4300,6 +4300,9 @@ mod tests {
         let asked = json!({"id": "ask", "botId": "thread-1", "seq": 1, "rev": 1, "kind": "notice", "turn": 1,
             "data": {"text": "Messaged Reviewer", "conversation": {"id": "c", "name": "Reviewer", "status": "sent"}}});
         app.on_msg(Msg::Event(json!({"type": "threadEntry", "thread": "thread-1", "entry": asked})));
+        let alone = json!({"id": "alone", "botId": "thread-1", "seq": 2, "rev": 2, "kind": "notice", "turn": 1,
+            "data": {"conclusion": {"conversation": "", "from": "A", "text": "Done", "level": "allow"}}});
+        app.on_msg(Msg::Event(json!({"type": "threadEntry", "thread": "thread-1", "entry": alone})));
         key(&mut app, 'i');
         key(&mut app, 'x');
         app.on_key(KeyEvent::from(KeyCode::Esc));

@@ -354,7 +354,7 @@ pub(super) fn by_command(
     if !added {
         return Ok(Some(json!({"entry": entry, "reopened": null, "queued": null})));
     }
-    let work = tasks::change_locked(hub, bot, |all| start_work(hub, bot, all, task.clone(), None, &[]));
+    let work = tasks::change_held(hub, bot, |all| start_work(hub, bot, all, task.clone(), None, &[]));
     drop(guard);
     match work {
         Ok(work) => {

@@ -20,6 +20,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 模型面板頂端的「切換回去」列和下方選中的模型之間留出間距，寬度也對齊了。
 - 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
 - 兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
+- Bot 之間、Bot 和 thread、thread 之間的往來，聊天裡都統一成一顆膠囊：寫明對方是誰、目前進度、對方在這裡的權限（Allow、Auto 或 Ask），談完後直接顯示結論；點了就打開對話。
 - 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
 - 用 Gemini 做語音輸入或朗讀時，回答較慢不會再於 15 秒就失敗；OpenAI 或 Gemini 忙線時會自動再試。
 - Bot 的記憶不再誤擋提到密碼或 API key 的一般句子，只擋真正的密鑰、token 和密碼值；記憶或筆記超過建議大小時照樣存下，只提醒你整理。筆記沒有描述時也會提醒。
@@ -32,6 +33,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 「管理電腦」現在分開列出「使用電腦」和「遠端螢幕」，各自寫明就緒、部分可用或無法使用，以及原因，例如缺哪個套件、系統太舊，或每次重開後要再核准。
 - Linux 的 GNOME 和 KDE 上，關掉「遠端螢幕」不再讓 Bot 停下；更新時如果「遠端螢幕」是關的，Codync 會先關掉那些 Bot 的「使用電腦」並在聊天裡告訴你，要用再打開。
 - Linux 的 GNOME 上，螢幕有縮放時點擊會落在正確的位置；電腦重新啟動 Codync 後，桌面記得核准的話會自己恢復分享。
+- 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
 - 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）摘要長對話，讓下一則訊息更省，選單上會寫出用的是哪個；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 ### en-US
@@ -47,6 +49,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - In the model panel, the Switch back row now sits apart from the model in use, at the same width as the list.
 - A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
 - A conversation between two bots names the thread that asked and opens it.
+- Bots talking to each other, to their threads, and threads to each other now show as one capsule in the chat: who it is with, how it stands, what they may do here (Allow, Auto or Ask) and, once done, what they settled on. Tap it to open the conversation.
 - Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
 - Dictation and speech with Gemini no longer fail when an answer takes longer than 15 seconds, and a busy OpenAI or Gemini is asked again.
 - Bot memory no longer turns away ordinary sentences that mention a password or an API key, only real keys, tokens and passwords. Memory or a note past its recommended size is still saved, with a reminder to tidy it, as is a note without a description.
@@ -59,6 +62,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Manage computers now lists Computer use and Remote screen separately, each Ready, Partial or Not available, with the reason: a missing package, a system that's too old, or a desktop that asks for approval again after each restart.
 - On Linux with GNOME or KDE, turning Remote screen off no longer stops bots. If it was off when you updated, Codync turned Use the computer off for those bots and said so in their chats; turn it on again for the ones that should work.
 - On Linux with GNOME, taps land in the right place on a scaled display, and after Codync restarts the screen is shared again by itself where the desktop remembers your approval.
+- Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.
 - Two switches in the Summarize long chats menu: Compact while idle (on, recommended) summarizes a long chat with the agent's own command (such as Claude Code's /compact) before its cache expires while you're away, so your next message costs less, and the menu says which command runs; Keep the cache warm (off, recommended off) shows only for agents that send their own requests to keep the cache (pi, oh-my-pi, OpenCode, Droid, Hermes, Devin). A value you set in the agent's own settings is kept and shown as From your agent's settings.
 - A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
 

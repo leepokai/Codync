@@ -115,16 +115,15 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
             continue
         }
         if ((slot as? Entry)?.routineRun != null) beforeLine = last
-        val conversation = (slot as? Entry)?.conversationLink?.id
         val run = out.lastOrNull() as? ChatItem.Conversation
-        if (conversation != null && run != null && run.entries.first().conversationLink?.id == conversation) {
+        if (slot is Entry && run != null && run.entries.joinedBy(slot)) {
             out[out.lastIndex] = run.copy(entries = run.entries + slot)
             last = at
             continue
         }
         if (last == null || at - last > HOUR_MS) { out += ChatItem.Separator("sep-$id", at); author = null }
         last = at
-        if (conversation != null) { out += ChatItem.Conversation(id, listOf(slot)); author = null; continue }
+        if (slot is Entry && slot.conversationId != null) { out += ChatItem.Conversation(id, listOf(slot)); author = null; continue }
         when (slot) {
             is Entry -> {
                 val who = when (slot.kind) { "user" -> "user"; "agent" -> "agent:" + slot.data.text("author").orEmpty() + ":" + slot.askingThread?.taskId.orEmpty(); else -> slot.kind }
@@ -211,40 +210,6 @@ internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Un
 /** A bot's name; [fallback] for one that isn't this computer's (a bot on another computer). */
 internal fun AppState.authorName(id: String?, fallback: String? = null): String =
     bots.firstOrNull { it.id == id }?.name ?: fallback ?: "A deleted bot"
-
-/** The compact line requests between [botId] and another bot leave in its chat, or in the thread of its that asked (iOS
- *  `ConversationLinkRow`): who, never what. A tap opens their conversation. [entries] is a run of the notices in one conversation, oldest first. */
-@Composable internal fun ConversationLinkRow(botId: String, entries: List<Entry>, state: AppState, store: AppStore) {
-    val links = entries.mapNotNull { it.conversationLink }
-    val link = links.lastOrNull() ?: return
-    val conversation = state.bots.firstOrNull { it.id == link.id }
-    val peerId = conversation?.members?.firstOrNull { it != botId }
-    val peer = state.bots.firstOrNull { it.id == peerId }
-    val waiting = (conversation?.waiting ?: 0) > 0
-    val status = links.state(waiting)
-    val failed = links.failed
-    val lead = fill(tr(links.lead), "count" to links.size.toString())
-    // One label for the whole line (iOS `.combine`): a merged node otherwise reports only its first text.
-    val label = listOfNotNull(lead, link.name, status?.let { tr(it) }).joinToString(" ")
-    // In a thread opened over a chat, maybe over this very conversation: the sheet makes way for it.
-    val closeSheet = LocalDismissModal.current
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp).plainButton {
-        Analytics.capture(AnalyticsEvent.ConversationOpened(conversation != null))
-        if (conversation != null) { closeSheet(); store.openBot(link.id) }
-    }.clearAndSetSemantics { contentDescription = label }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-        if (failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
-        Text(lead, style = Type.footnote,
-            color = if (failed) Palette.danger else Palette.secondary, maxLines = 1)
-        if (peer != null) BotAvatar(peer, state.bots, 18.dp)
-        // The name gives way to the state, never the other way round.
-        Text(link.name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold,
-            color = if (failed) Palette.danger else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (status != null) Text("· ${tr(status)}", style = Type.footnote,
-            color = if (waiting) Palette.attention else Palette.secondary, maxLines = 1)
-        Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
-    }
-}
 
 /** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer; then, in a
  *  conversation, the thread of theirs that wrote it ([from]), which isn't a bot of its own. */

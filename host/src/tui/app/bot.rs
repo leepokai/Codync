@@ -165,6 +165,8 @@ pub struct Bot {
     pub group: bool,
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
+    /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
+    pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
     pub peer: Option<(String, String)>,
     pub members: Vec<String>,
@@ -301,6 +303,12 @@ impl AgentModel {
                 || ["effort", "reasoning_effort", "reasoning-effort", "thought_level"].contains(&id.as_str());
             Some(ModelOption { id, name, values, default, reasoning })
         });
+        // An agent with several providers: the field shows one model at a time, so its name says whose it is.
+        let group = &v["group"];
+        let name = match (group["model"].as_str(), group["name"].as_str()) {
+            (Some(model), Some(provider)) => format!("{model} · {provider}"),
+            _ => name,
+        };
         Some(Self {
             id,
             name,
@@ -458,6 +466,7 @@ impl Bot {
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
             conversation: v["conversation"].is_object(),
+            level: v["conversation"]["level"].as_str().map(str::to_owned),
             peer: v["conversation"]["peer"]["id"]
                 .as_str()
                 .zip(v["conversation"]["peer"]["name"].as_str())

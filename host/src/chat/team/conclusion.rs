@@ -1,4 +1,4 @@
-//! Conclusions ([conversations](../../../../docs/plans/conversations.md#conclusions)): when a conversation settles (no
+//! Conclusions ([conversations](../../../../docs/features/conversations.md#conclusions)): when a conversation settles (no
 //! request in it open, no side session's turn running, no card waiting), each side session of this computer hands its
 //! home session what it concluded: the bot's private chat, or for a thread's side session the thread's own session. The
 //! side session writes it in its settling turn (`<conclusion>…</conclusion>`, asked of it by its prompt); without one

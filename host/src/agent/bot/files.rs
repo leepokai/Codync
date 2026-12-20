@@ -200,6 +200,7 @@ impl Actor {
 
     /// A message carrying a voice note: one bubble, the player over the text, sent like `send_message`.
     fn post_voice_note(&mut self, text: String, snapshot: &Snapshot, quote: Option<Value>) -> Result<String> {
+        let text = self.cited(text);
         let data = with_quote(json!({"text": text, "final": true, "files": [snapshot.meta], "voiceNote": true}), quote);
         let saved = self.add_for_user(EntryKind::Agent, data);
         self.record_sent(saved, text.clone())?;

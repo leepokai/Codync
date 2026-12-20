@@ -9,6 +9,39 @@ public struct AgentModels: Decodable, Sendable {
         /// The model's own settings (effort, fast…); absent from hosts that don't list them.
         public let options: [Option]?
         public let optionsError: String?
+        /// The provider it is listed under, from an agent with several (nil with one, and from older hosts).
+        public let group: Group?
+        /// What it's called away from its list.
+        public var label: String { group?.label ?? name }
+    }
+
+    /// A model's provider: `name` heads its rows, `model` is what the row says there, and `label` names the model where
+    /// no heading does (the closed picker).
+    public struct Group: Decodable, Sendable {
+        public let name: String
+        public let model: String
+        public let label: String
+    }
+
+    /// A row of a model picker: `name` as its row says it, under the heading of its `provider` (nil: none), and `label`
+    /// as the closed picker says it.
+    public struct Choice: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let name: String
+        public let label: String
+        public let provider: String?
+
+        init(id: String, name: String, label: String? = nil, provider: String? = nil) {
+            self.id = id
+            self.name = name
+            self.label = label ?? name
+            self.provider = provider
+        }
+
+        /// Whether a search for `query` finds it: by its name, or its provider's.
+        public func matches(_ query: String) -> Bool {
+            [L10n.tr(name), label, provider ?? ""].contains { $0.localizedCaseInsensitiveContains(query) }
+        }
     }
 
     /// A model setting and the values the agent accepts.
@@ -63,18 +96,32 @@ public extension AgentModels {
 
     /// What a model picker lists (Android's `AgentModels.options`): Default first (id "", the model left unset, the
     /// agent's own default folded into it), the agent's other models, then `selection` when the agent doesn't list it.
-    /// `catalog` nil (not loaded yet): Default and `selection`.
-    static func choices(_ catalog: AgentModels?, selection: String?) -> [(id: String, name: String)] {
+    /// That one comes before the first provider's heading, when there are some. `catalog` nil (not loaded yet): Default
+    /// and `selection`.
+    static func choices(_ catalog: AgentModels?, selection: String?) -> [Choice] {
         let fallback = catalog?.agentDefault
         let available = (catalog?.models ?? []).filter { $0.id != fallback?.id }
-        let current = available.first { $0.id == catalog?.currentModelId }?.name
-        var result = [(id: "", name: fallback?.name ?? current.map { "Default · \($0)" } ?? "Default")]
-        result += available.map { (id: $0.id, name: $0.name) }
+        let current = available.first { $0.id == catalog?.currentModelId }?.label
+        var result = [Choice(id: "", name: fallback?.name ?? current.map { "Default · \($0)" } ?? "Default")]
+        result += available.map { Choice(id: $0.id, name: $0.group?.model ?? $0.name, label: $0.label, provider: $0.group?.name) }
         if let selection, !selection.isEmpty, selection != fallback?.id, !available.contains(where: { $0.id == selection }) {
-            result.append((id: selection, name: selection))
+            let grouped = available.contains { $0.group != nil }
+            result.insert(Choice(id: selection, name: selection), at: grouped ? 1 : result.count)
         }
         return result
     }
+
+    /// The provider headings over `choices`, each by the id of the row it stands above.
+    static func headings(_ choices: [Choice]) -> [String: String] {
+        var headings: [String: String] = [:]
+        for (above, choice) in zip([nil] + choices.map(\.provider), choices) where choice.provider != above {
+            headings[choice.id] = choice.provider
+        }
+        return headings
+    }
+
+    /// What a chip calls the model `id`: by its name where several providers list theirs, else by its id.
+    func chipName(_ id: String) -> String { models.first { $0.id == id }?.group?.label ?? id }
 
     /// `model` as a picker's list has it: "" for Default (unset, or the agent's own default).
     static func listValue(_ catalog: AgentModels?, model: String?) -> String {

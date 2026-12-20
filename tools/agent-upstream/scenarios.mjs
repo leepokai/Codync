@@ -467,6 +467,23 @@ const model = {
   },
 };
 
+/** OpenCode's models of two providers are listed under each one's name (#1092, #734): it writes the provider before the
+ * model in a flat list's names, which the host splits. */
+const providers = {
+  name: "providers",
+  agents: ["opencode"],
+  model: () => ({ content: "ok" }),
+  async run(t) {
+    const { models = [] } = await t.api("agentModels", { backend: t.backend, refresh: true });
+    const groups = Object.fromEntries(models.map((m) => [m.id, m.group]));
+    const refused = groups[`${LOCKED.provider}/${LOCKED.model}`];
+    if (refused?.name !== LOCKED.provider || refused.model !== LOCKED.model || refused.label !== LOCKED.model || groups["aimock/mock"]?.name !== "aimock") {
+      throw new Error(`the models aren't under their providers: ${JSON.stringify(models.map((m) => [m.id, m.name, m.group]))}`);
+    }
+    return models.map((m) => `${m.group?.name ?? "-"}: ${m.group?.model ?? m.name}`).join(", ").slice(0, 300);
+  },
+};
+
 /** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
  * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
  * row of opencode.md). */
@@ -530,6 +547,26 @@ const thinkingModes = {
     const answer = await t.send(bot.id, `${mark}: hello`).done;
     completed(answer, await t.history(bot.id));
     return `Permissions: ${ids.join(", ")}; a bypassPermissions bot answered`;
+  },
+};
+
+/** #762: an npm registry build (Pi's pi-acp) starts from the folder the host installed it in on its first start, never
+ * through `npx`/`npm exec`, which asked the npm registry on every start. After the turn its bot's agent still runs. */
+const npmBuild = {
+  name: "npm-build",
+  agents: ["pi"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    completed(answer, await t.history(bot.id));
+    const table = await processTable();
+    const npx = table.filter((p) => /\bnpm exec\b.*pi-acp|[/\\]_npx[/\\].*pi-acp/u.test(p.command));
+    if (npx.length) throw new Error(`pi-acp runs through npx: ${npx.map((p) => p.command.slice(0, 200)).join("; ")}`);
+    const installed = /[/\\]agents[/\\]pi-acp[/\\][^/\\]+[/\\]node_modules[/\\]/u;
+    const runs = table.find((p) => installed.test(p.command));
+    if (!runs) throw new Error("no process runs pi-acp from <data>/agents/pi-acp/<version>/node_modules");
+    return `${runs.command.slice(0, 160)}; answered in ${answer.elapsedSeconds.toFixed(1)} s`;
   },
 };
 
@@ -717,9 +754,10 @@ const ownTurn = {
   },
 };
 
-/** The session in a `ListAgents` answer that started last: each row reads `<name> [<id>]  ·  …  ·  started <n>s ago`. */
+/** The session in a `ListAgents` answer that started last, as `<name> [<id>]`: each row reads `<name> [<id>]  ·  …  ·
+ * started <n>s ago`, and two sessions can have one name, which Claude Code then refuses (an id alone is no name). */
 function newestPeer(listing) {
-  const rows = [...listing.slice(listing.indexOf("Peer sessions")).matchAll(/^\s*(\S+) \[\w+\].*started (\d+)s ago/gmu)];
+  const rows = [...listing.slice(listing.indexOf("Peer sessions")).matchAll(/^\s*(\S+ \[\w+\]).*started (\d+)s ago/gmu)];
   return rows.sort((a, b) => a[2] - b[2])[0]?.[1];
 }
 
@@ -803,6 +841,32 @@ const mcpApproval = {
       if (!expected.test(answer.reply ?? "")) throw new Error(`${kind}: the model heard ${answer.reply}`);
     }
     return "Codex's own approval waited on a card, allowed and refused";
+  },
+};
+
+/** Codex's models cite web pages with markers of their own, which no message shows: not the reply, streamed in pieces,
+ * nor what they send through Codync's `send_message` (`native/codex/citations.rs`, a row of codex.md). */
+const MARKED = "Fact one.\u{e200}cite\u{e202}turn968886319view0\u{e202}turn1search2\u{e201} Fact two.";
+const citations = {
+  name: "citations",
+  agents: ["codex"],
+  latency: { latency: 100, chunkSize: 5 },
+  model: (request, { mark, after }) => {
+    if (!mark.endsWith("-SENT")) return { content: MARKED };
+    return toolResult(after) ? { content: "sent" } : mcpCall(request, "chat", "send_message", { text: MARKED });
+  },
+  async run(t, mark) {
+    for (const how of ["WRITTEN", "SENT"]) {
+      const bot = await t.bot();
+      const approving = t.answerCards(bot.id, "allow_once");
+      const answer = await t.send(bot.id, `${mark}-${how}: cite`).done;
+      approving.stop();
+      const entries = await t.history(bot.id);
+      completed(answer, entries);
+      const shown = entries.filter((e) => e.kind === "agent" && e.data.final).map((e) => e.data.text);
+      if (shown.length !== 1 || shown[0] !== "Fact one. Fact two.") throw new Error(`${how}: the chat shows ${JSON.stringify(shown)}`);
+    }
+    return "no marker in a reply or a sent message";
   },
 };
 
@@ -943,10 +1007,12 @@ export const SCENARIOS = [
   warmPatch,
   rebase,
   model,
+  providers,
   providerAuth,
   mode,
   thinkingModes,
   toolsMissing,
+  npmBuild,
   question,
   openingMode,
   compaction,
@@ -954,6 +1020,7 @@ export const SCENARIOS = [
   ownTurn,
   peer,
   commands,
+  citations,
   skill,
   usage,
   resume,

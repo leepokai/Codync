@@ -181,6 +181,12 @@ import kotlinx.coroutines.delay
                 replyTo = replyTo, cancelReply = { replyId = null; replyPart = null },
                 queued = queuedMessages(state.chatEntries(bot), bot.isWorking),
                 restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } })
+            if (mismatch == null && viewing == null && bot.conversation != null) {
+                // The side it was opened over, else the first that is a bot here.
+                val here = bot.members.filter { id -> state.bots.any { it.id == id } }
+                val home = here.firstOrNull { it == state.backTo } ?: here.firstOrNull()
+                ConversationHeldCaption(bot, home?.let { { store.openBot(it) } })
+            }
         }
     }) {
         Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
@@ -219,11 +225,14 @@ import kotlinx.coroutines.delay
         Box(Modifier.align(Alignment.CenterStart)) { GlassBackButton { store.openBot(state.backTo) } }
         val label = tr("{name}, view details").replace("{name}", bot.name)
         val tap = if (openDetails == null) Modifier else Modifier.plainButton(action = openDetails).semantics { contentDescription = label }
-        Box(Modifier.align(Alignment.Center).then(tap)) {
+        // As wide as the buttons beside it leave, the same on both sides so it stays in the middle.
+        val beside = if (state.screen == null) 52.dp else 104.dp
+        Box(Modifier.align(Alignment.Center).padding(horizontal = beside).then(tap)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     BotAvatar(bot, state.bots, 22.dp)
-                    Text(bot.name, style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ConversationLevel.of(bot.conversation?.level)?.let { ConversationLevelMark(it) }
                 }
                 ConnectionSubtitle(state, devServerSummary(bot.devServers))
             }
@@ -360,9 +369,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                     val routine = item.entry.data.text("routineId").takeIf { item.entry.kind == "notice" }
                     // `Planning · …` and `Working from plan · …` open the plan thread, in the bot's details.
                     val plan = item.entry.planLink.takeIf { item.entry.kind == "notice" && bot.kind != "group" }
-                    val ask = item.entry.threadAsk
-                    if (ask != null) ThreadAskRow(ask) { openThread(ask.taskId, AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Question)) }
-                    else if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id, null) }
+                    if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id, null) }
                     else if (routine != null) RoutineNotice(item.entry, item.runs, retrying = "retry:" + item.entry.id in state.busy,
                         retry = { store.retryRoutineRun(item.entry) }) { openRoutine(routine) }
                     else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = 6.dp)) {
@@ -388,7 +395,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                         })
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
-                is ChatItem.Conversation -> ConversationLinkRow(bot.id, item.entries, state, store)
+                is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entries, state, store)
             }
             } }
         }

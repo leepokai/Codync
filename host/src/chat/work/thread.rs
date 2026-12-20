@@ -223,7 +223,7 @@ pub(super) fn send(
     // Hold the box lock through mailbox acceptance so the dispatcher can't end the thread mid-send.
     let guard = hub.work.boxes.locked();
     let mut saved_choice = None;
-    let result = tasks::change_locked(hub, bot, |tasks| {
+    let result = tasks::change_held(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
         let mut thread = resolve_thread(&hub.store, task, expected)?;
         // Only pending feedback or a pending Host choice has work left on a nonce retry.

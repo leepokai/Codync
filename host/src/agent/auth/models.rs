@@ -128,7 +128,7 @@ mod tests {
         assert_eq!(ids(json!([{"id": "plan", "name": "Plan"}])), ["plan"], "its own modes stay its only ones");
     }
 
-    /// A registry agent nobody installed or used stays so, whichever way its build comes (an archive, npx, uvx): its
+    /// A registry agent nobody installed or used stays so, whichever way its build comes (an archive, npm, uvx): its
     /// model list says it isn't installed, without fetching or running it. One a bot runs on still lists its models.
     #[cfg(unix)]
     #[tokio::test]
@@ -141,7 +141,7 @@ mod tests {
         let ran = dir.join("ran");
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/models_agent.py");
         // Stand-ins for both runners: each leaves `ran` behind, then is an agent.
-        for runner in ["npx", "uvx"] {
+        for runner in ["npm", "uvx"] {
             let script = format!("#!/bin/sh\ntouch '{}'\nexec python3 '{}'\n", ran.display(), fixture.display());
             std::fs::write(dir.join(runner), script).unwrap();
             std::fs::set_permissions(dir.join(runner), std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -191,7 +191,7 @@ mod tests {
             );
             assert!(!data.join("agents").join(id).exists(), "{id}: nothing was installed");
         }
-        assert!(!ran_unused, "neither npx nor uvx ran");
+        assert!(!ran_unused, "neither npm nor uvx ran");
         assert!(configured.is_err(), "a bot that never started on it hasn't installed it");
         assert!(changed.is_err(), "a session says nothing of the agent a running host's bot is on");
         assert_eq!(used.unwrap()["models"][0]["id"], "default-flash", "a bot runs on it");

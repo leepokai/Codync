@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 /// What a link row in a bot's chat shows of the request.
 const LINK_BYTES: usize = 200;
 
-/// The level `bot`'s side session in `conversation` runs at now (docs/plans/conversations.md#the-one-rule): the
+/// The level `bot`'s side session in `conversation` runs at now (docs/features/conversations.md#the-one-rule): the
 /// stricter of what this computer's rules let the other side do with it, read again at every turn, and the
 /// conversation's floor. Read and Deny close the direction (no request gets this far), so they hold as Ask, and so does
 /// a rule that can't be read.
@@ -35,6 +35,34 @@ pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
     let floor = c.floor.unwrap_or(Level::Allow);
     let held = crate::access::stricter(rule.ceiling(), floor.ceiling());
     crate::access::stricter(held, threads_act_as(hub, conversation, bot))
+}
+
+/// `conversation` as its capsule draws it (docs/features/conversations.md#capsule): beside what is kept, the level its
+/// side session here runs at now, the sides that are threads (whose rows the clients don't list), and the other side's
+/// name apart from where it is.
+pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
+    let Some(kept) = conversation.conversation.as_ref() else { return Value::Null };
+    let mut v = json!(kept);
+    let side = conversation.members.first().map_or("", String::as_str);
+    v["level"] = Level::of(level(hub, conversation, side)).word().into();
+    let threads = conversation.members.iter().filter_map(|id| {
+        let cfg = hub.store.bot(id).ok().flatten()?.config;
+        let (task, title) = cfg.in_box().then(|| work::card_task(&hub.store, &cfg)).flatten()?;
+        Some(json!({"id": id, "taskId": task, "title": title, "botId": cfg.owner()}))
+    });
+    v["threads"] = threads.collect();
+    if let Some(Peer { name, rule: Some(PeerRule::Computer { computer, .. }), .. }) = &kept.peer {
+        v["peer"]["place"] = computer.as_str().into();
+        v["peer"]["label"] = name.strip_suffix(&format!(" on {computer}")).unwrap_or(name).into();
+    }
+    v
+}
+
+/// The access rules changed: the clients draw each conversation's level as it is now.
+pub fn relevel(hub: &Hub) {
+    for conversation in all(&hub.store) {
+        hub.emit_bot(&conversation.id);
+    }
 }
 
 /// Whether `conversation` is between a bot and its own thread: one bot's work, which the user's row for messages
@@ -183,6 +211,16 @@ fn other_name(hub: &Hub, side: Side<'_>) -> String {
         Side::Bot(cfg) => work::side_name(&hub.store, cfg),
         Side::Peer { name, .. } => name.to_owned(),
     }
+}
+
+/// `other` as the capsule in `chat` names it, and the outside app whose thread it is. A thread names a sibling as it
+/// may see it (`work::peer`).
+fn seen_from(hub: &Hub, chat: &str, other: Side<'_>) -> (String, Option<String>) {
+    let Side::Bot(cfg) = other else { return (other_name(hub, other), None) };
+    let viewer = hub.store.bot(chat).ok().flatten().map(|row| row.config);
+    let seen = viewer.and_then(|viewer| work::peer::seen_title(hub, &viewer, cfg));
+    let app = work::external::of_thread(&hub.store, cfg).map(|by| by.label);
+    (seen.unwrap_or_else(|| other_name(hub, other)), app)
 }
 
 fn title(first: &str, second: &str) -> String {
@@ -364,6 +402,61 @@ pub(super) struct Record {
     pub held: Option<Access>,
 }
 
+/// What a capsule says before the other side's name, where it isn't just a message.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Lead {
+    /// A thread asked its bot (`work::ask_chat`).
+    Asked,
+    /// The bot handed the thread its task (`work::dispatch`).
+    HandedOut,
+}
+
+/// A capsule: the row in a chat or a thread that leads to a conversation (`data.conversation`). Who and how it stands,
+/// never what is said; the level is the conversation's own ([`wire`]), read as it is now.
+pub struct Link<'a> {
+    pub conversation: &'a str,
+    /// The other side, as this one may name it.
+    pub name: &'a str,
+    /// The other side began it.
+    pub incoming: bool,
+    pub lead: Option<Lead>,
+    /// The outside app whose thread the other side is.
+    pub app: Option<&'a str>,
+    /// What an app that draws no capsule shows.
+    pub text: &'a str,
+}
+
+/// Puts `link` in `chat` (a bot's chat or a thread), on turn `turn`. Answers its entry id.
+pub fn link(hub: &Hub, chat: &str, turn: i64, link: &Link<'_>) -> Option<String> {
+    let mut to = json!({
+        "id": link.conversation, "name": link.name, "status": RequestStatus::Queued, "incoming": link.incoming,
+    });
+    if let Some(lead) = link.lead {
+        to["lead"] = json!(lead);
+    }
+    if let Some(app) = link.app {
+        to["app"] = json!({"label": app});
+    }
+    let data = json!({"text": truncate(link.text, LINK_BYTES), "style": "info", "conversation": to});
+    hub.add_entry(&Lane::main(chat), EntryKind::Notice, turn, &data).map(|e| e.id)
+}
+
+/// Shows `status` on the capsule `row`, unless `keep` says the one it has stays.
+pub fn mark(hub: &Hub, row: &str, status: RequestStatus, keep: impl Fn(RequestStatus) -> bool) {
+    let saved = hub.edit_entry(row, |e| {
+        let now = serde_json::from_value(e.data["conversation"]["status"].clone()).ok();
+        if now == Some(status) || now.is_none_or(&keep) {
+            return Ok(false);
+        }
+        e.data["conversation"]["status"] = json!(status);
+        Ok(true)
+    });
+    if let Err(error) = saved {
+        tracing::warn!(row, error = format!("{error:#}"), "couldn't show where a conversation stands");
+    }
+}
+
 /// A request about to be shown.
 pub(super) struct New<'a> {
     pub id: &'a str,
@@ -400,35 +493,32 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
     let entry = message.ok_or_else(|| anyhow!("couldn't save bot message"))?.id;
     // The thread that asked has the asker's row, in place of its bot's chat (it is the conversation's side).
     let thread = request.asker.and_then(|a| work::thread_of_task(&hub.store, &a.bot_id, &a.task_id));
-    // A thread told by another (`work::peer`) shows its own row for it instead.
-    let rows: Vec<(String, String, i64)> = [(request.from, request.to, 0), (request.to, request.from, 1)]
+    let rows: Vec<(String, Side<'_>, i64)> = [(request.from, request.to, 0), (request.to, request.from, 1)]
         .into_iter()
         .filter_map(|(side, other, new_turn)| match side {
-            Side::Bot(_) if new_turn == 0 && thread.is_some() => {
-                thread.clone().map(|t| (t, other_name(hub, other), new_turn))
+            Side::Bot(bot) => {
+                let chat = thread.clone().filter(|_| new_turn == 0).unwrap_or_else(|| bot.id.clone());
+                Some((chat, other, new_turn))
             }
-            Side::Bot(bot) if bot.in_box() => None,
-            Side::Bot(bot) => Some((bot.id.clone(), other_name(hub, other), new_turn)),
             Side::Peer { .. } => None,
         })
         .collect();
     for (chat, other, new_turn) in rows {
-        let mut data = json!({
-            "text": truncate(request.text, LINK_BYTES), "style": "info",
-            "conversation": {
-                "id": conversation, "name": other, "status": RequestStatus::Queued, "incoming": new_turn == 1,
-            },
-        });
-        if let Some(asker) = request.asker.filter(|_| thread.as_ref() != Some(&chat)) {
-            data[FROM] = serde_json::to_value(asker)?;
-        }
+        let (name, app) = seen_from(hub, &chat, other);
+        let row = Link {
+            conversation,
+            name: &name,
+            incoming: new_turn == 1,
+            lead: None,
+            app: app.as_deref(),
+            text: request.text,
+        };
         // The recipient's opens its next turn.
-        let turn = hub.store.max_turn(&chat) + new_turn;
-        let Some(link) = hub.add_entry(&Lane::main(&chat), EntryKind::Notice, turn, &data) else {
+        let Some(link) = link(hub, &chat, hub.store.max_turn(&chat) + new_turn, &row) else {
             finish(hub, &entry, &End::Cancelled("Cancelled before execution."), false);
             return Err(anyhow!("couldn't save bot message"));
         };
-        change(hub, &entry, |r| r.links.push(link.id));
+        change(hub, &entry, |r| r.links.push(link));
     }
     Ok(entry)
 }

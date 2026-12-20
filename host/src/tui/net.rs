@@ -892,7 +892,9 @@ mod tests {
             while let Ok((mut socket, _)) = listener.accept().await {
                 let _ = socket.read(&mut [0; 4096]).await;
                 let body = br#"{"error":"invalid token"}"#;
-                let head = format!("HTTP/1.1 401 Unauthorized\r\ncontent-length: {}\r\n\r\n", body.len());
+                // Said, as each connection answers once: the next call would else take this one from the pool as it ends.
+                let head =
+                    format!("HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: {}\r\n\r\n", body.len());
                 let _ = socket.write_all(&[head.as_bytes(), body].concat()).await;
             }
         });

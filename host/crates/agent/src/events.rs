@@ -5,6 +5,7 @@
 //! the update as sent, so a newer adapter adding a kind never breaks reading.
 
 use crate::acp::content_text;
+use crate::native::codex::citations::Sources;
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -130,6 +131,8 @@ pub struct ToolCall {
     pub subagent: Option<Subagent>,
     /// The tool's input as the agent sent it (ACP's `rawInput`; the whole `input` of a native tool call).
     pub input: Option<Value>,
+    /// The pages a finished web search found, which the text after it cites by id (Codync's Codex adapter only).
+    pub sources: Sources,
 }
 
 impl ToolCall {
@@ -147,6 +150,7 @@ impl ToolCall {
             parent: claude::parent(u),
             subagent: claude::subagent(u),
             input: Some(&u["rawInput"]).filter(|v| !v.is_null()).cloned(),
+            sources: Sources::parse(&u["_meta"]["codync"]["sources"]),
         }
     }
 }

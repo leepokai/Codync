@@ -726,7 +726,8 @@ impl Actor {
             self.report_turn(false, Some(e), "start_failed");
         }
         self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
-        if !self.invite_folder_trust(e) && !self.invite_sign_in(e) {
+        let asked = self.note_routine_setup(e);
+        if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
@@ -786,7 +787,7 @@ impl Actor {
                     crate::chat::team::conclusion::read(&self.hub, &self.cfg.id, &keys);
                 }
             }
-            Some(HostTurn::Opening | HostTurn::Watchdog) | None => {}
+            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::Own) | None => {}
         }
         ended
     }

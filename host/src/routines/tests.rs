@@ -1,22 +1,12 @@
 use super::*;
 pub(super) fn routine() -> Routine {
-    Routine {
-        id: "routine".into(),
-        bot_id: "bot".into(),
-        name: "Check".into(),
-        instruction: "Check status".into(),
-        triggers: vec![Trigger::Interval { seconds: 60 }],
-        enabled: true,
-        created_at: 0,
-        updated_at: 0,
-        next_runs: vec![Some(60_000)],
-        webhook_key: "secret".into(),
-        deleted: false,
-        timeout_seconds: default_timeout(),
-        last_error: None,
-        progress: None,
-        folder: None,
-    }
+    // From its saved form, so the fields a routine gains later start as they would for one saved before them.
+    serde_json::from_value(json!({
+        "id": "routine", "botId": "bot", "name": "Check", "instruction": "Check status",
+        "triggers": [Trigger::Interval { seconds: 60 }], "enabled": true, "createdAt": 0, "updatedAt": 0,
+        "nextRuns": [60_000], "webhookKey": "secret", "deleted": false, "timeoutSeconds": default_timeout(),
+    }))
+    .expect("a saved routine reads")
 }
 /// An in-memory store and `Routines` holding `routine()`.
 /// Saves bot `bot` with its routines' queue limited to `at` waiting runs.

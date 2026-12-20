@@ -34,6 +34,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Linux 的 GNOME 和 KDE 上，關掉「遠端螢幕」不再讓 Bot 停下；更新時如果「遠端螢幕」是關的，Codync 會先關掉那些 Bot 的「使用電腦」並在聊天裡告訴你，要用再打開。
 - Linux 的 GNOME 上，螢幕有縮放時點擊會落在正確的位置；電腦重新啟動 Codync 後，桌面記得核准的話會自己恢復分享。
 - 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）摘要長對話，讓下一則訊息更省，選單上會寫出用的是哪個；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
+- Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 ### en-US
 - A bot's settings have a Sandbox (Beta, off by default): with Codync sandbox on, the bot can change only its own folder, its projects and the folders you add, and can't see your credentials or Codync's data, even with full access. You can limit its network too: on Allowlist, a card asks you when the bot wants a domain that isn't listed. If it can't start, the bot stops and says why. Threads outside apps start on a bot still run in a sandbox by default; you can now turn that off there.
 - Bots can work on your other computers: in a bot's details, the Computer page lists Other computers in the same network. Turn one on, pick its folders, then choose Files, Shell or Use the computer. What a bot asks for takes effect once someone taps Allow on that computer, and until then the row reads "Waiting for Allow on vps"; the commands the bot runs there are listed, each with Stop.
@@ -61,6 +62,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - On Linux with GNOME or KDE, turning Remote screen off no longer stops bots. If it was off when you updated, Codync turned Use the computer off for those bots and said so in their chats; turn it on again for the ones that should work.
 - On Linux with GNOME, taps land in the right place on a scaled display, and after Codync restarts the screen is shared again by itself where the desktop remembers your approval.
 - Two switches in the Summarize long chats menu: Compact while idle (on, recommended) summarizes a long chat with the agent's own command (such as Claude Code's /compact) before its cache expires while you're away, so your next message costs less, and the menu says which command runs; Keep the cache warm (off, recommended off) shows only for agents that send their own requests to keep the cache (pi, oh-my-pi, OpenCode, Droid, Hermes, Devin). A value you set in the agent's own settings is kept and shown as From your agent's settings.
+- A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
 
 ## 2.64.3
 ### zh-Hant

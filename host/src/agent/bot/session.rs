@@ -313,7 +313,7 @@ impl Actor {
             let exe = std::env::current_exe()?;
             command[0] = crate::sandbox::wrap_command(&exe, &command[0], policy, &mut env)?;
         }
-        let background = if self.cfg.is_thread() { Background::Reported } else { Background::Unreported };
+        let background = if self.cfg.is_thread() { Background::Reported } else { Background::OwnTurns };
         let conn =
             match start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await {
                 Ok(mut conn) => {

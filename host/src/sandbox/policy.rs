@@ -332,8 +332,9 @@ pub(crate) fn writable_roots(backend: &str, env: &[(String, String)]) -> Vec<Pat
     roots
 }
 
-/// The npm cache sandboxed agents use (`npm_config_cache`), so `npx` can start an agent or an MCP server inside: never
-/// the user's `~/.npm`, where a package planted from inside would run outside later.
+/// The npm cache sandboxed agents use (`npm_config_cache`), so `npx` can start an MCP server or a bot's own command
+/// inside (a registry agent's npm build is installed outside, and only read inside): never the user's `~/.npm`, where a
+/// package planted from inside would run outside later.
 pub(crate) fn npm_cache() -> PathBuf {
     dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("codync-sandbox-npm")
 }

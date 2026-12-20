@@ -117,7 +117,7 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
 /** The Cheapest choice for agent [backend]: the model it runs on, by its name where the agent's list has it. */
 @Composable private fun cheapestLabel(backend: AgentBackend?, catalog: AgentModels?): String {
     val id = backend?.cheapest ?: return tr("Cheapest · uses the bot's model")
-    return tr("Cheapest · {name}").replace("{name}", catalog?.models?.firstOrNull { it.id == id }?.name ?: id)
+    return tr("Cheapest · {name}").replace("{name}", catalog?.models?.firstOrNull { it.id == id }?.label ?: id)
 }
 
 /** Per agent: the model dreaming runs on while the bot is on [backend], Cheapest (none named) first. */
@@ -125,7 +125,7 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
     val catalog = rememberModelCatalog(state, store::agentModels, backend.id, null).catalog
     val listed = catalog?.models.orEmpty().filter { it.id != catalog?.agentDefault?.id }
     val chosen = bot.dreamModels?.get(backend.id)
-    val options = listOf("" to cheapestLabel(backend, catalog)) + listed.map { it.id to it.name } +
+    val options = listOf("" to cheapestLabel(backend, catalog)) + listed.map { it.id to it.label } +
         listOfNotNull(chosen?.takeIf { c -> listed.none { it.id == c } }?.let { it to it })
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AgentIcon(agentRegistry(state, backend.id), 18.dp)

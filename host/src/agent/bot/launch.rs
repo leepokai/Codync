@@ -356,6 +356,7 @@ impl Conn {
             modes: HashMap::new(),
             mode_set: HashSet::new(),
             reports_compaction: false,
+            sources: codync_agent::native::codex::citations::Sources::default(),
             usage: HashMap::new(),
             renamed: HashMap::new(),
             on_profile: None,

@@ -631,6 +631,19 @@ mod tests {
     }
 
     #[test]
+    fn a_model_of_an_agent_with_several_providers_is_named_with_its_own() {
+        let mut app = test_app();
+        app.keep_models(
+            App::model_key("opencode", None),
+            &json!({"models": [{"id": "plain", "name": "Plain"}, {"id": "or/gpt", "name": "OpenRouter / GPT-5.4",
+                "group": {"name": "OpenRouter", "model": "GPT-5.4", "label": "GPT-5.4"}}]}),
+        );
+        let names: Vec<_> =
+            app.models_for("opencode", None).and_then(Option::as_ref).into_iter().flatten().map(|m| &m.name).collect();
+        assert_eq!(names, ["Plain", "GPT-5.4 · OpenRouter"]);
+    }
+
+    #[test]
     fn floor_rule_is_pure() {
         let (_, e) = Entry::parse(&entry_event(3)["entry"]).expect("parses");
         assert!(outside_window(Some(5), false, &e));

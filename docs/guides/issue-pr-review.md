@@ -33,7 +33,8 @@ Each item gets a [tier](#tiers) from its diff, so a batch spends the heavy steps
 Codex (or a person) follows the same steps by hand: for an outside pull request steps 1 and 2 and then
 [our own version](#our-own-version), for an issue all five. Each item ends in one outcome, listed below. The workflow posts
 the comment to the author itself and closes what is settled, without asking, and returns the links
-([comments to authors](#comments-to-authors)); it posts nothing on an item whose outcome the maintainer still decides.
+([comments to authors](#comments-to-authors)); on an item whose outcome the maintainer still decides it posts nothing but
+the [test key question](#cloud-computer-providers) to a provider.
 
 Every PR into `dev` needs a Conventional Commit title (`type(scope): subject`, the [commit rules](../../AGENTS.md#issues-commits-and-pull-requests),
 written once in `tools/commit-msg.mjs`; a revert's `Revert "…"` or `Reapply "…"` passes too, other subjects git writes (`Merge …`, `fixup! …`) don't, release PRs into `main` are not checked), since
@@ -234,8 +235,8 @@ What happens to every outside pull request once the review has listed it
 ([what we tell contributors](../../CONTRIBUTING.md#pull-requests)):
 
 1. **The maintainer picks.** Show them the list, one line per pull request with its suggestion. Nothing is posted,
-   opened or closed before they have answered (but the [test key question](#cloud-computer-providers)); after it, the comments are posted and the pull requests closed without
-   asking again ([comments to authors](#comments-to-authors)).
+   opened or closed before they have answered (but the [test key question](#cloud-computer-providers)); after it, the
+   comments are posted and the pull requests closed without asking again ([comments to authors](#comments-to-authors)).
 2. **The issue comes first.** For each one they picked, reuse the open issue about the same problem, or open ours: the problem and how it
    shows on `dev`, what of the approach is worth using, where it goes, and a link to the pull request.
 3. **Close the pull requests**: the picked ones with the comment that says the problem is on our list, the others with
@@ -369,7 +370,9 @@ right after the judgment, before the maintainer has picked, so it says that noth
 - **Who is asked**: an author who runs the service or works for it. A user asking for someone else's service is not, nor
   is one fixing a provider we already have.
 - **Once**: not when a comment of ours (`leepokai`'s) already asks there or on another item of that author, whatever was
-  written since; on the other item only our own comments are read.
+  written since; on the other item only our own comments are read. Within one run the script asks an author on their first
+  item only, even when that comment failed to post (the session puts it right there). Across runs it rests on the judge
+  finding our earlier comment, and authors are told apart by GitHub login: two people from one provider can both be asked.
 - **Never** on an item that didn't pass its security check, has a real high scan finding the maintainer hasn't approved,
   is no longer open work or isn't a real contribution.
 

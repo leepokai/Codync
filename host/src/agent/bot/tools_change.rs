@@ -16,6 +16,9 @@ pub(super) enum Change {
     Removed,
     /// One or more turned on by the user.
     Added,
+    /// A Composio app turned on: its tools come through the one `composio` server, which no warm patch lists
+    /// (`market::told` lists connectors only), so it reaches the session at once.
+    App,
     /// A connection the bot itself asked for (`request_connection`) was set up: the conversation waits on it.
     Asked,
     /// A paused connector works again (`market::unavailable`).
@@ -27,6 +30,8 @@ impl Change {
     pub(super) fn of(before: &[String], after: &[String]) -> Self {
         if before.iter().any(|id| !after.contains(id)) {
             Self::Removed
+        } else if after.iter().any(|id| !before.contains(id) && id.starts_with(crate::market::composio::PREFIX)) {
+            Self::App
         } else if after.iter().any(|id| !before.contains(id)) {
             Self::Added
         } else {
@@ -64,7 +69,7 @@ pub(super) enum Apply {
 pub(super) fn reach(change: Change, defers: bool, waits: bool) -> Apply {
     match change {
         Change::None => Apply::Nothing,
-        Change::Removed | Change::Asked => Apply::Now,
+        Change::Removed | Change::Asked | Change::App => Apply::Now,
         Change::Added | Change::Back if defers || !waits => Apply::Now,
         Change::Added | Change::Back => Apply::AtRebase,
     }
@@ -122,5 +127,14 @@ mod tests {
         assert_eq!((setting(true, true), setting(false, true)), (Apply::AtRebase, Apply::Nothing));
         assert_eq!(setting(true, false), Apply::Now, "no rebase can come: the agent restarts for it");
         assert_eq!(reach(Change::Added, false, false), Apply::Now, "nothing would fold it in");
+    }
+
+    #[test]
+    fn a_composio_app_turned_on_applies_now_on_every_agent() {
+        let app = Change::of(&ids(&["gh"]), &ids(&["gh", "linear", "composio-slack"]));
+        assert_eq!(app, Change::App, "no warm patch lists an app");
+        for (defers, warm) in [(true, true), (false, true), (false, false)] {
+            assert_eq!(reach(app, defers, warm), Apply::Now);
+        }
     }
 }

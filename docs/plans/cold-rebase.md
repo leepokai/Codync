@@ -117,7 +117,8 @@ A warm reopen (the agent stopped by its idle stop while the cache still holds, w
 sends the server set the session opened with, not the current one: names, commands and arguments as recorded, with
 ports and tokens filled in fresh. Today it sends `mcp_servers()` as it is now, so any drift (a connector, `.mcp.json`
 edited on disk, a renamed clash) lands on the first warm reopen and costs a cache write on agents that load tools
-upfront.
+upfront. A server the session opened with that is gone by the reopen (a connector paused or turned off) changes its
+tool list whatever is sent, so that reopen sends the current set, which becomes its record.
 
 **Cold** means the [cache expiry](#live-ttl) has passed: now ≥ the session's last model call + `cold_after`. A cache
 already lost another way also counts as cold: a model switch, fast mode on or off, an agent upgrade. An unknown
@@ -467,7 +468,8 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
    now; turned on or back, now on an agent that defers its tools or once the cache is cold, else a warm patch).
    Analytics: `warm_patch`, `turn_finished` `patches`. A project server's own command and arguments after `--` are
    read from its `.mcp.json` on a warm reopen (recording them could keep its secrets). Its stepping stone (every
-   compaction restarting into a session whose server set changed, `servers_after_compaction`) is gone with phase 5.
+   compaction restarting into a session whose server set changed, `servers_after_compaction`) is gone with phase 5: the rebase
+   folds a changed server set in, and holds while the agent runs work in the background, which a stop would end.
 5. **Built: rebase** (`host/src/agent/bot/rebase.rs`): the one sequence (compact in the session as it opened, as a
    hidden turn with dreaming first; stop the agent, always; its next start takes the current launch settings and
    reopens the session, `session/resume` first (`Capabilities::reopen`, Antigravity's registry build included); the

@@ -238,7 +238,8 @@ pub fn press(hub: &Arc<Hub>, card: &Entry, option: Option<&str>) -> Result<()> {
     let change = Move { id, from: ActionState::Pending, to, result: result.as_ref(), card: Some((&card.id, &data)) };
     if hub.move_action(&change)? {
         crate::analytics::stored_action(hub, &row.kind, if allowed { "approved" } else { "denied" }, false);
-        settled(hub, &row);
+        // `card`, not the row's: the press may come before the actor linked it (`link_card`).
+        let _ = hub.send_cmd(&row.bot, Cmd::CardSettled { entry_id: card.id.clone() });
         if allowed {
             tokio::spawn(execute(hub.clone(), row.id, false));
         }
@@ -296,11 +297,17 @@ fn finish(hub: &Hub, row: &ActionRow, done: &Result<Value>, restored: bool) {
     }
 }
 
-/// Links the card the bot's actor just posted to its action, while it still waits; a row that ended before the card
-/// was up (its call dropped meanwhile) gets the card closed instead, so no card waits on an ended action.
+/// Links the card the bot's actor just posted to its action, while it still waits or once the user pressed that card
+/// already (it shows before this runs); a row that ended before the card was up (its call dropped meanwhile) gets the
+/// card closed instead, so no card waits on an ended action.
 pub fn link_card(hub: &Hub, action: &str, card: &str) -> Result<()> {
     if hub.store.set_action_card(action, card)? {
         return Ok(());
+    }
+    // The user allowed it, yet its caller is about to hear it was refused: never, since a press links its card.
+    let ran = |row: &ActionRow| matches!(row.state, ActionState::Approved | ActionState::Executing | ActionState::Done);
+    if let Some(row) = hub.store.action(action)?.filter(ran) {
+        crate::analytics::stored_action(hub, &row.kind, "allowed_unlinked", false);
     }
     close_card(hub, card, "expired");
     bail!("this approval ended before its card was up")

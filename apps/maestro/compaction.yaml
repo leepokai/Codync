@@ -103,7 +103,8 @@ onFlowComplete:
 # cache warm for an agent that sends no keep-warm pings; a tap turns it off and the host keeps that.
 - tapOn: "Summarize long chats.*"
 - assertVisible: "Compact while idle.*"
-- assertVisible: "On · .*"
+# The iPhone reads the row and its detail as one element ("Compact while idle, On · …").
+- assertVisible: ".*On · .*"
 - assertNotVisible: "Keep the cache warm.*"
 - takeScreenshot: compaction-switches
 - tapOn: "Compact while idle.*"

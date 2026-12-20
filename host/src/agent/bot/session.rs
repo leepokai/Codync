@@ -133,16 +133,14 @@ impl Actor {
         }
         // An outside app's sandboxed thread gets only the servers its token can call (`sandbox::Grant::allows`).
         let app = self.app_thread();
-        let mut servers: Vec<Value> = (if self.connectors_enabled().is_empty() {
-            Vec::new()
-        } else {
-            crate::market::connectors(&self.hub.store)?
-        })
-        .iter()
-        .filter(|c| self.cfg.connectors.contains(&c.id))
-        .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
-        .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
-        .collect();
+        let enabled = self.connectors_enabled();
+        let all = if enabled.is_empty() { Vec::new() } else { crate::market::connectors(&self.hub.store)? };
+        let mut servers: Vec<Value> = all
+            .iter()
+            .filter(|c| enabled.contains(&c.id))
+            .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
+            .filter_map(|c| c.acp(&exe, port, &self.cfg.id))
+            .collect();
         let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
@@ -211,7 +209,7 @@ impl Actor {
             }
         };
         self.add_project_servers(&mut servers, false).await;
-        let exe = std::env::current_exe().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+        let exe = opened_servers::own_exe();
         opened_servers::of(&servers, &exe) != opened
     }
 
@@ -375,8 +373,14 @@ impl Actor {
         self.add_project_servers(&mut servers, self.conn.is_none()).await;
         // A reopen while the session's cache holds sends the servers it opened with; a restart it is due for (its
         // tools changed: `restart_before_turn`) sends them as they are now.
-        let exe = std::env::current_exe().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-        let kept = if stale { None } else { self.kept_servers(slot) };
+        let exe = opened_servers::own_exe();
+        // A server it opened with that is gone now (a connector paused or turned off) changes its tool list anyway:
+        // the cache can't hold, so it opens with the current set, which its record then becomes.
+        let kept = if stale {
+            None
+        } else {
+            self.kept_servers(slot).filter(|opened| opened_servers::all_in(&servers, opened))
+        };
         if let Some(opened) = &kept {
             opened_servers::keep(&mut servers, opened, &exe);
         }

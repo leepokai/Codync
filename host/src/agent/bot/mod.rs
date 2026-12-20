@@ -675,8 +675,8 @@ struct Actor {
     /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_before_turn: bool,
-    /// The agent was taken over from the last host (`adopt`), which set it up: as `restart_before_turn`, unless it runs
-    /// work in the background then, which a restart would end; the turn after checks again.
+    /// As `restart_before_turn`, unless the agent runs work in the background then, which a restart would end; the
+    /// turn after checks again. Set when the agent was taken over from the last host (`adopt`), which set it up.
     #[handoff(derived = "set as the agent is taken over")]
     restart_when_free: bool,
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.

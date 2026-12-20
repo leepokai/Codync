@@ -327,8 +327,10 @@ Each phase is its own PR into `dev`, through after-code-change.
      when the waiting call is dropped, unless the host is stopping (`Hub::is_stopping`; a clean stop ends the process
      without dropping its handlers anyway), so a kept agent's card survives.
    - The actor writes the card's id into the row before the call hears of it, so an expiry in between closes the card.
-     It links only a row still `pending` (`actions::link_card`): a card whose call was dropped while it went up is
-     closed as expired, and an expiry that read its row before the link closes the card it then finds.
+     It links only a row still `pending` (`actions::link_card`), or one whose card the user pressed before the link (the
+     card shows first; the press links it in the same transaction): a card whose call was dropped while it went up is
+     closed as expired, and an expiry that read its row before the link closes the card it then finds. A host killed
+     before that close leaves the card open on an ended action: the next start closes it.
    - The bridge asks `awaitAction` whether the answer breaks off before the response arrives or partway through its
      body.
    - A turn that ends expires its bot's pending rows; an actor that stops without keeping its agent expires them as

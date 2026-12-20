@@ -170,12 +170,13 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
  * group's chat, where its words and cards are.
  */
 @Composable internal fun GroupChatRow(reply: GroupChat, bots: List<Bot>) {
+    val group = bots.firstOrNull { it.id == reply.group }
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         WorkMark(reply.status)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Symbol("bubble.left.and.bubble.right", size = 13.dp, tint = Palette.secondary, contentDescription = tr("Group chat"))
-                Text(bots.firstOrNull { it.id == reply.group }?.name ?: tr("Group chat"), style = Type.body, color = Palette.text,
+                Symbol("bubble.left.and.bubble.right", size = 13.dp, tint = Palette.secondary, contentDescription = tr(if (group?.conversation != null) "Conversation" else "Group chat"))
+                Text(group?.name ?: tr("Group chat"), style = Type.body, color = Palette.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(groupChatLine(reply, translator()), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)

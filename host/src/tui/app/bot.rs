@@ -157,6 +157,8 @@ pub struct Bot {
     pub group: bool,
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
+    /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
+    pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
     pub peer: Option<(String, String)>,
     pub members: Vec<String>,
@@ -451,6 +453,7 @@ impl Bot {
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
             conversation: v["conversation"].is_object(),
+            level: v["conversation"]["level"].as_str().map(str::to_owned),
             peer: v["conversation"]["peer"]["id"]
                 .as_str()
                 .zip(v["conversation"]["peer"]["name"].as_str())

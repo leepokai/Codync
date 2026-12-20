@@ -115,6 +115,15 @@ two cards next to each other read as one family:
   iPhone's native `List` screens (bot list, Usage, Manage computers, the model panel) keep the system `.refreshable`
   control, which can't take a custom view; the chat's own pull-to-refresh shows `Spinner`.
 
+## The conversation capsule
+
+A pill 28 tall, `field` fill, no line, centred in the transcript: the one row that stands for what two sides said to each
+other ([contents](../features/conversations.md#capsule)). Words in `footnote`, `secondary`; the other side's name
+semibold in `text`. Working is the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
+The level is always there, a symbol and a word in `secondary`: `lock.open` Allow, `checkmark.shield` Auto, `hand.raised`
+Ask. What it settled on is a `footnote` line under it. In the conversation's header the same capsule is larger. It is
+not the [command capsule](#slash-commands), which is smaller and stands in text.
+
 ## Slash commands
 
 Every `/` command shows as a **capsule** (a `field` pill: its source's symbol and its name; no line) wherever it

@@ -293,13 +293,20 @@ impl Entry {
         (self.kind == Kind::Notice).then(|| self.data["planThread"]["id"].as_str()).flatten()
     }
 
-    /// The line linking this chat to a conversation of two bots: the conversation's id, the other side's name and
-    /// how the request stands.
-    pub fn conversation_link(&self) -> Option<(&str, &str, &str)> {
-        let link = &self.data["conversation"];
+    /// The conversation this notice leads to, drawn as its capsule (docs/design/ui-conventions.md#conversation-capsule):
+    /// a message of it (`data.conversation`), or what it settled on (`data.conclusion`).
+    pub fn conversation(&self) -> Option<&str> {
+        let of = |field: &str, key: &str| self.data[field][key].as_str().filter(|id| !id.is_empty());
         (self.kind == Kind::Notice)
-            .then(|| Some((link["id"].as_str()?, link["name"].as_str()?, link["status"].as_str()?)))
+            .then(|| of("conversation", "id").or_else(|| of("conclusion", "conversation")))
             .flatten()
+    }
+
+    /// Whether it is a capsule: one that says what a conversation settled on may lead nowhere (a report that came home
+    /// without its conversation).
+    pub fn capsule(&self) -> bool {
+        self.kind == Kind::Notice
+            && (self.data["conversation"]["id"].is_string() || self.data["conclusion"].is_object())
     }
 
     pub fn pending(&self) -> bool {
@@ -323,11 +330,6 @@ impl Entry {
     /// What a thread was told: the host's words, another thread's or an outside app's (`mcp`), never typed by the user.
     pub fn told(&self) -> bool {
         self.kind == Kind::User && (self.data["from"] == "host" || self.data["mcp"].is_object())
-    }
-
-    /// The thread whose question this chat's notice tells of (`threadAsk`), which `↵` opens: its task's id.
-    pub fn thread_ask(&self) -> Option<&str> {
-        (self.kind == Kind::Notice).then(|| self.data["threadAsk"]["taskId"].as_str()).flatten()
     }
 
     /// In a conversation between bots, the author's thread that asked, which `↵` opens: its bot's and its task's ids;

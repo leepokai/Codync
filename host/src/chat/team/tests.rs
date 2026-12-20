@@ -1126,7 +1126,7 @@ async fn stopping_the_conversation_sends_a_waiting_reply_home_unless_it_is_held(
 }
 
 /// A conversation with a party held below Allow holds every turn of the bot's side session there, the user's own
-/// words included, and never the bot's private chat (docs/plans/conversations.md#the-one-rule).
+/// words included, and never the bot's private chat (docs/features/conversations.md#the-one-rule).
 #[tokio::test]
 async fn every_turn_of_a_held_side_session_is_held_and_the_private_chat_never_is() {
     let f = Fixture::new();

@@ -20,7 +20,7 @@ Sources of truth this relies on (read them first; this page says only what chang
 [connections](../architecture/connections.md) (Manage over SSH is app ↔ host; the network is the only host-to-host
 relationship), [overview](../architecture/overview.md#host-owns-the-logic), [permissions](../architecture/permissions.md),
 [codync-network feature](../features/codync-network.md) and [design](../design/codync-network.md),
-[requests from other computers](network-request-trust.md), [conversations](conversations.md) (decided, not built),
+[requests from other computers](network-request-trust.md), [conversations](../features/conversations.md) (built),
 [groups and replies](../features/groups-and-replies.md), [bot collaboration](../features/bot-collaboration.md),
 [computer use](../features/computer-use.md), [computer use split](computer-use-split.md) (spike done, not built),
 [remote screen](../features/remote-screen.md), [Codync sandbox](../features/codync-sandbox.md),
@@ -443,7 +443,7 @@ computers in a shared network.
   `<group_chat>` block `member_prompt` builds today, `group.rs:542-649`: up to 24 lines, a bot's clipped to 2,000
   characters; at most 64 KiB, oldest dropped first).
 - **On the remote**, the host turns it into a turn in a side session of its own,
-  `groupchat-<owner>.<group>.<bot>` (the naming of [conversations](conversations.md)), and builds the member's prompt
+  `groupchat-<owner>.<group>.<bot>` (the naming of [conversations](../features/conversations.md)), and builds the member's prompt
   itself (its own chat snapshot, held to the remote's level for the owner), so a remote member's own chat never
   travels. Its reply goes back as a letter (`reply_to` the group letter), and the owner stores it as an entry authored
   `reviewer@desk` with the name it was offered under.
@@ -479,7 +479,7 @@ computers in a shared network.
 ## B.2 Limits, offline, restart
 
 - **Budgets**: the network's guard (`guard.rs:12-15`) allows a burst of 5 letters per pair of agents, then one every 2
-  minutes, and refuses the same words twice in 10 minutes; [conversations](conversations.md) keeps the burst as "a
+  minutes, and refuses the same words twice in 10 minutes; [conversations](../features/conversations.md) keeps the burst as "a
   security boundary between computers". A busy room would hit it within a round or two. **Proposed**: group letters
   of a group the remote's user allowed (B.1) don't count against the pair's burst; they count against the room's own
   limits (`groupRounds`, `groupReplies`) and a per-group cap on the remote (60 per hour). **Decision 8**.
@@ -547,7 +547,7 @@ first still runs is refused (the remote keeps finished answers, A.9).
 8. **Group budgets**: let allowed group letters skip the pair burst in favour of the room's limits and a per-group cap
    (B.2)?
 9. **Build order**: A only, B only, or both (B with one copy needs A1's calls)? And B on today's `group.rs` /
-   `team/remote.rs`, or after [conversations](conversations.md) (decided, not built), which rewrites both? Proposed:
+   `team/remote.rs`, or after [conversations](../features/conversations.md) (built), which rewrites both? Proposed:
    after it, so B's side sessions are its side sessions.
 10. **The remote's own view of its grants**: with the UI bot-centric, the remote's user sees what other computers' bots
    may do there only in the Allow cards and the activity list. Enough, or should the remote's Computer tab (for its

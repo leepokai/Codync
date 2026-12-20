@@ -1,9 +1,12 @@
 //! The official ACP agent registry (<https://agentclientprotocol.com/registry>):
-//! ~40 coding agents with a known-good way to launch each over ACP — an npx or
-//! uvx package, or a per-platform binary archive we download on first use.
+//! ~40 coding agents with a known-good way to launch each over ACP — an npm or
+//! uvx package, or a per-platform binary archive. An archive or an npm package is
+//! installed once, on first use, into its build folder and started from there.
 //!
 //! Registry JSON is untrusted input: ids, versions and commands become paths on
 //! disk, so they're checked before use.
+
+mod npm;
 
 use crate::LockExt;
 use crate::shell;
@@ -13,7 +16,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -41,6 +44,7 @@ static FIRST_DOWNLOAD: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::S
 pub enum Launch {
     /// A per-platform archive, downloaded once into `~/.codync/agents`.
     Download,
+    /// An npm package (the registry's `npx` distribution), installed once with npm into `~/.codync/agents`.
     Npx,
     Uvx,
 }
@@ -220,7 +224,7 @@ pub fn launch_kind(agent: &Value) -> Option<Launch> {
     if binary(d).is_some() {
         return Some(Launch::Download);
     }
-    if d["npx"].is_object() && on_path("npx") {
+    if d["npx"].is_object() && on_path("npm") {
         return Some(Launch::Npx);
     }
     if d["uvx"].is_object() && on_path("uvx") {
@@ -229,7 +233,7 @@ pub fn launch_kind(agent: &Value) -> Option<Launch> {
     None
 }
 
-/// The agent runs through `npx` here (no build of its own for this platform).
+/// The agent runs on Node here: an npm package, with no build of its own for this platform.
 pub fn needs_node(agent: &Value) -> bool {
     let d = &agent["distribution"];
     d["npx"].is_object() && binary(d).is_none()
@@ -327,8 +331,18 @@ pub async fn command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
             })
         }
         Some(Launch::Npx) => {
-            prepare_npx(d["npx"]["package"].as_str().unwrap_or_default(), name, &progress).await?;
-            Ok(npx_cmd(&d["npx"]))
+            let npx = &d["npx"];
+            let spec = npx["package"]
+                .as_str()
+                .and_then(npm::Spec::parse)
+                .ok_or_else(|| anyhow!("registry entry has a bad npm package"))?;
+            let dir = install_build(agent, Launch::Npx, spec.spec, async |dir| {
+                progress(&format!("Downloading {name}…"));
+                npm::install(dir, spec).await
+            })
+            .await?;
+            let bin = npm::bin(&dir, spec).await.ok_or_else(|| anyhow!("{name} has no command to run"))?;
+            Ok(npm_cmd(npx, &bin))
         }
         Some(Launch::Uvx) => Ok(Cmd {
             program: format!(
@@ -343,98 +357,21 @@ pub async fn command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
     }
 }
 
-fn npx_cmd(npx: &Value) -> Cmd {
-    Cmd {
-        program: format!(
-            "{}npx -y {}",
-            env_prefix(&npx["env"]),
-            shell::quote(npx["package"].as_str().unwrap_or_default())
-        ),
-        args: args_of(npx),
-    }
+/// Starts the npm launcher `bin` of an installed npm build.
+fn npm_cmd(npx: &Value, bin: &Path) -> Cmd {
+    Cmd { program: format!("{}{}", env_prefix(&npx["env"]), shell::quote(&bin.to_string_lossy())), args: args_of(npx) }
 }
 
-/// npx installs a package into `<npm cache>/_npx/<hash>` and writes its `package.json` last.
-/// An install cut short (the first Codex download takes minutes, longer than the ACP handshake
-/// may) leaves the packages without their bin links, and npx then fails with "command not
-/// found" on every later run. So the download happens here, without the handshake's timeout,
-/// and a half-finished one is started over.
-async fn prepare_npx(package: &str, name: &str, progress: &impl Fn(&str)) -> Result<()> {
-    static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _one_at_a_time = INSTALLING.lock().await;
-    let dir = npm_cache().await?.join("_npx").join(npx_hash(package));
-    if tokio::fs::try_exists(dir.join("package.json")).await.unwrap_or(false) {
-        return Ok(());
-    }
-    let _ = tokio::fs::remove_dir_all(&dir).await;
-    progress(&format!("Downloading {name}…"));
-    let install = tokio::process::Command::new(shell::program("npm"))
-        // `exit 0`, not `true`: on Windows npm runs `-c` in cmd.exe, which has no `true`.
-        .args(["exec", "--yes", "--package", package, "-c", "exit 0"])
-        // Away from any project, so npx doesn't settle for a local node_modules.
-        .current_dir(&super::setup::get().data_dir)
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    let failure = match tokio::time::timeout(Duration::from_mins(20), install).await {
-        Ok(Ok(out)) if out.status.success() => return Ok(()),
-        Ok(Ok(out)) => npm_error(&String::from_utf8_lossy(&out.stderr)).to_owned(),
-        Ok(Err(e)) => format!("{e}"),
-        Err(_) => "timed out".to_owned(),
-    };
-    let _ = tokio::fs::remove_dir_all(&dir).await;
-    bail!("couldn't download {name} with npm: {failure}")
-}
-
-/// The line of npm's stderr that says what went wrong: its own `npm notice` lines (a newer npm
-/// is out) come after the error.
-fn npm_error(stderr: &str) -> &str {
-    stderr.lines().map(str::trim).rfind(|l| !l.is_empty() && !l.starts_with("npm notice")).unwrap_or_default()
-}
-
-/// `npm config get cache`, asked once.
-async fn npm_cache() -> Result<&'static Path> {
-    static DIR: tokio::sync::OnceCell<PathBuf> = tokio::sync::OnceCell::const_new();
-    let dir = DIR
-        .get_or_try_init(|| async {
-            let out = tokio::process::Command::new(shell::program("npm"))
-                .args(["config", "get", "cache"])
-                .stdin(std::process::Stdio::null())
-                .output()
-                .await
-                .context("running npm")?;
-            let dir = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-            if !out.status.success() || dir.is_empty() {
-                bail!("npm didn't report its cache directory");
-            }
-            Ok(PathBuf::from(dir))
-        })
-        .await?;
-    Ok(dir)
-}
-
-/// Codync already has `agent`'s registry build on this computer: its unpacked archive, or its npx package in npm's
-/// cache. `None`: it isn't known (a uvx build, whose cache isn't read, or no npm to ask where its cache is).
+/// Codync already has `agent`'s registry build on this computer: its archive unpacked, or its npm package installed.
+/// `None`: it isn't known (a uvx build, whose cache isn't read).
 pub(crate) async fn downloaded(agent: &Value) -> Option<bool> {
-    match launch_kind(agent)? {
-        // Its installer's own completion mark: a download cut short leaves the folder without it.
-        Launch::Download => Some(binary_dir(agent).is_ok_and(|dir| dir.join(".installed").is_file())),
-        Launch::Npx => {
-            let package = agent["distribution"]["npx"]["package"].as_str()?;
-            let cache = npm_cache().await.ok()?;
-            Some(cache.join("_npx").join(npx_hash(package)).join("package.json").is_file())
-        }
-        Launch::Uvx => None,
-    }
-}
-
-/// npx's cache key for one package spec (libnpmexec: the first 16 hex digits of its SHA-512).
-fn npx_hash(package: &str) -> String {
-    use std::fmt::Write as _;
-    sha2::Sha512::digest(package.as_bytes())[..8].iter().fold(String::with_capacity(16), |mut s, b| {
-        let _ = write!(s, "{b:02x}");
-        s
-    })
+    let mark = match launch_kind(agent)? {
+        Launch::Download => "",
+        Launch::Npx => agent["distribution"]["npx"]["package"].as_str()?,
+        Launch::Uvx => return None,
+    };
+    let dir = build_dir(agent).ok()?;
+    Some(installed(&dir, mark).await)
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
@@ -445,59 +382,158 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     })
 }
 
-/// `~/.codync/agents/<id>/<version>`, where a binary distribution is unpacked.
-fn binary_dir(agent: &Value) -> Result<PathBuf> {
+/// `~/.codync/agents/<id>/<version>`, where an archive is unpacked or an npm package installed.
+fn build_dir(agent: &Value) -> Result<PathBuf> {
     let id = agent["id"].as_str().and_then(safe_component).ok_or_else(|| anyhow!("registry entry has a bad id"))?;
     let version = agent["version"].as_str().and_then(safe_component).unwrap_or("latest");
     Ok(super::setup::get().data_dir.join("agents").join(id).join(version))
 }
 
-/// Downloads + extracts a binary distribution into [`binary_dir`].
-async fn install_binary(agent: &Value, target: &Value, cmd: &Path, progress: &impl Fn(&str)) -> Result<PathBuf> {
-    // A sign-in check and a usage reading can start the same agent at once: installing side by side,
-    // each would delete the other's files.
-    // ponytail: one lock for every agent's install, as npx has. Per agent if one big download holding up another hurts.
-    static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let dir = binary_dir(agent)?;
+/// Why installing a registry build failed: analytics' `error`, never the error's text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallError {
+    /// The entry names no archive, or one that isn't HTTPS.
+    BadEntry,
+    Download,
+    Checksum,
+    /// The archive didn't unpack, or its files couldn't be written.
+    Unpack,
+    /// npm couldn't be run.
+    NpmMissing,
+    /// `npm install` failed.
+    Npm,
+    Timeout,
+    /// The npm package installed has no command npx would run.
+    NoBin,
+    /// The build folder couldn't be emptied or marked.
+    Folder,
+}
+
+/// One install of a registry build, for analytics' `agent_build_installed`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installed {
+    /// The registry id (`pi-acp`).
+    pub agent: String,
+    pub kind: Launch,
+    /// How long it took, or why it failed.
+    pub outcome: Result<Duration, InstallError>,
+}
+
+static REPORT: OnceLock<Box<dyn Fn(Installed) + Send + Sync>> = OnceLock::new();
+
+/// Tells `report` of every install of a registry build this process makes (the first call wins).
+pub fn report_installs(report: impl Fn(Installed) + Send + Sync + 'static) {
+    let _ = REPORT.set(Box::new(report));
+}
+
+/// An install that failed, and why.
+struct Failed {
+    why: InstallError,
+    error: anyhow::Error,
+}
+
+impl Failed {
+    fn new(why: InstallError, error: anyhow::Error) -> Self {
+        Self { why, error }
+    }
+}
+
+trait Why<T> {
+    fn why(self, why: InstallError) -> std::result::Result<T, Failed>;
+}
+
+impl<T, E: Into<anyhow::Error>> Why<T> for std::result::Result<T, E> {
+    fn why(self, why: InstallError) -> std::result::Result<T, Failed> {
+        self.map_err(|e| Failed::new(why, e.into()))
+    }
+}
+
+/// The build in `dir` finished installing: its `.installed` holds `mark` (an npm build's package; empty for an
+/// archive). An install cut short has none, and a registry entry whose package changed under the same version another.
+async fn installed(dir: &Path, mark: &str) -> bool {
+    tokio::fs::read_to_string(dir.join(".installed")).await.is_ok_and(|m| m == mark)
+}
+
+/// The installs of one kind, one at a time: a sign-in check and a usage reading can start the same agent at once, and
+/// installing side by side, each would delete the other's files.
+// ponytail: one lock for every agent of a kind. Per agent if one big download holding up another hurts.
+fn install_lock(kind: Launch) -> &'static tokio::sync::Mutex<()> {
+    static ARCHIVES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    static NPM: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    if kind == Launch::Npx { &NPM } else { &ARCHIVES }
+}
+
+/// Installs `agent`'s build into [`build_dir`] unless it is there: `fill` puts it into the emptied folder, which is then
+/// marked `.installed` with `mark`, and the other versions of that build are removed.
+async fn install_build(
+    agent: &Value,
+    kind: Launch,
+    mark: &str,
+    fill: impl AsyncFnOnce(&Path) -> std::result::Result<(), Failed>,
+) -> Result<PathBuf> {
+    let dir = build_dir(agent)?;
     // Before the `.installed` check: a removal running now either sees this folder or has already taken `.installed`.
     STARTED_FROM.locked().insert(dir.clone());
-    let installed = async || tokio::fs::try_exists(dir.join(".installed")).await.unwrap_or(false);
-    if installed().await {
+    if installed(&dir, mark).await {
         return Ok(dir);
     }
-    let _one_at_a_time = INSTALLING.lock().await;
-    if installed().await {
+    let _one_at_a_time = install_lock(kind).lock().await;
+    if installed(&dir, mark).await {
         return Ok(dir);
     }
+    let began = Instant::now();
+    let filled = async {
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+        tokio::fs::create_dir_all(&dir).await.why(InstallError::Folder)?;
+        fill(&dir).await?;
+        tokio::fs::write(dir.join(".installed"), mark).await.why(InstallError::Folder)?;
+        let done = dir.clone();
+        tokio::task::spawn_blocking(move || remove_other_versions(&done)).await.why(InstallError::Folder)
+    }
+    .await;
     let id = agent["id"].as_str().unwrap_or("agent");
-    let url = target["archive"].as_str().ok_or_else(|| anyhow!("registry entry has no archive"))?;
-    if !url.starts_with("https://") {
-        bail!("refusing a non-HTTPS download for {id}");
+    if let Some(report) = REPORT.get() {
+        let outcome = filled.as_ref().map(|()| began.elapsed()).map_err(|f| f.why);
+        report(Installed { agent: id.to_owned(), kind, outcome });
     }
-    progress(&format!("Downloading {}…", agent["name"].as_str().unwrap_or(id)));
-    let file_name = asset_name(url);
-    let bytes =
-        download(url, Duration::from_mins(10)).await.with_context(|| format!("downloading {file_name} for {id}"))?;
-    if let Some(want) = target["sha256"].as_str()
-        && !sha256_hex(&bytes).eq_ignore_ascii_case(want)
-    {
-        bail!("download checksum mismatch for {id}");
-    }
-    progress("Installing…");
-    let (dir2, file_name, cmd) = (dir.clone(), file_name.to_owned(), cmd.to_owned());
-    tokio::task::spawn_blocking(move || -> Result<()> {
-        let _ = std::fs::remove_dir_all(&dir2);
-        std::fs::create_dir_all(&dir2)?;
-        let archive = dir2.join(file_name);
-        std::fs::write(&archive, &bytes)?;
-        extract(&archive, &dir2, &cmd)?;
-        std::fs::write(dir2.join(".installed"), "")?;
-        remove_other_versions(&dir2);
-        Ok(())
-    })
-    .await?
-    .with_context(|| format!("installing {id}"))?;
+    filled.map_err(|f| f.error.context(format!("installing {id}")))?;
     Ok(dir)
+}
+
+/// Downloads + extracts a binary distribution into [`build_dir`].
+async fn install_binary(agent: &Value, target: &Value, cmd: &Path, progress: &impl Fn(&str)) -> Result<PathBuf> {
+    let id = agent["id"].as_str().unwrap_or("agent");
+    install_build(agent, Launch::Download, "", async |dir| {
+        let url = target["archive"]
+            .as_str()
+            .ok_or_else(|| anyhow!("registry entry has no archive"))
+            .why(InstallError::BadEntry)?;
+        if !url.starts_with("https://") {
+            return Err(Failed::new(InstallError::BadEntry, anyhow!("refusing a non-HTTPS download for {id}")));
+        }
+        progress(&format!("Downloading {}…", agent["name"].as_str().unwrap_or(id)));
+        let file_name = asset_name(url);
+        let bytes = download(url, Duration::from_mins(10))
+            .await
+            .with_context(|| format!("downloading {file_name} for {id}"))
+            .why(InstallError::Download)?;
+        if let Some(want) = target["sha256"].as_str()
+            && !sha256_hex(&bytes).eq_ignore_ascii_case(want)
+        {
+            return Err(Failed::new(InstallError::Checksum, anyhow!("download checksum mismatch for {id}")));
+        }
+        progress("Installing…");
+        let (archive, dir, cmd) = (dir.join(file_name), dir.to_owned(), cmd.to_owned());
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            std::fs::write(&archive, &bytes)?;
+            extract(&archive, &dir, &cmd)
+        })
+        .await
+        .why(InstallError::Unpack)?
+        .why(InstallError::Unpack)
+    })
+    .await
 }
 
 /// The file name at the end of `url`, without its query.
@@ -646,26 +682,98 @@ mod tests {
     }
 
     #[test]
-    fn npx_command_is_quoted() {
+    fn an_npm_build_starts_its_launcher_quoted() {
         let npx = json!({"package": "@s/x@1.0.0", "args": ["--acp", "a b"], "env": {"K": "v", "BAD;rm": "x"}});
-        let expected =
-            if cfg!(windows) { "K=v npx -y @s/x@1.0.0 --acp \"a b\"" } else { "env K=v npx -y @s/x@1.0.0 --acp 'a b'" };
-        assert_eq!(npx_cmd(&npx).acp(), expected);
+        let (bin, expected) = if cfg!(windows) {
+            (
+                r"C:\Users\A B\agents\x\1.0.0\node_modules\.bin\x.cmd",
+                r#"K=v "C:\Users\A B\agents\x\1.0.0\node_modules\.bin\x.cmd" --acp "a b""#,
+            )
+        } else {
+            (
+                "/home/a b/agents/x/1.0.0/node_modules/.bin/x",
+                "env K=v '/home/a b/agents/x/1.0.0/node_modules/.bin/x' --acp 'a b'",
+            )
+        };
+        assert_eq!(npm_cmd(&npx, Path::new(bin)).acp(), expected);
+    }
+
+    /// A stand-in `npm` on the search path: `install --prefix <dir> … -- <spec>` lays out `<spec>`'s package with one
+    /// command, `pi-acp`, and counts its runs in `runs`; with `fail` beside it, it fails as npm does offline.
+    #[cfg(unix)]
+    fn stand_in_npm(dir: &Path) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let script = r#"#!/bin/sh
+here=$(dirname "$0")
+echo run >> "$here/runs"
+if [ -e "$here/fail" ]; then echo "npm error code ENOTFOUND" >&2; exit 1; fi
+prefix=$3
+mkdir -p "$prefix/node_modules/pi-acp" "$prefix/node_modules/.bin"
+echo '{"name": "pi-acp", "bin": {"pi-acp": "dist/index.js"}}' > "$prefix/node_modules/pi-acp/package.json"
+printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
+"#;
+        std::fs::write(dir.join("npm"), script).unwrap();
+        std::fs::set_permissions(dir.join("npm"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// #762: an npm build ran as `npx -y <package>`, which asked the npm registry on every start (about 2 s, and no
+    /// start without it). It is installed once into its build folder and started from there; an install cut short, or
+    /// a package the registry changed under the same version, is installed again.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_npm_build_is_installed_once_and_started_from_its_folder() {
+        let tools = std::env::temp_dir().join(format!("codync-npm-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tools).unwrap();
+        stand_in_npm(&tools);
+        let _path = crate::backends::TestSearchPath::set(tools.clone());
+        let id = format!("test-{}", uuid::Uuid::new_v4());
+        let agent = |package: &str| json!({"id": id, "name": "Pi", "version": "0.0.36", "distribution": {"npx": {"package": package}}});
+        let runs = || std::fs::read_to_string(tools.join("runs")).unwrap_or_default().lines().count();
+        let dir = crate::setup::get().data_dir.join("agents").join(&id).join("0.0.36");
+
+        let before = downloaded(&agent("pi-acp@0.0.36")).await;
+        let first = command(&agent("pi-acp@0.0.36"), |_| {}).await.unwrap();
+        let again = command(&agent("pi-acp@0.0.36"), |_| {}).await.unwrap();
+        let after = (downloaded(&agent("pi-acp@0.0.36")).await, runs());
+        std::fs::remove_file(dir.join(".installed")).unwrap();
+        command(&agent("pi-acp@0.0.36"), |_| {}).await.unwrap();
+        let cut_short = runs();
+        command(&agent("pi-acp@0.0.37"), |_| {}).await.unwrap();
+        let changed = (runs(), std::fs::read_to_string(dir.join(".installed")).unwrap());
+        std::fs::write(tools.join("fail"), "").unwrap();
+        let offline = command(&agent("pi-acp@0.0.38"), |_| {}).await.map_err(|e| format!("{e:#}"));
+
+        STARTED_FROM.locked().retain(|p| !p.starts_with(dir.parent().unwrap()));
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        let _ = std::fs::remove_dir_all(&tools);
+        let launcher = dir.join("node_modules/.bin/pi-acp");
+        assert_eq!(before, Some(false));
+        assert_eq!(first, Cmd { program: shell::quote(&launcher.to_string_lossy()), args: String::new() });
+        assert_eq!(again, first, "started from the same folder");
+        assert_eq!(after, (Some(true), 1), "npm ran once");
+        assert_eq!(cut_short, 2, "an install without its mark is made again");
+        assert_eq!(changed, (3, "pi-acp@0.0.37".to_owned()), "a changed package is installed again");
+        let offline = offline.expect_err("npm failed");
+        assert!(offline.contains("npm install failed: npm error code ENOTFOUND"), "{offline}");
     }
 
     #[test]
-    fn npm_errors_skip_its_update_notice() {
-        let stderr = "'true' is not recognized as an internal or external command\n\
-                      npm notice New major version of npm available! 10.9.2 -> 11.6.2\n\
-                      npm notice To update run: npm install -g npm@11.6.2\n";
-        assert_eq!(npm_error(stderr), "'true' is not recognized as an internal or external command");
-        assert_eq!(npm_error(""), "");
-    }
-
-    #[test]
-    fn npx_hash_matches_npm() {
-        // ~/.npm/_npx/317ff93dc6c5b519 after `npx -y @agentclientprotocol/codex-acp@2.0.0`.
-        assert_eq!(npx_hash("@agentclientprotocol/codex-acp@2.0.0"), "317ff93dc6c5b519");
+    fn a_bad_npm_package_is_never_installed() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let tools = std::env::temp_dir().join(format!("codync-npm-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tools).unwrap();
+        std::fs::write(tools.join(if cfg!(windows) { "npm.cmd" } else { "npm" }), "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(tools.join("npm"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let _path = crate::backends::TestSearchPath::set(tools.clone());
+        let agent = json!({"id": "bad-npm", "version": "1", "distribution": {"npx": {"package": "--prefix=/etc"}}});
+        let error = runtime.block_on(command(&agent, |_| {})).map_err(|e| e.to_string());
+        let _ = std::fs::remove_dir_all(&tools);
+        assert_eq!(error, Err("registry entry has a bad npm package".to_owned()));
+        assert!(!crate::setup::get().data_dir.join("agents/bad-npm").exists());
     }
 
     #[test]

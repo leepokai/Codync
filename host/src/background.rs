@@ -14,6 +14,10 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
         let hub = hub.clone();
         move |outcome| crate::analytics::agent_registry_missing(&hub, outcome)
     }));
+    registry::report_installs({
+        let hub = hub.clone();
+        move |installed| crate::analytics::agent_build_installed(&hub, &installed)
+    });
     tokio::spawn({
         let hub = hub.clone();
         async move {

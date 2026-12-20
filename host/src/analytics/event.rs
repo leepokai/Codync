@@ -106,6 +106,9 @@ pub enum Event {
     /// A host without a saved ACP registry couldn't download it: `outcome` `failed` at the first try, `recovered` when
     /// a later one got it (`codync_agent::registry::FirstDownload`). Before 2.64.3 the next try was a day later.
     AgentRegistryMissing,
+    /// A registry build was installed into its build folder, or failed to (`codync_agent::registry::Installed`): `agent`,
+    /// `kind` (`download` | `npm`), `outcome`, the failure's `error` category, `seconds`.
+    AgentBuildInstalled,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
@@ -785,6 +788,7 @@ impl Event {
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::AgentSkillsUnread => "agent_skills_unread",
             Self::AgentRegistryMissing => "agent_registry_missing",
+            Self::AgentBuildInstalled => "agent_build_installed",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
             Self::CommandBubbleUnresolved => "command_bubble_unresolved",

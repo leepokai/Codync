@@ -112,6 +112,16 @@ pub fn due(store: &Store, bot: &str, session: &str, enabled: &[String]) -> Optio
     Some(Due { text, key: heard_key(bot, session), told: serde_json::to_string(&now).ok()? })
 }
 
+/// Session `session` of `bot` is to reopen with the servers as they are then (the rebase): it hears nothing of its
+/// connectors until it does ([`opened`]).
+pub fn forget(store: &Store, bot: &str, session: &str) {
+    for key in [opened_key(bot, session), heard_key(bot, session)] {
+        if let Err(error) = store.kv_delete(&key) {
+            tracing::warn!(error = format!("{error:#}"), "couldn't forget what a session knew of its connectors");
+        }
+    }
+}
+
 /// A compaction may have dropped the patches: the session knows what it opened with, and hears the rest again.
 pub fn compacted(store: &Store, bot: &str, session: &str) {
     if let Some(opened) = read(store, &opened_key(bot, session)) {
@@ -208,5 +218,9 @@ mod tests {
         // Restarted into the session with the current servers: nothing to say.
         opened(&store, "b", "s", &both, &["gh".into(), "linear".into()]);
         assert!(due(&store, "b", "s", &both).is_none());
+        // Rebased: until its next start sends the servers, it is owed nothing.
+        let none: [String; 0] = [];
+        forget(&store, "b", "s");
+        assert!(due(&store, "b", "s", &none).is_none(), "the rebase's reopen tells it");
     }
 }

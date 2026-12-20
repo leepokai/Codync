@@ -5,7 +5,7 @@
 //! and kept as a [`Snapshot`] keyed by the ACP session and its *compaction
 //! epoch*. How it reaches the agent depends on the harness (`agent::bot::Instructions`).
 //! The snapshot stays byte-identical, so the prompt cache stays warm, for as
-//! long as the session lasts: only a new session renders it anew.
+//! long as the session lasts: only a new session, or a rebase of this one ([`rebase`]), renders it anew.
 //! Profile edits in between are announced once as a `<warm_patch kind="profile">`
 //! block on the next message. Memory changes in between are told on the next message the same way
 //! (see `memory::change_notice`), and the paragraphs its instructions predate once ([`Missing`]). When the agent
@@ -84,6 +84,10 @@ pub struct Snapshot {
     /// same prompt, which tells it nothing it hasn't heard.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub applied: bool,
+    /// `system` was rendered before a change that rewrote the instructions as a whole ([`invalidate`]): it stays as
+    /// the cache holds it, and the session's next rebase renders it anew.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
 }
 
 // A bot talks in several sessions (its chat and groups, routine runs), each with its own: snapshots
@@ -174,23 +178,49 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str) -> Result<Snapshot
         memory,
         told: Vec::new(),
         applied: false,
+        stale: false,
     };
     save(store, owner, &s)?;
     Ok(s)
 }
 
-/// Every session of the bot renders its instructions again on its next turn (after the move from the old memory).
+/// Every session of the bot has instructions to fold in at its next rebase (after the move from the old memory): a
+/// warm one keeps the prompt its cache holds until then.
 pub fn invalidate(store: &Store, bot_id: &str) -> Result<()> {
     for k in store.kv_prefix(&format!("context.{bot_id}.")) {
         match store.kv_get(&k).and_then(|v| parse(&v)) {
             Some(mut s) => {
-                s.system.clear();
+                s.stale = true;
                 save(store, bot_id, &s)?;
             }
             None => store.kv_set(&k, "")?,
         }
     }
     Ok(())
+}
+
+/// The session was rebased (`agent::bot::rebase`): its instructions are rendered anew, as the bot is now, for the
+/// agent to take on its system channel as it starts again, or in a fresh profile with the next message (owed like a
+/// new session's, `unprompted`, so a host restart before that message still sends it). Nothing it heard before
+/// stands: it hears the identity now, none of the paragraphs are owed, and the new prompt counts as applied only once
+/// the agent takes it.
+pub fn rebase(store: &Store, cfg: &BotConfig, session: &str) -> Result<Snapshot> {
+    let owner = cfg.owner();
+    let identity = Identity::of(store, cfg);
+    let s = Snapshot {
+        session: session.to_owned(),
+        epoch: epoch(store, owner, session),
+        system: render(store, cfg),
+        system_identity: identity.clone(),
+        announced: identity,
+        memory: crate::chat::memory::current_revision(store, owner),
+        unprompted: true,
+        told: Vec::new(),
+        applied: false,
+        stale: false,
+    };
+    save(store, owner, &s)?;
+    Ok(s)
 }
 
 /// Records `system` (already handed to a new session), rendered at memory revision `memory`, as that session's
@@ -207,6 +237,7 @@ pub fn adopt(store: &Store, cfg: &BotConfig, session: &str, system: String, memo
         unprompted: true,
         told: Vec::new(),
         applied: true,
+        stale: false,
     };
     save(store, cfg.owner(), &s)?;
     Ok(s)
@@ -911,15 +942,19 @@ mod tests {
     }
 
     #[test]
-    fn a_memory_change_re_renders_but_keeps_what_the_agent_heard() {
+    fn a_memory_move_waits_for_the_rebase_which_renders_the_bot_as_it_is() {
         let store = store();
         let a = cfg("Fixer", "Fix bugs");
         adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
         let b = cfg("Fixer", "Fix bugs and write tests");
         invalidate(&store, &a.id).expect("invalidate");
         let snap = resolve(&store, &b, "s1").expect("resolve");
-        assert!(snap.system.contains("Description: Fix bugs and write tests"), "re-rendered");
+        assert_eq!((snap.system.as_str(), snap.stale), ("SYSTEM v1", true), "the cache's prompt, to fold in");
         assert!(profile_update(&store, &snap, &b).is_some(), "the agent never heard the new description");
+        let rebased = rebase(&store, &b, "s1").expect("rebase");
+        assert!(rebased.system.contains("Description: Fix bugs and write tests") && !rebased.stale);
+        assert!(profile_update(&store, &rebased, &b).is_none(), "the new opening names it");
+        assert!(!rebased.applied && rebased.told.is_empty());
     }
 
     #[test]
@@ -967,9 +1002,8 @@ mod tests {
             assert!(profile_update(&store, &resolve(&store, &b, "s1").unwrap(), &b).is_none(), "told once");
         }
         // A prompt rendered anew names the bot as it is now, the first time it is applied.
-        invalidate(&store, &a.id).expect("invalidate");
         let c = cfg("Fixer", "Only tests");
-        let fresh = resolve(&store, &c, "s1").expect("resolve");
+        let fresh = rebase(&store, &c, "s1").expect("rebase");
         assert!(!fresh.applied);
         mark_applied(&store, &a.id, &fresh).expect("applied");
         assert!(profile_update(&store, &resolve(&store, &c, "s1").unwrap(), &c).is_none());
@@ -1002,6 +1036,20 @@ mod tests {
         let first = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
         assert!(resolve(&store, &a, "s1").expect("resolve").unprompted, "survives a restart");
         mark_prompted(&store, &a.id, &first).expect("mark");
+        assert!(!resolve(&store, &a, "s1").expect("resolve").unprompted);
+    }
+
+    #[test]
+    fn a_rebased_sessions_new_profile_stays_owed_across_a_restart_until_a_prompt_carried_it() {
+        let store = store();
+        let mut a = cfg("Fixer", "Fix bugs");
+        let first = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
+        mark_prompted(&store, &a.id, &first).expect("mark");
+        a.description = "Ships releases".into();
+        let rebased = rebase(&store, &a, "s1").expect("rebase");
+        let back = resolve(&store, &a, "s1").expect("resolve");
+        assert!(back.unprompted && back.system.contains("Ships releases"), "survives a restart");
+        mark_prompted(&store, &a.id, &rebased).expect("mark");
         assert!(!resolve(&store, &a, "s1").expect("resolve").unprompted);
     }
 }

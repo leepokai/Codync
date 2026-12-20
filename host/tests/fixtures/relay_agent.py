@@ -63,7 +63,7 @@ for line in sys.stdin:
     with open(f"{NAME}.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params}) + "\n")
     if method == "initialize":
-        # Both ways to reopen a session, like codex-acp; only `session/load` is answered, as the host should prefer it.
+        # Both ways to reopen a session, like codex-acp; only `session/resume` is answered, as the host should prefer it.
         capabilities = {"loadSession": True, "sessionCapabilities": {"resume": {}}}
         send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": capabilities}})
     elif method == "session/new":
@@ -72,9 +72,9 @@ for line in sys.stdin:
         if os.path.exists(f"{NAME}.commands"):
             commands = [{"name": "review", "description": "Review the changes"}]
             update(f"{NAME}-s{sessions}", {"sessionUpdate": "available_commands_update", "availableCommands": commands})
-    elif method == "session/load" and os.path.exists(f"{NAME}.noload"):
+    elif method == "session/resume" and os.path.exists(f"{NAME}.noload"):
         send({"id": message["id"], "error": {"code": -32603, "message": "Internal error: session not found"}})
-    elif method == "session/load" or (method == "session/set_model" and params.get("modelId") != "missing"):
+    elif method == "session/resume" or (method == "session/set_model" and params.get("modelId") != "missing"):
         if method == "session/set_model":
             model = params.get("modelId")
         send({"id": message["id"], "result": {}})

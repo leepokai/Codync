@@ -305,6 +305,8 @@ impl Candidate {
     pub async fn on_computer(&self) -> bool {
         match self {
             Self::Ready(_) => true,
+            // The e2e sandbox runs none: none is here ([`crate::real_agents`]).
+            Self::Build(_) if crate::real_agents::refused() => false,
             Self::Build(agent) => launch_kind(agent).is_none() || downloaded(agent).await == Some(true),
         }
     }
@@ -313,6 +315,9 @@ impl Candidate {
 /// Downloads the agent first if needed.
 /// `progress` receives short status lines ("Downloading Cursor…").
 pub async fn command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
+    if crate::real_agents::refused() {
+        return Err(crate::real_agents::refuse(agent["id"].as_str().unwrap_or("agent"), "registry build").await);
+    }
     let name = agent["name"].as_str().unwrap_or("agent");
     let d = &agent["distribution"];
     match launch_kind(agent) {

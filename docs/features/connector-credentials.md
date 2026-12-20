@@ -195,7 +195,10 @@ card naming the agent (`backend`) and the user messages it couldn't answer
 (`entryIds`) instead of an error. Only agents Codync knows by name get the card;
 others show the agent's error. A new bot gets the card before its first message
 when the agent's sign-in check, run in the background as the bot is created, finds
-it signed out. When a [fallback agent](agent-fallback.md) takes the turn over, or a bot skips
+it signed out. That check downloads nothing: an agent whose registry build isn't on the computer yet can't
+tell, and asks when the bot's first start (which downloads it) finds it signed out. A bot with a command of
+its own gets no check: the check would start the agent's CLI or build, which that bot doesn't run
+(`sign_in_check_skipped`). When a [fallback agent](agent-fallback.md) takes the turn over, or a bot skips
 an agent another bot found signed out, the card comes anyway, holding no message (the fallback
 answers it). A bot keeps one such card per login in each chat; messages that fail later join it. A
 [thread](work.md#fallbacks-and-sign-in)'s card goes to its bot's chat, one per login for each

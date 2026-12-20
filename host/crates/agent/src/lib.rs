@@ -29,6 +29,7 @@ pub mod process;
 pub mod project_config;
 pub mod project_mcp;
 pub mod proxy;
+pub mod real_agents;
 pub mod registry;
 pub mod session_messaging;
 mod setup;

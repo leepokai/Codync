@@ -558,6 +558,12 @@ mod tests {
         assert_eq!(back.sandbox_item.text, "b com", "one the host refused comes back to be fixed");
         f = back;
         f.sandbox_item.clear();
+        app.overlays.push(Overlay::Form(f));
+        app.on_paste("c.com");
+        let Some(Overlay::Form(pasted)) = app.overlays.pop() else { panic!("it stays") };
+        assert_eq!(pasted.sandbox_item.text, "c.com", "pasted text goes in the field, not the chat behind the form");
+        f = pasted;
+        f.sandbox_item.clear();
         f = type_in(&mut app, f, Field::SandboxPorts, "80");
         assert_eq!(f.sandbox_item.text, "80", "one the host won't take stays to be fixed, and nothing is sent");
         f.sandbox_item.clear();

@@ -203,13 +203,15 @@ impl Routines {
                 r.result = text.filter(|t| !crate::chat::group::ends_in_pass(t));
                 r.report_pending = r.result.is_some() || failed;
                 match s.runs[i].setup.clone().filter(|_| failed) {
-                    // Its agent needs the user: running it again can't help, its routine waits instead. The run keeps
-                    // its event for the user's retry, as one out of retries does.
+                    // Its agent needs the user: running it again can't help, its routine waits instead. A delivery
+                    // keeps its event for the user's retry, as one out of retries does; a scheduled fire comes again.
                     Some(need) => {
                         let newly = setup::wait(s, i, &need, now);
                         s.runs[i].left_waiting = newly;
                         waits = Some((need, !newly, s.runs[i].attempt));
-                        withdrawn = retry::after_failure(s, i, false, now);
+                        if s.runs[i].event["source"] != "schedule" {
+                            withdrawn = retry::after_failure(s, i, false, now);
+                        }
                     }
                     None if failed => withdrawn = retry::after_failure(s, i, safe, now),
                     None => {}

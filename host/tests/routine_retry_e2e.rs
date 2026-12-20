@@ -186,7 +186,13 @@ async fn listed(host: &Host, bot: &str, id: &str) -> Value {
 #[tokio::test]
 async fn a_run_whose_agent_needs_a_sign_in_waits_for_it_instead_of_retrying() {
     let host = Host::start().await;
-    let (bot, id) = routine(&host, "signed-out", "", "SIGNED_OUT", 30).await;
+    // Run as Codex, an agent Codync signs in to.
+    let command = common::fixture_command("routine_agent.py", "");
+    let bot = json!({"name": "signed-out", "backend": "codex", "command": command, "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("an id").to_owned();
+    let body = json!({"botId": bot, "name": "signed-out", "instruction": "SIGNED_OUT", "triggers": [{"type": "webhook"}],
+        "timeoutSeconds": 30});
+    let id = host.call("saveRoutine", body).await["routine"]["id"].as_str().expect("an id").to_owned();
     deliver(&host, &bot, &id, "payload").await;
     let failed = run(&host, &bot, &id, "failed").await;
     assert!(failed["retryAt"].is_null(), "not tried again on its own: {failed}");
@@ -195,15 +201,26 @@ async fn a_run_whose_agent_needs_a_sign_in_waits_for_it_instead_of_retrying() {
     let routine = listed(&host, &bot, &id).await;
     assert_eq!(
         (&routine["needsSetup"]["agent"], &routine["needsSetup"]["setup"]),
-        (&json!("custom"), &json!("sign_in"))
+        (&json!("codex"), &json!("sign_in"))
     );
     assert!(routine["nextRunAt"].is_null(), "{routine}");
     let notice = outcome(&host, &bot, failed["id"].as_str().unwrap()).await;
-    assert!(
-        notice["text"].as_str().unwrap().starts_with("Routine paused: Custom command needs you to sign in"),
-        "{notice}"
-    );
+    assert!(notice["text"].as_str().unwrap().starts_with("Routine paused: Codex needs you to sign in"), "{notice}");
     assert_eq!(notice["style"], "error");
+
+    // Another delivery while it waits still runs its own event, and fails the same way without telling again.
+    deliver(&host, &bot, &id, "second").await;
+    common::eventually("the second run ends", Duration::from_secs(30), async || {
+        let listing = host.call("routines", json!({"botId": bot})).await;
+        listing["runs"].as_array().unwrap().iter().filter(|r| r["status"] == "failed").count() == 2
+    })
+    .await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let told = |e: &&Value| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Routine paused"));
+    assert_eq!(entries.iter().filter(told).count(), 1, "told once: {history}");
+    let cards = entries.iter().filter(|e| e["data"]["connectionRequest"]["kind"] == "agent").count();
+    assert_eq!(cards, 1, "one sign-in card: {history}");
 
     // Signed in: the bot's next turn goes through, and the routine runs again.
     std::fs::write(host.workspace(&bot).join("signed-in"), "").expect("sign the agent in");

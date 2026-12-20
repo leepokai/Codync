@@ -339,12 +339,9 @@ impl Routines {
                 last_error: None,
                 progress: old.as_ref().and_then(|r| r.progress.clone()),
                 folder: folder.applied(old.as_ref().and_then(|r| r.folder.clone()))?,
-                // Saved again by the user: it runs again, and a wait that still holds starts over.
-                setup_wait: None,
+                // An edit changes nothing for its agent (the host's own saves, the bot's `save_routine`).
+                setup_wait: old.as_ref().and_then(|r| r.setup_wait.clone()),
             };
-            if let Some(wait) = old.as_ref().and_then(|r| r.setup_wait.clone()) {
-                self.resumed.locked().push(setup::Resumed { wait, via: setup::Via::User });
-            }
             if !(1..=86_400).contains(&r.timeout_seconds) {
                 bail!("timeoutSeconds must be between 1 and 86400");
             }
@@ -365,12 +362,15 @@ impl Routines {
             if enabled && !r.enabled {
                 r.next_runs = r.triggers.iter().map(|t| t.next(now_ms())).collect::<Result<_>>()?;
             }
-            r.enabled = enabled;
-            r.updated_at = now_ms();
-            // Switched by the user: a routine waiting for its agent runs again (its next run tells if it still waits).
-            if let Some(wait) = r.setup_wait.take() {
+            // Switched back on: a routine waiting for its agent looks again at its next fire.
+            if enabled
+                && !r.enabled
+                && let Some(wait) = r.setup_wait.take()
+            {
                 self.resumed.locked().push(setup::Resumed { wait, via: setup::Via::User });
             }
+            r.enabled = enabled;
+            r.updated_at = now_ms();
             if !enabled {
                 for run in &mut s.runs {
                     if run.routine_id == id && run.status == Status::Pending {

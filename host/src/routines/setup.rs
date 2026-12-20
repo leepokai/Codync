@@ -1,9 +1,9 @@
 //! A routine whose agent needs the user (a sign-in, an install) waits for it. Running it again can't help until
 //! the user acts, so its run isn't retried on its own, its scheduled fires are skipped (one goes through a day, to
-//! notice a sign-in done outside Codync), and the user is told once. It runs again as soon as its agent works: a
-//! sign-in finished in Codync, any turn of that agent that went through, the bot moved to another agent, or the user
-//! running, switching or saving the routine.
-use super::{Hub, LockExt, Routine, Routines, State, Status, cancel_run, now_ms};
+//! notice a sign-in done outside Codync), and the user is told once. It runs again as soon as its login works: a
+//! sign-in finished in Codync, any turn on that login that went through, the agent installed, the bot moved to
+//! another agent, or the user running it or switching it back on.
+use super::{Arc, Hub, LockExt, Routine, Routines, State, Status, cancel_run, now_ms};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -43,6 +43,9 @@ impl Setup {
 #[serde(rename_all = "camelCase")]
 pub struct Need {
     pub agent: String,
+    /// The login profile it ran on; none: the computer's own login.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     pub setup: Setup,
 }
 
@@ -51,6 +54,8 @@ pub struct Need {
 #[serde(rename_all = "camelCase")]
 pub struct Wait {
     pub agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     pub setup: Setup,
     pub since: i64,
     /// When a scheduled fire last went through to look again.
@@ -68,8 +73,10 @@ pub enum Via {
     SignedIn,
     /// A turn of its agent went through.
     Answered,
-    /// The user ran, switched or saved it.
+    /// The user ran it, or switched it back on.
     User,
+    /// Its agent is installed now.
+    Installed,
     /// Its bot no longer runs that agent.
     AgentChanged,
 }
@@ -81,6 +88,7 @@ impl Via {
             Self::Answered => "answered",
             Self::User => "user",
             Self::AgentChanged => "agent_changed",
+            Self::Installed => "installed",
         }
     }
 }
@@ -104,13 +112,19 @@ pub(super) fn wait(s: &mut State, failed: usize, need: &Need, now: i64) -> bool 
     let routine_id = s.runs[failed].routine_id.clone();
     let Some(routine) = s.routines.iter_mut().find(|r| r.id == routine_id && !r.deleted) else { return false };
     let newly = match &mut routine.setup_wait {
-        Some(wait) if wait.agent == need.agent => {
+        Some(wait) if wait.agent == need.agent && wait.profile == need.profile => {
             wait.setup = need.setup;
             false
         }
         _ => {
-            routine.setup_wait =
-                Some(Wait { agent: need.agent.clone(), setup: need.setup, since: now, probed_at: None, skipped: 0 });
+            routine.setup_wait = Some(Wait {
+                agent: need.agent.clone(),
+                profile: need.profile.clone(),
+                setup: need.setup,
+                since: now,
+                probed_at: None,
+                skipped: 0,
+            });
             true
         }
     };
@@ -147,22 +161,33 @@ pub(super) fn notice(need: &Need) -> String {
 }
 
 impl Routines {
-    /// Run `run`'s turn failed because its agent needs `need`: the run's end reads it (`complete`).
-    pub fn needs_setup(&self, store: &crate::store::Store, run: &str, need: Need) {
+    /// Run `run`'s turn failed because its agent needs `need`: the run's end reads it (`complete`). Whether its
+    /// routine already waits for that login, so the user was asked already.
+    pub fn needs_setup(&self, store: &crate::store::Store, run: &str, need: Need) -> bool {
         let noted = self.change(store, |s| {
-            if let Some(r) = s.runs.iter_mut().find(|r| r.id == run && r.status.active()) {
+            let Some(r) = s.runs.iter_mut().find(|r| r.id == run && r.status.active()) else { return Ok(false) };
+            let routine = r.routine_id.clone();
+            let asked = s.routines.iter().any(|r| {
+                r.id == routine
+                    && r.setup_wait.as_ref().is_some_and(|w| w.agent == need.agent && w.profile == need.profile)
+            });
+            if let Some(r) = s.runs.iter_mut().find(|r| r.id == run) {
                 r.setup = Some(need);
             }
-            Ok(())
+            Ok(asked)
         });
-        if let Err(error) = noted {
+        noted.unwrap_or_else(|error| {
             tracing::warn!(run, error = format!("{error:#}"), "couldn't note that a run's agent needs setup");
-        }
+            false
+        })
     }
 
-    /// Agent `agent` works now (`via`): routines waiting for it run again from their next fire.
-    pub fn agent_ready(&self, store: &crate::store::Store, agent: &str, via: Via) {
-        self.stop_waiting(store, via, |r| r.setup_wait.as_ref().is_some_and(|w| w.agent == agent));
+    /// Agent `agent` works now on login profile `profile` (none: the computer's own login), as `via` shows:
+    /// routines waiting for that login run again from their next fire.
+    pub fn agent_ready(&self, store: &crate::store::Store, agent: &str, profile: Option<&str>, via: Via) {
+        self.stop_waiting(store, via, |r| {
+            r.setup_wait.as_ref().is_some_and(|w| w.agent == agent && w.profile.as_deref() == profile)
+        });
     }
 
     /// Ends the waits of the routines `matches` picks.
@@ -177,31 +202,49 @@ impl Routines {
         }
     }
 
-    /// Waiting routines whose bot runs none of the agent they wait for any more run again. Looked at once a minute.
-    pub(super) fn check_agents(&self, hub: &Hub, now: i64) {
+    /// Waiting routines whose bot runs none of the agent they wait for any more run again, and so do those waiting
+    /// for an agent that is installed now. Looked at once a minute.
+    pub(super) fn check_agents(&self, hub: &Arc<Hub>, now: i64) {
         let last = self.agents_checked_at.load(std::sync::atomic::Ordering::Relaxed);
         if now - last < 60_000 {
             return;
         }
         self.agents_checked_at.store(now, std::sync::atomic::Ordering::Relaxed);
-        let waiting: Vec<(String, String)> = self
+        let waiting: Vec<(String, Wait)> = self
             .state
             .locked()
             .routines
             .iter()
-            .filter_map(|r| r.setup_wait.as_ref().map(|w| (r.bot_id.clone(), w.agent.clone())))
+            .filter_map(|r| r.setup_wait.clone().map(|w| (r.bot_id.clone(), w)))
             .collect();
-        for (bot, agent) in waiting {
-            let runs_it =
-                hub.store.bot(&bot).ok().flatten().is_some_and(|b| {
-                    b.config.backend == agent || b.config.fallbacks.iter().any(|f| f.backend == agent)
-                });
+        let mut missing = Vec::new();
+        for (bot, wait) in waiting {
+            let runs_it = hub.store.bot(&bot).ok().flatten().is_some_and(|b| {
+                b.config.backend == wait.agent || b.config.fallbacks.iter().any(|f| f.backend == wait.agent)
+            });
             if !runs_it {
                 self.stop_waiting(&hub.store, Via::AgentChanged, |r| {
-                    r.bot_id == bot && r.setup_wait.as_ref().is_some_and(|w| w.agent == agent)
+                    r.bot_id == bot && r.setup_wait.as_ref().is_some_and(|w| w.agent == wait.agent)
                 });
+            } else if wait.setup == Setup::Install && !missing.contains(&wait.agent) {
+                missing.push(wait.agent);
             }
         }
+        if missing.is_empty() {
+            return;
+        }
+        // Finding an agent's CLI looks through the disk.
+        let hub = Arc::clone(hub);
+        tokio::spawn(async move {
+            for agent in missing {
+                let id = agent.clone();
+                if tokio::task::spawn_blocking(move || codync_agent::backends::installed(&id)).await.unwrap_or(false) {
+                    hub.routines.stop_waiting(&hub.store, Via::Installed, |r| {
+                        r.setup_wait.as_ref().is_some_and(|w| w.agent == agent && w.setup == Setup::Install)
+                    });
+                }
+            }
+        });
     }
 
     /// Reports the waits that ended since the last call.
@@ -247,7 +290,7 @@ mod tests {
     use super::*;
 
     fn need() -> Need {
-        Need { agent: "claude".into(), setup: Setup::SignIn }
+        Need { agent: "claude".into(), profile: None, setup: Setup::SignIn }
     }
 
     fn failed_with_queued_fire() -> State {

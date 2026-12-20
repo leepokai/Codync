@@ -246,12 +246,14 @@ fn post(
 pub fn answered(hub: &Hub, cfg: &BotConfig) {
     let backend = cfg.backend.as_str();
     left_behind(hub, cfg);
-    // Routines waiting for this agent run again.
-    hub.routines.agent_ready(&hub.store, backend, crate::routines::setup::Via::Answered);
     if backends::harness(backend).is_none() {
+        // Routines waiting for this agent run again: one Codync can't sign in to waits only for its install.
+        hub.routines.agent_ready(&hub.store, backend, None, crate::routines::setup::Via::Answered);
         return;
     }
     let profile = login_profiles::of_bot(&hub.store, backend, cfg);
+    // Routines waiting for this login run again.
+    hub.routines.agent_ready(&hub.store, backend, profile, crate::routines::setup::Via::Answered);
     let news = if let Some(id) = profile {
         login_profiles::note_signed_in(&hub.store, id, true)
     } else {
@@ -325,7 +327,7 @@ fn settled(hub: &Hub, profile: &login_profiles::Profile) -> Result<Value> {
 /// login complete.
 pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Result<()> {
     crate::agent::fallback::signed_in(hub, backend, login_profile);
-    hub.routines.agent_ready(&hub.store, backend, crate::routines::setup::Via::SignedIn);
+    hub.routines.agent_ready(&hub.store, backend, login_profile, crate::routines::setup::Via::SignedIn);
     crate::agent::auth::model_list_signed_in(&hub.store, backend, login_profile);
     crate::agent::mcp_status::signed_in(&hub.store, backend, login_profile);
     if login_profile.is_some() {

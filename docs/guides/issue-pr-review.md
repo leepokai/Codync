@@ -175,11 +175,14 @@ through the same steps, with these differences:
 - **The shortcut.** It is squash-merged as it is, with no reviewer and no app run, when it is a
   [routine bug fix](#routine-or-excessive) in which neither the security check nor the judge found anything to fix, it
   is not in the [full tier](#tiers), its Prove check passed (`pr-gate.py --require-proven`) and its **gate** passes on
-  the checked commit (`python3 tools/pr-gate.py <n>`, the [same gate as ours](clean-code.md#into-dev-through-a-pull-request)).
+  the checked commit (`python3 tools/pr-gate.py <n>`, the [same gate as ours](clean-code.md#into-dev-through-a-pull-request)),
+  with a Greptile score: while [Greptile is out of credits](clean-code.md#when-greptile-is-out-of-credits) it goes the
+  next way, whose local reviewer reads it.
 - **Otherwise after-code-change finishes it**, with `untrusted: true` until it is approved for this Mac: one local
   reviewer settles what the security check and the judge found, our commits are pushed to the PR's own branch, and it
   answers and resolves the reviewers' threads as on a pull request of ours.
-- **More than a routine bug fix**: its author finishes it. They bring Greptile to 4/5 or more (5/5 on a sensitive path),
+- **More than a routine bug fix**: its author finishes it. They bring Greptile to 4/5 or more (5/5 on a sensitive path; none while
+  [it is out of credits](clean-code.md#when-greptile-is-out-of-credits)),
   answer every reviewer finding and validate it end to end themselves; we don't fix its defects for them (outcome
   `changes`).
 
@@ -404,7 +407,7 @@ Fork CI runs are approved only for the head that was security-checked, or for a 
 head (exit codes: 0 ready, 1 settled but not ready, 2 not settled, 3 a GitHub call failed, 5 fork runs await an
 approval this call can't give); `--watch` waits for it ([waiting for CI](clean-code.md#waiting-for-ci)). Greptile reviews each
 push itself; `@greptileai review` is commented once, and only when the head is stable and every check has finished;
-a PR from outside needs its score also while [it is out of credits](clean-code.md#when-greptile-is-out-of-credits).
+while [it is out of credits](clean-code.md#when-greptile-is-out-of-credits) the gate needs no score.
 
 `node tools/review-issue-pr/plan-test.mjs` checks the tier rules, `node tools/review-issue-pr/workflow-test.mjs` the
 workflow's routing with canned agent results, `python3 tools/post-comment-test.py` the comment script against a fake

@@ -29,7 +29,7 @@ Every step has a time limit (simplify 20 minutes, each e2e walk with its fixes 3
 
 ## Evidence
 
-Write the reproduction (a fix) or the acceptance criteria (a feature) before the work. Every "verified" claim in your report and in the pull request's *Evidence* table carries a command with its output and commit sha, a CI run link, or a screenshot or Maestro report; your own words are not evidence. Mark a claim without it **unverified**, never drop it ([evidence](../../../docs/guides/after-code-change.md#evidence)).
+Write the reproduction (a fix) or the acceptance criteria (a feature) before the work. Every "verified" claim in your report and in the pull request's *Evidence* table carries a command with its output and commit sha, a CI run link, or a screenshot or Maestro report; your own words are not evidence. Mark a claim without it **unverified**, never drop it ([evidence](../../../docs/guides/after-code-change.md#evidence)). Screenshots are uploaded with `gh pr edit <n> --attach <file>`, never pushed to any branch; one that can't be uploaded is left out, with why ([screenshots](../../../docs/guides/after-code-change.md#screenshots)).
 
 ## 1. Simplify (standard and full tiers)
 

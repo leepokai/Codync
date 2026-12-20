@@ -161,7 +161,8 @@ disk). Then the [security scanners](security-check.md#tools) on the staged chang
 lines (tens of milliseconds), and `actionlint` and `zizmor` when a workflow is staged (under a second). A scanner
 that isn't installed is skipped with a warning naming its `brew install`, since CI's *Security scan* runs it on the
 pull request anyway; install them once (`brew install gitleaks actionlint zizmor`). `commit-msg` checks the message against
-[the commit rules](../../AGENTS.md#issues-commits-and-pull-requests) (`tools/commit-msg.mjs`).
+[the commit rules](../../AGENTS.md#issues-commits-and-pull-requests) (`tools/commit-msg.mjs`). `pre-push` refuses images and videos outside the
+asset folders, on any branch, in about a tenth of a second ([screenshots](after-code-change.md#screenshots)).
 
 Everything else runs in CI on the pull request into `dev`: clippy, tests and builds. Locally, run only the tests of
 what you're changing. Each part has its workflow in `.github/workflows/`, picked by the paths the PR touches:

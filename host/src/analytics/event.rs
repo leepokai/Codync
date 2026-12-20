@@ -93,6 +93,7 @@ pub enum Event {
     MessageSent,
     /// The user had a queued message handled now (`agent::bot::steer`).
     MessageSteered,
+    StopCrossedMessage,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
     /// As the host started, saved agent command lists had skills marked wrong (saved by an older host, or a skill's
@@ -106,6 +107,8 @@ pub enum Event {
     /// A host without a saved ACP registry couldn't download it: `outcome` `failed` at the first try, `recovered` when
     /// a later one got it (`codync_agent::registry::FirstDownload`). Before 2.64.3 the next try was a day later.
     AgentRegistryMissing,
+    /// An agent runs with none of Codync's tools, and the chat said so (`codync_agent::pi::ToolsMissing`).
+    AgentToolsMissing,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
@@ -435,6 +438,8 @@ pub enum Event {
     /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
     /// `stopped`).
     ThreadBackground,
+    /// A call got a second card in its turn: the agent sent `tool_call` again for one that had ended (`agent`).
+    ToolCardRepeated,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
@@ -642,6 +647,10 @@ pub enum Event {
     PanelSplit,
     PanelMaximized,
     PreviewOpened,
+    /// A plan thread's plan shown in the desktop's panel tab (phones send their own).
+    PlanViewed,
+    /// A plan thread's plan opened as a tab of the desktop's panel, or found no tab for it.
+    PlanTabOpened,
     /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
@@ -781,11 +790,13 @@ impl Event {
             Self::BotDeleted => "bot_deleted",
             Self::MessageSent => "message_sent",
             Self::MessageSteered => "message_steered",
+            Self::StopCrossedMessage => "stop_crossed_message",
             Self::AgentCommandSent => "agent_command_sent",
             Self::AgentSkillsRemarked => "agent_skills_remarked",
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::AgentSkillsUnread => "agent_skills_unread",
             Self::AgentRegistryMissing => "agent_registry_missing",
+            Self::AgentToolsMissing => "agent_tools_missing",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
             Self::CommandBubbleUnresolved => "command_bubble_unresolved",
@@ -924,6 +935,7 @@ impl Event {
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
+            Self::ToolCardRepeated => "tool_card_repeated",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::ThreadSettled => "thread_settled",
@@ -1029,6 +1041,8 @@ impl Event {
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",
+            Self::PlanViewed => "plan_viewed",
+            Self::PlanTabOpened => "plan_tab_opened",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",

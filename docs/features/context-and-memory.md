@@ -494,7 +494,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   `model_auto_compact_token_limit` in `CODEX_CONFIG` (`launch::codex_config`). Auto, Early and Near the limit leave
   the agent's own setting. Claude Code compacts somewhat before its window (room for the reply, about 33k by its
   code), so its own compaction usually runs before the host's end-of-turn one. The agent reads it as it starts, so a
-  change waits for the rebase (a `settings` reason of it; any start of the agent before then takes it too), as do
+  change waits for the rebase where one can come (a `settings` reason of it; any start of the agent before then takes
+  it too; with no rebase to come, `Actor::can_rebase`, the agent restarts for it before the next turn), as do
   the agent's session messaging and its own memory where it resumes (`tools_change::setting`); a bot's threads take
   the change too (`chat::work::bot_changed`). The apps also show the choice at the
   bottom right of the chat's model panel, beside the permissions; a thread's panel has none and the thread inherits
@@ -556,8 +557,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   pause) restarts it the same way on an agent that defers its MCP tools behind tool search (Claude Code: it tells the
   model of the new tools itself, and the cached prefix stays), or once the session's cache is gone; on an agent that
   loads its tools upfront while the cache is warm, there is no restart: a `<warm_patch kind="connectors">` says the
-  connector is on and its tools arrive after the conversation is next summarized: after any compaction, a session
-  whose servers differ from the current ones restarts into them before its next turn (`agent::bot::tools_change`,
+  connector is on and its tools arrive at the next rebase, where one can come (`Actor::can_rebase`: *Compact while
+  idle* on, a TTL that can hold its condition, an agent that can reopen its session); else it restarts now as well
+  (`agent::bot::tools_change`,
   `market::told`). A connection the bot asked for (`request_connection`) comes at once on every agent. An edit to a
   connector the bot has on restarts that one too, once its turn ends, told the conversation so far ([connector
   credentials](connector-credentials.md)).
@@ -566,7 +568,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   Codync's own arguments, never a port or token; ports and tokens filled in fresh, a project server's own command as
   its `.mcp.json` says now), not the set as it is now: a server added since waits, and one taken away never comes
   back. A session whose cache is gone (its TTL's upper bound passed, [live TTL](../plans/cold-rebase.md#live-ttl)),
-  or a restart it is due for, opens with the current set; an unknown TTL counts as warm (`agent::bot::opened_servers`).
+  a session no rebase can come to (`Actor::can_rebase`), or a restart it is due for, opens with the current set; an
+  unknown TTL counts as warm (`agent::bot::opened_servers`).
 - *New session* (`newSession`, from the bot's menu after a confirm, or `/new` sent alone in its chat with none,
   `via: "command"`; never a group's) cancels the running turn as Stop does (tasks that
   turn added to the event box are dropped) but keeps the queue: waiting messages and follow-ups run in the new

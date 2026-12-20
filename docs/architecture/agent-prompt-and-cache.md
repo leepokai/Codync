@@ -106,7 +106,10 @@ sends the model its stored history of the first two turns plus the new message.
 **Example.** The user turns a GitHub connector on for a Claude bot in the middle of a conversation: the agent restarts
 into the same session with the new server, Claude Code tells the model the GitHub tools are available, the cache is
 read as before, and Codync adds nothing. The same on an upfront agent: no restart while warm; a warm patch says the
-connector is on, and its tools arrive at the next rebase.
+connector is on, and its tools arrive at the next rebase. That wait needs a rebase that can come: with *Compact while
+idle* off, a TTL that never says when the cache goes (unknown `cold_after` and no `warm_for` of 30 minutes or more),
+or an agent that can't reopen its session, the change restarts the agent before the next turn instead, and a warm
+reopen sends the current servers (`Actor::can_rebase`, read by `agent::bot::tools_change`).
 
 ## 5. Warm patch
 
@@ -120,9 +123,8 @@ restart the agent until the rebase folds them in). Memory, memory switches, comp
 the message, the profile and the instructions after it, where they were before they moved onto `warm_patch`. Each
 kind keeps its ledger (memory's revisions and switches, `snapshot.announced` and `snapshot.told`, the computers told,
 `market::told` for connectors), is said once its turn went through and again after a compaction. An agent stopped
-while the cache holds reopens with the servers its session opened with (`agent::bot::opened_servers`); after
-any compaction, a session whose servers differ from the current ones restarts into them before its next turn, so a
-connector turned on while warm arrives after the conversation is next summarized. Codync counts
+while the cache holds reopens with the servers its session opened with (`agent::bot::opened_servers`), where a rebase
+can come to it; a connector turned on while warm arrives at the rebase ([section 6](#6-the-rebase)). Codync counts
 only Claude Code as deferring MCP tools (`Adapter::defers_mcp_tools`): nothing Codex reports says whether its model
 supports `tool_search`, so Codex counts as upfront.
 

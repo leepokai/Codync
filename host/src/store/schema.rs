@@ -410,14 +410,11 @@ fn thinking_levels_out(c: &Connection) -> Result<()> {
     }
     c.execute("DELETE FROM kv WHERE k GLOB 'models.pi/*'", [])?;
     each_setup(c, |value, pointer| {
-        let Some(approval) = value.pointer_mut(pointer).and_then(serde_json::Value::as_object_mut) else {
-            return false;
-        };
-        let thinking = approval.get("mode").and_then(serde_json::Value::as_str);
-        if !thinking.is_some_and(|m| codync_agent::pi::THINKING_LEVELS.contains(&m)) {
+        let Some(mode) = value.pointer_mut(&format!("{pointer}/mode")) else { return false };
+        if !mode.as_str().is_some_and(|m| codync_agent::pi::THINKING_LEVELS.contains(&m)) {
             return false;
         }
-        approval.insert("mode".into(), serde_json::Value::Null);
+        *mode = serde_json::Value::Null;
         true
     })
 }

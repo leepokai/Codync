@@ -475,7 +475,7 @@ mod tests {
 
     /// pi-acp 0.0.36's `session/new` answer: pi's thinking levels as a `thought_level` option, repeated as `modes`.
     fn pi() -> Value {
-        let levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+        let levels = crate::pi::THINKING_LEVELS;
         let modes: Vec<Value> =
             levels.iter().map(|l| json!({"id": l, "name": format!("Thinking: {l}"), "description": null})).collect();
         let options: Vec<Value> =

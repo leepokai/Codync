@@ -3175,5 +3175,6 @@
   "Allowed for this conversation": "この会話では許可済み",
   "{host} is allowed for this conversation, but couldn't be added to the list: {error}": "{host} はこの会話では許可されましたが、リストに追加できませんでした: {error}",
   "The network isn't limited yet.": "ネットワークはまだ制限されません。",
-  "Sandbox network": "サンドボックスのネットワーク"
+  "Sandbox network": "サンドボックスのネットワーク",
+  "A port is a number from 1024 to 65535": "ポートは 1024〜65535 の数字です"
 }

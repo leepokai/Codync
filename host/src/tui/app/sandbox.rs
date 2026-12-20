@@ -277,6 +277,8 @@ impl App {
                 let next = list_key(f, k, &sandbox.local_ports, |typed| typed.parse().ok().filter(|p| *p >= 1024))?;
                 if let Some(ports) = next {
                     self.set_sandbox(&f.bot_id, &json!({"localPorts": ports}));
+                } else if k.code == KeyCode::Enter && !f.sandbox_item.text.is_empty() {
+                    self.flash("A port is a number from 1024 to 65535");
                 }
                 Some(false)
             }
@@ -362,7 +364,7 @@ fn list_key<T: Clone + PartialEq>(
         }
         KeyCode::Enter if typing => {
             // One that can't be read stays to be fixed.
-            let item = read(f.sandbox_item.text.trim())?;
+            let Some(item) = read(f.sandbox_item.text.trim()) else { return Some(None) };
             f.sandbox_item.clear();
             if !list.contains(&item) {
                 return Some(Some([list, &[item]].concat()));
@@ -531,6 +533,9 @@ mod tests {
         };
         f = type_in(&mut app, f, Field::SandboxDomains, "b.com");
         assert_eq!(sent(&mut requests).await["change"], json!({"domains": ["a.com", "b.com"]}));
+        f = type_in(&mut app, f, Field::SandboxPorts, "80");
+        assert_eq!(f.sandbox_item.text, "80", "one the host won't take stays to be fixed, and nothing is sent");
+        f.sandbox_item.clear();
         f = type_in(&mut app, f, Field::SandboxPorts, "11434");
         assert_eq!(sent(&mut requests).await["change"], json!({"localPorts": [1234, 11434]}));
         f.field = FIELDS.iter().position(|x| *x == Field::SandboxDomains).expect("the field");

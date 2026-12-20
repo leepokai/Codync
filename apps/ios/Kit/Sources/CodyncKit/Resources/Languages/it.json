@@ -3175,5 +3175,6 @@
   "Allowed for this conversation": "Consentito per questa conversazione",
   "{host} is allowed for this conversation, but couldn't be added to the list: {error}": "{host} è consentito per questa conversazione, ma non è stato possibile aggiungerlo all'elenco: {error}",
   "The network isn't limited yet.": "La rete non è ancora limitata.",
-  "Sandbox network": "Rete della sandbox"
+  "Sandbox network": "Rete della sandbox",
+  "A port is a number from 1024 to 65535": "Una porta è un numero da 1024 a 65535"
 }

@@ -3175,5 +3175,6 @@
   "Allowed for this conversation": "Разрешено в этом разговоре",
   "{host} is allowed for this conversation, but couldn't be added to the list: {error}": "{host} разрешён в этом разговоре, но добавить его в список не удалось: {error}",
   "The network isn't limited yet.": "Сеть пока не ограничена.",
-  "Sandbox network": "Сеть песочницы"
+  "Sandbox network": "Сеть песочницы",
+  "A port is a number from 1024 to 65535": "Порт — это число от 1024 до 65535"
 }

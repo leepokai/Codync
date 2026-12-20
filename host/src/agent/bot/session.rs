@@ -614,7 +614,7 @@ impl Actor {
         self.instruct(&mut params, instructions, &system);
         let method = if source.is_some() { "session/fork" } else { "session/new" };
         if source.is_some() {
-            self.hub.set_runtime(&self.cfg.id, |r| r.activity = "Picking up from the chat…".into());
+            self.hub.set_runtime(&self.cfg.id, |r| r.activity = "Resuming session…".into());
         }
         let res = match self.session_request(method, params).await {
             Err(error) if source.is_some() => {

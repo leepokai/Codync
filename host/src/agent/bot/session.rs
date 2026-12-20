@@ -186,10 +186,14 @@ impl Actor {
     }
 
     /// The servers session `slot` opened with, when it will be reopened while its cache holds: not one the agent holds
-    /// now, nor one whose cache is gone.
+    /// now, nor one whose cache is gone, nor one no rebase can come to (`can_rebase`), which would otherwise never get
+    /// a server given while it was warm.
     fn kept_servers(&mut self, slot: Option<&str>) -> Option<Vec<opened_servers::Opened>> {
         let sid = self.session_for(slot)?;
-        if self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(&sid)) || self.session_cold(&sid) {
+        if self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(&sid))
+            || self.session_cold(&sid)
+            || !self.can_rebase()
+        {
             return None;
         }
         opened_servers::load(&self.hub.store, &self.cfg.id, &sid)

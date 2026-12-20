@@ -178,6 +178,13 @@ impl Cache {
     }
 }
 
+/// Whether the rebase condition can ever hold for a conversation with this switch and TTL: *Compact while idle* on,
+/// and a TTL that either says when the cache goes (`cold_after`) or keeps it long enough to compact before it ends
+/// (`warm_for` of half an hour or more). Where it can't, a change that would wait for the rebase applies now.
+pub fn can_rebase(idle: IdleCompaction, ttl: CacheTtl) -> bool {
+    idle == IdleCompaction::On && (ttl.cold_after.is_some() || ttl.warm_for >= WORTH_COMPACTING_MS)
+}
+
 /// Where a conversation's cache stands for the rebase: about to expire (past its lower bound, read at most an hour,
 /// less five minutes, for a cache kept at least half an hour), or already gone (past its upper bound). None while it
 /// is surely warm for a while yet, or nothing says when it goes (an unknown TTL never counts).
@@ -324,6 +331,19 @@ impl Handoff<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_switch_on_and_a_ttl_that_can_hold_the_condition_can_rebase() {
+        use crate::cache_ttl::Source;
+        let hour = CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Setting);
+        assert!(can_rebase(IdleCompaction::On, hour), "a known hour, the switch on");
+        assert!(!can_rebase(IdleCompaction::Off, hour), "the switch off");
+        assert!(!can_rebase(IdleCompaction::On, CacheTtl::unknown()), "nothing says when the cache goes");
+        let five = CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Setting);
+        assert!(can_rebase(IdleCompaction::On, five), "a five-minute cache still goes cold, and is rebased then");
+        let open = CacheTtl::between(CacheTtl::ONE_HOUR, None, Source::Default);
+        assert!(can_rebase(IdleCompaction::On, open), "an hour kept: rebased before it ends");
+    }
     use crate::cache_ttl::Source as TtlSource;
 
     const HOUR: CacheTtl = CacheTtl { warm_for: HOUR_MS, cold_after: Some(HOUR_MS), source: TtlSource::Usage };

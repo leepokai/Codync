@@ -61,9 +61,7 @@ impl Actor {
     /// goes first: its new session is rendered fresh. Whether it queued one.
     pub(super) async fn check_rebase(&mut self, cause: RebaseCause) -> bool {
         let Some(sid) = self.session_id.clone().filter(|_| self.rebases()) else { return false };
-        if self.compacting.is_some()
-            || self.queue.iter().any(|q| matches!(q, Queued::Rebase(_)))
-            || (self.compact_command().is_some() && !self.reopens())
+        if !self.can_rebase() || self.compacting.is_some() || self.queue.iter().any(|q| matches!(q, Queued::Rebase(_)))
         {
             return false;
         }
@@ -155,6 +153,16 @@ impl Actor {
             kinds.push(PatchKind::Settings);
         }
         kinds
+    }
+
+    /// Whether a rebase can ever come to this session, the one answer a change that would wait for it reads
+    /// (`tools_change`, a warm reopen's servers): the bot's own chat, with *Compact while idle* on, a TTL that can hold
+    /// the condition (`rules::can_rebase`), and an agent that can reopen its session after compacting (or has no
+    /// compact command, so a new session follows). Anywhere else a change applies now.
+    pub(super) fn can_rebase(&self) -> bool {
+        self.rebases()
+            && rules::can_rebase(self.idle_compaction(), self.cache_ttl())
+            && (self.compact_command().is_none() || self.reopens())
     }
 
     /// Whether the running agent can reopen its session after it stops (an agent not running is taken to): one that

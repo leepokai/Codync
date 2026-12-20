@@ -315,19 +315,16 @@ impl Actor {
             || cfg.agent_messaging != self.cfg.agent_messaging
             || super::compaction::agent_compact_at(cfg) != super::compaction::agent_compact_at(&self.cfg);
         let mut applies: Vec<Apply> = tools.into_iter().map(|change| self.connectors_reach(change)).collect();
-        applies.push(match tools_change::setting(settings) {
-            Apply::AtRebase if !self.rebases() => Apply::Now,
-            apply => apply,
-        });
+        applies.push(tools_change::setting(settings, self.can_rebase()));
         applies
     }
 
-    /// How a change to the bot's tools reaches its session (`tools_change`): by the agent it runs and whether the
-    /// session's cache may still be warm (no session: nothing to keep). A chat no rebase comes to (a thread's, a
-    /// group's) takes it now.
+    /// How a change to the bot's tools reaches its session (`tools_change`): by the agent it runs, and whether the
+    /// session may wait for the rebase (its cache may still be warm, and a rebase can come: `can_rebase`; no session:
+    /// nothing to keep).
     fn connectors_reach(&self, change: tools_change::Change) -> Apply {
-        let warm = self.rebases() && self.session_id.as_deref().is_some_and(|sid| !self.session_cold(sid));
-        tools_change::reach(change, self.adapter().defers_mcp_tools(), warm)
+        let warm = self.session_id.as_deref().is_some_and(|sid| !self.session_cold(sid));
+        tools_change::reach(change, self.adapter().defers_mcp_tools(), warm && self.can_rebase())
     }
 
     /// A turbo process is a permission boundary: a turn may only reuse it while the bot's mode and this turn's
@@ -1309,6 +1306,7 @@ mod turbo_tests {
         let mut cfg = turbo_cfg("connectors-warm", &dir, None, false);
         cfg.mode = Some("default".into());
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        a_rebase_can_come(&mut fixture.actor);
         assert!(!fixture.actor.adapter().defers_mcp_tools(), "Antigravity loads its tools upfront");
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
 
@@ -1356,6 +1354,7 @@ mod turbo_tests {
         let mut cfg = turbo_cfg("warm-reopen", &dir, None, false);
         cfg.mode = Some("default".into());
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        a_rebase_can_come(&mut fixture.actor);
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
         let lane = fixture.actor.lane.clone();
         for (n, text) in ["first", "second", "third"].into_iter().enumerate() {
@@ -1392,6 +1391,27 @@ mod turbo_tests {
         assert!(!prompts[2].contains("kind=\\\"profile\\\""), "said once: {}", prompts[2]);
     }
 
+    #[tokio::test]
+    async fn a_warm_reopen_no_rebase_can_come_to_sends_the_current_servers() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("warm-reopen-off");
+        let mut cfg = turbo_cfg("warm-reopen-off", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        a_rebase_can_come(&mut fixture.actor);
+        fixture.actor.cfg.idle_compaction = false;
+        fixture.actor.base.idle_compaction = false;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        // Given the lead while warm, then stopped at its idle stop.
+        fixture.actor.cfg.lead = true;
+        fixture.actor.kill_agent().await;
+        run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
+        let opens = opens(&wait_for_prompts(&fixture.log, 2, "warm reopen, no rebase").await);
+        assert_eq!(opens.len(), 2, "{opens:?}");
+        assert!(opens[1].1.iter().any(|(_, args)| args.contains("--lead")), "the current set: {opens:?}");
+    }
+
     /// Has the fixture agent list `/compact`, as an agent that compacts on request does.
     fn lists_compact(actor: &Actor) {
         let listed = json!({"agent": actor.cfg.backend, "commands": [{"name": "compact"}]});
@@ -1425,19 +1445,24 @@ mod turbo_tests {
     /// The rebase condition holds for the bot's session: *Compact while idle* on, its hour-long cache five minutes
     /// from expiring, and a setting waiting for the agent's next start.
     fn rebase_due_now(actor: &mut Actor, away_ms: i64) {
+        a_rebase_can_come(actor);
+        actor.session_id = Some(SID.to_owned());
+        let mut c = actor.conversation(SID);
+        c.last_turn = now_ms() - away_ms;
+        actor.save_conversation(SID, &c);
+        actor.settings_waiting = true;
+    }
+
+    /// A rebase can come to the bot's session (`Actor::can_rebase`): *Compact while idle* on and an hour-long cache.
+    fn a_rebase_can_come(actor: &mut Actor) {
         actor.cfg.idle_compaction = true;
         actor.base.idle_compaction = true;
-        actor.session_id = Some(SID.to_owned());
         let ttl = codync_mem::cache_ttl::CacheTtl::exact(
             codync_mem::cache_ttl::CacheTtl::ONE_HOUR,
             codync_mem::cache_ttl::Source::Setting,
         );
         let record = json!({"ttl": ttl, "prefix": ""});
         actor.hub.store.kv_set(&format!("cache.{}.{SID}", actor.cfg.id), &record.to_string()).expect("a TTL");
-        let mut c = actor.conversation(SID);
-        c.last_turn = now_ms() - away_ms;
-        actor.save_conversation(SID, &c);
-        actor.settings_waiting = true;
     }
 
     const NEAR_EXPIRY: i64 = 56 * 60_000;
@@ -1641,11 +1666,25 @@ mod turbo_tests {
         cfg.mode = Some("default".into());
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        let toggle = async |fixture: &mut TurboFixture| {
+            let mut messaging = fixture.actor.cfg.clone();
+            messaging.agent_messaging = !messaging.agent_messaging;
+            fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(messaging)), &done_tx).await;
+            std::mem::take(&mut fixture.actor.restart_before_turn)
+        };
 
-        let mut messaging = fixture.actor.cfg.clone();
-        messaging.agent_messaging = !messaging.agent_messaging;
-        fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(messaging)), &done_tx).await;
-        assert!(!fixture.actor.restart_before_turn, "a start setting waits for the rebase");
+        // No rebase can come: Antigravity's TTL is unknown, so the agent restarts for it as before.
+        fixture.actor.cfg.idle_compaction = true;
+        fixture.actor.base.idle_compaction = true;
+        assert!(toggle(&mut fixture).await, "an unknown TTL never holds the condition: now");
+        a_rebase_can_come(&mut fixture.actor);
+        fixture.actor.cfg.idle_compaction = false;
+        fixture.actor.base.idle_compaction = false;
+        assert!(toggle(&mut fixture).await, "Compact while idle off: now");
+        assert!(!fixture.actor.settings_waiting);
+
+        a_rebase_can_come(&mut fixture.actor);
+        assert!(!toggle(&mut fixture).await, "an hour-long cache and the switch on: it waits for the rebase");
         assert!(fixture.actor.settings_waiting, "and is a reason for it");
 
         let mut warming = fixture.actor.cfg.clone();

@@ -3,7 +3,8 @@
 //! are now: a tool taken away, permissions, credentials, a repair, tools on an agent that defers them, a connection
 //! the conversation waits on), or at the rebase, the session going on as it opened meanwhile (a tool given to an
 //! agent that loads its tools upfront while its cache is warm, a setting the agent reads only as it starts)
-//! ([decision 1](../../../../docs/plans/cold-rebase.md#decisions)).
+//! ([decision 1](../../../../docs/plans/cold-rebase.md#decisions)). A change waits only where a rebase can come
+//! (`Actor::can_rebase`); anywhere else it applies now.
 
 /// What changed in the bot's connectors, or in one of Codync's own servers it switches (computer use, team
 /// management, Codync's memory, the project's linked servers).
@@ -57,21 +58,27 @@ pub(super) enum Apply {
     AtRebase,
 }
 
-/// How a change of tools reaches a session on an agent that defers its MCP tools behind tool search (`defers`), whose
-/// cache is warm or not (`warm`: an unknown TTL counts as warm).
-pub(super) fn reach(change: Change, defers: bool, warm: bool) -> Apply {
+/// How a change of tools reaches a session on an agent that defers its MCP tools behind tool search (`defers`), which
+/// may wait for the rebase or not (`waits`: its cache is warm, an unknown TTL counting as warm, and a rebase can come
+/// to it, `Actor::can_rebase`).
+pub(super) fn reach(change: Change, defers: bool, waits: bool) -> Apply {
     match change {
         Change::None => Apply::Nothing,
         Change::Removed | Change::Asked => Apply::Now,
-        Change::Added | Change::Back if defers || !warm => Apply::Now,
+        Change::Added | Change::Back if defers || !waits => Apply::Now,
         Change::Added | Change::Back => Apply::AtRebase,
     }
 }
 
 /// A setting the agent reads only as it starts, with no part in its prompt or tools (its own memory where it resumes,
-/// Claude Code's session messaging, the size it compacts at): it waits for the rebase.
-pub(super) fn setting(changed: bool) -> Apply {
-    if changed { Apply::AtRebase } else { Apply::Nothing }
+/// Claude Code's session messaging, the size it compacts at): it waits for the rebase where one can come (`can_rebase`,
+/// `Actor::can_rebase`), else the agent restarts for it.
+pub(super) fn setting(changed: bool, can_rebase: bool) -> Apply {
+    match (changed, can_rebase) {
+        (false, _) => Apply::Nothing,
+        (true, true) => Apply::AtRebase,
+        (true, false) => Apply::Now,
+    }
 }
 
 #[cfg(test)]
@@ -112,6 +119,8 @@ mod tests {
         assert_eq!(reach(Change::switched(true, false), false, true), Apply::Now, "computer use off goes now");
         assert_eq!(reach(Change::switched(false, true), false, true), Apply::AtRebase, "on, upfront and warm");
         assert_eq!(reach(Change::switched(false, true), true, true), Apply::Now, "on, deferring");
-        assert_eq!((setting(true), setting(false)), (Apply::AtRebase, Apply::Nothing));
+        assert_eq!((setting(true, true), setting(false, true)), (Apply::AtRebase, Apply::Nothing));
+        assert_eq!(setting(true, false), Apply::Now, "no rebase can come: the agent restarts for it");
+        assert_eq!(reach(Change::Added, false, false), Apply::Now, "nothing would fold it in");
     }
 }

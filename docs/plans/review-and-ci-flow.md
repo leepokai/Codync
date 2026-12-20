@@ -23,9 +23,10 @@ Decided 2026-12-12. The cloud review is built and described in
 5. If code changed, walk the affected flows again once the findings have settled.
 6. Docs, then merge.
 
-**Stop rule.** Done when verification finds no new real problem and CI is green. At most two rounds
-of review and fixes; the second looks only at the fixes. If a third is needed, stop, report to the
-maintainer and don't merge.
+**Stop rule.** Done when verification finds no new real problem and CI is green. No cap on rounds
+(2026-12-20, the maintainer: every real finding gets fixed); each round waits for every reviewer and
+pushes its fixes once ([one push a round](../guides/after-code-change.md#one-push-a-round)). A finding
+that needs a decision stops it and goes to the maintainer.
 
 **Fork pull requests** get no secrets, so they keep the local review, under the existing rule that
 outside code doesn't run on the maintainer's computer

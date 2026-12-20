@@ -128,8 +128,8 @@ on `main` is one the `to-dev` job didn't move: move it by hand first):
    no longer touches: never comment `@dependabot recreate` or `rebase` on it (that drops our commits); merge
    `origin/dev` into it instead.
 
-A pull request that can't be made to pass in two rounds stays open with a comment saying why, and is reported to the
-maintainer. To skip a version for good, comment `@dependabot ignore this major version` (or `minor`/`dependency`) and
+A pull request whose findings need a decision, or that can't be made to pass, stays open with a comment saying why, and
+is reported to the maintainer. To skip a version for good, comment `@dependabot ignore this major version` (or `minor`/`dependency`) and
 say why in the report.
 
 ## Swift packages in apps/project.yml

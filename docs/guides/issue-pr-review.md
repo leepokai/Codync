@@ -124,7 +124,7 @@ Steps 3 to 5 are for issues, and for [a pull request merged itself](#merging-a-p
    ([real agents](test-stack.md#real-agents)).
 4. **Merge.** [`after-code-change`](after-code-change.md) takes the worktree: the reproduction walked again (even where no app test covers
    the diff, such as a TUI-only fix), the pull request into `dev` (an issue's says `Refs #N`), CI and the reviewers' findings settled until the gate
-   passes ([two rounds](after-code-change.md)), the docs, and the merge. A question for the maintainer, or a flow still
+   passes ([round after round](after-code-change.md)), the docs, the final run, and the merge. A question for the maintainer, or a flow still
    failing, means no merge.
 5. **Reply** to the author without asking first, as [comments to authors](#comments-to-authors) says. An issue is closed
    as soon as its fix is on `dev`.

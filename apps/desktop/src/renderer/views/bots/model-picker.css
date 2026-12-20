@@ -143,6 +143,11 @@
   padding: 10px 8px 6px;
   overflow-y: auto;
 }
+/* The provider of the models under it, where the agent has several. */
+.model-picker-provider {
+  flex: none;
+  padding: 8px 8px 2px;
+}
 .model-picker-row {
   display: flex;
   align-items: center;

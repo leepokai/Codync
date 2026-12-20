@@ -292,6 +292,12 @@ impl AgentModel {
                 || ["effort", "reasoning_effort", "reasoning-effort", "thought_level"].contains(&id.as_str());
             Some(ModelOption { id, name, values, default, reasoning })
         });
+        // An agent with several providers: the field shows one model at a time, so its name says whose it is.
+        let group = &v["group"];
+        let name = match (group["model"].as_str(), group["name"].as_str()) {
+            (Some(model), Some(provider)) => format!("{model} · {provider}"),
+            _ => name,
+        };
         Some(Self {
             id,
             name,

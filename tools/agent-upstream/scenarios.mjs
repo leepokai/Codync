@@ -467,6 +467,23 @@ const model = {
   },
 };
 
+/** OpenCode's models of two providers are listed under each one's name (#1092, #734): it writes the provider before the
+ * model in a flat list's names, which the host splits. */
+const providers = {
+  name: "providers",
+  agents: ["opencode"],
+  model: () => ({ content: "ok" }),
+  async run(t) {
+    const { models = [] } = await t.api("agentModels", { backend: t.backend, refresh: true });
+    const groups = Object.fromEntries(models.map((m) => [m.id, m.group]));
+    const refused = groups[`${LOCKED.provider}/${LOCKED.model}`];
+    if (refused?.name !== LOCKED.provider || refused.model !== LOCKED.model || refused.label !== LOCKED.model || groups["aimock/mock"]?.name !== "aimock") {
+      throw new Error(`the models aren't under their providers: ${JSON.stringify(models.map((m) => [m.id, m.name, m.group]))}`);
+    }
+    return models.map((m) => `${m.group?.name ?? "-"}: ${m.group?.model ?? m.name}`).join(", ").slice(0, 300);
+  },
+};
+
 /** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
  * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
  * row of opencode.md). */
@@ -963,6 +980,7 @@ export const SCENARIOS = [
   warmPatch,
   rebase,
   model,
+  providers,
   providerAuth,
   mode,
   thinkingModes,

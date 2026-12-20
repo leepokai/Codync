@@ -18,9 +18,10 @@ async fn initialize(cmd: &str, cwd: &Path, env: &[(String, String)]) -> Result<D
         acp.request("initialize", json!({"protocolVersion": 1, "clientCapabilities": {}})),
     )
     .await;
+    let elapsed = began.elapsed();
     acp.kill().await;
     answer.context("no answer to initialize")??;
-    Ok(began.elapsed())
+    Ok(elapsed)
 }
 
 /// The command a host started before #762.

@@ -88,10 +88,12 @@ jobs:
           curl -fsSL https://antigravity.google/cli/install.sh | bash
           for dir in "$HOME/.local/bin" "$HOME/.opencode/bin" "$HOME/.hermes/bin"; do echo "$dir" >> "$GITHUB_PATH"; done
       # uv for the registry's Python agents (fast-agent, minion-code), which the step below installs as a host does.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: (!inputs.only || inputs.only == 'pi') && (!inputs.scenario || contains(format(',{0},', inputs.scenario), ',npm-build,'))
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # #762: the registry's npm and Python builds, installed once into the build folder and started from there, timed
       # against the old `npx -y` / `uvx` start (both answer ACP `initialize`, no model asked).
       - name: The registry's npm and Python builds start from their install
+        if: (!inputs.only || inputs.only == 'pi') && (!inputs.scenario || contains(format(',{0},', inputs.scenario), ',npm-build,'))
         working-directory: host
         run: cargo test -p codync-agent --lib -- --ignored --nocapture real_registry_builds_start_from_their_install
       - name: The scenarios on each new adapter
@@ -106,7 +108,7 @@ jobs:
   # #762 on Windows: the registry's npm and Python builds installed as a host does and started from their install, an
   # npm launcher's `.cmd` and a uv tool's `.exe` through cmd.exe (registry/real.rs). Only the builds, no agent CLI.
   registry-builds-windows:
-    if: (!inputs.only && !inputs.scenario) || inputs.only == 'pi'
+    if: (!inputs.only || inputs.only == 'pi') && (!inputs.scenario || contains(format(',{0},', inputs.scenario), ',npm-build,'))
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -191,7 +193,7 @@ jobs:
 
   # Leaves the issue alone while one is open, so a breakage starts the fixing routine once.
   report:
-    needs: [check, cursor]
+    needs: [check, registry-builds-windows, cursor]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:

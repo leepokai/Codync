@@ -6,19 +6,21 @@ import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { fill } from '@shared/fill'
 import { computerUseImpossible, computerUseNote } from '../../lib/screen-capability'
-import { screenAvailable, screenNotice } from '../../lib/screen-state'
+import { screenAvailable, screenHolder, screenNotice } from '../../lib/screen-state'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import type { BotStore } from '../../store/bot-store'
 import { useApp, useStore } from '../../store/context'
 import { ComputerBadge } from '../ComputerBadge'
+import { OtherComputers } from './OtherComputers'
 import { Notice, ScreenPrompt, type ScreenPromptKind } from '../screen/ScreenNotice'
 import { usePauseWhenIdle } from '../screen/use-idle-pause'
 import { screenComputer, useScreenSession, useVideo, useViewSize, useWindowShown } from '../screen/use-screen-session'
 import './computer-tab.css'
 
 /** The computer the bot lives on: how it is, a live look at its screen (watch the bot, click to take over), and whether
- * the bot may use it. This computer's own screen is right here, so it has no picture. */
+ * the bot may use it; then the user's other computers it may work on. This computer's own screen is right here, so it
+ * has no picture. */
 export function ComputerTab({ bot }: { bot: Bot }) {
   const tr = useTr()
   const app = useApp()
@@ -35,6 +37,7 @@ export function ComputerTab({ bot }: { bot: Bot }) {
         {store !== app.local ? <ScreenPreview store={store} bot={bot} /> : null}
       </div>
       <ComputerUse bot={bot} />
+      <OtherComputers bot={bot} />
     </>
   )
 }
@@ -62,7 +65,7 @@ function ScreenPreview({ store, bot }: { store: BotStore; bot: Bot }) {
   const asking = available && !viewing ? prompt : null
   const notice = viewing || asking ? null : screenNotice(screenComputer(store), session, available, tr)
   const agentId = store.screen?.agentBot ?? null
-  const agent = agentId ? store.bots.get(agentId) : undefined
+  const holder = screenHolder(store.screen, (id) => store.bots.get(id)?.name)
   const live = session?.phase.kind === 'live'
   usePauseWhenIdle(live, () => setPrompt('paused'), 'bot_computer')
   return (
@@ -73,7 +76,7 @@ function ScreenPreview({ store, bot }: { store: BotStore; bot: Bot }) {
       {live ? (
         <button className="computer-tab-open" title={tr('Open the screen')} aria-label={tr('Open the screen')}
           onClick={() => app.openScreen(store.computer.id, agentId === bot.id ? bot.id : null)}>
-          {agent ? <span className="computer-tab-agent">{fill(tr('{name} is using the computer'), { name: agent.name })}</span> : null}
+          {holder ? <span className="computer-tab-agent">{fill(tr('{name} is using the computer'), { name: holder })}</span> : null}
           <span className="computer-tab-expand"><Icon name="arrow.up.left.and.arrow.down.right" size={11} weight="semibold" /></span>
         </button>
       ) : null}

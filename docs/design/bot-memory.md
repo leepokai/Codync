@@ -346,7 +346,7 @@ It stays byte-identical until a new session; a compaction keeps it.
     `CLAUDE_CODE_HOST_PROMPT_SUPERSEDES_RECORD`).
   - They are unstable and any re-render invalidates the system-prompt cache layer, so the design doesn't depend on
     them.
-- **Deltas.** Changes made elsewhere reach the bot as one `<memory_update>` block prefixed to its next message:
+- **Deltas.** Changes made elsewhere reach the bot as one `<warm_patch kind="memory">` block prefixed to its next message:
   one line naming the files that changed, never their content, which the bot reads when it matters (the whole
   memory again cost ~540 tokens a change, and was mostly unchanged). That covers edits on the computer, dreaming,
   and what other sessions or bots wrote; a change of the bot's that was put back rides along with why. A revision
@@ -527,8 +527,8 @@ The keep-list:
 - **Verbatim:** the last user request, and every "don't / 不要".
 - **Exact identifiers:** paths, URLs and ids (OpenClaw keeps "exact opaque identifiers").
 - **Kept:** decisions with reasons, pending tasks with the next step, and who said what in rooms.
-- **Left out:** what Codync's `codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`,
-  `memory_update` and `agent_profile_update` tags hold, because the host gives them again after the summary
+- **Left out:** what Codync's `codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`
+  and `warm_patch` tags hold, because the host gives them again after the summary
   (`chat::context::keep_list`, built from `prompt::Tag`). Guidance, not a guarantee: the profile sent again still
   says it replaces any earlier one. `codync_note` stays in the summary: most notes (a conversation's news, a task's
   worktree, a login) are sent once.

@@ -1,6 +1,9 @@
 //! Commands from clients and the queue of turns waiting for the bot.
 
+use super::cmd::Refresh;
 use super::decisions::Picked;
+use super::opened_servers;
+use super::tools_change::{self, Reach};
 use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, Seg, StartedBy};
 use crate::LockExt;
 use crate::agent::fallback::carry::Change;
@@ -20,7 +23,20 @@ use tokio::sync::mpsc;
 impl Actor {
     pub(super) async fn on_cmd(&mut self, cmd: Cmd, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
         match cmd {
-            Cmd::RefreshTools => self.restart_stale(),
+            Cmd::RefreshTools(why) => {
+                let change = match why {
+                    // Its tools are the same: the restart keeps the cache.
+                    Refresh::Edited => None,
+                    Refresh::Asked => Some(tools_change::Change::Asked),
+                    Refresh::Back => Some(tools_change::Change::Back),
+                };
+                if change.is_none_or(|change| self.connectors_reach(change) == Reach::Restart) {
+                    if change.is_some() {
+                        opened_servers::forget(&self.hub.store, &self.cfg.id);
+                    }
+                    self.restart_stale();
+                }
+            }
             Cmd::FolderNotTrusted { name } => self.folder_not_trusted(&name),
             Cmd::KeeperRestarted => self.keeper_restarted().await,
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
@@ -199,8 +215,11 @@ impl Actor {
                     && !new_model
                     && super::fallback::carries_session(&self.cfg.backend, &cfg);
                 let restart = (new_login && !reopens) || new_folder || new_model || (memory_changed && !resumes);
+                // A connector turned on while the cache is warm waits for the rebase on an agent that loads its tools
+                // upfront, told in a warm patch (`market::told`); one turned off goes at once.
+                let connectors = self.connectors_reach(tools_change::Change::of(&self.cfg.connectors, &cfg.connectors));
                 self.restart_before_turn |= reopens
-                    || cfg.connectors != self.cfg.connectors
+                    || connectors == Reach::Restart
                     || cfg.computer != self.cfg.computer
                     || cfg.manage_team != self.cfg.manage_team
                     // Claude Code reads its session settings when it starts (`agent::session_messaging`).
@@ -220,6 +239,11 @@ impl Actor {
                 let mode_changed = cfg.mode != self.cfg.mode;
                 let turbo_changed = super::modes::crosses_turbo(&self.cfg, &cfg);
                 self.restart_before_turn |= turbo_changed;
+                // Owed even with no process to restart, or across a host restart: the next reopen takes the servers
+                // as they are now.
+                if self.restart_before_turn {
+                    opened_servers::forget(&self.hub.store, &self.cfg.id);
+                }
                 let threshold_changed = cfg.compaction != self.cfg.compaction;
                 // Name, description and skill changes reach the agent as a profile update
                 // on the next message (see `context`).
@@ -265,6 +289,13 @@ impl Actor {
             Cmd::Shutdown => return false,
         }
         true
+    }
+
+    /// How a change to the bot's connectors reaches its session (`tools_change`): by the agent it runs and whether the
+    /// session's cache may still be warm (no session: nothing to keep).
+    fn connectors_reach(&self, change: tools_change::Change) -> Reach {
+        let warm = self.session_id.as_deref().is_some_and(|sid| !self.session_cold(sid));
+        tools_change::reach(change, self.adapter().defers_mcp_tools(), warm)
     }
 
     /// A turbo process is a permission boundary: a turn may only reuse it while the bot's mode and this turn's
@@ -1250,6 +1281,219 @@ mod turbo_tests {
         let log = calls(&fixture.log);
         assert!(log.iter().any(|c| c["turbo"] == true), "a local turn must be able to use Turbo again");
         drop(next);
+    }
+
+    #[tokio::test]
+    async fn a_connector_turned_on_while_warm_waits_on_an_upfront_agent_and_one_turned_off_goes_now() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("connectors-warm");
+        let mut cfg = turbo_cfg("connectors-warm", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        assert!(!fixture.actor.adapter().defers_mcp_tools(), "Antigravity loads its tools upfront");
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+
+        let mut on = fixture.actor.cfg.clone();
+        on.connectors = vec!["github".into()];
+        fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(on)), &done_tx).await;
+        assert!(!fixture.actor.restart_before_turn, "its tools wait for the rebase; a warm patch says so");
+        fixture.actor.on_cmd(Cmd::RefreshTools(Refresh::Back), &done_tx).await;
+        assert!(!fixture.actor.restart_before_turn, "a connector back waits the same way");
+
+        let mut off = fixture.actor.cfg.clone();
+        off.connectors.clear();
+        fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(off)), &done_tx).await;
+        assert!(fixture.actor.restart_before_turn, "a connector turned off goes at once");
+        fixture.actor.restart_before_turn = false;
+        fixture.actor.on_cmd(Cmd::RefreshTools(Refresh::Asked), &done_tx).await;
+        assert!(fixture.actor.restart_before_turn, "a connection the bot asked for comes now");
+
+        // Stopped at its idle stop: no process to restart, so the next reopen is told to take the current servers.
+        let (hub, key) = (fixture.actor.hub.clone(), format!("context.servers.{}.{SID}", fixture.actor.cfg.id));
+        hub.store.kv_set(&key, r#"[{"name":"chat"}]"#).expect("a record");
+        fixture.actor.kill_agent().await;
+        fixture.actor.on_cmd(Cmd::RefreshTools(Refresh::Asked), &done_tx).await;
+        assert!(hub.store.kv_get(&key).is_none(), "the asked-for connector reaches the reopen");
+    }
+
+    /// The servers each session request of `log` sent: (method, each server's name and arguments).
+    fn opens(log: &[Value]) -> Vec<(String, Vec<(String, String)>)> {
+        let opens = log
+            .iter()
+            .filter(|c| matches!(c["method"].as_str(), Some("session/new" | "session/load" | "session/resume")));
+        opens
+            .map(|c| {
+                let servers = c["params"]["mcpServers"].as_array().cloned().unwrap_or_default();
+                let named = servers.iter().map(|s| (s["name"].to_string(), s["args"].to_string())).collect();
+                (c["method"].to_string(), named)
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_change_while_warm_only_appends_and_a_warm_reopen_sends_the_servers_the_session_opened_with() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("warm-reopen");
+        let mut cfg = turbo_cfg("warm-reopen", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let lane = fixture.actor.lane.clone();
+        for (n, text) in ["first", "second", "third"].into_iter().enumerate() {
+            Box::pin(fixture.actor.start_turn(lane.clone(), &[], text, false, &done_tx))
+                .await
+                .expect("the turn starts");
+            let done = done_rx.recv().await.expect("the turn ends");
+            Box::pin(fixture.actor.turn_ended(done, &done_tx)).await;
+            match n {
+                // While the cache is warm the bot is given the lead (its `chat` server would list `open_plan`) and a
+                // new description, and its agent stops at its idle stop.
+                0 => {
+                    fixture.actor.cfg.lead = true;
+                    fixture.actor.cfg.description = "Ships releases".into();
+                    fixture.actor.kill_agent().await;
+                }
+                // A restart it is due for takes the servers as they are now.
+                1 => fixture.actor.restart_before_turn = true,
+                _ => {}
+            }
+        }
+        let log = wait_for_prompts(&fixture.log, 3, "warm reopen").await;
+        let opens = opens(&log);
+        assert_eq!(opens.len(), 3, "{opens:?}");
+        assert!(opens[0].1.iter().any(|(name, _)| name == "\"chat\""), "{opens:?}");
+        assert_eq!(opens[1].1, opens[0].1, "the warm reopen sends the set the session opened with: {opens:?}");
+        assert!(opens[2].1.iter().any(|(_, args)| args.contains("--lead")), "the restart takes the new set: {opens:?}");
+        let prompts: Vec<String> =
+            log.iter().filter(|c| c["method"] == "session/prompt").map(|c| c["params"].to_string()).collect();
+        assert!(
+            prompts[1].contains("warm_patch kind=\\\"profile\\\""),
+            "the change goes with the message: {}",
+            prompts[1]
+        );
+        assert!(prompts[1].contains("Ships releases"), "{}", prompts[1]);
+        assert!(!prompts[2].contains("kind=\\\"profile\\\""), "said once: {}", prompts[2]);
+    }
+
+    #[tokio::test]
+    async fn after_a_compaction_a_session_whose_servers_changed_restarts_into_the_current_ones() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("compacted-servers");
+        let mut cfg = turbo_cfg("compacted-servers", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (hub, id) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone());
+        opened_servers::save(&hub.store, &id, "workflow-sibling", &[]);
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let lane = fixture.actor.lane.clone();
+        for (n, text) in ["first", "second", "third", "fourth"].into_iter().enumerate() {
+            Box::pin(fixture.actor.start_turn(lane.clone(), &[], text, false, &done_tx))
+                .await
+                .expect("the turn starts");
+            let done = done_rx.recv().await.expect("the turn ends");
+            Box::pin(fixture.actor.turn_ended(done, &done_tx)).await;
+            fixture.actor.turn_session = Some(SID.to_owned());
+            match n {
+                // Its servers change while the agent runs (the `chat` server would list `open_plan`): no restart.
+                0 => fixture.actor.cfg.lead = true,
+                // The agent compacts: the next turn restarts into the session with the current servers. Compacted
+                // again with nothing changed since: no restart.
+                1 | 2 => fixture.actor.compacted(&format!("c{n}"), None),
+                _ => {}
+            }
+        }
+        let log = wait_for_prompts(&fixture.log, 4, "compacted servers").await;
+        let opens = opens(&log);
+        assert_eq!(opens.len(), 2, "one open, one restart after the compaction: {opens:?}");
+        assert!(!opens[0].1.iter().any(|(_, args)| args.contains("--lead")), "{opens:?}");
+        assert!(opens[1].1.iter().any(|(_, args)| args.contains("--lead")), "the current set: {opens:?}");
+        let pids: std::collections::BTreeSet<u64> = log.iter().filter_map(|c| c["pid"].as_u64()).collect();
+        assert_eq!(pids.len(), 2, "restarted once: {pids:?}");
+        assert!(opened_servers::load(&hub.store, &id, "workflow-sibling").is_some(), "the sibling still reopens warm");
+    }
+
+    #[tokio::test]
+    async fn after_a_compaction_the_restart_waits_for_work_running_in_the_background() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("compacted-background");
+        let mut cfg = turbo_cfg("compacted-background", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (hub, id) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone());
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let lane = fixture.actor.lane.clone();
+        let build = crate::hub::TrackedBackgroundTask::new(
+            crate::hub::BackgroundTask {
+                id: "build".into(),
+                kind: crate::hub::BackgroundKind::Shell,
+                name: "npm run dev".into(),
+                activity: None,
+                started_at: 0,
+            },
+            crate::hub::BackgroundOrigin::Session(SID.into()),
+        );
+        for (n, text) in ["first", "second", "third", "fourth"].into_iter().enumerate() {
+            // A dev server runs through the third turn and is done by the fourth.
+            match n {
+                2 => hub.set_runtime(&id, |r| r.background = vec![build.clone()]),
+                3 => hub.set_runtime(&id, |r| r.background.clear()),
+                _ => {}
+            }
+            Box::pin(fixture.actor.start_turn(lane.clone(), &[], text, false, &done_tx))
+                .await
+                .expect("the turn starts");
+            let done = done_rx.recv().await.expect("the turn ends");
+            Box::pin(fixture.actor.turn_ended(done, &done_tx)).await;
+            fixture.actor.turn_session = Some(SID.to_owned());
+            match n {
+                0 => fixture.actor.cfg.lead = true,
+                1 => fixture.actor.compacted("c1", None),
+                _ => {}
+            }
+        }
+        let log = wait_for_prompts(&fixture.log, 4, "compacted background").await;
+        let pids: Vec<u64> =
+            log.iter().filter(|c| c["method"] == "session/prompt").filter_map(|c| c["pid"].as_u64()).collect();
+        assert_eq!(pids.len(), 4, "{pids:?}");
+        assert_eq!(pids[2], pids[0], "the running dev server isn't stopped for the restart: {pids:?}");
+        assert_ne!(pids[3], pids[0], "it restarts once the work is done: {pids:?}");
+        let opens = opens(&log);
+        assert!(opens.last().is_some_and(|o| o.1.iter().any(|(_, args)| args.contains("--lead"))), "{opens:?}");
+    }
+
+    #[tokio::test]
+    async fn a_warm_reopen_after_a_server_went_away_opens_with_the_current_set_and_records_it() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("warm-reopen-gone");
+        let mut cfg = turbo_cfg("warm-reopen-gone", &dir, None, false);
+        cfg.mode = Some("default".into());
+        cfg.manage_team = true;
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let lane = fixture.actor.lane.clone();
+        for (n, text) in ["first", "second"].into_iter().enumerate() {
+            Box::pin(fixture.actor.start_turn(lane.clone(), &[], text, false, &done_tx))
+                .await
+                .expect("the turn starts");
+            let done = done_rx.recv().await.expect("the turn ends");
+            Box::pin(fixture.actor.turn_ended(done, &done_tx)).await;
+            if n == 0 {
+                // While the cache is warm a server it opened with goes away (as a paused connector does) and another
+                // one's arguments change; its agent stops at its idle stop.
+                fixture.actor.cfg.manage_team = false;
+                fixture.actor.cfg.lead = true;
+                fixture.actor.kill_agent().await;
+            }
+        }
+        let log = wait_for_prompts(&fixture.log, 2, "warm reopen, a server gone").await;
+        let opens = opens(&log);
+        assert_eq!(opens.len(), 2, "{opens:?}");
+        assert!(opens[0].1.iter().any(|(name, _)| name == "\"manage\""), "{opens:?}");
+        assert!(!opens[1].1.iter().any(|(name, _)| name == "\"manage\""), "{opens:?}");
+        assert!(opens[1].1.iter().any(|(_, args)| args.contains("--lead")), "the current set: {opens:?}");
+        let record = fixture.actor.hub.store.kv_get(&format!("context.servers.{}.{SID}", fixture.actor.cfg.id));
+        let record = record.expect("the record");
+        assert!(!record.contains("\"manage\"") && record.contains("--lead"), "it records what it sent: {record}");
     }
 
     #[tokio::test]

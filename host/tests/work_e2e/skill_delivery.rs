@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 const TITLE: &str = "Ship it";
 const SKILL: &str = "- B: Release steps.";
+const PROFILE_UPDATE: &str = r#"<warm_patch kind="profile">"#;
 
 async fn setup_task(host: &Host) -> (String, Value, Value) {
     let bot = host.fixture_bot("Mika", "work_agent.py", "standard defer-system track-skills").await;
@@ -112,16 +113,10 @@ async fn standard_reopens_do_not_restore_a_disabled_skill_in_chat() {
         host.reply(&bot, message).await;
         replies.push(prompt(&host, &bot, message).await);
     }
-    assert_skill_revocation_on_reopens(
-        &host,
-        &bot,
-        &opening,
-        &replies,
-        "session/load",
-        "<agent_profile_update>",
-        false,
-    );
-    assert!(text(&replies[0]).contains("Current description: Updated agent description"));
+    assert_skill_revocation_on_reopens(&host, &bot, &opening, &replies, "session/load", PROFILE_UPDATE, false);
+    let first = text(&replies[0]);
+    assert_eq!(first.matches(PROFILE_UPDATE).count(), 1, "{first}");
+    assert!(first.contains("Current description: Updated agent description") && !first.contains("<skills_update>"));
 }
 
 #[tokio::test]
@@ -140,7 +135,7 @@ async fn standard_reopens_do_not_restore_a_disabled_skill_in_a_user_started_thre
         done = result(&host, &bot, TITLE, &format!("Thread {message}:")).await;
         replies.push(prompt(&host, &bot, message).await);
     }
-    assert_skill_revocation_on_reopens(&host, &bot, &opening, &replies, "session/load", "<agent_profile_update>", true);
+    assert_skill_revocation_on_reopens(&host, &bot, &opening, &replies, "session/load", PROFILE_UPDATE, true);
 }
 
 #[tokio::test]
@@ -254,7 +249,7 @@ async fn a_chat_revokes_a_skill_seen_before_stop_when_its_agent_returns_end_turn
     host.call("send", json!({"botId": bot, "text": stopped})).await;
     let received = prompt(&host, &bot, stopped).await;
     assert_eq!(received["session"], opening["session"]);
-    assert!(text(&received).contains("<agent_profile_update>") && text(&received).contains(SKILL), "{received}");
+    assert!(text(&received).contains(PROFILE_UPDATE) && text(&received).contains(SKILL), "{received}");
     host.call("stop", json!({"botId": bot})).await;
     entry(&host, &bot, "the chat stop notice", |e| e["data"]["stopReason"] == "cancelled").await;
     let [outcome] = host.log(&bot, "prompt_outcomes.jsonl").try_into().unwrap();
@@ -270,7 +265,7 @@ async fn a_chat_revokes_a_skill_seen_before_stop_when_its_agent_returns_end_turn
     host.reply(&bot, again).await;
     let checked = prompt(&host, &bot, again).await;
     assert_eq!(checked["session"], opening["session"]);
-    let counts = [&received, &retried, &checked].map(|p| text(p).matches("<agent_profile_update>").count());
+    let counts = [&received, &retried, &checked].map(|p| text(p).matches(PROFILE_UPDATE).count());
     eprintln!("chat stop: {outcome}, profile updates {counts:?}");
     assert_eq!(counts, [1, 1, 0]);
     assert!(text(&retried).contains("\nSkills: none.\n"), "{retried}");
@@ -295,7 +290,7 @@ async fn a_reopened_claude_user_thread_revokes_a_skill_from_a_profile_update() {
     let done = result(&host, &bot, TITLE, "Thread keep the release skill:").await;
     let kept = prompt(&host, &bot, "keep the release skill").await;
     assert_eq!(&kept["session"], session);
-    assert!(!text(&kept).contains("<agent_profile_update>"), "the thread already heard this skill");
+    assert!(!text(&kept).contains(PROFILE_UPDATE), "the thread already heard this skill");
     disable_skills(&host, &bot).await;
     host.restart(|_| {}).await;
 
@@ -313,7 +308,7 @@ async fn a_reopened_claude_user_thread_revokes_a_skill_from_a_profile_update() {
     tell(&host, &bot, &revoked, "check after revocation").await;
     result(&host, &bot, TITLE, "Thread check after revocation:").await;
     let checked = prompt(&host, &bot, "check after revocation").await;
-    assert!(!text(&checked).contains("<agent_profile_update>"), "the revocation was already delivered");
+    assert!(!text(&checked).contains(PROFILE_UPDATE), "the revocation was already delivered");
 }
 
 async fn profile_turn(host: &Host, bot: &str, thread: &mut Option<Value>, message: &str) -> Value {
@@ -354,7 +349,7 @@ async fn claude_profile_reasserts_a_withdrawal(in_thread: bool, keep_a: bool) {
     enable_skill(&host, &bot).await;
     let learned = profile_turn(&host, &bot, &mut thread, "learn B").await;
     assert_eq!(&learned["session"], session);
-    assert!(text(&learned).contains("<agent_profile_update>") && text(&learned).contains(SKILL), "{learned}");
+    assert!(text(&learned).contains(PROFILE_UPDATE) && text(&learned).contains(SKILL), "{learned}");
     assert_eq!(host.call("updateBot", json!({"id": bot, "skills": remaining})).await["bot"]["skills"], remaining);
 
     let mut withdrawals = Vec::new();
@@ -368,8 +363,8 @@ async fn claude_profile_reasserts_a_withdrawal(in_thread: bool, keep_a: bool) {
         assert_eq!(&received["session"], session);
         let text = text(&received);
         assert!(!text.contains("<bot_profile>") && !text.contains("<skills_update>"), "{received}");
-        if let Some((_, update)) = text.split_once("<agent_profile_update>") {
-            let (body, _) = update.split_once("</agent_profile_update>").unwrap();
+        if let Some((_, update)) = text.split_once(PROFILE_UPDATE) {
+            let (body, _) = update.split_once("</warm_patch>").unwrap();
             if keep_a {
                 assert!(body.contains(a) && !body.contains(SKILL), "{received}");
                 assert_eq!(body.lines().filter(|line| line.starts_with("- ")).count(), 1, "{received}");
@@ -377,7 +372,7 @@ async fn claude_profile_reasserts_a_withdrawal(in_thread: bool, keep_a: bool) {
                 assert_eq!(body.lines().skip(2).collect::<Vec<_>>(), ["Skills: none."], "{received}");
             }
         }
-        withdrawals.push(text.matches("<agent_profile_update>").count());
+        withdrawals.push(text.matches(PROFILE_UPDATE).count());
     }
     let [dropped] = host.log(&bot, "compacted_skills.jsonl").try_into().unwrap();
     assert_eq!(&dropped["session"], session);
@@ -454,7 +449,7 @@ async fn a_standard_chat_resends_a_skill_revocation_dropped_by_compaction() {
     let counts = [&received, &retried, &checked].map(|p| {
         assert_eq!(&p["session"], session);
         assert_eq!(p["pid"], opening["pid"]);
-        text(p).matches("<agent_profile_update>").count()
+        text(p).matches(PROFILE_UPDATE).count()
     });
     eprintln!(
         "standard chat {session} kept B in its system prompt and dropped the Skills: none. update before {outcome}, profile updates {counts:?}"
@@ -479,7 +474,7 @@ async fn a_standard_chat_repeats_a_confirmed_revocation_after_later_compaction()
     assert!(text(&revoked).contains("\nSkills: none.\n"), "{revoked}");
     host.reply(&bot, "summarize after revocation COMPACT_AGAIN").await;
     let compacted = prompt(&host, &bot, "summarize after revocation COMPACT_AGAIN").await;
-    assert!(!text(&compacted).contains("<agent_profile_update>"), "the revocation was already confirmed");
+    assert!(!text(&compacted).contains(PROFILE_UPDATE), "the revocation was already confirmed");
     let [dropped]: [Value; 1] = host.log(&bot, "compacted_skills.jsonl").try_into().unwrap();
     assert!(dropped["dropped"].as_str().unwrap().lines().any(|line| line == "Skills: none."), "{dropped}");
 
@@ -489,7 +484,7 @@ async fn a_standard_chat_repeats_a_confirmed_revocation_after_later_compaction()
     assert!(text(&retried).contains("\nSkills: none.\n"), "the retained system prompt still lists B: {retried}");
     host.reply(&bot, "continue after profile refresh").await;
     let next = prompt(&host, &bot, "continue after profile refresh").await;
-    assert!(!text(&next).contains("<agent_profile_update>"), "{next}");
+    assert!(!text(&next).contains(PROFILE_UPDATE), "{next}");
 }
 
 #[tokio::test]
@@ -514,10 +509,10 @@ async fn a_retried_first_prompt_revokes_a_skill_from_its_frozen_opening() {
     assert_eq!(retried["session"], rejected["session"]);
     let (opening, rest) = text(&retried).split_once("</bot_profile>").unwrap();
     assert_eq!(opening, frozen, "compaction did not rewrite the opening");
-    assert!(rest.contains("<agent_profile_update>") && rest.contains("\nSkills: none.\n"), "{rest}");
+    assert!(rest.contains(PROFILE_UPDATE) && rest.contains("\nSkills: none.\n"), "{rest}");
     host.reply(&bot, "continue without the revoked skill").await;
     let next = prompt(&host, &bot, "continue without the revoked skill").await;
-    assert!(!text(&next).contains("<agent_profile_update>") && !text(&next).contains(SKILL), "{next}");
+    assert!(!text(&next).contains(PROFILE_UPDATE) && !text(&next).contains(SKILL), "{next}");
 }
 
 #[tokio::test]

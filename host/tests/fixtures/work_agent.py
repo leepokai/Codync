@@ -798,7 +798,7 @@ def respond(request):
         overlay = pathlib.Path(f"fixture-skills-{session}")
         update = first(text, "skills_update")
         if not update and REPORT_COMPACTION:
-            update = first(text, "agent_profile_update")
+            update = first(text, "warm_patch", kind="profile")
         if update:
             overlay.write_text(update.body, encoding="utf-8")
         if compaction and overlay.exists():

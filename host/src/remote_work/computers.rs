@@ -169,7 +169,7 @@ pub async fn refresh(hub: &Hub, bot: &str) -> Vec<Row> {
         }
     });
     let rows = join_all(asked).await;
-    keep(hub, bot, &before, &rows);
+    keep(hub, bot, &rows);
     rows
 }
 
@@ -194,12 +194,16 @@ pub fn heard(row: &mut Row, answer: Result<Value, CallError>) {
     }
 }
 
-/// Keeps `rows` for `bot`, telling open clients when they differ from `before`.
-pub fn keep(hub: &Hub, bot: &str, before: &[Row], rows: &[Row]) {
-    if let Err(error) = hub.store.kv_set_json(&format!("{KV}{bot}"), &rows) {
+/// Keeps `rows` for `bot`, telling open clients when they differ from the rows kept before. Not from
+/// [`cached`]'s, which take `online` from the network's directory: a computer the directory still lists but that
+/// doesn't answer would differ on every ask, and a client that lists again on the event would never stop.
+fn keep(hub: &Hub, bot: &str, rows: &[Row]) {
+    let key = format!("{KV}{bot}");
+    let before: Vec<Row> = hub.store.kv_get_json(&key).unwrap_or_default();
+    if let Err(error) = hub.store.kv_set_json(&key, &rows) {
         tracing::warn!(error = format!("{error:#}"), "couldn't keep a bot's computers");
     }
-    if changed(before, rows) {
+    if changed(&before, rows) {
         hub.send_event(json!({"type": "botComputers", "botId": bot}));
     }
 }
@@ -213,12 +217,11 @@ fn changed(before: &[Row], rows: &[Row]) -> bool {
 
 /// Keeps what one computer just said about `bot` (a tool call heard it), as [`refresh`] would.
 pub fn heard_from(hub: &Hub, bot: &str, computer_id: &str, answer: Result<Value, CallError>) {
-    let before = cached(hub, bot);
-    let mut rows = before.clone();
+    let mut rows = cached(hub, bot);
     if let Some(row) = rows.iter_mut().find(|r| r.computer_id == computer_id) {
         heard(row, answer);
     }
-    keep(hub, bot, &before, &rows);
+    keep(hub, bot, &rows);
 }
 
 /// Computer `computer_id` said it changed what it lets this computer's bot `handle` do (`*`: every bot): asks it again
@@ -315,5 +318,24 @@ mod tests {
         };
         assert!(!changed(&[row(true, 1)], &[row(true, 2)]), "answered again, nothing new");
         assert!(changed(&[row(true, 1)], &[row(false, 2)]));
+    }
+
+    #[test]
+    fn a_computer_that_keeps_not_answering_tells_clients_once() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut events = hub.events.subscribe();
+        // Each ask starts from the directory's word (online) and ends away: the same rows as last time.
+        let away = || {
+            let mut row = peers_free_row();
+            heard(&mut row, Err(CallError::Away("vps".into())));
+            vec![row]
+        };
+        keep(&hub, "lead", &away());
+        keep(&hub, "lead", &away());
+        let mut told = 0;
+        while let Ok(event) = events.try_recv() {
+            told += usize::from(event["type"] == "botComputers");
+        }
+        assert_eq!(told, 1, "only the first ask had something new");
     }
 }

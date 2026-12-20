@@ -263,6 +263,8 @@ impl Actor {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
         }
         crate::remote_work::notice::compacted(&self.hub.store, &self.cfg.id, &sid);
+        crate::market::told::compacted(&self.hub.store, &self.cfg.id, &sid);
+        super::opened_servers::compacted(&self.hub.store, &self.cfg.id, &sid);
         let mut c = self.conversation(&sid);
         c.compacted(self.compacting.is_some(), self.compacting == Some(true), now_ms());
         self.save_conversation(&sid, &c);

@@ -3,8 +3,9 @@
 //! ([cold rebase, live TTL](../../../../docs/plans/cold-rebase.md#live-ttl)). Idle compaction and the idle stop read
 //! its lower bound, the rollover for a cold cache its upper one.
 
-use super::{Actor, Adapter};
+use super::{Actor, Adapter, opened_servers};
 use crate::chat::context;
+use crate::store::{BotConfig, Store};
 use codync_mem::cache_ttl::{CacheTtl, Source};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -65,35 +66,35 @@ fn provider_default(backend: &str) -> CacheTtl {
     }
 }
 
+/// Fingerprint the opening sent to the agent, not the warm patches or skills appended to its messages.
+fn prefix(store: &Store, cfg: &BotConfig, session: &str, compactions: u32) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+    let snapshot = context::load(store, cfg.owner(), session);
+    let system = snapshot.as_ref().map_or("", |s| s.system.as_str());
+    let tools = opened_servers::load(store, &cfg.id, session).map_or_else(
+        || serde_json::json!({"configured": cfg.connectors, "computer": cfg.computer, "manage": cfg.manage_team}),
+        |opened| serde_json::json!(opened),
+    );
+    let picked = serde_json::json!([
+        cfg.model,
+        cfg.model_options,
+        cfg.fast_mode,
+        tools,
+        context::epoch(store, cfg.owner(), session),
+        snapshot.as_ref().and_then(context::Snapshot::opening_skills_for_cache),
+        compactions
+    ]);
+    let digest = Sha256::digest(format!("{system}\n{picked}"));
+    digest.iter().take(12).fold(String::new(), |mut hex, b| {
+        let _ = write!(hex, "{b:02x}");
+        hex
+    })
+}
+
 impl Actor {
     fn ttl_key(&self, session: &str) -> String {
         format!("cache.{}.{session}", self.cfg.id)
-    }
-
-    /// What the session sends ahead of its conversation, and how often it compacted the conversation since it started
-    /// (`compactions`), as a fingerprint (never the text itself).
-    fn prefix(&self, session: &str, compactions: u32) -> String {
-        use sha2::{Digest, Sha256};
-        use std::fmt::Write as _;
-        let (store, cfg) = (&self.hub.store, &self.cfg);
-        let snapshot = context::load(store, cfg.owner(), session);
-        let system = snapshot.as_ref().map_or("", |s| s.system.as_str());
-        let picked = serde_json::json!([
-            cfg.model,
-            cfg.model_options,
-            cfg.fast_mode,
-            cfg.connectors,
-            cfg.computer,
-            cfg.manage_team,
-            context::epoch(store, cfg.owner(), session),
-            snapshot.as_ref().and_then(context::Snapshot::opening_skills_for_cache),
-            compactions
-        ]);
-        let digest = Sha256::digest(format!("{system}\n{picked}"));
-        digest.iter().take(12).fold(String::new(), |mut hex, b| {
-            let _ = write!(hex, "{b:02x}");
-            hex
-        })
     }
 
     fn ttl_record(&self, session: &str) -> Option<Record> {
@@ -104,6 +105,14 @@ impl Actor {
     pub(super) fn cache_ttl(&self) -> CacheTtl {
         let recorded = self.session_id.as_deref().and_then(|sid| self.ttl_record(sid)).map(|r| r.ttl);
         recorded.unwrap_or_else(|| self.starting_ttl())
+    }
+
+    /// Whether session `session`'s cache is certainly gone: past its TTL's upper bound since its last turn. An unknown
+    /// bound, or a session with no turn recorded, is never cold.
+    pub(super) fn session_cold(&self, session: &str) -> bool {
+        let last = self.conversation(session).last_turn;
+        let ttl = self.ttl_record(session).map_or_else(|| self.starting_ttl(), |r| r.ttl);
+        last > 0 && ttl.cold(crate::store::now_ms() - last)
     }
 
     /// The TTL the idle stop and idle compaction time themselves by: a bound past an hour (up to a day for Codex) holds no
@@ -152,7 +161,7 @@ impl Actor {
     /// usage's TTL where it says one, else what its cache reads show. `compactions`: the session's count now. Returns
     /// the TTL it keeps.
     pub(super) fn learn_ttl(&self, session: &str, answer: &Value, pause_ms: Option<i64>, compactions: u32) -> CacheTtl {
-        let prefix = self.prefix(session, compactions);
+        let prefix = prefix(&self.hub.store, &self.cfg, session, compactions);
         let record = self.ttl_record(session);
         let before = record.as_ref().map_or_else(|| self.starting_ttl(), |r| r.ttl);
         let same_prefix = record.is_some_and(|r| r.prefix == prefix);
@@ -203,6 +212,34 @@ mod tests {
         assert_eq!(learned(unknown, &cold, Some(hours), false), unknown, "another prefix proves nothing");
         let claude = serde_json::json!({"cachedReadTokens": 0, "_meta": {"cacheWrites": {"5m": 0, "1h": 900}}});
         assert_eq!(learned(unknown, &claude, None, false), CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage));
+    }
+
+    #[test]
+    fn warm_updates_keep_the_cache_prefix_but_reopening_with_new_skills_or_tools_changes_it() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("store");
+        let mut cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let sid = "s1";
+        let identity = context::Identity { skills_brief: "Old skill".into(), ..Default::default() };
+        let sent = context::adopt(&store, &cfg, sid, "Frozen opening".into(), identity, String::new()).expect("adopt");
+        opened_servers::save(&store, &cfg.id, sid, &[]);
+        let original = prefix(&store, &cfg, sid, 0);
+
+        cfg.connectors.push("new-connector".into());
+        cfg.description = "New description".into();
+        let (patch, identity) = context::profile_update(&store, &sent, &cfg, false).expect("profile patch");
+        assert!(patch.is_some());
+        let mut received = sent.clone();
+        context::mark_announcement_pending(&store, &cfg.id, &mut received, &identity, true, false).expect("pending");
+        context::acknowledge_announcement(&store, &cfg.id, &received, identity).expect("receipt");
+        assert_eq!(prefix(&store, &cfg, sid, 0), original, "message updates do not change the opening");
+
+        context::system_skills_reopened(&store, &cfg.id, &sent, context::SystemSkillsDelivery::MayDefer(Some("")))
+            .expect("record reopened skill list");
+        let repaired = prefix(&store, &cfg, sid, 0);
+        assert_ne!(original, repaired, "a wire-only skill repair can change the cache prefix");
+        let opened = opened_servers::of(&serde_json::json!([{"name": "new-connector"}]), "host");
+        opened_servers::save(&store, &cfg.id, sid, &opened);
+        assert_ne!(prefix(&store, &cfg, sid, 0), repaired, "the connector was actually installed in the session");
     }
 
     #[test]

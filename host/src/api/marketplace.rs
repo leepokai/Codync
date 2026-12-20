@@ -2,7 +2,7 @@
 
 use super::devices::Caller;
 use super::str_arg;
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, Refresh};
 use crate::hub::Hub;
 use crate::market;
 use crate::market::{Installed, connector_ids, enable_new};
@@ -42,7 +42,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let ready = market::verify::verify(&hub.store, id, hub.port).await;
             // A new revision already stopped the bots' running proxies, even when the check fails.
             if ready.is_ok() || rotated {
-                refresh_tools_for_bots_using(hub, id);
+                refresh_tools_for_bots_using(hub, id, Refresh::Edited);
             }
             ready?
         }
@@ -205,7 +205,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 Err(_) => auth_revision(hub, id) != revision,
             };
             if refresh {
-                refresh_tools_for_bots_using(hub, id);
+                refresh_tools_for_bots_using(hub, id, Refresh::Edited);
             }
             updated?
         }
@@ -262,9 +262,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
 
 /// A connector reaches an agent as part of its tools, so a bot that has it turned on asks for them
 /// again. An agent that can resume restarts whole before its next turn; one that can't starts again
-/// once its turn ends, in a new session told the conversation so far. No other bot is touched. The
+/// once its turn ends, in a new session told the conversation so far (`why` says which changes wait while the cache
+/// is warm: `Cmd::RefreshTools`). No other bot is touched. The
 /// change is already saved, so a bot that can't hear of it is logged and doesn't stop the others.
-fn refresh_tools_for_bots_using(hub: &Hub, id: &str) {
+fn refresh_tools_for_bots_using(hub: &Hub, id: &str, why: Refresh) {
     let bots = match market::bots_using(&hub.store, id) {
         Ok(bots) => bots,
         Err(error) => {
@@ -278,10 +279,10 @@ fn refresh_tools_for_bots_using(hub: &Hub, id: &str) {
         .into_iter()
         .filter(|room| bots.iter().any(|row| Some(row.config.id.as_str()) == room.thread_of.as_deref()));
     for room in rooms {
-        let _ = hub.send_cmd(&room.id, Cmd::RefreshTools);
+        let _ = hub.send_cmd(&room.id, Cmd::RefreshTools(why));
     }
     for row in bots {
-        if let Err(error) = hub.send_cmd(&row.config.id, Cmd::RefreshTools) {
+        if let Err(error) = hub.send_cmd(&row.config.id, Cmd::RefreshTools(why)) {
             tracing::warn!(bot = %row.config.id, error = format!("{error:#}"), "couldn't refresh a bot's tools");
         }
     }
@@ -294,7 +295,7 @@ async fn ending_pause<T>(hub: &Hub, id: &str, check: impl Future<Output = Result
     let paused = market::unavailable::paused_now(id);
     let checked = check.await;
     if paused && !market::unavailable::paused_now(id) {
-        refresh_tools_for_bots_using(hub, id);
+        refresh_tools_for_bots_using(hub, id, Refresh::Back);
     }
     checked
 }

@@ -93,11 +93,15 @@ A connector or skill you add is turned on for every bot, and new bots start with
 - **iPhone and Android:** tap the bot's name at the top of the chat, then **Settings**.
 - **Terminal UI:** press `e` on the bot. The settings form has the same switches.
 
-The bot picks up the change on its next turn, in the same conversation. Its tasks pick up skill changes when
-they continue. If a skill update was interrupted, the task gets the current list when that conversation resumes,
-including when it switches back from a fallback agent. When Claude Code summarizes a chat or a thread, Codync
-reminds it which skills are enabled if the summary may have dropped a skill removal, even when
-other skills stayed enabled.
+The bot picks up the change on its next turn, in the same conversation. A connector you turn off is gone from
+that turn on. One you turn on reaches Claude Code bots on their next turn too. While their conversation is
+still cached, other agents are told on their next turn that the connector is on and get its tools after the next
+summary. That preserves the cached conversation. A connector the bot asked you to set up comes at once.
+
+Tasks pick up skill changes when they continue. If a skill update was interrupted, the task gets the current list
+when the conversation resumes, including when it switches back from a fallback agent. When Claude Code summarizes a
+chat or thread, Codync reminds it which skills are enabled if the summary may have dropped a skill removal, even
+when other skills stayed enabled.
 
 On a Codex bot, a connector named like an MCP server in your own Codex config (for example `notion`, after `codex mcp add notion`) reaches the bot as `codync-notion`, so the bot gets both: Codex keeps its own entry and skips any other server with that name.
 

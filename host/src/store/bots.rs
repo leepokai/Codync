@@ -178,9 +178,17 @@ impl Store {
             [format!("fallback.*.{id}"), format!("fallback.*.{id}.*")],
         )?;
         // ponytail: snapshots of replaced sessions stay until the bot goes; prune by session if kv grows.
+        // With the servers each session opened with and what it knows of its connectors (`opened_servers`,
+        // `market::told`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2",
-            [format!("context.{id}.*"), format!("context.epoch.{id}.*")],
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k GLOB ?3 OR k GLOB ?4 OR k GLOB ?5",
+            [
+                format!("context.{id}.*"),
+                format!("context.epoch.{id}.*"),
+                format!("context.servers.{id}.*"),
+                format!("context.compacted.{id}.*"),
+                format!("connectors.*.{id}.*"),
+            ],
         )?;
         // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, its
         // sessions' cache TTLs and the session kept over a long card (`agent::bot::compaction`, `cache_ttl`).

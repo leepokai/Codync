@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryData, ToolIconKind } from '@shared/models'
-import { runMark, toolParams, toolSymbol, toolTitle } from './tool-labels.ts'
+import { runMark, toolComputer, toolParams, toolSymbol, toolTitle } from './tool-labels.ts'
 
 test('each kind of tool call draws the symbol its feature uses', () => {
   assert.equal(toolSymbol('workflow'), 'flowchart')
@@ -30,4 +30,13 @@ test('a folded run draws a mark only when every call shares it', () => {
   assert.equal(runMark([entry('mcp', 'github.com'), entry('mcp', 'notion.so')]), null)
   assert.equal(runMark([entry('task'), entry('workflow')]), null)
   assert.equal(runMark([{ data: { title: 'ls' } } as unknown as Entry]), null)
+})
+
+test('a remote tool names the computer it ran on; any other call names none', () => {
+  const remote = (input: Record<string, unknown>): EntryData => ({ tool: { server: 'remote', name: 'remote_bash', title: 'Remote · Remote bash', icon: 'mcp' }, input })
+  assert.equal(toolComputer(remote({ computer: ' vps ', command: 'ls' })), 'vps')
+  assert.equal(toolComputer(remote({ command: 'ls' })), null)
+  assert.equal(toolComputer(remote({ computer: '' })), null)
+  assert.equal(toolComputer({ tool: { server: 'chat', name: 'add_task', title: 'Add task', icon: 'task' }, input: { computer: 'vps' } }), null)
+  assert.equal(toolComputer({ title: 'ls', input: { computer: 'vps' } }), null)
 })

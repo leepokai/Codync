@@ -77,7 +77,7 @@ impl Program {
 /// A local connector whose command isn't on this computer, which would stop some agents' whole turn (Antigravity):
 /// `bot`'s session leaves it out, and its chat is told why.
 pub fn left_out(hub: &Hub, bot: &str, connector: &Connector) -> bool {
-    let missing = connector.command.as_deref().is_some_and(|c| runtime::missing(c) && !on_own_path(connector, c));
+    let missing = missing(connector);
     if missing {
         tell(hub, bot, connector, Stage::Missing, None);
     } else if paused(&connector.id, Instant::now()) {
@@ -85,6 +85,11 @@ pub fn left_out(hub: &Hub, bot: &str, connector: &Connector) -> bool {
         return true;
     }
     missing
+}
+
+/// Whether `connector` is local and its command isn't on this computer: sessions go without it.
+pub fn missing(connector: &Connector) -> bool {
+    connector.command.as_deref().is_some_and(|c| runtime::missing(c) && !on_own_path(connector, c))
 }
 
 /// Whether connector `id` failed [`MAX_FAILURES`] times in a row, the last less than [`PAUSE`] before `now`.

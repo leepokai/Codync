@@ -50,7 +50,8 @@ session and frozen ([context and memory](../features/context-and-memory.md)). Wh
 - **Codex**: Codex's app-server takes `developerInstructions` when a thread starts or resumes, and on a resume sends
   the model only what differs. Codync's Codex adapter doesn't pass them today, so Codex bots get the first-message
   route below; the rebase moves them onto `developerInstructions`.
-- **An ACP agent advertising `sessionCapabilities.systemPrompt`**: `systemPrompt` on `session/new` and `session/load`.
+- **An ACP agent advertising `sessionCapabilities.systemPrompt`**: `systemPrompt` when opening or reopening. A
+  reopen may repair a stale skill list in that request without rewriting the frozen snapshot.
 - **Every other ACP agent**: ACP has no standard system-prompt field (`session/new` takes only `cwd` and
   `mcpServers`), so the instructions go in as the first user message, inside `<bot_profile>`, and again after any
   compaction, marked as replacing the earlier one. A few agents have private extensions for a system prompt (goose,
@@ -109,9 +110,25 @@ connector is on, and its tools arrive at the next rebase.
 ## 5. Warm patch
 
 **Definition.** While a session's prompt cache is warm, a change to what Codync put in its context reaches the agent
-only as a note at the start of its next message, one `<warm_patch kind="…">` element per kind (`memory`,
+only as a note with its next message (memory, memory switches, computers and connectors before the message, the profile and the instructions after it), one `<warm_patch kind="…">` element per kind (`memory`,
 `memory_switch`, `profile`, `instructions`, `computers`, `connectors`, `settings`). Tools and system stay as the cache
 holds them.
+
+**Built** (phase 4): `PatchKind` in `host/src/prompt/attrs.rs`; every kind but `settings` is sent (its scenarios still
+restart the agent until the rebase folds them in). Memory, memory switches, computers and connectors go in front of
+the message, the profile and the instructions after it, where they were before they moved onto `warm_patch`. Each
+kind keeps its ledger (memory's revisions and switches, `snapshot.announced` and `snapshot.told`, the computers told,
+`market::told` for connectors). Memory, computer and connector notices are recorded at prompt dispatch; the profile
+and instruction receipts wait for a successful turn. Compaction makes the updates due again. An agent stopped
+while the cache holds reopens with the servers its session opened with (`agent::bot::opened_servers`); after
+any compaction, a session whose servers differ from the current ones restarts into them before its next turn, so a
+connector turned on while warm arrives after the conversation is next summarized. Codync counts
+only Claude Code as deferring MCP tools (`Adapter::defers_mcp_tools`): nothing Codex reports says whether its model
+supports `tool_search`, so Codex counts as upfront.
+
+A bot's profile patch and a handed-out task's `<skills_update>` use the snapshot's delivery receipt. A stopped or
+failed turn leaves delivery pending, and a late receipt cannot confirm an update from before a compaction. A task
+gets its complete skill list in place of earlier lists, not a profile patch or new memory notice.
 
 **Example.** The user's MacBook comes online while a bot's cache is warm. The bot's next message starts with:
 
@@ -133,8 +150,9 @@ It is **one action, the same for every agent**, always the same sequence, with n
    `codync_agent::compaction::command`) in the session as it opened. The keep-list sent with it, and also in the
    opening for agents whose command takes no text, tells the summary to leave out what Codync's own tags hold
    (`codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`, `memory_update`,
-   `agent_profile_update`, `skills_update`; `chat::context::keep_list`), since Codync gives them again.
-   `codync_note` is not in the list: most notes are said once and aren't sent again.
+   `agent_profile_update`, `skills_update`, `warm_patch`; `chat::context::keep_list`), since Codync gives them
+   again. Old memory and profile tags may still be in stored sessions. `codync_note` is not in the list: most
+   notes are said once and aren't sent again.
 2. **Stop the agent process.**
 3. **Start it with the current launch settings** (the current MCP server set, the latest instructions on the agent's
    system channel) and **resume** the session (`session/resume`, else `session/load`).

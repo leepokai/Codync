@@ -71,6 +71,8 @@ pub struct TurnEnd<'a> {
     /// How many paragraphs its instructions predate the prompt told (`chat::context::Missing`): told again
     /// after a turn that went through is the bug fixed in 2.57.1, where they came with every message.
     pub reminders: usize,
+    /// How many warm patches the prompt carried (`warm_patch`).
+    pub patches: usize,
     /// A refusal that stayed one though its opening text names a usage or rate limit
     /// (`codync_agent::acp::refusal::mentions_limit`): a limit notice the host doesn't recognize yet.
     pub refusal_mentions_limit: bool,
@@ -98,6 +100,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         ms,
         context_bytes,
         reminders,
+        patches,
         refusal_mentions_limit,
         end_turn_mentions_limit,
         adapter,
@@ -122,7 +125,7 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         TurnSource::FollowUp => "follow_up",
         TurnSource::Watchdog => "watchdog",
     };
-    let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000, "context_bytes": context_bytes, "reminders": reminders});
+    let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000, "context_bytes": context_bytes, "reminders": reminders, "patches": patches});
     if let Some(ttl) = cache {
         p["cache_ttl_source"] = ttl.source.as_str().into();
         p["cache_warm_minutes"] = (ttl.warm_for / 60_000).into();
@@ -387,6 +390,12 @@ pub fn agent_switched_by_user(hub: &Hub, agent: &str, login_profile: bool) {
 /// `memory_notice`: what a session's next message said of a memory change (`chat::memory::Notice`).
 pub fn memory_notice(hub: &Hub, outcome: crate::chat::memory::Notice) {
     capture(hub, Event::MemoryNotice, serde_json::Map::from_iter([("outcome".into(), json!(outcome))]));
+}
+
+/// `warm_patch`: a warm patch of `kind` went out to agent `agent` with a turn's message.
+pub fn warm_patch(hub: &Hub, agent: &str, kind: crate::prompt::PatchKind) {
+    let props = serde_json::Map::from_iter([("agent".into(), json!(agent)), ("kind".into(), json!(kind.as_ref()))]);
+    capture(hub, Event::WarmPatch, props);
 }
 
 /// `p` with `loginProfile: true` when a login profile is involved, as the sign-in events mark it (`observe`).
@@ -887,6 +896,7 @@ mod tests {
             ms: 0,
             context_bytes: 0,
             reminders: 0,
+            patches: 0,
             refusal_mentions_limit: false,
             end_turn_mentions_limit: false,
             adapter: Some("codync-claude"),
@@ -962,6 +972,7 @@ mod tests {
             ms: 1000,
             context_bytes: 0,
             reminders: 0,
+            patches: 0,
             refusal_mentions_limit: false,
             end_turn_mentions_limit: false,
             adapter: None,
@@ -1022,6 +1033,7 @@ mod tests {
             ms: 1000,
             context_bytes: 0,
             reminders: 0,
+            patches: 0,
             refusal_mentions_limit: false,
             end_turn_mentions_limit: false,
             adapter: Some("Antigravity ACP Server"),

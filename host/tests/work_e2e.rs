@@ -1908,7 +1908,7 @@ async fn a_threads_edit_memory_is_its_own_turns_so_it_adds_and_never_takes_out()
         .filter_map(|p| p["text"].as_str())
         .find(|t| t.contains("<task_report ") && t.contains("title=\"Notes\""))
         .expect("the report's turn");
-    assert!(heard.contains("<memory_update>\nMemory updated: your MEMORY.md."), "{heard}");
+    assert!(heard.contains("<warm_patch kind=\"memory\">\nMemory updated: your MEMORY.md."), "{heard}");
 }
 
 /// git in `dir` alone: a pre-commit hook running these tests sets `GIT_DIR` and `GIT_INDEX_FILE` for the commit
@@ -3319,7 +3319,9 @@ async fn a_background_task_hears_skill_changes_from_its_bot_and_restart_adopts_o
             .unwrap();
         assert_eq!(prompt["session"], first["session"], "the same ACP session continued");
         let text = prompt["text"].as_str().unwrap().to_owned();
-        for absent in ["<agent_profile_update>", "Title: Mika", description, "<memory_update>", memory] {
+        for absent in
+            [r#"<warm_patch kind="profile">"#, "Title: Mika", description, r#"<warm_patch kind="memory">"#, memory]
+        {
             assert!(!text.contains(absent), "{absent} in the task prompt: {text}");
         }
         text
@@ -3397,9 +3399,14 @@ async fn a_claude_task_keeps_its_announced_skills_across_session_loads() {
     let opening = sessions().into_iter().find(|e| e["method"] == "session/new" && e["session"] == session).unwrap();
     let system = opening["system"].as_str().unwrap();
     let assert_task_context = |text: &str| {
-        for absent in
-            ["<agent_profile>", "<agent_profile_update>", "Title: Mika", description, "<memory_update>", memory]
-        {
+        for absent in [
+            "<agent_profile>",
+            r#"<warm_patch kind="profile">"#,
+            "Title: Mika",
+            description,
+            r#"<warm_patch kind="memory">"#,
+            memory,
+        ] {
             assert!(!text.contains(absent), "{absent} in the task context: {text}");
         }
     };
@@ -4725,7 +4732,7 @@ async fn compacted_task_skills_on_reopen(mode: &str, skill: CompactedSkill) {
         }
     }
     for text in [notice, replay] {
-        for absent in ["<agent_profile_update>", "Title: Mika", "<memory_update>"] {
+        for absent in [r#"<warm_patch kind="profile">"#, "Title: Mika", r#"<warm_patch kind="memory">"#] {
             assert!(!text.contains(absent), "{absent} in the task prompt: {text}");
         }
         assert!(enabled || !text.contains("- B: Release steps."), "{text}");

@@ -45,11 +45,13 @@ async fn a_full_conversation_is_compacted_with_its_keep_list() {
     let prompts = host.prompts(&claude);
     let compact = prompts.iter().find(|p| p.starts_with("/compact")).unwrap();
     assert!(compact.starts_with("/compact When your context is summarized"), "Claude gets the keep-list: {compact}");
+    assert!(compact.contains("skills_update and warm_patch tags hold"), "{compact}");
     // The compaction leaves the instructions and the session as they are: the next message only names again the memory
     // that changed since the session opened, which the summary may have dropped.
     host.reply(&claude, "thanks").await;
     let prompts = host.prompts(&claude);
     let next = prompts.last().unwrap();
+    assert_eq!(next.matches(r#"<warm_patch kind="memory">"#).count(), 1, "{next}");
     assert!(next.contains("Memory updated: your MEMORY.md") && !next.contains("<bot_profile>"), "{next}");
     assert_eq!(host.requests(&claude, "session/load"), [] as [Value; 0]);
 

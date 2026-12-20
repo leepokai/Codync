@@ -29,6 +29,7 @@ pub mod oauth;
 pub mod passwords;
 pub mod requests;
 pub mod runtime;
+pub mod told;
 pub mod unavailable;
 pub mod vault;
 pub mod verify;

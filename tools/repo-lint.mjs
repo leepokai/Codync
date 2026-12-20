@@ -185,32 +185,35 @@ const analyticsCatalogue = (src) => {
   const catalogue = src.read(ANALYTICS_CATALOGUE)
   const rows = catalogueRows(catalogue)
   const findings = []
-  const sent = new Map()
+  const named = new Map()
   for (const { file, name, mentioned } of ANALYTICS_SENDERS) {
     if (!src.exists(file)) {
       findings.push(`${file}: gone; point ANALYTICS_SENDERS in tools/repo-lint.mjs at where its events are named now`)
       continue
     }
     const names = [...src.read(file).matchAll(name)].map((m) => m[1])
+    named.set(file, names)
     if (!names.length) findings.push(`${file}: no event names read; update its pattern in ANALYTICS_SENDERS`)
     for (const event of names) {
-      sent.set(event, file)
       const listed = rows.has(event) || (mentioned && catalogue.includes(`\`${event}\``))
       if (!listed) findings.push(`${ANALYTICS_CATALOGUE}: no row for \`${event}\`, which ${file} sends`)
     }
   }
+  const sent = new Set([...named.values()].flat())
   for (const event of rows) if (!sent.has(event)) findings.push(`${ANALYTICS_CATALOGUE}: \`${event}\` has a row, but nothing sends it`)
-  if (src.exists(ANALYTICS_REPORTED) && src.exists(ANALYTICS_DESKTOP)) {
-    const reported = src.read(ANALYTICS_REPORTED)
-    const start = reported.indexOf('pub enum Reported {')
-    const body = start < 0 ? '' : reported.slice(start, reported.indexOf('\n}\n', start))
-    const accepted = new Set([...body.matchAll(/^ {4}([A-Z]\w*)\b/gm)].map((m) => snakeCase(m[1])))
-    if (!accepted.size) findings.push(`${ANALYTICS_REPORTED}: no \`Reported\` variants read`)
-    else for (const event of new Set([...src.read(ANALYTICS_DESKTOP).matchAll(/event: '([a-z0-9_]+)'/g)].map((m) => m[1]))) {
-      if (!accepted.has(event)) findings.push(`${ANALYTICS_DESKTOP}: \`${event}\` isn't an \`analytics::Reported\` variant, so the host's \`track\` refuses it`)
-    }
-  }
+  if (src.exists(ANALYTICS_REPORTED) && named.has(ANALYTICS_DESKTOP)) findings.push(...trackRefusals(src, named.get(ANALYTICS_DESKTOP)))
   return findings
+}
+/** The desktop events the host's `track` refuses: those that aren't an `analytics::Reported` variant. */
+const trackRefusals = (src, desktopEvents) => {
+  const reported = src.read(ANALYTICS_REPORTED)
+  const start = reported.indexOf('pub enum Reported {')
+  const body = start < 0 ? '' : reported.slice(start, reported.indexOf('\n}\n', start))
+  const accepted = new Set([...body.matchAll(/^ {4}([A-Z]\w*)\b/gm)].map((m) => snakeCase(m[1])))
+  if (!accepted.size) return [`${ANALYTICS_REPORTED}: no \`Reported\` variants read`]
+  return [...new Set(desktopEvents)]
+    .filter((event) => !accepted.has(event))
+    .map((event) => `${ANALYTICS_DESKTOP}: \`${event}\` isn't an \`analytics::Reported\` variant, so the host's \`track\` refuses it`)
 }
 
 /** A gradient's direction as `start>end`, in iOS `UnitPoint` names. */

@@ -123,7 +123,11 @@ pub enum Cmd {
     CancelGroup {
         chat: String,
     },
-    Stop,
+    /// Stop everything the bot does and has waiting ([`Hub::stop_bot`]). `seen`: the newest entry of its chat as Stop
+    /// was pressed, so a message saved by then and still on its way here stops too, and one sent after it doesn't.
+    Stop {
+        seen: i64,
+    },
     /// The thread's turn hung instead of reporting, its transcript last changed at `step` (`work::watch`): the turn
     /// stops unless something came since. What waits behind it stays.
     StopHung {
@@ -229,13 +233,17 @@ pub(super) enum HostTurn {
     /// reply. A restart doesn't resume it: they wait in the store until it read them. `work`: one carries a report of
     /// the bot's own work, which alerts as a report the user waits for.
     Conclusions { work: bool },
+    /// One the agent began by itself in the bot's chat (`background_tasks`): about work it left in the background, or
+    /// a message from another of the user's sessions. Alerts like a reply, unless it had nothing to say. No prompt to
+    /// resume it with.
+    Own,
 }
 
 impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::Watchdog | Self::Conclusions { .. } => false,
+            Self::Opening | Self::Watchdog | Self::Conclusions { .. } | Self::Own => false,
             Self::FollowUp => true,
         }
     }
@@ -244,7 +252,7 @@ impl HostTurn {
     pub(super) fn alerts(self) -> bool {
         match self {
             Self::Opening => false,
-            Self::FollowUp | Self::Watchdog | Self::Conclusions { .. } => true,
+            Self::FollowUp | Self::Watchdog | Self::Conclusions { .. } | Self::Own => true,
         }
     }
 
@@ -254,6 +262,7 @@ impl HostTurn {
             Self::Opening | Self::Conclusions { .. } => TurnSource::Host,
             Self::FollowUp => TurnSource::FollowUp,
             Self::Watchdog => TurnSource::Watchdog,
+            Self::Own => TurnSource::Agent,
         }
     }
 }

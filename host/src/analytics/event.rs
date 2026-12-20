@@ -93,6 +93,7 @@ pub enum Event {
     MessageSent,
     /// The user had a queued message handled now (`agent::bot::steer`).
     MessageSteered,
+    StopCrossedMessage,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
     /// As the host started, saved agent command lists had skills marked wrong (saved by an older host, or a skill's
@@ -284,6 +285,13 @@ pub enum Event {
     RoutineRetried,
     /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
     RoutineWebhookRefused,
+    /// A routine run failed because its agent needs the user (`setup`: `sign_in`, `install`), so the routine waits
+    /// for it instead of trying again: `agent`, `probe` (a fire let through to look again that failed the same way)
+    /// and the run's `attempt`.
+    RoutineWaitingForSetup,
+    /// A routine waiting for its agent runs again (`via`: `signed_in`, `answered`, `user`, `installed`,
+    /// `agent_changed`), after `hours`, having skipped `skipped` scheduled fires.
+    RoutineSetupResumed,
     /// A script workflow's run failed because its `workflow-script` child gave no reply (`reason`:
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
@@ -437,10 +445,14 @@ pub enum Event {
     /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
     /// `stopped`).
     ThreadBackground,
+    /// A call got a second card in its turn: the agent sent `tool_call` again for one that had ended (`agent`).
+    ToolCardRepeated,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
-    /// A thread's agent began a turn by itself, once background work ended (`agent`).
+    /// A thread's agent, or one in a bot's chat, began a turn by itself (`agent`, `chat`).
     ThreadAgentTurn,
+    /// An agent began a turn by itself that no chat shows (`agent`, `why`).
+    OwnTurnUnshown,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
@@ -644,6 +656,10 @@ pub enum Event {
     PanelSplit,
     PanelMaximized,
     PreviewOpened,
+    /// A plan thread's plan shown in the desktop's panel tab (phones send their own).
+    PlanViewed,
+    /// A plan thread's plan opened as a tab of the desktop's panel, or found no tab for it.
+    PlanTabOpened,
     /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
@@ -783,6 +799,7 @@ impl Event {
             Self::BotDeleted => "bot_deleted",
             Self::MessageSent => "message_sent",
             Self::MessageSteered => "message_steered",
+            Self::StopCrossedMessage => "stop_crossed_message",
             Self::AgentCommandSent => "agent_command_sent",
             Self::AgentSkillsRemarked => "agent_skills_remarked",
             Self::PluginSkillsChecked => "plugin_skills_checked",
@@ -869,6 +886,8 @@ impl Event {
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
+            Self::RoutineWaitingForSetup => "routine_waiting_for_setup",
+            Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
@@ -927,8 +946,10 @@ impl Event {
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
+            Self::ToolCardRepeated => "tool_card_repeated",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
+            Self::OwnTurnUnshown => "own_turn_unshown",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",
@@ -1032,6 +1053,8 @@ impl Event {
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",
+            Self::PlanViewed => "plan_viewed",
+            Self::PlanTabOpened => "plan_tab_opened",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",

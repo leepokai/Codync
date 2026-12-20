@@ -237,12 +237,13 @@ assert gate.min_score("dev", []) == 4
 assert gate.min_score("main", ["cloud/x"]) == 4
 
 base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
-        "approved": [], "proven": False, "require_proven": False, "greptile": {"score": 4, "commit": head, "current": True}, "min_score": 4, "unhandled": [],
+        "approved": [], "proven": False, "require_proven": False, "greptile": {"score": 4, "commit": head, "current": True, "out_of_credits": None, "skipped": False}, "min_score": 4, "unhandled": [],
         "codex_pending": False, "waited_out": False, "title_problems": []}
 
 
 def decided(**change):
     s = {**base, **change}
+    s["greptile"] = {"out_of_credits": None, "skipped": False, **s["greptile"]}
     s["ready"], s["settled"] = gate.decide(s)
     return s["ready"], s["settled"], gate.exit_code(s)
 
@@ -260,6 +261,21 @@ assert decided(codex_pending=True) == (False, False, 2)
 assert decided(codex_pending=True, waited_out=True) == (True, True, 0)
 missing_review = {"score": None, "commit": None, "current": False}
 assert decided(greptile=missing_review, waited_out=True) == (False, False, 2)
+# Out of credits, the score isn't needed where skipping is allowed; everything else still is. Where it stays required the
+# gate settles as not ready, rather than wait for a review that won't come.
+out = {"reason": "credits_used_up", "url": "u", "since": "2026-12-20T12:18:22Z"}
+skipped = {**missing_review, "out_of_credits": out, "skipped": True}
+assert decided(greptile=skipped) == (True, True, 0)
+assert decided(greptile={**skipped, "skipped": False}) == (False, True, 1)
+assert decided(greptile={**skipped, "skipped": False}, missing=["iOS Kit / test"]) == (False, False, 2)
+assert decided(greptile=skipped, codex_pending=True) == (False, False, 2)
+assert decided(greptile=skipped, unhandled=[{"why": "no reply"}]) == (False, True, 1)
+assert decided(greptile=skipped, missing=["Prove / prove"]) == (False, False, 2)
+assert decided(greptile=skipped, ci="fail") == (False, True, 1)
+assert decided(greptile=skipped, ci="pending") == (False, False, 2)
+assert decided(greptile=skipped, mergeable="CONFLICTING") == (False, True, 1)
+# A score for this head always decides, a low one too.
+assert decided(greptile={**skipped, "score": 3, "commit": head, "current": True}) == (False, True, 1)
 # A red check settles only once every run and reviewer is in; a conflict or a moved head, at once.
 assert decided(ci="fail", running=[3]) == (False, False, 2)
 assert decided(ci="fail", codex_pending=True) == (False, False, 2)
@@ -347,6 +363,195 @@ assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 
     {"check": "Android e2e / flows", "run": 6, "attempt": 1, "kind": "test"}]
 
 
+# Greptile out of credits. Its notice is on one pull request of the repository, so the repository's comments are read,
+# last updated first.
+NOW = datetime.datetime(2026, 12, 20, 15, tzinfo=datetime.timezone.utc)
+NOTICE = ("Your organization's open-source credits are used up. Approved open-source repositories resume when the next "
+          "monthly credits arrive, or a billing admin can [let them use standard credits](https://app.greptile.com/x) to "
+          "resume now.\n\n<!-- greptile-credit-pause:6f01c142-a391-44e9-b77b-4c5e3eccb9c7 -->")
+
+
+def said(body, at, login="greptile-apps[bot]", kind="Bot", edited=None, association="NONE"):
+    return {"user": {"login": login, "type": kind}, "body": body, "created_at": f"2026-12-{at}Z",
+            "updated_at": f"2026-12-{edited or at}Z", "author_association": association, "html_url": f"https://x/{at}"}
+
+
+def paused(*comments, pages=None):
+    """credit_pause() over the repository's comments, and how many pages it read."""
+    listed = sorted(comments, key=lambda c: c["updated_at"], reverse=True)
+    read = []
+
+    def pages_of(*args):
+        assert "sort=updated&direction=desc&since=2026-11-19T15:00:00Z" in args[1], args
+        page = int(args[1].rsplit("=", 1)[1])
+        read.append(page)
+        return listed[(page - 1) * 100:page * 100]
+
+    gate.gh = pages_of
+    found = gate.credit_pause(NOW)
+    return found and found["created_at"], len(read)
+
+
+notice = said(NOTICE, "20T12:18:22")
+scored = summary(4, old)["body"]
+assert paused(notice) == ("2026-12-20T12:18:22Z", 1)
+assert paused() == (None, 1)
+# Reviews before it, and a reply or anyone's comment after it, change nothing; a review after it, also as an edit of an
+# old pull request's summary or outside-diff comment, means the credits are back.
+assert paused(said(scored, "20T12:15:43"), notice, said("That makes sense.", "20T13:31:38"), said(scored, "20T14:00:00", "someone", "User"))[0]
+assert paused(notice, said(scored, "20T12:30:00"))[0] is None
+assert paused(notice, said(scored, "01T10:00:00", edited="20T12:30:00"))[0] is None
+assert paused(notice, said(f"{gate.OUTSIDE}\nx", "01T10:00:00", edited="20T12:30:00"))[0] is None
+# A notice edited after that review is still the older of the two, and a newer notice after the review counts again.
+assert paused(said(NOTICE, "20T12:18:22", edited="20T14:00:00"), said(scored, "20T12:30:00"))[0] is None
+assert paused(notice, said(scored, "20T12:30:00"), said(NOTICE, "20T14:00:00"))[0] == "2026-12-20T14:00:00Z"
+# Only Greptile's own app says it, as the whole comment: not someone's copy, a summary quoting it, or last month's.
+assert paused(said(NOTICE, "20T12:18:22", "leepokai", "User"))[0] is None
+assert paused(said(NOTICE, "20T12:18:22", "greptile-apps[bot]", "User"))[0] is None
+assert paused(said("This PR matches:\n" + NOTICE, "20T12:18:22"))[0] is None
+assert paused(said(NOTICE + "\nis what it looks for", "20T12:18:22"))[0] is None
+assert paused({**notice, "created_at": "2026-11-01T00:00:00Z"})[0] is None
+# Buried under a busy month it is still found; while Greptile works one page is enough.
+chatter = [said("hi", f"20T13:{i // 60:02}:{i % 60:02}", ME, "User") for i in range(250)]
+assert paused(notice, *chatter) == ("2026-12-20T12:18:22Z", 3)
+assert paused(notice, *chatter, said(scored, "20T14:30:00")) == (None, 1)
+
+# No notice: our ask for this head, unanswered for ASK_WAIT.
+HEAD_AT = "2026-12-20T13:50:00Z"
+ask = said("@greptileai review", "20T14:00:00", ME, "User", association="OWNER")
+
+
+def asked(*comments, since=HEAD_AT, at="15:00", threads=(), permission="admin", checks=()):
+    def answer(*args):
+        return {"permission": permission} if "/collaborators/" in args[1] else []
+
+    gate.gh = answer
+    h, m = map(int, at.split(":"))
+    found = gate.out_of_credits(list(comments), threads, since, NOW.replace(hour=h, minute=m), checks)
+    return found and (found["reason"], found["url"])
+
+
+NO_ANSWER = ("no_answer", "https://x/20T14:00:00")
+assert asked(ask) == NO_ANSWER
+assert asked(ask, at="14:30") == NO_ANSWER
+# Never asked, still within the wait, asked for an earlier head or with no run to date the head by.
+assert asked() is None
+assert asked(ask, at="14:29") is None
+assert asked(ask, since="2026-12-20T14:10:00Z") is None
+assert asked(ask, since=None) is None
+# Asking again doesn't start the wait over.
+assert asked(ask, said("@greptileai review", "20T14:50:00", ME, "User", association="OWNER")) == NO_ANSWER
+# Any answer on the pull request after the ask: a comment, an edited summary (a low score too), a reply in a thread. One
+# from before it is none.
+assert asked(ask, said("On it.", "20T14:05:00")) is None
+assert asked(said(scored, "20T11:00:00", edited="20T14:05:00"), ask) is None
+assert asked(said(scored, "20T11:00:00"), ask) == NO_ANSWER
+replied = thread("x", ("greptile-apps", "makes sense"))
+for at, want in (("2026-12-20T14:05:00Z", None), ("2026-12-20T13:55:00Z", NO_ANSWER)):
+    for c in replied["comments"]["nodes"]:
+        c["createdAt"] = at
+    assert asked(ask, threads=[replied]) == want, at
+assert asked(ask, checks=["2026-12-20T14:01:00Z"]) is None
+assert asked(ask, checks=["2026-12-20T13:51:00Z"]) == NO_ANSWER
+# Only an ask of someone who can write counts, and only an ask.
+outsider = said("@greptileai review", "20T14:00:00", "someone", "User", association="CONTRIBUTOR")
+assert asked(outsider) is None
+assert asked({**outsider, "author_association": "COLLABORATOR"}, permission="read") is None
+assert asked({**outsider, "author_association": "COLLABORATOR"}, permission="write") == NO_ANSWER
+assert asked({**ask, "body": "I'll comment `@greptileai review` later"}) is None
+
+# The head's time is its first pull_request run on this branch, or a later force push back to it.
+def started(at, event="pull_request", branch="fix/x"):
+    return {"created_at": at, "event": event, "head_branch": branch}
+
+
+dated = [started("2026-12-20T10:00:00Z", branch="other"), started("2026-12-20T11:00:00Z", "push"),
+         started("2026-12-20T14:00:00Z"), started("2026-12-20T13:00:00Z")]
+assert gate.head_since(dated, "fix/x", []) == "2026-12-20T13:00:00Z"
+assert gate.head_since(dated, "fix/x", ["2026-12-20T12:00:00Z"]) == "2026-12-20T13:00:00Z"
+assert gate.head_since(dated, "fix/x", ["2026-12-20T14:30:00Z"]) == "2026-12-20T14:30:00Z"
+assert gate.head_since(dated[:2], "fix/x", ["2026-12-20T14:30:00Z"]) is None
+
+
+def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=(),
+          author=ME, is_bot=False, fork=False, permission="admin"):
+    """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error."""
+    def answer(*args):
+        path = next((a for a in args if a == "graphql" or a.startswith("repos/")), "")
+        if args[:2] == ("pr", "view"):
+            return {"headRefOid": head, "headRefName": "feat/x", "baseRefName": base, "title": "feat(host): x", "mergeable": "MERGEABLE",
+                    "author": {"login": author, "is_bot": is_bot}, "isCrossRepository": fork,
+                    "statusCheckRollup": [{**ok, "status": status}, *checks]}
+        if "/collaborators/" in path:
+            assert path.endswith(f"/{author}/permission") and not is_bot, path
+            return {"permission": permission}
+        if "/actions/runs?" in path:
+            return [{"id": 1, "name": "CI", "status": "completed", "conclusion": "success", "run_attempt": 1, **started(HEAD_AT, branch="feat/x")}]
+        if "/issues/comments?" in path:
+            assert status == "COMPLETED", "read the repository while checks still run"
+            if isinstance(repository, Exception):
+                raise repository
+            return list(repository)
+        if path == "graphql":
+            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "reviewThreads": {"nodes": []}}}}}]
+        if "/files?" in path:
+            return [[{"filename": p} for p in paths]]
+        if "/issues/5/comments" in path:
+            return [[{**said("", "20T13:55:00", gate.CODEX), **codex("completed")}, *comments]]
+        raise AssertionError(args)
+
+    gate.gh = answer
+    return gate.state(5, None)
+
+
+s = gated()
+assert s["ready"] and s["greptile"]["skipped"] and s["greptile"]["out_of_credits"] == {
+    "reason": "credits_used_up", "url": notice["html_url"], "since": notice["created_at"]}, s
+assert s["greptile"]["note"].startswith("Merging aaaaaaa without a Greptile score: its credits are used up") and notice["html_url"] in s["greptile"]["note"]
+# A sensitive path may merge too, and `sensitive` still names it (after-code-change's local reviewer reads it then); with
+# the switch off it waits for the score, as a release into main does.
+s = gated(paths=("tools/pr-gate.py",))
+assert s["ready"] and s["greptile"]["skipped"] and s["sensitive"] == ["tools/pr-gate.py"] and s["min_score"] == 5
+asked_for = said("@greptileai review", "20T14:00:00", ME, "User", association="OWNER")
+assert gated(paths=("tools/pr-gate.py",), repository=(), comments=[asked_for])["greptile"]["out_of_credits"]["reason"] == "no_answer"
+# Greptile back, its 5/5 is needed again.
+assert not gated(paths=("tools/pr-gate.py",), repository=())["ready"]
+assert not gated(paths=("tools/pr-gate.py",), comments=[said(summary(4, head)["body"], "20T13:55:00")])["ready"]
+gate.SKIP_SENSITIVE = False
+s = gated(paths=("tools/pr-gate.py",))
+assert (s["ready"], s["greptile"]["skipped"], s["greptile"]["note"]) == (False, False, None) and s["settled"] and gate.holding(s) == "greptile_out_of_credits"
+assert not gated(base="main")["ready"] and not gated(base="main")["greptile"]["skipped"]
+gate.SKIP_SENSITIVE = gate.SKIP_RELEASE = True
+assert gated(base="main")["greptile"]["skipped"]
+gate.SKIP_RELEASE = False
+# So does one from outside: a fork, a bot, or an author who can't write.
+for who in ({"fork": True}, {"author": "app/dependabot", "is_bot": True}, {"author": "someone", "permission": "read"}):
+    s = gated(**who)
+    assert not s["ready"] and s["settled"] and not s["greptile"]["skipped"] and gate.holding(s) == "greptile_out_of_credits", who
+    gate.SKIP_OUTSIDE = True
+    assert gated(**who)["ready"], who
+    gate.SKIP_OUTSIDE = False
+assert gated(author="helper", permission="write")["ready"]
+# Back since the notice and reviewing this very head: its check is there before the first score anywhere. One that
+# started before the notice, and never scored, is no sign of that.
+review_check = {**greptile_check, "startedAt": "2026-12-20T13:50:06Z"}
+for check in (review_check, {**review_check, "status": "COMPLETED", "conclusion": "SUCCESS"}):
+    s = gated(checks=[check])
+    assert (s["ready"], s["settled"], s["greptile"]["out_of_credits"]) == (False, False, None), s
+assert gated(checks=[{**review_check, "startedAt": "2026-12-20T12:10:00Z"}])["ready"]
+# The old rule while Greptile works, once it scored this head, and while checks still run.
+assert not gated(repository=())["ready"] and not gated(repository=())["settled"]
+low = said(summary(3, head)["body"], "20T13:55:00")
+assert not gated(comments=[low])["ready"] and gated(comments=[low])["greptile"]["out_of_credits"] is None
+assert gated(status="IN_PROGRESS")["greptile"]["out_of_credits"] is None
+# A GitHub call that fails is an error (exit 3, tried again), never "out of credits".
+try:
+    gated(repository=gate.subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502"))
+    raise AssertionError("a failed read passed")
+except gate.subprocess.CalledProcessError:
+    pass
+
+
 # --watch: one line, printed once the gate settles; GitHub errors and unsettled states stay silent until the budget ends.
 import contextlib
 import io
@@ -356,7 +561,7 @@ import tempfile
 real_gh_text = gate.gh_text
 full = {**base, "pr": 934, "head": "e751abc" + "0" * 33, "ci": "fail", "failing": ["host / test", "lint"],
         "failing_jobs": [{"check": "host / test", "job": 7, "url": "https://github.com/x/actions/runs/1/job/7"}],
-        "greptile": {"score": 5, "commit": head, "current": True}, "unhandled": [{"why": "no reply"}] * 2}
+        "greptile": {**base["greptile"], "score": 5}, "unhandled": [{"why": "no reply"}] * 2}
 full["ready"], full["settled"] = gate.decide(full)
 
 
@@ -429,6 +634,13 @@ assert code == 5 and out.startswith("GATE awaiting_approval "), out
 code, out, *_ = watched([{**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "mergeable": "CONFLICTING",
                           "ready": False, "settled": True}])
 assert code == 1 and " why=conflict " in out, out
+# Without a score, the line says why it passes or what holds it.
+for skip, want in ((True, "GATE ready pr=934 head=aaaaaaa ci=pass score=-/4 unhandled=0 greptile=skipped:credits_used_up details="),
+                   (False, "GATE not_ready pr=934 head=aaaaaaa ci=pass score=-/4 unhandled=0 greptile=required:credits_used_up why=greptile_out_of_credits ")):
+    s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "greptile": {**skipped, "skipped": skip}}
+    s["ready"], s["settled"] = gate.decide(s)
+    code, out, *_ = watched([s])
+    assert code == (0 if skip else 1) and out.startswith(want), out
 # --hold: a settled verdict waits once for an event (a reviewer's answer), then is checked again; the hold also caps an
 # unsettled wait.
 clock = [0.0]

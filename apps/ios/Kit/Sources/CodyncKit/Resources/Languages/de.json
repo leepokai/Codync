@@ -1741,6 +1741,8 @@
   "Saved on {name} only and given to {other} when it starts.": "Nur auf {name} gespeichert und beim Start an {other} übergeben.",
   "Schedule": "Zeitplan",
   "Schedule needs attention": "Zeitplan braucht Aufmerksamkeit",
+  "Waiting for {agent} sign-in": "Wartet auf Anmeldung bei {agent}",
+  "Waiting for {agent} to be installed": "Wartet auf Installation von {agent}",
   "Search time zones": "Zeitzonen durchsuchen",
   "Send": "Senden",
   "Sent to Composio, which keeps it for {name}.": "An Composio gesendet, das es für {name} aufbewahrt.",

@@ -93,8 +93,12 @@ impl Adapter {
 
     /// `initialize` asking for tasks, a session, and one prompt sent: the session's id and the prompt's request id.
     fn send_prompt(&mut self) -> (Value, u64) {
-        let air = json!({"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}});
-        let id = self.send("initialize", &json!({"protocolVersion": 1, "clientCapabilities": {"_meta": air}}));
+        self.send_prompt_asking(&json!({"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}))
+    }
+
+    /// [`send_prompt`](Self::send_prompt) with an `initialize` whose `_meta` is `asks`.
+    fn send_prompt_asking(&mut self, asks: &Value) -> (Value, u64) {
+        let id = self.send("initialize", &json!({"protocolVersion": 1, "clientCapabilities": {"_meta": asks}}));
         self.read_until(Duration::from_secs(10), |l| l["id"] == id);
         let cwd = std::env::temp_dir();
         let id = self.send("session/new", &json!({"cwd": cwd, "mcpServers": []}));
@@ -164,6 +168,41 @@ fn background_work_that_ends_unheard_holds_the_turn_for_claudes_own_turn() {
     assert_eq!(said(&after), "REPORT after notification", "the own turn's words come before its end");
     let spawned = task_updates(&after).into_iter().filter(|(_, u)| u == "async_task_spawned:turn").count();
     assert_eq!(spawned, 0, "the turn that begins is the one announced");
+}
+
+/// #1329: a bot's own chat asks only for the turns Claude begins by itself: the prompt ends with its own turn, the next
+/// one is announced as it begins, and nothing is said of the background work.
+#[test]
+fn a_chat_hears_of_claudes_own_turns_and_not_of_its_background_work() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter = Adapter::start(&capture(UNHEARD), &[]);
+    let (_, id) = adapter.send_prompt_asking(&json!({"codync": {"ownTurns": true}}));
+    let turn = adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
+    assert_eq!(said(&turn), "STARTED, will notify");
+    assert_eq!(task_updates(&turn), []);
+    let own = adapter.read_until(Duration::from_secs(10), |l| l["params"]["update"]["state"] == "completed");
+    assert_eq!(said(&own), "REPORT after notification");
+    let updates = task_updates(&own);
+    let kinds: Vec<&str> = updates.iter().map(|(_, u)| u.as_str()).collect();
+    assert_eq!(kinds, ["async_task_spawned:turn", "async_task_state_update:completed"]);
+}
+
+/// A cancel while Claude works on a turn it began by itself interrupts that turn, as it does a prompt's.
+#[test]
+fn a_cancel_interrupts_a_turn_claude_began_by_itself() {
+    if common::python_missing() {
+        return;
+    }
+    // Up to the own turn's first words, with no `result` until the interrupt.
+    let env = [("FAKE_CLAUDE_FIRST", "28"), ("FAKE_CLAUDE_INTERRUPTED", "1")];
+    let mut adapter = Adapter::start(&capture(UNHEARD), &env);
+    let (session, id) = adapter.send_prompt_asking(&json!({"codync": {"ownTurns": true}}));
+    adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
+    adapter.read_until(Duration::from_secs(10), |l| l["params"]["update"]["taskType"] == "turn");
+    adapter.notify("session/cancel", &json!({"sessionId": session}));
+    adapter.read_until(Duration::from_secs(10), |l| l["params"]["update"]["state"] == "completed");
 }
 
 /// Background work whose end the model heard within the turn: no turn of Claude's own follows, and none is announced.

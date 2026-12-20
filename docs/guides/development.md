@@ -161,7 +161,8 @@ disk). Then the [security scanners](security-check.md#tools) on the staged chang
 lines (tens of milliseconds), and `actionlint` and `zizmor` when a workflow is staged (under a second). A scanner
 that isn't installed is skipped with a warning naming its `brew install`, since CI's *Security scan* runs it on the
 pull request anyway; install them once (`brew install gitleaks actionlint zizmor`). `commit-msg` checks the message against
-[the commit rules](../../AGENTS.md#issues-commits-and-pull-requests) (`tools/commit-msg.mjs`).
+[the commit rules](../../AGENTS.md#issues-commits-and-pull-requests) (`tools/commit-msg.mjs`). `pre-push` refuses images and videos outside the
+asset folders, on any branch, in about a tenth of a second ([screenshots](after-code-change.md#screenshots)).
 
 Everything else runs in CI on the pull request into `dev`: clippy, tests and builds. Locally, run only the tests of
 what you're changing. Each part has its workflow in `.github/workflows/`, picked by the paths the PR touches:
@@ -221,7 +222,7 @@ Versions are defined in `apps/project.yml` (`MARKETING_VERSION`, also in the gen
 
 ## GitHub releases
 
-Greptile reviews every PR into `dev` or `main` when it opens and on each push (`.greptile/config.json`, with the review rules of the root `REVIEW.md` through `.greptile/files.json`), and posts a *Greptile Review* check beside CI. `@greptileai review` on the PR asks for a fresh review.
+Greptile reviews every PR into `dev` or `main` when it opens and on each push (`.greptile/config.json`, with the review rules of the root `REVIEW.md` through `.greptile/files.json`), and posts a *Greptile Review* check beside CI. `@greptileai review` on the PR asks for a fresh review. While [Greptile is out of credits](clean-code.md#when-greptile-is-out-of-credits) a PR into `dev` may pass its gate without a score; a release PR may not.
 
 A release runs through the `release-pr` workflow (`.claude/workflows/release-pr.js`); the maintainer starts it by saying "pr to main". The first run stops once the gate passes (outcome `ready`), steps 1–3; steps 4–5 run only when the maintainer explicitly says to merge, as a rerun with `{merge: true}` that picks up the open release PR, rechecks its gate and merges. It:
 

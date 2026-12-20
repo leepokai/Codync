@@ -3,6 +3,7 @@
 //! they draw beside it. One label serves the working line, the steps, Full conversation, the approval card and the
 //! push: docs/features/chat-messages.md, "Tool calls".
 
+use super::own_tool::OwnCall;
 use codync_agent::mcp_names::Renamed;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -56,12 +57,15 @@ pub struct ToolLabel {
 pub enum Fallback {
     /// One of Codync's servers, a tool with no sentence yet (a new tool, or one renamed).
     UnknownBuiltIn,
+    /// A call that names one of Codync's servers in a way [`own_tool`](super::own_tool) can't read: it has no label at all.
+    Unread,
 }
 
 impl Fallback {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::UnknownBuiltIn => "unknown_builtin",
+            Self::Unread => "unread",
         }
     }
 }
@@ -115,16 +119,31 @@ pub fn label(
 ) -> Option<(ToolLabel, Option<Fallback>)> {
     let (server, tool) = parse(title, dotted)?;
     let (server, ours) = requested(server, renamed);
+    Some(labeled(server, tool, input, ours, names))
+}
+
+/// The label of a call an agent named its own way ([`own_tool`](super::own_tool)).
+pub fn own_label(call: &OwnCall, names: &dyn Names) -> (ToolLabel, Option<Fallback>) {
+    labeled(call.server, &call.tool, &call.input, true, names)
+}
+
+/// Whether Codync's `server` has `tool`, as far as a sentence for it says.
+pub fn has(server: &str, tool: &str, names: &dyn Names) -> bool {
+    built_in(server, tool, &Value::Null, names).is_some()
+}
+
+/// The label of `tool` on `server`, `ours` one of Codync's.
+fn labeled(server: &str, tool: &str, input: &Value, ours: bool, names: &dyn Names) -> (ToolLabel, Option<Fallback>) {
     let made =
         |icon, title: String, site| ToolLabel { server: server.to_owned(), name: tool.to_owned(), title, icon, site };
     if ours && let Some((icon, title)) = built_in(server, tool, input, names) {
-        return Some((made(icon, title, None), None));
+        return (made(icon, title, None), None);
     }
     if ours && let Some(icon) = server_icon(server) {
-        return Some((made(icon, words(tool), None), Some(Fallback::UnknownBuiltIn)));
+        return (made(icon, words(tool), None), Some(Fallback::UnknownBuiltIn));
     }
     let (shown, site) = names.connector(server).unwrap_or_else(|| (brand(server), known_site(server)));
-    Some((made(ToolIcon::Mcp, format!("{shown} · {}", words(tool)), site), None))
+    (made(ToolIcon::Mcp, format!("{shown} · {}", words(tool)), site), None)
 }
 
 /// The symbol of each of Codync's servers.
@@ -306,6 +325,7 @@ pub fn connector_site(registry_name: Option<&str>, url: Option<&str>) -> Option<
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::borrow::Cow;
 
     struct Known;
     impl Names for Known {
@@ -333,6 +353,13 @@ mod tests {
         assert_eq!(parse("chat.add_task", false), None, "a dotted title is a file unless the call has no kind");
         assert_eq!(parse("Read src/main.rs", true), None);
         assert_eq!(parse("ls -la", true), None);
+    }
+
+    #[test]
+    fn a_tool_an_agent_names_its_own_way_reads_the_same() {
+        let input = Cow::Owned(json!({"title": "Fix login"}));
+        let (l, why) = own_label(&OwnCall { server: "chat", tool: "add_task".into(), input }, &Known);
+        assert_eq!((l.server.as_str(), l.title.as_str(), why), ("chat", "Add task: Fix login", None));
     }
 
     #[test]

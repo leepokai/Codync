@@ -101,6 +101,13 @@ pub fn background_tasks_meta() -> Value {
     json!({"jetbrains": {"air": {"version": 1, "capabilities": ["asyncTasks"]}}})
 }
 
+/// What `initialize`'s `clientCapabilities._meta` adds to hear only about the turns Claude begins by itself, between
+/// prompts ([`TaskKind::Turn`](crate::events::TaskKind::Turn)), and nothing of the work it runs in the background
+/// (Codync's own adapter).
+pub fn own_turns_meta() -> Value {
+    json!({"codync": {"ownTurns": true}})
+}
+
 /// Whether an `initialize` answer says the agent reports its background work ([`background_tasks_meta`]).
 pub(super) fn reports_tasks(init: &Value) -> bool {
     init["_meta"]["jetbrains"]["air"]["capabilities"].as_array().is_some_and(|c| c.iter().any(|c| c == "asyncTasks"))

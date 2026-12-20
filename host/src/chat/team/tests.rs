@@ -1,5 +1,6 @@
 use super::*;
 use crate::LockExt;
+use crate::chat::messages;
 use crate::hub::BotStatus;
 use crate::store::{EntryKind, Lane, Store};
 use std::path::PathBuf;
@@ -56,6 +57,13 @@ impl Fixture {
     fn sending(&self, bot: &str) {
         self.hub.set_runtime(bot, |r| r.status = BotStatus::Working);
         self.hub.team.start_turn(bot, 0);
+    }
+
+    /// The user presses Stop in `bot`'s chat.
+    pub(super) async fn press_stop(&self, bot: &str) {
+        crate::api::dispatch(&self.hub, &crate::api::devices::Caller::Local, "stop", json!({"botId": bot}))
+            .await
+            .unwrap();
     }
 
     fn message(&self, message: &str) -> Result<Value> {
@@ -310,7 +318,7 @@ async fn message_returns_before_approval_and_survives_sender_stop() {
     f.until(|| f.status_of(&receipt) == "sent").await;
     // Running, the request no longer holds a's place.
     assert_eq!(f.hub.team.0.locked().messages, 0);
-    f.hub.send_cmd("a", Cmd::Stop).unwrap();
+    f.press_stop("a").await;
     f.until(|| !f.hub.team.0.locked().active.contains_key("a")).await;
     f.allow(&receipt).await;
     std::fs::write(f.dir.join("b/release"), "").unwrap();
@@ -441,7 +449,7 @@ async fn stopping_the_sender_drops_the_replies_queued_for_it() {
     f.until(|| f.prompts_of("a").len() == 1).await;
     let receipt = f.message("work").unwrap();
     f.until(|| f.ended(&receipt, "completed")).await;
-    f.hub.send_cmd("a", Cmd::Stop).unwrap();
+    f.press_stop("a").await;
     f.until(|| f.idle("a") && f.hub.store.unrelayed_replies().unwrap().is_empty()).await;
     f.send_to("a", "next").await;
     f.until(|| f.took("a", 2)).await;
@@ -1681,5 +1689,25 @@ async fn a_queued_message_moves_below_the_new_session_divider() {
     assert_eq!(next.len(), 1, "one copy shows: {history:?}");
     assert!(next[0].seq > divider, "below the divider");
     assert_eq!(next[0].data["status"], "sent", "the moved copy is the one that ran");
+    f.shutdown().await;
+}
+
+/// A message is in the chat before its bot's actor has it (`messages::save`, then `hand_on`): a Stop pressed in between
+/// stops it too, and one sent after the Stop runs.
+#[tokio::test]
+async fn a_stop_catches_the_message_on_its_way_to_the_bot() {
+    let f = Fixture::new();
+    let bot = f.hub.store.bot("b").unwrap().unwrap().config;
+    let status = |id: &str| f.hub.store.entry(id).unwrap().data["status"].clone();
+    let crossed = messages::save(&f.hub, &bot, json!({"text": "crossed by a Stop"})).unwrap();
+    f.press_stop("b").await;
+    let after = messages::save(&f.hub, &bot, json!({"text": "sent after the Stop"})).unwrap();
+    messages::hand_on(&f.hub, &bot, &crossed).unwrap();
+    messages::hand_on(&f.hub, &bot, &after).unwrap();
+    f.until(|| status(&after.id) == "sent" && f.idle("b")).await;
+    assert_eq!(status(&crossed.id), "cancelled");
+    let prompts = f.prompts();
+    assert_eq!(prompts.len(), 1, "{prompts:?}");
+    assert!(prompts[0].contains("sent after the Stop"));
     f.shutdown().await;
 }

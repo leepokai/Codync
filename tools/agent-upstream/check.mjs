@@ -104,7 +104,12 @@ async function runAgent(backend, mode, scenarios, server, real) {
   // Each scenario answers its own mark; a request of none (titles, summaries) gets "ok".
   // Every request's mark and model first (a predicate that never matches), for scenarios that check what reached the model.
   mock.on({ predicate: (request) => void asked.push({ mark: turnOf(request).mark, model: request.model }) }, () => ({ content: "never" }));
-  const of = (request) => scenarios.find((s) => s.mark === turnOf(request).mark || turnOf(request).mark?.startsWith(`${s.mark}-`));
+  // The longest match: one scenario's mark may open another's (`mcp`, `mcp-approval`).
+  const longest = scenarios.toSorted((a, b) => b.mark.length - a.mark.length);
+  const of = (request) => {
+    const { mark } = turnOf(request);
+    return longest.find((s) => mark === s.mark || mark?.startsWith(`${s.mark}-`));
+  };
   // Gemini ends a tool call with STOP: aimock's FUNCTION_CALL is no Gemini finish reason, and agy >= 1.5.28 discards
   // the response ("unspecified provider stop reason"). Antigravity is the one backend on the Gemini wire.
   const finished = (reply) => (backend === "antigravity" && reply?.toolCalls && !reply.finishReason ? { ...reply, finishReason: "stop" } : reply);

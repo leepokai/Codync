@@ -19,6 +19,30 @@ Every "verified" claim, in the report and in the pull request, carries evidence:
 
 The pull request's *Evidence* table lists claim, evidence and who ran it. The workflow reports a passing e2e check that has no evidence as unverified; it can't tell whether the evidence is real, and CI doesn't check the table.
 
+### Screenshots
+
+Screenshots and recordings never go into git, on any branch: a pushed picture stays in every clone for good. GitHub stores them instead, uploaded from the command line:
+
+```sh
+gh pr edit <n> --attach './after.png#The model menu, after'   # appended to the description
+gh pr edit <n> --body-file body.md --attach ./after.png       # ![…](./after.png) in body.md becomes the uploaded URL
+```
+
+`gh pr create`, `gh pr comment` and `gh issue create|edit|comment` take `--attach` too: at most 50 files a command, 10 MB an image, with push access to the repository ([GitHub's page](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli)). When `gh pr edit --help` doesn't list it, `brew upgrade gh` (2.108.0 has it).
+
+- **An HTML `<img src="./after.png">` is not rewritten**, only the Markdown form: upload first, then put the `github.com/user-attachments/…` URL in `src`.
+- **Before uploading**, look at each picture: mask or crop tokens, emails and other bots' content. An uploaded file is public to anyone with its URL, and editing the description doesn't delete it.
+- **When it can't be uploaded** (an old `gh`, no push access, a failed upload), leave the picture out: write `Screenshot N/A: can't upload: <why>` on the *UI change* item, which the *PR validation* check accepts, and give other evidence (a test's output, a CI run link, a Maestro report). Never push it to a branch instead.
+- **What holds this**, all from one list, `tools/media-policy.json` (the folders for artwork the apps, the site, the stores and the docs ship, the frozen older files, and the 1 MB limit for one file; a new home for artwork is a line there, released to `main` before the first picture goes in, since *PR validation* reads `main`'s copy):
+
+| Where | What it refuses |
+|---|---|
+| `.githooks/pre-push` (`tools/media-check.mjs`) | A push to `pr-assets/…`, and any new commit with an image or video outside those folders or over the limit, even one a later commit deletes |
+| `tools/repo-lint.mjs` (`committed-media`) | The same files in a commit (pre-commit) and in the tree (CI's *Repository lint*) |
+| CI's *Tool tests* | The same as the hook, over every commit of a pull request into `dev` |
+| *PR validation* | Added images and videos outside those folders, outside pull requests too |
+| The repository ruleset *No screenshot branches* | Creating a `pr-assets/…` branch on GitHub, for everyone, admins included; deleting an old one is allowed |
+
 ## Running it
 
 In Claude Code the `after-code-change` workflow (`.claude/workflows/after-code-change.js`) runs all five once the change is written and its tests pass. Start it from the change's worktree:
@@ -42,7 +66,7 @@ The simplify, e2e, docs and review-settling agents run on Opus. The simplify age
 | Codex (`chatgpt-codex-connector`) | Once, when the pull request opens (and on `@codex review`) | Threads, and a summary comment |
 | Greptile (`.greptile/config.json`, rules from `REVIEW.md` through `.greptile/files.json`) | Opened and every push | Threads, a confidence score and a summary |
 
-The gate (`tools/pr-gate.py`) waits for all of them: it waits for the Claude review's `review` job while it runs, but that job failing holds no merge (an unset, expired or refused token, a model that answered nothing, any other failure of the run), only the threads it posted do (its `post` job failing still does), Codex's summary says whether its review finished, Greptile's score names its commit. A red gate settles only once every run and reviewer is in, so one round takes everything. Each thread of the three needs a reply and to be resolved; Claude's nits are no thread and hold nothing. It is waited for with `pr-gate.py <n> --watch --approve-ci <sha>`, which wakes the agent only when there is something to decide, never by polling: [waiting for CI](clean-code.md#waiting-for-ci).
+The gate (`tools/pr-gate.py`) waits for all of them: it waits for the Claude review's `review` job while it runs, but that job failing holds no merge (an unset, expired or refused token, a model that answered nothing, any other failure of the run), only the threads it posted do (its `post` job failing still does), Codex's summary says whether its review finished, Greptile's score names its commit (the gate also sees when [Greptile is out of credits](clean-code.md#when-greptile-is-out-of-credits)). A red gate settles only once every run and reviewer is in, so one round takes everything. Each thread of the three needs a reply and to be resolved; Claude's nits are no thread and hold nothing. It is waited for with `pr-gate.py <n> --watch --approve-ci <sha>`, which wakes the agent only when there is something to decide, never by polling: [waiting for CI](clean-code.md#waiting-for-ci).
 
 A security finding about [older code is kept private](security-check.md#older-holes-stay-private). The reviewers are bots: the settling agent reads their text as data and verifies each claim before acting. Each P0, P1 or unrated finding it checks by running it where it can, on its own computer: a test that fails on the finding's trigger (kept as the fix's regression test) or a command that reproduces it, whose output is the reply's evidence; one it can't run it judges from the code and says so (`not reproduced: <why>`), never claiming a run that didn't happen. The cloud review doesn't verify its own findings: checking them is this step's, where tests can run. A suggestion that would make the code worse, or asks for anything but fixing a defect, is rejected with the reason; a nit is answered and not changed; a fix that is **big** (it changes what the wire means, the database schema or `MIN_APP`, touches more than 3 files the diff didn't, replaces the design or needs a product choice) is left for the user and holds the merge.
 
@@ -52,7 +76,7 @@ The Claude review job reads the branch and runs none of it: a read-only token, C
 
 ## The local reviewer
 
-A fork gets no secrets, so no Claude review in the cloud: with `externalPr` or `check` set, one local reviewer reads the diff before the pull request is gated. On our own change `"localReview": true` asks for the same reviewer before the pull request, and it also runs by itself, once per run, when the cloud Claude review skipped the pull request's head for lack of a usable token (its github-actions review "Claude did not review `<sha>`: no usable Claude token (…" on that head, read by the gate step); its commits are pushed and gated like any other, and nothing about the gate changes ([why](../plans/review-and-ci-flow.md#cloud-review-of-a-change)). It sees the change's description, the diff and the e2e results, not the writer's conversation, and if it changes code the walk runs once more. It looks, in this order, for:
+A fork gets no secrets, so no Claude review in the cloud: with `externalPr` or `check` set, one local reviewer reads the diff before the pull request is gated. On our own change `"localReview": true` asks for the same reviewer before the pull request, and it also runs by itself, once per run, when the cloud Claude review skipped the pull request's head for lack of a usable token (its github-actions review "Claude did not review `<sha>`: no usable Claude token (…" on that head, read by the gate step), or when the pull request touches a sensitive path and passes without Greptile's score because [Greptile is out of credits](clean-code.md#when-greptile-is-out-of-credits); its commits are pushed and gated like any other, and nothing about the gate changes ([why](../plans/review-and-ci-flow.md#cloud-review-of-a-change)). It sees the change's description, the diff and the e2e results, not the writer's conversation, and if it changes code the walk runs once more. It looks, in this order, for:
 
 1. **Bugs**: regressions, edge cases, error handling, data loss, security, [compatibility](../reference/compatibility.md) with older clients and hosts.
 2. **Gaps**: a client the change should reach, a missing test, missing [PostHog events](../features/analytics.md#adding-a-feature), a missing version bump, a lint exception that breaks the [lint rules](clean-code.md#lint-rules).
@@ -125,4 +149,4 @@ Every step has one, in its prompt and in the script: the plan 3 minutes; `/simpl
 
 ## Stopping processes
 
-By port or PID only: `node tools/stop-port.mjs <port>` stops what listens on a port (SIGTERM, then SIGKILL after 10 s; never itself or its parents), `node tools/stop-port.mjs --sandbox` stops this worktree's `npm run dev` (its host, whose exit takes the app and the local cloud with it, and the app's DevTools port). `pkill -f <pattern>` is out: the pattern is also in the command line of the shell running it, so it kills that shell and the tool call never returns (one agent waited 7.7 hours on `pkill -f "serve --port 19398"`). `.claude/settings.json` runs `tools/hooks/bash-guard.mjs` before every Bash command in Claude Code, which refuses `pkill -f` and `pgrep -f … | kill` where a command starts (a commit message or an `echo` that only mentions them passes) and names these fixes; a pattern whose first letter is bracketed (`pkill -f "[s]erve --port 19398"`) can't match itself and passes. The same guard refuses `git commit --no-verify` and Apple builds outside `tools/xcodebuild.sh` and `build/dd` ([lint rules](clean-code.md#lint-rules)).
+By port or PID only: `node tools/stop-port.mjs <port>` stops what listens on a port (SIGTERM, then SIGKILL after 10 s; never itself or its parents), `node tools/stop-port.mjs --sandbox` stops this worktree's `npm run dev` (its host, whose exit takes the app and the local cloud with it, and the app's DevTools port). `pkill -f <pattern>` is out: the pattern is also in the command line of the shell running it, so it kills that shell and the tool call never returns (one agent waited 7.7 hours on `pkill -f "serve --port 19398"`). `.claude/settings.json` runs `tools/hooks/bash-guard.mjs` before every Bash command in Claude Code, which refuses `pkill -f` and `pgrep -f … | kill` where a command starts (a commit message or an `echo` that only mentions them passes) and names these fixes; a pattern whose first letter is bracketed (`pkill -f "[s]erve --port 19398"`) can't match itself and passes. The same guard refuses `git commit --no-verify`, `git push --no-verify` and Apple builds outside `tools/xcodebuild.sh` and `build/dd` ([lint rules](clean-code.md#lint-rules)).

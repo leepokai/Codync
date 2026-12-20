@@ -394,7 +394,7 @@ Each phase is its own PR into `dev`, through after-code-change.
    - The shim keeps its agent on any disconnect, not only `Detach`, for 10 minutes ([decision 1](#decisions)); only a
      `Kill` frame stops it. A host's link dropped without letting the agent go sends `Kill` (else a host's own drop
      would leave the agent running 10 minutes).
-   - The actor row (`actor` version 3; version 1 upgrades with `running: false`, version 2 with no limit notice held back) is written as it changes: at the 300
+   - The actor row (`actor` version 4; version 1 upgrades with `running: false`, version 2 with no limit notice held back, version 3 without the session's model) is written as it changes: at the 300
      ms tick, after a line or command that changes its shape (tie, tools, segment, plan, cards, sent messages, last
      text), before and after a prompt goes out, as a turn ends (before the bot reads as idle), and when a turn is
      cancelled. Only after the write does the host `ack` the shim, so the row always covers every line acked. While a

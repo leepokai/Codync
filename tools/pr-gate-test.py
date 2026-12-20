@@ -237,7 +237,7 @@ assert gate.min_score("dev", []) == 4
 assert gate.min_score("main", ["cloud/x"]) == 4
 
 base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
-        "approved": [], "proven": False, "require_proven": False, "greptile": {"score": 4, "commit": head, "current": True, "out_of_credits": None}, "min_score": 4, "unhandled": [],
+        "approved": [], "proven": False, "require_proven": False, "require_score": False, "greptile": {"score": 4, "commit": head, "current": True, "out_of_credits": None}, "min_score": 4, "unhandled": [],
         "codex_pending": False, "waited_out": False, "title_problems": []}
 
 
@@ -266,6 +266,10 @@ out = {"reason": "credits_used_up", "url": "u", "since": "2026-12-20T12:18:22Z"}
 unscored = {**missing_review, "out_of_credits": out}
 assert decided(greptile=unscored) == (True, True, 0)
 assert decided(greptile=unscored, missing=["iOS Kit / test"]) == (False, False, 2)
+# A merge no reviewer of ours reads first asks for the score itself: settled as not ready without it, ready with it.
+assert decided(greptile=unscored, require_score=True) == (False, True, 1)
+assert gate.holding({**base, "greptile": unscored, "require_score": True}) == "score"
+assert decided(require_score=True) == (True, True, 0)
 assert decided(greptile=unscored, codex_pending=True) == (False, False, 2)
 assert decided(greptile=unscored, unhandled=[{"why": "no reply"}]) == (False, True, 1)
 assert decided(greptile=unscored, missing=["Prove / prove"]) == (False, False, 2)

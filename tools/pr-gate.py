@@ -2,7 +2,7 @@
 """Merge gate for a pull request: CI on its head commit, Greptile's confidence score for that same commit, and every
 reviewer's finding answered.
 
-python3 tools/pr-gate.py <pr> [--watch [--budget SECONDS]] [--approve-ci SHA] [--require-proven]
+python3 tools/pr-gate.py <pr> [--watch [--budget SECONDS]] [--approve-ci SHA] [--require-proven] [--require-score]
 python3 tools/pr-gate.py --run <run id> --watch [--budget SECONDS]
 
 Prints one JSON object (with --watch, one GATE line: watch() below). Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
@@ -18,7 +18,8 @@ token, or a model that answered nothing, isn't the change's problem; the finding
 REVIEW_WAIT after the head's first run a silent reviewer is no longer waited for, but the head is never ready
 without Greptile's score, unless Greptile is out of credits (out_of_credits(); the rule is in
 docs/guides/clean-code.md#when-greptile-is-out-of-credits): then no pull request needs it, `greptile.out_of_credits` says
-why it counts as that and links the evidence, and `greptile.note` is the comment to post before merging. A conflict,
+why it counts as that and links the evidence, and `greptile.note` is the comment to post before merging;
+--require-score isn't ready without the score even then (a merge no reviewer of ours reads first). A conflict,
 a moved head or a bad title settles at once. `unhandled` is listed while it waits: findings can be checked, read only,
 before then.
 `min_score` is 4/5, and 5/5 for a pull request into dev that touches a SENSITIVE path (`sensitive` lists them).
@@ -524,7 +525,7 @@ def decide(s):
     g = s["greptile"]
     # Out of credits, its report won't come and isn't needed. A score for this head always decides, however it came.
     reported = g["current"] or bool(g["out_of_credits"])
-    passes = reported and (not g["current"] or g["score"] >= s["min_score"])
+    passes = g["score"] >= s["min_score"] if g["current"] else reported and not s["require_score"]
     reviews_in = (reported and not s["codex_pending"]) or s["waited_out"]
     ready = (ci_done and reviews_in and passes and not s["unhandled"]
              and (s["proven"] or not s["require_proven"]))
@@ -541,7 +542,7 @@ def exit_code(s):
     return 0 if s["ready"] else 1 if s["settled"] else 2
 
 
-def state(pr, expected, require_proven=False):
+def state(pr, expected, require_proven=False, require_score=False):
     view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,headRefName,baseRefName,title,mergeable,statusCheckRollup")
     head = view["headRefOid"]
     runs = gh("api", f"repos/{REPO}/actions/runs?head_sha={head}&per_page=100",
@@ -574,7 +575,7 @@ def state(pr, expected, require_proven=False):
          "ci": checks, "failing": failing, "failing_jobs": failing_jobs(view["statusCheckRollup"], failing), "infra_failing": infra_failing(view["statusCheckRollup"], failing),
          "earlier_failures": earlier_failures(runs), "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
          "title_problems": title_problems(view["title"], view["baseRefName"]),
-         "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven,
+         "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven, "require_score": require_score,
          "running": running, "awaiting_approval": waiting, "approved": approved,
          "greptile": {**greptile(comments, head), "out_of_credits": None, "note": None}, "codex_pending": codex_pending(comments),
          "waited_out": waited_out(runs, now),
@@ -665,7 +666,8 @@ def holding(s):
     out = ["conflict"] if s["mergeable"] == "CONFLICTING" else []
     out += ["title"] if s["title_problems"] else []
     out += ["ci"] if s["ci"] == "fail" else []
-    out += ["score"] if not g["out_of_credits"] and (not g["current"] or g["score"] < s["min_score"]) else []
+    needed = s["require_score"] or not g["out_of_credits"]
+    out += ["score"] if (g["score"] < s["min_score"] if g["current"] else needed) else []
     out += ["unhandled"] if s["unhandled"] else []
     return ",".join(out + (["unproven"] if s["require_proven"] and not s["proven"] else []))
 
@@ -741,7 +743,7 @@ def listener(pr):
                      "--event", ",".join(EVENTS), "--follow"])
 
 
-def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, hold=0):
+def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, hold=0, require_score=False):
     """Wait, silent, until the gate settles, the head moves, fork runs need an approval or `budget` seconds pass; then
     write the details and print one line. A failed GitHub call is retried here, never reported mid-budget. `hold`: the
     whole wait lasts at most that many seconds, and a settled verdict waits in it for an event (a reviewer answering a
@@ -752,7 +754,7 @@ def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, h
     STOP = deadline + LOG_ROOM
     while True:
         try:
-            s = state(pr, expected, require_proven)
+            s = state(pr, expected, require_proven, require_score)
         except subprocess.CalledProcessError as e:
             s = {"pr": pr, "error": (e.stderr or str(e)).strip()}
         code = exit_code(s)
@@ -834,6 +836,7 @@ def main():
     p.add_argument("--hold", type=int, default=0, metavar="SECONDS")
     p.add_argument("--approve-ci", metavar="SHA")
     p.add_argument("--require-proven", action="store_true")
+    p.add_argument("--require-score", action="store_true")
     a = p.parse_args()
     if (a.pr is None) == (a.run is None):
         p.error("give a pull request number or --run <id>")
@@ -846,11 +849,12 @@ def main():
     if a.watch:
         events = listener(a.pr)
         try:
-            sys.exit(watch(a.pr, a.approve_ci, a.require_proven, budget, events, rerun, hold=a.hold))
+            sys.exit(watch(a.pr, a.approve_ci, a.require_proven, budget, events, rerun, hold=a.hold,
+                           require_score=a.require_score))
         finally:
             events.stop()
     try:
-        s = state(a.pr, a.approve_ci, a.require_proven)
+        s = state(a.pr, a.approve_ci, a.require_proven, a.require_score)
     except subprocess.CalledProcessError as e:
         s = {"pr": a.pr, "error": (e.stderr or str(e)).strip()}
     print(json.dumps(s, indent=2))

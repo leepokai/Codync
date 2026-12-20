@@ -252,7 +252,7 @@ const GATE = {
     findings: { ...STRINGS, description: 'each failing check and each unhandled reviewer finding' },
     detail: { type: 'string' },
     claudeSkipped: { type: 'boolean', description: 'our own pull request: true when the Claude review skipped <sha> for lack of a usable Claude token. Read `gh api repos/{owner}/{repo}/pulls/<n>/reviews`: of the reviews by github-actions[bot] whose body holds `<!-- claude-review sha=` or starts with `Claude did not review`, the newest is a "Claude did not review `<first 8 of sha>`: no usable Claude token (" one whose commit_id is <sha>. False otherwise' },
-    needsReader: { type: 'boolean', description: `true when the gate's JSON (its details file) has greptile.out_of_credits set${theirs ? '' : ' and a non-empty sensitive list, or a pull request opened by a bot (Dependabot)'}: it passes without Greptile's score, so someone else reads it. False otherwise` },
+    needsReader: { type: 'boolean', description: `true when the gate's JSON (its details file) has greptile.out_of_credits set${theirs ? '' : ', and either its sensitive list is not empty or a bot opened the pull request (\`gh pr view <n> --json author\`: is_bot true)'}: it passes without Greptile's score, so someone else reads it. False otherwise` },
   },
   required: ['status', 'findings', 'detail', 'claudeSkipped', 'needsReader'],
 }

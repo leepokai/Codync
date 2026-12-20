@@ -173,7 +173,7 @@ x = await runMerge('pr 1', { ...short, 'scan:': scanRun({}), 'security:': { ...c
 check(x.results[0].security.verdict === 'incomplete', `a result that lost a finding on the way is caught: ${x.results[0].security.why}`)
 // The shortcut has no reviewer, so without a Greptile score it merges nothing and after-code-change takes over.
 x = await runMerge('pr 1', short)
-check(/greptile=skipped:…` in the line: merge nothing, status not_ready/.test(x.prompts['shortcut:pr#1']), 'the shortcut merges nothing without a Greptile score')
+check(x.prompts['shortcut:pr#1'].includes('--require-score'), 'the shortcut merges nothing without a Greptile score')
 x = await runMerge('pr 1', { ...short, 'shortcut:': { status: 'not_ready', detail: 'greptile 3/5' } })
 check(x.outcome === 'merged' && x.ran('workflow:'), `a gate that fails takes the full way: ${x.calls}`)
 for (const answer of [{ status: 'head_moved', detail: 'new commit' }, null]) {

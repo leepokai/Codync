@@ -174,7 +174,7 @@ through the same steps, with these differences:
   are the bug. Its head must be the security-checked commit, and `origin/dev` is merged into it, never rebased.
 - **The shortcut.** It is squash-merged as it is, with no reviewer and no app run, when it is a
   [routine bug fix](#routine-or-excessive) in which neither the security check nor the judge found anything to fix, it
-  is not in the [full tier](#tiers), its Prove check passed (`pr-gate.py --require-proven`) and its **gate** passes on
+  is not in the [full tier](#tiers), its Prove check passed (`pr-gate.py --require-proven --require-score`) and its **gate** passes on
   the checked commit (`python3 tools/pr-gate.py <n>`, the [same gate as ours](clean-code.md#into-dev-through-a-pull-request)),
   with a Greptile score: while [Greptile is out of credits](clean-code.md#when-greptile-is-out-of-credits) it goes the
   next way, whose local reviewer reads it.

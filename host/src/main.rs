@@ -665,7 +665,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
     }
     watchdog::start(&hub, service::data_dir(), service::started_by_service());
-    let agent_checks = background::start(&hub);
+    let agent_checks = background::start(&hub, bind);
     tokio::spawn(commit_identity_upgrade());
     tracing::info!(version = env!("CARGO_PKG_VERSION"), %bind, port, "codync-host listening");
     // Peer addresses: some settings may only be changed from this computer.

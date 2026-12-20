@@ -5,7 +5,7 @@
 //! calls a refused connection `server_error`): the actor checks the network first (`network`), and then the turn
 //! waits for it on the same chain instead (`agent::bot::fallback::went_offline`).
 
-use codync_agent::acp::{Failure, FailureKind, RpcError, signed_out};
+use codync_agent::acp::{Failure, FailureKind, RpcError, provider_auth, signed_out};
 use serde::{Deserialize, Serialize};
 
 /// Why an agent couldn't answer, and how long it rests for it (see `rest`).
@@ -20,6 +20,9 @@ pub enum Reason {
     /// The provider is overloaded or failing.
     Overloaded,
     SignedOut,
+    /// The provider of the bot's model refused its key or the model, on an agent that runs models of many providers
+    /// (`codync_agent::acp::provider_auth`): the agent's sign-in and its other providers are fine.
+    ProviderAuth,
     /// The agent didn't start, stopped answering, or exited.
     NotStarting,
     /// The agent doesn't have the step's model.
@@ -34,7 +37,12 @@ impl Reason {
     pub fn ends_by_time(self) -> bool {
         match self {
             Self::UsageLimit | Self::RateLimited | Self::Overloaded => true,
-            Self::OutOfCredits | Self::SignedOut | Self::NotStarting | Self::ModelMissing | Self::ModeMissing => false,
+            Self::OutOfCredits
+            | Self::SignedOut
+            | Self::ProviderAuth
+            | Self::NotStarting
+            | Self::ModelMissing
+            | Self::ModeMissing => false,
         }
     }
 
@@ -43,7 +51,12 @@ impl Reason {
     pub fn may_be_network(self) -> bool {
         match self {
             Self::Overloaded | Self::SignedOut | Self::NotStarting => true,
-            Self::UsageLimit | Self::OutOfCredits | Self::RateLimited | Self::ModelMissing | Self::ModeMissing => false,
+            Self::UsageLimit
+            | Self::OutOfCredits
+            | Self::RateLimited
+            | Self::ProviderAuth
+            | Self::ModelMissing
+            | Self::ModeMissing => false,
         }
     }
 
@@ -55,6 +68,7 @@ impl Reason {
             Self::RateLimited => "is rate limited",
             Self::Overloaded => "is overloaded",
             Self::SignedOut => "is signed out",
+            Self::ProviderAuth => "was refused by its model's provider",
             Self::NotStarting => "couldn't start",
             Self::ModelMissing => "doesn't have this bot's model",
             Self::ModeMissing => "doesn't have this bot's mode",
@@ -129,13 +143,13 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
     None
 }
 
-/// The agent can't run until the user signs in or installs it, so retrying won't help: the same tests
+/// The agent can't run until the user signs in, installs it or fixes its provider's key, so retrying won't help: the same tests
 /// `analytics::turns::failure_kind` sorts into `not_installed` and `sign_in`.
 pub fn needs_setup(error: &anyhow::Error) -> bool {
     if let Some(f) = error.downcast_ref::<Failure>() {
         return matches!(f.kind, FailureKind::NotSetUp);
     }
-    codync_agent::acp::needs_sign_in(error) || of(error) == Some(Reason::SignedOut)
+    codync_agent::acp::needs_sign_in(error) || matches!(of(error), Some(Reason::SignedOut | Reason::ProviderAuth))
 }
 
 /// Why an agent's error answer moves the bot on (see [`of`]).
@@ -160,6 +174,7 @@ pub fn of_rpc(r: &RpcError) -> Option<Reason> {
             | "response_too_many_failed_attempts",
         ) => Reason::Overloaded,
         Some("model_not_found") => Reason::ModelMissing,
+        Some(provider_auth::KIND) => Reason::ProviderAuth,
         _ if usage_text => Reason::UsageLimit,
         _ => return None,
     })
@@ -173,8 +188,17 @@ mod tests {
     #[test]
     fn only_a_failure_the_network_may_explain_is_checked_and_only_limits_end_by_time() {
         use Reason::*;
-        let all =
-            [UsageLimit, OutOfCredits, RateLimited, Overloaded, SignedOut, NotStarting, ModelMissing, ModeMissing];
+        let all = [
+            UsageLimit,
+            OutOfCredits,
+            RateLimited,
+            Overloaded,
+            SignedOut,
+            ProviderAuth,
+            NotStarting,
+            ModelMissing,
+            ModeMissing,
+        ];
         let network: Vec<Reason> = all.into_iter().filter(|r| r.may_be_network()).collect();
         assert_eq!(network, [Overloaded, SignedOut, NotStarting], "an account's limit moves on even offline");
         let by_time: Vec<Reason> = all.into_iter().filter(|r| r.ends_by_time()).collect();
@@ -238,6 +262,17 @@ mod tests {
         assert!(!needs_setup(&Failure::error(FailureKind::Exited, "agent process exited")));
         assert!(!needs_setup(&rpc(-32603, "Internal error", Some("overloaded"))));
         assert!(!needs_setup(&anyhow::anyhow!("anything else")));
+    }
+
+    #[test]
+    fn a_refused_provider_key_is_not_the_agent_signed_out() {
+        let refused = provider_auth::prompt_error(
+            rpc(AUTH_REQUIRED, "provider authentication required", None),
+            "opencode",
+            Some("gateway/glm"),
+        );
+        assert_eq!(of(&refused), Some(Reason::ProviderAuth));
+        assert!(needs_setup(&refused), "trying again doesn't change the key");
     }
 
     #[test]

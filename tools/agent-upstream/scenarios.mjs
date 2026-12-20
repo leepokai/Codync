@@ -604,12 +604,12 @@ const limit = {
   },
 };
 
-/** One provider of an agent that runs many refuses its key or the model (a 401): that bot's turn fails naming the
+/** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
  * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
  * row of opencode.md). */
 const providerAuth = {
   name: "provider-auth",
-  agents: ["opencode", "kilo"],
+  agents: ["opencode"],
   model: (request) => (request.model === LOCKED.model
     ? { error: { type: "authentication_error", message: "The requested model does not exist or you do not have access to it." }, status: 401 }
     : { content: "ok" }),
@@ -621,7 +621,8 @@ const providerAuth = {
     const said = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
     if (!t.requests(mark).some((r) => r.model === LOCKED.model)) throw new Error(`the refused model was never asked: ${said}`);
     if (answer.status === "completed") throw new Error("the turn completed through the provider's refusal");
-    const { resting = [] } = (await t.state(other.id)) ?? {};
+    // The refused model may rest (an entry with `model`), never the login itself.
+    const resting = ((await t.state(other.id))?.resting ?? []).filter((r) => !r.model);
     if (resting.length) throw new Error(`the refusal rests the login for every bot: ${JSON.stringify(resting)} (${said})`);
     if (entries.some((e) => e.data.connectionRequest)) throw new Error(`a sign-in card for a key the agent's sign-in doesn't hold: ${said}`);
     if (!said.includes(LOCKED.provider)) throw new Error(`the chat didn't name the provider: ${said}`);

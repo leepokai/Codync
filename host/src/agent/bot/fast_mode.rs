@@ -17,7 +17,7 @@ pub(super) enum Listing {
 }
 
 impl Actor {
-    /// Records a session's options from an agent answer or a `config_option_update`: its modes, and Fast mode.
+    /// Records a session's options from an agent answer or a `config_option_update`: its modes, model and Fast mode.
     pub(super) fn note_options(&mut self, sid: &str, options: &Value, listing: Listing) {
         self.note_modes(sid, options, listing);
         if !options["configOptions"].is_array() {
@@ -29,6 +29,9 @@ impl Actor {
             return;
         }
         let Some(conn) = self.conn.as_mut() else { return };
+        if let Some(model) = codync_agent::acp::models::current(options) {
+            conn.current_model.insert(sid.to_owned(), model);
+        }
         let option = fast_mode_config(options).cloned();
         let was_on = conn.fast_options.get(sid).is_some_and(fast_mode_on);
         let support = match &option {
@@ -44,6 +47,12 @@ impl Actor {
             None => conn.fast_options.remove(sid),
         };
         self.set_fast_support(support);
+    }
+
+    /// The model the running turn's session is on: as its agent listed it, else the bot's own.
+    pub(super) fn session_model(&self) -> Option<String> {
+        let listed = self.conn.as_ref().zip(self.turn_session.as_ref()).and_then(|(c, sid)| c.current_model.get(sid));
+        listed.or(self.cfg.model.as_ref()).cloned()
     }
 
     /// Switches a live session's Fast mode to the bot's setting before a turn. Once the agent

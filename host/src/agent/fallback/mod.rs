@@ -296,7 +296,11 @@ pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) {
     for login in rest::signed_out(&hub.store, backend, login_profile) {
         end_rest(hub, &login);
     }
-    resend::signed_in(hub, |l| login::backend_of(l) == backend && login::login_profile(l) == login_profile);
+    let on_login = |l: &str| login::backend_of(l) == backend && login::login_profile(l) == login_profile;
+    for login in rest::clear_refused(&hub.store, on_login) {
+        tell_bots(hub, &login);
+    }
+    resend::signed_in(hub, on_login);
 }
 
 /// Saved fallbacks, as many as the user likes, are each a known agent or a custom command, and no step twice (the

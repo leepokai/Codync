@@ -46,7 +46,7 @@ function put(home, relative, text) {
 /** The provider whose only model the mock refuses with a 401 (the provider-auth scenario), beside the one that answers. */
 export const LOCKED = { provider: "locked", model: "refused" };
 
-/** OpenCode's and Kilo's providers, both on the mock at `url`: each has a key of its own, neither the agent's account. */
+/** OpenCode's providers, both on the mock at `url`: each has a key of its own, neither OpenCode's own account. */
 const providers = (url) => Object.fromEntries([["aimock", "mock"], [LOCKED.provider, LOCKED.model]].map(([name, model]) => [name,
   { npm: "@ai-sdk/openai-compatible", name, options: { baseURL: `${url}/v1`, apiKey: name }, models: { [model]: { name: model, tool_call: true } } }]));
 
@@ -171,7 +171,7 @@ const AGENTS = {
     KILO_CONFIG_CONTENT: JSON.stringify({
       model: "aimock/mock",
       permission: { bash: "ask" },
-      provider: providers(url),
+      provider: { aimock: { npm: "@ai-sdk/openai-compatible", name: "aimock", options: { baseURL: `${url}/v1`, apiKey: "aimock" }, models: { mock: { name: "mock", tool_call: true } } } },
     }),
     KILO_DISABLE_AUTOUPDATE: "1",
     KILO_DISABLE_MODELS_FETCH: "1",

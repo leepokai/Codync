@@ -103,6 +103,34 @@ jobs:
           ALL: ${{ github.event_name != 'schedule' && '--all' || '' }}
         run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host" ${ALL:+"$ALL"} ${ONLY:+--only "$ONLY"} ${SCENARIO:+--scenario "$SCENARIO"}
 
+  # #762 on Windows: the registry's npm and Python builds installed as a host does and started from their install, an
+  # npm launcher's `.cmd` and a uv tool's `.exe` through cmd.exe (registry/real.rs). Only the builds, no agent CLI.
+  registry-builds-windows:
+    if: (!inputs.only && !inputs.scenario) || inputs.only == 'pi'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust (rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      # zizmor's cache-poisoning: as in check, it restores only what the scheduled run on main saved.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: host # zizmor: ignore[cache-poisoning] -- see the comment above the step
+          shared-key: agent-upstream-windows
+          save-if: ${{ github.event_name == 'schedule' }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: The registry's npm and Python builds start from their install
+        working-directory: host
+        run: cargo test -p codync-agent --lib -- --ignored --nocapture real_registry_builds_start_from_their_install
+
   # Cursor's one real turn (accepted.json `real`): aimock can't stand in for Cursor's own RPC, so it calls the model on the
   # account behind CURSOR_API_KEY, pinned to the cheapest model. Only this job has the agent-upstream environment, and
   # only its last step sees the key, so none of the other agents' CLIs (check, above) ever runs beside it.

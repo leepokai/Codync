@@ -50,8 +50,14 @@ its own context and compacts it itself.
   which is not a reading, issue #496). The summary may drop what the conversation was told since the instructions, so
   that goes with the next message again: profile updates, the paragraphs the instructions predate, the memory files
   changed since, and memory switches. A harness that got its instructions in a message gets them again too.
-- **Profile edits mid-session** (name, description, skills, projects, the lead role) are sent once as an
-  `<agent_profile_update>` block appended to the next message, holding only the parts that changed. After that turn
+- **Warm patches.** Whatever changed since a session opened that it hasn't heard reaches it with its next message as
+  `<warm_patch kind="…">` elements, one per kind (`PatchKind`: `memory`, `memory_switch`, `profile`, `instructions`,
+  `computers`, `connectors`), never by rewriting its instructions or its tools, so the prompt cache holds. Each kind
+  keeps its own ledger, is said once once its turn went through, and again after a compaction; each patch that went
+  out is a `warm_patch` event (`agent`, `kind`), and `turn_finished` counts them in `patches`. Folding them back into
+  the instructions is the rebase ([warm patch and rebase](../plans/cold-rebase.md)).
+- **Profile edits mid-session** (name, description, skills, projects, the lead role) are sent once as a
+  `<warm_patch kind="profile">` appended to the next message, holding only the parts that changed. After that turn
   reaches the agent, the change is recorded in `snapshot.announced`; a compaction sets that back to what the
   instructions say, so the change is sent once more.
   Claude taking a session up again after its agent stopped while idle gets the same frozen prompt back, so what it
@@ -59,7 +65,8 @@ its own context and compacts it itself.
   the move from the old memory) resets `announced`.
 - **Paragraphs a frozen prompt predates.** A session whose instructions were rendered before a host update added a
   paragraph or changed it (`context::Missing`: that the user's settings come first; in the bot's own chat also the
-  Messages paragraph, follow-ups, the box) is told each missing paragraph once, appended to its next message, and
+  Messages paragraph, follow-ups, the box) is told the missing paragraphs once, in one `<warm_patch
+  kind="instructions">` appended to its next message, and
   `snapshot.told` records it once that turn went through; a compaction starts the list over, so it is told once more. The box's one line (`work::EACH_TURN`) still goes with every message in the bot's own chat on a known
   harness. `turn_finished` reports `context_bytes` and `reminders` for each turn.
 - **Said once.** The `chat` server of a bot's own sessions and of its chats in groups only points to the Messages
@@ -128,13 +135,14 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   thread on a handed-out task, told the task alone, gets the index of its bot's notes (its project's first) but not
   its `MEMORY.md`. It doesn't change for a memory change, so the prompt cache holds: every
   change (the bot's, another bot's in "yours", dreaming's, an edit on the computer) reaches each session of the
-  bots that see it on its next message as one line in a `<memory_update>`, naming the files that changed and never
+  bots that see it on its next message as one line in a `<warm_patch kind="memory">`, naming the files that changed and never
   their content (`Memory updated: shared MEMORY.md, your travel.md. Read the file if it matters now.`, at most five
   named); the opening tells the bot to read them when they matter. When the revision moved but no file the session
   sees changed (another bot's own memory), nothing is said (`memory_notice` `outcome: unchanged`). A session that
   opened before the bot's first memory change is told what changed after it (`memory.base.<bot>`). When the user turns
-  the shared memory on or off for a bot, each of its sessions is told so in one line on its next message
-  (`memory::shared_switched`), as its instructions still say otherwise. The session whose
+  the shared memory on or off for a bot, each of its sessions is told so in one line on its next message, in a
+  `<warm_patch kind="memory_switch">` (`memory::shared_switched`; the other memory switches go the same way), as its
+  instructions still say otherwise. The session whose
   own change it was isn't told. A ledger in `kv` keeps, per session, the revision its opening holds and the one it
   has heard; after a compaction the second falls back to the first, so whatever is newer is told again, and so are the
   switches (`memory.switched.<bot>.<session>`). Taking a session up again never moves what it heard back: its
@@ -385,13 +393,24 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 ## Compaction and rollover (`host/src/agent/bot/compaction.rs`, rules in `codync_mem::compaction`)
 
 - **What the host records**, per session in `kv` (`compaction.<bot>.<session>`): context use and window size
-  from `usage_update` (a zero is skipped), compactions, and when turns end. How long the provider keeps prompts
-  cached is learned from turns that came after a pause (`cache.life.<bot>`); until then it is an hour for Claude
-  on a subscription and five minutes otherwise. Each turn's cached read and write tokens are logged (`turn usage`).
+  from `usage_update` (a zero is skipped), compactions, and when turns end. How long the provider keeps the session's
+  prompt cached is its live TTL (`cache.<bot>.<session>`, `codync_mem::cache_ttl`, [live TTL](../plans/cold-rebase.md#live-ttl)):
+  two bounds, certainly warm until `warmFor` past the last turn and certainly cold after `coldAfter` (none: unknown,
+  never cold). Best source first: the turn's own usage (Claude's `cache_creation` by TTL, passed on by Codync's
+  adapter as `usage._meta.cacheWrites`: an hour when anything went to the hour bucket), the account's state (Claude's
+  `isUsingOverage`: five minutes on credits, at once), Claude Code's own setting (`FORCE_PROMPT_CACHING_5M`,
+  `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`) or its sign-in (an hour on a subscription, five minutes
+  on an API key), the provider's documented range (Codex: 30 minutes to a day; Kimi: five minutes), and what turns
+  after a pause show (a read raises `warmFor` to the gap; a cold read with the same prefix, lowers `coldAfter` to it;
+  the prefix is a fingerprint of the session's instructions, model and options, tool settings and compactions, and a
+  turn with no cache figures teaches nothing). The idle stop and idle compaction read at most an hour of `warmFor`. pi's `PI_CACHE_RETENTION`, Qwen Code's `cacheRetention` and
+  OpenCode's `cache.ttl` depend on the model the user picked, so those agents learn from turns. Each turn's cached
+  read and write tokens are logged (`turn usage`; Codex's writes too, `cacheWriteInputTokens`).
 - **Compacting ahead of time**, when the user's threshold asks for it (Early's rules here), in the bot's own chat
   only (never rooms, routines or bot requests):
   - at the end of a turn past three quarters of the window or 200k tokens, whichever is less;
-  - while idle, with a one-hour cache and over 100k in use, five minutes before the cache expires, once per stretch
+  - while idle, with a cache kept at least 30 minutes and over 100k in use, five minutes before its lower bound (at most
+    an hour) ends, once per stretch
     of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
     it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
     This one follows *Compact while idle* rather than the threshold: under Auto too, once the context is over
@@ -419,24 +438,33 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   `fallback.window.<bot>.<login>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
 - **Compact while idle** (bot field `idleCompaction`, on by default and labelled recommended; in the *Summarize long
   chats* menu, below its choices, on every client): whether idle compaction runs at all, whatever the threshold.
-  Only where `compaction` is shown. Some agents compact idle sessions themselves (`codync_agent::idle_compaction`,
-  [the agents' own](../plans/cold-rebase.md#every-agent)): where one does in the mode Codync drives it in (OpenCode's
-  experimental `idle_compaction`) and the user turned it on in its config, Codync's own stays off, so no session is
-  compacted twice. Claude Code's runs only in its own apps (not `-p` or the SDK), so Codync compacts there and turns
-  Claude Code's `idleCompaction` off in the session `settings`, unless the user set it in their own settings. A value
-  the user set in the agent's own config (Claude Code's `idleCompaction`, oh-my-pi's `compaction.idleEnabled`,
-  OpenCode's `experimental.idle_compaction`, its inline `OPENCODE_CONFIG_CONTENT` first) is the setting's value: read
-  at each start (`agent::idle_compaction`, kept per bot, agent and login as `idle.own.<bot>.<agent>.<login>`, so a
-  fallback's reading never shows as the bot's own), shown read-only with `idleCompactionFrom: "agent"` ("From your
-  agent's settings"). A client sending the bot back as it got it (a `null` switch, or one `…From: "agent"`) leaves
-  the bot's own switch as it is (`hub::patch`).
+  Only where `compaction` is shown. The compaction is always the agent's own command: Claude Code's and Codex's
+  `/compact`, another agent's the one it lists (`/compact`, `/compress`; `codync_agent::compaction::command`), or a
+  new session with a summary where it lists none. The bot carries it as `idleCompactionVia` (the command, or `null`
+  for a new session; `null` too where `idleCompaction` is), so the row says what runs: "On · Codync runs <agent>'s
+  own /compact", "On · a new session with a summary", or "Off". The agents' self-triggered idle compaction
+  (`codync_agent::idle_compaction`, [the agents' own](../plans/cold-rebase.md#compact-while-idle)) always stays off in
+  Codync's launch, so no session is compacted twice and none without the latest prompt: Claude Code's
+  `idleCompaction` off in the session `settings` (it never runs under `-p` stream-json anyway: its idle timer needs an
+  attended session, read from the 2.1.337 binary), OpenCode's experimental `idle_compaction` out of `OPENCODE_FLAGS`
+  and off in `OPENCODE_CONFIG_CONTENT` (merged into the user's own value) for its process; oh-my-pi's and Hermes' don't
+  run in ACP. A value the user set in the agent's own config (Claude Code's `idleCompaction`, oh-my-pi's
+  `compaction.idleEnabled`, OpenCode's `experimental.idle_compaction` or `OPENCODE_FLAGS`, its inline
+  `OPENCODE_CONFIG_CONTENT` first) is the switch's value, read at each start before Codync turns the agent's own off
+  (`agent::idle_compaction`, kept per bot, agent and login as `idle.own.<bot>.<agent>.<login>`, so a fallback's
+  reading never shows as the bot's own), shown read-only with `idleCompactionFrom: "agent"` ("From your agent's
+  settings"); on there, Codync runs it through the agent's own command, never by turning the agent's self-trigger on.
+  A client sending the bot back as it got it (a `null` switch, or one `…From: "agent"`) leaves the bot's own switch as
+  it is (`hub::patch`).
 - **Keep the cache warm** (bot field `cacheWarming`, off by default and labelled recommended off; beside it, only for
   agents that send keep-warm pings of their own: pi, oh-my-pi, OpenCode, Factory Droid, Hermes, Devin;
   `codync_agent::warming`, `agent::warming`): pings spend usage to keep a cache the bot may never read again, and
   idle compaction keeps the next turn cheap instead. Off is set per process, never in the user's files: pi through
   Codync's pi extension (`cache_warming_decision` → `stop`), oh-my-pi through an overlay (`PI_CONFIG_FILES`) that
   turns `providers.cacheWarming` and `providers.anthropic.cacheKeepalive` off; OpenCode's are off already, and On sets
-  `warming` through `OPENCODE_CONFIG_CONTENT`. Droid's default is undocumented, so Codync only reads it; Hermes and
+  `warming` through `OPENCODE_CONFIG_CONTENT`; both overlays go after or into the user's own values of those variables.
+  These routes are read from each agent's source and unit-tested, not yet run against the agents (unverified until
+  a cloud CI scenario runs them). Droid's default is undocumented, so Codync only reads it; Hermes and
   Devin have no setting to turn theirs off ([upstream rows](../upstream-agents/README.md)). What the user set in the
   agent's own config wins and shows read-only, `cacheWarmingFrom: "agent"`. A change restarts the agent before its
   next turn, into the same session.
@@ -503,9 +531,24 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - Stop sends `session/cancel`; an agent still running 15 seconds later is stopped (it resumes its session on
   the next turn). A Stop that Kilo obeys but doesn't answer ends after about a second instead
   ([Kilo](../upstream-agents/kilo.md)). `session/new`, `session/load` and `session/resume` get three minutes before the agent is
-  stopped. Connector or computer changes restart an agent that can resume sessions before its next turn; one
-  that can't keeps its session, and its next new session gets them. An edit to a connector the bot has on restarts
-  that one too, once its turn ends, told the conversation so far ([connector credentials](connector-credentials.md)).
+  stopped. Computer changes, and a connector turned off, restart an agent that can resume sessions before its next
+  turn; one that can't keeps its session, and its next new session gets them. A connector turned on (or back after a
+  pause) restarts it the same way on an agent that defers its MCP tools behind tool search (Claude Code: it tells the
+  model of the new tools itself, and the cached prefix stays), or once the session's cache is gone; on an agent that
+  loads its tools upfront while the cache is warm, there is no restart: a `<warm_patch kind="connectors">` says the
+  connector is on and its tools arrive after the conversation is next summarized: after any compaction, a session
+  whose servers differ from the current ones restarts into them before its next turn, or a turn after it while the
+  agent runs work in the background that a restart would end (`agent::bot::tools_change`, `market::told`). A
+  Composio app turned on restarts it at once on every agent: no warm patch lists apps. A connection the bot asked for (`request_connection`) comes at once on every agent. An edit to a
+  connector the bot has on restarts that one too, once its turn ends, told the conversation so far ([connector
+  credentials](connector-credentials.md)).
+- **Warm reopen.** An agent stopped while its session's cache still holds (its idle stop, a crash, a host restart)
+  reopens the session with the MCP servers it opened with (`context.servers.<bot>.<session>`: each server's name and
+  Codync's own arguments, never a port or token; ports and tokens filled in fresh, a project server's own command as
+  its `.mcp.json` says now), not the set as it is now: a server added since waits, and one taken away never comes
+  back. One whose tool list changes anyway, a server it opened with gone by then (a connector paused), opens with
+  the current set and records it. A session whose cache is gone (its TTL's upper bound passed, [live TTL](../plans/cold-rebase.md#live-ttl)),
+  or a restart it is due for, opens with the current set; an unknown TTL counts as warm (`agent::bot::opened_servers`).
 - *New session* (`newSession`, from the bot's menu after a confirm, or `/new` sent alone in its chat with none,
   `via: "command"`; never a group's) cancels the running turn as Stop does (tasks that
   turn added to the event box are dropped) but keeps the queue: waiting messages and follow-ups run in the new

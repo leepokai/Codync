@@ -265,7 +265,7 @@ record is read once through an upgrade arm, then deleted.
 | `expire_pending` expiring every card and failing every queued message | Restore step 4–5; `expire_pending` keeps only cards whose asker is gone |
 | `Answer::Codync(oneshot)`, `Cmd::Approve`, workflows' `confirm` | Stored actions (`actions::ask`) |
 | `idle_tie` → `Tie::Card` for every card | Gone for the agent's own requests (phase 1); for Codync's own once they are stored actions (phase 2) |
-| Per-feature kv families (`fallback.*`, `context.*`, `compaction.*`, `cache.life.*`, `network_*`, …) | Moved kind by kind, each with a round-trip test (phase 4); the ones already behaving (routines, workflows, dev servers) only adopt the versioning |
+| Per-feature kv families (`fallback.*`, `context.*`, `compaction.*`, `cache.*`, `network_*`, …) | Moved kind by kind, each with a round-trip test (phase 4); the ones already behaving (routines, workflows, dev servers) only adopt the versioning |
 
 The shim's own protocol (`crates/agent/src/shim.rs`, `VERSION = 1`) is not part of this. It is a wire protocol
 between two processes of the same build, already versioned.
@@ -327,8 +327,10 @@ Each phase is its own PR into `dev`, through after-code-change.
      when the waiting call is dropped, unless the host is stopping (`Hub::is_stopping`; a clean stop ends the process
      without dropping its handlers anyway), so a kept agent's card survives.
    - The actor writes the card's id into the row before the call hears of it, so an expiry in between closes the card.
-     It links only a row still `pending` (`actions::link_card`): a card whose call was dropped while it went up is
-     closed as expired, and an expiry that read its row before the link closes the card it then finds.
+     It links only a row still `pending` (`actions::link_card`), or one whose card the user pressed before the link (the
+     card shows first; the press links it in the same transaction): a card whose call was dropped while it went up is
+     closed as expired, and an expiry that read its row before the link closes the card it then finds. A host killed
+     before that close leaves the card open on an ended action: the next start closes it.
    - The bridge asks `awaitAction` whether the answer breaks off before the response arrives or partway through its
      body.
    - A turn that ends expires its bot's pending rows; an actor that stops without keeping its agent expires them as

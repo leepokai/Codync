@@ -70,7 +70,7 @@ export class ComputerAccess extends Observable {
     this.requested.add(permission)
     this.changed()
     try {
-      await client.call('requestScreenPermission', { permission }, 125_000)
+      await client.call('requestScreenPermission', { permission }, 140_000)
       await this.refresh()
     } catch (error) {
       this.actionError = message(error)

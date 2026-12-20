@@ -31,4 +31,14 @@ class ToolLabelsTest {
         assertEquals("checklist", toolSymbol("task"))
         assertEquals("point.3.connected.trianglepath.dotted", toolSymbol("somethingNew"))
     }
+
+    @Test fun aRemoteToolNamesItsComputer() {
+        val read = data("""{"title":"mcp__remote__remote_bash","tool":{"server":"remote","name":"remote_bash","title":"Remote · Remote bash",
+            "icon":"mcp"},"input":{"computer":" vps ","command":"ls"}}""")
+        assertEquals("vps", read.remoteComputer)
+        // Another server's tool with a `computer` argument, or a remote tool without one, names none.
+        assertNull(data("""{"tool":{"server":"github","name":"remote_bash","title":"x","icon":"mcp"},"input":{"computer":"vps"}}""").remoteComputer)
+        assertNull(data("""{"tool":{"server":"remote","name":"remote_computers","title":"x","icon":"mcp"},"input":{}}""").remoteComputer)
+        assertNull(data("""{"title":"Read","input":{"computer":"vps"}}""").remoteComputer)
+    }
 }

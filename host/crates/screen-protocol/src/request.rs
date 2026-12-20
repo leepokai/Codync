@@ -65,10 +65,6 @@ requests! {
     Screenshot("screenshot", Screenshot) -> ScreenshotReply,
     /// Linux, as `screenshot`: one action.
     Input("input", Input) -> Done,
-    /// Linux, as `screenshot`: the frontmost app's accessibility tree.
-    UiTree("uiTree", UiTree) -> UiTreeReply,
-    /// Linux, as `screenshot`: opens an app or brings it to the front.
-    OpenApp("openApp", OpenApp) -> Done,
 }
 
 /// An empty answer: it worked.
@@ -288,26 +284,4 @@ pub enum InputEvent {
         key: String,
         modifiers: Vec<Modifier>,
     },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct UiTree {
-    pub display: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct UiTreeReply {
-    pub app: String,
-    /// `{role, title?, description?, frame: [x, y, w, h], children?}`, frames in display points.
-    pub tree: Value,
-    /// It stopped at the most controls it reads.
-    pub truncated: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct OpenApp {
-    pub name: String,
 }

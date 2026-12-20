@@ -109,9 +109,20 @@ connector is on, and its tools arrive at the next rebase.
 ## 5. Warm patch
 
 **Definition.** While a session's prompt cache is warm, a change to what Codync put in its context reaches the agent
-only as a note at the start of its next message, one `<warm_patch kind="…">` element per kind (`memory`,
+only as a note with its next message (memory, memory switches, computers and connectors before the message, the profile and the instructions after it), one `<warm_patch kind="…">` element per kind (`memory`,
 `memory_switch`, `profile`, `instructions`, `computers`, `connectors`, `settings`). Tools and system stay as the cache
 holds them.
+
+**Built** (phase 4): `PatchKind` in `host/src/prompt/attrs.rs`; every kind but `settings` is sent (its scenarios still
+restart the agent until the rebase folds them in). Memory, memory switches, computers and connectors go in front of
+the message, the profile and the instructions after it, where they were before they moved onto `warm_patch`. Each
+kind keeps its ledger (memory's revisions and switches, `snapshot.announced` and `snapshot.told`, the computers told,
+`market::told` for connectors), is said once its turn went through and again after a compaction. An agent stopped
+while the cache holds reopens with the servers its session opened with (`agent::bot::opened_servers`); after
+any compaction, a session whose servers differ from the current ones restarts into them before its next turn, so a
+connector turned on while warm arrives after the conversation is next summarized. Codync counts
+only Claude Code as deferring MCP tools (`Adapter::defers_mcp_tools`): nothing Codex reports says whether its model
+supports `tool_search`, so Codex counts as upfront.
 
 **Example.** The user's MacBook comes online while a bot's cache is warm. The bot's next message starts with:
 
@@ -132,8 +143,8 @@ It is **one action, the same for every agent**, always the same sequence, with n
 1. **Compact, with everything old unchanged**: the agent's own compact command (`/compact`, `/compress`, …,
    `codync_agent::compaction::command`) in the session as it opened. The keep-list sent with it, and also in the
    opening for agents whose command takes no text, tells the summary to leave out what Codync's own tags hold
-   (`codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`, `memory_update`,
-   `agent_profile_update`; `chat::context::keep_list`), since Codync gives them again. `codync_note` is not in the
+   (`codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`, `warm_patch`;
+   `chat::context::keep_list`), since Codync gives them again. `codync_note` is not in the
    list: most notes are said once and aren't sent again.
 2. **Stop the agent process.**
 3. **Start it with the current launch settings** (the current MCP server set, the latest instructions on the agent's

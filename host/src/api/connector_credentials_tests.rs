@@ -29,7 +29,7 @@ fn fixture(dir: &std::path::Path) -> (Arc<Hub>, UnboundedReceiver<Cmd>) {
 fn refreshed(commands: &mut UnboundedReceiver<Cmd>) -> bool {
     let mut any = false;
     while let Ok(cmd) = commands.try_recv() {
-        any |= matches!(cmd, Cmd::RefreshTools);
+        any |= matches!(cmd, Cmd::RefreshTools(_));
     }
     any
 }

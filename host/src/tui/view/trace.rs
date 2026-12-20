@@ -186,10 +186,7 @@ pub(super) fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, widt
                 Span::styled(" ◆ ", t.amber),
                 label("asked"),
                 Span::styled(
-                    truncate(
-                        &tr(super::permission::tool_title(&e.data).unwrap_or_default()),
-                        text_rest(width).saturating_sub(12),
-                    ),
+                    truncate(&super::permission::shown_tool_title(&e.data, ""), text_rest(width).saturating_sub(12)),
                     t.text,
                 ),
                 Span::styled(format!("  {st}"), t.dim),
@@ -270,7 +267,7 @@ fn push_tool(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, width: usize, f
         Some(_) => source_label(tool),
         None => tool_label(e.data["toolKind"].as_str().unwrap_or("tool")).to_owned(),
     };
-    let title = tr(super::permission::tool_title(&e.data).unwrap_or("Tool"));
+    let title = super::permission::shown_tool_title(&e.data, "Tool");
     out.push(Line::from(vec![
         Span::styled(format!(" {g} "), gs),
         label(&kind),

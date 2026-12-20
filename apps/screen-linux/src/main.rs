@@ -1,44 +1,34 @@
 //! `codync-screen`: Remote screen for Linux. The host (`codync-host`) starts it
-//! while Remote screen is on; it connects to `~/.codync/screen.sock` and serves
+//! while Remote screen is on, and on GNOME and KDE while a bot may use the computer; it connects to `~/.codync/screen.sock` and serves
 //! the same JSON-RPC as the macOS helper (`codync-screen-protocol`):
-//! capture and input through the xdg `RemoteDesktop` + `ScreenCast` portals
-//! (approved once, then restored from a saved token) or, without them, straight
-//! from the X display (`x11/`), video as H.264 over GStreamer `webrtcbin`, and
-//! the accessibility tree over AT-SPI.
+//! the screen it shares and controls (`control/`) is the desktop's, through the xdg
+//! `RemoteDesktop` + `ScreenCast` portals (approved once, then opened again by itself), or
+//! without them the X display (`x11/`); viewers get it as H.264 over GStreamer `webrtcbin` (`viewer/`).
 
-mod a11y;
-mod backend;
 mod bus;
-mod candidates;
-mod connection;
-mod encoding;
-mod input;
+mod check;
+mod control;
 mod link;
-mod negotiation;
 mod peer;
-mod portal;
-mod portal_input;
-mod sessions;
-mod stats;
-mod stream;
-mod video;
+mod source;
+mod viewer;
 mod x11;
 
 use anyhow::{Context, Result, anyhow, bail};
-use backend::{Backend, Display};
+use codync_computer::input::{self, Event, Press};
 use codync_screen_protocol::{
     Answered, Done, Notification, Permission, Refusal, Request, ScreenshotReply, SessionState,
     Status, StreamFailure,
 };
-use input::{Event, Press};
+use control::{Backend, Control, Display, still};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 use tokio::net::UnixStream;
 use tokio::sync::{Mutex, mpsc};
+use viewer::{encoding::Encoding, sessions::Sessions, stats, stream};
 
 fn data_dir() -> PathBuf {
     std::env::var_os("CODYNC_HOME").map_or_else(
@@ -46,6 +36,9 @@ fn data_dir() -> PathBuf {
         PathBuf::from,
     )
 }
+
+/// How long after a desktop that wasn't ready to share again it is asked once more.
+const REOPEN_AGAIN: Duration = Duration::from_secs(5);
 
 /// Messages to the host, one JSON line each.
 pub type Outbox = mpsc::UnboundedSender<Value>;
@@ -58,14 +51,11 @@ struct Held {
 }
 
 pub struct Helper {
-    /// `None` until the portal is set up, or while no X display is reachable (`current_backend`).
-    backend: Arc<Mutex<Option<Backend>>>,
-    /// The session has screen sharing portals (once seen, they stay): use them, never the X display.
-    portals: AtomicBool,
+    control: Arc<Control>,
     /// A viewer's `Down` on its display, until its `Up`.
     held: std::sync::Mutex<Held>,
     last_status: Mutex<Option<Status>>,
-    sessions: sessions::Sessions,
+    sessions: Sessions,
     out: Outbox,
     /// GStreamer calls `ended` from its own threads, outside the Tokio runtime.
     rt: tokio::runtime::Handle,
@@ -73,6 +63,10 @@ pub struct Helper {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // The host asks whether this can run here, without starting it.
+    if std::env::args().any(|arg| arg == "--check") {
+        return check::run(std::env::args().any(|arg| arg == "x11")).await;
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -80,8 +74,7 @@ async fn main() -> Result<()> {
         )
         .init();
     gst::init().context("starting GStreamer")?;
-    // Starting the helper must not display a system dialog. Setup explicitly opens a session.
-    let backend = Arc::new(Mutex::new(None));
+    let control = Arc::new(Control::new(&data_dir()));
     // The host that started us: the only one we talk to (`peer.rs`).
     let host = std::os::unix::process::parent_id();
     let mut refused: HashMap<Refusal, u64> = HashMap::new();
@@ -110,7 +103,7 @@ async fn main() -> Result<()> {
                 tracing::info!("connected to codync-host");
                 // A refusal after this host is the start of a new streak: log it at once.
                 logged = peer::RefusalLog::default();
-                if let Err(error) = serve(sock, &backend, std::mem::take(&mut refused)).await {
+                if let Err(error) = serve(sock, &control, std::mem::take(&mut refused)).await {
                     tracing::warn!(error = format!("{error:#}"), "host link ended");
                 }
             }
@@ -122,19 +115,11 @@ async fn main() -> Result<()> {
 
 async fn serve(
     sock: UnixStream,
-    backend: &Arc<Mutex<Option<Backend>>>,
+    control: &Arc<Control>,
     refused: HashMap<Refusal, u64>,
 ) -> Result<()> {
     let (out, outbox) = mpsc::unbounded_channel::<Value>();
-    let helper = Arc::new(Helper {
-        backend: backend.clone(),
-        portals: AtomicBool::default(),
-        held: std::sync::Mutex::default(),
-        last_status: Mutex::new(None),
-        sessions: sessions::Sessions::default(),
-        out: out.clone(),
-        rt: tokio::runtime::Handle::current(),
-    });
+    let helper = Arc::new(Helper::new(control.clone(), out.clone()));
     for (reason, count) in refused {
         let _ = helper.notify(&Notification::Refused { reason, count });
     }
@@ -146,6 +131,14 @@ async fn serve(
             watched.send_status().await;
         }
     });
+    let reopened = helper.clone();
+    let reopen_task = tokio::spawn(async move {
+        while reopened.control.reopening() {
+            reopened.control.reopen().await;
+            reopened.send_status().await;
+            tokio::time::sleep(REOPEN_AGAIN).await;
+        }
+    });
     let serving = helper.clone();
     let result = link::serve(sock, out, outbox, move |request| {
         let helper = serving.clone();
@@ -153,6 +146,7 @@ async fn serve(
     })
     .await;
     status_task.abort();
+    reopen_task.abort();
     helper.sessions.close_all().await;
     helper.release_held(None).await;
     result
@@ -165,7 +159,9 @@ async fn handle(h: &Arc<Helper>, request: Request) -> Result<Value> {
             if p.permission != Permission::Portal {
                 bail!("Linux uses the screen sharing portal");
             }
-            h.request_permission().await?;
+            if h.control.request_permission().await? {
+                h.sessions.close_all().await;
+            }
             h.send_status().await;
             json!(Done {})
         }
@@ -194,7 +190,7 @@ async fn handle(h: &Arc<Helper>, request: Request) -> Result<Value> {
             json!(Answered { sdp })
         }
         Request::Tune(p) => {
-            let encoding = encoding::Encoding::new(p.encoding);
+            let encoding = Encoding::new(p.encoding);
             h.sessions.tune(&p.session, encoding).await?;
             json!(Done {})
         }
@@ -205,7 +201,7 @@ async fn handle(h: &Arc<Helper>, request: Request) -> Result<Value> {
         Request::Screenshot(p) => {
             let backend = h.backend().await?;
             let source = backend.source(&backend.display(Some(p.display))?).await?;
-            let data = stream::screenshot(source, p.width, p.height).await?;
+            let data = still::screenshot(source, p.width, p.height).await?;
             json!(ScreenshotReply { data })
         }
         Request::Input(p) => {
@@ -213,14 +209,6 @@ async fn handle(h: &Arc<Helper>, request: Request) -> Result<Value> {
             let display = backend.display(Some(p.display))?;
             let event = Event::parse(&json!(p.event))?;
             h.input(&backend, &display, None, event).await?;
-            json!(Done {})
-        }
-        Request::UiTree(p) => {
-            let display = h.backend().await?.display(Some(p.display))?;
-            json!(a11y::frontmost(&display).await?)
-        }
-        Request::OpenApp(p) => {
-            input::open_app(&h.backend().await?, &p.name).await?;
             json!(Done {})
         }
         Request::FocusedField(_) | Request::DriverTools(_) | Request::DriverCall(_) => {
@@ -231,8 +219,20 @@ async fn handle(h: &Arc<Helper>, request: Request) -> Result<Value> {
 }
 
 impl Helper {
+    fn new(control: Arc<Control>, out: Outbox) -> Self {
+        Self {
+            control,
+            held: std::sync::Mutex::default(),
+            last_status: Mutex::default(),
+            sessions: Sessions::default(),
+            out,
+            rt: tokio::runtime::Handle::current(),
+        }
+    }
+
     async fn backend(&self) -> Result<Backend> {
-        self.current_backend()
+        self.control
+            .backend()
             .await
             .clone()
             .filter(Backend::is_active)
@@ -287,11 +287,7 @@ impl Helper {
     }
 
     async fn send_status(&self) {
-        let status = self
-            .current_backend()
-            .await
-            .as_ref()
-            .map_or_else(|| backend::status(&[], false, false), Backend::status);
+        let status = self.control.status().await;
         let mut last = self.last_status.lock().await;
         if last.as_ref() == Some(&status) {
             return;
@@ -371,21 +367,15 @@ mod tests {
     #[tokio::test]
     async fn a_viewer_leaving_lets_go_only_of_its_own_press() {
         let (out, _events) = mpsc::unbounded_channel();
-        let helper = Helper {
-            backend: Arc::new(Mutex::new(None)),
-            portals: AtomicBool::new(false),
-            held: std::sync::Mutex::default(),
-            last_status: Mutex::new(None),
-            sessions: sessions::Sessions::default(),
+        let helper = Helper::new(
+            Arc::new(Control::new(std::path::Path::new("/nonexistent"))),
             out,
-            rt: tokio::runtime::Handle::current(),
-        };
+        );
         let display = Display {
             id: 0,
-            x: 0,
-            y: 0,
             width: 100.0,
             height: 100.0,
+            desktop: None,
         };
         let press = Press {
             at: (1.0, 1.0),

@@ -14,12 +14,14 @@ pub const GREP: &str = "remote_grep";
 pub const BASH: &str = "remote_bash";
 pub const JOB: &str = "remote_job";
 pub const COPY: &str = "remote_copy";
+pub const SCREEN_TOOLS: &str = "remote_screen_tools";
+pub const SCREEN: &str = "remote_screen";
 
 /// Every tool's name, as the `<computers>` block lists them.
-pub const NAMES: [&str; 9] = [COMPUTERS, READ, WRITE, EDIT, GLOB, GREP, BASH, JOB, COPY];
+pub const NAMES: [&str; 11] = [COMPUTERS, READ, WRITE, EDIT, GLOB, GREP, BASH, JOB, COPY, SCREEN_TOOLS, SCREEN];
 
 /// The tools that only read: a turn held to a ceiling, and a plan thread, get these alone.
-pub const READS: [&str; 4] = [COMPUTERS, READ, GLOB, GREP];
+pub const READS: [&str; 5] = [COMPUTERS, READ, GLOB, GREP, SCREEN_TOOLS];
 
 pub const INSTRUCTIONS: &str = "Work on the user's other computers. Your own tools (Read, Edit, Bash…) stay on this \
 computer; these work on the computer named by `computer`, inside the folders it granted you. A remote place is \
@@ -136,6 +138,24 @@ pub fn tools() -> Value {
             computers: up to 2 GiB.",
             &json!({"from": place(), "to": place()}),
             &["from", "to"],
+            false
+        ),
+        tool(
+            SCREEN_TOOLS,
+            &format!("{on} the tools that see and control its screen (they differ by OS), to call with remote_screen."),
+            &json!({"computer": computer()}),
+            &[],
+            true
+        ),
+        tool(
+            SCREEN,
+            &format!(
+                "{on} calls one of its screen tools (remote_screen_tools lists them) with its arguments. One bot \
+            uses a computer's screen at a time; the user there sees who."
+            ),
+            &json!({"computer": computer(), "tool": {"type": "string", "description": "A tool remote_screen_tools listed."},
+                "args": {"type": "object", "description": "That tool's arguments."}}),
+            &["tool"],
             false
         ),
     ])

@@ -83,6 +83,9 @@ data class Bot(
      *  own agent settings decide it ([CacheSetting]). */
     val idleCompaction: Boolean? = null,
     val idleCompactionFrom: String? = null,
+    /** What Compact while idle runs: the agent's own compact command (`/compact`), or null where it has none and Codync
+     *  starts a new session with a summary. */
+    val idleCompactionVia: String? = null,
     /** Keep the cache warm: the agent's own keep-warm pings, only for an agent that sends them; null while
      *  [cacheWarmingFrom] is `agent` when unknown. */
     val cacheWarming: Boolean? = null,

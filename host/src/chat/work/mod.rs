@@ -851,7 +851,7 @@ fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&A
         let (undispatched, ended_at) = (task.undispatched, task.ended_at);
         let task = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id).unwrap_or(task);
         // As it ended then: reopened meanwhile, its row has no end.
-        ended(hub, &owner, &Task { undispatched, ended_at, ..task });
+        ended(hub, &owner, &Task { ended_at, undispatched, ..task });
         then(hub);
     });
 }

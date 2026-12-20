@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::super::manage::{
-    AgentSetup, AllWork, AnalyticsSheet, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport, Library, Market,
-    MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
+    AgentSetup, AllWork, AnalyticsSheet, ComputerPage, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
+    Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
 };
 use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
@@ -453,6 +453,8 @@ pub struct Form {
     pub agent_compact_size: Option<u64>,
     /// Compact while idle; `None` where Codync doesn't summarize the bot's chats.
     pub idle_compaction: Option<super::AgentSwitch>,
+    /// What it runs: the agent's own compact command, or `None` for a new session with a summary.
+    pub idle_compaction_via: Option<String>,
     /// Keep the cache warm; `None` for an agent without keep-warm pings.
     pub cache_warming: Option<super::AgentSwitch>,
     pub color: usize,
@@ -576,8 +578,8 @@ pub enum Overlay {
     DevServers(DevServersSheet),
     Details(DetailsPage),
     Routine(Box<RoutineForm>),
-    /// A bot's Computer page, by the bot's id.
-    Computer(String),
+    /// A bot's Computer page.
+    Computer(Box<ComputerPage>),
     Library(Library),
     Gear(Gear),
     Market(Box<Market>),

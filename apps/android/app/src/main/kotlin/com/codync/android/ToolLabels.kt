@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.Palette
@@ -46,6 +47,15 @@ internal val JsonObject.toolLabel: ToolLabel?
         return ToolLabel(t.text("server").orEmpty(), t.text("name").orEmpty(), title, t.text("icon").orEmpty(), t.text("site"))
     }
 
+/** The computer a call of Codync's `remote` tools (`remote_read`, `remote_bash`, …) works on, from its `computer`
+ *  argument, shown beside its name; null for any other call. */
+internal val JsonObject.remoteComputer: String?
+    get() {
+        if (toolLabel?.server != "remote") return null
+        val input = this["input"] as? JsonObject ?: return null
+        return (input["computer"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+    }
+
 /** The call's arguments as name and value rows (secrets already hidden by the host), or null when it kept none. */
 internal val JsonObject.toolParams: List<Pair<String, String>>?
     get() {
@@ -70,4 +80,9 @@ internal val JsonObject.toolParams: List<Pair<String, String>>?
             Text(value, style = Type.caption.monospaced, color = Palette.secondary, maxLines = 6)
         }
     }
+}
+
+/** A remote tool's computer beside its name ([remoteComputer]): `vps`, in the tertiary ink. */
+@Composable internal fun RemoteComputerTag(d: JsonObject, style: TextStyle) {
+    d.remoteComputer?.let { Text(it, style = style, color = Palette.tertiary, maxLines = 1) }
 }

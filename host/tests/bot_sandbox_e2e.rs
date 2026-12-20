@@ -236,13 +236,20 @@ async fn the_agents_tools_keep_it_in_the_sandbox() {
     // A server it starts runs in the sandbox too.
     let command = format!("echo x > {0}/in.txt; echo x > {1}/out.txt; sleep 30", project.display(), outside.display());
     let start = json!({"command": command, "folder": project, "name": "dev"});
-    place.ask(&bot, &tool("chat.start_dev_server", start)).await;
-    common::eventually("the server to write in the project", Duration::from_secs(20), async || {
-        project.join("in.txt").exists()
-    })
-    .await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(!outside.join("out.txt").exists(), "outside its folders");
+    let started = place.ask(&bot, &tool("chat.start_dev_server", start)).await;
+    if !started.contains("installing bubblewrap") {
+        common::eventually("the server to write in the project", Duration::from_secs(20), async || {
+            project.join("in.txt").exists()
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!outside.join("out.txt").exists(), "outside its folders");
+    } else {
+        // Landlock puts an agent's locked files back after its turn; a server has none.
+        let support = place.host.call("hello", json!({})).await["sandbox"]["support"].clone();
+        assert!(started.contains("tool=error") && support == "partial", "{support}: {started}");
+        assert!(!project.join("in.txt").exists(), "it never ran");
+    }
 
     // The token its servers hold never sets the setting.
     let servers = place.ask(&bot, "DO:servers DO:token").await;

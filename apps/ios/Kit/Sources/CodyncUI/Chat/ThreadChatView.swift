@@ -365,6 +365,7 @@ struct ThreadChatView: View {
                     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
                     ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: {},
                             rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
+                            openSettings: showsDetails && bot?.plain != true ? { details = DetailsRequest(tab: .settings) } : nil,
                             openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) },
                             openPlanVersion: { plan = PlanTarget(taskId: current.id, version: $0) })
                 }

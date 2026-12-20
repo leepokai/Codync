@@ -108,8 +108,9 @@ fn requested<'a>(server: &'a str, renamed: &'a Renamed) -> (&'a str, bool) {
         .map_or((server, !renamed.contains_key(server)), |(asked, _)| (asked.as_str(), true))
 }
 
-/// The call's label ([`own_tool`] reads the names agents make up themselves), and why it fell back to the tool's own name when it did. `None` for a call that isn't an MCP
-/// tool (a command, a file read), which keeps the agent's own title. `dotted` reads `server.tool` too ([`parse`]).
+/// The call's label, and why it fell back to the tool's own name when it did. `None` for a call that isn't an MCP
+/// tool (a command, a file read), which keeps the agent's own title. [`own_tool`] reads the names agents make up
+/// themselves; `dotted` reads `server.tool` too ([`parse`]).
 pub fn label(
     title: &str,
     dotted: bool,

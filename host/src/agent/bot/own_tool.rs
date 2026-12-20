@@ -34,32 +34,35 @@ pub fn read<'a>(
     renamed: &Renamed,
     known: impl Fn(&str, &str) -> bool,
 ) -> Option<OwnCall<'a>> {
-    let title = title.trim();
     SERVERS.into_iter().find_map(|server| {
         let name = name_of(renamed, server);
-        let found = |tool: &str, input| known(server, tool).then(|| OwnCall { server, tool: tool.to_owned(), input });
-        if input["ServerName"] == name {
-            return found(input["ToolName"].as_str()?, Cow::Borrowed(&input["Arguments"]));
-        }
-        if let Some((tool, arguments)) = input["code"].as_str().and_then(|code| only_call(code, name)) {
-            return found(tool, Cow::Owned(arguments));
-        }
-        if let Some(tool) = title.strip_prefix("mcp__editor_").and_then(|rest| hermes(rest, name)) {
-            return found(tool, Cow::Borrowed(input));
-        }
-        if let Some((tool, rest)) = title.split_once(" (")
-            && rest.strip_prefix(name).is_some_and(|rest| rest.starts_with(" MCP Server)"))
-        {
-            return found(tool, Cow::Borrowed(input));
-        }
-        let rest = title.strip_prefix(name)?;
-        if let Some(said) = rest.strip_prefix(": ") {
-            // Goose writes the tool's name in words, then its subject.
-            let tool = said.split(" · ").next()?.trim().replace(' ', "_");
-            return found(&tool, Cow::Borrowed(input));
-        }
-        found(rest.strip_prefix(['-', '_'])?, Cow::Borrowed(input))
+        let (tool, input) = if input["ServerName"] == name {
+            (Cow::Borrowed(input["ToolName"].as_str()?), Cow::Borrowed(&input["Arguments"]))
+        } else if let Some((tool, arguments)) = input["code"].as_str().and_then(|code| only_call(code, name)) {
+            (Cow::Borrowed(tool), Cow::Owned(arguments))
+        } else {
+            (named_in_title(title.trim(), name)?, Cow::Borrowed(input))
+        };
+        known(server, &tool).then(|| OwnCall { server, tool: tool.into_owned(), input })
     })
+}
+
+/// The tool of `server` that a title names in Hermes's, Qwen Code's, Goose's, Copilot's or Kilo's way.
+fn named_in_title<'a>(title: &'a str, server: &str) -> Option<Cow<'a, str>> {
+    if let Some(tool) = title.strip_prefix("mcp__editor_").and_then(|rest| hermes(rest, server)) {
+        return Some(tool.into());
+    }
+    if let Some((tool, rest)) = title.split_once(" (")
+        && rest.strip_prefix(server).is_some_and(|rest| rest.starts_with(" MCP Server)"))
+    {
+        return Some(tool.into());
+    }
+    let rest = title.strip_prefix(server)?;
+    if let Some(said) = rest.strip_prefix(": ") {
+        // Goose writes the tool's name in words, then its subject.
+        return Some(said.split(" · ").next()?.trim().replace(' ', "_").into());
+    }
+    rest.strip_prefix(['-', '_']).map(Cow::Borrowed)
 }
 
 /// The server and tool in a Gemini CLI call's id, written as Kilo titles a call (`memory_read_memory`):

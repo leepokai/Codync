@@ -139,7 +139,7 @@ No agent says "offline": Claude's adapter answers a refused or unreachable API a
 refused … (ECONNREFUSED)" with `errorKind: server_error` (an overload), and an agent that can't reach its sign-in
 server may say it's signed out. So before a failure moves on, the actor checks the network (`fallback::network`,
 `went_offline`): a TCP connection to `api.anthropic.com`, `chatgpt.com` or `1.1.1.1` on 443 (or to the proxy the agents go through, as `codync_agent::proxy::addresses` reads it:
-`HTTPS_PROXY`/`ALL_PROXY`, else macOS's system proxy; a proxy set only in a bot's command or login profile isn't seen), 3 s each, any one answering being online; `CODYNC_NET_PROBE` (`host:port,…`) replaces them
+`HTTPS_PROXY`/`ALL_PROXY`, else the system proxy of macOS or Windows; a proxy set only in a bot's command or login profile isn't seen), 3 s each, any one answering being online; `CODYNC_NET_PROBE` (`host:port,…`) replaces them
 (the test hosts point it at their own port, `fallback_network_e2e` at a closed one). It's skipped for what only the
 agent's account explains (a usage limit, credits, a rate limit, a missing model or mode) and for a failure that doesn't
 move on (no `Reason`): only an overload, a sign-in or a start failure may be the network's (`Reason::may_be_network`). Offline:
@@ -281,8 +281,10 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   (`fallback::resend`, `kv` `fallback.resend.<bot>`, armed again after a host restart): the notice carries `resend:
   {at, state}` ("Will resend at 3:00 PM", with Cancel → `cancelResend`; `sent`, `cancelled` after), and a thread's task
   waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel or Stop ends it
-  (stopping the task lets the resend go; one whose task ended by then doesn't go out). A later turn of the same chat
-  that waits too takes in the earlier one's messages, sent first, and every notice of them follows the one resend. A
+  (stopping the task lets the resend go; one whose task ended by then doesn't go out). A turn a thread's agent
+  began by itself waits too, the host's request to go on with it in place of messages (`Turn::own_turn`); one the host
+  started in the bot's chat (a report, a follow-up) doesn't. A later turn of the same chat that waits too takes in the
+  earlier one's messages, sent first, and every notice of them follows the one resend. A
   rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages (or,
   for a wait for a time, none of its notices) remain, and goes out without the removed ones otherwise. No push.
   Only otherwise do the turn's messages wait on the sign-in card of the first agent it left signed out (the last one's

@@ -441,6 +441,8 @@ pub enum Event {
     /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
     /// `stopped`).
     ThreadBackground,
+    /// A call got a second card in its turn: the agent sent `tool_call` again for one that had ended (`agent`).
+    ToolCardRepeated,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
     /// A thread's agent, or one in a bot's chat, began a turn by itself (`agent`, `chat`).
@@ -935,6 +937,7 @@ impl Event {
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
+            Self::ToolCardRepeated => "tool_card_repeated",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::OwnTurnUnshown => "own_turn_unshown",

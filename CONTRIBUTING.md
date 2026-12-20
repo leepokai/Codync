@@ -41,6 +41,14 @@ If you open one:
 Every pull request and issue gets a security check first, then we read it and decide whether to build our own version
 ([how we review](docs/guides/issue-pr-review.md)).
 
+## Cloud computer providers
+
+Do you run a cloud computer or sandbox service and want it in Codync Cloud? When you open the issue or pull request,
+please also email [kevin@codync.dev](mailto:kevin@codync.dev) to see whether you can provide a test API key or credits,
+so we can test creating, sleeping, waking and deleting a computer on your service end to end. Send a key only by email,
+never in an issue, a pull request or a comment: those are public. A test key helps us try your service; it doesn't mean
+we will add it.
+
 ## Codync Dev accounts
 
 Signing in to a development build (Codync Dev) makes an account in our development environment, which is only for

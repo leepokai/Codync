@@ -5,7 +5,8 @@ import { fixtureCommand } from './fixture-command.ts'
 import { api, attach } from './sandbox.ts'
 
 // A change to a bot whose session's cache is warm reaches it as a `<warm_patch>` on its next message instead of a
-// restart, except where the restart keeps the cache (docs/architecture/agent-prompt-and-cache.md). The scripted agent
+// restart, except where the restart keeps the cache, or where no rebase could ever fold the change in, so it applies
+// at once (docs/architecture/agent-prompt-and-cache.md, `Actor::can_rebase`). The scripted agent
 // answers `initialize` as Claude's adapter does (`claude`: it defers its MCP tools) or as any other agent that can
 // reopen its session (`resuming`: it loads them upfront), and logs every request to `requests.jsonl`
 // (host/tests/fixtures/instructions_agent.py).
@@ -70,7 +71,7 @@ test("a warm Claude bot's profile change goes with its next message, with no res
 })
 
 for (const mode of ['claude', 'resuming'] as const) {
-  test(`a connector turned on for a warm ${mode} bot ${mode === 'claude' ? 'restarts it with no patch' : 'goes as a patch, no restart'}; turned off it restarts`, async () => {
+  test(`a connector turned on for a warm ${mode} bot restarts it with no patch; turned off it restarts`, async () => {
     const { browser, page } = await attach()
     const stamp = Date.now()
     let botId: string | undefined
@@ -83,27 +84,13 @@ for (const mode of ['claude', 'resuming'] as const) {
       const opened = chat.opens()
       await api(page, 'updateBot', { id: botId, connectors: [connector] })
       const on = await chat.say('with tools')
-      if (mode === 'claude') {
-        expect(chat.opens(), 'Claude Code restarts into its session and announces the tools itself').toBe(opened + 1)
-        expect(chat.lastOpen()?.method, 'into the same session').toBe('session/load')
-        expect(JSON.stringify(chat.lastOpen()?.params.mcpServers), 'with the connector').toContain(`"--connector","${connector}"`)
-        expect(on).not.toContain('<warm_patch kind="connectors">')
-      } else {
-        expect(chat.opens(), 'an upfront agent keeps its tool list while warm').toBe(opened)
-        expect(on).toContain('<warm_patch kind="connectors">')
-        expect(on).toContain(`Warm tools e2e ${stamp}`)
-        // Its tools come once the conversation is folded in: after a summary the agent restarts into its session.
-        // On Windows the stand-in, which starts no servers, counts as work its agent still runs
-        // (`background_work::runs_something_else`), so that restart waits for a later turn and the patch is said again.
-        if (process.platform !== 'win32') {
-          await chat.say('COMPACT_NOW')
-          const folded = chat.opens()
-          expect(await chat.say('after the summary'), 'said once').not.toContain('<warm_patch kind="connectors">')
-          expect(chat.opens(), 'restarted after the compaction').toBe(folded + 1)
-          expect(chat.lastOpen()?.method, 'into the same session').toBe('session/load')
-          expect(JSON.stringify(chat.lastOpen()?.params.mcpServers), 'with the connector').toContain(`"--connector","${connector}"`)
-        }
-      }
+      // Claude Code restarts into its session and announces the tools itself. An upfront agent keeps its tool list
+      // while warm only where a rebase will fold the connector in; this one's cache TTL is unknown (a custom command),
+      // so none can come and the connector applies now too (the wait itself is covered by the host's tests).
+      expect(chat.opens(), 'restarted into its session').toBe(opened + 1)
+      expect(chat.lastOpen()?.method, 'into the same session').toBe('session/load')
+      expect(JSON.stringify(chat.lastOpen()?.params.mcpServers), 'with the connector').toContain(`"--connector","${connector}"`)
+      expect(on, 'no patch').not.toContain('<warm_patch kind="connectors">')
       const before = chat.opens()
       await api(page, 'updateBot', { id: botId, connectors: [] })
       await chat.say('without tools')

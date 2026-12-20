@@ -337,8 +337,7 @@ pub struct Acp {
     next_id: AtomicI64,
     pending: Pending,
     owner: Owner,
-    /// The process and process group leader.
-    #[cfg(unix)]
+    /// The process Codync started: the process group leader on Unix, the shell running the command line on Windows.
     pid: Option<u32>,
     /// What the embedder ties to this process's life (a cloud computer's keeper grants): dropped once it is stopped,
     /// or gone.
@@ -363,7 +362,6 @@ impl Acp {
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
         let stderr = child.stderr.take().expect("stderr is piped");
-        #[cfg(unix)]
         let pid = child.id();
         let child = Arc::new(tokio::sync::Mutex::new(Process::new(child)?));
         let (ended, leader_ended) = oneshot::channel();
@@ -425,7 +423,6 @@ impl Acp {
             next_id: AtomicI64::new(1),
             pending,
             owner: Owner::Local(child),
-            #[cfg(unix)]
             pid,
             held: std::sync::Mutex::default(),
             opening: std::sync::Mutex::default(),
@@ -434,7 +431,6 @@ impl Acp {
         Ok((acp, rx))
     }
 
-    #[cfg(unix)]
     pub fn pid(&self) -> Option<u32> {
         self.pid
     }

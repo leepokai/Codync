@@ -208,10 +208,8 @@ pub(super) enum Queued {
         text: String,
         call: Option<String>,
     },
-    /// A compaction the host decided on (see `compaction`); `idle` while the user is away.
-    Compact {
-        idle: bool,
-    },
+    /// A rebase the host decided on (`rebase`): the threshold's at a turn's end, or the condition's.
+    Rebase(super::rebase::Rebase),
     Group(GroupTurn),
 }
 

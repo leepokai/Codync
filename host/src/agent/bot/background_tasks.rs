@@ -121,6 +121,10 @@ impl Actor {
         if self.turn.is_some() || self.awaits_background().await {
             return;
         }
+        // The bot's own chat may be free for the rebase now (queued here, started on the actor's next tick).
+        if !self.cfg.is_thread() {
+            self.check_rebase(analytics::RebaseCause::BackgroundEnd).await;
+        }
         // The agent hears nothing of a stop, or of work it lost track of, so no turn of its own follows: the thread is
         // asked for its report now. Otherwise the agent begins a turn by itself about what the work said, whose end is
         // the report; if it doesn't within `own_turn_wait`, the host asks (`tend_background`).

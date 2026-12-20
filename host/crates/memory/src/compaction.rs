@@ -2,7 +2,7 @@
 //!
 //! The harness writes the summary, because it knows the work; the caller decides when, because it knows how full the
 //! context is, whether the user is around and whether the prompt cache is still warm. The caller reports what it
-//! sees into a [`Conversation`] and asks [`at_turn_end`], [`while_idle`] and [`rollover_due`], with the user's
+//! sees into a [`Conversation`] and asks [`at_turn_end`], [`rebase_due`] and [`rollover_due`], with the user's
 //! [`Threshold`] for it.
 
 mod threshold;
@@ -16,12 +16,14 @@ const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 const DAY_MS: i64 = 24 * HOUR_MS;
 
-/// Idle compaction and rollover only pay for themselves past this much context.
+/// A rebase for its size, and a rollover, only pay for themselves past this much context.
 const LARGE: u64 = 100_000;
-/// How long before a one-hour cache expires an idle conversation is compacted.
+/// How long before its cache may expire a conversation is rebased.
 const BEFORE_EXPIRY_MS: i64 = 5 * MINUTE_MS;
-/// A cache kept less than this expires before an idle compaction pays off.
+/// A cache kept less than this expires before a rebase ahead of it pays off: only its cold side counts.
 const WORTH_COMPACTING_MS: i64 = 30 * MINUTE_MS;
+/// The longest a cache's lower bound puts off a rebase: a longer one is read as this.
+const LONGEST_WAIT_MS: i64 = HOUR_MS;
 /// Away this long with this many compactions behind it, a conversation is summaries of summaries.
 const AWAY_MS: i64 = 8 * HOUR_MS;
 const AWAY_COMPACTIONS: u32 = 3;
@@ -50,8 +52,10 @@ pub struct Conversation {
     pub host_compactions: Vec<i64>,
     /// Context in use at the first report after the last compaction.
     pub after: Option<u64>,
-    /// The caller compacted it while idle since its last turn.
-    pub idle_compacted: bool,
+    /// A rebase was tried (or found held) since the last input that could change its outcome (a turn, a warm patch,
+    /// a message): the check doesn't run it, nor report it held, again on the same inputs.
+    pub rebase_tried: bool,
+    pub rebase_held: bool,
     /// The user chose to carry on over a rollover since its last turn.
     pub rollover_declined: bool,
 }
@@ -92,12 +96,19 @@ impl Conversation {
     pub fn turn_ended(&mut self, now: i64) {
         self.last_turn = now;
         self.turns_since += 1;
-        self.idle_compacted = false;
+        self.new_input();
         self.rollover_declined = false;
     }
 
+    /// Something the rebase's outcome depends on changed (a warm patch was added, a message came): the check may run
+    /// it, or report it held, once more.
+    pub fn new_input(&mut self) {
+        self.rebase_tried = false;
+        self.rebase_held = false;
+    }
+
     /// The agent summarized its context; `by_host` when the caller asked it to.
-    pub fn compacted(&mut self, by_host: bool, idle: bool, now: i64) {
+    pub fn compacted(&mut self, by_host: bool, now: i64) {
         self.compactions += 1;
         self.turns_since = 0;
         self.used = 0;
@@ -106,7 +117,6 @@ impl Conversation {
             self.host_compactions.retain(|at| now - at < DAY_MS);
             self.host_compactions.push(now);
         }
-        self.idle_compacted |= idle;
     }
 
     /// The context use past which idle compaction and a cold rollover pay off. With a size the user chose, never short
@@ -143,36 +153,86 @@ pub fn at_turn_end(c: &Conversation, at: Threshold, now: i64) -> Decision {
     }
 }
 
-/// Whether the caller compacts a conversation while it sits idle, before its cache goes cold: the bot's own switch,
-/// apart from the [`Threshold`] that decides the end of a turn.
+/// Whether the caller rebases a conversation by itself, at rest, before its cache expires or once it is gone: the
+/// bot's own switch (*Compact while idle*), apart from the [`Threshold`] that decides the end of a turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IdleCompaction {
     On,
     Off,
 }
 
-/// While nothing runs: compact a large conversation just before its cache certainly still there may expire (its
-/// lower bound), which is cheaper than reading it cold when the user returns. A cache kept less than half an hour
-/// expires before this pays off.
-pub fn while_idle(c: &Conversation, at: Threshold, idle: IdleCompaction, ttl: CacheTtl, now: i64) -> Decision {
-    let due = idle_compaction_ahead(c, at, idle, ttl, now) && now - c.last_turn >= ttl.warm_for - BEFORE_EXPIRY_MS;
-    if due { Decision::Compact } else { Decision::Keep }
+/// The cache a rebase runs on: still there (before its expiry), or gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cache {
+    Warm,
+    Cold,
 }
 
-/// Whether [`while_idle`] will still compact this conversation before its cache expires, if nothing else runs first:
-/// an agent that would stop sooner waits for it, so the compaction doesn't start it again.
-pub fn idle_compaction_ahead(c: &Conversation, at: Threshold, idle: IdleCompaction, ttl: CacheTtl, now: i64) -> bool {
-    if idle == IdleCompaction::Off {
-        return false;
+impl Cache {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Warm => "warm",
+            Self::Cold => "cold",
+        }
     }
-    // Auto leaves the end of a turn to the harness, but a large context still compacts before its cache goes cold.
+}
+
+/// Whether the rebase condition can ever hold for a conversation with this switch and TTL: *Compact while idle* on,
+/// and a TTL that either says when the cache goes (`cold_after`) or keeps it long enough to compact before it ends
+/// (`warm_for` of half an hour or more). Where it can't, a change that would wait for the rebase applies now.
+pub fn can_rebase(idle: IdleCompaction, ttl: CacheTtl) -> bool {
+    idle == IdleCompaction::On && (ttl.cold_after.is_some() || ttl.warm_for >= WORTH_COMPACTING_MS)
+}
+
+/// Where a conversation's cache stands for the rebase: about to expire (past its lower bound, read at most an hour,
+/// less five minutes, for a cache kept at least half an hour), or already gone (past its upper bound). None while it
+/// is surely warm for a while yet, or nothing says when it goes (an unknown TTL never counts).
+pub fn rebase_cache(c: &Conversation, ttl: CacheTtl, now: i64) -> Option<Cache> {
+    if c.last_turn == 0 {
+        return None;
+    }
+    let away = now - c.last_turn;
+    if ttl.cold(away) {
+        return Some(Cache::Cold);
+    }
+    let ahead = ttl.warm_for >= WORTH_COMPACTING_MS && away >= ttl.warm_for.min(LONGEST_WAIT_MS) - BEFORE_EXPIRY_MS;
+    ahead.then_some(Cache::Warm)
+}
+
+/// Whether the conversation is large enough that a rebase pays for its size alone: past Early's 100k (Auto too), or
+/// the size the user set, and not when compacting again wouldn't help (the loop guard).
+pub fn rebase_for_size(c: &Conversation, at: Threshold, now: i64) -> bool {
     let at = if at == Threshold::Off { Threshold::Early } else { at };
     let (Some(trigger), Some(large)) = (at.trigger(c.size), c.large(at)) else { return false };
-    ttl.warm_for >= WORTH_COMPACTING_MS
-        && c.used >= large
-        && !c.idle_compacted
-        && ttl.warm(now - c.last_turn)
-        && c.thrashing(trigger, now).is_none()
+    c.used >= large && c.thrashing(trigger, now).is_none()
+}
+
+/// What the rebase condition finds: due on that cache, or not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Due {
+    pub cache: Cache,
+    /// Past the size alone would rebase it for ([`rebase_for_size`]).
+    pub size: bool,
+}
+
+/// The rebase condition, apart from whether the bot is at rest (the caller's): the bot's switch on, not tried on these
+/// inputs yet, something to fold (`folds`: a warm patch other than memory waits, or the context is large), and the
+/// cache about to expire or gone.
+pub fn rebase_due(
+    c: &Conversation,
+    at: Threshold,
+    idle: IdleCompaction,
+    folds: bool,
+    ttl: CacheTtl,
+    now: i64,
+) -> Option<Due> {
+    if idle == IdleCompaction::Off || c.rebase_tried {
+        return None;
+    }
+    let cache = rebase_cache(c, ttl, now)?;
+    let size = rebase_for_size(c, at, now);
+    (folds || size).then_some(Due { cache, size })
 }
 
 /// Whether the next message should start a new conversation from a handoff instead of carrying on: a large context
@@ -271,6 +331,19 @@ impl Handoff<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_switch_on_and_a_ttl_that_can_hold_the_condition_can_rebase() {
+        use crate::cache_ttl::Source;
+        let hour = CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Setting);
+        assert!(can_rebase(IdleCompaction::On, hour), "a known hour, the switch on");
+        assert!(!can_rebase(IdleCompaction::Off, hour), "the switch off");
+        assert!(!can_rebase(IdleCompaction::On, CacheTtl::unknown()), "nothing says when the cache goes");
+        let five = CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Setting);
+        assert!(can_rebase(IdleCompaction::On, five), "a five-minute cache still goes cold, and is rebased then");
+        let open = CacheTtl::between(CacheTtl::ONE_HOUR, None, Source::Default);
+        assert!(can_rebase(IdleCompaction::On, open), "an hour kept: rebased before it ends");
+    }
     use crate::cache_ttl::Source as TtlSource;
 
     const HOUR: CacheTtl = CacheTtl { warm_for: HOUR_MS, cold_after: Some(HOUR_MS), source: TtlSource::Usage };
@@ -298,7 +371,7 @@ mod tests {
     #[test]
     fn the_loop_guard_rolls_over_instead_of_compacting_again() {
         let mut c = full();
-        c.compacted(true, false, NOW);
+        c.compacted(true, NOW);
         c.usage(130_000, 1_000_000);
         for _ in 0..THRASH_TURNS {
             c.turn_ended(NOW);
@@ -311,7 +384,7 @@ mod tests {
         );
 
         let mut c = full();
-        c.compacted(true, false, NOW);
+        c.compacted(true, NOW);
         c.usage(20_000, 1_000_000);
         c.turn_ended(NOW);
         c.used = 210_000;
@@ -323,7 +396,7 @@ mod tests {
 
         let mut c = full();
         for hour in 0..3 {
-            c.compacted(true, false, NOW - hour * HOUR_MS);
+            c.compacted(true, NOW - hour * HOUR_MS);
         }
         c.usage(20_000, 1_000_000);
         c.turns_since = 9;
@@ -335,7 +408,7 @@ mod tests {
     #[test]
     fn the_first_report_after_a_compaction_is_what_it_left() {
         let mut c = full();
-        c.compacted(false, false, NOW);
+        c.compacted(false, NOW);
         assert_eq!(at_turn_end(&c, E, NOW), Decision::Keep, "not as full as before it");
         assert!(!rollover_due(&c, E, HOUR, NOW + 2 * HOUR_MS), "nor a large context gone cold");
         c.turn_ended(NOW);
@@ -344,46 +417,69 @@ mod tests {
         assert_eq!((c.after, c.used), (Some(59_000), 150_000), "though its own turn ended without one");
     }
 
+    const WARM: Option<Due> = Some(Due { cache: Cache::Warm, size: true });
+
     #[test]
-    fn idle_compaction_runs_just_before_a_one_hour_cache_expires() {
+    fn a_large_conversation_rebases_just_before_a_one_hour_cache_expires_or_once_it_is_gone() {
         let c = Conversation { used: 120_000, ..full() };
-        let at = |minutes: i64| while_idle(&c, E, ON, HOUR, NOW + minutes * MINUTE_MS);
-        assert_eq!(at(30), Decision::Keep);
-        assert_eq!(at(56), Decision::Compact);
-        assert_eq!(at(61), Decision::Keep, "already cold");
-        assert_eq!(while_idle(&c, E, ON, FIVE, NOW + 4 * MINUTE_MS), Decision::Keep);
+        let at = |minutes: i64| rebase_due(&c, E, ON, false, HOUR, NOW + minutes * MINUTE_MS);
+        assert_eq!(at(30), None);
+        assert_eq!(at(56), WARM);
+        assert_eq!(at(61), Some(Due { cache: Cache::Cold, size: true }), "a missed moment: the cold side");
         let small = Conversation { used: 60_000, ..c.clone() };
-        assert_eq!(while_idle(&small, E, ON, HOUR, NOW + 56 * MINUTE_MS), Decision::Keep);
-        let mut done = c;
-        done.compacted(true, true, NOW + 56 * MINUTE_MS);
-        assert_eq!(while_idle(&done, E, ON, HOUR, NOW + 57 * MINUTE_MS), Decision::Keep, "once");
+        assert_eq!(rebase_due(&small, E, ON, false, HOUR, NOW + 56 * MINUTE_MS), None, "nothing to fold");
+        let tried = Conversation { rebase_tried: true, ..c };
+        assert_eq!(rebase_due(&tried, E, ON, false, HOUR, NOW + 56 * MINUTE_MS), None, "not on the same inputs");
     }
 
     #[test]
-    fn an_idle_compaction_is_ahead_until_it_ran_or_the_cache_went_cold() {
-        let c = Conversation { used: 120_000, ..full() };
-        let ahead =
-            |c: &Conversation, life, minutes: i64| idle_compaction_ahead(c, E, ON, life, NOW + minutes * MINUTE_MS);
-        assert!(ahead(&c, HOUR, 10), "an agent stopping now waits for it");
-        assert!(!ahead(&c, HOUR, 61), "already cold");
-        assert!(!ahead(&c, FIVE, 1));
-        assert!(!ahead(&Conversation { used: 60_000, ..c.clone() }, HOUR, 10), "small");
-        let mut done = c;
-        done.compacted(true, true, NOW + 56 * MINUTE_MS);
-        assert!(!ahead(&done, HOUR, 57), "once");
+    fn a_waiting_patch_rebases_a_small_conversation_and_memory_alone_is_the_callers_to_leave_out() {
+        let small = Conversation { used: 30_000, ..full() };
+        let due = rebase_due(&small, E, ON, true, HOUR, NOW + 56 * MINUTE_MS);
+        assert_eq!(due, Some(Due { cache: Cache::Warm, size: false }));
+        assert_eq!(rebase_due(&small, E, ON, false, HOUR, NOW + 56 * MINUTE_MS), None);
     }
 
     #[test]
-    fn idle_compaction_follows_its_own_switch_under_auto_too() {
+    fn a_new_input_lets_a_tried_rebase_run_again() {
+        let mut c = Conversation { used: 120_000, rebase_tried: true, rebase_held: true, ..full() };
+        c.new_input();
+        assert!(!c.rebase_tried && !c.rebase_held);
+        c.rebase_tried = true;
+        c.turn_ended(NOW);
+        assert!(!c.rebase_tried, "a turn is a new input");
+    }
+
+    #[test]
+    fn the_rebase_follows_its_own_switch_under_auto_too() {
         let c = Conversation { used: 120_000, ..full() };
         let idle = NOW + 56 * MINUTE_MS;
-        assert_eq!(while_idle(&c, Threshold::Off, ON, HOUR, idle), Decision::Compact, "Auto, as Early");
+        assert_eq!(rebase_due(&c, Threshold::Off, ON, false, HOUR, idle), WARM, "Auto, as Early");
         let small = Conversation { used: 60_000, ..c.clone() };
-        assert_eq!(while_idle(&small, Threshold::Off, ON, HOUR, idle), Decision::Keep, "small");
+        assert_eq!(rebase_due(&small, Threshold::Off, ON, false, HOUR, idle), None, "small");
         for threshold in [Threshold::Off, E, Threshold::Tokens(60_000)] {
-            assert_eq!(while_idle(&c, threshold, IdleCompaction::Off, HOUR, idle), Decision::Keep);
-            assert!(!idle_compaction_ahead(&c, threshold, IdleCompaction::Off, HOUR, NOW), "{threshold:?}");
+            assert_eq!(rebase_due(&c, threshold, IdleCompaction::Off, true, HOUR, idle), None, "{threshold:?}");
         }
+    }
+
+    #[test]
+    fn a_five_minute_cache_rebases_only_once_cold_and_an_unknown_one_never() {
+        let c = Conversation { used: 30_000, ..full() };
+        assert_eq!(rebase_cache(&c, FIVE, NOW + 2 * MINUTE_MS), None, "not ahead: it expires before that pays off");
+        assert_eq!(rebase_cache(&c, FIVE, NOW + 6 * MINUTE_MS), Some(Cache::Cold));
+        assert_eq!(rebase_cache(&c, CacheTtl::unknown(), NOW + 30 * DAY_MS), None, "nothing says it went");
+        assert_eq!(rebase_cache(&Conversation::default(), HOUR, NOW), None, "no turn yet");
+    }
+
+    #[test]
+    fn a_long_lower_bound_is_read_as_an_hour_and_one_past_it_counts_as_ahead() {
+        let c = Conversation { used: 30_000, ..full() };
+        let codex = CacheTtl::between(30 * MINUTE_MS, Some(DAY_MS), TtlSource::Default);
+        assert_eq!(rebase_cache(&c, codex, NOW + 24 * MINUTE_MS), None);
+        assert_eq!(rebase_cache(&c, codex, NOW + 26 * MINUTE_MS), Some(Cache::Warm), "before its minimum ends");
+        assert_eq!(rebase_cache(&c, codex, NOW + 3 * HOUR_MS), Some(Cache::Warm), "past it, not yet surely gone");
+        let day = CacheTtl::between(DAY_MS, Some(DAY_MS), TtlSource::Observed);
+        assert_eq!(rebase_cache(&c, day, NOW + 56 * MINUTE_MS), Some(Cache::Warm), "read at most an hour");
     }
 
     #[test]
@@ -420,19 +516,19 @@ mod tests {
     }
 
     #[test]
-    fn a_size_of_the_users_own_keeps_idle_compaction_and_cold_rollovers_away_until_it() {
+    fn a_size_of_the_users_own_keeps_the_size_rebase_and_cold_rollovers_away_until_it() {
         let c = Conversation { used: 300_000, ..full() };
         let idle = NOW + 56 * MINUTE_MS;
         let cold = NOW + 61 * MINUTE_MS;
-        assert_eq!(while_idle(&c, E, ON, HOUR, idle), Decision::Compact);
+        assert!(rebase_for_size(&c, E, idle));
         assert!(rollover_due(&c, E, HOUR, cold));
         for threshold in [Threshold::Tokens(500_000), Threshold::NearLimit] {
-            assert_eq!(while_idle(&c, threshold, ON, HOUR, idle), Decision::Keep, "{threshold:?}");
+            assert!(!rebase_for_size(&c, threshold, idle), "{threshold:?}");
             assert!(!rollover_due(&c, threshold, HOUR, cold), "{threshold:?}");
         }
         assert!(!rollover_due(&c, Threshold::Off, HOUR, cold), "Auto never rolls over");
         let low = Threshold::Tokens(60_000);
-        assert_eq!(while_idle(&c, low, ON, HOUR, idle), Decision::Compact, "past 100k, as Early");
+        assert!(rebase_for_size(&c, low, idle), "past 100k, as Early");
         let summarized = Conversation { used: 30_000, compactions: 3, ..full() };
         let away = NOW + 9 * HOUR_MS;
         assert!(rollover_due(&summarized, Threshold::NearLimit, FIVE, away), "summaries of summaries");
@@ -440,13 +536,9 @@ mod tests {
     }
 
     #[test]
-    fn an_unbounded_cache_never_rolls_over_for_being_cold_and_a_short_one_is_never_compacted() {
+    fn an_unbounded_cache_never_rolls_over_for_being_cold() {
         let c = Conversation { used: 150_000, size: 200_000, last_turn: NOW, turns_since: 1, ..Default::default() };
         assert!(!rollover_due(&c, E, CacheTtl::unknown(), NOW + 30 * DAY_MS), "nothing says it went cold");
-        let codex = CacheTtl::between(30 * MINUTE_MS, Some(DAY_MS), TtlSource::Default);
-        assert_eq!(while_idle(&c, E, ON, codex, NOW + 26 * MINUTE_MS), Decision::Compact, "before its minimum ends");
-        let short = CacheTtl::between(20 * MINUTE_MS, None, TtlSource::Observed);
-        assert!(!idle_compaction_ahead(&c, E, ON, short, NOW + MINUTE_MS));
     }
 
     #[test]

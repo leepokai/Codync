@@ -8,7 +8,7 @@
 
 use super::Actor;
 use super::background_work::{background_work, what_holds};
-use crate::analytics::{IdleStop, IdleTimer, Retired};
+use crate::analytics::{IdleStop, IdleTimer, RebaseCause, Retired};
 use codync_mem::cache_ttl::CacheTtl;
 use serde_json::json;
 use std::collections::HashMap;
@@ -122,14 +122,17 @@ impl Actor {
     }
 
     /// Runs on the actor's tick: at most every [`CHECK_EVERY`], and only while the bot has nothing
-    /// running, queued or waiting on the user. A compaction due while idle goes first, and an agent with one still to
-    /// come waits for it past its idle stop, so the compaction doesn't start it again.
+    /// running, queued or waiting on the user. A rebase due goes first (`rebase::check_rebase`).
     pub(super) async fn release_idle(&mut self) {
         if self.idle_checked.elapsed() < check_every() || !self.at_rest() {
             return;
         }
         self.idle_checked = Instant::now();
         self.tend_idle();
+        // The rebase due while the bot rests goes first (the tick then starts it), its agent kept for it.
+        if self.queue.is_empty() {
+            self.check_rebase(RebaseCause::IdleTick).await;
+        }
         if !self.queue.is_empty() {
             return;
         }
@@ -139,7 +142,7 @@ impl Actor {
         }
         let after = self.idle_stop().after;
         let release = plan(&conn.loaded, conn.started, conn.sessions.close, conn.spent, after, Instant::now());
-        if release == Release::Nothing || (release == Release::Agent(Retired::Idle) && self.idle_compaction_ahead()) {
+        if release == Release::Nothing {
             return;
         }
         if background_work(&conn.acp).await {

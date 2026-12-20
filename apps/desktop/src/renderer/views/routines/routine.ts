@@ -29,6 +29,24 @@ export interface Routine {
   lastError?: string | null
   /** The folder its runs work in (each in a thread of its own); null or absent: the bot's own. */
   folder?: string | null
+  /** Its agent needs the user (a sign-in, an install): its scheduled runs wait until that agent works. */
+  needsSetup?: RoutineSetupNeed | null
+}
+
+/** What a routine waits for: `agent`'s id, its `name`, and what the user has to do. */
+export interface RoutineSetupNeed {
+  agent: string
+  name: string
+  setup: 'sign_in' | 'install'
+  since: number
+}
+
+/** A routine waiting for its agent: the line saying so, through `tr`; null when it isn't waiting. */
+export const waitingLine = (routine: Routine, tr: (text: string) => string) => {
+  const need = routine.needsSetup
+  if (!need) return null
+  const text = need.setup === 'install' ? 'Waiting for {agent} to be installed' : 'Waiting for {agent} sign-in'
+  return tr(text).replaceAll('{agent}', () => need.name)
 }
 
 export interface RoutineRun {

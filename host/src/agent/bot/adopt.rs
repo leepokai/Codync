@@ -339,7 +339,6 @@ impl Actor {
     pub(super) fn same_session_reply_starts(&self, inc: &Incoming) -> bool {
         let Incoming::Update(Update { session, event: Event::Task(task), .. }) = inc else { return false };
         matches!(task.change, TaskChange::Started { kind: TaskKind::Turn, .. })
-            && self.cfg.is_thread()
             && session.as_deref().is_some_and(|sid| !sid.is_empty() && Some(sid) == self.session_id.as_deref())
             && self.conn.as_ref().is_some_and(|conn| {
                 !conn.independent_turns.contains(&(session.clone(), task.id.clone()))
@@ -1658,17 +1657,23 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_buffered_reply_after_replay_supersedes_fallback() {
-        Box::pin(replayed_failure(false)).await;
+        Box::pin(replayed_failure(false, Some("owner"))).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_buffered_own_reply_in_the_bots_chat_is_separate_from_a_failed_reply() {
+        Box::pin(replayed_failure(false, None)).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn a_forced_stop_finishes_the_failed_reply_held_behind_live_updates() {
-        Box::pin(replayed_failure(true)).await;
+        Box::pin(replayed_failure(true, Some("owner"))).await;
     }
 
     #[cfg(unix)]
-    async fn replayed_failure(stop: bool) {
+    async fn replayed_failure(stop: bool, owner: Option<&str>) {
         use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::{bot, hub};
         use crate::store::Fallback;
@@ -1677,15 +1682,17 @@ mod tests {
         crate::agent::init_runtime();
         let dir = std::env::temp_dir().join(format!("ca-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
         let hub = hub();
-        let mut cfg = turbo_cfg("thread", &dir, Some("owner"), false);
+        let mut cfg = turbo_cfg("thread", &dir, owner, false);
         cfg.fallbacks.push(Fallback {
             backend: "codex".into(),
             command: Some(format!("python3 -X utf8 -u '{}'", dir.join("turbo_acp.py").display())),
             ..Fallback::default()
         });
-        hub.store.save_bot(&bot("owner", "Owner", &dir.to_string_lossy())).unwrap();
+        if let Some(owner) = owner {
+            hub.store.save_bot(&bot(owner, "Owner", &dir.to_string_lossy())).unwrap();
+            work::put_working_for_test(&hub.store, owner, &cfg.id);
+        }
         hub.store.save_bot(&cfg).unwrap();
-        work::put_working_for_test(&hub.store, "owner", &cfg.id);
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         actor.session_id = Some(SID.into());
@@ -1730,6 +1737,9 @@ mod tests {
             assert!(done_rx.try_recv().is_err(), "the stopped turn ended once");
         } else {
             assert_final_replies(&hub, &[SECOND_REPLY]);
+            if owner.is_none() {
+                assert_eq!(hub.runtime(&actor.cfg.id).status, BotStatus::Idle, "the successor ended successfully");
+            }
             actor.kill_agent().await;
         }
         let fell_back = hub.analytics.take_events().iter().any(|event| event["event"] == "agent_fell_back");

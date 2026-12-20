@@ -1,14 +1,18 @@
-//! What a thread's agent reports running apart from its turn ([`Event::Task`], `Background::Reported`): a command
+//! What an agent does between the host's prompts. A bot's own chat hears only of the turns its agent begins by itself
+//! (`Background::OwnTurns`), each a turn of the chat's, whose last message is the reply. The rest is a thread's:
+//! what its agent reports running apart from its turn ([`Event::Task`], `Background::Reported`): a command
 //! or a workflow it started in the background, a monitor. Its task waits on that work between turns, the list shows
 //! in the thread, and the turn the agent begins by itself once such work ends is a turn of the thread's, whose last
 //! message is the task's report when nothing else still runs.
 
+use super::cmd::HostTurn;
 use super::{Actor, Done, UnpreparedReopen, inflight};
 use crate::LockExt;
 use crate::analytics::{self, Event as Analytics};
 use crate::chat::team::Hold;
 use crate::chat::work::{self, PendingReport, SettleWhy};
 use crate::hub::{BackgroundKind, BackgroundOrigin, BackgroundTask, BotStatus, TrackedBackgroundTask};
+use crate::store::Lane;
 use codync_agent::acp::RpcError;
 use codync_agent::events::{Task, TaskChange, TaskEnd, TaskKind};
 use serde_json::json;
@@ -250,22 +254,27 @@ impl Actor {
             || self.held()
     }
 
-    /// The agent began a turn by itself (to answer what its background work said as it ended): while no turn of the
-    /// thread runs, it is one, so what it does shows and asks as a turn's does, and its end ends it as one.
+    /// A turn the agent began by itself joins the turn in its session, or starts one in the chat when idle.
+    /// Other sessions' replies keep the agent alive without becoming part of that turn.
     fn agent_turn_began(&mut self, id: String, session: Option<&str>) -> bool {
         let Some(conn) = &mut self.conn else { return false };
+        let in_chat = !self.cfg.is_thread();
+        let main = session.is_some() && session == self.session_id.as_deref();
         let expected = if self.turn.is_some() { &self.turn_session } else { &self.session_id };
         let key = (session.map(str::to_owned), id.clone());
         if conn.independent_turns.contains(&key) {
             return false;
         }
         let current = session.filter(|sid| {
-            self.cfg.is_thread()
+            (!in_chat || main)
                 && Some(*sid) == expected.as_deref()
                 && !matches!(&conn.unprepared_reopen, Some(UnpreparedReopen::Close(unprepared)) if unprepared.as_str() == *sid)
         });
         let Some(current) = current else {
             let added = conn.independent_turns.insert(key);
+            if in_chat {
+                self.own_turn_unshown(if main { "busy" } else { "other_session" });
+            }
             self.sync_independent_reply();
             return added;
         };
@@ -284,13 +293,19 @@ impl Actor {
         self.hold_turn();
         self.own_turn_unheld = self.hub.ceilings.holds(&self.cfg.id);
         self.side_turn_began("self");
+        if in_chat {
+            self.lane = Lane::main(&self.cfg.id);
+            self.host_turn = Some(HostTurn::Own);
+        } else {
+            *self.thread_turn.locked() = Some(Arc::new(()));
+        }
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
-        *self.thread_turn.locked() = Some(Arc::new(()));
         self.agent_turn = Some(AgentTurn::Own { session: current.to_owned(), id });
         self.turn_session = Some(current.to_owned());
         self.turn_text = None;
         self.turn_entries.clear();
+        self.turn_all_entries.clear();
         self.turn_call = None;
         self.reset_turn_state();
         self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
@@ -312,9 +327,18 @@ impl Actor {
             .as_deref()
             .filter(|bot| !work::thread_works(&self.hub.store, bot, &self.cfg.id))
             .map(|bot| work::thread_ended_by(&self.hub.store, bot, &self.cfg.id).unwrap_or_default());
-        let properties = json!({"agent": self.cfg.backend, "afterEnd": ended_by.is_some(), "endedBy": ended_by});
+        let chat = if in_chat { "bot" } else { "thread" };
+        let properties =
+            json!({"agent": self.cfg.backend, "chat": chat, "afterEnd": ended_by.is_some(), "endedBy": ended_by});
         analytics::capture(&self.hub, Analytics::ThreadAgentTurn, properties.as_object().cloned().unwrap_or_default());
         true
+    }
+
+    /// A turn the agent began by itself that the chat doesn't show: nothing of it reaches the user.
+    fn own_turn_unshown(&self, why: &str) {
+        tracing::warn!(bot = %self.cfg.id, why, "a turn the agent began by itself isn't shown");
+        let properties = json!({"agent": self.cfg.backend, "why": why});
+        analytics::capture(&self.hub, Analytics::OwnTurnUnshown, properties.as_object().cloned().unwrap_or_default());
     }
 
     /// The turn the agent began by itself ended: the thread's turn ends as a prompt's does (`turn_ended`), with how
@@ -861,7 +885,7 @@ mod tests {
                 .hub
                 .store
                 .insert_entry(
-                    &crate::store::Lane::main(THREAD),
+                    &Lane::main(THREAD),
                     crate::store::EntryKind::User,
                     1,
                     &json!({ "text": "I have another question", "status": "queued" }),

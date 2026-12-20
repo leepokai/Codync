@@ -27,6 +27,7 @@ pub mod reported;
 mod sandbox;
 mod session;
 mod side;
+mod skills;
 mod turns;
 
 pub use dream::{dream_failed, dream_ran, memory_edited, memory_imported, memory_tool, refusal as memory_refusal};
@@ -52,6 +53,7 @@ pub use remote_work::{
 pub use reported::track;
 pub use sandbox::{LockRestoreReason, app_thread_held_to_ask, sandbox_failed, sandbox_lock_restored, sandbox_started};
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
+pub use skills::agent_skill_unlisted;
 pub use turns::{
     Carried, CompactionFailure, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait, Rebase, RebaseCause, RebaseHeld,
     RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind, SessionStart, Steer, StepKind,

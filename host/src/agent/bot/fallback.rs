@@ -202,8 +202,8 @@ impl Actor {
         fallback::first_step(&self.hub.store, &self.base, now, |key| self.passed(key))
     }
 
-    /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked for the
-    /// report instead.
+    /// A turn the agent began by itself: no prompt of its own to send again, so a thread's next agent is asked for the
+    /// report instead. A bot's chat owes none: the turn ends as it failed.
     pub(super) fn relay_own_turn(&mut self) {
         self.relay.tried.clear();
         self.relay.failed.clear();
@@ -212,7 +212,11 @@ impl Actor {
         self.relay.held = None;
         self.relay.new_attempt();
         self.relay.line = None;
-        self.relay.attempt = Some(Attempt { lane: self.lane.clone(), entries: Vec::new(), text: own_turn_note() });
+        self.relay.attempt = self.cfg.is_thread().then(|| Attempt {
+            lane: self.lane.clone(),
+            entries: Vec::new(),
+            text: own_turn_note(),
+        });
     }
 
     /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.

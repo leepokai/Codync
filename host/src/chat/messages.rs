@@ -119,6 +119,15 @@ fn hand_on_again(hub: &Hub, e: &Entry) -> analytics::QueuedRestore {
 /// `skill_command_sent` for a user's message that names skills the bot (a group: any of its members) has on, or its
 /// agent's own skills later in the text (a warning too when one's file is gone).
 fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
+    if e.data["from"] != "host"
+        && !cfg.is_group()
+        && let Some(text) = e.data["text"].as_str()
+        && crate::agent::bot::opens_with_unlisted_skill(hub, cfg, text)
+    {
+        let agent = hub.running_agent(cfg);
+        tracing::warn!(bot = %cfg.id, agent, "the agent didn't list the skill a message opens with; sent as text");
+        analytics::agent_skill_unlisted(hub, &agent);
+    }
     if let Some(asked) = skill_usage(hub, cfg, &e.data) {
         if asked.agent_skills_missing > 0 {
             tracing::warn!(bot = %cfg.id, missing = asked.agent_skills_missing, "the agent's skill files are gone; sent as text");

@@ -84,7 +84,12 @@ def prompt(request, stop):
                 "sessionUpdate": "tool_call", "toolCallId": "act", "title": "Send the report",
                 "kind": "edit", "status": "completed"}}})
         log("failed", sid, text)
-        send({"id": request["id"], "error": {"code": -32000, "message": "transient fixture failure"}})
+        # Not ACP's -32000, which says the agent needs a sign-in.
+        send({"id": request["id"], "error": {"code": -32603, "message": "transient fixture failure"}})
+        return
+    if "SIGNED_OUT" in text and not pathlib.Path("signed-in").exists():
+        log("signed_out", sid, text)
+        send({"id": request["id"], "error": {"code": -32000, "message": "Authentication required"}})
         return
     saved = re.search(r"SAVE_PROGRESS\[([^]]+)\]", text)
     routine = re.search(r"save_progress with id (\S+) and", text)

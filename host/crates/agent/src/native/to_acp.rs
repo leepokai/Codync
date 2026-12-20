@@ -109,6 +109,9 @@ fn commands_update(commands: &[Command]) -> Value {
             if let Some(hint) = &c.hint {
                 v["input"] = json!({"hint": hint});
             }
+            if let Some(file) = &c.skill_file {
+                v["_meta"] = json!({"codync": {"skillFile": file}});
+            }
             v
         })
         .collect();

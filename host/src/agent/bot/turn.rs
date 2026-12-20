@@ -681,8 +681,9 @@ impl Actor {
         let stop_reason = reason.as_ref().map_or("error", StopReason::as_str).to_owned();
         match (&done, stop_reason.as_str()) {
             (Err(e), _) if !self.stop_requested => {
+                let asked = self.note_routine_setup(e);
                 let tail = self.exit_tail.take().filter(|t| !t.is_empty());
-                if !self.invite_folder_trust(e) && !self.invite_sign_in(e) {
+                if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
                     let detail = tail.map(|t| format!("\n\n{}", acp::truncate(&t, 1200))).unwrap_or_default();
                     self.failure_notice(e, &format!("The agent failed: {e}{detail}"), "error");
                 }
@@ -1069,7 +1070,7 @@ enum WaitingCard {
 /// What a turn's end is news of, by who started it: a message of the user's (or work it led to), else the host.
 const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
     match host_turn {
-        None | Some(HostTurn::Opening) => AlertSource::Reply,
+        None | Some(HostTurn::Opening | HostTurn::Own) => AlertSource::Reply,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
         Some(HostTurn::Watchdog) => AlertSource::Watchdog,
         Some(HostTurn::Conclusions { work: true }) => AlertSource::Report,

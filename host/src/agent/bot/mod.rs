@@ -351,6 +351,11 @@ impl Conn {
         self.locks.is_some()
     }
 
+    /// Whether its sandbox has locked paths it can't block writes to, which this process puts back.
+    fn puts_back(&self) -> bool {
+        self.locks.as_ref().is_some_and(|locks| !locks.is_empty())
+    }
+
     /// Notes what an agent taken over from the last host started under. One in the sandbox has nothing to put back: an
     /// agent with paths to put back is never handed over.
     fn took_over(&mut self, under: Option<String>) {

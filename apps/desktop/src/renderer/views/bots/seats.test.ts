@@ -52,6 +52,14 @@ test('an agent that is not installed says so', () => {
   assert.deepEqual(loginSeats({ backends: [agent('kiro', { available: false })], on: { backend: 'claude' }, tr, pick: () => {} }).map((s) => s.name), ['KIRO (not installed)'])
 })
 
+test("an installed agent that can't run says what it lacks, never that it isn't installed", () => {
+  const name = (rest: Partial<Backend>) => loginSeats({ backends: [agent('pi', { available: false, ...rest })], on: { backend: 'pi' }, tr, pick: () => {} })[0]?.name
+  assert.equal(name({ installed: true, curated: true, node: 'missing' }), 'PI (needs Node.js)')
+  assert.equal(name({ installed: true, curated: true, node: null }), "PI (can't run yet)")
+  assert.equal(name({ installed: false, curated: true, node: 'missing' }), 'PI (not installed)')
+  assert.equal(name({ installed: false, curated: false, node: 'missing' }), 'PI (needs Node.js)', 'Codync adds it by itself, once Node.js is there')
+})
+
 test("a seat names its login profile apart, and says on hover why it can't answer", () => {
   const seats = loginSeats({ backends: [claude], on: { backend: 'claude' }, tr, pick: () => {}, note: (l) => (l.loginProfile === 'w' ? 'Usage resets 3:00 PM' : null) })
   assert.deepEqual(seats.map((s) => [s.key, s.login, s.note]), [['claude/', undefined, undefined], ['claude/w', 'Work Team', 'Usage resets 3:00 PM']])

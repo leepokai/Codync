@@ -500,6 +500,26 @@ const thinkingModes = {
   },
 };
 
+/** #762: an npm registry build (Pi's pi-acp) starts from the folder the host installed it in on its first start, never
+ * through `npx`/`npm exec`, which asked the npm registry on every start. After the turn its bot's agent still runs. */
+const npmBuild = {
+  name: "npm-build",
+  agents: ["pi"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    completed(answer, await t.history(bot.id));
+    const table = await processTable();
+    const npx = table.filter((p) => /\bnpm exec\b.*pi-acp|[/\\]_npx[/\\].*pi-acp/u.test(p.command));
+    if (npx.length) throw new Error(`pi-acp runs through npx: ${npx.map((p) => p.command.slice(0, 200)).join("; ")}`);
+    const installed = /[/\\]agents[/\\]pi-acp[/\\][^/\\]+[/\\]node_modules[/\\]/u;
+    const runs = table.find((p) => installed.test(p.command));
+    if (!runs) throw new Error("no process runs pi-acp from <data>/agents/pi-acp/<version>/node_modules");
+    return `${runs.command.slice(0, 160)}; answered in ${answer.elapsedSeconds.toFixed(1)} s`;
+  },
+};
+
 /** Codex's own question (`request_user_input`) waits on a choice card; the option the user presses is what the model
  * gets back, never an answer Codync made up. */
 const question = {
@@ -695,5 +715,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, npmBuild, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

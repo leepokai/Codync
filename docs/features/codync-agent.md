@@ -541,6 +541,8 @@ The protocol, what the host leaves running and how the next host takes a turn ov
   renamed (`mcp_names.rs`).
 - **Registry-only agents** have no install command, sign-in command, sign-in check, accounts or usage reader: Codync
   installs their build and the user signs in.
+- **A package changed under the same version** (the registry's entry names another package, its version unchanged) is
+  installed again into the same folder, which an agent started from it may still be running from.
 - **uvx's cache isn't read**, so `install_info` can't say whether a uvx build is downloaded.
 - **Own memory** can be turned off for five agents only; Gemini CLI and Hermes Agent share one that can't be.
 - **A Python agent and a CIDR bypass**: a system bypass entry that is a range is passed on in `no_proxy`, which

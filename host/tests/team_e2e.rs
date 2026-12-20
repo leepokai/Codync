@@ -275,7 +275,7 @@ async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
 }
 
 #[tokio::test]
-async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt() {
+async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
     let host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.forking_bot("reviewer").await;
@@ -286,9 +286,28 @@ async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt
     host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
     host.wait_finished().await;
     assert_eq!(host.forked("reviewer"), ["session"], "the chat's own session");
+    // Append-only: the fork's instructions, tools and agent settings are its source's to the byte (another prefix
+    // reads none of the copied history from the prompt cache); only the id each server answers for is its own.
+    let sessions = host.fixture_log("reviewer", "sessions.jsonl");
+    let opened = |method: &str| sessions.iter().find(|r| r["method"] == method).expect(method)["params"].clone();
+    let (source, fork) = (opened("session/new"), opened("session/fork"));
+    assert_eq!(fork["_meta"], source["_meta"], "the fork's system prompt and agent settings");
+    let servers = |params: &Value| {
+        let mut servers = params["mcpServers"].clone();
+        for server in servers.as_array_mut().unwrap() {
+            let args = server["args"].as_array_mut().unwrap();
+            if let Some(at) = args.iter().position(|a| a == "--bot") {
+                args[at + 1] = json!("<bot>");
+            }
+        }
+        servers
+    };
+    assert_eq!(servers(&fork), servers(&source), "the fork's tools");
     let prompts = host.prompts("reviewer");
     let first = prompts.last().unwrap().as_str().unwrap();
     assert!(first.contains("began as a copy of your own chat"), "{first}");
+    assert!(first.contains("This is your chat in one group chat"), "where it now is, after the copy: {first}");
+    assert!(!first.contains("<bot_profile"), "the copied history holds the profile: {first}");
 
     // The next request goes on in that session: nothing is forked or said again.
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
@@ -304,12 +323,46 @@ async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt
     let again = host.prompts("reviewer");
     assert!(!again.last().unwrap().as_str().unwrap().contains("began as a copy"));
 
-    // A group's session starts new.
+    // A room's session is a fork of the bot's own chat too, knowing it: nothing of it is repeated each turn.
     let group = json!({"name": "Room", "kind": "group", "members": [reviewer]});
     let group = host.call("createBot", group).await["bot"]["id"].as_str().unwrap().to_owned();
     host.call("send", json!({"botId": group, "text": "hello room"})).await;
     host.wait_for(&group, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
-    assert_eq!(host.forked("reviewer").len(), 1);
+    assert_eq!(host.forked("reviewer"), ["session", "session"], "the chat's own session, again");
+    let room = host.prompts("reviewer");
+    let room = room.last().unwrap().as_str().unwrap();
+    assert!(room.contains("began as a copy of your own chat"), "{room}");
+    assert!(!room.contains("what we talked about"), "the chat isn't pasted into the room's turn: {room}");
+}
+
+/// The bot's tools changed since its own chat's session opened (it became the lead, whose `chat` lists `open_plan`), and
+/// that session keeps the ones it has while its cache may hold: a fork of it lists those too, each server answering for
+/// the fork's own chat.
+#[tokio::test]
+async fn a_fork_opens_with_the_servers_its_source_opened_with() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.forking_bot("reviewer").await;
+    host.call("setLead", json!({"botId": lead})).await;
+    host.call("send", json!({"botId": reviewer, "text": "what we talked about"})).await;
+    host.wait_for(&reviewer, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    host.call("setLead", json!({"botId": reviewer})).await;
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+    host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
+    host.wait_finished().await;
+
+    let sessions = host.fixture_log("reviewer", "sessions.jsonl");
+    let chat = |method: &str| {
+        let request = sessions.iter().find(|r| r["method"] == method).expect(method);
+        let servers = request["params"]["mcpServers"].as_array().unwrap();
+        let args = servers.iter().find(|s| s["name"] == "chat").expect("chat")["args"].as_array().unwrap();
+        let at = args.iter().position(|a| a == "--bot").expect("whose it is");
+        (args[at + 1].as_str().unwrap().to_owned(), args.iter().any(|a| a == "--lead"))
+    };
+    assert_eq!(chat("session/new"), (reviewer.clone(), false));
+    let (whose, lead_tools) = chat("session/fork");
+    assert!(!lead_tools, "the tools its source has");
+    assert_ne!(whose, reviewer, "answering for its own chat, never its source's");
 }
 
 #[tokio::test]

@@ -94,6 +94,12 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             market::unavailable::ran(str_arg(&b, "id")?);
             json!({})
         }
+        // A relay of the bot's chat recorded what a server lists; a sandboxed session reads it (`mcp::listed`).
+        "mcpListed" => {
+            crate::mcp::listed::record(&hub.store, &b)?;
+            json!({})
+        }
+        "mcpListing" => crate::mcp::listed::listing(&hub.store, &b)?,
         "connectorCall" => {
             market::requests::call(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, &b["arguments"]).await?
         }

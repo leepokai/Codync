@@ -58,17 +58,18 @@ test('a long title gives way to how the row stands, which stays beside it, a gap
 
     await page.locator('.work-capsule .work-capsule-open').click()
     const row = page.locator('.details-panel .work-row', { hasText: 'Read every file' })
-    await expect(row.locator('.work-row-line')).not.toBeEmpty()
+    // Not a longer word it shows for a moment as it starts, which the status's 60% of the line may cut.
+    await expect(row.locator('.work-row-line')).toHaveText('Thinking…')
     const box = await row.evaluate((el) => {
       const rect = (q: string) => el.querySelector(q)!.getBoundingClientRect()
       const line = el.querySelector('.work-row-line')!
       const [name, status] = [rect('.work-row-name'), rect('.work-row-line')]
-      return { gap: status.left - name.right, overlap: Math.min(name.bottom, status.bottom) - Math.max(name.top, status.top), width: status.width, truncated: line.scrollWidth > line.clientWidth }
+      return { gap: status.left - name.right, overlap: Math.min(name.bottom, status.bottom) - Math.max(name.top, status.top), width: status.width, text: line.textContent, truncated: line.scrollWidth > line.clientWidth }
     })
     expect(box.overlap).toBeGreaterThan(0)
     expect(box.gap).toBeGreaterThanOrEqual(7.5)
     expect(box.width).toBeGreaterThan(0)
-    expect(box.truncated).toBe(false)
+    expect(box.truncated, `"${box.text}" is cut short`).toBe(false)
   } finally {
     await cleanUp(page, botId)
     await browser.close()

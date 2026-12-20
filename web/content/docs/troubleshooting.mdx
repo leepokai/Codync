@@ -9,17 +9,13 @@ The desktop app says **The host isn't running**, with **Try again**, and a line 
 3. **Linux:** run `codync-host install` from a real login session (an SSH login, not `sudo su user`), and `sudo loginctl enable-linger "$USER"` so it keeps running after you log out. `journalctl --user -u codync-host -f` shows its log. See [Linux servers](/docs/linux-servers#install).
 4. **Windows:** security software may have stopped it or removed its startup entry. See [Windows and antivirus](/docs/windows-antivirus).
 
-## Codync still runs after I quit it
+## Quitting Codync stops it
 
-Quitting the Codync app closes the app, but the host keeps running in the background: your phone can still reach the computer, and your bots' routines (such as the lead bot's **Check in**, twice a day) keep running and use your agents. The host starts again when you log in to the computer, even if the app stays closed. A host whose app stays closed also never updates.
+**Quit Codync** (in the menu bar or tray menu, or ⌘Q / Ctrl+Q) stops all of Codync on that computer, the app and its host: your bots stop, routines (such as the lead bot's **Check in**) don't run, and your phone can't reach the computer until you open Codync again. Codync asks first. To keep everything running, close the window instead: Codync stays in the menu bar or tray.
 
-To stop it, run its `stop` command in a terminal. It starts again at your next login:
+After you restart or log in to the computer, Codync and its host start by themselves only when **Open at login** is on (in Settings, or the menu bar or tray's Settings). With it off, nothing of Codync runs until you open the app: your bots, routines and phone access wait for it. Turn it on to keep the computer reachable from your phone after a restart.
 
-- **Mac:** `/Applications/Codync.app/Contents/Resources/codync-host stop`
-- **Windows (PowerShell):** `& "$env:LOCALAPPDATA\Programs\codync-desktop\resources\codync-host.exe" stop`
-- **Linux:** `codync-host stop`
-
-To keep it from starting at login, run `uninstall` instead of `stop`. That removes only the background service: your bots, chats and pairings stay, and opening the Codync app sets the service up again. To stop one bot's routine instead, pause it in that bot's settings ([Routines](/docs/routines#test-pause-delete)).
+On Linux the app doesn't run the host: stop it with `codync-host stop`, or keep it from starting at login with `codync-host uninstall` (your bots, chats and pairings stay). To stop one bot's routine instead, pause it in that bot's settings ([Routines](/docs/routines#test-pause-delete)).
 
 ## The phone can't reach the computer
 
@@ -27,7 +23,7 @@ The computer's status shows next to its name above its bots, and at the top of i
 
 | Status | What it means | What to do |
 | --- | --- | --- |
-| **Offline** | The phone can't reach the computer's host. | Codync keeps trying on its own; to try again right away, tap the **Reconnect** button (the circular arrow) on the computer's heading. Check that the computer is on and the host runs (above). Away from its network, the phone needs the relay: the computer must be in your account with **Reach from anywhere** on. Otherwise use the same Wi-Fi or Tailscale. See [Remote access](/docs/remote-access#how-the-phone-picks-a-route). |
+| **Offline** | The phone can't reach the computer's host. | Codync keeps trying on its own; to try again right away, tap the **Reconnect** button (the circular arrow) on the computer's heading. Check that the computer is on and Codync is open on it: quitting Codync stops it ([above](#quitting-codync-stops-it)). Away from its network, the phone needs the relay: the computer must be in your account with **Reach from anywhere** on. Otherwise use the same Wi-Fi or Tailscale. See [Remote access](/docs/remote-access#how-the-phone-picks-a-route). |
 | **No access** | The computer no longer lets this phone in, for example after its access was revoked or the computer left the account. | Ask for access again, or pair again. See [Removing a device's access](/docs/remote-access#removing-a-devices-access). |
 | **Not paired** | This phone has no pairing with that computer. | Show a pairing code on the computer and scan it. See [Pairing](/docs/remote-access#pairing). |
 | **Needs update** | The phone app and the computer's Codync are too far apart in version. | See [the next section](#needs-update). |

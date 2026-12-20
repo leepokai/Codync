@@ -246,3 +246,41 @@ test("another build is replaced even when this app's host can't be read again ju
   await settle()
   assert.deepEqual(f.calls, [['install', '--port', '19222']])
 })
+
+for (const platform of ['darwin', 'win32']) {
+  test(`${platform}: the host starts at login only when the app opens at login`, async () => {
+    const f = hostUpdateFixture({ platform })
+    await f.host.refresh()
+    await settle()
+    assert.deepEqual(f.logins, ['off'], 'Open at login is off by default: nothing starts at login')
+    f.behavior.launchAtLogin = true
+    await f.host.syncLoginStart()
+    assert.deepEqual(f.logins, ['off', 'on'])
+  })
+}
+
+test('a host the app does not own keeps its own start at login', async () => {
+  for (const options of [{ platform: 'linux' }, { devPort: '19333' }, { installed: false }]) {
+    const f = hostUpdateFixture(options)
+    await f.host.syncLoginStart()
+    assert.deepEqual(f.logins, [], JSON.stringify(options))
+  }
+})
+
+test('a start at login that cannot be set is reported', async () => {
+  const f = hostUpdateFixture()
+  f.behavior.loginStatus = 1
+  const failed: boolean[] = []
+  f.host.on('loginStartFailed', (on) => failed.push(on))
+  await f.host.syncLoginStart()
+  assert.deepEqual(failed, [false])
+})
+
+test('after a full Quit stops the host, nothing starts it again before the app quits', async () => {
+  const f = hostUpdateFixture()
+  assert.equal(await f.host.quit(), true)
+  f.behavior.installed = false
+  await f.host.refresh()
+  await f.host.install()
+  assert.deepEqual(f.calls, [['quit']])
+})

@@ -15,6 +15,10 @@ pub enum Event {
     /// A desktop or terminal UI draft came back without some of its files (`reported::Reported`).
     DraftFilesRestoreFailed,
     HostStarted,
+    /// The desktop app's full Quit: carried out (stopping the host), canceled at its prompt, or its host wouldn't stop.
+    AppQuit,
+    /// The desktop app couldn't make the host's start at login follow its Open at login (`codync-host login`).
+    HostLoginStartFailed,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
     /// The relay stopped answering, or taking data, on a connection that looked open (`after`, `relay`).
@@ -739,6 +743,8 @@ impl Event {
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
             Self::HostStarted => "host_started",
+            Self::AppQuit => "app_quit",
+            Self::HostLoginStartFailed => "host_login_start_failed",
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::RelayConnectionDead => "relay_connection_dead",
             Self::HostLogRotated => "host_log_rotated",

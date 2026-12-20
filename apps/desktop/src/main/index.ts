@@ -37,6 +37,8 @@ import { holdPageMinimum } from './chat-minimum'
 import { reportHostInstallSlow, reportHostSetupFailure, track } from './analytics'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
+import { FullQuit } from './full-quit'
+import { confirmQuit } from './quit-prompt'
 import { activate, present, webPreferences } from './headless'
 import { resolvedLanguage } from '../shared/l10n'
 import { isWebLink } from '../shared/links'
@@ -71,9 +73,14 @@ const reportError = registerErrorReports(host, quitLifecycle)
 registerRendererRecovery(host)
 host.on('setupFailed', reportHostSetupFailure)
 host.on('installSlow', reportHostInstallSlow)
+host.on('loginStartFailed', (on: boolean) => void track(host, { event: 'host_login_start_failed', on }))
 const account = new AccountService()
 const updates = new Updates(host)
 updates.on('quitCanceled', () => quitLifecycle.cancelQuit())
+/** The menu bar or tray's labels, in the app's language once the tray is up. */
+let menuText = (text: string) => text
+const fullQuit = new FullQuit({ host, confirm: () => confirmQuit(menuText), track: (event) => track(host, event), quit: () => app.quit() })
+const requestQuit = () => void fullQuit.request()
 let chat: BrowserWindow | null = null
 let pairing: BrowserWindow | null = null
 const isMac = process.platform === 'darwin'
@@ -193,7 +200,7 @@ function registerIPC(tray: Tray) {
   ipcMain.handle('app:clipboardFiles', () => readClipboardFiles())
   ipcMain.on('app:traySummary', (_e, summary: TraySummary) => {
     tray.update(summary)
-    applyMenu(summary.language, send)
+    applyMenu(summary.language, send, requestQuit)
   })
   ipcMain.on('app:showWindow', () => {
     openChat()
@@ -206,7 +213,11 @@ function registerIPC(tray: Tray) {
     return visible
   })
   ipcMain.handle('app:launchAtLogin', () => launchAtLogin())
-  ipcMain.handle('app:setLaunchAtLogin', (_e, on: boolean) => setLaunchAtLogin(on))
+  ipcMain.handle('app:setLaunchAtLogin', (_e, on: boolean) => {
+    const set = setLaunchAtLogin(on)
+    void host.syncLoginStart()
+    return set
+  })
   ipcMain.handle('app:resetAllData', async () => {
     // Tell paired devices first: connected ones see "No access" at once, and the account drops
     // this computer instead of keeping an unreachable older copy of it.
@@ -266,7 +277,8 @@ if (yieldsToInstall()) {
     applyDockVisibility()
     updateLoginItem()
     const island = new Island({ url: rendererURL('island'), preload: join(__dirname, '../preload/index.js'), send, openApp: openChat, track: (event) => track(host, event), changed: () => tray.hostChanged() })
-    const tray = new Tray({ openChat, openPairing, send, host, updates, island })
+    const tray = new Tray({ openChat, openPairing, send, host, updates, island, quit: requestQuit })
+    menuText = (text) => tray.tr(text)
     updates.on('change', () => tray.hostChanged())
     updates.on('upToDate', () => send({ kind: 'upToDate' }))
     watchWakes()
@@ -287,7 +299,7 @@ if (yieldsToInstall()) {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'media' || permission === 'clipboard-sanitized-write'))
     account.register(() => BrowserWindow.getAllWindows())
     updates.register(() => BrowserWindow.getAllWindows())
-    applyMenu(resolvedLanguage('system', app.getLocale()), send)
+    applyMenu(resolvedLanguage('system', app.getLocale()), send, requestQuit)
     host.on('change', () => {
       const s = snapshot()
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('host:change', s)

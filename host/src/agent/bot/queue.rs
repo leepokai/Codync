@@ -749,6 +749,8 @@ impl Actor {
     }
 
     pub(super) fn start_failed(&mut self, e: &anyhow::Error) {
+        // A rebase's compaction that never started (the threshold's, or the user's `/compact`) ran nothing to finish.
+        self.rebase_dropped();
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
@@ -1675,6 +1677,27 @@ mod turbo_tests {
         assert!(fixture.actor.compacting.as_ref().is_some_and(|r| r.cause == RebaseCause::Manual));
         finish(&mut fixture, &done_tx, &mut done_rx).await;
         assert!(fixture.actor.conn.is_none(), "the user's compaction stops the agent too");
+    }
+
+    #[tokio::test]
+    async fn a_users_compact_that_cant_start_leaves_no_rebase_for_the_next_turn() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("rebase-start-failed");
+        let mut cfg = turbo_cfg("rebase-start-failed", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        lists_compact(&fixture.actor);
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        fixture.actor.kill_agent().await;
+        // The agent is gone from the computer, so the user's compaction can't start it.
+        std::fs::remove_file(dir.join("agy")).expect("remove the agent");
+
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: "/compact".into() });
+        fixture.actor.next_in_queue(&done_tx).await;
+        assert!(fixture.actor.turn.is_none(), "the compaction couldn't start");
+        assert!(fixture.actor.compacting.is_none(), "no compaction is pending for the next answer to finish");
     }
 
     #[tokio::test]

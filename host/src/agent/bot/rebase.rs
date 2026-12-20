@@ -122,7 +122,7 @@ impl Actor {
     async fn runs_detached(&self) -> bool {
         match &self.conn {
             _ if self.runs_in_background() => true,
-            Some(conn) => super::background_work::background_work(&conn.acp).await,
+            Some(conn) => super::background_work::holds_rebase(&conn.acp).await,
             None => false,
         }
     }
@@ -196,9 +196,6 @@ impl Actor {
         // A compaction has no messages to send again: nothing of an earlier turn is restored into it.
         self.forget_tried();
         if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx).await {
-            if let Some(rebase) = self.compacting.take() {
-                self.report_folded(&rebase, RebaseVia::Compact, RebaseOutcome::Failed);
-            }
             self.start_failed(&e);
         }
     }
@@ -305,7 +302,8 @@ impl Actor {
         rebase.size = rules::rebase_for_size(&self.conversation(&sid), self.threshold(), now_ms());
     }
 
-    /// A rebase's compaction that couldn't run (its session turned out new, with nothing to compact).
+    /// A rebase's compaction that couldn't run (its session turned out new, with nothing to compact, or the turn
+    /// couldn't start).
     pub(super) fn rebase_dropped(&mut self) {
         if let Some(rebase) = self.compacting.take() {
             self.report_folded(&rebase, RebaseVia::Compact, RebaseOutcome::Failed);

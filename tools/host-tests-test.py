@@ -58,6 +58,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ht.check(later_host, base) == 1, "a later host change needs its own run"
     back = commit("host/src/hub.rs", "fn a() {}")
     assert ht.check(back, base) == 0, "a host/ that passed before, even on another commit, needs no new run"
+    bumped = commit("host/Cargo.toml", '[package]\nname = "codync-host"\nversion = "2.0.0"\n')
+    record_point = commit("host/Cargo.toml", '[package]\nname = "codync-host"\nversion = "2.0.1"\n')
+    assert ht.check(record_point, bumped) == 0, "a version bump alone needs no host tests (tools/bump-version.py)"
+    dep = commit("host/Cargo.toml", '[package]\nname = "codync-host"\nversion = "2.0.1"\n[dependencies]\nx = "1"\n')
+    assert ht.check(dep, record_point) == 1, "a manifest change beyond its version does"
     assert ht.toplevel(pathlib.Path(tmp, "host")).resolve() == pathlib.Path(tmp).resolve(), \
         "the tested checkout is the one the command runs in, not the script's own"
 print("ok")

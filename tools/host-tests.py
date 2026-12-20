@@ -33,14 +33,28 @@ def git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
+# A line a version bump changes in a manifest or the lockfile (tools/bump-version.py): nothing to test.
+VERSION_LINE = re.compile(r'^[+-]version = "[^"]*"$')
+
+
 def changed(base, head=None):
-    """The host/ paths changed since the fork point: up to `head`, or HEAD with the uncommitted and untracked files."""
+    """The host/ paths changed since the fork point: up to `head`, or HEAD with the uncommitted and untracked files. A
+    Cargo.toml or Cargo.lock whose diff only bumps versions isn't one."""
     fork = git("merge-base", base, head or "HEAD").strip()
-    if head:
-        return [p for p in git("diff", "--name-only", fork, head, "--", "host").splitlines() if p]
-    paths = git("diff", "--name-only", fork, "--", "host").splitlines()
-    paths += git("ls-files", "--others", "--exclude-standard", "--", "host").splitlines()
-    return sorted({p for p in paths if p})
+    span = [fork, head] if head else [fork]
+    paths = git("diff", "--name-only", *span, "--", "host").splitlines()
+    if not head:
+        paths += git("ls-files", "--others", "--exclude-standard", "--", "host").splitlines()
+    return sorted({p for p in paths if p and not version_only(p, span)})
+
+
+def version_only(path, span):
+    """Whether the diff of a manifest or the lockfile changes only `version = "…"` lines."""
+    if pathlib.PurePosixPath(path).name not in ("Cargo.toml", "Cargo.lock"):
+        return False
+    lines = [l for l in git("diff", "-U0", *span, "--", path).splitlines()
+             if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+    return bool(lines) and all(VERSION_LINE.match(l) for l in lines)
 
 
 def crate(directory):

@@ -68,8 +68,8 @@ export const findChoices = (options: ModelChoice[], typed: string) => {
 
 /**
  * A catalog's models as a picker lists them (`options`): the agent's default first, under the id `''`, then the rest,
- * and `selection` itself where the list lacks it (before the first provider's heading, when there are some). `value` is the one `selection` shows as, `selected` that model, and
- * `modelOptions` its own settings.
+ * and `selection` itself where the list lacks it (before the first provider's heading, when there are some). `value` is
+ * the one `selection` shows as, `selected` that model, and `modelOptions` its own settings.
  */
 export function modelChoices(catalog: AgentModels | null, selection: string | null | undefined, tr: (text: string) => string) {
   const byDefault = agentDefault(catalog)
@@ -79,7 +79,11 @@ export function modelChoices(catalog: AgentModels | null, selection: string | nu
   const selected = catalog?.models.find((m) => m.id === (value || byDefault?.id || catalog.currentModelId))
   const modelOptions = value || catalog?.defaultModelOptions ? selected?.options ?? [] : []
   const plain = (id: string, name: string): ModelChoice => ({ id, name, label: name })
-  const options = [plain('', byDefault?.name ?? (current ? tr('Default · {name}').replaceAll('{name}', () => modelLabel(current)) : tr('Default'))), ...available.map((m): ModelChoice => ({ id: m.id, name: m.group?.model ?? m.name, label: modelLabel(m), provider: m.group?.name }))]
+  const defaultName = byDefault?.name ?? (current ? tr('Default · {name}').replaceAll('{name}', () => modelLabel(current)) : tr('Default'))
+  const options = [
+    plain('', defaultName),
+    ...available.map((m): ModelChoice => ({ id: m.id, name: m.group?.model ?? m.name, label: modelLabel(m), provider: m.group?.name })),
+  ]
   if (value && !available.some((m) => m.id === value)) options.splice(options.some((o) => o.provider) ? 1 : options.length, 0, plain(value, value))
   return { value, selected, modelOptions, options }
 }

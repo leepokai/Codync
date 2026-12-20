@@ -197,14 +197,14 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             <div className="model-picker-list" role="listbox" aria-label={tr('Model')}>
               {found.map((o, i) => (
                 <Fragment key={o.id}>
-                {o.provider && o.provider !== found[i - 1]?.provider ? <Text as="div" size="caption" tone="tertiary" truncate className="model-picker-provider">{o.provider}</Text> : null}
-                <button role="option" aria-label={o.provider ? `${o.name}, ${o.provider}` : undefined} aria-selected={o.id === value} className="model-picker-row" disabled={o.id !== value && isTaken(o.id)} title={o.id !== value && isTaken(o.id) ? tr('Already in this list') : undefined} onClick={() => choose(o.id)}>
-                  <AgentIcon registry={store.agentRegistry(backend)} size={14} />
-                  <Text size="callout" tone="text" truncate>{o.name}</Text>
-                  {o.id === value ? check : null}
-                  <span className="model-picker-space" />
-                  {i < 9 ? <kbd className="model-picker-kbd">{shortcut}{i + 1}</kbd> : null}
-                </button>
+                  {o.provider && o.provider !== found[i - 1]?.provider ? <Text as="div" size="caption" tone="tertiary" truncate className="model-picker-provider">{o.provider}</Text> : null}
+                  <button role="option" aria-label={o.provider ? `${o.name}, ${o.provider}` : undefined} aria-selected={o.id === value} className="model-picker-row" disabled={o.id !== value && isTaken(o.id)} title={o.id !== value && isTaken(o.id) ? tr('Already in this list') : undefined} onClick={() => choose(o.id)}>
+                    <AgentIcon registry={store.agentRegistry(backend)} size={14} />
+                    <Text size="callout" tone="text" truncate>{o.name}</Text>
+                    {o.id === value ? check : null}
+                    <span className="model-picker-space" />
+                    {i < 9 ? <kbd className="model-picker-kbd">{shortcut}{i + 1}</kbd> : null}
+                  </button>
                 </Fragment>
               ))}
               {custom ? (

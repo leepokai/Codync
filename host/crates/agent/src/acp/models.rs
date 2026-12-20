@@ -5,6 +5,7 @@
 use super::{Acp, text};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -17,10 +18,9 @@ const UNREAD: &str = "Couldn't load model settings: the agent took too long.";
 
 /// The catalog of `backend`'s models in `session` (a `session/new` answer), for an app's model settings:
 /// `{models: [{id, name, description, options, group?}], currentModelId, defaultModelOptions, fastMode, modes}`
-/// (`group`: [`group_by_provider`]). Settings
-/// that depend on the model are read by switching a session meant for this alone to each model in turn: never a
-/// session that does work. Models not reached within [`SETTINGS_BUDGET`] are listed without settings, each with
-/// `optionsUnread`, counted in `settingsUnread`.
+/// (`group`: [`group_by_provider`]). Settings that depend on the model are read by switching a session meant for this
+/// alone to each model in turn: never a session that does work. Models not reached within [`SETTINGS_BUDGET`] are
+/// listed without settings, each with `optionsUnread`, counted in `settingsUnread`.
 pub async fn catalog(acp: &Acp, session: &Value, backend: &str) -> Result<Value> {
     let options = if backend == "cursor" {
         acp.request("cursor/list_available_models", json!({})).await.unwrap_or_default()
@@ -176,48 +176,49 @@ fn model_catalog(session: &Value, options: &Value, backend: &str) -> Value {
 /// order, models under none come first, and a list with one provider has no groups. The provider is the group the
 /// agent lists the model under, or what `OpenCode` (and its fork Kilo) writes before the model in a flat list's names
 /// (`OpenRouter / GPT-5.4`). `name` stays as the agent gives it.
-fn group_by_provider(mut models: Vec<(Value, Option<String>)>, backend: &str) -> Vec<Value> {
+fn group_by_provider(models: Vec<(Value, Option<String>)>, backend: &str) -> Vec<Value> {
     let in_names = matches!(crate::backends::agent_id(backend), "opencode" | "kilo");
     let mut providers: Vec<String> = Vec::new();
-    for (model, provider) in &mut models {
-        let name = model["name"].as_str().unwrap_or_default().to_owned();
-        let (from_name, short) = match name.split_once(" / ").filter(|_| in_names && provider.is_none()) {
-            Some((provider, short)) => (Some(provider.trim().to_owned()), short.trim().to_owned()),
-            None => (None, name),
+    // Each model with its provider's place in `providers` and its name there.
+    let mut placed: Vec<(Value, Option<(usize, String)>)> = Vec::with_capacity(models.len());
+    for (model, provider) in models {
+        let name = model["name"].as_str().unwrap_or_default();
+        let (provider, short) = match name.split_once(" / ").filter(|_| in_names && provider.is_none()) {
+            Some((provider, short)) => (Some(provider.trim().to_owned()), short.trim()),
+            None => (provider, name),
         };
-        *provider = provider.take().or(from_name);
-        if let Some(provider) = provider {
-            model["group"] = json!({"name": provider, "model": short});
-            if !providers.contains(provider) {
-                providers.push(provider.clone());
-            }
-        }
+        let place = provider.map(|provider| {
+            let at = providers.iter().position(|p| *p == provider).unwrap_or_else(|| {
+                providers.push(provider);
+                providers.len() - 1
+            });
+            (at, short.to_owned())
+        });
+        placed.push((model, place));
     }
     if providers.len() < 2 {
-        return models
-            .into_iter()
-            .map(|(mut model, _)| {
-                model.as_object_mut().map(|m| m.remove("group"));
-                model
-            })
-            .collect();
+        return placed.into_iter().map(|(model, _)| model).collect();
     }
-    models.sort_by_key(|(_, provider)| provider.as_ref().and_then(|p| providers.iter().position(|q| q == p)));
-    let mut models: Vec<Value> = models.into_iter().map(|(model, _)| model).collect();
-    let shorts: Vec<Option<String>> = models.iter().map(|m| text(&m["group"]["model"])).collect();
-    for (model, short) in models.iter_mut().zip(&shorts) {
-        let Some(short) = short else { continue };
-        let shared = shorts.iter().flatten().filter(|s| *s == short).count() > 1;
-        let provider = text(&model["group"]["name"]).unwrap_or_default();
-        model["group"]["label"] = if shared { format!("{short} · {provider}").into() } else { short.as_str().into() };
+    placed.sort_by_key(|(_, place)| place.as_ref().map(|(at, _)| *at));
+    let mut uses: HashMap<String, usize> = HashMap::new();
+    for (_, short) in placed.iter().filter_map(|(_, place)| place.as_ref()) {
+        *uses.entry(short.clone()).or_default() += 1;
     }
-    models
+    let grouped = placed.into_iter().map(|(mut model, place)| {
+        if let Some((at, short)) = place {
+            let provider = &providers[at];
+            let label = if uses[&short] > 1 { format!("{short} · {provider}") } else { short.clone() };
+            model["group"] = json!({"name": provider, "model": short, "label": label});
+        }
+        model
+    });
+    grouped.collect()
 }
 
 /// How many providers a [`catalog`] lists its models under (0: it has no groups).
 pub fn provider_count(catalog: &Value) -> usize {
     let models = catalog["models"].as_array().into_iter().flatten();
-    models.filter_map(|m| m["group"]["name"].as_str()).collect::<std::collections::HashSet<_>>().len()
+    models.filter_map(|m| m["group"]["name"].as_str()).collect::<HashSet<_>>().len()
 }
 
 /// One model's options as `[{id, name, values: [{id, name}], default}]`, from Cursor's

@@ -125,8 +125,8 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                 }.filter { it.name.contains(query, ignoreCase = true) } else modelChoices.filter { it.matches(query) }.let { found ->
                     val headings = found.headings()
                     found.map { model ->
-                    val id = model.id.orEmpty()
-                    Choice(model.name, id == value, note = "Already in this list".takeIf { id != value && id in taken }, heading = headings[model.id]) { if (id != value) choose(id.ifEmpty { null }, emptyMap()); open(PickerStage.Settings) }
+                        val id = model.id.orEmpty()
+                        Choice(model.name, id == value, note = "Already in this list".takeIf { id != value && id in taken }, heading = headings[model.id]) { if (id != value) choose(id.ifEmpty { null }, emptyMap()); open(PickerStage.Settings) }
                     }
                 }
                 val scroll = rememberScrollState()
@@ -136,12 +136,12 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                     for (choice in choices) {
                         choice.heading?.let { ProviderHeading(it, Modifier.padding(horizontal = 6.dp)) }
                         Row(Modifier.fillMaxWidth().clickable(enabled = choice.note == null, onClick = choice.pick)
-                        .padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(choice.name, Modifier.weight(1f), style = Type.body, color = if (choice.note == null) Palette.text else Palette.secondary)
-                        choice.note?.let { Text(tr(it), Modifier.padding(end = 6.dp), style = Type.caption, color = Palette.secondary) }
-                        if (choice.suggested) Text(tr("Suggested"), Modifier.padding(end = 6.dp), style = Type.caption, color = Palette.secondary)
-                        if (choice.on) Symbol("checkmark", size = 12.dp, tint = Palette.text)
-                    }
+                            .padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(choice.name, Modifier.weight(1f), style = Type.body, color = if (choice.note == null) Palette.text else Palette.secondary)
+                            choice.note?.let { Text(tr(it), Modifier.padding(end = 6.dp), style = Type.caption, color = Palette.secondary) }
+                            if (choice.suggested) Text(tr("Suggested"), Modifier.padding(end = 6.dp), style = Type.caption, color = Palette.secondary)
+                            if (choice.on) Symbol("checkmark", size = 12.dp, tint = Palette.text)
+                        }
                     }
                     if (choices.isEmpty()) Text("No results", style = Type.caption, color = Palette.secondary)
                     if (stage == PickerStage.Agents && addsLogin != null) Row(Modifier.fillMaxWidth().clickable { adding = true }

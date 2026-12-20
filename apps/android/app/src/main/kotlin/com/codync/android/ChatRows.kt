@@ -198,12 +198,16 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             }
         } else Box(Modifier.padding(top = 10.dp)) {
             // In a group, the member whose agent failed.
-            val owner = state.bots.firstOrNull { it.id == (entry.data.text("author") ?: entry.botId) && it.kind != "group" }
+            val owner = noticeOwner(state.bots, entry.data.text("author") ?: entry.botId, chat)
             NoticeRow(entry, openSettings?.let { add -> owner?.let { { add(it) } } }, continuing = "continue:" + entry.id in state.busy,
                 resendCancel = ResendCancel(cancelResendKey(entry.botId) in state.busy) { store.cancelResend(entry.botId) }) { store.continueChain(entry) }
         }
     }
 }
+
+/** A thread's own id isn't in the bot list. Its settings belong to the parent chat. */
+internal fun noticeOwner(bots: List<Bot>, author: String, chat: Bot?): Bot? =
+    bots.firstOrNull { it.id == author && it.kind != "group" } ?: chat?.takeUnless { it.kind == "group" }
 
 /** What a connection request in the chat opens. */
 internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Unit, val install: (String, MarketConnector) -> Unit)

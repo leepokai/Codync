@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openPage, useEnglish, workAgent } from './sandbox.ts'
+import { api, attach, hostStore, openPage, sandbox, useEnglish, workAgent } from './sandbox.ts'
 
 useEnglish()
 
@@ -124,6 +126,46 @@ test("a thread that asks another bot is named over its question in the bots' con
     await expect(page.locator('.work-thread-source', { hasText: 'From another bot' })).toBeVisible()
   } finally {
     for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("two threads that ended days ago still open what they said to each other", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const [asker, asked] = [`Old asker ${stamp}`, `Old asked ${stamp}`]
+  let botId: string | undefined
+  try {
+    botId = await bypassBot(page, `Days ago e2e ${stamp}`)
+    const work = async () => (await api<{ bot: { work: { title: string; status: string }[] } }>(page, 'updateBot', { id: botId })).bot.work
+    const standing = async () => Object.fromEntries((await work()).map((t) => [t.title, t.status]))
+    await api(page, 'send', { botId, text: `ADD ${asked}|HOLD:old` })
+    await expect.poll(standing, { timeout: 20_000 }).toEqual({ [asked]: 'working' })
+    await api(page, 'send', { botId, text: `ADD ${asker}|PEERQ:${asked};` })
+    await expect.poll(standing, { timeout: 20_000 }).toEqual({ [asked]: 'working', [asker]: 'done' })
+    writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-old'), '')
+    await expect.poll(standing, { timeout: 20_000 }).toEqual({ [asked]: 'done', [asker]: 'done' })
+
+    // Two days on: the bot's work carries the last day's ended threads, the Threads list the older ones too.
+    hostStore((db) => {
+      const key = `work.${botId}`
+      const tasks = JSON.parse((db.prepare('SELECT v FROM kv WHERE k = ?').get(key) as { v: string }).v) as { endedAt: number }[]
+      for (const task of tasks) task.endedAt = Date.now() - 2 * 24 * 3_600_000
+      db.prepare('UPDATE kv SET v = ? WHERE k = ?').run(JSON.stringify(tasks), key)
+    })
+    expect(await work()).toEqual([])
+    // The app's on-device copy still has them as work: read the bots from the host again.
+    await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('codync-mirror-')).forEach((k) => localStorage.removeItem(k)))
+    await page.reload()
+    await expect(page.locator('.roster-row', { hasText: `Days ago e2e ${stamp}` })).toBeVisible()
+    await openPage(page, 'Threads')
+
+    await page.locator(`[data-thread-row="${asker}"]`).click({ timeout: 15_000 })
+    await page.locator('.conversation-capsule', { hasText: asked }).click({ timeout: 15_000 })
+    await expect(page.locator('.details-panel .side-chat .transcript')).toBeVisible()
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }
 })

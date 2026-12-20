@@ -533,6 +533,26 @@ const thinkingModes = {
   },
 };
 
+/** #762: an npm registry build (Pi's pi-acp) starts from the folder the host installed it in on its first start, never
+ * through `npx`/`npm exec`, which asked the npm registry on every start. After the turn its bot's agent still runs. */
+const npmBuild = {
+  name: "npm-build",
+  agents: ["pi"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    completed(answer, await t.history(bot.id));
+    const table = await processTable();
+    const npx = table.filter((p) => /\bnpm exec\b.*pi-acp|[/\\]_npx[/\\].*pi-acp/u.test(p.command));
+    if (npx.length) throw new Error(`pi-acp runs through npx: ${npx.map((p) => p.command.slice(0, 200)).join("; ")}`);
+    const installed = /[/\\]agents[/\\]pi-acp[/\\][^/\\]+[/\\]node_modules[/\\]/u;
+    const runs = table.find((p) => installed.test(p.command));
+    if (!runs) throw new Error("no process runs pi-acp from <data>/agents/pi-acp/<version>/node_modules");
+    return `${runs.command.slice(0, 160)}; answered in ${answer.elapsedSeconds.toFixed(1)} s`;
+  },
+};
+
 /** Pi with its own MCP support off (`-builtin:mcp`, also what an extension that replaces it does): the servers Codync
  * registers go nowhere, and the chat says so once instead of leaving the bot to find out (#1313). */
 const toolsMissing = {
@@ -947,6 +967,7 @@ export const SCENARIOS = [
   mode,
   thinkingModes,
   toolsMissing,
+  npmBuild,
   question,
   openingMode,
   compaction,

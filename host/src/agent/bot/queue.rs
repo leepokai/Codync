@@ -1381,6 +1381,83 @@ mod turbo_tests {
     }
 
     #[tokio::test]
+    async fn after_a_compaction_the_restart_waits_for_work_running_in_the_background() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("compacted-background");
+        let mut cfg = turbo_cfg("compacted-background", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (hub, id) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone());
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let lane = fixture.actor.lane.clone();
+        let build = crate::hub::BackgroundTask {
+            id: "build".into(),
+            kind: crate::hub::BackgroundKind::Shell,
+            name: "npm run dev".into(),
+            activity: None,
+            started_at: 0,
+        };
+        for (n, text) in ["first", "second", "third", "fourth"].into_iter().enumerate() {
+            // A dev server runs through the third turn and is done by the fourth.
+            match n {
+                2 => hub.set_runtime(&id, |r| r.background = vec![build.clone()]),
+                3 => hub.set_runtime(&id, |r| r.background.clear()),
+                _ => {}
+            }
+            fixture.actor.start_turn(lane.clone(), &[], text, false, &done_tx).await.expect("the turn starts");
+            let done = done_rx.recv().await.expect("the turn ends");
+            fixture.actor.turn_ended(done, &done_tx).await;
+            fixture.actor.turn_session = Some(SID.to_owned());
+            match n {
+                0 => fixture.actor.cfg.lead = true,
+                1 => fixture.actor.compacted("c1", None),
+                _ => {}
+            }
+        }
+        let log = wait_for_prompts(&fixture.log, 4, "compacted background").await;
+        let pids: Vec<u64> =
+            log.iter().filter(|c| c["method"] == "session/prompt").filter_map(|c| c["pid"].as_u64()).collect();
+        assert_eq!(pids.len(), 4, "{pids:?}");
+        assert_eq!(pids[2], pids[0], "the running dev server isn't stopped for the restart: {pids:?}");
+        assert_ne!(pids[3], pids[0], "it restarts once the work is done: {pids:?}");
+        let opens = opens(&log);
+        assert!(opens.last().is_some_and(|o| o.1.iter().any(|(_, args)| args.contains("--lead"))), "{opens:?}");
+    }
+
+    #[tokio::test]
+    async fn a_warm_reopen_after_a_server_went_away_opens_with_the_current_set_and_records_it() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("warm-reopen-gone");
+        let mut cfg = turbo_cfg("warm-reopen-gone", &dir, None, false);
+        cfg.mode = Some("default".into());
+        cfg.manage_team = true;
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let lane = fixture.actor.lane.clone();
+        for (n, text) in ["first", "second"].into_iter().enumerate() {
+            fixture.actor.start_turn(lane.clone(), &[], text, false, &done_tx).await.expect("the turn starts");
+            let done = done_rx.recv().await.expect("the turn ends");
+            fixture.actor.turn_ended(done, &done_tx).await;
+            if n == 0 {
+                // While the cache is warm a server it opened with goes away (as a paused connector does) and another
+                // one's arguments change; its agent stops at its idle stop.
+                fixture.actor.cfg.manage_team = false;
+                fixture.actor.cfg.lead = true;
+                fixture.actor.kill_agent().await;
+            }
+        }
+        let log = wait_for_prompts(&fixture.log, 2, "warm reopen, a server gone").await;
+        let opens = opens(&log);
+        assert_eq!(opens.len(), 2, "{opens:?}");
+        assert!(opens[0].1.iter().any(|(name, _)| name == "\"manage\""), "{opens:?}");
+        assert!(!opens[1].1.iter().any(|(name, _)| name == "\"manage\""), "{opens:?}");
+        assert!(opens[1].1.iter().any(|(_, args)| args.contains("--lead")), "the current set: {opens:?}");
+        let record = fixture.actor.hub.store.kv_get(&format!("context.servers.{}.{SID}", fixture.actor.cfg.id));
+        let record = record.expect("the record");
+        assert!(!record.contains("\"manage\"") && record.contains("--lead"), "it records what it sent: {record}");
+    }
+
+    #[tokio::test]
     async fn native_mode_changes_keep_the_same_process() {
         crate::agent::init_runtime();
         let dir = fixture_dir("native-modes");

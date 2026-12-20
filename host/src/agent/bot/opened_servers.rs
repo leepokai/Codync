@@ -109,9 +109,16 @@ pub(super) fn load(store: &Store, bot: &str, session: &str) -> Option<Vec<Opened
     store.kv_get(&key(bot, session)).and_then(|v| serde_json::from_str(&v).ok())
 }
 
+/// Whether every server a session `opened` with is still among `current`: else its tool list changes on a reopen
+/// whatever is sent, and it reopens with `current` as it is.
+pub(super) fn all_in(current: &Value, opened: &[Opened]) -> bool {
+    let current = current.as_array().map(Vec::as_slice).unwrap_or_default();
+    opened.iter().all(|o| current.iter().any(|s| s["name"].as_str() == Some(o.name.as_str())))
+}
+
 /// `current` (the servers as they are now, fresh ports and tokens) kept to the set a session `opened` with: only the
 /// servers it had, Codync's own with the arguments it had. A server it had that isn't in `current` stays out: a
-/// connector turned off, a server taken away, never comes back.
+/// connector turned off, a server taken away, never comes back ([`all_in`] sends `current` itself then).
 pub(super) fn keep(current: &mut Value, opened: &[Opened], exe: &str) {
     let Some(list) = current.as_array_mut() else { return };
     list.retain(|s| opened.iter().any(|o| s["name"].as_str() == Some(o.name.as_str())));

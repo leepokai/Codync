@@ -530,15 +530,17 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   model of the new tools itself, and the cached prefix stays), or once the session's cache is gone; on an agent that
   loads its tools upfront while the cache is warm, there is no restart: a `<warm_patch kind="connectors">` says the
   connector is on and its tools arrive after the conversation is next summarized: after any compaction, a session
-  whose servers differ from the current ones restarts into them before its next turn (`agent::bot::tools_change`,
-  `market::told`). A connection the bot asked for (`request_connection`) comes at once on every agent. An edit to a
+  whose servers differ from the current ones restarts into them before its next turn, or a turn after it while the
+  agent runs work in the background that a restart would end (`agent::bot::tools_change`, `market::told`). A
+  Composio app turned on restarts it at once on every agent: no warm patch lists apps. A connection the bot asked for (`request_connection`) comes at once on every agent. An edit to a
   connector the bot has on restarts that one too, once its turn ends, told the conversation so far ([connector
   credentials](connector-credentials.md)).
 - **Warm reopen.** An agent stopped while its session's cache still holds (its idle stop, a crash, a host restart)
   reopens the session with the MCP servers it opened with (`context.servers.<bot>.<session>`: each server's name and
   Codync's own arguments, never a port or token; ports and tokens filled in fresh, a project server's own command as
   its `.mcp.json` says now), not the set as it is now: a server added since waits, and one taken away never comes
-  back. A session whose cache is gone (its TTL's upper bound passed, [live TTL](../plans/cold-rebase.md#live-ttl)),
+  back. One whose tool list changes anyway, a server it opened with gone by then (a connector paused), opens with
+  the current set and records it. A session whose cache is gone (its TTL's upper bound passed, [live TTL](../plans/cold-rebase.md#live-ttl)),
   or a restart it is due for, opens with the current set; an unknown TTL counts as warm (`agent::bot::opened_servers`).
 - *New session* (`newSession`, from the bot's menu after a confirm, or `/new` sent alone in its chat with none,
   `via: "command"`; never a group's) cancels the running turn as Stop does (tasks that

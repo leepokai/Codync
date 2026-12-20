@@ -115,7 +115,8 @@ A warm reopen (the agent stopped by its idle stop while the cache still holds, w
 sends the server set the session opened with, not the current one: names, commands and arguments as recorded, with
 ports and tokens filled in fresh. Today it sends `mcp_servers()` as it is now, so any drift (a connector, `.mcp.json`
 edited on disk, a renamed clash) lands on the first warm reopen and costs a cache write on agents that load tools
-upfront.
+upfront. A server the session opened with that is gone by the reopen (a connector paused or turned off) changes its
+tool list whatever is sent, so that reopen sends the current set, which becomes its record.
 
 **Cold** means the [cache expiry](#live-ttl) has passed: now ≥ the session's last model call + `cold_after`. A cache
 already lost another way also counts as cold: a model switch, fast mode on or off, an agent upgrade. An unknown
@@ -468,7 +469,9 @@ One build, all of it, in pull requests into `dev`, each through [after-code-chan
    compaction of a session (Codync's or the agent's own) brings what waits: before its next turn, a session whose
    recorded server set differs from the current one restarts into the same session with the current set
    (`Actor::servers_after_compaction`, marked by `opened_servers::compacted`); the summary already rewrote the
-   history, so that reopen is cheap, and the recorded set becomes the current one. A connector turned on for an
+   history, so that reopen is cheap, and the recorded set becomes the current one; while the agent runs work in
+   the background (a dev server, a command), which a restart would end, it waits for a turn after that work is done
+   (`restart_when_free`). A connector turned on for an
    upfront agent while warm therefore says "its tools arrive after this conversation is next summarized", and they
    do. The rebase absorbs this step.
 5. **Rebase**: the one sequence (`context::rebase`: compact in the session as it opened, stop, start with the current

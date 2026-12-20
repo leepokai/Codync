@@ -195,8 +195,9 @@ impl Actor {
 
     /// After a compaction of session `slot` (`opened_servers::compacted`), whose summary already rewrote its history:
     /// when the servers it opened with differ from the current ones, the agent restarts into it with the current
-    /// set before this turn, so a server added while the cache was warm arrives now. An agent not running reopens
-    /// with them anyway.
+    /// set before this turn, so a server added while the cache was warm arrives now; while it runs work in the
+    /// background, which a restart would end, the restart waits for a turn after it (`restart_when_free`). An agent
+    /// not running reopens with them anyway.
     async fn servers_after_compaction(&mut self, slot: Option<&str>) {
         let Some(sid) = self.session_for(slot) else { return };
         let (store, bot) = (&self.hub.store, self.cfg.id.clone());
@@ -220,7 +221,7 @@ impl Actor {
         if opened_servers::of(&servers, &exe) != opened {
             tracing::info!(bot = %bot, "its servers changed since the session opened; restarting into it after its compaction");
             opened_servers::forget(store, &bot);
-            self.restart_before_turn = true;
+            self.restart_when_free = true;
         }
     }
 
@@ -386,7 +387,13 @@ impl Actor {
         // A reopen while the session's cache holds sends the servers it opened with; a restart it is due for (its
         // tools changed: `restart_before_turn`) sends them as they are now.
         let exe = opened_servers::own_exe();
-        let kept = if stale { None } else { self.kept_servers(slot) };
+        // A server it opened with that is gone now (a connector paused or turned off) changes its tool list anyway:
+        // the cache can't hold, so it opens with the current set, which its record then becomes.
+        let kept = if stale {
+            None
+        } else {
+            self.kept_servers(slot).filter(|opened| opened_servers::all_in(&servers, opened))
+        };
         if let Some(opened) = &kept {
             opened_servers::keep(&mut servers, opened, &exe);
         }

@@ -327,6 +327,11 @@ pub fn spawn_worker(port: u16, force: bool, target: Option<&str>) -> Result<()> 
     Ok(())
 }
 
+/// Whether an update is starting or installing now: its worker holds the lock, or was just scheduled.
+pub fn running() -> bool {
+    lock().is_err() || read::<State>("update-state.json").is_ok_and(|state| awaiting_worker(&state))
+}
+
 fn awaiting_worker(state: &State) -> bool {
     state.phase == "scheduled" && state.checked_at.is_some_and(|at| crate::store::now_ms().saturating_sub(at) < 60_000)
 }

@@ -101,6 +101,9 @@ pub enum SleepOutcome {
     Asleep,
     /// The cloud answered with an update to install instead.
     Update,
+    /// The cloud took it after the host declined the release it named again: this host's earlier try to install it
+    /// failed, so it sleeps instead of asking every few minutes.
+    Declined,
     /// Refused while a device is connected.
     InUse,
     /// Any other error.
@@ -112,6 +115,7 @@ pub fn cloud_sleep_asked(hub: &Hub, outcome: SleepOutcome, routine: bool) {
     let outcome = match outcome {
         SleepOutcome::Asleep => "asleep",
         SleepOutcome::Update => "update",
+        SleepOutcome::Declined => "declined",
         SleepOutcome::InUse => "in_use",
         SleepOutcome::Failed => "failed",
     };
@@ -418,6 +422,7 @@ mod tests {
         let sent = queued(|hub| {
             cloud_sleep_asked(hub, SleepOutcome::Asleep, true);
             cloud_sleep_asked(hub, SleepOutcome::Update, false);
+            cloud_sleep_asked(hub, SleepOutcome::Declined, false);
             cloud_sleep_asked(hub, SleepOutcome::InUse, false);
             cloud_sleep_asked(hub, SleepOutcome::Failed, true);
         });
@@ -427,6 +432,7 @@ mod tests {
             [
                 json!({"event": "cloud_sleep_asked", "outcome": "asleep", "routine": true}),
                 json!({"event": "cloud_sleep_asked", "outcome": "update", "routine": false}),
+                json!({"event": "cloud_sleep_asked", "outcome": "declined", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "in_use", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "failed", "routine": true}),
             ]

@@ -154,6 +154,10 @@ pub async fn sleep_loop(hub: Arc<Hub>) {
     let idle = idle_time();
     let started = Instant::now();
     let mut active = Instant::now();
+    // The release this process last asked the updater for. Still running here when the cloud names it again, that
+    // try failed: the next request declines it once, so the computer sleeps instead of asking every few minutes
+    // for weeks, and tries again after its next wake.
+    let mut tried: Option<String> = None;
     loop {
         tokio::time::sleep(TICK.min(idle / 2)).await;
         let (running, next) = hub.routines.sleep_window();
@@ -170,11 +174,27 @@ pub async fn sleep_loop(hub: Arc<Hub>) {
             continue;
         }
         let wake_at = next.map(|t| t - WAKE_EARLY_MS);
-        let answer = request(&hub, wake_at).await;
-        let outcome = sleep_outcome(&answer);
+        let mut answer = request(&hub, wake_at, None).await;
+        let mut outcome = sleep_outcome(&answer);
+        if let Ok(Some(order)) = &answer
+            && failed_before(
+                tried.as_deref(),
+                order,
+                tokio::task::spawn_blocking(update::running).await.unwrap_or(true),
+            )
+        {
+            tracing::warn!(version = order.version, "the cloud's update didn't install; sleeping without it this time");
+            tried = None;
+            answer = request(&hub, wake_at, Some(&order.version)).await;
+            outcome = match sleep_outcome(&answer) {
+                SleepOutcome::Asleep => SleepOutcome::Declined,
+                other => other,
+            };
+        }
         analytics::cloud_sleep_asked(&hub, outcome, wake_at.is_some());
         match answer {
             Ok(Some(order)) => {
+                tried = Some(order.version.clone());
                 update_to(&hub, order);
                 active = Instant::now();
             }
@@ -227,10 +247,12 @@ async fn state(hub: &Hub) -> Result<Option<String>> {
 
 /// `POST /v1/host/sleep`: the cloud refuses with `conflict` while a device is connected, and answers with an
 /// update to install instead when a newer release suits every device of the account.
-async fn request(hub: &Hub, wake_at: Option<i64>) -> Result<Option<UpdateOrder>> {
+/// `decline`: the release the cloud named last time, whose install failed here, so the cloud sleeps the computer
+/// instead of naming it again.
+async fn request(hub: &Hub, wake_at: Option<i64>, decline: Option<&str>) -> Result<Option<UpdateOrder>> {
     let base = cloud::codync_url(hub)?;
     let (_turn, analytics) = switch_turn(hub).await;
-    let body = sleep_body(wake_at, analytics);
+    let body = sleep_body(wake_at, analytics, decline);
     let v = cloud::call(hub, &base, Method::POST, "/v1/host/sleep", Some(&body)).await?;
     Ok(serde_json::from_value(v["update"].clone()).ok())
 }
@@ -247,8 +269,18 @@ async fn switch_turn(hub: &Hub) -> (tokio::sync::MutexGuard<'static, ()>, bool) 
 
 /// A sleep request also says the owner's analytics switch, `analytics`: the cloud reports this computer's wakes only
 /// while it is on (it hears a change at once too, `share_analytics`).
-fn sleep_body(wake_at: Option<i64>, analytics: bool) -> Value {
-    json!({ "wakeAt": wake_at, "analytics": analytics })
+fn sleep_body(wake_at: Option<i64>, analytics: bool, decline: Option<&str>) -> Value {
+    let mut body = json!({ "wakeAt": wake_at, "analytics": analytics });
+    if let Some(version) = decline {
+        body["declineUpdate"] = json!(version);
+    }
+    body
+}
+
+/// Whether the cloud named `order` again after this process asked the updater for it (`tried`) and no update is
+/// running now: the host still runs its old version, so that install failed.
+fn failed_before(tried: Option<&str>, order: &UpdateOrder, running: bool) -> bool {
+    tried == Some(order.version.as_str()) && !running
 }
 
 /// `POST /v1/host/analytics`: on a cloud computer, the cloud hears the owner's analytics switch as soon as it turns, so
@@ -307,8 +339,21 @@ mod tests {
 
     #[test]
     fn a_sleep_request_says_the_analytics_switch_as_the_cloud_reads_it() {
-        assert_eq!(sleep_body(Some(42), true), json!({"wakeAt": 42, "analytics": true}));
-        assert_eq!(sleep_body(None, false), json!({"wakeAt": null, "analytics": false}));
+        assert_eq!(sleep_body(Some(42), true, None), json!({"wakeAt": 42, "analytics": true}));
+        assert_eq!(sleep_body(None, false, None), json!({"wakeAt": null, "analytics": false}));
+    }
+
+    #[test]
+    fn a_release_that_failed_to_install_is_declined_once_so_the_computer_sleeps() {
+        let order = UpdateOrder { version: "2.64.3".into(), force: false };
+        assert!(failed_before(Some("2.64.3"), &order, false), "named again after a failed try");
+        assert!(!failed_before(Some("2.64.3"), &order, true), "the update is still running");
+        assert!(!failed_before(None, &order, false), "never tried in this process");
+        assert!(!failed_before(Some("2.64.0"), &order, false), "a newer release than the one that failed");
+        assert_eq!(
+            sleep_body(None, true, Some("2.64.3")),
+            json!({"wakeAt": null, "analytics": true, "declineUpdate": "2.64.3"})
+        );
     }
 
     #[test]
@@ -358,7 +403,7 @@ mod tests {
             hub.analytics.set_enabled(&hub.store, true).expect("on");
             if sleep_first {
                 let hub = Arc::clone(&hub);
-                tokio::spawn(async move { request(&hub, None).await });
+                tokio::spawn(async move { request(&hub, None, None).await });
             } else {
                 share_analytics(&hub);
             }

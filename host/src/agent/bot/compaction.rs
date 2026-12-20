@@ -229,8 +229,7 @@ impl Actor {
         let Some(sid) = self.turn_session.clone() else { return };
         // A thread's header shows how full its conversation is.
         if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid.as_str()) {
-            crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
-            crate::chat::insight::record_thread(&self.hub.store, &self.cfg.id, &sid, used, size);
+            crate::chat::insight::record_thread_use(&self.hub, &self.cfg.id, &sid, used, size);
         } else if !crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid.as_str()) {
             crate::chat::insight::record_bot(&self.hub, &self.cfg.id, &sid, used, size);
         }

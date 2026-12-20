@@ -82,7 +82,14 @@ pub fn record_bot(hub: &Hub, bot: &str, session: &str, used: u64, size: u64) {
     }
 }
 
-/// A thread's reading: series only; `context_use` already keeps the live pair.
+/// A thread's reading: series first, then the live pair `context_use` keeps. The series compares
+/// against that live pair, so this runs before the live pair is overwritten.
+pub fn record_thread_use(hub: &Hub, thread: &str, session: &str, used: u64, size: u64) {
+    record_thread(&hub.store, thread, session, used, size);
+    context_use::record(hub, thread, used, size);
+}
+
+/// A thread's occupancy series. Call before [`context_use::record`] overwrites the live pair.
 pub fn record_thread(store: &Store, thread: &str, session: &str, used: u64, size: u64) {
     if used == 0 || size == 0 {
         return;
@@ -482,6 +489,17 @@ mod tests {
         assert_eq!(bot_read(&hub.store, "b", Some("s2")), None, "another session");
         forget_bot(&hub, "b");
         assert_eq!(bot_wire(&hub.store, "b", Some("s1")), None);
+    }
+
+    #[test]
+    fn a_thread_keeps_occupancy_history_across_readings() {
+        let hub = hub();
+        record_thread_use(&hub, "thread-1", "s1", 100_000, 200_000);
+        record_thread_use(&hub, "thread-1", "s1", 176_000, 200_000);
+        let series = hub.store.occupancy_series("thread-1", "s1").unwrap();
+        assert!(!series.is_empty(), "the Context sheet needs the thread's series");
+        assert_eq!(series.last().unwrap()["used"], 176_000);
+        assert_eq!(context_use::read(&hub.store, "thread-1"), Some((176_000, 200_000)));
     }
 
     #[test]

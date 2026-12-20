@@ -1,12 +1,15 @@
 //! The official ACP agent registry (<https://agentclientprotocol.com/registry>):
 //! ~40 coding agents with a known-good way to launch each over ACP — an npm or
-//! uvx package, or a per-platform binary archive. An archive or an npm package is
-//! installed once, on first use, into its build folder and started from there.
+//! Python package, or a per-platform binary archive, each installed once, on first
+//! use, into its build folder and started from there.
 //!
 //! Registry JSON is untrusted input: ids, versions and commands become paths on
 //! disk, so they're checked before use.
 
 mod npm;
+#[cfg(test)]
+mod real;
+mod uv;
 
 use crate::LockExt;
 use crate::shell;
@@ -46,6 +49,8 @@ pub enum Launch {
     Download,
     /// An npm package (the registry's `npx` distribution), installed once with npm into `~/.codync/agents`.
     Npx,
+    /// A Python package (the registry's `uvx` distribution), installed once with `uv tool install` into
+    /// `~/.codync/agents`.
     Uvx,
 }
 
@@ -227,7 +232,7 @@ pub fn launch_kind(agent: &Value) -> Option<Launch> {
     if d["npx"].is_object() && on_path("npm") {
         return Some(Launch::Npx);
     }
-    if d["uvx"].is_object() && on_path("uvx") {
+    if d["uvx"].is_object() && on_path("uv") {
         return Some(Launch::Uvx);
     }
     None
@@ -304,8 +309,8 @@ impl Candidate {
         }
     }
 
-    /// Starting it downloads nothing first. A build that can't be told ([`downloaded`]: every uvx one) counts as not
-    /// here; one this computer can't run at all downloads nothing, and [`resolve`](Self::resolve) says what it needs.
+    /// Starting it downloads nothing first: a build counts once [`downloaded`]; one this computer can't run at all
+    /// downloads nothing, and [`resolve`](Self::resolve) says what it needs.
     pub async fn on_computer(&self) -> bool {
         match self {
             Self::Ready(_) => true,
@@ -342,33 +347,43 @@ pub async fn command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
             })
             .await?;
             let bin = npm::bin(&dir, spec).await.ok_or_else(|| anyhow!("{name} has no command to run"))?;
-            Ok(npm_cmd(npx, &bin))
+            Ok(installed_cmd(npx, &bin))
         }
-        Some(Launch::Uvx) => Ok(Cmd {
-            program: format!(
-                "{}uvx {}",
-                env_prefix(&d["uvx"]["env"]),
-                shell::quote(d["uvx"]["package"].as_str().unwrap_or_default())
-            ),
-            args: args_of(&d["uvx"]),
-        }),
+        Some(Launch::Uvx) => {
+            let uvx = &d["uvx"];
+            let spec = uvx["package"]
+                .as_str()
+                .and_then(uv::Spec::parse)
+                .ok_or_else(|| anyhow!("registry entry has a bad Python package"))?;
+            let mark = uvx["package"].as_str().unwrap_or_default();
+            let dir = install_build(agent, Launch::Uvx, mark, async |dir| {
+                progress(&format!("Downloading {name}…"));
+                uv::install(dir, spec).await
+            })
+            .await?;
+            let bin = uv::bin(&dir, spec).await.ok_or_else(|| anyhow!("{name} has no command to run"))?;
+            Ok(installed_cmd(uvx, &bin))
+        }
         None if needs_node(agent) => bail!("{name} needs Node.js on this computer: add it in Extensions"),
         None => bail!("{name} has no build for this computer (needs uv)"),
     }
 }
 
-/// Starts the npm launcher `bin` of an installed npm build.
-fn npm_cmd(npx: &Value, bin: &Path) -> Cmd {
-    Cmd { program: format!("{}{}", env_prefix(&npx["env"]), shell::quote(&bin.to_string_lossy())), args: args_of(npx) }
+/// Starts the command `bin` of an installed npm or Python build, as its registry `distribution` entry says.
+fn installed_cmd(entry: &Value, bin: &Path) -> Cmd {
+    Cmd {
+        program: format!("{}{}", env_prefix(&entry["env"]), shell::quote(&bin.to_string_lossy())),
+        args: args_of(entry),
+    }
 }
 
-/// Codync already has `agent`'s registry build on this computer: its archive unpacked, or its npm package installed.
-/// `None`: it isn't known (a uvx build, whose cache isn't read).
+/// Codync already has `agent`'s registry build on this computer: its archive unpacked, or its npm or Python package
+/// installed. `None`: this computer can't run it.
 pub(crate) async fn downloaded(agent: &Value) -> Option<bool> {
     let mark = match launch_kind(agent)? {
         Launch::Download => "",
         Launch::Npx => agent["distribution"]["npx"]["package"].as_str()?,
-        Launch::Uvx => return None,
+        Launch::Uvx => agent["distribution"]["uvx"]["package"].as_str()?,
     };
     let dir = build_dir(agent).ok()?;
     Some(installed(&dir, mark).await)
@@ -403,8 +418,12 @@ pub enum InstallError {
     NpmMissing,
     /// `npm install` failed.
     Npm,
+    /// uv couldn't be run.
+    UvMissing,
+    /// `uv tool install` failed.
+    Uv,
     Timeout,
-    /// The npm package installed has no command npx would run.
+    /// The package installed has no command npx or uvx would run.
     NoBin,
     /// The build folder couldn't be emptied or marked.
     Folder,
@@ -449,10 +468,32 @@ impl<T, E: Into<anyhow::Error>> Why<T> for std::result::Result<T, E> {
     }
 }
 
-/// The build in `dir` finished installing: its `.installed` holds `mark` (an npm build's package; empty for an
-/// archive). An install cut short has none, and a registry entry whose package changed under the same version another.
+/// The build in `dir` finished installing: its `.installed` holds `mark` (an npm or Python build's package; empty for
+/// an archive). An install cut short has none, and a registry entry whose package changed under the same version another.
 async fn installed(dir: &Path, mark: &str) -> bool {
     tokio::fs::read_to_string(dir.join(".installed")).await.is_ok_and(|m| m == mark)
+}
+
+/// Runs `command` (`npm install`, `uv tool install`, named `what`) in `dir` to its end, 20 minutes at most: the first
+/// Codex download took minutes. `error_line` picks what went wrong from its stderr; `why` is (it couldn't be run, it
+/// failed).
+async fn run_installer(
+    mut command: tokio::process::Command,
+    dir: &Path,
+    what: &str,
+    error_line: fn(&str) -> &str,
+    why: (InstallError, InstallError),
+) -> std::result::Result<(), Failed> {
+    let run = command.current_dir(dir).stdin(std::process::Stdio::null()).kill_on_drop(true).output();
+    match tokio::time::timeout(Duration::from_mins(20), run).await {
+        Ok(Ok(out)) if out.status.success() => Ok(()),
+        Ok(Ok(out)) => {
+            let error = error_line(&String::from_utf8_lossy(&out.stderr)).to_owned();
+            Err(Failed::new(why.1, anyhow!("{what} failed: {error}")))
+        }
+        Ok(Err(error)) => Err(Failed::new(why.0, anyhow::Error::new(error).context(format!("running {what}")))),
+        Err(_) => Err(Failed::new(InstallError::Timeout, anyhow!("{what} timed out"))),
+    }
 }
 
 /// The installs of one kind, one at a time: a sign-in check and a usage reading can start the same agent at once, and
@@ -461,7 +502,12 @@ async fn installed(dir: &Path, mark: &str) -> bool {
 fn install_lock(kind: Launch) -> &'static tokio::sync::Mutex<()> {
     static ARCHIVES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     static NPM: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    if kind == Launch::Npx { &NPM } else { &ARCHIVES }
+    static UV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    match kind {
+        Launch::Download => &ARCHIVES,
+        Launch::Npx => &NPM,
+        Launch::Uvx => &UV,
+    }
 }
 
 /// Installs `agent`'s build into [`build_dir`] unless it is there: `fill` puts it into the emptied folder, which is then
@@ -695,7 +741,7 @@ mod tests {
                 "env K=v '/home/a b/agents/x/1.0.0/node_modules/.bin/x' --acp 'a b'",
             )
         };
-        assert_eq!(npm_cmd(&npx, Path::new(bin)).acp(), expected);
+        assert_eq!(installed_cmd(&npx, Path::new(bin)).acp(), expected);
     }
 
     /// A stand-in `npm` on the search path: `install --prefix <dir> … -- <spec>` lays out `<spec>`'s package with one
@@ -755,6 +801,47 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         assert_eq!(changed, (3, "pi-acp@0.0.37".to_owned()), "a changed package is installed again");
         let offline = offline.expect_err("npm failed");
         assert!(offline.contains("npm install failed: npm error code ENOTFOUND"), "{offline}");
+    }
+
+    /// A Python build ran as `uvx <package>`, resolved again on every start, and never counted as on this computer. It
+    /// is installed once with `uv tool install` (its environment and commands in its build folder) and started from
+    /// there with the registry's args and env.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_python_build_is_installed_once_and_started_from_its_folder() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tools = std::env::temp_dir().join(format!("codync-uv-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tools).unwrap();
+        let script = r#"#!/bin/sh
+here=$(dirname "$0")
+echo "$*" >> "$here/runs"
+mkdir -p "$UV_TOOL_DIR/fast-agent-acp" "$UV_TOOL_BIN_DIR"
+printf '#!/bin/sh\n' > "$UV_TOOL_BIN_DIR/fast-agent-acp"
+chmod +x "$UV_TOOL_BIN_DIR/fast-agent-acp"
+"#;
+        std::fs::write(tools.join("uv"), script).unwrap();
+        std::fs::set_permissions(tools.join("uv"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _path = crate::backends::TestSearchPath::set(tools.clone());
+        let id = format!("test-{}", uuid::Uuid::new_v4());
+        let uvx =
+            json!({"package": "fast-agent-acp==0.10.66", "args": ["-x"], "env": {"FAST_AGENT_MODEL": "codexplan"}});
+        let agent = json!({"id": id, "name": "fast-agent", "version": "0.10.66", "distribution": {"uvx": uvx}});
+        let dir = crate::setup::get().data_dir.join("agents").join(&id).join("0.10.66");
+
+        let before = downloaded(&agent).await;
+        let first = command(&agent, |_| {}).await.unwrap();
+        let again = command(&agent, |_| {}).await.unwrap();
+        let after = downloaded(&agent).await;
+        let runs = std::fs::read_to_string(tools.join("runs")).unwrap_or_default();
+
+        STARTED_FROM.locked().retain(|p| !p.starts_with(dir.parent().unwrap()));
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        let _ = std::fs::remove_dir_all(&tools);
+        assert_eq!((before, after), (Some(false), Some(true)));
+        assert_eq!(runs, "tool install -- fast-agent-acp==0.10.66\n", "uv ran once");
+        let bin = shell::quote(&dir.join("bin/fast-agent-acp").to_string_lossy());
+        assert_eq!(first, Cmd { program: format!("env FAST_AGENT_MODEL=codexplan {bin}"), args: "-x".to_owned() });
+        assert_eq!(again, first);
     }
 
     #[test]

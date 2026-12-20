@@ -87,6 +87,13 @@ jobs:
           curl -fsSL https://hermes-agent.nousresearch.com/install.sh -o /tmp/hermes-install.sh && bash /tmp/hermes-install.sh < /dev/null
           curl -fsSL https://antigravity.google/cli/install.sh | bash
           for dir in "$HOME/.local/bin" "$HOME/.opencode/bin" "$HOME/.hermes/bin"; do echo "$dir" >> "$GITHUB_PATH"; done
+      # uv for the registry's Python agents (fast-agent, minion-code), which the step below installs as a host does.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # #762: the registry's npm and Python builds, installed once into the build folder and started from there, timed
+      # against the old `npx -y` / `uvx` start (both answer ACP `initialize`, no model asked).
+      - name: The registry's npm and Python builds start from their install
+        working-directory: host
+        run: cargo test -p codync-agent --lib -- --ignored --nocapture real_registry_builds_start_from_their_install
       - name: The scenarios on each new adapter
         working-directory: tools/agent-upstream
         # The inputs reach the shell as variables, never spliced into the script.

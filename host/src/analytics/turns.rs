@@ -890,7 +890,7 @@ pub fn agent_build_installed(hub: &Hub, installed: &Installed) {
     let kind = match installed.kind {
         Launch::Download => "download",
         Launch::Npx => "npm",
-        Launch::Uvx => "uvx",
+        Launch::Uvx => "uv",
     };
     let p = match installed.outcome {
         Ok(took) => json!({"agent": installed.agent, "kind": kind, "outcome": "installed", "seconds": took.as_secs()}),

@@ -684,6 +684,8 @@ async fn a_compacted_fork_hears_where_it_is_again_even_after_a_restart() {
             finals(host, &bot, &done["thread"]).await.iter().any(|f| f.starts_with(&reply)).then_some(())
         })
         .await;
+        // The reply shows before its turn is over: a host stopped in between sends the turn again, and the note with it.
+        task(host, &bot, "Docs", "done").await;
         let prompts = host.log(&bot, "prompts.jsonl");
         let prompt = prompts.iter().rev().filter_map(|p| p["text"].as_str()).find(|t| t.contains(words));
         prompt.expect("its prompt").contains("kind=\"forked_chat\"")

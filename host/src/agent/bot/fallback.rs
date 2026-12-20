@@ -781,8 +781,9 @@ impl Actor {
         }
         // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
         // The notice says so once it joins the wait (`wait_for_reset`): one a dead host left out of it says nothing.
-        let resend = self.resend_at().filter(|at| self.hold_until(*at));
-        if resend.is_none() && self.chain_back_at().is_some() {
+        let back_at = self.chain_back_at();
+        let resend = back_at.filter(|at| self.hold_until(*at));
+        if back_at.is_some() && resend.is_none() {
             crate::analytics::fallback_missed(&self.hub, &self.cfg.backend, crate::analytics::Missed::NotResent);
         }
         match fallback::reason::of(error) {

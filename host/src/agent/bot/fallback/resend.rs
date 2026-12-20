@@ -70,9 +70,14 @@ impl Actor {
     }
 
     /// Keeps the turn to go out again at `at` and clears its running mark, before its notice says so: a host that dies
-    /// now sends its messages again and doesn't resume it too. Whether it waits.
+    /// now sends its messages again and doesn't resume it too. Whether it waits: not with nothing to send again
+    /// ([`Self::to_resend`]).
     pub(super) fn hold_until(&self, at: i64) -> bool {
-        let held = fallback::resend::hold(&self.hub, &self.cfg.id, at, self.to_resend(), self.inflight_row(false));
+        let turn = self.to_resend();
+        if turn.is_empty() {
+            return false;
+        }
+        let held = fallback::resend::hold(&self.hub, &self.cfg.id, at, turn, self.inflight_row(false));
         if let Err(error) = &held {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't wait for a limit to reset");
         }

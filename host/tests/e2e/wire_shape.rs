@@ -9,7 +9,7 @@ const WIRE_SHAPE: &str = "tests/fixtures/wire-shape.json";
 const UPDATE_ENV: &str = "CODYNC_UPDATE_WIRE_SHAPE";
 /// Depends on the machine (installed harnesses, displays, addresses, local usage, what its sandbox can hold and whether
 /// the agent's own is on), not the code: a field's name, or its whole path.
-const MACHINE_DEPENDENT: [&str; 10] = [
+const MACHINE_DEPENDENT: [&str; 11] = [
     "backends",
     "screen",
     "urls",

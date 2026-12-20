@@ -57,7 +57,8 @@ pub(super) fn is_localhost(host: &str) -> bool {
 }
 
 /// Whether `host` (from [`host`]) is one `pattern` names: [`checked`]'s, or one of an agent's own
-/// (`codync_agent::network`), where a star may also stand for the start of a name (`*-x.example.com`).
+/// (`codync_agent::network`), where a star may also stand for a part of one name (`*-x.example.com`,
+/// `api.*.example.com`).
 pub(super) fn matches(pattern: &str, host: &str) -> bool {
     if let Some(domain) = pattern.strip_prefix("**.") {
         return host == domain || under(host, domain);
@@ -65,8 +66,11 @@ pub(super) fn matches(pattern: &str, host: &str) -> bool {
     if let Some(domain) = pattern.strip_prefix("*.") {
         return under(host, domain);
     }
-    match pattern.strip_prefix('*') {
-        Some(end) => host.strip_suffix(end).is_some_and(|start| !start.is_empty() && !start.contains('.')),
+    match pattern.split_once('*') {
+        Some((start, end)) => host
+            .strip_prefix(start)
+            .and_then(|rest| rest.strip_suffix(end))
+            .is_some_and(|part| !part.is_empty() && !part.contains('.')),
         None => host == pattern,
     }
 }
@@ -132,6 +136,13 @@ mod tests {
         assert!(matches("*-pa.googleapis.com", "eu-pa.googleapis.com"));
         assert!(!matches("*-pa.googleapis.com", "evil.x-pa.googleapis.com"));
         assert!(!matches("*-pa.googleapis.com", "-pa.googleapis.com"));
+        let bedrock = "bedrock-runtime.*.amazonaws.com";
+        assert!(matches(bedrock, "bedrock-runtime.us-east-1.amazonaws.com"));
+        for other in
+            ["evil.s3.amazonaws.com", "bedrock-runtime.evil.s3.amazonaws.com", "bedrock-runtime..amazonaws.com"]
+        {
+            assert!(!matches(bedrock, other), "{other}");
+        }
     }
 
     #[test]

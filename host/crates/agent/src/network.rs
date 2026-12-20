@@ -1,7 +1,8 @@
 //! Where an agent connects to work at all: its model and its sign-in, for an app that limits the network of the
 //! process it runs in. What isn't here only means the app asks its user, or refuses.
 //!
-//! Hosts are patterns: `example.com` that host, `*.example.com` its subdomains, `*-x.example.com` those ending so.
+//! Hosts are patterns: `example.com` that host, `*.example.com` its subdomains, and a star elsewhere a part of one name
+//! (`*-x.example.com`, `api.*.example.com`).
 
 use crate::user_config::{json_file, opencode_configs, var};
 use std::path::Path;
@@ -71,6 +72,19 @@ const OTHER_PROVIDERS: &[&str] = &[
     "api.minimaxi.com",
 ];
 
+/// Claude Code's on Amazon Bedrock, and the sign-ins of its AWS credentials. Never all of `amazonaws.com`: anyone can
+/// have a bucket or a server of their own there.
+const BEDROCK: &[&str] = &[
+    "bedrock.*.amazonaws.com",
+    "bedrock-runtime.*.amazonaws.com",
+    "bedrock-fips.*.amazonaws.com",
+    "bedrock-runtime-fips.*.amazonaws.com",
+    "sts.amazonaws.com",
+    "sts.*.amazonaws.com",
+    "oidc.*.amazonaws.com",
+    "portal.sso.*.amazonaws.com",
+];
+
 const SENTRY: &str = "*.sentry.io";
 
 /// The variables that name a model's endpoint, across agents.
@@ -104,7 +118,7 @@ pub fn reach(backend: &str, env: &[(String, String)]) -> Reach {
             telemetry.push("http-intake.logs.us5.datadoghq.com");
             let mut hosts = ANTHROPIC.to_vec();
             if set("CLAUDE_CODE_USE_BEDROCK") {
-                hosts.push("*.amazonaws.com");
+                hosts.extend(BEDROCK);
             }
             if set("CLAUDE_CODE_USE_VERTEX") {
                 hosts.extend(["*-aiplatform.googleapis.com", "aiplatform.googleapis.com", "oauth2.googleapis.com"]);
@@ -205,6 +219,14 @@ mod tests {
             [model_providers.x]\nname = \"no url\"\n";
         assert_eq!(codex_urls(text), ["http://10.0.0.2:8000/v1"]);
         assert_eq!(codex_urls("not = [toml"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn bedrock_is_its_own_hosts_never_all_of_amazon() {
+        let env = [("CLAUDE_CODE_USE_BEDROCK".to_owned(), "1".to_owned())];
+        let hosts = reach("claude", &env).hosts;
+        assert!(hosts.contains(&"bedrock-runtime.*.amazonaws.com") && hosts.contains(&"sts.*.amazonaws.com"));
+        assert!(!hosts.iter().any(|host| host.starts_with("*.")), "{hosts:?}");
     }
 
     #[test]

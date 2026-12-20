@@ -383,16 +383,16 @@ pub(crate) fn box_in(store: &Store, maker: &BotConfig, new: &mut BotConfig) -> R
         }
     }
     new.sandbox = setting;
-    if !matches!(own(store, new), None | Some(OwnSandbox::Off)) {
+    let in_its_own = |cfg: &BotConfig| !matches!(own(store, cfg), None | Some(OwnSandbox::Off));
+    if in_its_own(new) {
         bail!(
             "you run in the Codync sandbox, and {} would run in its own instead: create the bot on another agent, or ask \
              the user to",
             crate::agent::fallback::name(&new.backend)
         );
     }
-    let steps = new.fallbacks.clone();
-    for step in &steps {
-        if !matches!(own(store, &crate::agent::fallback::on(new, step)), None | Some(OwnSandbox::Off)) {
+    for step in &new.fallbacks {
+        if in_its_own(&crate::agent::fallback::on(new, step)) {
             bail!(
                 "you run in the Codync sandbox, and the fallback {} would run in its own instead: leave it out",
                 crate::agent::fallback::name(&step.backend)

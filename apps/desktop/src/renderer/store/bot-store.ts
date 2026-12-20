@@ -828,31 +828,30 @@ export class BotStore extends BotSync {
     void this.perform(op, true, () => show(before))
   }
 
+  private showSandbox(botId: string, sandbox: Bot['sandbox']) {
+    const current = this.bots.get(botId)
+    if (current) this.bots.set(botId, { ...current, sandbox })
+    this.changed()
+  }
+
   /** The bot's Sandbox setting, saved at once; the host refuses what can't be held, with the reason. */
   setBotSandbox(bot: Bot, change: SandboxChange) {
     const { writable: _, ...shown } = change
-    const show = (sandbox: Bot['sandbox']) => {
-      const current = this.bots.get(bot.id)
-      if (current) this.bots.set(bot.id, { ...current, sandbox })
-      this.changed()
-    }
     const before = bot.sandbox
     // Folders show once the host has checked them.
-    if (before) show({ ...before, ...shown, inEffect: before.inEffect === 'agent' ? 'agent' : change.hold ?? before.inEffect })
+    if (before) this.showSandbox(bot.id, { ...before, ...shown, inEffect: before.inEffect === 'agent' ? 'agent' : change.hold ?? before.inEffect })
     void this.perform(async (c) => {
       const res = await c.call<{ bot: Bot }>('setBotSandbox', { botId: bot.id, change })
       this.putHostBot(normalizeBot(res.bot))
       this.changed()
-    }, true, () => show(before))
+    }, true, () => this.showSandbox(bot.id, before))
   }
 
   /** The bot's sandbox as it is now: the agent's own settings change without the host knowing. */
   refreshBotSandbox(bot: Bot) {
     void this.perform(async (c) => {
       const res = await c.call<{ bot: Bot }>('botSandbox', { botId: bot.id })
-      const current = this.bots.get(bot.id)
-      if (current) this.bots.set(bot.id, { ...current, sandbox: normalizeBot(res.bot).sandbox })
-      this.changed()
+      this.showSandbox(bot.id, normalizeBot(res.bot).sandbox)
     })
   }
 

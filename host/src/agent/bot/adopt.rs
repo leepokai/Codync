@@ -216,7 +216,7 @@ impl Actor {
         } else if conn.acp.holds() {
             // A cloud computer's keeper grants end with this process.
             Some(Tie::Grants)
-        } else if self.cfg.plan || conn.locks.as_ref().is_some_and(|locks| !locks.is_empty()) {
+        } else if self.cfg.plan || conn.puts_back() {
             // What its sandbox can't block (Linux) is put back by this process.
             Some(Tie::Sandbox)
         } else if self.turn.is_some() {

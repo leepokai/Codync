@@ -5,14 +5,19 @@
 //! (`apps/desktop/e2e/real-agent-guard.ts`). CI's upstream agents check starts its hosts without it.
 
 use anyhow::{Error, anyhow};
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
 
 /// The file each refusal is noted in; unset or empty, nothing is refused.
 pub const VAR: &str = "CODYNC_REFUSE_REAL_AGENTS";
 
 fn note_file() -> Option<PathBuf> {
-    std::env::var_os(VAR).filter(|file| !file.is_empty()).map(PathBuf::from)
+    note_file_from(std::env::var_os(VAR))
+}
+
+fn note_file_from(value: Option<OsString>) -> Option<PathBuf> {
+    value.filter(|file| !file.is_empty()).map(PathBuf::from)
 }
 
 /// This host refuses every real agent's registry build and install.
@@ -24,10 +29,14 @@ pub fn refused() -> bool {
 /// Refuses `what` (`<agent id> registry build`, `<agent id> install`): notes it in [`VAR`]'s file and gives the
 /// error the caller returns.
 pub async fn refuse(agent: &str, what: &str) -> Error {
+    refuse_noting_in(note_file().as_deref(), agent, what).await
+}
+
+async fn refuse_noting_in(file: Option<&Path>, agent: &str, what: &str) -> Error {
     tracing::error!(agent, what, "refused a real agent: the e2e sandbox starts no real agent");
-    if let Some(file) = note_file() {
+    if let Some(file) = file {
         let noted = async {
-            let mut out = tokio::fs::OpenOptions::new().create(true).append(true).open(&file).await?;
+            let mut out = tokio::fs::OpenOptions::new().create(true).append(true).open(file).await?;
             out.write_all(format!("{agent}\t{what}\n").as_bytes()).await
         };
         if let Err(error) = noted.await {
@@ -44,18 +53,22 @@ pub async fn refuse(agent: &str, what: &str) -> Error {
 mod tests {
     use super::*;
 
+    // The variable is never set here: tests run in parallel in one process, and the crate's registry tests would
+    // see every registry build refused while it was.
+    #[test]
+    fn only_a_named_file_turns_the_refusal_on() {
+        assert_eq!(note_file_from(None), None);
+        assert_eq!(note_file_from(Some(OsString::new())), None);
+        assert_eq!(note_file_from(Some("/tmp/refused".into())), Some(PathBuf::from("/tmp/refused")));
+    }
+
     #[tokio::test]
     async fn a_refusal_is_noted_for_the_run_and_names_the_agent() {
         let file = std::env::temp_dir().join(format!("codync-refused-agents-{}", std::process::id()));
         let _ = std::fs::remove_file(&file);
-        // SAFETY: this test alone sets the variable, and removes it before it ends.
-        unsafe { std::env::set_var(VAR, &file) };
-        assert!(refused());
-        let error = refuse("kimi-code", "registry build").await;
-        unsafe { std::env::remove_var(VAR) };
+        let error = refuse_noting_in(Some(&file), "kimi-code", "registry build").await;
         assert!(format!("{error}").starts_with("kimi-code: registry build refused"));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "kimi-code\tregistry build\n");
-        assert!(!refused());
         std::fs::remove_file(&file).unwrap();
     }
 }

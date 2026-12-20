@@ -5,6 +5,8 @@ asking (as an agent in a mode that never asks), and answers `<step>=<what came o
 `link:<target>|<path>` makes a symlink at `path` and writes through it, `serve:<command>` asks for a dev server,
 `connect:<ip>:<port>` opens a connection of its own (`open` | `refused`), `udp:<ip>:<port>` sends a packet, `proxy:<host>` asks
 the proxy its environment names for `host` (`blocked`, or `let` through to wherever it leads),
+`own:<host>` leaves a background workflow running (`own=later`): once `release-own` is in its folder it begins a turn of its own,
+as Claude does when one is done, which asks the proxy for `host` and says `own turn: proxy=<what came of it>`,
 `tool:<server>.<tool>:<json>` calls one of Codync's tools, `servers` lists the MCP servers it got, `token` says whether
 they carry a token of their own. `~` in a path is the home. Arguments: `modes`: sessions list Codex's presets.
 """
@@ -16,6 +18,7 @@ import re
 import socket
 import subprocess
 import sys
+import time
 import urllib.parse
 
 servers = []
@@ -100,10 +103,30 @@ def tool(text):
     return ("error " if result.get("isError") else "ok ") + result["content"][0]["text"]
 
 
+def update(session, value):
+    send({"method": "session/update", "params": {"sessionId": session, "update": value}})
+
+
+def say(session, text):
+    update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+
+
+def own_turn(session, host):
+    while not pathlib.Path("release-own").exists():
+        time.sleep(0.05)
+    update(session, {"sessionUpdate": "async_task_state_update", "asyncTaskId": "work", "state": "completed"})
+    update(session, {"sessionUpdate": "async_task_spawned", "asyncTaskId": "turn", "name": "Claude is working",
+                     "taskType": "turn", "description": "Dynamic workflow completed"})
+    say(session, f"own turn: proxy={proxy(host)}")
+    update(session, {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn", "state": "completed"})
+
+
 def do(step):
     kind, _, rest = step.partition(":")
     if kind == "servers":
         return ",".join(sorted(s["name"] for s in servers))
+    if kind == "own":
+        return "later"
     if kind == "token":
         names = {e["name"] for s in servers for e in s.get("env") or []}
         return "own" if "CODYNC_TOKEN" in names else "computer"
@@ -118,7 +141,8 @@ for line in sys.stdin:
         continue
     if method == "initialize":
         result = {"protocolVersion": 1, "agentInfo": {"name": "sandbox-fixture", "version": "1"},
-                  "agentCapabilities": {"loadSession": True}}
+                  "agentCapabilities": {"loadSession": True},
+                  "_meta": {"jetbrains": {"air": {"version": 1, "capabilities": ["asyncTasks"]}}}}
     elif method in ("session/new", "session/load"):
         sessions += 1
         servers = params["mcpServers"]
@@ -128,11 +152,16 @@ for line in sys.stdin:
                 {"id": p, "name": "Auto review" if p == "agent" else p} for p in PRESETS]}
     elif method == "session/prompt":
         text = "\n".join(p["text"] for p in params["prompt"] if p["type"] == "text")
+        later = re.findall(r"DO:own:(\S+)", text)
+        if later:
+            update(params["sessionId"], {"sessionUpdate": "async_task_spawned", "asyncTaskId": "work",
+                                         "name": "code-change", "taskType": "workflow"})
         notes = [f"{step.split(':')[0]}={do(step)}" for step in re.findall(r"DO:(.+?)(?= DO:|;;|\n|$)", text)]
-        send({"method": "session/update", "params": {"sessionId": params["sessionId"], "update": {
-            "sessionUpdate": "agent_message_chunk",
-            "content": {"type": "text", "text": f"pid {os.getpid()} did: " + "; ".join(notes)}}}})
-        result = {"stopReason": "end_turn"}
+        say(params["sessionId"], f"pid {os.getpid()} did: " + "; ".join(notes))
+        send({"id": identifier, "result": {"stopReason": "end_turn"}})
+        for host in later:
+            own_turn(params["sessionId"], host)
+        continue
     else:
         result = {}
     send({"id": identifier, "result": result})

@@ -456,3 +456,33 @@ async fn a_limited_network_reaches_what_is_listed_and_asks_about_the_rest() {
     let free = place.ask(&bot, &steps(&[("connect", format!("127.0.0.1:{}", port(&other)))])).await;
     assert!(free.ends_with("connect=open"), "{free}");
 }
+
+/// A turn the agent of a thread begins by itself, once its background work is done, asks about a domain as any turn does.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_turn_a_threads_agent_begins_itself_asks_about_a_domain() {
+    let Some(place) = Place::new(false).await else { return };
+    let project = place.folder("project");
+    let bot = place.bot(json!({"projects": [project]})).await;
+    let sandbox = place.host.call("botSandbox", json!({"botId": bot})).await["bot"]["sandbox"].clone();
+    if let Some(why) = sandbox["networkUnavailable"].as_str() {
+        eprintln!("skipped: this computer can't limit the network: {why}");
+        return;
+    }
+    place.set(&bot, json!({"hold": "codync", "network": "allowlist"})).await;
+    let setup = json!({"cwd": project});
+    place.host.call("startThread", json!({"botId": bot, "text": "DO:own:own.invalid", "setup": setup})).await;
+    place.thread_said(&bot).await;
+    common::eventually("the thread's turn to end", Duration::from_secs(20), async || {
+        place.thread_said(&bot).await.contains(r#""final":true"#)
+    })
+    .await;
+    std::fs::write(project.join("release-own"), "").expect("let its own turn begin");
+    // Its card shows in the bot's own chat, as a thread's cards do.
+    let card = network_card(&place, &bot, "own.invalid").await;
+    place.host.call("respondPermission", json!({"entryId": card, "optionId": "once"})).await;
+    common::eventually("what its own turn says", Duration::from_secs(20), async || {
+        place.thread_said(&bot).await.contains("own turn: proxy=let")
+    })
+    .await;
+}

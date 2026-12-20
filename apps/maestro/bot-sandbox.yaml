@@ -64,11 +64,20 @@ onFlowComplete:
             - waitForAnimationToEnd
             - tapOn: "Add domain"
             - inputText: "registry.npmjs.org"
-            # On iOS typing hides the keyboard and the next touch brings it back, which moves the prompt: touch the field
-            # first, so the tap on Add lands.
-            - tapOn: "registry.npmjs.org"
-            - waitForAnimationToEnd
-            - tapOn: "Add"
+            # On iOS typing hides the keyboard and the next touch brings it back, lifting the prompt so that touch lands
+            # outside it and closes it: Return adds there.
+            - runFlow:
+                when:
+                  platform: iOS
+                commands:
+                  - pressKey: Enter
+            - runFlow:
+                when:
+                  platform: Android
+                commands:
+                  - tapOn: "registry.npmjs.org"
+                  - waitForAnimationToEnd
+                  - tapOn: "Add"
             - extendedWaitUntil:
                 notVisible: "Cancel"
                 timeout: 10000
@@ -77,9 +86,18 @@ onFlowComplete:
             # One the host won't take says why, and comes back to be corrected.
             - tapOn: "Add domain"
             - inputText: "not a domain"
-            - tapOn: "not a domain"
-            - waitForAnimationToEnd
-            - tapOn: "Add"
+            - runFlow:
+                when:
+                  platform: iOS
+                commands:
+                  - pressKey: Enter
+            - runFlow:
+                when:
+                  platform: Android
+                commands:
+                  - tapOn: "not a domain"
+                  - waitForAnimationToEnd
+                  - tapOn: "Add"
             - extendedWaitUntil:
                 visible: ".*isn't a domain.*"
                 timeout: 10000

@@ -106,6 +106,13 @@ impl Sandbox {
         self.network_checked()
     }
 
+    /// Whether a program started under `next` is held to something else than one started under this. A domain counts at
+    /// once: the proxy reads the list for each connection.
+    fn holds_otherwise(&self, next: &Self) -> bool {
+        let kept = |s: &Self| (s.hold == Hold::Codync).then(|| (s.writable.clone(), s.network, s.local_ports.clone()));
+        kept(self) != kept(next)
+    }
+
     /// Its domains and local ports as they are saved, its folders left as they are: a folder that is gone since it was
     /// added doesn't keep a domain from being taken off.
     fn network_checked(mut self) -> Result<Self> {
@@ -156,15 +163,18 @@ pub(crate) fn of(store: &Store, cfg: &BotConfig) -> Sandbox {
     }
 }
 
-/// Where `cfg`'s agent may connect to, and the local ports listed for it; none where nothing limits it. It limits
-/// everything that runs for a bot in Codync's sandbox, a plan thread, a side question and an app's thread too: any of
-/// them would be a way out for the rest.
-pub(crate) fn limited(store: &Store, cfg: &BotConfig) -> Option<(Network, Vec<u16>)> {
-    if held(store, cfg) != Held::Codync {
+/// Where `cfg`'s agent, started under `profile`, may connect to, and the local ports listed for it; none where nothing
+/// limits it. It limits everything that runs for a bot in Codync's sandbox, a plan thread, a side question and an
+/// app's thread too, on whatever agent they run: any of them would be a way out for the rest.
+pub(crate) fn limited(store: &Store, cfg: &BotConfig, profile: super::Profile) -> Option<(Network, Vec<u16>)> {
+    let setting = of(store, cfg);
+    if profile == super::Profile::Off || setting.hold != Hold::Codync || setting.network == Network::Open {
         return None;
     }
-    let setting = of(store, cfg);
-    (setting.network != Network::Open).then_some((setting.network, setting.local_ports))
+    // While the agent's own has taken the place of Codync's in the bot's chat, nothing there limits the bot either.
+    let codyncs = |cfg: &BotConfig| held(store, cfg) == Held::Codync;
+    let holds = codyncs(cfg) || store.bot(cfg.owner()).ok().flatten().is_some_and(|row| codyncs(&row.config));
+    holds.then_some((setting.network, setting.local_ports))
 }
 
 /// Why this computer can't limit the network, as clients show it.
@@ -398,11 +408,15 @@ pub(crate) struct Change {
     domains: Option<Vec<String>>,
     local_ports: Option<Vec<u16>>,
     isolate_apps: Option<bool>,
+    /// One domain more, whatever the list is by then: no client sends it ([`add_domain`]).
+    #[serde(skip)]
+    add_domain: Option<String>,
 }
 
 /// Saves `change` to bot `id`'s setting, for the user's own clients only. Blocking. Each running agent of the bot's
-/// starts again under it before its next turn (`Actor::ensure_session` compares what it started under).
-pub(crate) fn set(hub: &Hub, id: &str, change: Change) -> Result<Value> {
+/// starts again under it before its next turn (`Actor::ensure_session` compares what it started under), and its dev
+/// servers at once.
+pub(crate) fn set(hub: &Arc<Hub>, id: &str, change: Change) -> Result<Value> {
     let saved = {
         let _saving = hub.emit_lock.locked();
         let row = hub.store.bot(id)?.filter(|row| !row.deleted).context("unknown bot")?;
@@ -411,11 +425,12 @@ pub(crate) fn set(hub: &Hub, id: &str, change: Change) -> Result<Value> {
             bail!("only a bot has a Sandbox setting");
         }
         let before = cfg.sandbox.clone();
-        if change.writable.is_some() || change.domains.is_some() || change.local_ports.is_some() {
+        let domains = change.domains.is_some() || change.add_domain.is_some();
+        if change.writable.is_some() || domains || change.local_ports.is_some() {
             let (now, folders) = (cfg.sandbox, change.writable.is_some());
             let next = Sandbox {
                 writable: change.writable.unwrap_or(now.writable),
-                domains: change.domains.unwrap_or(now.domains),
+                domains: change.domains.unwrap_or(now.domains).into_iter().chain(change.add_domain).collect(),
                 local_ports: change.local_ports.unwrap_or(now.local_ports),
                 ..now
             };
@@ -446,6 +461,10 @@ pub(crate) fn set(hub: &Hub, id: &str, change: Change) -> Result<Value> {
     };
     let Some((before, cfg)) = saved else { return Ok(hub.bot_value(id).unwrap_or(Value::Null)) };
     crate::analytics::sandbox_setting_changed(hub, &cfg.backend, &before, &cfg.sandbox);
+    if before.holds_otherwise(&cfg.sandbox) && !hub.dev_servers.active(id).is_empty() {
+        let (hub, bot) = (hub.clone(), id.to_owned());
+        tokio::spawn(async move { crate::dev_servers::reenter_sandbox(&hub, &bot).await });
+    }
     // Its actor keeps its own copy of the bot.
     let _ = hub.offer_cmd(id, crate::agent::bot::Cmd::Reconfigure(Box::new(cfg)));
     hub.emit_bot(id);
@@ -453,13 +472,8 @@ pub(crate) fn set(hub: &Hub, id: &str, change: Change) -> Result<Value> {
 }
 
 /// Adds `domain` to the list of `cfg`'s bot: the user's Always allow on its card. Blocking.
-pub(crate) fn add_domain(hub: &Hub, cfg: &BotConfig, domain: &str) -> Result<()> {
-    let mut domains = of(&hub.store, cfg).domains;
-    if domains.iter().any(|listed| listed == domain) {
-        return Ok(());
-    }
-    domains.push(domain.to_owned());
-    set(hub, cfg.owner(), Change { domains: Some(domains), ..Change::default() }).map(drop)
+pub(crate) fn add_domain(hub: &Arc<Hub>, cfg: &BotConfig, domain: &str) -> Result<()> {
+    set(hub, cfg.owner(), Change { add_domain: Some(domain.to_owned()), ..Change::default() }).map(drop)
 }
 
 /// Refuses fallbacks `steps` that bot `cfg`'s own tools would set where one would take it out of Codync's sandbox: only
@@ -718,6 +732,46 @@ mod tests {
         assert_eq!(held(&hub.store, &thread), Held::Codync);
         let goose = BotConfig { backend: "goose".into(), ..thread };
         assert_eq!(held(&hub.store, &goose), Held::Codync);
+    }
+
+    #[test]
+    fn a_bots_network_limits_its_threads_in_codyncs_sandbox_on_any_agent() {
+        use super::super::Profile;
+        let hub = crate::chat::calls::context::tests::hub();
+        let bot = held_bot(&hub, "goose", "");
+        // Codex's own sandbox is on, but a plan thread runs in Codync's all the same.
+        let plan = BotConfig {
+            id: "t1".into(),
+            thread_of: Some("b1".into()),
+            backend: "codex".into(),
+            mode: Some("agent".into()),
+            plan: true,
+            ..bot.clone()
+        };
+        assert_eq!(held(&hub.store, &plan), Held::Agent);
+        let network = |cfg: &BotConfig, profile| limited(&hub.store, cfg, profile).map(|(network, _)| network);
+        assert_eq!(network(&plan, Profile::of_in(&hub.store, &plan)), Some(Network::ModelOnly));
+        assert_eq!(network(&plan, Profile::AppThread), Some(Network::ModelOnly));
+        assert_eq!(network(&plan, Profile::Off), None, "its own sandbox holds it");
+        assert_eq!(network(&bot, Profile::Bot), Some(Network::ModelOnly));
+        // The agent's own took Codync's place in the bot's chat: its saved network counts nowhere.
+        let codex = held_bot(&hub, "codex", "agent");
+        assert_eq!(network(&codex, Profile::SideReadOnly), None);
+    }
+
+    #[test]
+    fn only_what_holds_a_program_from_its_start_starts_it_again() {
+        let held = held_shut();
+        let with = |change: fn(&mut Sandbox)| {
+            let mut next = held.clone();
+            change(&mut next);
+            held.holds_otherwise(&next)
+        };
+        assert!(with(|s| s.hold = Hold::Off) && with(|s| s.network = Network::Open));
+        assert!(with(|s| s.writable = vec!["/a".into()]) && with(|s| s.local_ports = vec![3000]));
+        assert!(!with(|s| s.domains = vec!["a.com".into()]) && !with(|s| s.isolate_apps = false));
+        let off = Sandbox::default();
+        assert!(!off.holds_otherwise(&Sandbox { writable: vec!["/a".into()], ..off.clone() }), "nothing holds it");
     }
 
     #[test]

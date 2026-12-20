@@ -113,7 +113,7 @@ pub(crate) fn started_under(store: &Store, cfg: &BotConfig, profile: Profile) ->
     let own_servers = app_thread(store, cfg).is_some_and(|app| app.own_servers);
     let folders = if profile == Profile::Bot { folders(store, cfg).unwrap_or_default() } else { Vec::new() };
     // A domain counts at once; the choice itself and the ports are in the kernel's rules.
-    let network = setting::limited(store, cfg).map(|limited| format!(" {limited:?}")).unwrap_or_default();
+    let network = setting::limited(store, cfg, profile).map(|limited| format!(" {limited:?}")).unwrap_or_default();
     (profile != Profile::Off || own_servers).then(|| format!("{} {own_servers} {folders:?}{network}", profile.kind()))
 }
 
@@ -164,8 +164,9 @@ pub(crate) async fn ready(
     original: Option<&Path>,
     answers: &Arc<Answers>,
 ) -> Result<Ready> {
-    let proxy =
-        proxy_for(hub, cfg, env, answers).await.inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))?;
+    let proxy = proxy_for(hub, cfg, profile, env, answers)
+        .await
+        .inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))?;
     let ports = proxy.as_ref().map(Proxy::ports);
     let (cfg, mut given, original) = (cfg.clone(), std::mem::take(env), original.map(Path::to_path_buf));
     let folders =
@@ -189,15 +190,16 @@ pub(crate) async fn ready(
     ready.map(|ready| Ready { proxy, ..ready }).inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))
 }
 
-/// Starts the proxy an agent of `cfg` goes out through and points its launch environment `env` at it; none where its
+/// Starts the proxy an agent of `cfg` under `profile` goes out through and points its launch environment `env` at it; none where its
 /// bot's network isn't limited. Fails where this computer can't limit it (any more).
 pub(crate) async fn proxy_for(
     hub: &Arc<Hub>,
     cfg: &BotConfig,
+    profile: Profile,
     env: &mut Vec<(String, String)>,
     answers: &Arc<Answers>,
 ) -> Result<Option<Proxy>> {
-    let Some((network, ports)) = setting::limited(&hub.store, cfg) else { return Ok(None) };
+    let Some((network, ports)) = setting::limited(&hub.store, cfg, profile) else { return Ok(None) };
     if let Some(gap) = setting::network_gap() {
         bail!(CantHold { agent: crate::agent::fallback::name(&cfg.backend), why: gap });
     }

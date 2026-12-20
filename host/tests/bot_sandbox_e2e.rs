@@ -259,6 +259,14 @@ async fn the_agents_tools_keep_it_in_the_sandbox() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!outside.join("out.txt").exists(), "outside its folders");
 
+    // Once the setting changes, the server starts again in what it allows now.
+    std::fs::remove_file(project.join("in.txt")).expect("its first line");
+    place.set(&bot, json!({"writable": [outside]})).await;
+    common::eventually("the server to start again", Duration::from_secs(20), async || {
+        project.join("in.txt").exists() && outside.join("out.txt").exists()
+    })
+    .await;
+
     // The token its servers hold never sets the setting.
     let servers = place.ask(&bot, "DO:servers DO:token").await;
     assert!(servers.contains("manage") && servers.contains("token=own"), "{servers}");

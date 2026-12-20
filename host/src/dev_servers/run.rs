@@ -114,7 +114,8 @@ async fn start(hub: Arc<Hub>, saved: Saved) -> Result<()> {
 async fn held_line(hub: &Arc<Hub>, saved: &Saved) -> Result<(String, Vec<(String, String)>, Option<Proxy>)> {
     let bot = hub.store.bot(&saved.bot)?.context("the server's bot is gone")?.config;
     let mut env = Vec::new();
-    let proxy = crate::sandbox::proxy_for(hub, &bot, &mut env, &Arc::default()).await?;
+    let profile = crate::sandbox::Profile::of_in(&hub.store, &bot);
+    let proxy = crate::sandbox::proxy_for(hub, &bot, profile, &mut env, &Arc::default()).await?;
     let ports = proxy.as_ref().map(Proxy::ports);
     let (hub, saved) = (hub.clone(), saved.clone());
     let (line, env) = tokio::task::spawn_blocking(move || {
@@ -265,6 +266,29 @@ pub async fn restart(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
         stop(hub, bot, id, "restart").await?;
     }
     launch(hub, id).await
+}
+
+/// The sandbox `bot`'s servers start in changed: the ones running start again in it. A server the new one can't hold
+/// fails, with the reason in its log, instead of running on in the old one.
+pub async fn reenter_sandbox(hub: &Arc<Hub>, bot: &str) {
+    // One change after another: a restart amid another one would leave the server in what that one read.
+    let _turn = hub.dev_servers.reentering.lock().await;
+    let ids: Vec<String> = {
+        let live = hub.dev_servers.live.locked();
+        live.values().filter(|s| s.saved.bot == bot && s.status.active()).map(|s| s.saved.id.clone()).collect()
+    };
+    let again = ids.iter().map(|id| async move {
+        // One still being started may have read the setting from before.
+        while hub.dev_servers.live.locked().get(id).is_some_and(|s| s.run.is_none() && s.status == Status::Starting) {
+            tokio::time::sleep(EXIT_POLL).await;
+        }
+        if hub.dev_servers.view(bot, id).is_ok_and(|server| server.status.active())
+            && let Err(error) = restart(hub, bot, id).await
+        {
+            tracing::warn!(error = format!("{error:#}"), "a dev server didn't start in its bot's new sandbox");
+        }
+    });
+    futures::future::join_all(again).await;
 }
 
 pub fn remove(hub: &Hub, bot: &str, id: &str) -> Result<()> {

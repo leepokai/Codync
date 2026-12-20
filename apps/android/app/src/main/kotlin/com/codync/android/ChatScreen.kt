@@ -254,7 +254,7 @@ import kotlinx.coroutines.delay
 /** Occupancy of the bot's own chat, or a chart when the agent hasn't reported a window; a tap opens the Context sheet. */
 @Composable private fun ContextHeaderButton(context: WorkContext?, action: () -> Unit) {
     val (source, pressed) = rememberPress()
-    val label = tr("Context")
+    val label = context?.let { "${tr("Context")} ${fill(tr("{percent}%"), "percent" to it.percent.toString())}" } ?: tr("Context")
     Box(Modifier.size(44.dp).glass(Capsule(), pressed = pressed).testTag("chat-usage")
         .clickable(source, null, role = Role.Button, onClick = action).semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {

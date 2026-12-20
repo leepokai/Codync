@@ -17,7 +17,7 @@ import './context-sheet.css'
 export function ContextOccupancyButton({ context, testId, onClick }: { context: WorkContext | null | undefined; testId: string; onClick: () => void }) {
   const tr = useTr()
   return (
-    <button className="chat-usage" data-testid={testId} title={tr('Context')} aria-label={tr('Context')} aria-haspopup="dialog" onClick={onClick}>
+    <button className="chat-usage" data-testid={testId} title={tr('Context')} aria-label={context ? `${tr('Context')} ${fill(tr('{percent}%'), { percent: String(contextPercent(context)) })}` : tr('Context')} aria-haspopup="dialog" onClick={onClick}>
       {context ? <Text size="caption" weight="semibold" tone="text" tabular>{fill(tr('{percent}%'), { percent: String(contextPercent(context)) })}</Text> : <Icon name="chart.bar" size={12} />}
     </button>
   )
@@ -77,7 +77,7 @@ function ContextBody({ insight, threadId }: { insight: SessionContext; threadId?
   const tr = useTr()
   const occupancy = insight.occupancy
   const rate = insight.sessionHitRate ?? insight.lastTurn?.hitRate ?? null
-  const extras = insight.ttl != null || insight.compactions != null || insight.snapshotBytes != null
+  const extras = insight.ttl != null || (insight.compactions ?? 0) > 0 || insight.snapshotBytes != null
   return (
     <>
       {occupancy ? (
@@ -102,7 +102,7 @@ function ContextBody({ insight, threadId }: { insight: SessionContext; threadId?
         <CardSection title="Session">
           <VStack gap={6} align="stretch">
             {insight.ttl?.warmFor != null ? <Text size="footnote" tone="secondary">{fill(tr('Cache warm for {minutes} min'), { minutes: String(insight.ttl.warmFor) })}</Text> : null}
-            {insight.compactions != null ? <Text size="footnote" tone="secondary">{fill(tr('Compacted {count} times'), { count: String(insight.compactions) })}</Text> : null}
+            {insight.compactions ? <Text size="footnote" tone="secondary">{fill(tr('Compacted {count} times'), { count: String(insight.compactions) })}</Text> : null}
             {insight.snapshotBytes != null ? <Text size="footnote" tone="secondary">{fill(tr("Codync's instructions: {bytes} bytes"), { bytes: String(insight.snapshotBytes) })}</Text> : null}
           </VStack>
         </CardSection>

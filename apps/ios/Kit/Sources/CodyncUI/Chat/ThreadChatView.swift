@@ -233,7 +233,7 @@ struct ThreadChatView: View {
                 Text(L10n.fill(L10n.tr("{percent}%"), ["percent": String(task.context?.percent ?? 0)]))
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
             }
-            .accessibilityLabel(L10n.tr("Context"))
+            .accessibilityLabel(occupancyLabel(task.context?.percent))
             .accessibilityIdentifier("thread-context")
         }
         DropdownMenu(items: { menu(task) }) {

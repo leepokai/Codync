@@ -106,7 +106,7 @@ pub(in crate::tui) fn context_lines(app: &App, sheet: &ContextSheet) -> Vec<Stri
     if let Some(source) = v["ttl"]["source"].as_str().or_else(|| ttl.and_then(|t| t.source.as_deref())) {
         lines.push(format!("TTL {source}"));
     }
-    if let Some(n) = v["compactions"].as_u64() {
+    if let Some(n) = v["compactions"].as_u64().filter(|&n| n > 0) {
         lines.push(fill(&tr("Compacted {count} times"), &[("count", &n.to_string())]));
     }
     if let Some(bytes) = v["snapshotBytes"].as_u64() {

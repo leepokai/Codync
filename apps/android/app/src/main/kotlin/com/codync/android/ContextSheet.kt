@@ -76,7 +76,7 @@ import kotlinx.coroutines.CancellationException
                             }
                         }
                     }
-                    if (shown.ttl != null || shown.compactions != null || shown.snapshotBytes != null) {
+                    if (shown.ttl != null || (shown.compactions ?: 0) > 0 || shown.snapshotBytes != null) {
                         CardSection("Session") {
                             row {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -84,7 +84,7 @@ import kotlinx.coroutines.CancellationException
                                         Text(fill(tr("Cache warm for {minutes} min"), "minutes" to warm.toString()),
                                             style = Type.footnote, color = Palette.secondary)
                                     }
-                                    shown.compactions?.let { n ->
+                                    shown.compactions?.takeIf { it > 0 }?.let { n ->
                                         Text(fill(tr("Compacted {count} times"), "count" to n.toString()),
                                             style = Type.footnote, color = Palette.secondary)
                                     }

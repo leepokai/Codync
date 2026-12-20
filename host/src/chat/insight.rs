@@ -43,17 +43,27 @@ pub fn last_turn_wire(store: &Store, chat: &str) -> Option<Value> {
     Some(turn_json(&row))
 }
 
-/// The live cache TTL of the bot's current session, where one was learned.
+/// The live cache TTL of the bot's current session, where one was learned. Bounds go out in minutes:
+/// the store keeps milliseconds, and a Context sheet says "Cache warm for {minutes} min".
 pub fn ttl_wire(store: &Store, bot: &str, session: Option<&str>) -> Option<Value> {
     let session = session?;
     let raw = store.kv_get(&format!("cache.{bot}.{session}"))?;
     let v: Value = serde_json::from_str(&raw).ok()?;
     let ttl = v.get("ttl")?;
     Some(json!({
-        "warmFor": ttl.get("warmFor").or_else(|| ttl.get("warm_for")),
-        "coldAfter": ttl.get("coldAfter").or_else(|| ttl.get("cold_after")),
+        "warmFor": ttl_minutes(ttl.get("warmFor").or_else(|| ttl.get("warm_for"))),
+        "coldAfter": ttl_minutes(ttl.get("coldAfter").or_else(|| ttl.get("cold_after"))),
         "source": ttl.get("source"),
     }))
+}
+
+/// Milliseconds as whole minutes, rounded; none when the bound is missing.
+fn ttl_minutes(v: Option<&Value>) -> Value {
+    let Some(ms) = v.and_then(Value::as_i64).or_else(|| v.and_then(Value::as_u64).and_then(|n| i64::try_from(n).ok()))
+    else {
+        return Value::Null;
+    };
+    json!((ms.max(0) + 30_000) / 60_000)
 }
 
 /// The bot's own chat reported `used` of `size`. Same whole-percent throttle as a thread.
@@ -472,6 +482,21 @@ mod tests {
         assert_eq!(bot_read(&hub.store, "b", Some("s2")), None, "another session");
         forget_bot(&hub, "b");
         assert_eq!(bot_wire(&hub.store, "b", Some("s1")), None);
+    }
+
+    #[test]
+    fn a_cache_ttl_goes_out_in_minutes() {
+        let hub = hub();
+        hub.store
+            .kv_set(
+                "cache.b.s1",
+                &json!({"ttl": {"warmFor": 300_000, "coldAfter": 3_600_000, "source": "claude"}}).to_string(),
+            )
+            .unwrap();
+        assert_eq!(
+            ttl_wire(&hub.store, "b", Some("s1")),
+            Some(json!({"warmFor": 5, "coldAfter": 60, "source": "claude"}))
+        );
     }
 
     #[test]

@@ -1,6 +1,12 @@
 import CodyncKit
 import SwiftUI
 
+/// VoiceOver and Maestro read the occupancy button by this label: "Context" alone, or with the percent.
+func occupancyLabel(_ percent: Int?) -> String {
+    guard let percent else { return L10n.tr("Context") }
+    return "\(L10n.tr("Context")) \(L10n.fill(L10n.tr("{percent}%"), ["percent": String(percent)]))"
+}
+
 /// What this session is carrying, without a model turn: occupancy, last turn's cache, and the
 /// folds the host builds from facts it owns. Never a reconstruction of the assembled request.
 struct ContextSheet: View {
@@ -87,7 +93,7 @@ struct ContextSheet: View {
     }
 
     @ViewBuilder private func extras(_ insight: SessionContext) -> some View {
-        if insight.ttl != nil || insight.compactions != nil || insight.snapshotBytes != nil {
+        if insight.ttl != nil || (insight.compactions ?? 0) > 0 || insight.snapshotBytes != nil {
             CardSection("Session") {
                 VStack(alignment: .leading, spacing: 6) {
                     if let ttl = insight.ttl, let warm = ttl.warmFor {
@@ -95,7 +101,7 @@ struct ContextSheet: View {
                             .font(.footnote)
                             .foregroundStyle(Palette.secondary)
                     }
-                    if let n = insight.compactions {
+                    if let n = insight.compactions, n > 0 {
                         Text(L10n.fill(L10n.tr("Compacted {count} times"), ["count": String(n)]))
                             .font(.footnote)
                             .foregroundStyle(Palette.secondary)

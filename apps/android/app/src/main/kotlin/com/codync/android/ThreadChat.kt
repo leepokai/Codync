@@ -405,7 +405,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                 UsageRing(plan)
             }
         } else task.context?.let { context ->
-            val label = tr("Context")
+            val label = "${tr("Context")} ${fill(tr("{percent}%"), "percent" to context.percent.toString())}"
             Box(Modifier.size(40.dp).testTag("thread-context").clickable(role = Role.Button, onClick = showContext)
                 .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
                 Text(fill(tr("{percent}%"), "percent" to context.percent.toString()),

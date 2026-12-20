@@ -697,7 +697,7 @@ extension ChatView {
                                 Image(systemName: "chart.bar")
                             }
                         }
-                        .accessibilityLabel(L10n.tr("Context"))
+                        .accessibilityLabel(occupancyLabel(bot?.context?.percent))
                         .accessibilityIdentifier("chat-usage")
                     }
                 }

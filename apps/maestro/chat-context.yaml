@@ -1,0 +1,48 @@
+# The chat header shows how full the conversation is, a tap opens Context without a model turn, and `/codync-context`
+# does the same. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot:
+#   maestro --device "<simulator udid>,<adb serial>" test --include-tags conversation \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e CONTEXT_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - conversation
+onFlowComplete:
+  - runScript:
+      file: chat-context.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: chat-context.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Context 88%"
+    timeout: 30000
+- tapOn:
+    id: "chat-usage"
+- extendedWaitUntil:
+    visible: "88% full"
+    timeout: 15000
+- assertVisible: "176k of 200k tokens"
+- takeScreenshot: chat-context-sheet
+- tapOn: "Close"
+- tapOn: "Ask .*"
+- inputText: "/codync-context"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "88% full"
+    timeout: 15000

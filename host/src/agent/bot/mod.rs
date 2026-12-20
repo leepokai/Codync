@@ -38,9 +38,11 @@ mod kept_cards;
 mod launch;
 mod lifecycle;
 mod model_refused;
+pub(crate) use model_refused::select_or_default;
 mod modes;
 mod opencode_logins;
 mod opened_servers;
+mod own_tool;
 mod queue;
 mod rebase;
 mod recall;
@@ -72,9 +74,7 @@ pub(crate) use inflight::{forget_running_turn, resumable};
 #[cfg(test)]
 pub(crate) use inflight::{running_row, running_since};
 pub(crate) use kept_cards::expire_kept_cards;
-pub(crate) use launch::{
-    Background, launch_commands, resolve_candidate, select_model, start_agent, start_first, system_prompt,
-};
+pub(crate) use launch::{Background, launch_commands, resolve_candidate, start_agent, start_first, system_prompt};
 pub(crate) use modes::{antigravity_cli_usable, mode_request};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
@@ -330,6 +330,9 @@ pub(crate) struct Conn {
     /// Each live session's Fast mode option, as the agent last listed it.
     #[handoff(durable)]
     fast_options: HashMap<String, Value>,
+    /// The model each live session is on, as the agent last listed it.
+    #[handoff(durable)]
+    current_model: HashMap<String, String>,
     /// Each live session's modes, as the agent last listed them, and the sessions already switched to the bot's.
     #[handoff(durable)]
     modes: HashMap<String, codync_agent::modes::Modes>,
@@ -809,7 +812,8 @@ impl Actor {
         self.end_turn_mentions_limit =
             done.as_ref().is_ok_and(|r| r["stopReason"] == "end_turn") && unrecognized_end_turn;
         let done = background_tasks::joined_end(done, self.joined_failure.take());
-        codync_agent::pi::turn_result(done, self.agent_error.take())
+        let done = codync_agent::pi::turn_result(done, self.agent_error.take());
+        done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()))
     }
 
     async fn finish_with_result(&mut self, done: &Done, queued_behind: bool) -> Option<TurnRelease> {

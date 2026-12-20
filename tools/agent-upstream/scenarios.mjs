@@ -8,7 +8,7 @@
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, CLAUDE_SKILL } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, CLAUDE_SKILL, LOCKED } from "./agents.mjs";
 import { completed } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
@@ -294,6 +294,12 @@ const mcp = {
     if (!tool) throw new Error(`no tool call (the model said: ${answer.reply})`);
     if (tool.data.status !== "completed") throw new Error(`the MCP call ended ${tool.data.status}`);
     if (!/done: memory read/u.test(answer.reply ?? "")) throw new Error(`the call didn't bring the memory back: ${answer.reply}`);
+    // Each agent titles the call its own way: the host still shows it as Codync's own (host/src/agent/bot/own_tool.rs).
+    const calls = entries.filter((e) => e.kind === "tool").map((e) => e.data);
+    if (!calls.some((call) => call.tool?.server === "memory" && call.tool.name === "read_memory")) {
+      const seen = calls.map(({ title, toolCallId, input }) => ({ title, id: toolCallId, input }));
+      throw new Error(`the host didn't read the call as Codync's read_memory: ${JSON.stringify(seen)}`);
+    }
     return `${tool.data.title ?? "read_memory"} ${tool.data.status}`;
   },
 };
@@ -458,6 +464,33 @@ const model = {
       throw new Error(`the model stayed ${before} after the bot changed to ${other.id} (${t.requests(`${mark}-AFTER`).map((r) => r.model)}): ${notices.join(" / ")}`);
     }
     return `${before} -> ${after} (${other.id})`;
+  },
+};
+
+/** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
+ * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
+ * row of opencode.md). */
+const providerAuth = {
+  name: "provider-auth",
+  agents: ["opencode"],
+  model: (request) => (request.model === LOCKED.model
+    ? { error: { type: "authentication_error", message: "The requested model does not exist or you do not have access to it." }, status: 401 }
+    : { content: "ok" }),
+  async run(t, mark) {
+    const other = await t.bot();
+    const bot = await t.bot({ model: `${LOCKED.provider}/${LOCKED.model}` });
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    const entries = await t.history(bot.id);
+    const said = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
+    if (!t.requests(mark).some((r) => r.model === LOCKED.model)) throw new Error(`the refused model was never asked: ${said}`);
+    if (answer.status === "completed") throw new Error("the turn completed through the provider's refusal");
+    // The refused model may rest (an entry with `model`), never the login itself.
+    const resting = ((await t.state(other.id))?.resting ?? []).filter((r) => !r.model);
+    if (resting.length) throw new Error(`the refusal rests the login for every bot: ${JSON.stringify(resting)} (${said})`);
+    if (entries.some((e) => e.data.connectionRequest)) throw new Error(`a sign-in card for a key the agent's sign-in doesn't hold: ${said}`);
+    if (!said.includes(LOCKED.provider)) throw new Error(`the chat didn't name the provider: ${said}`);
+    completed(await t.send(other.id, `${mark}-OTHER: hello`).done);
+    return said.slice(0, 200);
   },
 };
 
@@ -751,5 +784,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, toolsMissing, question, openingMode, compaction, background, commands, usage, resume, limit, limitFallback, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, providerAuth, mode, thinkingModes, toolsMissing, question, openingMode, compaction, background, commands, usage, resume, limit, limitFallback, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

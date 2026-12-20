@@ -1105,7 +1105,7 @@ mod tests {
         let box_ = tasks::load(&hub.store, &cfg.id);
         assert_eq!(box_[0].status, Status::Stopped);
         assert_eq!(box_[1].status, Status::Waiting, "the replay hold still has the only seat");
-        assert!(matches!(commands.try_recv().unwrap(), Cmd::Stop));
+        assert!(matches!(commands.try_recv().unwrap(), Cmd::Stop { .. }));
         assert!(matches!(commands.try_recv().unwrap(), Cmd::TaskOver));
         assert!(commands.try_recv().is_err(), "the actor was not shut down during replay");
         assert!(hub.thread_turn(&thread.id).is_none());

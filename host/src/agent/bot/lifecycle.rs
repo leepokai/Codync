@@ -678,6 +678,7 @@ impl Actor {
                 conn.loaded.remove(sid);
                 conn.independent_turns.retain(|(session, _)| session.as_deref() != Some(sid));
                 conn.fast_options.remove(sid);
+                conn.current_model.remove(sid);
                 conn.modes.remove(sid);
                 conn.mode_set.remove(sid);
                 conn.usage.remove(sid);
@@ -1188,7 +1189,7 @@ mod tests {
             if force {
                 actor.kill_agent().await;
             } else {
-                actor.stop().await;
+                actor.stop(None).await;
             }
 
             assert!(actor.conn.is_none());

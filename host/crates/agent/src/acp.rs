@@ -30,6 +30,7 @@ pub(crate) mod exit;
 pub mod first_session;
 mod late_stop;
 pub mod models;
+pub mod provider_auth;
 pub mod refusal;
 mod request;
 mod session;

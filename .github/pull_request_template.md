@@ -8,9 +8,11 @@
 Required, and checked by CI (the "PR validation" check fails until this is filled in).
 Keep every item and tick its box. When one doesn't apply, tick it anyway and add "N/A: <why>" after it.
 Screenshots and logs: mask every token, key, recovery code, OAuth code and email (at most a prefix like cdy_mcp_••••).
+Upload them with `gh pr edit <n> --attach <file>` or paste them here; never push them to any branch.
 CI fails a PR that commits images or videos outside the asset folders, or carries a secret here or in its added lines.
 It also fails a PR that changes a client's UI files and ticks the UI change item with no image or video in this
-description: paste one, or write "N/A: <why>" on that item when nothing visible changes.
+description: add one, write "N/A: <why>" on that item when nothing visible changes, or "Screenshot N/A: can't upload:
+<why>" when it can't be uploaded, with other evidence (docs/guides/after-code-change.md#screenshots).
 A PR that is merged itself needs CI to pass, a Greptile confidence score of 4/5 or more on its latest commit (5/5 when
 it touches a sensitive path listed in tools/pr-gate.py), and every Greptile, Codex and Claude comment answered: `Fixed in <sha>: …`, or `False positive: …` with evidence (a P2 may stay, with why), its thread then resolved.
 A PR from outside, a small fix included, will very likely be closed and its approach used in a version of
@@ -32,7 +34,7 @@ When no test can show that, write a line `Prove: N/A: <why>` under Notes.
 
 - [ ] Ran the change end to end on a real host plus every client it touches (not only builds and unit tests), headless where the tool allows
 - [ ] Ran the tests of what changed locally; the full checks pass in this PR's CI
-- [ ] UI change: the same change lands in iOS, Android, desktop and the terminal UI (or says which client is unaffected and why), with screenshots pasted into this description (Ctrl+V or drag), never committed to the repo
+- [ ] UI change: the same change lands in iOS, Android, desktop and the terminal UI (or says which client is unaffected and why), with screenshots uploaded to this description (`gh pr edit --attach`, or paste), never committed to the repo
 - [ ] iPhone or Android change: lands in both apps and was checked on the iOS Simulator and the Android emulator
 - [ ] Platform code, packaging or the desktop main process: tested on macOS, Linux and Windows (say which ran)
 - [ ] New feature: PostHog events added, docs (`docs/`, `web/content/docs/`) updated

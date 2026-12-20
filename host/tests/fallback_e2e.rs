@@ -740,6 +740,47 @@ async fn a_signed_out_agent_hands_the_turn_over_and_asks_to_sign_in() {
     assert!(last_prompt(&host, &bot, "primary").contains("Thanks"));
 }
 
+/// #840: `OpenCode` answers any provider's 401 as ACP's auth-required error. One provider's key refused rests that
+/// model alone: the login stays signed in for the bots on its other providers.
+#[tokio::test]
+async fn one_providers_refusal_rests_its_model_and_not_the_login() {
+    let host = Host::start().await;
+    let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
+    let on = async |model: &str| {
+        let bot = json!({"name": model, "backend": "opencode", "command": agent("primary"), "model": model,
+            "connectors": [], "notify": false, "fallbacks": fallbacks});
+        host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
+    };
+    let (refused, other) = (on("gateway/glm").await, on("other/mini").await);
+    let asks = r#"{"code": -32000, "message": "Authentication required: provider authentication required"}"#;
+    std::fs::write(host.workspace(&refused).join("primary.error.json"), asks).unwrap();
+
+    host.reply(&refused, "Hello").await;
+    let line = wait_for(&host, &refused, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    assert_eq!(line["data"]["text"], "OpenCode was refused by its model's provider. Codex carried on.");
+    let resting = bot_value(&host, &refused).await["resting"].clone();
+    assert_eq!(
+        (resting[0]["model"].as_str(), resting[0]["reason"].as_str()),
+        (Some("gateway/glm"), Some("providerAuth"))
+    );
+    assert_eq!(resting.as_array().map(Vec::len), Some(1), "the login itself doesn't rest: {resting}");
+    let history = host.call("history", json!({"botId": refused})).await;
+    let cards = history["entries"].as_array().unwrap().iter().filter(|e| e["data"]["connectionRequest"].is_object());
+    assert_eq!(cards.count(), 0, "signing in to OpenCode doesn't give another provider its key: {history}");
+
+    host.reply(&other, "Hello").await;
+    let reply = wait_for(&host, &other, "reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "primary answered", "a bot on another provider stays on OpenCode");
+    let resting = bot_value(&host, &refused).await["resting"].clone();
+    assert_eq!(resting[0]["reason"], "providerAuth", "OpenCode being signed in says nothing of that provider's key");
+
+    // With no other agent to try, the failure names the provider.
+    host.call("updateBot", json!({"id": refused, "fallbacks": []})).await;
+    host.call("send", json!({"botId": refused, "text": "Again"})).await;
+    let failed = wait_for(&host, &refused, "failure", |e| e["data"]["style"] == "error").await;
+    assert!(failed["data"]["text"].as_str().unwrap().contains("the provider gateway refused"), "{failed}");
+}
+
 /// How `CodeBuddy`'s CLI (`WorkBuddy`'s) says it's signed out: a refusal with the error in its meta.
 const SIGNED_OUT_REFUSAL: &str = r#"{"code":-32000,"message":"Authentication required","data":{"details":"Please use /login command to sign in to your account","category":"auth"}}"#;
 

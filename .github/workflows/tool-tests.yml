@@ -47,6 +47,11 @@ jobs:
             echo "== $test"
             node "$test"
           done
+      # Every commit, not only the files at the end: a picture deleted again stays in the history. The pull request's
+      # merge commit has its base first and its head second. A release PR's commits were checked on their way into dev.
+      - name: No images or videos added outside the asset folders
+        if: github.base_ref == 'dev'
+        run: node tools/media-check.mjs --range HEAD^1 HEAD^2
       - name: Git hooks (ShellCheck)
         run: shellcheck -s sh .githooks/*
       - name: User manual (pages compile, links and anchors)

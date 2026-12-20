@@ -348,6 +348,7 @@ impl Conn {
             opening: false,
             unprepared_reopen: None,
             fast_options: HashMap::new(),
+            current_model: HashMap::new(),
             modes: HashMap::new(),
             mode_set: HashSet::new(),
             reports_compaction: false,

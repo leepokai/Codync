@@ -73,7 +73,7 @@ pub(crate) struct Kept {
     pub renamed: Option<codync_agent::mcp_names::Renamed>,
     /// What the agent reported running in the background (a command, a monitor), which it still runs.
     pub background: Vec<crate::hub::TrackedBackgroundTask>,
-    // An upstream v3 row can predate independent reply tracking.
+    // Actor rows without independent reply tracking can already be at version 4.
     #[serde(default)]
     pub independent_turns: HashSet<(Option<String>, String)>,
     pub pending_report: Option<crate::chat::work::PendingReport>,
@@ -85,6 +85,8 @@ pub(crate) struct Kept {
     /// this actor, `chat::work::align_threads`) gets that one set on the session before its next turn.
     pub bot_mode: Option<String>,
     pub fast_option: Option<Value>,
+    /// The model the session was on, as the agent listed it: what a provider's refusal is told apart by.
+    pub model: Option<String>,
     /// The cards the agent's own requests left waiting (permission requests, questions): the next host keeps them open,
     /// and the shim's requests, sent again, come back to them (`agent::bot::kept_cards`).
     pub cards: Vec<String>,
@@ -92,7 +94,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match (from, value) {
@@ -117,6 +119,11 @@ impl Durable for Kept {
                 row.entry("pending_report").or_insert(Value::Null);
                 row.insert("pending_limit_notice".into(), Value::Null);
                 row.insert("last_chunk_unrecognized_limit".into(), json!(false));
+                Ok(Value::Object(row))
+            }
+            // Version 3 didn't keep the session's model.
+            (3, Value::Object(mut row)) => {
+                row.insert("model".into(), Value::Null);
                 Ok(Value::Object(row))
             }
             (from, _) => crate::store::no_upgrade(Self::KIND, from),
@@ -451,6 +458,7 @@ mod tests {
             mode_set: false,
             bot_mode: None,
             fast_option: None,
+            model: None,
             cards: vec!["card-1".into()],
         }
     }
@@ -478,14 +486,17 @@ mod tests {
         assert!(read.last_chunk_unrecognized_limit);
     }
 
-    /// A row as each released version wrote it, every field set: it reads (upgraded where older), and the current
-    /// version writes back the same.
+    fn read_sample(from: u32, row: Value) -> Kept {
+        serde_json::from_value((from..Kept::VERSION).fold(row, |row, version| Kept::upgrade(version, row).unwrap()))
+            .unwrap()
+    }
+
+    /// A row from each schema version reads back whole, upgrading only the fields it didn't yet hold.
     #[test]
     fn the_stored_sample_of_every_version_reads_back_whole() {
-        let stored = |sample| serde_json::from_str::<Value>(sample).unwrap();
+        let stored = |sample: &str| serde_json::from_str::<Value>(sample).unwrap();
         let mut v1 = stored(include_str!("../../../tests/fixtures/durable/actor/v1.json"));
-        let upgraded = Kept::upgrade(2, Kept::upgrade(1, v1.clone()).unwrap()).unwrap();
-        let read: Kept = serde_json::from_value(upgraded).unwrap();
+        let read = read_sample(1, v1.clone());
         assert!(!read.running, "v1 rows came from a clean stop");
         assert!(read.independent_turns.is_empty());
         assert!(read.pending_report.is_none());
@@ -494,27 +505,33 @@ mod tests {
         v1["pending_report"] = Value::Null;
         v1["pending_limit_notice"] = Value::Null;
         v1["last_chunk_unrecognized_limit"] = json!(false);
+        v1["model"] = Value::Null;
         assert_eq!(serde_json::to_value(&read).unwrap(), v1);
 
         let v2 = stored(include_str!("../../../tests/fixtures/durable/actor/v2.json"));
-        let mut sample = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
-        let unset = sample.as_object().unwrap().values().filter(|v| v.is_null() || *v == &json!([])).count();
+        let v3 = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
+        let v4 = stored(include_str!("../../../tests/fixtures/durable/actor/v4.json"));
+        let unset = v4.as_object().unwrap().values().filter(|v| v.is_null() || *v == &json!([])).count();
         assert_eq!(unset, 0, "the current sample sets every field");
 
         // The report's deadline uses this process's monotonic clock and can round to a nearby millisecond.
         let due = crate::store::now_ms() + 60_000;
-        let mut upgraded = Kept::upgrade(2, v2).unwrap();
-        assert!(upgraded["pending_limit_notice"].is_null());
-        assert_eq!(upgraded["last_chunk_unrecognized_limit"], false);
-        for sample in [&mut upgraded, &mut sample] {
-            sample["pending_report"]["due"].as_i64().expect("a Unix millisecond deadline");
+        for (version, mut sample) in [(2, v2), (3, v3), (4, v4)] {
+            assert!(sample["pending_report"]["due"].is_i64(), "a Unix millisecond deadline");
             sample["pending_report"]["due"] = due.into();
-            let read: Kept = serde_json::from_value(sample.clone()).unwrap();
+            let read = read_sample(version, sample.clone());
             let mut written = serde_json::to_value(&read).unwrap();
             let written_due = written["pending_report"]["due"].as_i64().unwrap();
             assert!(written_due.abs_diff(due) <= 1_000, "the report still has its deadline");
             written["pending_report"]["due"] = due.into();
-            assert_eq!(written, *sample);
+            if version == 2 {
+                sample["pending_limit_notice"] = Value::Null;
+                sample["last_chunk_unrecognized_limit"] = json!(false);
+            }
+            if version < 4 {
+                sample["model"] = Value::Null;
+            }
+            assert_eq!(written, sample, "actor row version {version}");
         }
     }
 
@@ -523,18 +540,19 @@ mod tests {
         for (version, sample) in [
             (2, include_str!("../../../tests/fixtures/durable/actor/v2.json")),
             (3, include_str!("../../../tests/fixtures/durable/actor/v3.json")),
+            (4, include_str!("../../../tests/fixtures/durable/actor/v4.json")),
         ] {
             let mut row: Value = serde_json::from_str(sample).unwrap();
             let fields = row.as_object_mut().unwrap();
             fields.remove("independent_turns");
             fields.remove("pending_report");
-            let row = if version == 2 { Kept::upgrade(version, row).unwrap() } else { row };
-            let read: Kept = serde_json::from_value(row).unwrap();
+            let read = read_sample(version, row);
             assert!(read.running);
             assert!(read.independent_turns.is_empty());
             assert!(read.pending_report.is_none());
-            assert_eq!(read.pending_limit_notice.is_some(), version == 3);
-            assert_eq!(read.last_chunk_unrecognized_limit, version == 3);
+            assert_eq!(read.pending_limit_notice.is_some(), version >= 3);
+            assert_eq!(read.last_chunk_unrecognized_limit, version >= 3);
+            assert_eq!(read.model.as_deref(), (version == 4).then_some("gateway/glm-5"));
         }
     }
 
@@ -553,6 +571,7 @@ mod tests {
             "pending_report",
             "pending_limit_notice",
             "last_chunk_unrecognized_limit",
+            "model",
         ] {
             old.as_object_mut().unwrap().remove(added);
         }
@@ -567,6 +586,7 @@ mod tests {
         assert_eq!(read.background, Vec::new());
         assert!(read.independent_turns.is_empty());
         assert!(read.pending_report.is_none());
+        assert!(read.model.is_none());
         old.as_object_mut().unwrap().remove("modes");
         let failed = import(&old).expect_err("from before the modes were kept");
         assert_eq!((failed.version, failed.reason), (Some(0), Reason::Upgrade));

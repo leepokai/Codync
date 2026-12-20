@@ -76,7 +76,9 @@ can be traced from the events around it:
   (`routine_runs_shown`): it hides lines from the chats rather than restyling them.
 - The *Rules* above apply: feature use only, never content. List each new event and property in
   [analytics events](../reference/analytics-events.md), and check they arrive in PostHog
-  (`env = dev`) during the change's e2e test.
+  (`env = dev`) during the change's e2e test. `tools/repo-lint.mjs` (`analytics-catalogue`) fails an event a sender
+  names without a row there, a row nothing sends, and a desktop event that isn't an `analytics::Reported` variant
+  (the host's `track` refuses it: the desktop's `plan_viewed` and `plan_tab_opened` never arrived before 2.65.0).
 
 ## Fixing a bug
 

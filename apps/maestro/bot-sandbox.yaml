@@ -64,7 +64,9 @@ onFlowComplete:
             - waitForAnimationToEnd
             - tapOn: "Add domain"
             - inputText: "registry.npmjs.org"
-            # The prompt moves up with the keyboard.
+            # On iOS typing hides the keyboard and the next touch brings it back, which moves the prompt: touch the field
+            # first, so the tap on Add lands.
+            - tapOn: "registry.npmjs.org"
             - waitForAnimationToEnd
             - tapOn: "Add"
             - extendedWaitUntil:
@@ -75,15 +77,17 @@ onFlowComplete:
             # One the host won't take says why, and comes back to be corrected.
             - tapOn: "Add domain"
             - inputText: "not a domain"
+            - tapOn: "not a domain"
             - waitForAnimationToEnd
             - tapOn: "Add"
             - extendedWaitUntil:
                 visible: ".*isn't a domain.*"
                 timeout: 10000
-            - tapOn: "OK"
             - waitForAnimationToEnd
             - assertVisible: "not a domain"
             - takeScreenshot: bot-sandbox-refused
+            - tapOn: "not a domain"
+            - waitForAnimationToEnd
             - tapOn: "Cancel"
             - waitForAnimationToEnd
       - scrollUntilVisible:

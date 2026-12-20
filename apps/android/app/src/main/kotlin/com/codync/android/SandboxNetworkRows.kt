@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +22,8 @@ import com.codync.android.core.Bot
 import com.codync.android.core.BotSandbox
 import com.codync.android.core.BotSandbox.Network
 import com.codync.android.design.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /** What the text prompt adds. */
 private enum class Adding(val title: String, val hint: String, val example: String, val keyboard: KeyboardType) {
@@ -34,7 +37,10 @@ private enum class Adding(val title: String, val hint: String, val example: Stri
     var adding by remember { mutableStateOf<Adding?>(null) }
     var typed by remember { mutableStateOf("") }
     val network = sandbox.network ?: Network.Open
-    val ask = { what: Adding -> typed = ""; adding = what }
+    // Why the host refused what was typed: its prompt is back with it, to be corrected.
+    var refusal by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val ask = { what: Adding -> typed = ""; refusal = null; adding = what }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         GroupHeading("Network")
         if (sandbox.networkPicks) SegmentedChoice(network, Network.entries.map { it to it.label }, { if (enabled && it != network) store.setBotSandbox(bot, network = it) })
@@ -55,15 +61,19 @@ private enum class Adding(val title: String, val hint: String, val example: Stri
     adding?.let { last = it }
     val domain = typed.trim().takeIf { it.isNotEmpty() && it !in sandbox.domains }
     val port = BotSandbox.typedPort(typed)?.takeIf { it !in sandbox.localPorts }
-    TextPrompt(last.title, adding != null, { adding = null }, message = last.hint, field = {
+    TextPrompt(last.title, adding != null, { adding = null }, message = refusal ?: last.hint, field = {
         PlainTextField(typed, { typed = it }, Modifier.fillMaxWidth().pill(), last.example, singleLine = true,
             keyboard = KeyboardOptions(keyboardType = last.keyboard, autoCorrectEnabled = false, imeAction = ImeAction.Done))
     }) {
         listOf(DialogAction("Add", enabled = if (last == Adding.Domain) domain != null else port != null) {
-            // One the host refuses comes back to be corrected, under the reason.
-            val again = { adding = last }
-            if (last == Adding.Domain) domain?.let { store.setBotSandbox(bot, domains = sandbox.domains + it, onRefused = again) }
-            else port?.let { store.setBotSandbox(bot, localPorts = sandbox.localPorts + it, onRefused = again) }
+            val what = last
+            scope.launch {
+                try {
+                    if (what == Adding.Domain) domain?.let { store.saveSandboxList(bot, domains = sandbox.domains + it) }
+                    else port?.let { store.saveSandboxList(bot, localPorts = sandbox.localPorts + it) }
+                } catch (error: CancellationException) { throw error }
+                catch (error: Exception) { refusal = error.message; adding = what }
+            }
         })
     }
 }

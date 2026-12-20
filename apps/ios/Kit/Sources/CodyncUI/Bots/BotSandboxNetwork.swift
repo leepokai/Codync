@@ -8,6 +8,9 @@ struct BotSandboxNetwork: View {
     @Environment(BotStore.self) private var model
     @State private var asking: Asking?
     @State private var typed = ""
+    /// What the host refused, its prompt back once the last one has closed, and why.
+    @State private var again: Asking?
+    @State private var refusal: String?
 
     /// What the text prompt adds.
     private enum Asking { case domain, port }
@@ -44,20 +47,32 @@ struct BotSandboxNetwork: View {
         }
         .textPrompt(asking == .port ? "Add port" : "Add domain",
                     isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
-                    message: asking == .port
+                    message: refusal ?? (asking == .port
                         ? "A port on this computer the bot may connect to: 11434 for Ollama, 1234 for LM Studio, or your own server's."
-                        : "A domain such as example.com. *.example.com covers its subdomains.",
+                        : "A domain such as example.com. *.example.com covers its subdomains."),
                     field: DialogField(asking == .port ? "11434" : "registry.npmjs.org", text: $typed, keyboard: asking == .port ? .numberPad : .URL)) {
             [DialogAction("Add", enabled: change != nil) { [change, asking] in
-                // One the host refuses comes back to be corrected, under the reason.
-                if let change { model.setBotSandbox(bot, change) { self.asking = asking } }
+                guard let change else { return }
+                model.setBotSandbox(bot, change) { reason in
+                    (refusal, again) = (reason, asking)
+                    askAgain()
+                }
             }]
         }
+        .onChange(of: asking == nil) { askAgain() }
     }
 
     private func ask(_ what: Asking) {
         typed = ""
+        refusal = nil
         asking = what
+    }
+
+    /// The prompt the host refused, with what was typed, to be corrected.
+    private func askAgain() {
+        guard asking == nil, let again else { return }
+        self.again = nil
+        asking = again
     }
 
     /// The change what was typed makes; nil while it isn't a domain or a port, or is on the list.

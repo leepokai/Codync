@@ -393,17 +393,18 @@ fn approval_to_mode(value: &mut serde_json::Value, pointer: &str) -> bool {
     true
 }
 
-/// pi-acp lists pi's thinking levels as session modes, and Codync offered them under Permissions, so a bot (or a thread's
-/// own setup) could save `high` as its mode: no other agent has it nor any to stand in for it, so every turn on another
-/// agent failed (#1312). Such a mode goes, leaving the agent's default, which is never freer than what the user picked;
-/// pi's kept model lists, which still offer them, go too and are read again.
+/// pi-acp lists pi's thinking levels as session modes, and Codync offered them under Permissions, so a bot (for itself
+/// or its threads, or a thread's own setup) could save `high` as its mode: no other agent has it nor any to stand in
+/// for it, so every turn on another agent failed (#1312). Such a mode goes, leaving the agent's default, which is
+/// never freer than what the user picked; pi's kept model lists, which still offer them, go too and are read again.
 fn thinking_levels_out(c: &Connection) -> Result<()> {
     let levels = serde_json::to_string(&codync_agent::pi::THINKING_LEVELS)?;
-    for table in ["bots", "parked_threads"] {
+    // A bot's own mode, and the one its threads work in with Thread settings on (`BotConfig::thread_mode`).
+    for (table, field) in [("bots", "mode"), ("bots", "threadMode"), ("parked_threads", "mode")] {
         c.execute(
             &format!(
-                "UPDATE {table} SET config = json_remove(config, '$.mode')
-                   WHERE json_valid(config) AND json_extract(config, '$.mode') IN (SELECT value FROM json_each(?1));"
+                "UPDATE {table} SET config = json_remove(config, '$.{field}')
+                   WHERE json_valid(config) AND json_extract(config, '$.{field}') IN (SELECT value FROM json_each(?1));"
             ),
             [&levels],
         )?;
@@ -784,7 +785,8 @@ mod tests {
                 "UPDATE kv SET v = '20' WHERE k = 'schema';
                  INSERT INTO bots(id, rev, config) VALUES
                    ('high', 1, '{\"id\":\"high\",\"name\":\"A\",\"backend\":\"claude\",\"mode\":\"high\"}'),
-                   ('bypass', 2, '{\"id\":\"bypass\",\"name\":\"B\",\"backend\":\"pi\",\"mode\":\"bypassPermissions\"}');
+                   ('bypass', 2, '{\"id\":\"bypass\",\"name\":\"B\",\"backend\":\"pi\",\"mode\":\"bypassPermissions\"}'),
+                   ('threads', 3, '{\"id\":\"threads\",\"name\":\"C\",\"backend\":\"claude\",\"mode\":\"plan\",\"threadMode\":\"low\"}');
                  INSERT INTO kv(k, v) VALUES
                    ('work.high', '[{\"id\":\"t1\",\"setup\":{\"approval\":{\"mode\":\"xhigh\"}}},
                                   {\"id\":\"t2\",\"setup\":{\"approval\":{\"mode\":\"plan\"}}}]'),
@@ -799,6 +801,8 @@ mod tests {
         let mode = |id: &str| s.bot(id).unwrap().expect("the bot").config.mode;
         assert_eq!(mode("high"), None, "another agent runs it in its default, not \"doesn't have high\"");
         assert_eq!(mode("bypass").as_deref(), Some("bypassPermissions"));
+        let threads = s.bot("threads").unwrap().expect("the bot").config;
+        assert_eq!((threads.mode.as_deref(), threads.thread_mode), (Some("plan"), None), "its threads' mode too");
         let tasks: serde_json::Value = serde_json::from_str(&s.kv_get("work.high").unwrap()).unwrap();
         assert_eq!(tasks[0]["setup"]["approval"]["mode"], serde_json::Value::Null);
         assert_eq!(tasks[1]["setup"]["approval"]["mode"], "plan");

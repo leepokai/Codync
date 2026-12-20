@@ -278,3 +278,83 @@ async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart_or_crash() {
         assert_eq!(after.first().map(String::as_str), Some("default"), "shims {shims}, crash {crash}: {after:?}");
     }
 }
+
+#[cfg(unix)]
+fn side_row(host: &Host, kind: &str) -> Option<Value> {
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    let sql = "SELECT json_extract(value, '$.side') FROM durable WHERE kind='actor'
+               AND json_extract(value, '$.side.delivery.' || ?1) IS NOT NULL";
+    let side: String = db.query_row(sql, [kind], |r| r.get(0)).ok()?;
+    Some(serde_json::from_str(&side).unwrap())
+}
+
+#[cfg(unix)]
+async fn held_request() -> (Host, String, String, Value) {
+    let host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
+    let (a, b) = (bot(&host, "Mika").await, bot(&host, "Bo").await);
+    set(&host, "ask").await;
+    host.reply(&a, &format!("MESSAGE {b}|HOLD:question AWAIT:sideanswer")).await;
+    let side = wait("the request in its shim", async || side_row(&host, "Request")).await;
+    assert_eq!(side["row"], "ask");
+    (host, a, b, side)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_crash_on_each_side_of_a_message_prompts_each_side_once() {
+    let (mut host, a, b, side) = held_request().await;
+    host.crash();
+    host.restart(|_| {}).await;
+    release(&host, &b, "question");
+    let answer = wait("the reply in its shim", async || side_row(&host, "Reply")).await;
+    assert_eq!(answer["group"], side["group"]);
+    assert_eq!(answer["row"], "ask");
+    host.crash();
+    host.restart(|_| {}).await;
+    release(&host, &a, "sideanswer");
+    wait("the sender finished reading the reply", async || {
+        let history = host.call("history", json!({"botId": side["group"]})).await;
+        history["entries"]
+            .as_array()?
+            .iter()
+            .any(|e| e["data"]["text"].as_str().is_some_and(|s| s.contains("Heard bot:")))
+            .then_some(())
+    })
+    .await;
+    for (bot, tag) in [(&a, "<bot_reply"), (&b, "<bot_request")] {
+        let prompts = host.log(bot, "prompts.jsonl");
+        assert_eq!(prompts.iter().filter(|p| p["text"].as_str().unwrap().contains(tag)).count(), 1);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_freer_rule_never_adopts_the_held_request() {
+    let (mut host, _, b, side) = held_request().await;
+    set(&host, "allow").await;
+    host.crash();
+    host.restart(|_| {}).await;
+    wait("the request failed closed", async || {
+        let history = host.call("history", json!({"botId": side["group"]})).await;
+        history["entries"].as_array()?.iter().any(|e| e["data"]["request"]["status"] == "failed").then_some(())
+    })
+    .await;
+    assert!(side_row(&host, "Request").is_none());
+    assert_eq!(host.log(&b, "prompts.jsonl").len(), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stop_after_takeover_still_reaches_the_side_and_survives_another_crash() {
+    let (mut host, _, b, side) = held_request().await;
+    host.crash();
+    host.restart(|_| {}).await;
+    host.call("stop", json!({"botId": side["group"]})).await;
+    wait("stop removed the actor row", async || side_row(&host, "Request").is_none().then_some(())).await;
+    host.crash();
+    host.restart(|_| {}).await;
+    release(&host, &b, "question");
+    let history = host.call("history", json!({"botId": side["group"]})).await;
+    assert!(history["entries"].as_array().unwrap().iter().any(|e| e["data"]["request"]["status"] == "cancelled"));
+    assert_eq!(host.log(&b, "prompts.jsonl").len(), 1);
+}

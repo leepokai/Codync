@@ -423,12 +423,11 @@ Each phase is its own PR into `dev`, through after-code-change.
      with 7 tool calls writes 30 actor rows (and 2 turn rows); a quiet 5 s turn writes 6. Every write is one row by key;
      nothing scans a table.
    - Windows has no shim: its agents stop with the host and their turns resume, as before.
-   **(c) Not built yet**: it waits for [unified conversations](../features/conversations.md) (#1247 and the PRs after it), whose
-   level model it is built on. A turn of a bot-to-bot request is never taken over until then (`Tie::NotResumable`: no
-   row, so the agent is stopped and the request handled as today). What (c) does: take over a conversation session's
-   turn after a crash, working its level out again from the rule and the conversation's `floor`, and stop the agent
-   when that level is freer than the turn ran under. `Inflight.hold`, which `adopt_turn`'s `RowLowered` check reads,
-   stays for the turns that are taken over (a bot's own chat, a thread): `Actor::hold_turn` puts it on them again.
+   **(c) Built: local bot-to-bot requests and replies**: [unified conversations](../features/conversations.md) now
+   run these on a side session. Keep the request or reply identity and hold in the actor row. Restore its sender's
+   wait before replay, without sending the prompt or delivering the reply twice. Check the rule and floor again,
+   refusing a changed hold in either direction. Keep ordinary chats' and threads' `Inflight.hold` and `RowLowered`
+   checks. Other room turns and remote waits keep their existing restart behavior.
 4. **Everything else**, kind by kind: ceilings, remote waits, assistant replies, memory write credit, the network
    outbox and dedupe, sign-ins in progress (short-lived, with expiry), the remaining kv families onto `Durable`. The
    repo lint for hub service state turns on once the table of registered types is complete.

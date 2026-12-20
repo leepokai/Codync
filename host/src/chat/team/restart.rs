@@ -9,6 +9,7 @@ use super::{
     Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, Via, heard, relayed,
     relaying_key, request_prompt, send_reply, visible_bot,
 };
+use crate::agent::bot::Delivery;
 use crate::analytics::errors::host_error;
 use crate::chat::work::thread_reply::{self, Asker};
 use crate::hub::Hub;
@@ -42,13 +43,17 @@ pub(super) fn is_host_word(why: &str) -> bool {
 /// At host start, after the bots' actors and boxes: replies first, so a request this ends isn't relayed twice.
 pub fn restore(hub: &Arc<Hub>) {
     match hub.store.unrelayed_replies() {
-        Ok(requests) => requests.iter().for_each(|request| relay(hub, request)),
+        Ok(requests) => requests
+            .iter()
+            .filter(|entry| hub.adoptions.recipient(Delivery::Reply(entry.id.clone())).is_none())
+            .for_each(|request| relay(hub, request)),
         Err(error) => host_error!(hub, "couldn't read the replies bots never took", error: &error),
     }
     match hub.store.open_requests() {
         Ok(requests) => requests.iter().for_each(|request| settle(hub, request)),
         Err(error) => host_error!(hub, "couldn't read the bot requests left open", error: &error),
     }
+    hub.adoptions.requests_ready();
 }
 
 /// The tasks whose threads wait for an answer [`restore`] will bring them: they keep their session for it
@@ -96,10 +101,12 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     match recipient {
         // A sibling's message isn't sent again: the thread it went to answered from a session the restart cut off.
         _ if lifetime.via == Via::TellThread => lifetime.end(&End::Failed(INTERRUPTED), "failed"),
-        // Its threads picked up where they were, or their reports are on their way again: it waits for them.
+        // Its actor claimed the turn, or its threads or their reports are still on the way.
         Ok(cfg)
             if started
-                && (crate::chat::work::unfinished_from(&hub.store, &cfg.id, &entry.bot_id)
+                && (hub.adoptions.recipient(Delivery::Request(record.id.clone())).as_deref()
+                    == Some(&crate::chat::group::chats::id(&entry.bot_id, &cfg.id))
+                    || crate::chat::work::unfinished_from(&hub.store, &cfg.id, &entry.bot_id)
                     || crate::chat::work::reporting_to(&hub.store, &cfg.id, &entry.bot_id)) =>
         {
             lifetime.start();
@@ -127,6 +134,24 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
             }
         }
         Err(_) => lifetime.end(&End::Failed(RECIPIENT_GONE), "failed"),
+    }
+}
+
+/// A reply may reach a local chat from a different conversation, including a remote one.
+pub(crate) fn local_reply(hub: &Hub, id: &str) -> bool {
+    hub.store
+        .entry(id)
+        .and_then(|entry| conversation::get(&hub.store, &entry.bot_id))
+        .and_then(|group| group.conversation)
+        .is_some_and(|talk| talk.peer.is_none())
+}
+
+/// A reply interrupted between writing the actor and acknowledging delivery still needs a sender turn.
+pub(crate) fn retry_reply(hub: &Hub, id: &str) {
+    if conversation::record(hub, id).is_some_and(|r| r.relaying)
+        && let Some(entry) = hub.store.entry(id)
+    {
+        relay(hub, &entry);
     }
 }
 

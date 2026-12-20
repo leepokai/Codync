@@ -1,0 +1,89 @@
+//! Only local message_bot turns have both a durable destination and a sender whose wait can be rebuilt.
+use super::{Actor, Inflight};
+use crate::access::Level;
+use crate::agent::shim::Unkept;
+use crate::chat::group::{Asked, GroupTurn, TurnKind, chats};
+use crate::chat::team::{Hold, conversation};
+use crate::store::Lane;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub(crate) enum Delivery {
+    Request(String),
+    Reply(String),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct SideTurn {
+    pub delivery: Delivery,
+    pub group: String,
+    hops: u8,
+    shown: i64,
+    read: Level,
+    carried: Level,
+    row: Level,
+    started: i64,
+}
+
+impl SideTurn {
+    pub(super) fn mark(&self) -> Inflight {
+        Inflight { started: self.started, follow_up: None, hold: None, own_row: false }
+    }
+}
+
+impl Actor {
+    pub(super) fn side_turn(&self) -> Option<SideTurn> {
+        let turn = self.active_group.as_ref().filter(|t| t.local_conversation)?;
+        let delivery = match turn.asked.kind {
+            TurnKind::Request => Delivery::Request(turn.asked.request.clone()?),
+            TurnKind::Reply => Delivery::Reply(turn.asked.delivers.clone()?),
+            _ => return None,
+        };
+        let held = self.hub.ceilings.held(&self.cfg.id);
+        Some(SideTurn {
+            delivery,
+            group: turn.lane.chat.clone(),
+            hops: turn.asked.hops,
+            shown: turn.shown,
+            read: Level::of(turn.asked.hold.without_row()),
+            carried: Level::of(held.without_row()),
+            row: Level::of(held.row),
+            started: self.hub.runtime(&self.cfg.id).started_at?,
+        })
+    }
+
+    pub(super) fn restore_side(&self, saved: &SideTurn) -> Result<GroupTurn, Unkept> {
+        let talk = conversation::get(&self.hub.store, &saved.group).ok_or(Unkept::NoMark)?;
+        if !talk.conversation.as_ref().is_some_and(|c| c.peer.is_none())
+            || !self.cfg.is_group_chat()
+            || chats::group_of(&self.hub, &self.cfg, &saved.group).is_none()
+            || !crate::access::local_level(&self.hub.store).sends()
+        {
+            return Err(Unkept::NotResumed);
+        }
+        let read = Hold::message(saved.read.ceiling());
+        let now = conversation::hold(&self.hub, &talk, self.side()).joined(read);
+        if now.without_row() != saved.carried.ceiling() || now.row != saved.row.ceiling() {
+            return Err(Unkept::RowLowered);
+        }
+        let (kind, request, delivers) = match &saved.delivery {
+            Delivery::Request(id) if self.hub.team.is_open(id) => (TurnKind::Request, Some(id.clone()), None),
+            Delivery::Request(_) => return Err(Unkept::NotResumed),
+            Delivery::Reply(id) => (TurnKind::Reply, None, Some(id.clone())),
+        };
+        let asked =
+            Asked { kind, request, delivers, hold: read, hops: saved.hops, lead: None, fallback: None, question: None };
+        // The old room waiter ended with the host. complete_group routes the result through the rebuilt request.
+        Ok(GroupTurn {
+            lane: Lane::main(&saved.group),
+            asked,
+            shown: saved.shown,
+            local_conversation: true,
+            prompt: String::new(),
+            epoch: 0,
+            fresh: false,
+            reply: tokio::sync::oneshot::channel().0,
+            answers: vec![],
+        })
+    }
+}

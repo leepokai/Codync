@@ -59,13 +59,38 @@ impl Actor {
 
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
     pub(super) async fn drop_kept(&mut self, kept: &Kept, why: Unkept) {
-        self.report_kept(Keeping::Failed(why));
+        shim::report_turn(&self.hub, Keeping::Failed(why), Some(&self.cfg.backend), kept.side.as_ref());
         // Their calls and requests end with the agent.
         crate::actions::turn_ended(&self.hub, &self.cfg.id, true);
         super::kept_cards::expire_kept_cards(&self.hub, &kept.cards);
         self.conn = None;
         shim::stop(&self.hub, kept).await;
         shim::forget(&self.hub.store, &self.cfg.id);
+    }
+
+    pub(super) async fn take_side(&mut self, kept: &Kept, done_tx: &mpsc::UnboundedSender<Done>) {
+        use super::Delivery;
+        let side = kept.side.as_ref().expect("only a conversation turn comes here");
+        let lane = Lane::main(&side.group);
+        match self.adopt_turn(&lane, kept, done_tx).await {
+            Ok(()) => {
+                if let Delivery::Reply(entry) = &side.delivery {
+                    crate::chat::team::delivered(&self.hub, entry);
+                }
+                self.report_kept(Keeping::Adopted { idle: false, crash: kept.running });
+            }
+            Err(why) => {
+                self.drop_kept(kept, why).await;
+                match &side.delivery {
+                    Delivery::Request(id) => {
+                        if let Some(request) = self.hub.team.take(id) {
+                            request.fail(&anyhow::anyhow!(crate::store::INTERRUPTED));
+                        }
+                    }
+                    Delivery::Reply(entry) => crate::chat::team::restart::retry_reply(&self.hub, entry),
+                }
+            }
+        }
     }
 
     async fn adopt_turn(
@@ -80,7 +105,13 @@ impl Actor {
         if self.cfg.plan {
             return Err(Unkept::PlanThread);
         }
-        let marked = Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
+        let side = kept.side.as_ref().map(|side| self.restore_side(side)).transpose()?;
+        let marked = kept
+            .side
+            .as_ref()
+            .map(super::SideTurn::mark)
+            .or_else(|| Inflight::load(&self.hub.store, &self.cfg.id))
+            .ok_or(Unkept::NoMark)?;
         if marked.under_row_now(&self.hub.store).hold != marked.hold {
             // Its session still runs in the freer mode: stopped, the turn is resumed under the row as it is now.
             return Err(Unkept::RowLowered);
@@ -88,6 +119,7 @@ impl Actor {
         let (Some(prompt), Some(turn)) = (kept.prompt, kept.turn) else { return Err(Unkept::NoMark) };
         let Attached { acp, inbox, answer } = attach(kept, Some(prompt), &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
+        self.active_group = side;
         self.restore_turn(lane, kept, (prompt, turn), &marked);
         self.keep_cards(&kept.cards);
         // Its calls waiting on Codync's own actions still wait: their cards are this turn's.
@@ -160,7 +192,11 @@ impl Actor {
             };
         }
         self.prompt_id = Some(prompt);
-        self.hub.team.start_turn(&self.cfg.id, 0);
+        let hops = self.active_group.as_ref().map_or(0, |turn| turn.asked.hops);
+        self.hub.team.start_turn(&self.cfg.id, hops);
+        if self.active_group.is_some() {
+            self.hub.work.answering(&self.cfg.id, hops);
+        }
         // What its memory folders change from here is this turn's, as `start_turn` marks it.
         let asked = kept.message.clone().filter(|_| !self.cfg.is_thread());
         crate::chat::memory::turns::begin_turn(&self.cfg, &kept.session, asked);
@@ -227,7 +263,7 @@ impl Actor {
 
     /// What ties the running turn to this process, if anything.
     fn turn_tie(&self) -> Option<Tie> {
-        if !self.resumes() {
+        if !self.resumes() && self.side_turn().is_none() {
             Some(Tie::NotResumable)
         } else if self.stop_requested || self.cancel_deadline.is_some() {
             // The user stopped it (or a rewind did): the next host would let it go on.
@@ -251,7 +287,9 @@ impl Actor {
 
     /// Leaves the running turn, when the next host would resume it anyway.
     async fn leave_turn(&mut self) -> Result<(), Unkept> {
-        Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
+        if self.active_group.is_none() {
+            Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
+        }
         // What it said that this host already took in is in the chat before the next host adds to it.
         self.flush(true);
         self.leave().await
@@ -329,6 +367,7 @@ impl Actor {
         };
         let runtime = self.hub.runtime(&self.cfg.id);
         Some(Kept {
+            side: self.side_turn(),
             socket,
             ack,
             running: true,
@@ -445,7 +484,7 @@ impl Actor {
     }
 
     fn report_kept(&self, keeping: Keeping) {
-        shim::report(&self.hub, keeping, Some(&self.cfg.backend));
+        shim::report_turn(&self.hub, keeping, Some(&self.cfg.backend), self.side_turn().as_ref());
     }
 }
 
@@ -563,6 +602,7 @@ mod tests {
         ("renamed", Row::Actor("renamed")),
         ("on_profile", Row::Actor("profile")),
         ("turn_session", Row::Actor("session")),
+        ("active_group", Row::Actor("side")),
         ("turn_text", Row::Actor("turn_text")),
         ("turn_entries", Row::Actor("turn_entries")),
         ("turn_all_entries", Row::Actor("turn_all_entries")),
@@ -604,7 +644,7 @@ mod tests {
     /// A field marked `#[handoff(durable)]` that no row stores, or a row key nothing fills, fails here.
     #[test]
     fn every_durable_field_has_its_place_in_a_row() {
-        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v4.json"));
+        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v5.json"));
         let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v2.json"));
         let mut durable: Vec<&str> = Actor::HANDOFF_DURABLE.iter().chain(Conn::HANDOFF_DURABLE).copied().collect();
         let mut mapped: Vec<&str> = STORED.iter().map(|(field, _)| *field).collect();

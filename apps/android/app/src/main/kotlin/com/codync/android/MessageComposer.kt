@@ -95,7 +95,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
 @OptIn(ExperimentalFoundationApi::class)
 @Composable fun MessageComposer(bot: Bot, state: AppState, store: AppStore, onCall: (() -> Unit)?,
     onInterrupt: (() -> Unit)? = null, replyTo: ReplyQuote? = null, cancelReply: () -> Unit = {}, about: String? = null,
-    draftKey: String = bot.id, queued: List<Entry> = emptyList(), restoreReply: (ReplyQuote) -> Unit = {}) {
+    draftKey: String = bot.id, queued: List<Entry> = emptyList(), restoreReply: (ReplyQuote) -> Unit = {},
+    onContext: (() -> Unit)? = null) {
     val draft = state.drafts[draftKey]
     val text = rememberTextFieldState(initialText = draft?.text.orEmpty())
     // The commands a `/<name>` word in the box stands for, drawn as capsules in the text, which stays the draft as typed.
@@ -182,6 +183,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     fun run(command: SlashCommand) {
         when {
             command.newSession -> { store.newSession(bot, NewSessionVia.Command); clear() }
+            command.context -> { clear(); onContext?.invoke() }
             command == SlashCommands.HELD_BACK_PLAN && holdsBackPlan(PlanUnavailableAt.Command) -> Unit
             else -> text.fillCommand(command.name)
         }
@@ -249,12 +251,14 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
  * show on top as a chat's do ([queued], with [steer] and [remove]). [accessory]: what the thread runs on, in the box's row;
  * while the thread is [working], an empty box's button is Stop ([stop]). Send waits while the box isn't [ready]; [send]
  * empties the box when it calls its second argument. [bot]: the thread's bot, whose skills and agent commands a `/` lists and
- * the box draws as capsules, as the chat's box does (not `/side`, `/new` or `/plan`, the bot's own chat's); a new thread's box has none.
+ * the box draws as capsules, as the chat's box does (not `/side`, `/new` or `/plan`, the bot's own chat's; `/codync-context` still
+ * opens the Context sheet); a new thread's box has none.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun ThreadComposer(state: AppState, store: AppStore, draftKey: String, takesFiles: Boolean, queued: List<Entry> = emptyList(),
     steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, edit: ((Entry) -> Unit)? = null, working: Boolean = false, stop: () -> Unit = {}, accessory: @Composable RowScope.() -> Unit,
-    placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, send: (String, clear: () -> Unit) -> Unit) {
+    placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, onContext: (() -> Unit)? = null,
+    send: (String, clear: () -> Unit) -> Unit) {
     val text = rememberTextFieldState(initialText = state.drafts[draftKey]?.text.orEmpty())
     val capsuleCommands = bot?.let { SlashCommands.all(it, state, inThread = true) }.orEmpty()
     CommandEdits(text, draftKey, capsuleCommands) { store.editDraft(draftKey, it) }
@@ -268,7 +272,9 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready && state.actualConnection is LinkState.Ready
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), steer, remove, edit)
-        CommandListSlot(commands, state) { text.fillCommand(it.name) }
+        CommandListSlot(commands, state) { command ->
+            if (command.context) { text.clearText(); onContext?.invoke() } else text.fillCommand(command.name)
+        }
         val flash = recallFlash(state.lastRecall, draftKey) { text.setTextAndPlaceCursorAtEnd(state.drafts[draftKey]?.text.orEmpty()) }
         var camera by remember(draftKey) { mutableStateOf(false) }
         val focusManager = LocalFocusManager.current
@@ -282,7 +288,12 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
                 leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true, camera = { focusManager.clearFocus(); camera = true }) },
                 accessory = accessory) {
                 if (trailing == Trailing.Stop) stop()
-                else send(text.text.toString()) { text.clearText() }
+                else {
+                    val message = text.text.toString()
+                    val command = if (files.isEmpty() && bot != null) SlashCommands.builtIn(bot, message, inThread = true) else null
+                    if (command?.context == true) { text.clearText(); onContext?.invoke() }
+                    else send(message) { text.clearText() }
+                }
             }
         }
         }

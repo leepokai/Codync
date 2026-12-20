@@ -103,6 +103,12 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside
     /// Auto; nil when unknown.
     public var agentCompactSize: Int?
+    /// How full the bot's own chat is; nil until its agent reports a window, and from an older host.
+    public var context: WorkTask.Context?
+    /// Last turn's cache; nil until a turn ends, and from an older host.
+    public var lastTurn: TurnUsage?
+    /// The live cache TTL of the current session; nil from an older host.
+    public var cacheTtl: CacheTtlHead?
     /// Codync summarizes a long chat while it's idle, before its cache expires (*Compact while idle*). Nil exactly where
     /// `compaction` is: no switch to show.
     public var idleCompaction: Bool?
@@ -347,6 +353,9 @@ extension Bot {
         compaction = try c.decodeIfPresent(CompactionThreshold.self, forKey: .compaction)
         compactionTokens = try? c.decodeIfPresent(TokenRange.self, forKey: .compactionTokens)
         agentCompactSize = try? c.decodeIfPresent(Int.self, forKey: .agentCompactSize)
+        context = try? c.decodeIfPresent(WorkTask.Context.self, forKey: .context)
+        lastTurn = try? c.decodeIfPresent(TurnUsage.self, forKey: .lastTurn)
+        cacheTtl = try? c.decodeIfPresent(CacheTtlHead.self, forKey: .cacheTtl)
         idleCompaction = (try? c.decodeIfPresent(Bool.self, forKey: .idleCompaction)).flatMap { $0 }
         idleCompactionFrom = (try? c.decodeIfPresent(SettingSource.self, forKey: .idleCompactionFrom)).flatMap { $0 }
         idleCompactionVia = (try? c.decodeIfPresent(String.self, forKey: .idleCompactionVia)).flatMap { $0 }

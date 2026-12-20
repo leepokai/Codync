@@ -11,11 +11,12 @@ import com.codync.android.core.runningAgent
  * built-in, one of the bot's skills, or one of its agent's own commands ([agent]: the agent that lists it, whose heading names it).
  * [icon]: the symbol of where it comes from, the same in the list, the box and a sent bubble; [logo]: the agent whose logo shows in its
  * place, for the agent's own commands and skills ([CommandIcon]). [skill]: the skill's id, for Codync's
- * skills and the agent's own the host hands over by file (`AgentCommand.skill`). [newSession]: `/new`, which runs here; every other
- * command fills in `/<name> `.
+ * skills and the agent's own the host hands over by file (`AgentCommand.skill`). [newSession]: `/new`, which runs here; [context]:
+ * `/codync-context`, which opens the Context sheet; every other command fills in `/<name> `.
  */
 internal data class SlashCommand(val name: String, val icon: String, val title: String, val detail: String,
-    val skill: String? = null, val agent: String? = null, val newSession: Boolean = false, val logo: String? = null) {
+    val skill: String? = null, val agent: String? = null, val newSession: Boolean = false, val context: Boolean = false,
+    val logo: String? = null) {
     /** A skill is listed mid-text and a capsule there too; other commands only leading the message. */
     val isSkill: Boolean get() = skill != null
     /** One of Codync's skills, the only kind the host reads leading a message with more skills after it. */
@@ -87,8 +88,8 @@ internal object SlashCommands {
      * Built-in commands, then the skills the bot has on (a group's: any member's), whose name or title holds `query`, then a bot's
      * agent's own commands whose name holds it. `members` are a group's bots, and [planThreads] whether the computer opens plan
      * threads (`hello.planThreads`). Mid-text ([place]), only the skills (the agent's too, under its heading). [inThread]: a task's thread, where
-     * Codync's own commands (`/side`, `/new`, `/plan`, the bot's own chat's) don't run, so only the skills and the agent's commands
-     * are there (the desktop's `chatCommands`).
+     * Codync's own chat commands (`/side`, `/new`, `/plan`) don't run; `/codync-context` still does, so the thread can open
+     * its Context sheet.
      */
     fun list(bot: Bot, query: String, skills: List<InstalledSkill>, members: List<Bot> = emptyList(),
         place: SlashPlace = SlashPlace.WholeDraft, planThreads: Boolean = false, inThread: Boolean = false): List<SlashCommand> {
@@ -104,7 +105,8 @@ internal object SlashCommands {
         if (place == SlashPlace.MidText) {
             return own.filter(matches) + agent.filter { it.isSkill }
         }
-        return ((if (inThread) emptyList() else builtIn(bot, planThreads)) + own).filter(matches) + agent
+        val builtins = if (inThread) (if (bot.kind == "group") emptyList() else listOf(CONTEXT_COMMAND)) else builtIn(bot, planThreads)
+        return (builtins + own).filter(matches) + agent
     }
 
     /** The list in runs by where each command comes from: Codync (a null agent), or the agent that lists it (iOS `groups`). */
@@ -195,10 +197,13 @@ internal object SlashCommands {
     }
 
     /** A draft that is just a built-in command (`/new`): sending it runs the command. */
-    fun builtIn(bot: Bot, draft: String, planThreads: Boolean = false): SlashCommand? =
-        query(draft.trim())?.let { name -> builtIn(bot, planThreads).firstOrNull { it.name == name } }
+    fun builtIn(bot: Bot, draft: String, planThreads: Boolean = false, inThread: Boolean = false): SlashCommand? {
+        val name = query(draft.trim()) ?: return null
+        if (inThread) return CONTEXT_COMMAND.takeIf { bot.kind != "group" && name == CONTEXT_COMMAND.name }
+        return builtIn(bot, planThreads).firstOrNull { it.name == name }
+    }
 
-    /** In a bot's own chat, a side question, a new session and, on a host with plan threads ([planThreads]), a plan (held back
+    /** In a bot's own chat, a side question, a new session, Context, and, on a host with plan threads ([planThreads]), a plan (held back
      *  where its chat opens none, `planUnavailable`); a group has none. Fast mode isn't one: the model panel and the bot's
      *  settings set it. */
     private fun builtIn(bot: Bot, planThreads: Boolean): List<SlashCommand> {
@@ -210,8 +215,12 @@ internal object SlashCommands {
         // The bot menu's New session, typed: no confirm, typing it is the ask.
         val newSession = SlashCommand("new", "arrow.counterclockwise", "New session",
             "Start over with a fresh context; the messages above stay in the chat", newSession = true)
-        return listOf(side, newSession) + listOfNotNull((if (bot.planUnavailable == null) PLAN_COMMAND else HELD_BACK_PLAN).takeIf { planThreads })
+        return listOf(side, newSession, CONTEXT_COMMAND) + listOfNotNull((if (bot.planUnavailable == null) PLAN_COMMAND else HELD_BACK_PLAN).takeIf { planThreads })
     }
+
+    /** `/codync-context`: the Context sheet, without a model turn. Claude Code's own `/context` stays reachable. */
+    val CONTEXT_COMMAND = SlashCommand("codync-context", "chart.bar", "Context",
+        "What this chat is carrying, without a model turn", context = true)
 
     /** `/plan <topic>`: a plan thread that reads and plans with the user before any work starts. */
     val PLAN_COMMAND = SlashCommand("plan", "list.bullet.clipboard", "Plan",

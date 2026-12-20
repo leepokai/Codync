@@ -18,6 +18,8 @@ struct Composer: View {
     var onCall: (() -> Void)?
     /// Interrupts the bot while it is speaking in a voice call.
     var onInterrupt: (() -> Void)?
+    /// Opens the Context sheet (`/codync-context`).
+    var onContext: (() -> Void)?
     /// An artifact's viewer: every message is about the artifact (a reply to its card), from a draft of its own.
     var artifact: Artifact?
     /// Under a task's thread: Stop while it runs, which asks before it stops the thread.
@@ -497,6 +499,9 @@ struct Composer: View {
         case .plan:
             if holdsBackPlan(at: .command) { return }
             fill("plan")
+        case .context:
+            draft = ""
+            onContext?()
         case .skill(let id), .agent(let id, _, _):
             fill(id)
         }
@@ -528,7 +533,10 @@ struct Composer: View {
         if dictation.busy { return dictation.finish(then: submit) }
         // A start still waiting (key check, permission) never opens the microphone after the send.
         dictation.stop()
-        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, draft: draft, plans: model.startsPlans) { return run(command) }
+        if start == nil, files.isEmpty,
+           let command = SlashCommands.builtIn(for: bot, draft: draft, plans: model.startsPlans, inThread: thread != nil) {
+            return run(command)
+        }
         guard canSend else { return }
         if let start { return send(start) }
         // The store's copy follows the box a view update late: a transcript just put in is not in it yet.

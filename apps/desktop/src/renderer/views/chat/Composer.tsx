@@ -57,7 +57,7 @@ export interface ThreadBox {
  * the same box, writing there: text, dictation and files where the thread takes them, without what only the chat takes
  * (replies, calls).
  */
-export function Composer({ botId, reply = null, about = null, thread = null, cancelReply, recallLast, onCall, onInterrupt }: {
+export function Composer({ botId, reply = null, about = null, thread = null, cancelReply, recallLast, onCall, onInterrupt, onContext }: {
   botId: string
   reply?: ReplyQuote | null
   about?: Artifact | null
@@ -69,16 +69,18 @@ export function Composer({ botId, reply = null, about = null, thread = null, can
   onCall?: (() => void) | null
   /** Interrupts the bot while it is speaking in a voice call. */
   onInterrupt?: (() => void) | null
+  /** Opens the Context sheet (`/codync-context`). */
+  onContext?: (() => void) | null
 }) {
   const store = useStore()
   // Remount transient editor state (selection, attachments, IME) when its destination changes.
   return <DestinationComposer key={JSON.stringify([store.contextId, store.computer.id, botId, about?.id, thread?.draftKey])}
-    botId={botId} reply={reply} about={about} thread={thread} cancelReply={cancelReply} recallLast={thread?.recallLast ?? recallLast} onCall={onCall} onInterrupt={onInterrupt} />
+    botId={botId} reply={reply} about={about} thread={thread} cancelReply={cancelReply} recallLast={thread?.recallLast ?? recallLast} onCall={onCall} onInterrupt={onInterrupt} onContext={onContext} />
 }
 
-function DestinationComposer({ botId, reply, about, thread, cancelReply, recallLast, onCall, onInterrupt }: {
+function DestinationComposer({ botId, reply, about, thread, cancelReply, recallLast, onCall, onInterrupt, onContext }: {
   botId: string; reply: ReplyQuote | null; about: Artifact | null; thread: ThreadBox | null; cancelReply?: () => void; recallLast?: () => boolean
-  onCall?: (() => void) | null; onInterrupt?: (() => void) | null
+  onCall?: (() => void) | null; onInterrupt?: (() => void) | null; onContext?: (() => void) | null
 }) {
   const store = useStore()
   const tr = useTr()
@@ -165,6 +167,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
         store.newSession(bot.id, 'command')
         setDraft('')
         break
+      case 'context':
+        setDraft('')
+        onContext?.()
+        break
       case 'skill':
       case 'agent':
         // In place of the `/partial`, the way typing would, so it can be undone (an agent's command is listed only for a
@@ -177,7 +183,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const commandMenu = useComposerMenu(draft, trigger?.end ?? -1, commands, run, (c) => returnRuns(c, trigger?.query ?? ''))
 
   const submit = () => {
-    const command = files.length || thread ? null : builtInCommand(bot, draft, store.hasPlanThreads)
+    const command = files.length ? null : builtInCommand(bot, draft, store.hasPlanThreads, !!thread)
     if (!command && !canSend) return
     // Sent once the words still on their way are in the box, with what was typed.
     if (dictation.busy) return dictation.finish(submitLater)

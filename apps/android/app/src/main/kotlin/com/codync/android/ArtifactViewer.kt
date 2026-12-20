@@ -64,7 +64,8 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
  * An artifact full size (docs/features/artifacts.md): close, its title (tap to rename) and share on top, a message about it
  * at the bottom. It reads the artifact again when the bot publishes a newer version.
  */
-@Composable internal fun ArtifactViewer(open: OpenArtifact, bot: Bot, state: AppState, store: AppStore, close: () -> Unit) {
+@Composable internal fun ArtifactViewer(open: OpenArtifact, bot: Bot, state: AppState, store: AppStore, close: () -> Unit,
+    onContext: (() -> Unit)? = null) {
     val artifacts = state.artifacts
     val artifact = artifacts.details[open.id]
     val title = artifact?.title ?: open.title
@@ -111,7 +112,8 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
         // No card (another bot's request published it): nothing a message could reply to. A card in another chat of the
         // bot's (its own, or a group's) still takes a message from this one (`chat::replies`).
         val quote = (artifact?.entryId ?: open.entryId)?.let { artifactQuote(it, bot.id, open.id, title) }
-        if (quote != null) MessageComposer(bot, state, store, onCall = null, replyTo = quote, about = title, draftKey = artifactDraftKey(bot.id, open.id))
+        if (quote != null) MessageComposer(bot, state, store, onCall = null, replyTo = quote, about = title, draftKey = artifactDraftKey(bot.id, open.id),
+            onContext = onContext)
     }
     NameDialog(naming, "Artifact title", { naming = null })
 }

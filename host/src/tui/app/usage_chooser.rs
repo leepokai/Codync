@@ -7,6 +7,22 @@ use super::super::view::{usage_scroll_max, usage_services};
 use super::{After, App, Overlay};
 
 impl App {
+    /// Opens Usage and asks for the last 7 days of tokens and cache.
+    pub(in crate::tui) fn open_usage(&mut self) {
+        self.overlays.push(Overlay::Usage(0));
+        self.load_usage_insight(7);
+    }
+
+    pub(super) fn load_usage_insight(&mut self, days: i64) {
+        self.usage_insight_days = match days {
+            1 | 7 | 30 => days,
+            _ => 7,
+        };
+        self.call("usageInsight", json!({"days": self.usage_insight_days}), After::UsageInsight);
+    }
+}
+
+impl App {
     pub(super) fn usage_key(&mut self, scroll: usize, k: KeyEvent) -> Option<Overlay> {
         let (_, height) = crossterm::terminal::size().unwrap_or((80, 24));
         let max = usage_scroll_max(self, height);
@@ -18,6 +34,18 @@ impl App {
             KeyCode::PageUp => Some(Overlay::Usage(scroll.saturating_sub(10))),
             KeyCode::Char('s') if !usage_services(self).is_empty() => {
                 self.overlays.push(Overlay::UsageChooser { row: 0, moving: false });
+                Some(Overlay::Usage(scroll))
+            }
+            KeyCode::Char('1') => {
+                self.load_usage_insight(1);
+                Some(Overlay::Usage(scroll))
+            }
+            KeyCode::Char('7') => {
+                self.load_usage_insight(7);
+                Some(Overlay::Usage(scroll))
+            }
+            KeyCode::Char('0') => {
+                self.load_usage_insight(30);
                 Some(Overlay::Usage(scroll))
             }
             _ => Some(Overlay::Usage(scroll)),

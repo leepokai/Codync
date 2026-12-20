@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import { windowTitle, type Bot, type UsageWindow } from '@shared/models'
+import { cacheLine, normalizeSessionContext, type SessionContext } from '@shared/context-insight'
 import { fill } from '@shared/fill'
 import { compactCount } from '@shared/compact-count'
 import { agentOf, contextPercent, heldForUsage, planLevel, type WorkTask } from '@shared/work'
@@ -25,7 +27,24 @@ export function ThreadUsage({ bot, task }: { bot: Bot; task: WorkTask }) {
   const agent = agentOf(task, bot)
   const plan = agent ? planLogin(store.usage.providers, agent, task.loginProfile) : undefined
   const limits = plan?.login.windows.filter(isLimit) ?? []
-  const context = task.context
+  const [insight, setInsight] = useState<SessionContext | null>(null)
+  useEffect(() => {
+    const thread = task.thread
+    const client = store.client
+    if (!thread || !client) return
+    let current = true
+    void client.call('sessionContext', { botId: bot.id, threadId: thread, detail: false }).then(
+      (raw) => {
+        if (current) setInsight(normalizeSessionContext(raw))
+      },
+      () => {},
+    )
+    return () => {
+      current = false
+    }
+  }, [bot.id, task.thread, store.client])
+  const context = task.context ?? insight?.occupancy
+  const rate = insight ? (insight.sessionHitRate ?? insight.lastTurn?.hitRate ?? null) : null
   return (
     <SheetPage>
       <ModalHeader title={tr('Usage')} />
@@ -44,6 +63,16 @@ export function ThreadUsage({ bot, task }: { bot: Bot; task: WorkTask }) {
                 <Text weight="medium" tone="text" grow>{fill(tr('{percent}% full'), { percent: String(contextPercent(context)) })}</Text>
                 <Text size="footnote" tone="secondary" tabular>{fill(tr('{used} of {size} tokens'), { used: compactCount(context.used), size: compactCount(context.size) })}</Text>
               </HStack>
+            </CardSection>
+          </div>
+        ) : null}
+        {insight ? (
+          <div data-testid="thread-usage-cache">
+            <CardSection title="Cache">
+              <VStack gap={6} align="stretch">
+                <Text weight="medium" tone="text">{tr(cacheLine(insight.lastTurn?.cache ?? insight.cache))}</Text>
+                {rate != null ? <Text size="footnote" tone="secondary" tabular>{fill(tr('{percent}% cache hit'), { percent: String(Math.round(rate * 100)) })}</Text> : null}
+              </VStack>
             </CardSection>
           </div>
         ) : null}

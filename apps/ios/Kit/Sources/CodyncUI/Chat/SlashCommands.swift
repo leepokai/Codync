@@ -4,7 +4,7 @@ import CodyncKit
 struct SlashCommand: Identifiable, Equatable {
     /// `agent`: one of the agent's own commands, with the agent that lists it (its heading names it); `skill`, one of
     /// its skills (`AgentCommand.skill`) the host hands to the agent later in the text too.
-    enum Action: Hashable { case side, newSession, plan, skill(String), agent(name: String, agent: String, skill: Bool) }
+    enum Action: Hashable { case side, newSession, plan, context, skill(String), agent(name: String, agent: String, skill: Bool) }
 
     /// What follows the `/`.
     let name: String
@@ -24,7 +24,7 @@ struct SlashCommand: Identifiable, Equatable {
     var isSkill: Bool {
         switch action {
         case .skill, .agent(_, _, skill: true): true
-        case .side, .newSession, .plan, .agent: false
+        case .side, .newSession, .plan, .context, .agent: false
         }
     }
 
@@ -100,8 +100,8 @@ enum SlashCommands {
     /// Built-in commands, then the skills the bot has on (a group's: any member's), whose name or
     /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots;
     /// `plans`: whether the computer opens plan threads (`hello.planThreads`).
-    /// Mid-text (`place`), only the skills (the agent's own among them). `inThread`: a task's thread, where Codync's own commands (`/side`, `/new`, `/plan`, the bot's own
-    /// chat's) don't run, so only the skills and the agent's commands are there (the desktop's `chatCommands`).
+    /// Mid-text (`place`), only the skills (the agent's own among them). `inThread`: a task's thread, where Codync's own chat commands (`/side`, `/new`, `/plan`) don't run;
+    /// `/codync-context` still does, so the thread can open its Context sheet.
     static func list(for bot: Bot?, members: [Bot] = [], query: String, place: SlashTrigger.Place = .wholeDraft,
                      skills: [InstalledSkill], plans: Bool = false, inThread: Bool = false) -> [SlashCommand] {
         guard let bot else { return [] }
@@ -121,7 +121,8 @@ enum SlashCommands {
         if place == .midText {
             return own.filter(matches) + agent.filter(\.isSkill)
         }
-        return ((inThread ? [] : builtIn(bot, plans: plans)) + own).filter(matches) + agent
+        let builtins = inThread ? (bot.isGroup ? [] : [contextCommand]) : builtIn(bot, plans: plans)
+        return (builtins + own).filter(matches) + agent
     }
 
     /// The list in runs by where each command comes from: Codync (`agent` nil), or the agent that lists it.
@@ -137,8 +138,9 @@ enum SlashCommands {
     }
 
     /// A draft that is just a built-in command (`/new`): sending it runs the command.
-    static func builtIn(for bot: Bot?, draft: String, plans: Bool = false) -> SlashCommand? {
+    static func builtIn(for bot: Bot?, draft: String, plans: Bool = false, inThread: Bool = false) -> SlashCommand? {
         guard let bot, let name = query(draft.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        if inThread { return bot.isGroup ? nil : (name == contextCommand.name ? contextCommand : nil) }
         return builtIn(bot, plans: plans).first { $0.name == name }
     }
 
@@ -241,8 +243,12 @@ enum SlashCommands {
         let newSession = SlashCommand(name: "new", icon: "arrow.counterclockwise", title: "New session",
                                       detail: "Start over with a fresh context; the messages above stay in the chat", action: .newSession)
         // A host command too: a thread that plans with the user, read only, before any work starts.
-        return [side, newSession] + (plans ? [bot.planUnavailable == nil ? plan : heldBackPlan] : [])
+        return [side, newSession, contextCommand] + (plans ? [bot.planUnavailable == nil ? plan : heldBackPlan] : [])
     }
+
+    /// `/codync-context`: the Context sheet, without a model turn. Claude Code's own `/context` stays reachable.
+    static let contextCommand = SlashCommand(name: "codync-context", icon: "chart.bar", title: "Context",
+                                             detail: "What this chat is carrying, without a model turn", action: .context)
 
     /// `/plan <topic>`: a plan thread on the topic, opened with the chat's last messages.
     static let plan = SlashCommand(name: "plan", icon: "list.bullet.clipboard", title: "Plan",

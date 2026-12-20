@@ -1,10 +1,13 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { windowTitle, type Usage, type UsageProvider, type UsageWindow } from '@shared/models'
-import { IconButton, Reveal } from '../../components/Controls'
+import { billedLine, normalizeUsageInsight, type UsageInsight } from '@shared/context-insight'
+import { fill } from '@shared/fill'
+import { IconButton, Reveal, SegmentedChoice } from '../../components/Controls'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { prefs, usePref } from '../../lib/prefs'
 import { useResetLine, useTr } from '../../lib/use-language'
+import type { BotStore } from '../../store/bot-store'
 import { ProviderMascot } from '../usage/ProviderMascot'
 import { UsageBar } from '../usage/UsageBar'
 import { isOutOfDate, logins, type UsageLogin } from '../usage/usage-logins'
@@ -25,9 +28,10 @@ function useProvidersSeen({ providers, services }: Usage) {
 }
 
 /** One computer's usage: its name, what its agents have used, and behind a button which agents show and in what order. */
-export function UsageSection({ title, usage, onShown, onOrder }: {
+export function UsageSection({ title, usage, store, onShown, onOrder }: {
   title: ReactNode
   usage: Usage
+  store: BotStore
   onShown: (id: string, shown: boolean) => void
   onOrder: (ids: string[]) => Promise<void>
 }) {
@@ -47,24 +51,62 @@ export function UsageSection({ title, usage, onShown, onOrder }: {
           />
         ) : null}
       </HStack>
-      {editing ? <UsageChooser usage={usage} onShown={onShown} onOrder={onOrder} /> : <UsageLimits usage={usage} />}
+      {editing ? <UsageChooser usage={usage} onShown={onShown} onOrder={onOrder} /> : <UsageLimits usage={usage} store={store} />}
     </VStack>
   )
 }
 
-/** Every limit as a bar under its provider, the way the menu bar lists them. */
-function UsageLimits({ usage }: { usage: Usage }) {
+/** Tokens and cache of the last 1, 7 or 30 days, then every limit as a bar under its provider. */
+function UsageLimits({ usage, store }: { usage: Usage; store: BotStore }) {
   const tr = useTr()
   const { seen, atFirst } = useProvidersSeen(usage)
-  if (usage.providers.length === 0) return <Text tone="secondary">{tr('No usage information yet.')}</Text>
+  const [days, setDays] = useState<'1' | '7' | '30'>('7')
+  const [insight, setInsight] = useState<UsageInsight | null>(null)
+  useEffect(() => {
+    const client = store.client
+    if (!client) return
+    let current = true
+    void client.call('usageInsight', { days: Number(days) }).then(
+      (raw) => {
+        if (current) setInsight(normalizeUsageInsight(raw))
+      },
+      () => {
+        if (current) setInsight(null)
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [store.client, days])
   return (
-    <div className="settings-usage-card fade-in">
-      {seen.map((provider) => (
-        <Reveal key={provider.id} show={usage.providers.some((p) => p.id === provider.id)} animateOnMount={!atFirst.has(provider.id)}>
-          <ProviderLimits provider={provider} />
-        </Reveal>
-      ))}
-    </div>
+    <VStack gap={10} align="stretch">
+      {insight && insight.turns > 0 ? (
+        <div className="settings-usage-card settings-usage-tokens fade-in">
+          <VStack gap={10} align="stretch">
+            <HStack gap={8}>
+              <Text size="body" weight="semibold" tone="text" grow>{tr('Tokens')}</Text>
+              <SegmentedChoice
+                selection={days}
+                options={[{ id: '1', label: 'Today' }, { id: '7', label: '7 days' }, { id: '30', label: '30 days' }]}
+                onChange={setDays}
+              />
+            </HStack>
+            <Text size="body" tone="text">{fill(tr('{count} turns'), { count: String(insight.turns) })}</Text>
+            <Text size="footnote" tone="secondary" tabular>{fill(tr('{used} billed input'), { used: billedLine(insight) })}</Text>
+            {insight.hitRate != null ? <Text size="footnote" tone="secondary" tabular>{fill(tr('{percent}% cache hit'), { percent: String(Math.round(insight.hitRate * 100)) })}</Text> : null}
+          </VStack>
+        </div>
+      ) : null}
+      {usage.providers.length === 0 ? <Text tone="secondary">{tr('No usage information yet.')}</Text> : (
+        <div className="settings-usage-card fade-in">
+          {seen.map((provider) => (
+            <Reveal key={provider.id} show={usage.providers.some((p) => p.id === provider.id)} animateOnMount={!atFirst.has(provider.id)}>
+              <ProviderLimits provider={provider} />
+            </Reveal>
+          ))}
+        </div>
+      )}
+    </VStack>
   )
 }
 

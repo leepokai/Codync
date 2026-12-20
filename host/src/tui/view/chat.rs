@@ -5,7 +5,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Bot, Click, Editor, Entry, Mark, SlashAction, Status, match_ranges};
+use super::super::app::{App, Bot, Click, Editor, Entry, Mark, SlashAction, SlashCommand, Status, match_ranges};
 use super::super::l10n::tr;
 use super::super::md::{truncate, width as w};
 use super::avatar::avatar;
@@ -44,6 +44,11 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         _ => (String::new(), t.dim),
     };
     let mut sx = rput(buf, r.right() - 1, r.y, &status, ss.add_modifier(Modifier::BOLD));
+    if !b.group
+        && let Some(percent) = b.context_percent()
+    {
+        sx = rput(buf, sx.saturating_sub(1), r.y, &format!("{percent}%"), t.secondary);
+    }
     sx = super::dev_servers::in_header(buf, r, sx, app, &b);
     let room = sx.saturating_sub(x + 2);
     // A conversation is named by its two sides already.
@@ -247,7 +252,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         rput(buf, r.right() - 1, strip_top.saturating_sub(1), &s, t.btn);
     }
     if typing {
-        command_menu(buf, body, app);
+        command_menu(buf, body, app, &app.slash_commands(), app.slash_selected(app.slash_commands().len()));
     }
     find_bar(buf, body, app);
 }
@@ -339,10 +344,8 @@ fn find_bar(buf: &mut Buffer, body: Rect, app: &App) {
 
 /// The `/` list over the bottom of the transcript: the commands matching what's typed, the
 /// highlighted one kept in view.
-fn command_menu(buf: &mut Buffer, body: Rect, app: &App) {
+pub(super) fn command_menu(buf: &mut Buffer, body: Rect, app: &App, commands: &[SlashCommand], sel: usize) {
     let t = theme();
-    let commands = app.slash_commands();
-    let sel = app.slash_selected(commands.len());
     let n = u(commands.len().min(5)).min(body.height);
     let start = sel.saturating_sub(usize::from(n).saturating_sub(1));
     for (row, (i, c)) in commands.iter().enumerate().skip(start).take(usize::from(n)).enumerate() {
@@ -486,6 +489,24 @@ mod tests {
             "turn": 1, "data": {"text": "No agent could answer", "resend": {"at": 1, "state": "pending"}}}})));
         let waits = bot(&mut app, json!({}));
         assert_eq!(chip(&app, &waits, false, true), "i to type · s cancels the resend");
+    }
+
+    #[tokio::test]
+    async fn a_non_group_chat_header_shows_occupancy_percent() {
+        use crate::tui::app::{Msg, screen, test_app};
+        use ratatui::layout::Rect;
+        use serde_json::json;
+        let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type":"bot","bot":{"id":"a","name":"A","backend":"claude",
+            "context":{"used":176_000,"size":200_000}}})));
+        app.selected = Some("a".into());
+        let area = Rect::new(0, 0, 100, 24);
+        let lines = screen(area, |buf| chat(buf, area, &mut app, false));
+        assert!(lines[0].contains("88%"), "occupancy in the header: {}", lines[0]);
+        app.on_msg(Msg::Event(json!({"type":"bot","bot":{"id":"g","kind":"group","name":"G","members":["a"]}})));
+        app.selected = Some("g".into());
+        let lines = screen(area, |buf| chat(buf, area, &mut app, false));
+        assert!(!lines[0].contains("88%"), "a group has no occupancy: {}", lines[0]);
     }
 
     #[test]

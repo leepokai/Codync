@@ -10,7 +10,7 @@ use super::super::manage::{
     AgentSetup, AllWork, AnalyticsSheet, ComputerPage, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
     Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
 };
-use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
+use super::{ContextSheet, Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Focus {
@@ -558,6 +558,8 @@ pub enum Overlay {
     Group(GroupForm),
     /// How far its list is scrolled.
     Usage(usize),
+    /// What this chat or thread is carrying (`/codync-context`).
+    Context(ContextSheet),
     /// Which agents' limits show: the row under the cursor, and whether a move is on its way to the host (the next waits
     /// for its answer).
     UsageChooser {

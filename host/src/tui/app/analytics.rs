@@ -73,6 +73,7 @@ impl App {
             Overlay::Market(_) => Some(Screen::Marketplace),
             Overlay::Help(_) => Some(Screen::Help),
             Overlay::Thread(_) => Some(Screen::Thread),
+            Overlay::Context(_) => Some(Screen::Context),
             Overlay::AllWork(_) => Some(Screen::AllWork),
             Overlay::Form(_) => Some(Screen::BotDetails),
             Overlay::Group(g) if g.group_id.is_some() => Some(Screen::BotDetails),
@@ -130,6 +131,17 @@ mod tests {
         )));
         app.report_screen();
         assert_eq!(app.seen.screen, Some(Screen::Thread), "a thread's transcript");
+        app.overlays.pop();
+        app.overlays.push(Overlay::Context(crate::tui::app::ContextSheet {
+            bot: "b".into(),
+            thread: None,
+            fetched: crate::tui::manage::Fetched::Loading,
+            insight: Value::Null,
+            scroll: 0,
+        }));
+        app.report_screen();
+        assert_eq!(app.seen.screen, Some(Screen::Context), "what the chat is carrying");
+        assert_eq!(serde_json::to_value(Screen::Context).expect("a screen's name"), "context");
         app.overlays.pop();
         app.overlays.push(Overlay::AllWork(crate::tui::manage::AllWork::default()));
         app.report_screen();

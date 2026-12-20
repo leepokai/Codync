@@ -64,7 +64,7 @@ impl App {
             Action::Pair => self.open_pair(),
             Action::Network => self.open_network(),
             Action::McpAccess => self.open_mcp_access(),
-            Action::Usage => self.overlays.push(Overlay::Usage(0)),
+            Action::Usage => self.open_usage(),
             Action::CheckUpdate => self.call("checkHostUpdate", json!({}), After::Update),
             Action::Analytics => self.toggle_analytics(),
             Action::AutoOrder => self.toggle_auto_order(),
@@ -227,6 +227,7 @@ impl App {
                 }
             }
             Overlay::Usage(scroll) => self.usage_key(scroll, k),
+            Overlay::Context(sheet) => self.context_key(sheet, k),
             Overlay::UsageChooser { row, moving } => self.usage_chooser_key(row, moving, k),
             o @ Overlay::Pair(_) => {
                 if matches!(k.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q' | 'U' | 'P')) {

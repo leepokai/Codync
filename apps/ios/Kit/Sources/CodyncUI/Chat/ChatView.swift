@@ -44,6 +44,8 @@ public struct ChatView: View {
     /// The thread pushed over the chat: a plan thread a `Planning · …` notice opened, or a group member's task its line
     /// in the group opened.
     @State var pushedThread: PushedThread?
+    /// The Context sheet of the bot's own chat.
+    @State var showingContext = false
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var bot: Bot? { model.bots[botId] }
@@ -74,7 +76,8 @@ public struct ChatView: View {
                     Composer(botId: botId, replyingTo: $replyingTo,
                              queued: model.chat(botId).hidingCalls().queue(working: busy),
                              onCall: !calling && bot != nil ? { calling = true } : nil,
-                             onInterrupt: callSpeaking ? interruptCall : nil)
+                             onInterrupt: callSpeaking ? interruptCall : nil,
+                             onContext: { showingContext = true })
                 }
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
@@ -163,6 +166,9 @@ public struct ChatView: View {
             .rewindDialog($rewinding)
             .codyncSheet(isPresented: $showTrace) {
                 TraceView(botId: botId)
+            }
+            .codyncSheet(isPresented: $showingContext) {
+                ContextSheet(botId: botId)
             }
             .codyncSheet(item: $selectingText) { e in
                 SelectTextSheet(text: e.data.text ?? "") { part in
@@ -679,6 +685,20 @@ extension ChatView {
                         // The port shows here, so a tap on it opens the details too.
                         Button(action: openDetails) { connectionSubtitle }
                             .buttonStyle(.plain)
+                    }
+                }
+                if bot?.isGroup != true {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: { showingContext = true }) {
+                            if let context = bot?.context {
+                                Text(L10n.fill(L10n.tr("{percent}%"), ["percent": String(context.percent)]))
+                                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            } else {
+                                Image(systemName: "chart.bar")
+                            }
+                        }
+                        .accessibilityLabel(L10n.tr("Context"))
+                        .accessibilityIdentifier("chat-usage")
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {

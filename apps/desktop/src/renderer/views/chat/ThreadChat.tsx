@@ -50,6 +50,7 @@ import { Folded, Mine, ThreadReadFailed, Told, ToldQuote, useThreadEntries } fro
 import { PLAN_VIEW, PlanPanel } from './PlanPanel'
 import { PlanLines } from './PlanLines'
 import { PlanNotice } from './PlanNotice'
+import { ContextOccupancyButton, ContextSheet } from './ContextSheet'
 import { lastQueued } from './queued-messages'
 import { OpenBot, OpenThread } from '../NavRail'
 import { Icon } from '../../components/Icon'
@@ -117,6 +118,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   // On screen, the thread is read: its row's dot goes on every device. Not while its panel covers it.
   useReading(store, threadId, panel.reading)
   const [stopping, setStopping] = useState(false)
+  const [showingContext, setShowingContext] = useState(false)
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   // The user's messages to a thread they can write to offer going back to them, on a computer that rewinds.
   const rewinds = task.talk && store.hostSupported
@@ -208,7 +210,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   </>
   const trail = <>
     {pr ? <PullChip pr={pr} /> : null}
-    {task.plan ? <UsageRing bot={bot} task={task} plan={task.plan} /> : null}
+    {task.plan ? <UsageRing bot={bot} task={task} plan={task.plan} /> : task.context ? <ContextOccupancyButton context={task.context} testId="thread-context" onClick={() => setShowingContext(true)} /> : null}
     {plan && task.planDoc ? (
       <button className="thread-option" title={tr('Plan')} aria-label={tr('Plan')} onClick={() => openPlan(null)}>
         <Icon name="doc.text" size={11} />
@@ -269,6 +271,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
               {task.talk ? (
                 <Composer
                   botId={bot.id}
+                  onContext={() => setShowingContext(true)}
                   thread={{
                     // ponytail: a draft left for a task that is gone stays saved until then; drop it with the task if they pile up.
                     draftKey: threadDraftKey,
@@ -333,6 +336,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
       </Sheet>
       <StopWorkDialog botId={bot.id} taskId={stopping ? task.id : null} onClose={() => setStopping(false)} />
+      <ContextSheet botId={bot.id} threadId={task.thread ?? undefined} open={showingContext} onClose={() => setShowingContext(false)} />
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
     </InThread.Provider>

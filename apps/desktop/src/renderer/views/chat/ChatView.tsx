@@ -45,6 +45,7 @@ import { CallView } from '../call/CallView'
 import { ArtifactView } from '../library/ArtifactView'
 import { useDoubleEsc } from './double-esc'
 import { RewindDialog, type RewindTarget } from './RewindDialog'
+import { ContextOccupancyButton, ContextSheet } from './ContextSheet'
 import './chat.css'
 import './composer.css'
 import './chat-controls.css'
@@ -58,6 +59,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const store = useStore()
   const bot = store.bots.get(botId) ?? null
   const [showTrace, setShowTrace] = useState(false)
+  const [showingContext, setShowingContext] = useState(false)
   const [replyTo, setReplyTo] = useState<ReplyQuote | null>(null)
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   const cancelReply = useCallback(() => setReplyTo(null), [])
@@ -165,7 +167,10 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           <div className="scroll-edge top top-fade" />
           {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
               before it; nothing while another page covers the conversation. */}
-          {bar.end ? createPortal(<PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} />, bar.end) : null}
+          {bar.end ? createPortal(<>
+            {bot && !isGroup(bot) ? <ContextOccupancyButton context={bot.context} testId="chat-usage" onClick={() => setShowingContext(true)} /> : null}
+            <PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} />
+          </>, bar.end) : null}
           {bar.title ? createPortal(<>
           <button className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
             <HStack as="span" gap={7}>
@@ -206,6 +211,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
                   || store.recallStopped(bot, { draftKey: botId, restoreReply: setReplyTo })}
                 onCall={!calling && bot ? () => setCalling(true) : null}
                 onInterrupt={callSpeaking ? () => interruptCall.current?.() : null}
+                onContext={() => setShowingContext(true)}
               />
             </>
           )}
@@ -225,6 +231,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
       <Sheet open={showTrace} onClose={() => setShowTrace(false)} width={620} height={560}>
         <TraceView botId={botId} />
       </Sheet>
+      <ContextSheet botId={botId} open={showingContext} onClose={() => setShowingContext(false)} />
       <Sheet open={templateDraft !== null} onClose={() => setTemplateDraft(null)}>
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
       </Sheet>
@@ -284,6 +291,7 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact?
   useReading(store, botId, true)
   const [replyTo, setReplyTo] = useState<ReplyQuote | null>(null)
   const [trace, setTrace] = useState(false)
+  const [showingContext, setShowingContext] = useState(false)
   const [line, setLine] = useState<string | null>(null)
   const [artifactId, setArtifactId] = useState<string | null>(null)
   const nothing = useCallback(() => {}, [])
@@ -300,13 +308,14 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact?
           ) : artifactId ? null : (
             <>
               <QueuedMessages botId={botId} restoreReply={setReplyTo} />
-              <Composer botId={botId} reply={replyTo} cancelReply={() => setReplyTo(null)} />
+              <Composer botId={botId} reply={replyTo} cancelReply={() => setReplyTo(null)} onContext={() => setShowingContext(true)} />
             </>
           )}
         </div>
         {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
       </div>
       <Sheet open={trace} onClose={() => setTrace(false)} width={620} height={560}><TraceView botId={botId} /></Sheet>
+      <ContextSheet botId={botId} open={showingContext} onClose={() => setShowingContext(false)} />
       <Sheet open={line !== null} onClose={() => setLine(null)} width={620} height={560}>{line ? <CallConversationView botId={botId} lineId={line} /> : null}</Sheet>
     </div>
   )

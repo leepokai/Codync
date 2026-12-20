@@ -243,6 +243,14 @@ private fun AppStore.keepModels(backend: String, loginProfile: String?, models: 
     mutableState.update { it.copy(modelLists = it.modelLists + (modelListKey(backend, loginProfile) to models)) }
 /** Where [AppState.modelLists] keeps an agent login's list. */
 internal fun modelListKey(backend: String, loginProfile: String?) = "$backend/${loginProfile.orEmpty()}"
+/** A chat's Context sheet: occupancy, last turn, and with [detail] the series and folds. */
+internal suspend fun AppStore.sessionContext(botId: String, threadId: String? = null, detail: Boolean = true): SessionContext =
+    HostClient.sessionContext(ready(), botId, threadId, detail)
+
+/** Tokens and cache of the last [days] (1, 7 or 30). */
+internal suspend fun AppStore.usageInsight(days: Int = 7, botId: String? = null): UsageInsight =
+    HostClient.usageInsight(ready(), days, botId)
+
 /** A forced usage read that returns when it's done, for pull to refresh. */
 suspend fun AppStore.reloadUsage() { refreshUsage(true); actions["usage"]?.join() }
 fun AppStore.refreshUsage(force: Boolean = true) = action("usage") {

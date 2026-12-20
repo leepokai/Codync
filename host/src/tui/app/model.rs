@@ -84,6 +84,10 @@ pub enum After {
         bot: String,
         before: super::project_settings::Answer,
     },
+    /// `sessionContext` for the Context overlay.
+    SessionContext,
+    /// `usageInsight` for the Usage overlay.
+    UsageInsight,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

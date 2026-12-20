@@ -105,6 +105,8 @@ struct ThreadChatView: View {
     @State private var rewinding: RewindTarget?
     @State private var question: WorkQuestion?
     @State private var showingUsage = false
+    /// The Context sheet of this thread.
+    @State private var showingContext = false
     @State private var renaming: ThreadRename?
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
@@ -166,6 +168,9 @@ struct ThreadChatView: View {
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }
             .workQuestion($question)
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
+            .codyncSheet(isPresented: $showingContext) {
+                ContextSheet(botId: botId, threadId: task.thread)
+            }
             .codyncSheet(item: $plan) { PlanSheet(botId: botId, target: $0) }
             // A pushed destination doesn't inherit this view's environment objects: the store goes along (as
             // `threadChat` gives it), and the tab bar stays hidden.
@@ -223,6 +228,13 @@ struct ThreadChatView: View {
         if let plan = task.plan {
             Button { showingUsage = true } label: { UsageRing(plan: plan) }
                 .accessibilityIdentifier("thread-usage")
+        } else if task.context != nil {
+            Button { showingContext = true } label: {
+                Text(L10n.fill(L10n.tr("{percent}%"), ["percent": String(task.context?.percent ?? 0)]))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+            }
+            .accessibilityLabel(L10n.tr("Context"))
+            .accessibilityIdentifier("thread-context")
         }
         DropdownMenu(items: { menu(task) }) {
             Label(L10n.tr("More"), systemImage: "ellipsis")
@@ -404,7 +416,8 @@ struct ThreadChatView: View {
 
     @ViewBuilder private func composer(_ task: WorkTask, queued: [Entry]) -> some View {
         if takesMessages(task) {
-            Composer(botId: botId, replyingTo: .constant(nil), queued: queued, stopThread: { confirmingStop = true })
+            Composer(botId: botId, replyingTo: .constant(nil), queued: queued, onContext: { showingContext = true },
+                     stopThread: { confirmingStop = true })
                 .disabled(model.isOffline)
         } else if let line = task.readOnlyLine(routineRunsTalk: model.routineRunsTalk) {
             HStack(spacing: 8) {

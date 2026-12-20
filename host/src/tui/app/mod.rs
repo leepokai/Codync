@@ -6,6 +6,7 @@ mod auto_resend;
 mod bot;
 mod chat_items;
 mod computer_name;
+mod context;
 mod credentials;
 mod double_esc;
 mod editor;
@@ -45,8 +46,9 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, pressed};
+pub use bot::{AgentModel, AgentSwitch, Bot, Brake, LastTurn, ModelOption, OwnMemory, occupancy, pressed};
 pub use chat_items::{Item, group};
+pub use context::ContextSheet;
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;
@@ -60,7 +62,7 @@ pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
 pub use queue::Queued;
 pub(in crate::tui) use queue::{refilled, upload_ids};
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
-pub use slash::SlashAction;
+pub use slash::{SlashAction, SlashCommand};
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
 pub use thread_keep::palette_label;
 pub use ui::{
@@ -129,6 +131,10 @@ pub struct App {
     pub bots: HashMap<String, Bot>,
     pub entries: HashMap<String, BTreeMap<i64, Entry>>,
     pub usage: Value,
+    /// Tokens and cache of the last `usage_insight_days` (`usageInsight`); null until the Usage sheet asks.
+    pub usage_insight: Value,
+    /// 1, 7 or 30: the range the Usage sheet shows tokens for.
+    pub usage_insight_days: i64,
     pub screen: Value,
     /// This computer's network (`networkView`'s shape); null on hosts without one.
     pub network: Value,
@@ -299,6 +305,8 @@ impl App {
             bots: HashMap::new(),
             entries: HashMap::new(),
             usage: Value::Null,
+            usage_insight: Value::Null,
+            usage_insight_days: 7,
             screen: Value::Null,
             network: Value::Null,
             agent_setups: vec![],

@@ -361,6 +361,7 @@ impl Actor {
             mode_set: conn.mode_set.contains(&session),
             bot_mode: self.cfg.mode.clone(),
             fast_option: conn.fast_options.get(&session).cloned(),
+            model: conn.current_model.get(&session).cloned(),
             cards: self.agents_cards(),
             session,
         })
@@ -487,7 +488,7 @@ fn idle_tie(w: &IdleWaits) -> Option<Tie> {
     .find_map(|(holds, tie)| holds.then_some(tie))
 }
 
-/// The kept session's modes and Fast mode option, as the last host held them: the agent doesn't list them again.
+/// The kept session's modes, Fast mode option and model, as the last host held them: the agent doesn't list them again.
 /// The bot's mode counts as set on it only while it is still `mode`, the one the bot works in now.
 fn hold_session_options(conn: &mut Conn, kept: &Kept, mode: Option<&str>) {
     let sid = &kept.session;
@@ -499,6 +500,9 @@ fn hold_session_options(conn: &mut Conn, kept: &Kept, mode: Option<&str>) {
     }
     if let Some(option) = &kept.fast_option {
         conn.fast_options.insert(sid.clone(), option.clone());
+    }
+    if let Some(model) = &kept.model {
+        conn.current_model.insert(sid.clone(), model.clone());
     }
 }
 
@@ -557,6 +561,7 @@ mod tests {
         ("command", Row::Actor("command")),
         ("under", Row::Actor("under")),
         ("fast_options", Row::Actor("fast_option")),
+        ("current_model", Row::Actor("model")),
         ("modes", Row::Actor("modes")),
         ("mode_set", Row::Actor("mode_set")),
         ("renamed", Row::Actor("renamed")),

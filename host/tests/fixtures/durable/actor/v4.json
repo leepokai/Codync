@@ -8,7 +8,6 @@
   "backend": "claude",
   "profile": "work",
   "command": "claude-agent-acp",
-  "under": "bot false [\"/home/me/app\"]",
   "init": {"protocolVersion": 1, "agentCapabilities": {"loadSession": true}},
   "tools": {"call-1": "entry-tool-1"},
   "plan_entry": "entry-plan",
@@ -37,5 +36,6 @@
   "mode_set": true,
   "bot_mode": "default",
   "fast_option": {"id": "fast", "currentValue": "off"},
+  "model": "gateway/glm-5",
   "cards": ["card-1"]
 }

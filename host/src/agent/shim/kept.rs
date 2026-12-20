@@ -84,6 +84,8 @@ pub(crate) struct Kept {
     /// this actor, `chat::work::align_threads`) gets that one set on the session before its next turn.
     pub bot_mode: Option<String>,
     pub fast_option: Option<Value>,
+    /// The model the session was on, as the agent listed it: what a provider's refusal is told apart by.
+    pub model: Option<String>,
     /// The cards the agent's own requests left waiting (permission requests, questions): the next host keeps them open,
     /// and the shim's requests, sent again, come back to them (`agent::bot::kept_cards`).
     pub cards: Vec<String>,
@@ -91,7 +93,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match from {
@@ -116,8 +118,14 @@ impl Durable for Kept {
                 value["last_chunk_unrecognized_limit"] = json!(false);
                 Ok(value)
             }
-            // Its sandbox isn't known: read as none, so an agent that needs one starts again.
+            // Version 3 didn't keep the session's model.
             3 => {
+                let mut value = value;
+                value["model"] = Value::Null;
+                Ok(value)
+            }
+            // Version 4 didn't keep the sandbox the agent started in: read as none, so an agent that needs one starts again.
+            4 => {
                 let mut value = value;
                 value["under"] = Value::Null;
                 Ok(value)
@@ -437,6 +445,7 @@ mod tests {
             mode_set: false,
             bot_mode: None,
             fast_option: None,
+            model: None,
             cards: vec!["card-1".into()],
         }
     }
@@ -470,20 +479,26 @@ mod tests {
     fn the_stored_sample_of_every_version_reads_back_whole() {
         let stored = |sample: &str| serde_json::from_str::<Value>(sample).unwrap();
         let v1 = stored(include_str!("../../../tests/fixtures/durable/actor/v1.json"));
-        let upgraded = (1..4).fold(v1, |row, from| Kept::upgrade(from, row).unwrap());
-        let upgraded: Kept = serde_json::from_value(upgraded).unwrap();
+        let upgrade = |from: u32, value| -> Kept {
+            serde_json::from_value((from..Kept::VERSION).fold(value, |v, n| Kept::upgrade(n, v).unwrap())).unwrap()
+        };
+        let upgraded = upgrade(1, v1);
         assert!(!upgraded.running, "v1 rows came from a clean stop");
         assert_eq!(upgraded.cards, ["card-1"]);
 
         let v2 = stored(include_str!("../../../tests/fixtures/durable/actor/v2.json"));
-        let upgraded: Kept = serde_json::from_value(Kept::upgrade(3, Kept::upgrade(2, v2).unwrap()).unwrap()).unwrap();
+        let upgraded = upgrade(2, v2);
         assert!(upgraded.running && upgraded.pending_limit_notice.is_none() && !upgraded.last_chunk_unrecognized_limit);
 
         let v3 = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
-        let upgraded: Kept = serde_json::from_value(Kept::upgrade(3, v3).unwrap()).unwrap();
-        assert!(upgraded.under.is_none() && upgraded.last_chunk_unrecognized_limit);
+        let upgraded = upgrade(3, v3);
+        assert!(upgraded.pending_limit_notice.is_some() && upgraded.model.is_none());
 
-        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v4.json"));
+        let v4 = stored(include_str!("../../../tests/fixtures/durable/actor/v4.json"));
+        let upgraded = upgrade(4, v4);
+        assert!(upgraded.under.is_none() && upgraded.model.is_some());
+
+        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v5.json"));
         let read: Kept = serde_json::from_value(sample.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), sample);
         let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();

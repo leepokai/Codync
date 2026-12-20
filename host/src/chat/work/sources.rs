@@ -4,7 +4,6 @@
 
 use super::tasks::{self, FolderKind, Setup, Source, Status, Task};
 use super::{Failure, MAX_BRIEF, MAX_TITLE, NOT_STARTED, dispatch, end, ended, prompts};
-use crate::agent::bot::Cmd;
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
@@ -262,7 +261,7 @@ pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
             Ok(Some(task)) => {
                 ended(&hub, &bot, &task);
                 // Its turn's end clears the thread away.
-                let _ = hub.send_cmd(&thread, Cmd::Stop);
+                let _ = hub.stop_bot(&thread);
                 dispatch(&hub, &bot);
             }
             // It ended in time.

@@ -263,7 +263,7 @@ pub fn cancel(hub: &Hub, bot: &str, task: Option<&str>) -> Result<()> {
         return Ok(());
     }
     if hub.store.bot(&target)?.is_some_and(|row| row.config.is_thread()) && hub.has_actor(&target) {
-        hub.send_cmd(&target, Cmd::Stop)?;
+        hub.stop_bot(&target)?;
     }
     Ok(())
 }

@@ -130,7 +130,11 @@ pub enum Cmd {
     CancelGroup {
         chat: String,
     },
-    Stop,
+    /// Stop everything the bot does and has waiting ([`Hub::stop_bot`]). `seen`: the newest entry of its chat as Stop
+    /// was pressed, so a message saved by then and still on its way here stops too, and one sent after it doesn't.
+    Stop {
+        seen: i64,
+    },
     /// The thread's turn hung instead of reporting, its transcript last changed at `step` (`work::watch`): the turn
     /// stops unless something came since. What waits behind it stays.
     StopHung {

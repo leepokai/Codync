@@ -457,6 +457,12 @@ impl Hub {
         Ok(h.tx.send(cmd).map_err(|_| ActorGone::Stopped)?)
     }
 
+    /// Stops `bot_id`: its turn, what it has queued, and the messages its chat already shows that haven't reached its
+    /// actor yet.
+    pub fn stop_bot(&self, bot_id: &str) -> Result<()> {
+        self.send_cmd(bot_id, Cmd::Stop { seen: self.store.last_seq(bot_id) })
+    }
+
     /// An actor for `bot_id` that ended by itself while still listed, as a crashed one is until it is taken out.
     #[cfg(test)]
     pub(crate) fn list_ended_actor(&self, bot_id: &str) {

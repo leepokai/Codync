@@ -124,7 +124,10 @@ impl Actor {
             Cmd::PostArtifact { data, reply } => {
                 reply.answer(|| self.post_artifact(data));
             }
-            Cmd::Stop => self.stop().await,
+            Cmd::Stop { seen } => {
+                self.stop().await;
+                self.stop_on_the_way(seen);
+            }
             Cmd::StopHung { step } => {
                 if self.turn.is_some() && self.queue.is_empty() && work::hung_at(&self.hub, &self.cfg.id, step) {
                     self.hub.end_turn(&self.cfg.id);
@@ -282,8 +285,13 @@ impl Actor {
     }
 
     async fn on_send(&mut self, lane: Lane, entry_id: String, mut text: String, done_tx: &mpsc::UnboundedSender<Done>) {
+        let entry = self.hub.store.entry(&entry_id);
+        // Stopped before it got here (`stop_on_the_way`).
+        if entry.as_ref().is_some_and(|entry| entry.data["status"] == "cancelled") {
+            return;
+        }
         if self.cfg.plan
-            && let Some(entry) = self.hub.store.entry(&entry_id)
+            && let Some(entry) = entry
         {
             if entry.is_plan_start_choice() {
                 return;
@@ -446,6 +454,30 @@ impl Actor {
             self.hub.set_runtime(&self.id(), |r| r.background.clear());
             self.kill_agent().await;
             self.turn_over(Outcome::Stopped);
+        }
+    }
+
+    /// Cancels the user's messages up to `seen` that the chat shows as queued while this actor doesn't have them yet
+    /// (`chat::messages` saves a message, then hands it over): Stop came in between, and they would run after it.
+    fn stop_on_the_way(&self, seen: i64) {
+        for message in self.hub.store.queued_until(&self.cfg.id, seen) {
+            let mut cancelled = false;
+            // A typed plan choice can settle while Stop is looking up these messages.
+            let result = self.hub.edit_entry(&message.id, |entry| {
+                if entry.data["status"] != "queued" || entry.data["removed"] == true {
+                    return Ok(false);
+                }
+                entry.data["status"] = "cancelled".into();
+                cancelled = true;
+                Ok(true)
+            });
+            match result {
+                Ok(_) if cancelled => crate::analytics::stop_crossed_message(&self.hub, &self.cfg.backend),
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(entry = %message.id, error = format!("{error:#}"), "couldn't cancel a queued message");
+                }
+            }
         }
     }
 
@@ -1040,6 +1072,7 @@ mod turbo_tests {
             ("pending", "pending-choice", "queued", true),
             ("applied", "unreleased-choice", "queued", false),
             ("applied", "old-choice", "sent", true),
+            ("applied", "stopped-choice", "cancelled", true),
             ("applied", "accepted-choice", "queued", true),
         ] {
             let entry = save(json!({"text": text, "status": status, "planStartChoice": {"outcome": outcome}}));

@@ -3,7 +3,7 @@
 // fix in the message. Exit 2 shows the message to the agent, which then uses the fix it names.
 // - `pkill -f "serve --port 19398"` also matches the shell running it (its own command line holds the pattern),
 //   kills that shell and leaves the tool call hanging: once for 7.7 hours.
-// - `git commit --no-verify` skips the pre-commit checks CI would fail on anyway.
+// - `git commit --no-verify` and `git push --no-verify` skip the hooks' checks CI would fail on anyway.
 // - Apple builds go through tools/xcodebuild.sh to build/dd only, so macOS never launches a stale copy.
 // - CI is waited for by `tools/pr-gate.py --watch`, never polled from the model: each wake re-reads the whole context
 //   (about 182k tokens a wake on 83 threads, 2026-12-15) for a few hundred bytes of news.
@@ -13,7 +13,7 @@ import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PKILL_FIX = 'Stop it by port or PID instead: `node tools/stop-port.mjs <port>` (or `--sandbox` for this worktree\'s `npm run dev`), `kill <pid>` of a process you started, or `pkill -x <exact process name>`. If a pattern is unavoidable, bracket its first letter so it cannot match your own shell: `pkill -f "[s]erve --port 19398"`.'
-const NO_VERIFY_FIX = 'Fix what the pre-commit hook reports and commit again (docs/guides/development.md#pre-commit-checks); a check that is wrong gets fixed in .githooks/pre-commit, not skipped.'
+const NO_VERIFY_FIX = 'Fix what the hook (pre-commit, pre-push) reports and run it again (docs/guides/development.md#pre-commit-checks); a check that is wrong gets fixed in .githooks, not skipped.'
 const WAIT_FIX = 'Wait without polling (docs/guides/clean-code.md#waiting-for-ci): a pull request\'s CI and reviews with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>`, one workflow run with `python3 tools/pr-gate.py --run <id> --watch`; each prints one line once there is something to decide, and while that line says waiting or error you run its `rerun=` command again. In a workflow step or a subagent run it in the foreground (you are not woken when a background command ends); in a top-level session you may run it with run_in_background, `--budget 6600` and a 7200000 ms timeout. To wait for a reviewer\'s answer: `--watch --hold 180`.'
 const XCODEBUILD_FIX = 'Build through `tools/xcodebuild.sh` (same arguments, shared compile cache) with `-derivedDataPath build/dd` (or `<worktree>/build/dd`): docs/guides/xcode-build-cache.md.'
 
@@ -167,7 +167,7 @@ export const selfMatching = (command) => {
   return null
 }
 
-const HOOKED = new Set(['commit', 'merge', 'cherry-pick', 'rebase', 'am'])
+const HOOKED = new Set(['commit', 'merge', 'cherry-pick', 'rebase', 'am', 'push'])
 // git's own options before the subcommand that take the next word as their value.
 const GIT_VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'])
 // The subcommands' options that take the next word as their value (a message can say `-n`).
@@ -183,7 +183,7 @@ const commitClusterSkips = (cluster) => {
   return false
 }
 
-/** Why `command` skips the commit hooks, or null. */
+/** Why `command` skips the git hooks, or null. */
 export const skipsHooks = (command) => {
   for (const { name, args } of programs(command)) {
     if (name !== 'git') continue
@@ -198,14 +198,14 @@ export const skipsHooks = (command) => {
     }
     const subcommand = args[k]
     if (!HOOKED.has(subcommand)) continue
-    if (hooksPath) return `\`git -c core.hooksPath=… ${subcommand}\` skips the pre-commit checks.`
+    if (hooksPath) return `\`git -c core.hooksPath=… ${subcommand}\` skips the git hooks' checks.`
     const rest = args.slice(k + 1)
     for (let j = 0; j < rest.length; j++) {
       const word = rest[j]
       if (word === '--') break
       if (VALUE_OPTIONS.has(word)) j++
       else if (word === '--no-verify' || (subcommand === 'commit' && /^-[a-zA-Z]/.test(word) && commitClusterSkips(word))) {
-        return `\`git ${subcommand} --no-verify\` skips the pre-commit checks.`
+        return `\`git ${subcommand} --no-verify\` skips the git hooks' checks.`
       }
     }
   }

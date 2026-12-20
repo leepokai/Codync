@@ -1,6 +1,7 @@
 //! Tool-call entries: ACP content folded into output and diffs, the working line a call shows,
 //! and which calls are the bot's own bookkeeping.
 
+use super::own_tool::{self, Spelling};
 use super::tool_input;
 use super::tool_label::{self, Fallback, Names};
 use crate::chat::memory::files;
@@ -151,32 +152,68 @@ impl Names for HubNames<'_> {
     }
 }
 
+/// The agent a call comes from, as far as its titles go.
+#[derive(Clone, Copy)]
+pub(super) struct Titles {
+    /// Codex titles an MCP call `server.tool` and gives it no kind.
+    pub dotted: bool,
+    /// Its own way to write an MCP call.
+    pub spelling: Option<Spelling>,
+}
+
 /// Writes a call's `input` (its arguments, secrets hidden and long ones cut) when the update carries them, and its
-/// `tool` label from its title, kind and arguments. `codex`: Codex titles an MCP call `server.tool` and gives it no
-/// kind. Returns the server and tool of a label that newly fell back to the tool's own name, for analytics, once per
-/// call however many updates relabel it.
+/// `tool` label from its title, kind and arguments, as its agent writes `titles`. Returns the server and tool of a label
+/// that newly fell back to the tool's own name, for analytics, once per call however many updates relabel it; or the
+/// server of a call of Codync's it couldn't read, with no tool.
 pub(super) fn merge_label(
     data: &mut Value,
     input: Option<&Value>,
-    codex: bool,
+    titles: Titles,
     renamed: &Renamed,
     names: &dyn Names,
 ) -> Option<(Fallback, String, String)> {
     if let Some(kept) = input.and_then(tool_input::kept) {
         data["input"] = kept;
     }
-    let title = data["title"].as_str().unwrap_or_default();
-    let dotted = codex && data["toolKind"].as_str().is_none_or(|kind| kind == "other");
-    let Some((label, fallback)) = tool_label::label(title, dotted, &data["input"], renamed, names) else {
+    // Code is read whole, which only the update that carries it has: its label stays for those after.
+    if input.is_none() && titles.spelling.is_some_and(Spelling::in_code) && data["tool"].is_object() {
+        return None;
+    }
+    let title = title_of(data);
+    let kind = data["toolKind"].as_str();
+    let call = own_tool::Call {
+        title,
+        kind,
+        id: data["toolCallId"].as_str().unwrap_or_default(),
+        input: input.unwrap_or(&data["input"]),
+    };
+    let own = titles
+        .spelling
+        .and_then(|spelling| spelling.read(&call, renamed, |server, tool| tool_label::has(server, tool, names)));
+    let label = own.map(|own| tool_label::own_label(&own, names)).or_else(|| {
+        // A command keeps its own title, whatever it says.
+        if kind == Some("execute") && data["input"]["command"].is_string() {
+            return None;
+        }
+        let dotted = titles.dotted && kind.is_none_or(|kind| kind == "other");
+        tool_label::label(title, dotted, &data["input"], renamed, names)
+    });
+    let Some((label, fallback)) = label else {
         if let Some(map) = data.as_object_mut() {
             map.remove("tool");
         }
-        return None;
+        // Asked only when the update carries the arguments, not again for each one after it.
+        let server = own_tool::unread(title_of(data), input?, renamed)?;
+        return Some((Fallback::Unread, server.to_owned(), String::new()));
     };
     let new = data["tool"]["server"] != label.server.as_str() || data["tool"]["name"] != label.name.as_str();
     let why = fallback.filter(|_| new).map(|f| (f, label.server.clone(), label.name.clone()));
     data["tool"] = serde_json::to_value(&label).expect("a label is plain strings");
     why
+}
+
+fn title_of(data: &Value) -> &str {
+    data["title"].as_str().unwrap_or_default()
 }
 
 /// The working line for a flagged tool call: composing a message reads as typing, and memory stays out of the
@@ -195,6 +232,9 @@ pub(super) fn activity(data: &Value) -> &str {
 mod tests {
     use super::*;
 
+    const CODEX: Titles = Titles { dotted: true, spelling: None };
+    const PLAIN: Titles = Titles { dotted: false, spelling: None };
+
     struct NoNames;
     impl Names for NoNames {
         fn task_title(&self, _: &str) -> Option<String> {
@@ -212,7 +252,7 @@ mod tests {
     fn marked_with(mut data: Value, renamed: &Renamed) -> Value {
         let cfg = serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "codex", "cwd": "/tmp"}))
             .expect("a bot config");
-        merge_label(&mut data, None, true, renamed, &NoNames);
+        merge_label(&mut data, None, CODEX, renamed, &NoNames);
         mark_bookkeeping(&cfg, &mut data);
         data
     }
@@ -271,6 +311,18 @@ mod tests {
     }
 
     #[test]
+    fn geminis_call_is_read_from_its_id() {
+        let gemini = Titles { dotted: false, spelling: Some(Spelling::Gemini) };
+        let id = "mcp_memory_read_memory__mcp_memory_read_memory_1797765248548_0";
+        let mut read = json!({"toolCallId": id, "title": "read_memory(file: MEMORY.md)"});
+        merge_label(&mut read, None, gemini, &Renamed::new(), &NoNames);
+        assert_eq!(read["tool"]["server"], "memory");
+        let mut outside = json!({"toolCallId": "mcp_github_read_memory__1", "title": "read_memory()"});
+        merge_label(&mut outside, None, gemini, &Renamed::new(), &NoNames);
+        assert_eq!(outside.get("tool"), None);
+    }
+
+    #[test]
     fn memory_work_reads_as_thinking() {
         assert_eq!(activity(&marked(json!({"title": "mcp__chat__send_message"}))), "Typing…");
         assert_eq!(activity(&marked(json!({"title": "mcp__memory__edit_memory"}))), "Thinking…");
@@ -284,7 +336,7 @@ mod tests {
     fn a_label_is_written_and_follows_the_title() {
         let mut data = json!({"title": "chat.add_task", "toolKind": "other"});
         let codex_item = json!({"title": "Fix login", "token": "sk-1"});
-        assert_eq!(merge_label(&mut data, Some(&codex_item), true, &Renamed::new(), &NoNames), None);
+        assert_eq!(merge_label(&mut data, Some(&codex_item), CODEX, &Renamed::new(), &NoNames), None);
         assert_eq!(
             data["tool"],
             json!({"server": "chat", "name": "add_task", "title": "Add task: Fix login", "icon": "task"})
@@ -293,22 +345,45 @@ mod tests {
         assert_ne!(data["input"]["token"], "sk-1", "a credential is hidden");
         data["title"] = "ls -la".into();
         data["toolKind"] = "execute".into();
-        merge_label(&mut data, None, true, &Renamed::new(), &NoNames);
+        merge_label(&mut data, None, CODEX, &Renamed::new(), &NoNames);
         assert!(data.get("tool").is_none(), "a call that is no longer a tool's drops its label");
+    }
+
+    /// The entry keeps only the start of long code, but its call is read from all of it, and the updates after it (the
+    /// output, the end) carry none.
+    #[test]
+    fn a_long_call_in_code_is_read_and_stays_read() {
+        let titles = Titles { dotted: false, spelling: Some(Spelling::OpenCode) };
+        let mut data = json!({"title": "execute", "toolKind": "other", "toolCallId": "c"});
+        let arguments = json!({"title": "Fix login", "brief": "x".repeat(900), "token": "sk-1"});
+        let input = json!({"code": format!("return await tools.chat.add_task({arguments});")});
+        merge_label(&mut data, Some(&input), titles, &Renamed::new(), &NoNames);
+        assert_eq!(data["tool"]["title"], "Add task: Fix login");
+        assert!(data["input"]["code"].as_str().expect("code").chars().count() < 500, "cut in the transcript");
+        data["status"] = "completed".into();
+        merge_label(&mut data, None, titles, &Renamed::new(), &NoNames);
+        assert_eq!(data["tool"]["title"], "Add task: Fix login");
+    }
+
+    #[test]
+    fn a_command_keeps_its_own_title() {
+        let mut data = json!({"title": "mcp__memory__read_memory", "toolKind": "execute"});
+        merge_label(&mut data, Some(&json!({"command": "ls"})), PLAIN, &Renamed::new(), &NoNames);
+        assert!(data.get("tool").is_none());
     }
 
     #[test]
     fn a_fallback_is_reported_once_per_call() {
         let mut data = json!({"title": "mcp__routines__brand_new_tool"});
-        let first = merge_label(&mut data, None, false, &Renamed::new(), &NoNames);
+        let first = merge_label(&mut data, None, PLAIN, &Renamed::new(), &NoNames);
         assert_eq!(first, Some((Fallback::UnknownBuiltIn, "routines".into(), "brand_new_tool".into())));
-        assert_eq!(merge_label(&mut data, None, false, &Renamed::new(), &NoNames), None, "an update");
+        assert_eq!(merge_label(&mut data, None, PLAIN, &Renamed::new(), &NoNames), None, "an update");
     }
 
     #[test]
     fn only_codex_titles_a_tool_with_a_dot() {
         let mut data = json!({"title": "README.md", "toolKind": "other"});
-        merge_label(&mut data, None, false, &Renamed::new(), &NoNames);
+        merge_label(&mut data, None, PLAIN, &Renamed::new(), &NoNames);
         assert!(data.get("tool").is_none());
     }
 

@@ -7,6 +7,8 @@ mod api;
 mod claude_import;
 mod dates;
 mod dream;
+mod dream_rest;
+pub use dream::NoPlan;
 mod edit_api;
 mod file_api;
 mod file_tools;

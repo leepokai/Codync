@@ -43,6 +43,13 @@ function put(home, relative, text) {
   return file;
 }
 
+/** The provider whose only model the mock refuses with a 401 (the provider-auth scenario), beside the one that answers. */
+export const LOCKED = { provider: "locked", model: "refused" };
+
+/** OpenCode's providers, both on the mock at `url`: each has a key of its own, neither OpenCode's own account. */
+const providers = (url) => Object.fromEntries([["aimock", "mock"], [LOCKED.provider, LOCKED.model]].map(([name, model]) => [name,
+  { npm: "@ai-sdk/openai-compatible", name, options: { baseURL: `${url}/v1`, apiKey: name }, models: { [model]: { name: model, tool_call: true } } }]));
+
 const AGENTS = {
   // Claude Code gives up on a failed request at once (the limit scenario's usage limit, not minutes of retries). A
   // UserPromptSubmit hook in its user settings holds the stop-hook scenario's message for 4 s, leaving a mark that it ran,
@@ -100,7 +107,7 @@ const AGENTS = {
     OPENCODE_CONFIG_CONTENT: JSON.stringify({
       model: "aimock/mock",
       permission: { bash: "ask" },
-      provider: { aimock: { npm: "@ai-sdk/openai-compatible", name: "aimock", options: { baseURL: `${url}/v1`, apiKey: "aimock" }, models: { mock: { name: "mock", tool_call: true } } } },
+      provider: providers(url),
     }),
     OPENCODE_DISABLE_FREE_MODELS: "1",
     OPENCODE_DISABLE_AUTOUPDATE: "1",
@@ -143,7 +150,8 @@ const AGENTS = {
   // that key and endpoint rather than signing in with Google.
   antigravity: ({ url, home }) => {
     put(home, ".gemini/antigravity-acp/settings.json", JSON.stringify({ auth: { type: "gemini-api-key" }, modelProvider: "gemini" }));
-    return { GEMINI_API_KEY: "aimock", GOOGLE_GEMINI_BASE_URL: url };
+    // Gemini CLI is its fallback in `limit-fallback`: on the same key and mock, from the same folder.
+    return AGENTS.gemini({ url, home });
   },
 
   // Gemini CLI on an API key (its settings' auth type), its Gemini client pointed at the mock. Folder trust off: Gemini

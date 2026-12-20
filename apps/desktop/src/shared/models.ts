@@ -328,7 +328,7 @@ export interface Fallback {
   modelOptions: Record<string, string>
 }
 
-/** Why an agent can't answer: usageLimit · outOfCredits · rateLimited · overloaded · signedOut · notStarting · modelMissing · modeMissing */
+/** Why an agent can't answer: usageLimit · outOfCredits · rateLimited · overloaded · signedOut · providerAuth · notStarting · modelMissing · modeMissing */
 export type FallbackReason = string
 
 /** One of an agent's own `/` commands (ACP `available_commands_update`). */

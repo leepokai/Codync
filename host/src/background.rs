@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinSet;
 
-/// Starts the host's background work. Answers the tasks that run the computer's agent CLIs, for [`stop_agent_checks`].
-pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
+/// Starts the host's background work, the host listening on `bind`. Answers the tasks that run the computer's agent CLIs, for [`stop_agent_checks`].
+pub fn start(hub: &Arc<Hub>, bind: std::net::IpAddr) -> JoinSet<()> {
     // First: the lists of agents below (the lead bot's default one) wait for its first download.
     tokio::spawn(registry::refresh_loop({
         let hub = hub.clone();
@@ -47,7 +47,10 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
     tokio::spawn(claim::run_ticket(hub.clone()));
     tokio::spawn(managed::sleep_loop(hub.clone()));
     tokio::spawn(managed::on_start(hub.clone()));
-    tokio::spawn(crate::remote::discovery::run(hub.clone()));
+    // One that listens on this computer alone has no address a phone could dial.
+    if !bind.is_loopback() {
+        tokio::spawn(crate::remote::discovery::run(hub.clone()));
+    }
     #[cfg(target_os = "linux")]
     tokio::spawn(screen::supervise_linux_helper(hub.clone()));
     agent_checks

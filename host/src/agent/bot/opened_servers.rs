@@ -95,6 +95,15 @@ pub(super) fn load(store: &Store, bot: &str, session: &str) -> Option<Vec<Opened
     store.kv_get(&key(bot, session)).and_then(|v| serde_json::from_str(&v).ok())
 }
 
+/// What a session of chat `from` `opened` with, for a fork of it in chat `to`: Codync's own servers take whose session
+/// they serve from their arguments, so a fork's must name the fork's own chat, never its source's.
+pub(super) fn for_chat(mut opened: Vec<Opened>, from: &str, to: &str) -> Vec<Opened> {
+    for arg in opened.iter_mut().flat_map(|o| o.args.iter_mut()).filter(|arg| *arg == from) {
+        to.clone_into(arg);
+    }
+    opened
+}
+
 /// Whether every server a session `opened` with is still among `current`: else its tool list changes on a reopen
 /// whatever is sent, and it reopens with `current` as it is.
 pub(super) fn all_in(current: &Value, opened: &[Opened]) -> bool {
@@ -121,6 +130,10 @@ pub(super) fn keep(current: &mut Value, opened: &[Opened], exe: &str) {
             rebuilt.extend([Value::from(PORT), port]);
         }
         rebuilt.extend(tail);
+        // Kept by another version, whose server took a flag this one's doesn't: it wouldn't start at all.
+        if !crate::takes_args(rebuilt.iter().filter_map(Value::as_str)) {
+            continue;
+        }
         server["args"] = Value::Array(rebuilt);
     }
 }
@@ -164,17 +177,49 @@ mod tests {
     }
 
     #[test]
+    fn arguments_this_version_no_longer_takes_give_way_to_the_current_ones() {
+        let opened = of(&json!([own("chat", &["chat", "--bot", "b", "--gone"], 4000)]), EXE);
+        let mut now = json!([own("chat", &["chat", "--bot", "b"], 5000)]);
+        keep(&mut now, &opened, EXE);
+        assert_eq!(now[0]["args"], json!(["mcp", "chat", "--bot", "b", "--port", "5000"]));
+    }
+
+    #[test]
+    fn a_fork_lists_what_its_source_opened_with_as_its_own_chat() {
+        let opened = of(&json!([own("chat", &["chat", "--bot", "b"], 4000)]), EXE);
+        let mut now =
+            json!([own("chat", &["chat", "--bot", "t"], 5000), own("linear", &["local", "--bot", "t"], 5000)]);
+        keep(&mut now, &for_chat(opened, "b", "t"), EXE);
+        assert_eq!(now.as_array().map(Vec::len), Some(1), "one turned on since waits for both alike: {now}");
+        assert_eq!(now[0]["args"], json!(["mcp", "chat", "--bot", "t", "--port", "5000"]), "never as its source");
+    }
+
+    #[test]
     fn a_project_server_keeps_its_own_command_as_it_is_now() {
         let at = |port: &str, own: &str| {
             json!({"name": "db", "command": EXE,
-                "args": ["mcp", "project", "--name", own, "--port", port, "--", "db-server", "--new"]})
+                "args": ["mcp", "project", "--bot", "b", "--name", own, "--port", port, "--dir", "/p", "--", "db-server", "--new"]})
         };
         let opened = of(&json!([at("4000", "db")]), EXE);
         let mut now = json!([at("5000", "db2")]);
         keep(&mut now, &opened, EXE);
         assert_eq!(
             now[0]["args"],
-            json!(["mcp", "project", "--name", "db", "--port", "5000", "--", "db-server", "--new"])
+            json!([
+                "mcp",
+                "project",
+                "--bot",
+                "b",
+                "--name",
+                "db",
+                "--dir",
+                "/p",
+                "--port",
+                "5000",
+                "--",
+                "db-server",
+                "--new"
+            ])
         );
     }
 }

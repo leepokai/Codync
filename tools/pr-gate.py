@@ -81,10 +81,10 @@ OUTSIDE = "<!-- greptile_outside_diff -->"
 OUTSIDE_ITEM = re.compile(r'^- <img alt="(P\d)".*?`([^`\n]+):(\d+)`\s*<a href="(https://github\.com/[^"]+/blob/[^"]+)"', re.M)
 MIN_SCORE = 4
 SENSITIVE_SCORE = 5
-# Whether a head may merge without Greptile's score while Greptile is out of credits, on the kinds of pull request that
-# keep needing it: one into dev that touches a SENSITIVE path, a release into main, and one from outside (outside()),
-# which gets no Claude review in the cloud either. Any other may.
-SKIP_SENSITIVE = False
+# Whether a head may merge without Greptile's score while Greptile is out of credits, by kind of pull request: one into
+# dev that touches a SENSITIVE path (after-code-change has its local reviewer read that one instead), a release into
+# main, and one from outside (outside()), which gets no Claude review in the cloud either. Any other may.
+SKIP_SENSITIVE = True
 SKIP_RELEASE = False
 SKIP_OUTSIDE = False
 # How long after our `@greptileai review` for the head no answer at all counts as out of credits.

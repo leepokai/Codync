@@ -78,5 +78,15 @@ check(x.result.pr?.merged === true && x.prompts['gate-fix:1'].includes('in its t
 x = await run({ change: 'ours' }, { ...shipping, 'gate-fix': { ...fixed, resolved: [] } })
 check(!x.result.pr?.merged && x.result.blocked?.includes('nothing there could be fixed'), `a gate nothing changed for stays held: ${x.result.next}`)
 
+// A sensitive path that merges while Greptile is out of credits has the local reviewer read it first, once, and is gated again.
+const unscored = { ...held, status: 'ready', findings: [], claudeSkipped: false, unscoredSensitive: true }
+x = await run({ change: 'ours' }, { ...shipping, 'gate:1': unscored, 'gate:2': unscored })
+check(x.ran('review') && x.ran('gate:2') && x.result.pr?.merged === true, `the local reviewer reads an unscored sensitive change before it merges: ${x.result.next}`)
+// What it finds and can't fix holds the merge; an ordinary unscored change needs no local review.
+x = await run({ change: 'ours' }, { ...shipping, 'gate:1': unscored, 'gate:2': unscored, review: { ...review, needsUser: [{ summary: 's', options: 'o', recommendation: 'r' }] } })
+check(x.ran('review') && !x.result.pr?.merged && !x.ran('merge'), `its open finding holds the merge: ${x.result.next}`)
+x = await run({ change: 'ours' }, { ...shipping, 'gate:1': { ...unscored, unscoredSensitive: false } })
+check(!x.ran('review') && x.result.pr?.merged === true, `no local review without a sensitive path: ${x.result.next}`)
+
 if (failures) process.exit(1)
 console.log('ok')

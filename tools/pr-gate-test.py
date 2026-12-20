@@ -508,19 +508,28 @@ s = gated()
 assert s["ready"] and s["greptile"]["skipped"] and s["greptile"]["out_of_credits"] == {
     "reason": "credits_used_up", "url": notice["html_url"], "since": notice["created_at"]}, s
 assert s["greptile"]["note"].startswith("Merging aaaaaaa without a Greptile score: its credits are used up") and notice["html_url"] in s["greptile"]["note"]
-# A sensitive path and a release into main keep needing the score, until the constants say otherwise.
+# A sensitive path may merge too, and `sensitive` still names it (after-code-change's local reviewer reads it then); with
+# the switch off it waits for the score, as a release into main does.
+s = gated(paths=("tools/pr-gate.py",))
+assert s["ready"] and s["greptile"]["skipped"] and s["sensitive"] == ["tools/pr-gate.py"] and s["min_score"] == 5
+asked_for = said("@greptileai review", "20T14:00:00", ME, "User", association="OWNER")
+assert gated(paths=("tools/pr-gate.py",), repository=(), comments=[asked_for])["greptile"]["out_of_credits"]["reason"] == "no_answer"
+# Greptile back, its 5/5 is needed again.
+assert not gated(paths=("tools/pr-gate.py",), repository=())["ready"]
+assert not gated(paths=("tools/pr-gate.py",), comments=[said(summary(4, head)["body"], "20T13:55:00")])["ready"]
+gate.SKIP_SENSITIVE = False
 s = gated(paths=("tools/pr-gate.py",))
 assert (s["ready"], s["greptile"]["skipped"], s["greptile"]["note"]) == (False, False, None) and s["settled"] and gate.holding(s) == "greptile_out_of_credits"
 assert not gated(base="main")["ready"] and not gated(base="main")["greptile"]["skipped"]
 gate.SKIP_SENSITIVE = gate.SKIP_RELEASE = True
-assert gated(paths=("tools/pr-gate.py",))["ready"] and gated(base="main")["greptile"]["skipped"]
-gate.SKIP_SENSITIVE = gate.SKIP_RELEASE = False
+assert gated(base="main")["greptile"]["skipped"]
+gate.SKIP_RELEASE = False
 # So does one from outside: a fork, a bot, or an author who can't write.
 for who in ({"fork": True}, {"author": "app/dependabot", "is_bot": True}, {"author": "someone", "permission": "read"}):
     s = gated(**who)
     assert not s["ready"] and s["settled"] and not s["greptile"]["skipped"] and gate.holding(s) == "greptile_out_of_credits", who
     gate.SKIP_OUTSIDE = True
-    assert gated(**who)["ready"] and not gated(paths=("tools/pr-gate.py",), **who)["ready"], who
+    assert gated(**who)["ready"], who
     gate.SKIP_OUTSIDE = False
 assert gated(author="helper", permission="write")["ready"]
 # Back since the notice and reviewing this very head: its check is there before the first score anywhere. One that

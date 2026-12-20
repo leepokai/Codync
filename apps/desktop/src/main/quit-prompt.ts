@@ -7,11 +7,12 @@ import { activate } from './headless'
  */
 export async function confirmQuit(tr: (text: string) => string): Promise<boolean> {
   const name = app.getName()
+  const named = (text: string) => tr(text).replaceAll('{name}', name)
   activate()
   const { response } = await dialog.showMessageBox({
     type: 'question',
-    message: tr('Quit {name}?').replaceAll('{name}', name),
-    detail: tr('Your bots stop, routines don’t run, and your phone can’t reach this computer until you open {name} again. To keep them going, close the window instead.').replaceAll('{name}', name),
+    message: named('Quit {name}?'),
+    detail: named('Your bots stop, routines don’t run, and your phone can’t reach this computer until you open {name} again. To keep them going, close the window instead.'),
     buttons: [tr('Quit'), tr('Cancel')],
     defaultId: 0,
     cancelId: 1,

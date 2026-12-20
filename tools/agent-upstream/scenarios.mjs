@@ -587,6 +587,32 @@ const commands = {
   },
 };
 
+/** Codex's models cite web pages with markers of their own, which no message shows: not the reply, streamed in pieces,
+ * nor what they send through Codync's `send_message` (`native/codex/citations.rs`, a row of codex.md). */
+const MARKED = "Fact one.\u{e200}cite\u{e202}turn968886319view0\u{e202}turn1search2\u{e201} Fact two.";
+const citations = {
+  name: "citations",
+  agents: ["codex"],
+  latency: { latency: 100, chunkSize: 5 },
+  model: (request, { mark, after }) => {
+    if (!mark.endsWith("-SENT")) return { content: MARKED };
+    return toolResult(after) ? { content: "sent" } : mcpCall(request, "chat", "send_message", { text: MARKED });
+  },
+  async run(t, mark) {
+    for (const how of ["WRITTEN", "SENT"]) {
+      const bot = await t.bot();
+      const approving = t.answerCards(bot.id, "allow_once");
+      const answer = await t.send(bot.id, `${mark}-${how}: cite`).done;
+      approving.stop();
+      const entries = await t.history(bot.id);
+      completed(answer, entries);
+      const shown = entries.filter((e) => e.kind === "agent" && e.data.final).map((e) => e.data.text);
+      if (shown.length !== 1 || shown[0] !== "Fact one. Fact two.") throw new Error(`${how}: the chat shows ${JSON.stringify(shown)}`);
+    }
+    return "no marker in a reply or a sent message";
+  },
+};
+
 /** A usage limit from the provider: the turn fails, and the chat names it a usage limit (`fallback/reason.rs`, a row
  * of claude-code.md). Last: the agent rests after it. */
 const limit = {
@@ -675,5 +701,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, question, openingMode, compaction, background, commands, citations, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

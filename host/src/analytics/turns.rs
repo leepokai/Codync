@@ -768,6 +768,33 @@ pub fn agent_command_sent(hub: &Hub, agent: &str) {
     capture(hub, Event::AgentCommandSent, p.as_object().cloned().unwrap_or_default());
 }
 
+/// How a message with the agent's own citation markers came: written as its reply, or sent through `send_message` or
+/// with a voice note.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CitedVia {
+    Written,
+    Sent,
+}
+
+/// What became of those markers.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Citations {
+    /// Each is a link to its page.
+    Linked,
+    /// Some were left out: their pages aren't known.
+    Dropped,
+    /// The user reads the markers: the bug (#782).
+    Raw,
+}
+
+/// `message_citations`: a bot's message held web citations in its agent's own form, and what became of them. Never
+/// the pages.
+pub fn message_citations(hub: &Hub, agent: &str, via: CitedVia, outcome: Citations) {
+    capture(hub, Event::MessageCitations, obj(json!({"agent": agent, "via": via, "outcome": outcome})));
+}
+
 /// Why a turn failed, as a category (plus the agent's JSON-RPC error, for its code and own
 /// category): never the error's text, which can hold paths and agent output.
 pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_agent::acp::RpcError>) {

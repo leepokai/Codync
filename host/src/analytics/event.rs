@@ -91,6 +91,8 @@ pub enum Event {
     ComputerRenamed,
     BotDeleted,
     MessageSent,
+    /// A bot's message held web citations in its agent's own form (`codync_agent::native::codex::citations`).
+    MessageCitations,
     /// The user had a queued message handled now (`agent::bot::steer`).
     MessageSteered,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
@@ -779,6 +781,7 @@ impl Event {
             Self::ComputerRenamed => "computer_renamed",
             Self::BotDeleted => "bot_deleted",
             Self::MessageSent => "message_sent",
+            Self::MessageCitations => "message_citations",
             Self::MessageSteered => "message_steered",
             Self::AgentCommandSent => "agent_command_sent",
             Self::AgentSkillsRemarked => "agent_skills_remarked",

@@ -188,9 +188,8 @@ struct Checked {
     name: String,
 }
 
-/// Sends the message to the thread `args` name: checked under the box's lock, so its task can't end in between, then
-/// sent as a request of their conversation (`team::tell_thread`), off that lock, which the request's end takes. Answers
-/// the task's id.
+/// Sends the message to the thread `args` name: checked under the box's lock, then sent ([`hand_over`]). Answers the
+/// task's id.
 fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<String> {
     let refused = |category, why: String| Refused::error(category, why);
     let id = tell::named(args)?;
@@ -201,8 +200,16 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<String> {
     }
     let owner = hub.store.bot(me.owner())?.ok_or_else(|| anyhow!("unknown bot"))?.config;
     let checked = tasks::change(hub, &owner.id, |tasks| check(hub, &owner, me, tasks, id, text))?;
-    let told = team_told(text, &checked);
-    let entry = crate::chat::team::tell_thread(hub, &owner, me, &checked.to, told);
+    hand_over(hub, &owner, me, text, &checked)?;
+    Ok(id.to_owned())
+}
+
+/// Sends `text`, which the rules let through (`checked`), as a request of the two threads' conversation
+/// (`team::tell_thread`), off the box's lock, which the request's end takes. So the task told may end in between: what
+/// it left unanswered as it ended didn't hold this one yet, which goes unanswered now.
+fn hand_over(hub: &Arc<Hub>, owner: &BotConfig, me: &BotConfig, text: &str, checked: &Checked) -> Result<()> {
+    let told = team_told(text, checked);
+    let entry = crate::chat::team::tell_thread(hub, owner, me, &checked.to, told);
     entry.inspect_err(|_| {
         // Not sent: it counts for nothing.
         let _ = tasks::change(hub, &owner.id, |tasks| {
@@ -212,12 +219,14 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<String> {
             Ok(())
         });
     })?;
-    let shown = checked.shown;
     let lane = Lane::main(&checked.to.id);
-    if hub.add_entry(&lane, EntryKind::User, hub.store.max_turn(&checked.to.id) + 1, &shown).is_none() {
+    if hub.add_entry(&lane, EntryKind::User, hub.store.max_turn(&checked.to.id) + 1, &checked.shown).is_none() {
         tracing::warn!(thread = %checked.to.id, "couldn't show a sibling's message in its thread");
     }
-    Ok(id.to_owned())
+    if !tasks::thread_works(&hub.store, &owner.id, &checked.to.id) {
+        super::told_over(hub, &checked.to.id, None);
+    }
+    Ok(())
 }
 
 /// What [`crate::chat::team::tell_thread`] sends of `checked`.
@@ -499,6 +508,38 @@ mod tests {
 
     fn refusal(sent: Result<Checked>) -> &'static str {
         sent.err().expect("refused").downcast_ref::<Refused>().expect("a refusal").category
+    }
+
+    /// The task told ended after the rules let the message through, and left unanswered what it held by then: the one
+    /// sent since goes unanswered too, and its teller hears so instead of waiting on it.
+    #[tokio::test]
+    async fn a_message_to_a_task_that_ended_as_it_was_sent_goes_unanswered() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let _told = hub.attach_bot_for_test("thread-2");
+        let _teller = hub.attach_bot_for_test("thread-1");
+        hub.team.start_turn("thread-1", 0);
+        let send = |checked: &Checked| {
+            hand_over(&hub, &config(&hub, "b1"), &config(&hub, "thread-1"), "hi", checked).expect("sent");
+        };
+        let waits = || super::super::thread_reply::waits(&hub, "thread-1");
+
+        let checked = say(&hub, "thread-1", "b").expect("it works");
+        tasks::change(&hub, "b1", |tasks| {
+            tasks::find(tasks, "b")?.status = Status::Done;
+            Ok(())
+        })
+        .expect("ended");
+        send(&checked);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while waits() {
+            assert!(std::time::Instant::now() < until, "it hears that no answer comes");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        let _told = hub.attach_bot_for_test("thread-3");
+        send(&say(&hub, "thread-1", "c").expect("it works"));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(waits(), "one a working task was told stays open");
     }
 
     #[tokio::test]

@@ -45,8 +45,8 @@ Every PR, the maintainer's own included, must fill in the template's *Validation
 the template kept and ticked (an item that doesn't apply is ticked with "N/A: <why>"; *Notes* below it is optional). The *PR validation*
 check (`.github/workflows/pr-validation.yml` → `tools/pr-validation.py`, against the base branch's template) fails
 until it is; only bots' PRs are skipped. The same check fails a PR that adds an image or video outside the folders
-that hold them on purpose (`MEDIA_HOMES` in the script: screenshots go in the PR description, pasted or dragged, never
-committed; README and doc figures go in `docs/images/`, as `docs/screenshots/` and `docs/reviews/` take no new ones), that changes a client's UI files (`UI_PATHS`: the iPhone app's views, widgets, share sheet and `CodyncUI`/`CodyncKit/Design`, Android's `app` and `design` modules, the desktop renderer but its host client, `host/src/tui/`, and the site's `web/app/components/`, `web/public/screens/` and `web/public/demo/`; test files never count) and ticks the *UI change* item with no image or video in the description (markdown or HTML image, a `github.com/user-attachments/` or `user-images.githubusercontent.com` link, or an image or video URL, outside comments and code; "N/A: <why>" on that item when nothing visible changes passes), or whose description or added lines carry a secret-shaped string (MCP tokens, API keys, GitHub, Slack and AWS
+that hold them on purpose (`tools/media-policy.json`: screenshots are uploaded to the PR description, [never
+committed](after-code-change.md#screenshots); README and doc figures go in `docs/images/`, as `docs/screenshots/` and `docs/reviews/` take no new ones), that changes a client's UI files (`UI_PATHS`: the iPhone app's views, widgets, share sheet and `CodyncUI`/`CodyncKit/Design`, Android's `app` and `design` modules, the desktop renderer but its host client, `host/src/tui/`, and the site's `web/app/components/`, `web/public/screens/` and `web/public/demo/`; test files never count) and ticks the *UI change* item with no image or video in the description (markdown or HTML image, a `github.com/user-attachments/` or `user-images.githubusercontent.com` link, or an image or video URL, outside comments and code; "N/A: <why>" on that item passes, when nothing visible changes or the [screenshot can't be uploaded](after-code-change.md#screenshots)), or whose description or added lines carry a secret-shaped string (MCP tokens, API keys, GitHub, Slack and AWS
 tokens, private keys; masked forms and lines marked `secret-scan: allow` pass, and the log names only the file, line and kind; test keys are generated at run time, never committed; a text file GitHub sends no diff for, such as a built bundle, gets a warning to check it by hand). Release PRs into `main` pass the same way (the `release-pr` workflow
 ticks every item with "N/A: release PR"). Items are counted, not matched word for word, so
 rewording one in the template doesn't fail open PRs; adding one does. `python3 tools/pr-validation-test.py` tests the
@@ -403,7 +403,8 @@ Fork CI runs are approved only for the head that was security-checked, or for a 
 `pr-gate.py --approve-ci <sha>` pins the gate to that commit, approves its waiting runs, and exits 4 for any other
 head (exit codes: 0 ready, 1 settled but not ready, 2 not settled, 3 a GitHub call failed, 5 fork runs await an
 approval this call can't give); `--watch` waits for it ([waiting for CI](clean-code.md#waiting-for-ci)). Greptile reviews each
-push itself; `@greptileai review` is commented once, and only when the head is stable and every check has finished.
+push itself; `@greptileai review` is commented once, and only when the head is stable and every check has finished;
+a PR from outside needs its score also while [it is out of credits](clean-code.md#when-greptile-is-out-of-credits).
 
 `node tools/review-issue-pr/plan-test.mjs` checks the tier rules, `node tools/review-issue-pr/workflow-test.mjs` the
 workflow's routing with canned agent results, `python3 tools/post-comment-test.py` the comment script against a fake

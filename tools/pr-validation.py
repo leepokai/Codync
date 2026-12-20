@@ -18,6 +18,8 @@ import sys
 
 TEMPLATE = pathlib.Path(__file__).resolve().parent.parent / ".github/pull_request_template.md"
 COMMIT_MSG = pathlib.Path(__file__).resolve().parent / "commit-msg.mjs"
+# The folders that hold images and videos on purpose, the same for the git hooks and the repository lint.
+MEDIA_POLICY = json.loads(pathlib.Path(__file__).resolve().with_name("media-policy.json").read_text())
 ITEM = r"^\s*[-*] \[([ xX])\] (.+)$"
 
 
@@ -49,12 +51,8 @@ def checklist_problems(body):
     return found
 
 
-MEDIA = re.compile(r"\.(png|jpe?g|gif|webp|mp4|mov)$", re.I)
-# The folders that hold images and videos on purpose: the site, store art, docs figures, app and crate assets.
-MEDIA_HOMES = re.compile(
-    r"^(web/(public|app)/|marketing/|docs/(images|design)/|host/crates/[^/]+/assets/|apps/android/.+/res/"
-    r"|apps/.+/(resources|Resources|assets)/|.+\.xcassets/)"
-)
+MEDIA = re.compile(rf"\.({'|'.join(MEDIA_POLICY['extensions'])})$", re.I)
+MEDIA_HOMES = re.compile("|".join(f"(?:{home['path']})" for home in MEDIA_POLICY["homes"]))
 SECRETS = {
     "Codync MCP token": r"cdy_mcp_[0-9a-f]{16,}",
     "OpenAI/Anthropic key": r"\bsk-(?:proj-|ant-|svcacct-)?[A-Za-z0-9_-]{20,}",
@@ -104,8 +102,9 @@ def file_problems(files):
     for f in files:
         name = f["filename"]
         if f["status"] in ("added", "renamed", "copied") and MEDIA.search(name) and not MEDIA_HOMES.match(name):
-            found.append(f"Committed image or video: {name}. Paste screenshots into the PR description instead "
-                         "(Ctrl+V or drag them into the editor); app and site assets go in their asset folders.")
+            found.append(f"Committed image or video: {name}. Upload screenshots to the PR description instead "
+                         "(`gh pr edit <n> --attach <file>`, or paste them in the editor); app and site assets go in "
+                         "the folders tools/media-policy.json lists.")
         found += [f"Secret ({kind}) at {name}:{n}: remove it and revoke it (add \"{ALLOW}\" only to a made-up one)"
                   for n, line in added_lines(f.get("patch")) for kind in secrets(line)]
     return found
@@ -155,8 +154,9 @@ def screenshot_problems(body, files):
         return []
     more = f" and {len(touched) - 1} more" if len(touched) > 1 else ""
     return [f"UI change without a screenshot ({touched[0]}{more}): "
-            "paste or drag a screenshot or recording of each changed client into the PR description, or write "
-            "\"N/A: <why>\" on the UI change item when nothing visible changes."]
+            "upload a screenshot or recording of each changed client to the PR description (`gh pr edit <n> --attach "
+            "<file>`, or paste it), or write on the UI change item \"N/A: <why>\" when nothing visible changes, or "
+            "\"Screenshot N/A: can't upload: <why>\" with other evidence when it can't be uploaded."]
 
 
 def title_problems(title, base):

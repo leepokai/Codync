@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
 const MAESTRO_TRANSIENT = ['Copied', "Couldn't copy image"]
@@ -90,6 +91,11 @@ export const CHECKS = [
     name: 'secret-files',
     run: (src) => src.list(SECRET_FILES).filter((file) => !/(^|\/)\.env(\.[\w-]+)?\.example$/.test(file)),
     message: 'Unstage the file: .env files, private keys, keystores, provisioning profiles and token files stay out of git (local secrets live in the git-ignored .env.<env>, docs/reference/secrets.md). A template is named .env.<env>.example.',
+  },
+  {
+    name: 'committed-media',
+    run: (src) => src.list(['**']).filter(isMedia).flatMap((file) => mediaProblem(file, src.size(file)) ?? []),
+    message: MEDIA_FIX,
   },
   {
     name: 'tool-test-git',
@@ -406,6 +412,8 @@ const source = (cwd, staged) => {
     exists: (file) => (staged ? git(['ls-files', '--', file]).trim() !== '' : existsSync(join(cwd, file))),
     /** A file's text, from the index when staged. */
     read: (file) => (staged ? git(['show', `:${file}`]) : readFileSync(join(cwd, file), 'utf8')),
+    /** A file's size in bytes, from the index when staged. */
+    size: (file) => (staged ? Number(git(['cat-file', '-s', `:${file}`])) : lstatSync(join(cwd, file)).size),
     /** The staged diff of `paths`, without context. */
     stagedDiff: (paths) => git(['diff', '--cached', '-U0', '--', ...paths]).split('\n'),
   }

@@ -158,7 +158,7 @@ docs/
 ├── plans/                     # Plans: planned, in progress, or kept as the record of what was built
 ├── investigations/            # Dated root-cause records of production errors
 ├── upstream-agents/           # Upstream agent bugs, one page per agent (index: upstream-agents/README.md)
-├── reviews/                   # Frozen review evidence (screenshots); new evidence goes in the PR description
+├── reviews/                   # Frozen review evidence (screenshots); new evidence is uploaded to the PR description (guides/after-code-change.md#screenshots)
 ├── images/                    # README and doc figures
 ├── archive/                   # Dated plans/audits; never current instructions
 └── screenshots/               # Existing README images (frozen: new README and doc figures go in images/; review evidence goes in the PR description)

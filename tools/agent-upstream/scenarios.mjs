@@ -650,7 +650,9 @@ const peer = {
     if (mark.endsWith("-FIRST")) return { content: "ready" };
     const results = after.filter((m) => m.role === "tool").map((m) => textOf(m.content));
     const listing = results.find((r) => r.includes("Peer sessions"));
-    if (!listing && !results.length && !has(request, "ListAgents")) return toolCall(request, /^ToolSearch$/u, { query: "select:ListAgents,SendMessage" });
+    // Claude Code lists either of them only once its ToolSearch loaded it.
+    const loaded = has(request, "ListAgents") && has(request, "SendMessage");
+    if (!loaded && !results.length) return toolCall(request, /^ToolSearch$/u, { query: "select:ListAgents,SendMessage" });
     if (!listing && results.length < 2) return toolCall(request, /^ListAgents$/u, {});
     const to = listing && newestPeer(listing);
     if (!to || results.at(-1) !== listing) return { content: `sent: ${JSON.stringify(results)}`.slice(0, 2000) };

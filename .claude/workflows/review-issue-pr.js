@@ -567,10 +567,17 @@ A refused --sha256 means the file differs from the text: write it again, once. A
 // Asks a provider about a test key, once, as soon as its item passed the security check and was judged, whatever the
 // maintainer decides later (docs/guides/issue-pr-review.md "Cloud computer providers").
 const TEST_KEY = `Thanks for offering your service for Codync Cloud! Could you email kevin@codync.dev to see whether you can provide a test API key or credits, so we can try it end to end? Please send a key only by email, never here: [what we ask of providers](https://github.com/leepokai/Codync/blob/dev/CONTRIBUTING.md#cloud-computer-providers). We haven't decided yet whether to add it.`
-const askTestKey = async (it, sec, verdict) =>
-  verdict?.test_key === 'ask' && !verdict.changed && verdict.status === 'open' && verdict.contribution === 'real' &&
-    !(sec.held?.length && !approved.has(it.number)) // a real high scan finding is the maintainer's first
-    ? post(it, sec, { kind: 'test-key', text: TEST_KEY, head: true }) : []
+// Every item is judged before any is posted on, so the judge can't see a question of the same run: an author is asked on
+// their first item only, even if that comment failed (the session puts it right there, and it may be up).
+const testKeyAuthors = new Set()
+const askTestKey = async (it, sec, verdict) => {
+  if (verdict?.test_key !== 'ask' || verdict.changed || verdict.status !== 'open' || verdict.contribution !== 'real') return []
+  if (sec.held?.length && !approved.has(it.number)) return [] // a real high scan finding is the maintainer's first
+  const author = sec.facts.author.toLowerCase()
+  if (testKeyAuthors.has(author)) return []
+  testKeyAuthors.add(author)
+  return post(it, sec, { kind: 'test-key', text: TEST_KEY, head: true })
+}
 const outsideFilesReply = (files) => `Thanks for this! Pull requests from outside the project can't change dependencies, build files, CI, git hooks or the instructions for AI agents and reviewers ([why](https://github.com/leepokai/Codync/blob/dev/CONTRIBUTING.md#build-and-dependency-changes)), and this one changes ${files.slice(0, 10).map((f) => `\`${f}\``).join(', ')}${files.length > 10 ? ` and ${files.length - 10} more` : ''}. Could you take those out of this pull request and [open an issue](https://github.com/leepokai/Codync/issues/new/choose) saying what you need? We'll make that change, and this pull request can then build on it.`
 
 // An outside PR's line of the list: the judge's reading, with nothing confirmed or run.

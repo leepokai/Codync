@@ -9,8 +9,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,12 +31,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +45,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -666,20 +669,59 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 }
 
 /** The turn's thinking, narration, tool calls and plan: hugs them, scrolls past 280 dp, and follows new steps until
- *  the reader scrolls up. A turn can have none yet: Claude's thinking text arrives as its thinking ends. */
+ *  the reader scrolls up. Long turns compose only the steps in view; each row's key keeps what the reader unfolded.
+ *  A turn can have none yet: Claude's thinking text arrives as its thinking ends. */
 @Composable private fun WorkingSteps(steps: List<Entry>) {
-    val scroll = rememberScrollState()
+    val nested = remember(steps) { nestedSteps(steps) }
+    val list = rememberLazyListState()
     var follow by remember { mutableStateOf(true) }
-    LaunchedEffect(scroll.isScrollInProgress) { if (!scroll.isScrollInProgress) follow = !scroll.canScrollForward }
-    // Follows new steps once they're laid out, not a row the reader unfolds (that grows the box too).
-    LaunchedEffect(steps) {
-        if (!follow) return@LaunchedEffect
-        withFrameNanos {}
-        scroll.scrollTo(scroll.maxValue)
+    var touched by remember { mutableStateOf(false) }
+    // A follow scroll below, from it starting until a frame after it lands: their own movement is not the reader
+    // scrolling. Bounded by that frame, so a scroll that moved nothing leaves nothing pending behind.
+    var autoScrolling by remember { mutableStateOf(false) }
+    LaunchedEffect(list) {
+        launch { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) touched = true } }
+        // A scroll with no drag (TalkBack's scroll actions, a keyboard) starts no DragInteraction, and an instant
+        // one opens and closes isScrollInProgress between frames: the place it settles in is what decides, as the
+        // end of a drag does below.
+        launch {
+            var placed = false
+            snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collect {
+                if (!placed) {
+                    placed = true
+                    return@collect
+                }
+                if (!touched && !autoScrolling) follow = !list.canScrollForward
+            }
+        }
+        snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+            // Any scroll that is not the follow effect's own is the reader's, drag or not (TalkBack, keys):
+            // its end decides, as a drag's end already did.
+            if (scrolling && !autoScrolling) touched = true
+            if (!scrolling && touched) {
+                touched = false
+                follow = !list.canScrollForward
+            }
+        }
     }
-    Column(Modifier.padding(top = 12.dp).heightIn(max = 280.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (steps.isEmpty()) Text(tr("Nothing yet."), style = Type.body, color = Palette.tertiary)
-        for ((entry, depth) in nestedSteps(steps)) key(entry.id) { Box(Modifier.nested(depth)) { TraceRow(entry, unfolded = true) } }
+    // Follows new steps once they're laid out, not a row the reader unfolds (that grows the box too).
+    LaunchedEffect(nested, follow, touched) {
+        if (!follow || touched) return@LaunchedEffect
+        withFrameNanos {}
+        if (nested.isNotEmpty() && follow && !touched) {
+            autoScrolling = true
+            try {
+                list.scrollToItem(nested.lastIndex, Int.MAX_VALUE)
+                // A frame for the collector above to read this scroll as ours, not the reader's.
+                withFrameNanos {}
+            } finally {
+                autoScrolling = false
+            }
+        }
+    }
+    LazyColumn(Modifier.padding(top = 12.dp).heightIn(max = 280.dp).testTag("working-steps"), state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (nested.isEmpty()) item("empty") { Text(tr("Nothing yet."), style = Type.body, color = Palette.tertiary) }
+        items(nested, key = { it.first.id }) { (entry, depth) -> Box(Modifier.nested(depth)) { TraceRow(entry, unfolded = true) } }
     }
 }
 

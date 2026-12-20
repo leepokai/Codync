@@ -92,8 +92,8 @@ impl Adapter {
     /// What Codex got as the last turn's input.
     fn input(&self) -> Value {
         let log = std::fs::read_to_string(self.cwd.join("requests.jsonl")).expect("the log");
-        let requests = log.lines().map(|l| serde_json::from_str::<Value>(l).expect("a request"));
-        requests.filter(|r| r["method"] == "turn/start").next_back().expect("a turn")["params"]["input"].clone()
+        let mut requests = log.lines().map(|l| serde_json::from_str::<Value>(l).expect("a request"));
+        requests.rfind(|r| r["method"] == "turn/start").expect("a turn")["params"]["input"].clone()
     }
 }
 

@@ -170,6 +170,23 @@ try {
   write('tools/a-test.py', 'for name in [n for n in os.environ if n.startswith("GIT_")]:\n    del os.environ[name]\nsubprocess.run(["git", "-C", repo, "init"])\n')
   check(!names().includes('tool-test-git'), `a cleared environment and a per-command identity pass: ${names()}`)
   for (const path of ['tools/a-test.mjs', 'tools/a-test.py']) rmSync(join(repo, path))
+  // Images and videos: only in the asset folders of media-policy.json, under its size limit.
+  write('docs/shot.png', 'x')
+  check(names().includes('committed-media'), `flags a screenshot: ${names()}`)
+  check(!names({ staged: true }).includes('committed-media'), 'staged leaves out an unstaged one')
+  git('add', '-f', 'docs/shot.png')
+  rmSync(join(repo, 'docs/shot.png'))
+  check(names({ staged: true }).includes('committed-media'), `flags a staged screenshot: ${names({ staged: true })}`)
+  git('rm', '-q', '--cached', 'docs/shot.png')
+  write('web/public/a.png', 'x')
+  check(!names().includes('committed-media'), `an asset folder passes: ${names()}`)
+  write('web/public/a.png', 'x'.repeat(1000001))
+  check(names().includes('committed-media'), `flags a picture past the size limit: ${names()}`)
+  git('add', 'web/public/a.png')
+  write('web/public/a.png', 'x')
+  check(names({ staged: true }).includes('committed-media'), 'staged measures the index, not the working tree')
+  git('rm', '-qf', '--cached', 'web/public/a.png')
+  rmSync(join(repo, 'web/public/a.png'))
   // A CLAUDE.md anywhere fails, whatever it holds: Claude Code would read it instead of the AGENTS.md beside it.
   for (const [what, make] of [
     ['an import', () => write('CLAUDE.md', '@AGENTS.md\n')],

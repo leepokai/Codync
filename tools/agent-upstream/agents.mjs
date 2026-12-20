@@ -8,9 +8,10 @@ import path from "node:path";
 import { markOf } from "./model.mjs";
 
 // What the Claude Code home holds for its scenarios: the file its UserPromptSubmit hook leaves once it ran on
-// stop-hook's message, and a skill of the user's.
+// stop-hook's message. A skill of the user's, in Claude Code's home and Codex's, and the word its body holds.
 export const CLAUDE_HOOK_RAN = "hook-ran";
-export const CLAUDE_SKILL = "codync-check";
+export const SKILL = "codync-check";
+export const SKILL_WORD = "codync-check-skill-body";
 
 // The smallest MCP server: one tool, `demo_echo`, that answers with the text it got.
 const ECHO_SERVER = `import { createInterface } from "node:readline";
@@ -69,7 +70,7 @@ const AGENTS = {
   // and a skill of the user's is one the commands scenario looks for.
   claude: ({ url, home }) => {
     const hook = put(home, ".claude/hold.sh", `#!/bin/sh\ngrep -q ${markOf("stop-hook")} && touch "${home}/${CLAUDE_HOOK_RAN}" && sleep 4\nexit 0\n`); // sleep-ok: the hook is the product under test: it must hold the message 4 s for the stop to land inside it.
-    put(home, `.claude/skills/${CLAUDE_SKILL}/SKILL.md`, `---\nname: ${CLAUDE_SKILL}\ndescription: The upstream check's own skill\n---\nSay ok.\n`);
+    put(home, `.claude/skills/${SKILL}/SKILL.md`, `---\nname: ${SKILL}\ndescription: The upstream check's own skill\n---\nSay ok.\n`);
     put(home, ".claude.json", JSON.stringify({ hasCompletedOnboarding: true, numStartups: 3, projects: {}, mcpServers: {} }));
     put(home, ".claude/settings.json", JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: `sh ${hook}` }] }] } }));
     return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "aimock", CLAUDE_CODE_MAX_RETRIES: "0" };
@@ -77,6 +78,7 @@ const AGENTS = {
 
   // Codex signed in to ChatGPT ignores OPENAI_BASE_URL: a provider of its own, on an API key, points it at the mock.
   codex: ({ url, home }) => {
+    put(home, `.agents/skills/${SKILL}/SKILL.md`, `---\nname: ${SKILL}\ndescription: The upstream check's own skill\n---\n${SKILL_WORD}: say ok.\n`);
     // An MCP server of the user's own whose tools Codex asks about itself, for the `mcp-approval` scenario.
     const echo = put(home, "echo-server.mjs", ECHO_SERVER);
     put(home, ".codex/config.toml", [

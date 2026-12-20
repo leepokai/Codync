@@ -14,6 +14,7 @@ mod progress;
 mod retry;
 mod runner;
 mod schedule;
+pub mod setup;
 pub use runner::{Ran, STOPPED_BY_USER, TIMED_OUT, could_not_start, did_not_finish, start};
 pub use schedule::{Trigger, local_zone};
 
@@ -57,6 +58,9 @@ pub struct Routine {
     /// The folder its runs work in, an absolute path; none: the bot's. A run with one always works in a thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// Its agent needs the user (a sign-in, an install): it waits for it (`setup.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_wait: Option<setup::Wait>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -113,6 +117,12 @@ pub struct Run {
     /// queued again by `due`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub boxed: bool,
+    /// Its turn failed because its agent needs the user (`setup.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<setup::Need>,
+    /// It failed as above and its routine started waiting then: its notice tells the user once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left_waiting: bool,
 }
 
 impl Run {
@@ -142,6 +152,10 @@ pub struct Routines {
     /// Bumped whenever the webhook set the relay registers (`hooks()`) changes.
     hooks_rev: tokio::sync::watch::Sender<u64>,
     following: follow_up::Following,
+    /// Waits for setup that ended, for the scheduler to report.
+    resumed: Mutex<Vec<setup::Resumed>>,
+    /// When `setup::check_agents` last looked.
+    agents_checked_at: std::sync::atomic::AtomicI64,
 }
 
 impl Default for Routines {
@@ -152,6 +166,8 @@ impl Default for Routines {
             stopping: std::sync::atomic::AtomicBool::default(),
             hooks_rev: tokio::sync::watch::channel(0).0,
             following: follow_up::Following::default(),
+            resumed: Mutex::default(),
+            agents_checked_at: std::sync::atomic::AtomicI64::default(),
         }
     }
 }
@@ -323,6 +339,8 @@ impl Routines {
                 last_error: None,
                 progress: old.as_ref().and_then(|r| r.progress.clone()),
                 folder: folder.applied(old.as_ref().and_then(|r| r.folder.clone()))?,
+                // An edit changes nothing for its agent (the host's own saves, the bot's `save_routine`).
+                setup_wait: old.as_ref().and_then(|r| r.setup_wait.clone()),
             };
             if !(1..=86_400).contains(&r.timeout_seconds) {
                 bail!("timeoutSeconds must be between 1 and 86400");
@@ -343,6 +361,13 @@ impl Routines {
             let r = own_mut(&mut s.routines, bot, id)?;
             if enabled && !r.enabled {
                 r.next_runs = r.triggers.iter().map(|t| t.next(now_ms())).collect::<Result<_>>()?;
+            }
+            // Switched back on: a routine waiting for its agent looks again at its next fire.
+            if enabled
+                && !r.enabled
+                && let Some(wait) = r.setup_wait.take()
+            {
+                self.resumed.locked().push(setup::Resumed { wait, via: setup::Via::User });
             }
             r.enabled = enabled;
             r.updated_at = now_ms();
@@ -403,6 +428,11 @@ impl Routines {
             }
             if busy(s, id, cap) {
                 bail!(Refused::Busy);
+            }
+            let r = own_mut(&mut s.routines, bot, id)?;
+            // Run now by the user: a routine waiting for its agent looks again.
+            if test && let Some(wait) = r.setup_wait.take() {
+                self.resumed.locked().push(setup::Resumed { wait, via: setup::Via::User });
             }
             let run = new_run(r, event, delivery);
             let result = json!({"run":run});
@@ -499,8 +529,8 @@ fn required<'a>(body: &'a Value, key: &str) -> Result<&'a str> {
 }
 fn public(r: &Routine) -> Value {
     json!({"id":r.id,"botId":r.bot_id,"name":r.name,"instruction":r.instruction,"triggers":r.triggers,"enabled":r.enabled,"createdAt":r.created_at,"updatedAt":r.updated_at,
-        "timeoutSeconds":r.timeout_seconds,"lastError":r.last_error,"folder":r.folder,
-        "triggerDescriptions":r.triggers.iter().map(Trigger::description).collect::<Vec<_>>(),"nextRunAt": if r.enabled {r.next_runs.iter().flatten().min().copied()} else {None}})
+        "timeoutSeconds":r.timeout_seconds,"lastError":r.last_error,"folder":r.folder,"needsSetup":setup::public(r.setup_wait.as_ref()),
+        "triggerDescriptions":r.triggers.iter().map(Trigger::description).collect::<Vec<_>>(),"nextRunAt": if r.enabled && r.setup_wait.is_none() {r.next_runs.iter().flatten().min().copied()} else {None}})
 }
 fn new_run(r: &Routine, event: Value, delivery_id: Option<String>) -> Run {
     Run {
@@ -521,6 +551,8 @@ fn new_run(r: &Routine, event: Value, delivery_id: Option<String>) -> Run {
         retry_at: None,
         retryable: false,
         boxed: false,
+        setup: None,
+        left_waiting: false,
     }
 }
 

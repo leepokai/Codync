@@ -3113,5 +3113,10 @@
   "Folders on {computer}": "Cartelle su {computer}",
   "No folders on this computer yet.": "Ancora nessuna cartella su questo computer.",
   "Ended": "Terminato",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ aggiungi · ↓ scegli una cartella dell'elenco · → aprila · esc indietro"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ aggiungi · ↓ scegli una cartella dell'elenco · → aprila · esc indietro",
+  "Sandbox": "Sandbox",
+  "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.": "I suoi comandi possono modificare solo le sue cartelle su {computer}; le tue credenziali e i dati di Codync restano nascosti.",
+  "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.": "Disattivata: i suoi comandi raggiungono tutto ciò che raggiunge l'utente di {computer}, dati di Codync compresi, quindi i limiti delle cartelle non valgono più.",
+  "{computer} can't run the sandbox: its commands run as its user, without one.": "{computer} non può eseguire la sandbox: i suoi comandi vengono eseguiti come il suo utente, senza sandbox.",
+  "Not held on {computer}: {reason}": "Non coperto su {computer}: {reason}"
 }

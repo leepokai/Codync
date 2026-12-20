@@ -85,7 +85,7 @@ impl App {
         let Some(other) = page.other(i).cloned() else { return };
         // Space is the computer's own switch: on a folder or a job it would take the whole computer away.
         let space = k.code == KeyCode::Char(' ') && !matches!(line, Line::Computer(_));
-        if space || !matches!(k.code, KeyCode::Char(' ' | 'f' | 's' | 'u' | 'a' | 'x')) {
+        if space || !matches!(k.code, KeyCode::Char(' ' | 'f' | 's' | 'b' | 'u' | 'a' | 'x')) {
             return;
         }
         if page.busy {
@@ -102,6 +102,13 @@ impl App {
             KeyCode::Char(' ') if other.on() => return self.set_computer(page, other_computers::off(&bot, &other)),
             KeyCode::Char(' ' | 'a') => return page.add = Some(self.browse_folders(&bot, &other)),
             KeyCode::Char('x') => return self.remove_line(page, &other, line),
+            KeyCode::Char('b') if other.sandbox_switch() => {
+                return self.set_computer(page, other_computers::sandbox_flipped(&bot, &other));
+            }
+            KeyCode::Char('b') if other.wanted().shell => {
+                return self.flash(&format!("{name} has no sandbox switch: its Codync can't run one or is too old"));
+            }
+            KeyCode::Char('b') => return self.flash(&format!("Turn Shell on {name} on first")),
             KeyCode::Char('f') => Grant::Files,
             KeyCode::Char('s') => Grant::Shell,
             _ => Grant::Screen,
@@ -330,6 +337,27 @@ mod tests {
         assert!(next_request(&mut requests).await.contains(r#""botId":"b""#), "it lists the bot's computers");
         app.bot_computers_listed("b", Ok(&json!({"inNetwork": true, "computers": computers})));
         (app, requests)
+    }
+
+    #[tokio::test]
+    async fn b_turns_the_sandbox_off_only_beside_shell_on_a_computer_that_runs_it() {
+        let shell = json!({"files": true, "shell": true, "screen": false, "folders": ["/srv/app"]});
+        let mut vps = row("vps", shell, Value::Null);
+        vps["sandboxSupport"] = "full".into();
+        let mut old =
+            row("desk", json!({"files": true, "shell": true, "screen": false, "folders": ["/w"]}), Value::Null);
+        old["computerId"] = "id-desk".into();
+        let (mut app, mut requests) = listed(json!([old, vps])).await;
+        press(&mut app, 'j');
+        press(&mut app, 'b');
+        assert!(!page(&app).busy, "an older computer can't take the switch");
+        for _ in 0..2 {
+            press(&mut app, 'j');
+        }
+        assert_eq!(page(&app).line(), Line::Computer(1));
+        press(&mut app, 'b');
+        let sent = next_request(&mut requests).await;
+        assert!(sent.contains("setBotComputer") && sent.contains(r#""sandbox":"off""#), "{sent}");
     }
 
     #[tokio::test]

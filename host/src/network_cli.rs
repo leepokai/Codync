@@ -96,6 +96,10 @@ enum GrantsAction {
         /// See and control this computer's screen.
         #[arg(long)]
         screen: bool,
+        /// Run the shell's commands without the sandbox: they reach everything this computer's user can, Codync's own
+        /// data included, not only the folders.
+        #[arg(long)]
+        no_sandbox: bool,
         /// A folder on this computer the files and shell stay in (repeat for more).
         #[arg(long = "folder")]
         folders: Vec<String>,
@@ -181,8 +185,10 @@ pub async fn run(args: NetworkArgs) -> Result<()> {
 async fn grants(port: u16, network: Option<String>, action: GrantsAction) -> Result<()> {
     let answer = match action {
         GrantsAction::List => local_call(port, "remoteGrants", json!({})).await?,
-        GrantsAction::Set { computer, bot, files, shell, screen, folders } => {
-            let body = json!({"network": network, "computer": computer, "bot": bot, "files": files, "shell": shell, "screen": screen, "folders": folders});
+        GrantsAction::Set { computer, bot, files, shell, screen, no_sandbox, folders } => {
+            let sandbox = if no_sandbox { "off" } else { "on" };
+            let body = json!({"network": network, "computer": computer, "bot": bot, "files": files, "shell": shell,
+                "screen": screen, "sandbox": sandbox, "folders": folders});
             local_call(port, "setRemoteGrants", body).await?
         }
         GrantsAction::Ask { computer, bot } => {

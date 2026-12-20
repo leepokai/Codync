@@ -3113,5 +3113,10 @@
   "Folders on {computer}": "{computer}의 폴더",
   "No folders on this computer yet.": "이 컴퓨터에는 아직 폴더가 없습니다.",
   "Ended": "종료됨",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ 추가 · ↓ 목록의 폴더 선택 · → 열기 · esc 뒤로"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ 추가 · ↓ 목록의 폴더 선택 · → 열기 · esc 뒤로",
+  "Sandbox": "샌드박스",
+  "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.": "명령은 {computer}의 해당 폴더만 바꿀 수 있고, 자격 증명과 Codync 데이터는 숨겨집니다.",
+  "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.": "끔: 명령이 Codync 데이터를 포함해 {computer} 사용자가 접근할 수 있는 모든 것에 닿으므로 폴더 제한이 더 이상 적용되지 않습니다.",
+  "{computer} can't run the sandbox: its commands run as its user, without one.": "{computer}에서는 샌드박스를 실행할 수 없습니다: 명령이 샌드박스 없이 그 사용자로 실행됩니다.",
+  "Not held on {computer}: {reason}": "{computer}에서 막지 못하는 것: {reason}"
 }

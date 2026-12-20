@@ -81,6 +81,27 @@ class BotComputersTest {
         assertEquals(setOf("botId", "computer", "on"), BotComputerChange(on = false).body("b", "vps").keys)
     }
 
+    @Test fun `the sandbox switch shows beside shell on a computer that runs it, and sends only itself`() {
+        val older = BotComputers.decode(answer).computers.first()
+        assertEquals(RemoteSandbox.On, older.allowed?.sandbox)
+        assertNull(older.sandboxSupport)
+        assertFalse("an older computer doesn't take the switch", older.hasSandboxSwitch)
+        val row = OtherComputer.decode(Json.parseToJsonElement("""
+            {"computer": "vps", "online": true, "reach": "ready", "sandboxSupport": "partial", "sandboxGaps": "Unix sockets aren't limited",
+             "allowed": {"files": true, "shell": true, "screen": false, "sandbox": "off", "folders": ["/a"]}}
+        """))!!
+        assertEquals(RemoteSandbox.Off, row.allowed?.sandbox)
+        assertTrue(row.hasSandboxSwitch)
+        assertEquals("Unix sockets aren't limited", row.sandboxGaps)
+        val off = BotComputerChange.sandbox(false).body("b", "vps")
+        assertEquals(setOf("botId", "computer", "on", "sandbox"), off.keys)
+        assertEquals(JsonPrimitive("off"), off["sandbox"])
+        val unsupported = row.copy(sandboxSupport = SandboxSupport.Unsupported)
+        assertFalse(unsupported.hasSandboxSwitch)
+        assertTrue("nothing to turn off: it says so", unsupported.runsUnsandboxed)
+        assertFalse("only beside Shell", row.copy(allowed = RemoteGrant(files = true)).hasSandboxSwitch)
+    }
+
     @Test fun `folders are added once and taken out one by one`() {
         val grant = RemoteGrant(files = true, folders = listOf("/srv/app", "/srv/tools"))
         assertEquals(listOf("/srv/app", "/srv/tools", "/srv/web"), BotComputerChange.adding(grant, "/srv/web").folders)

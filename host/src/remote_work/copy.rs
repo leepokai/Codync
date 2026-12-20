@@ -24,7 +24,7 @@ const PIECE_FOR: Duration = Duration::from_mins(2);
 /// One end of a copy.
 enum Side {
     Home,
-    Remote(Row),
+    Remote(Box<Row>),
 }
 
 struct Place {
@@ -71,7 +71,7 @@ fn place(hub: &Hub, owner: &str, given: &Value) -> Result<Place, Value> {
     }
     let side = match given["computer"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
         None => Side::Home,
-        Some(_) => Side::Remote(super::home::computer_of(hub, owner, given)?),
+        Some(_) => Side::Remote(Box::new(super::home::computer_of(hub, owner, given)?)),
     };
     Ok(Place { side, path: path.to_owned() })
 }

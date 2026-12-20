@@ -3113,5 +3113,10 @@
   "Folders on {computer}": "{computer} 上的文件夹",
   "No folders on this computer yet.": "这台电脑上还没有文件夹。",
   "Ended": "已结束",
-  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ 添加 · ↓ 选择列出的文件夹 · → 打开 · esc 返回"
+  "↵ add · ↓ pick a listed folder · → open it · esc back": "↵ 添加 · ↓ 选择列出的文件夹 · → 打开 · esc 返回",
+  "Sandbox": "沙盒",
+  "Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.": "它的命令只能更改 {computer} 上它的文件夹；你的凭据和 Codync 的数据都会隐藏。",
+  "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.": "关闭：它的命令能触及 {computer} 用户能触及的一切，包括 Codync 的数据，文件夹限制不再有效。",
+  "{computer} can't run the sandbox: its commands run as its user, without one.": "{computer} 无法运行沙盒：它的命令以该用户身份直接运行，没有沙盒。",
+  "Not held on {computer}: {reason}": "在 {computer} 上挡不住：{reason}"
 }

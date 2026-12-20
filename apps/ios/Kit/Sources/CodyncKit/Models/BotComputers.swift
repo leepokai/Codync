@@ -41,6 +41,16 @@ public enum OtherComputersState: Equatable, Sendable {
     }
 }
 
+/// Whether the bot's commands on that computer run in its sandbox: on unless the user turned it off there.
+public enum RemoteSandbox: String, Codable, Hashable, Sendable {
+    case on, off
+}
+
+/// Whether a computer can run the sandbox at all, as it says (an older one doesn't, and can't take the switch).
+public enum SandboxSupport: String, Decodable, Sendable {
+    case full, partial, unsupported
+}
+
 /// What a computer lets the bot do there, or what the bot asked it for (`allowed`, `pending`).
 public struct RemoteGrant: Codable, Hashable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
@@ -50,12 +60,15 @@ public struct RemoteGrant: Codable, Hashable, Sendable {
     public var files: Bool
     public var shell: Bool
     public var screen: Bool
+    public var sandbox: RemoteSandbox
     public var folders: [String]
 
-    public init(files: Bool = false, shell: Bool = false, screen: Bool = false, folders: [String] = []) {
+    public init(files: Bool = false, shell: Bool = false, screen: Bool = false, sandbox: RemoteSandbox = .on,
+                folders: [String] = []) {
         self.files = files
         self.shell = shell
         self.screen = screen
+        self.sandbox = sandbox
         self.folders = folders
     }
 
@@ -64,6 +77,8 @@ public struct RemoteGrant: Codable, Hashable, Sendable {
         files = (try? c.decodeIfPresent(Bool.self, forKey: .files)) ?? false
         shell = (try? c.decodeIfPresent(Bool.self, forKey: .shell)) ?? false
         screen = (try? c.decodeIfPresent(Bool.self, forKey: .screen)) ?? false
+        // Left out by an older computer, which always sandboxes where it can.
+        sandbox = (try? c.decodeIfPresent(RemoteSandbox.self, forKey: .sandbox)) ?? .on
         folders = (try? c.decodeIfPresent([String].self, forKey: .folders)) ?? []
     }
 
@@ -136,6 +151,10 @@ public struct BotComputer: Decodable, Hashable, Identifiable, Sendable {
     public var pending: RemoteGrant?
     /// Its screen can be used now (its own computer access is set up).
     public var computerUse: Bool
+    /// Whether it can run the sandbox; nil from a computer too old to say.
+    public var sandboxSupport: SandboxSupport?
+    /// What its sandbox doesn't hold there, or why it can't run one (the host's words).
+    public var sandboxGaps: String
     public var os: String
     public var version: String
     /// When it last answered (ms), 0 never.
@@ -146,7 +165,8 @@ public struct BotComputer: Decodable, Hashable, Identifiable, Sendable {
     public var id: String { computerId.isEmpty ? computer : computerId }
 
     public init(computer: String, computerId: String = "", network: String = "", online: Bool = true, reach: ComputerReach = .ready,
-                allowed: RemoteGrant? = nil, pending: RemoteGrant? = nil, computerUse: Bool = false, os: String = "",
+                allowed: RemoteGrant? = nil, pending: RemoteGrant? = nil, computerUse: Bool = false,
+                sandboxSupport: SandboxSupport? = .full, sandboxGaps: String = "", os: String = "",
                 version: String = "", answeredAt: Int64 = 0, jobs: [RemoteJob] = []) {
         self.computer = computer
         self.computerId = computerId
@@ -156,6 +176,8 @@ public struct BotComputer: Decodable, Hashable, Identifiable, Sendable {
         self.allowed = allowed
         self.pending = pending
         self.computerUse = computerUse
+        self.sandboxSupport = sandboxSupport
+        self.sandboxGaps = sandboxGaps
         self.os = os
         self.version = version
         self.answeredAt = answeredAt
@@ -174,6 +196,8 @@ public struct BotComputer: Decodable, Hashable, Identifiable, Sendable {
         allowed = try? c.decodeIfPresent(RemoteGrant.self, forKey: .allowed)
         pending = try? c.decodeIfPresent(RemoteGrant.self, forKey: .pending)
         computerUse = (try? c.decodeIfPresent(Bool.self, forKey: .computerUse)) ?? false
+        sandboxSupport = (try? c.decodeIfPresent(SandboxSupport.self, forKey: .sandboxSupport)) ?? nil
+        sandboxGaps = (try? c.decodeIfPresent(String.self, forKey: .sandboxGaps)) ?? ""
         os = (try? c.decodeIfPresent(String.self, forKey: .os)) ?? ""
         version = (try? c.decodeIfPresent(String.self, forKey: .version)) ?? ""
         answeredAt = (try? c.decodeIfPresent(Int64.self, forKey: .answeredAt)) ?? 0
@@ -181,7 +205,8 @@ public struct BotComputer: Decodable, Hashable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case computer, computerId, network, online, reach, allowed, pending, computerUse, os, version, answeredAt, jobs
+        case computer, computerId, network, online, reach, allowed, pending, computerUse, sandboxSupport, sandboxGaps, os,
+             version, answeredAt, jobs
     }
 
     /// Its switch: on while it allows the bot something or the bot asked it for something.
@@ -207,6 +232,14 @@ public struct BotComputer: Decodable, Hashable, Identifiable, Sendable {
         kind != .screen || computerUse
     }
 
+    /// Whether its Sandbox switch shows: Shell is on and that computer can run the sandbox and says so.
+    public var hasSandboxSwitch: Bool {
+        shown?.shell == true && (sandboxSupport == .full || sandboxSupport == .partial)
+    }
+
+    /// Shell is on there and that computer can't run the sandbox: its commands run as they are.
+    public var runsUnsandboxed: Bool { shown?.shell == true && sandboxSupport == .unsupported }
+
     /// The jobs still running, for its Now list.
     public var running: [RemoteJob] { jobs.filter(\.running) }
 }
@@ -221,18 +254,25 @@ public struct BotComputerChange: Encodable, Equatable, Sendable {
     public var files: Bool?
     public var shell: Bool?
     public var screen: Bool?
+    public var sandbox: RemoteSandbox?
     /// The whole list, when it changes.
     public var folders: [String]?
 
     public init(botId: String, computer: String, on: Bool, files: Bool? = nil, shell: Bool? = nil, screen: Bool? = nil,
-                folders: [String]? = nil) {
+                sandbox: RemoteSandbox? = nil, folders: [String]? = nil) {
         self.botId = botId
         self.computer = computer
         self.on = on
         self.files = files
         self.shell = shell
         self.screen = screen
+        self.sandbox = sandbox
         self.folders = folders
+    }
+
+    /// The Sandbox switch moved: off waits for Allow on that computer, back on applies at once.
+    public static func sandbox(_ on: Bool, on row: BotComputer, botId: String) -> Self {
+        Self(botId: botId, computer: row.computer, on: true, sandbox: on ? .on : .off)
     }
 
     /// The switch turned on: Files in the folders picked.

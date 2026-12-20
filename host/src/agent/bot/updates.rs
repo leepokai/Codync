@@ -101,7 +101,7 @@ impl Actor {
         let (cause, fix) = match why {
             ToolsMissing::Off => (
                 "its built-in MCP support is turned off, or another Pi extension replaced it",
-                "turn on mcp under Built-in in `pi config`, or remove the extension that adds its own /mcp, \
+                "turn on mcp under Built-in in pi config, or remove the extension that adds its own /mcp, \
                  then start a new session",
             ),
             ToolsMissing::Unsupported => {

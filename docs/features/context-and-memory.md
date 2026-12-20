@@ -30,7 +30,7 @@ compactions, the frozen instruction snapshot size, pending rebase, this session'
 events, and folds of files and commands the host already owns. A bot's chat also lists its family's occupancy.
 A thread whose plan ring is hidden still shows occupancy: the percent opens the same Context sheet.
 
-**Usage** lists tokens and cache for Today, 7 days and 30 days (`usageInsight`). Currency stays out. The
+**Usage** lists tokens and cache for Today, 7 days and 30 days (`usageInsight`). A range with no turns still shows the picker, so another range can be chosen. Currency stays out. The
 turn-usage ledger is kept for 400 days (`store::insight::LEDGER_DAYS`). Opening Context is `context_opened`
 (`detail`); opening those totals is `usage_insight_opened` (`days`). The Context sheet is `screen_viewed`
 `context`.

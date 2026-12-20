@@ -79,7 +79,7 @@ import kotlinx.serialization.json.JsonObject
     LaunchedEffect(insightDays, online, state.usage) { if (online) insight = loadInsight(insightDays) }
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(16.dp)) {
         item(key = "heading") { UsageHeading(state, canArrange, editing) { arranging = !editing } }
-        if (!editing) insight?.takeIf { it.turns > 0 }?.let { shown ->
+        if (!editing) insight?.let { shown ->
             item(key = "tokens") { UsageTokens(shown, insightDays) { insightDays = it } }
         }
         when {

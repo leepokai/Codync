@@ -29,7 +29,7 @@ enum Line<'a> {
 /// each login's windows under its name, the default login first.
 fn lines<'a>(providers: &'a [Value], insight: &'a Value) -> Vec<Line<'a>> {
     let mut lines = Vec::new();
-    if insight["turns"].as_u64().is_some_and(|n| n > 0) {
+    if insight.get("turns").is_some() {
         lines.push(Line::Insight(insight));
         lines.push(Line::Gap);
     }
@@ -99,7 +99,7 @@ pub(super) fn usage(buf: &mut Buffer, area: Rect, app: &App, scroll: usize) {
     let (r, fits) = sheet(area, lines.len());
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Usage").as_ref(), t.text)));
     let top = inner.y + 1;
-    if providers.is_empty() && app.usage_insight["turns"].as_u64().unwrap_or(0) == 0 {
+    if providers.is_empty() && app.usage_insight.get("turns").is_none() {
         put(buf, inner.x, top, inner.width, "No usage numbers yet.", t.secondary.patch(t.panel));
     }
     let scroll = scroll.min(lines.len().saturating_sub(fits));
@@ -122,8 +122,7 @@ pub(super) fn usage(buf: &mut Buffer, area: Rect, app: &App, scroll: usize) {
     }
     let choose = if usage_services(app).is_empty() { "" } else { "s choose · " };
     let scrolls = if lines.len() > fits { "↑↓ scroll · " } else { "" };
-    let range =
-        if app.usage_insight["turns"].as_u64().unwrap_or(0) > 0 { "1 today · 7 days · 0 30 days · " } else { "" };
+    let range = if app.usage_insight.get("turns").is_some() { "1 today · 7 days · 0 30 days · " } else { "" };
     let footer = format!("Read from the agents on this computer. {choose}{range}{scrolls}esc close");
     put(buf, inner.x, inner.bottom() - 1, inner.width, &footer, t.dim.patch(t.panel));
 }
@@ -341,6 +340,25 @@ mod tests {
         assert!(text.contains("176k billed input"), "{text}");
         assert!(text.contains("80% cache hit"), "{text}");
         assert!(!text.contains('$'), "no currency: {text}");
+        assert!(text.contains("10% used"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn an_empty_range_still_offers_the_other_ranges() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new("http://127.0.0.1:1", None), tx, String::new());
+        app.usage =
+            json!({"providers": [{"id": "claude", "name": "Claude", "windows": [{"label": "Weekly", "percent": 10}]}]});
+        app.usage_insight = json!({
+            "days": 1, "turns": 0, "billedInput": 0,
+        });
+        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        super::usage(&mut buf, area, &app, 0);
+        let text: String = buf.content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        assert!(text.contains("Today"), "{text}");
+        assert!(text.contains("0 turns"), "{text}");
+        assert!(text.contains("1 today · 7 days · 0 30 days"), "{text}");
         assert!(text.contains("10% used"), "{text}");
     }
 

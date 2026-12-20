@@ -20,7 +20,7 @@ struct UsageView: View {
         let services = usage.services(in: sentOrder)
         let editing = arranging && !services.isEmpty
         List {
-            if let insight, insight.turns > 0 {
+            if let insight {
                 Section {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {

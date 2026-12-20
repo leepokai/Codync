@@ -80,7 +80,7 @@ function UsageLimits({ usage, store }: { usage: Usage; store: BotStore }) {
   }, [store.client, days])
   return (
     <VStack gap={10} align="stretch">
-      {insight && insight.turns > 0 ? (
+      {insight ? (
         <div className="settings-usage-card settings-usage-tokens fade-in">
           <VStack gap={10} align="stretch">
             <HStack gap={8}>

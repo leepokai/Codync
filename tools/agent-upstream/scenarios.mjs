@@ -8,7 +8,7 @@
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, CLAUDE_SKILL } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, CLAUDE_SKILL, LOCKED } from "./agents.mjs";
 import { completed } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
@@ -461,6 +461,23 @@ const model = {
   },
 };
 
+/** OpenCode's models of two providers are listed under each one's name (#1092, #734): it writes the provider before the
+ * model in a flat list's names, which the host splits. */
+const providers = {
+  name: "providers",
+  agents: ["opencode"],
+  model: () => ({ content: "ok" }),
+  async run(t) {
+    const { models = [] } = await t.api("agentModels", { backend: t.backend, refresh: true });
+    const groups = Object.fromEntries(models.map((m) => [m.id, m.group]));
+    const refused = groups[`${LOCKED.provider}/${LOCKED.model}`];
+    if (refused?.name !== LOCKED.provider || refused.model !== LOCKED.model || refused.label !== LOCKED.model || groups["aimock/mock"]?.name !== "aimock") {
+      throw new Error(`the models aren't under their providers: ${JSON.stringify(models.map((m) => [m.id, m.name, m.group]))}`);
+    }
+    return models.map((m) => `${m.group?.name ?? "-"}: ${m.group?.model ?? m.name}`).join(", ").slice(0, 300);
+  },
+};
+
 /** The bot's mode changed live to one that doesn't ask: the next command runs with no card (`set_permission_mode`). */
 const mode = {
   name: "mode",
@@ -624,6 +641,33 @@ const limit = {
   },
 };
 
+/** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
+ * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
+ * row of opencode.md). */
+const providerAuth = {
+  name: "provider-auth",
+  agents: ["opencode"],
+  model: (request) => (request.model === LOCKED.model
+    ? { error: { type: "authentication_error", message: "The requested model does not exist or you do not have access to it." }, status: 401 }
+    : { content: "ok" }),
+  async run(t, mark) {
+    const other = await t.bot();
+    const bot = await t.bot({ model: `${LOCKED.provider}/${LOCKED.model}` });
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    const entries = await t.history(bot.id);
+    const said = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
+    if (!t.requests(mark).some((r) => r.model === LOCKED.model)) throw new Error(`the refused model was never asked: ${said}`);
+    if (answer.status === "completed") throw new Error("the turn completed through the provider's refusal");
+    // The refused model may rest (an entry with `model`), never the login itself.
+    const resting = ((await t.state(other.id))?.resting ?? []).filter((r) => !r.model);
+    if (resting.length) throw new Error(`the refusal rests the login for every bot: ${JSON.stringify(resting)} (${said})`);
+    if (entries.some((e) => e.data.connectionRequest)) throw new Error(`a sign-in card for a key the agent's sign-in doesn't hold: ${said}`);
+    if (!said.includes(LOCKED.provider)) throw new Error(`the chat didn't name the provider: ${said}`);
+    completed(await t.send(other.id, `${mark}-OTHER: hello`).done);
+    return said.slice(0, 200);
+  },
+};
+
 /** A usage reading of an agent with no plan login (the check's mock key): `/usage`, `agy usage` and Grok's quota request
  * find nothing to read, which is a skipped reading, never a failed one (`usage_read_failed`). The failures are looked
  * for in the host's whole log: a reading made before this one (a bot's first poll) may be what this refresh gives back
@@ -695,5 +739,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, providers, mode, thinkingModes, question, openingMode, compaction, background, commands, usage, providerAuth, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

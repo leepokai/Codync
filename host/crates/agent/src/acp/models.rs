@@ -115,6 +115,13 @@ pub fn model_config(session: &Value) -> Option<&Value> {
         .or_else(|| options.iter().filter(is_select).find(|v| v["id"] == "model" || v["id"] == "models"))
 }
 
+/// The model the session is on, as the agent last listed it in `session` (its config options, or the older `models`).
+pub fn current(session: &Value) -> Option<String> {
+    model_config(session)
+        .and_then(|config| text(&config["currentValue"]))
+        .or_else(|| text(&session["models"]["currentModelId"]))
+}
+
 /// The model ids the agent lists, in its order.
 pub fn model_ids(session: &Value) -> Vec<String> {
     let catalog = model_catalog(session, &Value::Null, "");
@@ -139,9 +146,8 @@ fn model_catalog(session: &Value, options: &Value, backend: &str) -> Value {
         }
     }
     let mut models = Vec::new();
-    let current = if let Some(config) = model_config(session) {
+    if let Some(config) = model_config(session) {
         collect(&config["options"], None, &mut models);
-        text(&config["currentValue"])
     } else {
         for model in session["models"]["availableModels"].as_array().into_iter().flatten() {
             if let Some(id) = text(&model["modelId"])
@@ -152,15 +158,14 @@ fn model_catalog(session: &Value, options: &Value, backend: &str) -> Value {
                 models.push((model, None));
             }
         }
-        text(&session["models"]["currentModelId"])
-    };
+    }
     let mut models = group_by_provider(models, backend);
     let initial_options = reasoning_options(session);
     for model in &mut models {
         let own = model_options(options, model["id"].as_str().unwrap_or_default());
         model["options"] = json!(if options.is_null() { initial_options.clone() } else { own });
     }
-    json!({"models": models, "currentModelId": current,
+    json!({"models": models, "currentModelId": current(session),
         "defaultModelOptions": true,
         "fastMode": crate::config::fast_mode_config(session).is_some()})
 }

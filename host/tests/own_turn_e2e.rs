@@ -2,24 +2,17 @@
 //! Claude Code after work it left in the background, or woken by another of the user's sessions.
 
 use common::host::Host;
+use common::steer::{entries, idle};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 const WITHIN: Duration = Duration::from_secs(30);
-
-async fn entries(host: &Host, bot: &str) -> Vec<Value> {
-    host.call("history", json!({"botId": bot})).await["entries"].as_array().expect("entries is a list").clone()
-}
 
 /// The bot's messages in the chat.
 async fn shown(host: &Host, bot: &str) -> Vec<String> {
     let entries = entries(host, bot).await;
     let shown = entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
     shown.map(|e| e["data"]["text"].as_str().expect("a message has text").to_owned()).collect()
-}
-
-async fn status(host: &Host, bot: &str) -> Value {
-    common::bot(&host.snapshot().await, bot)["status"].clone()
 }
 
 /// Has the agent begin a turn that says `said` (`own_turn_agent.py`), written whole before the agent can read it.
@@ -31,7 +24,7 @@ fn wake(host: &Host, bot: &str, said: &str) {
 
 async fn idle_after_prompt(host: &Host, bot: &str, text: &str) {
     host.reply(bot, text).await;
-    common::eventually("the bot is idle", WITHIN, async || status(host, bot).await == "idle").await;
+    common::eventually("the bot is idle", WITHIN, async || idle(host, bot).await).await;
 }
 
 #[tokio::test]
@@ -48,7 +41,7 @@ async fn a_turn_the_agent_begins_by_itself_shows_in_the_bots_chat() {
     assert_eq!(shown(&host, &bot).await, ["Started.", "The tests passed."]);
     let turns: Vec<Value> = entries(&host, &bot).await.iter().map(|e| e["turn"].clone()).collect();
     assert_ne!(turns.first(), turns.last(), "it is a turn of its own");
-    common::eventually("the bot is idle again", WITHIN, async || status(&host, &bot).await == "idle").await;
+    common::eventually("the bot is idle again", WITHIN, async || idle(&host, &bot).await).await;
 }
 
 #[tokio::test]
@@ -72,9 +65,12 @@ async fn stop_ends_a_turn_the_agent_began_by_itself() {
     let bot = host.fixture_bot("Claude", "own_turn_agent.py", "").await;
     idle_after_prompt(&host, &bot, "run it in the background").await;
     wake(&host, &bot, "slow");
-    common::eventually("its own turn runs", WITHIN, async || status(&host, &bot).await == "working").await;
+    common::eventually("its own turn runs", WITHIN, async || {
+        common::bot(&host.snapshot().await, &bot)["status"] == "working"
+    })
+    .await;
     host.call("stop", json!({"botId": bot})).await;
-    common::eventually("the turn ended", WITHIN, async || status(&host, &bot).await == "idle").await;
+    common::eventually("the turn ended", WITHIN, async || idle(&host, &bot).await).await;
     let calls = host.log(&bot, "calls.jsonl");
     assert!(calls.iter().any(|c| c["cancel"] == "s1"), "the agent was told to stop: {calls:?}");
     idle_after_prompt(&host, &bot, "still there?").await;

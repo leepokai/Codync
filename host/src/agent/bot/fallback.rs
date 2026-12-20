@@ -192,8 +192,8 @@ impl Actor {
     }
 
     /// A turn the agent began by itself: no prompt of its own to send again, so a thread's next agent is asked for the
-    /// report instead. A bot's chat (`in_chat`) owes none: the turn ends as it failed.
-    pub(super) fn relay_own_turn(&mut self, in_chat: bool) {
+    /// report instead. A bot's chat owes none: the turn ends as it failed.
+    pub(super) fn relay_own_turn(&mut self) {
         self.relay.tried.clear();
         self.relay.failed.clear();
         self.relay.signed_out.clear();
@@ -201,7 +201,7 @@ impl Actor {
         self.relay.held = None;
         self.relay.new_attempt();
         self.relay.line = None;
-        self.relay.attempt = (!in_chat).then(|| Attempt {
+        self.relay.attempt = self.cfg.is_thread().then(|| Attempt {
             lane: self.lane.clone(),
             entries: Vec::new(),
             text: prompt::note(NoteKind::ReportDue, OWN_TURN_NOTE),

@@ -475,11 +475,11 @@ impl Session {
             let error = Some(json!({"code": -32603, "message": "Claude Code exited"}));
             self.report(Task { id, change: TaskChange::Ended(TaskEnd::Failed), error }).await;
         }
-        for id in reader.lose_running() {
-            if self.tasks != Tasks::All {
-                break;
+        let lost = reader.lose_running();
+        if self.tasks == Tasks::All {
+            for id in lost {
+                self.task(id, TaskChange::Ended(TaskEnd::Lost)).await;
             }
-            self.task(id, TaskChange::Ended(TaskEnd::Lost)).await;
         }
     }
 

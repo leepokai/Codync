@@ -40,7 +40,7 @@ onFlowComplete:
     timeout: 10000
 - assertNotVisible: "Using Codex .*"
 # The agent picker (its summary row names the agent) opens on its rest line.
-- tapOn: "Kimi Code \\(not installed\\).*"
+- tapOn: "Kimi Code（未安装）.*"
 - assertVisible: "休息到 .*"
 - assertNotVisible: "Resting until .*"
 - takeScreenshot: fallback-banner-language

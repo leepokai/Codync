@@ -8,6 +8,7 @@
 mod git_config;
 mod policy;
 mod run;
+mod setting;
 mod token;
 
 use crate::hub::Hub;
@@ -17,8 +18,11 @@ use codync_sandbox::{Policy, Snapshot, Support};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub(crate) use policy::{build, private_paths, remote_shell, runtime_dirs};
+pub(crate) use policy::{build, private_paths, real, remote_shell, runtime_dirs};
 pub(crate) use run::{RUN_ARG, run_args};
+pub(crate) use setting::{
+    Held, Hold, OutsideFolders, Sandbox, box_in, folders, held, keeps_fallbacks, of as setting_of, saved, set, wire,
+};
 pub(crate) use token::{ENV as TOKEN_ENV, Grant, Kind as GrantKind, check as check_token, token_for};
 
 /// Which sandbox a session runs under.
@@ -34,6 +38,9 @@ pub(crate) enum Profile {
     /// token among it) and the user's credentials out of sight, so its agent reaches the host only through its own
     /// servers, as that thread.
     AppThread,
+    /// A bot whose user turned Codync's sandbox on, and its threads: the folders its Sandbox setting lists writable
+    /// ([`setting::folders`]), the rest as for an app's thread. One it can't hold gets no turn.
+    Bot,
 }
 
 impl Profile {
@@ -43,25 +50,13 @@ impl Profile {
         if cfg.plan { Self::PlanReadOnly } else { Self::Off }
     }
 
-    /// The profile thread `cfg`'s agent runs under: [`Profile::of`], or for an outside app's thread below Allow
-    /// [`Profile::AppThread`] where the sandbox can hold it. `Off` for such a thread means its ceiling can't be Auto
-    /// (`work::access_of`).
+    /// The profile bot or thread `cfg`'s agent runs under: [`Profile::of`], or by its bot's Sandbox setting, an
+    /// outside app's thread below Allow in [`Profile::AppThread`] and the bot's own work in [`Profile::Bot`].
     pub(crate) fn of_in(store: &Store, cfg: &BotConfig) -> Self {
-        let held =
-            crate::chat::work::external::of_thread(store, cfg).is_some_and(|by| by.level < crate::access::Level::Allow);
-        Self::with_app(store, cfg, held)
-    }
-
-    /// [`Profile::of_in`] once whether `cfg` is an outside app's thread below Allow (`held`) is known.
-    pub(crate) fn with_app(store: &Store, cfg: &BotConfig, held: bool) -> Self {
-        let holds = || {
-            let folder = Path::new(&cfg.cwd);
-            let login = cfg.login_profile.as_deref();
-            unavailable_in(store, &cfg.backend, login, folder, Start::InPlace).is_none() && locks_copied(cfg)
-        };
-        match Self::of(cfg) {
-            Self::Off if held && holds() => Self::AppThread,
-            profile => profile,
+        match app_thread(store, cfg) {
+            Some(app) => app.profile,
+            None if Self::of(cfg) == Self::Off && held(store, cfg) == Held::Codync => Self::Bot,
+            None => Self::of(cfg),
         }
     }
 
@@ -72,8 +67,49 @@ impl Profile {
             Self::PlanReadOnly => "plan",
             Self::SideReadOnly => "side",
             Self::AppThread => "app",
+            Self::Bot => "bot",
         }
     }
+}
+
+/// How an outside app's thread below Allow runs ([`app_thread`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AppThread {
+    pub(crate) profile: Profile,
+    /// It gets only the servers of an app's thread, with a token of its own, and none of the user's connectors.
+    pub(crate) own_servers: bool,
+    /// The bot's setting keeps such threads isolated but nothing here can hold this one: its turns run at Ask.
+    pub(crate) unheld: bool,
+}
+
+/// How thread `cfg` runs, when an outside app started it at a level below Allow. Isolated by default
+/// (`Sandbox::isolate_apps`); always where Codync's sandbox holds the bot itself, so an app's thread is never freer
+/// than its bot, and there it doesn't start where it can't be held. A plan thread is held as one.
+pub(crate) fn app_thread(store: &Store, cfg: &BotConfig) -> Option<AppThread> {
+    let by = crate::chat::work::external::of_thread(store, cfg)?;
+    if by.level >= crate::access::Level::Allow {
+        return None;
+    }
+    if cfg.plan {
+        return Some(AppThread { profile: Profile::PlanReadOnly, own_servers: true, unheld: false });
+    }
+    let isolated = AppThread { profile: Profile::AppThread, own_servers: true, unheld: false };
+    if held(store, cfg) == Held::Codync {
+        return Some(isolated);
+    }
+    if !setting::of(store, cfg).isolate_apps {
+        return Some(AppThread { profile: Profile::Off, ..isolated });
+    }
+    let holds = setting::unavailable(store, cfg).is_none() && locks_copied(cfg);
+    Some(if holds { isolated } else { AppThread { profile: Profile::Off, own_servers: false, unheld: true } })
+}
+
+/// What a running agent was started under, compared with what its next turn needs: an agent started under anything
+/// else is started again. None: outside the sandbox, with the computer's own token.
+pub(crate) fn started_under(store: &Store, cfg: &BotConfig, profile: Profile) -> Option<String> {
+    let own_servers = app_thread(store, cfg).is_some_and(|app| app.own_servers);
+    let folders = if profile == Profile::Bot { folders(store, cfg).unwrap_or_default() } else { Vec::new() };
+    (profile != Profile::Off || own_servers).then(|| format!("{} {own_servers} {folders:?}", profile.kind()))
 }
 
 /// Whether the locked paths an outside app's thread `cfg` runs with can be copied before its agent starts, where the
@@ -82,7 +118,7 @@ impl Profile {
 fn locks_copied(cfg: &BotConfig) -> bool {
     // ponytail: copies them on each check (16 MiB at most, nothing on macOS or under bubblewrap); a size-only walk if
     // that ever shows.
-    codync_sandbox::snapshot_locked(&build(Profile::AppThread, cfg, &[], None)).is_ok()
+    codync_sandbox::snapshot_locked(&build(Profile::AppThread, cfg, &[], None, &[])).is_ok()
 }
 
 /// The git config of the agent's folder couldn't be read, so what it names (a hooks folder) can't be locked: the
@@ -116,8 +152,10 @@ pub(crate) async fn ready(
     original: Option<&Path>,
 ) -> Result<Ready> {
     let (cfg, mut given, original) = (cfg.clone(), std::mem::take(env), original.map(Path::to_path_buf));
+    let folders =
+        given_folders(&hub.store, profile, &cfg).inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))?;
     let readied = tokio::task::spawn_blocking(move || {
-        let ready = prepare(profile, &cfg, &mut given, original.as_deref()).and_then(|policy| {
+        let ready = prepare(profile, &cfg, &mut given, original.as_deref(), &folders).and_then(|policy| {
             let locks = codync_sandbox::snapshot_locked(&policy).map_err(anyhow::Error::from)?;
             Ok(Ready { policy, locks: Arc::new(locks) })
         });
@@ -132,6 +170,25 @@ pub(crate) async fn ready(
         Err(e) => Err(anyhow::Error::from(e).context("readying the sandbox")),
     };
     ready.inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))
+}
+
+/// The folders `profile` gives `cfg`'s agent besides its own: a bot's, by its Sandbox setting. Fails where the sandbox
+/// can't hold a bot the user turned it on for, or an app's thread of such a bot works outside the bot's folders.
+fn given_folders(store: &Store, profile: Profile, cfg: &BotConfig) -> Result<Vec<PathBuf>> {
+    let bots = profile == Profile::Bot || (profile == Profile::AppThread && held(store, cfg) == Held::Codync);
+    if !bots {
+        return Ok(Vec::new());
+    }
+    if let Some(u) = setting::unavailable(store, cfg) {
+        bail!(
+            "This bot's sandbox can't hold {} here ({}), so the turn didn't run. Change the agent, or the bot's Sandbox \
+             setting",
+            crate::agent::fallback::name(&cfg.backend),
+            u.text
+        );
+    }
+    let folders = folders(store, cfg)?;
+    Ok(if profile == Profile::Bot { folders } else { Vec::new() })
 }
 
 /// What a sandboxed agent ran for: where the notice that something was put back goes.
@@ -230,6 +287,7 @@ pub(crate) fn prepare(
     cfg: &BotConfig,
     env: &mut Vec<(String, String)>,
     original: Option<&Path>,
+    folders: &[PathBuf],
 ) -> Result<Policy> {
     if let Support::Unsupported(reason) = support() {
         bail!("This computer can't run the sandbox that holds the agent ({reason}), so it didn't start.");
@@ -243,8 +301,10 @@ pub(crate) fn prepare(
         env.retain(|(k, _)| *k != key);
         env.push((key, value));
     }
-    let mut policy = build(profile, cfg, env, original);
-    policy::lock_git(&mut policy, Path::new(&cfg.cwd))?;
+    let mut policy = build(profile, cfg, env, original, folders);
+    for folder in std::iter::once(Path::new(&cfg.cwd)).chain(folders.iter().map(PathBuf::as_path)) {
+        policy::lock_git(&mut policy, folder)?;
+    }
     // The Linux sandboxes skip a writable folder that doesn't exist, so one the agent makes on its first run (pi-acp's
     // `~/.pi/pi-acp`) is made now, where the folder above it is there.
     for dir in policy.writable.iter().filter(|d| !d.exists() && d.parent().is_some_and(Path::exists)) {
@@ -271,12 +331,21 @@ fn launch_refusal(cwd: &str, writable: &[PathBuf]) -> Option<String> {
 }
 
 /// Gives `servers` (a session's MCP servers) that are Codync's own, run by `exe`, the token for `cfg` under `profile`:
-/// the data folder's token is hidden in the sandbox.
-pub(crate) fn give_token(secret: &str, profile: Profile, cfg: &BotConfig, exe: &Path, servers: &mut serde_json::Value) {
+/// the data folder's token is hidden in the sandbox. `app`: an outside app's thread, which has one of its own outside
+/// the sandbox too ([`AppThread::own_servers`]).
+pub(crate) fn give_token(
+    secret: &str,
+    (profile, app): (Profile, bool),
+    cfg: &BotConfig,
+    exe: &Path,
+    servers: &mut serde_json::Value,
+) {
     let kind = match profile {
-        Profile::Off => return,
         Profile::PlanReadOnly | Profile::SideReadOnly => GrantKind::Plan,
         Profile::AppThread => GrantKind::App,
+        Profile::Off if app => GrantKind::App,
+        Profile::Off => return,
+        Profile::Bot => GrantKind::Bot,
     };
     let grant = Grant { bot: cfg.id.clone(), kind };
     let token = token_for(secret, &grant);
@@ -301,7 +370,7 @@ pub(crate) fn reader(store: &Store, cfg: &BotConfig) -> Option<Policy> {
     match Profile::of_in(store, cfg) {
         Profile::Off => None,
         // A copy's original holds the same files as the copy, so the host may read it for the thread.
-        profile => Some(build(profile, cfg, &[], None)),
+        profile => Some(build(profile, cfg, &[], None, &folders(store, cfg).unwrap_or_default())),
     }
 }
 
@@ -321,6 +390,15 @@ const SWITCH: &str = "CODYNC_SANDBOX";
 pub(crate) fn support() -> Support {
     static SUPPORT: std::sync::OnceLock<Support> = std::sync::OnceLock::new();
     SUPPORT.get_or_init(probe_support).clone()
+}
+
+/// [`support`] as `hello` tells clients: `full`, `partial` with its gaps, or `unsupported` with why.
+pub(crate) fn support_wire() -> serde_json::Value {
+    match support() {
+        Support::Full => serde_json::json!({"support": "full"}),
+        Support::Partial(gaps) => serde_json::json!({"support": "partial", "gaps": gaps}),
+        Support::Unsupported(reason) => serde_json::json!({"support": "unsupported", "reason": reason}),
+    }
 }
 
 fn probe_support() -> Support {
@@ -498,6 +576,27 @@ fn inside_writable(folder: &Path, writable: &[PathBuf]) -> Option<String> {
     })
 }
 
+/// The sandbox a command line runs in that bot `cfg` started outside its agent (a dev server), working in `folder`: its
+/// bot's folders writable, as for the agent itself. None where Codync's sandbox doesn't hold the bot.
+pub(crate) fn bots_shell(store: &Store, cfg: &BotConfig, folder: &Path) -> Result<Option<Policy>> {
+    if held(store, cfg) != Held::Codync {
+        return Ok(None);
+    }
+    if let Support::Unsupported(reason) = support() {
+        bail!("this bot's sandbox can't run here ({reason}), so it didn't start");
+    }
+    // A worktree is its thread's.
+    let threads = store.thread_bots_of(&cfg.id)?;
+    let runs = threads.into_iter().map(|row| row.config).find(|thread| folder.starts_with(&thread.cwd));
+    let runs =
+        runs.filter(|_| crate::chat::work::is_worktree(&folder.to_string_lossy())).unwrap_or_else(|| cfg.clone());
+    let folders = folders(store, &BotConfig { cwd: folder.to_string_lossy().into_owned(), ..runs })?;
+    let mut policy = remote_shell(&folders);
+    policy.readable.extend(folders);
+    policy::lock_missing(&mut policy);
+    Ok(Some(policy))
+}
+
 /// `path` with its links resolved, as is where it doesn't exist.
 fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
@@ -528,6 +627,13 @@ pub(crate) fn wrap_command(
         bail!("Sandbox isn't available on this computer: {reason}");
     }
     wrapped(exe, command, &serde_json::to_string(policy)?, env)
+}
+
+/// [`wrap_command`] for a shell line of its own (variables first, several commands), not one program.
+pub(crate) fn wrap_shell(line: &str, policy: &Policy, env: &mut Vec<(String, String)>) -> Result<String> {
+    let inner =
+        if cfg!(windows) { line.to_owned() } else { format!("/bin/sh -c {}", codync_agent::shell::quote(line)) };
+    wrap_command(&std::env::current_exe()?, &inner, policy, env)
 }
 
 /// [`wrap_command`] once the sandbox is known to run here, with the policy as JSON.

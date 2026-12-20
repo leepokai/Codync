@@ -131,7 +131,7 @@ impl Actor {
         if self.cfg.plain {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
         }
-        // An outside app's sandboxed thread gets only the servers its token can call (`sandbox::Grant::allows`).
+        // An outside app's thread gets only the servers its token can call (`sandbox::Grant::allows`).
         let app = self.app_thread();
         let enabled = self.connectors_enabled();
         let all = if enabled.is_empty() { Vec::new() } else { crate::market::connectors(&self.hub.store)? };
@@ -175,12 +175,13 @@ impl Actor {
         Ok(Value::Array(servers))
     }
 
+    /// Whether it is an outside app's thread that gets an app's servers only (`sandbox::AppThread::own_servers`).
     fn app_thread(&self) -> bool {
-        crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg) == crate::sandbox::Profile::AppThread
+        !self.cfg.plan && crate::sandbox::app_thread(&self.hub.store, &self.cfg).is_some_and(|app| app.own_servers)
     }
 
     /// The connectors the bot's sessions get. A plan thread gets none of the user's connectors: their tools may write
-    /// elsewhere. Nor does an app's sandboxed thread: their secrets stay outside its sandbox.
+    /// elsewhere. Nor does an outside app's thread: their secrets stay out of its reach.
     pub(super) fn connectors_enabled(&self) -> &[String] {
         if self.cfg.plain || self.cfg.plan || self.app_thread() { &[] } else { &self.cfg.connectors }
     }
@@ -364,13 +365,15 @@ impl Actor {
             }
         }
         // A plan thread runs only in the OS sandbox: one it can't hold here (an agent switched to, another computer's
-        // thread, a sandbox gone) gets no turn. An outside app's thread below Allow runs in it where it can hold it
-        // (else its Auto turns run at Ask: `work::ceiling_of`). An agent that started otherwise (kept by its shim
-        // through an update) stops first.
+        // thread, a sandbox gone) gets no turn, nor does a bot whose user turned it on. An outside app's thread below
+        // Allow runs in it where it can hold it (else its Auto turns run at Ask: `work::ceiling_of`). An agent that
+        // started otherwise (the setting changed, or its shim kept it through an update) stops first.
         let sandbox = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg);
+        let under = crate::sandbox::started_under(&self.hub.store, &self.cfg, sandbox);
         // The agent the turn settled on (a fallback's) may not be the one its ceiling was set for.
         self.hold_turn();
-        if self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox != crate::sandbox::Profile::Off)) {
+        self.tell_held();
+        if self.conn.as_ref().is_some_and(|c| c.under != under) {
             self.kill_agent().await;
         }
         // The user trusted the folder since the agent started without its trust flag: it starts again with it.
@@ -402,7 +405,7 @@ impl Actor {
         let sent = opened_servers::of(&servers, &exe);
         // Codync's servers run inside the agent's sandbox, where the data folder's token is hidden.
         if let Ok(exe) = std::env::current_exe() {
-            crate::sandbox::give_token(&self.hub.token, sandbox, &self.cfg, &exe, &mut servers);
+            crate::sandbox::give_token(&self.hub.token, (sandbox, self.app_thread()), &self.cfg, &exe, &mut servers);
         }
         // pi gets its servers when it starts (`codync_agent::pi`), so they take pi's names before that.
         let pi = self.cfg.backend == "pi";
@@ -450,6 +453,7 @@ impl Actor {
                 analytics::sandbox_started(&self.hub, sandbox, &self.cfg.backend);
             }
             conn.locks = ready.map(|r| r.locks);
+            conn.under = under;
             grants.held_by(&conn.acp);
             conn.on_profile = on_profile;
             conn.codex_home =
@@ -620,6 +624,39 @@ impl Actor {
         Ok(())
     }
 
+    /// Says in the chat that what holds this bot's agent changed since its last turn: never swapped in silence. A
+    /// conversation that starts under Codync's sandbox isn't told, as the user set it so; one that starts under the
+    /// agent's own instead of it is.
+    fn tell_held(&self) {
+        use crate::sandbox::Held;
+        let (store, key) = (&self.hub.store, format!("sandbox-held:{}", self.cfg.id));
+        let now = crate::sandbox::held(store, &self.cfg);
+        let before = store.kv_get_json::<Held>(&key);
+        let started = before.is_none() && self.session_id.is_none();
+        if before.unwrap_or(Held::Off) == now {
+            return;
+        }
+        if let Err(error) = store.kv_set_json(&key, &now) {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't store what holds the agent");
+        }
+        let agent = crate::agent::fallback::name(&self.cfg.backend);
+        let text = match now {
+            Held::Codync if started => return,
+            Held::Codync => "Now in the Codync sandbox: the agent can change only this bot's folder, its projects and \
+                             the folders you added. It started again for this message."
+                .to_owned(),
+            Held::Agent => format!(
+                "{agent}'s own sandbox is on, so this bot uses it instead of the Codync sandbox. It usually holds only \
+                 the commands {agent} runs, not its edit tools. Turn it off in {agent} to go back to the Codync \
+                 sandbox."
+            ),
+            Held::Off => "No longer in a sandbox: the agent started again outside it for this message.".to_owned(),
+        };
+        analytics::sandbox_held_changed(&self.hub, &self.cfg.backend, now);
+        self.notice_data(json!({"text": text, "style": super::NoticeStyle::Info, "sandbox": now}));
+        self.hub.emit_bot(self.cfg.owner());
+    }
+
     /// Whether the agent's process runs in Codync's OS sandbox.
     fn in_sandbox(&self) -> bool {
         self.conn.as_ref().is_some_and(Conn::sandboxed)
@@ -733,7 +770,7 @@ fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memo
     }
 }
 
-/// Whether an outside app's sandboxed thread gets Codync's server `name`: one its token may call
+/// Whether an outside app's thread gets Codync's server `name`: one its token may call
 /// (`sandbox::Grant::allows`), never one that reaches the user's connectors.
 fn app_server(name: &str) -> bool {
     matches!(name, "chat" | "memory" | "computer" | "workflows" | "team")

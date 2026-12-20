@@ -302,6 +302,15 @@ impl Actor {
         }
     }
 
+    /// Stops an agent whose sandbox can't block writes to its locked paths (Linux without bubblewrap) after its turn:
+    /// one that lived on would undo, at each turn's end, what the user changed in them since it started.
+    pub(super) async fn retire_locked(&mut self) {
+        let puts_back = self.conn.as_ref().and_then(|c| c.locks.as_ref()).is_some_and(|locks| !locks.is_empty());
+        if puts_back && self.turn.is_none() && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some()) {
+            self.retire(Retired::SandboxTurnEnded).await;
+        }
+    }
+
     /// Closes a session the agent can reopen when it's next needed, like one a turn failed in (see
     /// `acp::may_end_session`): the next turn reopens it instead of finding it dead.
     pub(super) async fn close_reopenable(&mut self, sid: &str) {

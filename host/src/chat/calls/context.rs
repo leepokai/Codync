@@ -366,6 +366,7 @@ pub(crate) mod tests {
             notification_level: None,
             projects: vec![],
             project_settings: None,
+            sandbox: crate::sandbox::Sandbox::default(),
             shared_folders: std::collections::BTreeMap::new(),
             connectors: vec!["github".into()],
             skills: vec![],

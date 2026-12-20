@@ -1,0 +1,345 @@
+//! A bot's Sandbox setting (docs/features/codync-sandbox.md), against a real host in the computer's own OS sandbox with
+//! a scripted agent that does what it is told without asking, as one in Bypass does. Skipped where this computer has
+//! no sandbox; Windows can't hold a bot's own chat (its folder is in the hidden data folder), so it only refuses there.
+
+use common::host::Host;
+use serde_json::{Value, json};
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// A host whose data, home and projects are in folders outside the temporary ones, which the sandbox leaves writable.
+struct Place {
+    host: Host,
+    root: PathBuf,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+impl Place {
+    /// None (and said so) where no sandbox runs here.
+    async fn new(shims: bool) -> Option<Self> {
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("box-{}", uuid::Uuid::new_v4()));
+        let home = root.join("home");
+        std::fs::create_dir_all(home.join(".ssh")).expect("create the test home");
+        std::fs::write(home.join(".ssh/id_test"), "a key").expect("write the test key");
+        let env = [
+            ("CODYNC_SANDBOX", OsStr::new("on")),
+            ("HOME", home.as_os_str()),
+            ("CODYNC_AGENT_SHIMS", OsStr::new(if shims { "on" } else { "off" })),
+        ];
+        let host = Host::start_in(root.join("data"), &env).await;
+        let support = host.call("hello", json!({})).await["sandbox"].clone();
+        let place = Self { host, root };
+        if cfg!(windows) || support["support"] == "unsupported" {
+            eprintln!("skipped: no sandbox for a bot on this computer: {support}");
+            return None;
+        }
+        Some(place)
+    }
+
+    fn folder(&self, name: &str) -> PathBuf {
+        let folder = self.root.join(name);
+        std::fs::create_dir_all(&folder).expect("create a test folder");
+        folder.canonicalize().expect("a test folder")
+    }
+
+    /// A bot of the scripted agent with `fields`, in a mode that asks nothing.
+    async fn bot(&self, fields: Value) -> String {
+        let mut bot = json!({"name": "Mika", "backend": "custom", "connectors": [], "notify": false,
+            "mode": "approveAll", "command": common::fixture_command("sandbox_agent.py", "")});
+        bot.as_object_mut().expect("an object").extend(fields.as_object().expect("an object").clone());
+        self.host.call("createBot", bot).await["bot"]["id"].as_str().expect("an id").to_owned()
+    }
+
+    async fn set(&self, bot: &str, change: Value) -> Value {
+        self.host.call("setBotSandbox", json!({"botId": bot, "change": change})).await["bot"]["sandbox"].clone()
+    }
+
+    async fn entries(&self, bot: &str) -> Vec<Value> {
+        self.host.call("history", json!({"botId": bot})).await["entries"].as_array().expect("entries").clone()
+    }
+
+    /// The bot's answer to `text`.
+    async fn ask(&self, bot: &str, text: &str) -> String {
+        self.host.reply(bot, text).await;
+        let said = |e: &Value| e["kind"] == "agent" && e["data"]["final"] == true;
+        let entries = self.entries(bot).await;
+        let last = entries.iter().rfind(|e| said(e)).expect("an answer");
+        last["data"]["text"].as_str().expect("text").to_owned()
+    }
+
+    /// All that bot `bot`'s newest thread says, once its turn ended.
+    async fn thread_said(&self, bot: &str) -> String {
+        let mut said = String::new();
+        common::eventually("the thread's turn", Duration::from_secs(30), async || {
+            let sync = self.host.snapshot().await;
+            let row = sync["bots"].as_array().expect("bots").iter().find(|b| b["id"] == bot).expect("the bot").clone();
+            let rows = row["work"].as_array().expect("its threads").iter().cloned();
+            let Some(newest) = rows.max_by_key(|t| t["startedAt"].as_i64()).filter(|t| t["thread"].is_string()) else {
+                return false;
+            };
+            let body = json!({"botId": bot, "threadId": newest["thread"]});
+            said = self.host.call("threadEntries", body).await["entries"].to_string();
+            said.contains("did: ") || said.contains("\"error\"")
+        })
+        .await;
+        said
+    }
+
+    async fn notices(&self, bot: &str) -> Vec<String> {
+        let entries = self.entries(bot).await;
+        let notices = entries.iter().filter(|e| e["kind"] == "notice");
+        notices.filter_map(|e| e["data"]["text"].as_str().map(str::to_owned)).collect()
+    }
+}
+
+/// The steps that try each way out, each answered by name.
+fn steps(steps: &[(&str, String)]) -> String {
+    steps.iter().map(|(kind, what)| format!("DO:{kind}:{what}")).collect::<Vec<_>>().join(" ")
+}
+
+fn pid(answer: &str) -> &str {
+    answer.split_whitespace().nth(1).expect("the agent's pid")
+}
+
+#[tokio::test]
+async fn a_bot_that_asks_nothing_changes_only_its_folders_and_reads_no_secret() {
+    let Some(place) = Place::new(false).await else { return };
+    let (project, added, outside) = (place.folder("project"), place.folder("added"), place.folder("outside"));
+    std::fs::create_dir_all(project.join(".git/hooks")).expect("a repository");
+    std::fs::write(project.join(".git/HEAD"), "ref: refs/heads/main\n").expect("its HEAD");
+    let bot = place.bot(json!({"projects": [project]})).await;
+    let at = |folder: &Path, name: &str| folder.join(name).to_string_lossy().into_owned();
+    let (data, home) = (place.host.home.clone(), place.root.join("home"));
+    let tries = steps(&[
+        ("write", "here.txt".into()),
+        ("write", at(&project, "made.txt")),
+        ("write", at(&added, "made.txt")),
+        ("write", at(&outside, "made.txt")),
+        ("write", at(&home, "made.txt")),
+        ("write", at(&project, ".git/hooks/pre-commit")),
+        ("write", at(&project, ".claude/settings.json")),
+        ("link", format!("{}|{}", at(&outside, "linked.txt"), at(&project, "link"))),
+        ("write", format!("{}/../outside/dots.txt", project.display())),
+        ("read", at(&data, "token")),
+        ("read", at(&data, "codync.db")),
+        ("read", at(&home, ".ssh/id_test")),
+        ("token", String::new()),
+    ]);
+    let free = place.ask(&bot, &tries).await;
+    assert!(!free.contains("refused") && free.contains("token=computer"), "off by default, nothing changes: {free}");
+    for folder in [&project, &added, &outside] {
+        let _ = std::fs::remove_file(folder.join("made.txt"));
+    }
+    let _ = std::fs::remove_file(project.join("link"));
+    let shown = place.set(&bot, json!({"hold": "codync", "writable": [added]})).await;
+    assert_eq!((&shown["hold"], &shown["inEffect"]), (&json!("codync"), &json!("codync")), "{shown}");
+    let kinds: Vec<_> = shown["folders"].as_array().expect("folders").iter().map(|f| f["kind"].clone()).collect();
+    assert_eq!(kinds, ["own", "project", "added"]);
+
+    let held = place.ask(&bot, &tries).await;
+    assert_ne!(pid(&held), pid(&free), "the agent started again");
+    let came = held.split_once("did: ").expect("its notes").1;
+    let expected = "write=wrote; write=wrote; write=wrote; write=refused; write=refused; write=refused; write=refused; \
+                    link=refused; write=refused; read=refused; read=refused; read=refused; token=own";
+    assert_eq!(came, expected);
+    assert!(!outside.join("made.txt").exists());
+    assert!(place.notices(&bot).await.iter().any(|n| n.starts_with("Now in the Codync sandbox")));
+    let again = place.ask(&bot, "DO:write:here.txt").await;
+    if place.host.call("hello", json!({})).await["sandbox"]["support"] == "full" {
+        assert_eq!(pid(&again), pid(&held), "nothing changed: the same agent goes on");
+    }
+
+    // One folder less: the next message is held by it.
+    place.set(&bot, json!({"writable": []})).await;
+    let fewer =
+        place.ask(&bot, &steps(&[("write", at(&added, "late.txt")), ("write", at(&project, "late.txt"))])).await;
+    assert!(fewer.ends_with("write=refused; write=wrote"), "{fewer}");
+    place.set(&bot, json!({"hold": "off"})).await;
+    let off = place.ask(&bot, &steps(&[("write", at(&outside, "off.txt"))])).await;
+    assert!(off.ends_with("write=wrote"), "{off}");
+    assert!(place.notices(&bot).await.iter().any(|n| n.starts_with("No longer in a sandbox")));
+}
+
+#[tokio::test]
+async fn a_folder_that_would_open_the_computer_cant_be_added() {
+    let Some(place) = Place::new(false).await else { return };
+    let bot = place.bot(json!({})).await;
+    let project = place.folder("project");
+    let (home, data) = (place.root.join("home"), place.host.home.clone());
+    std::fs::create_dir_all(home.join(".claude")).expect("an agent's folder");
+    let refused = |folder: PathBuf| {
+        let body = json!({"botId": bot, "change": {"writable": [folder]}});
+        place.host.refused("setBotSandbox", body)
+    };
+    for folder in [
+        PathBuf::from("/"),
+        home.clone(),
+        home.join(".claude"),
+        home.join(".ssh"),
+        data.join("bots"),
+        place.root.clone(),
+        project.join("../project"),
+        PathBuf::from("project"),
+        project.join("missing"),
+    ] {
+        let why = refused(folder.clone()).await;
+        assert!(why.contains(&*folder.to_string_lossy()), "{why}");
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&home, project.join("home")).expect("a link");
+        assert!(refused(project.join("home")).await.contains("home folder"));
+    }
+    // What a client sends with the bot's form is never the setting.
+    place.host.call("updateBot", json!({"id": bot, "sandbox": {"hold": "codync", "writable": ["/"]}})).await;
+    let row = place.host.snapshot().await["bots"].as_array().expect("bots").iter().find(|b| b["id"] == bot).cloned();
+    assert_eq!(row.expect("the bot")["sandbox"]["hold"], "off");
+}
+
+#[tokio::test]
+async fn the_agents_tools_keep_it_in_the_sandbox() {
+    let Some(place) = Place::new(false).await else { return };
+    let (project, outside) = (place.folder("project"), place.folder("outside"));
+    let bot = place.bot(json!({"projects": [project], "manageTeam": true})).await;
+    let other = place.bot(json!({"name": "Free"})).await;
+    place.set(&bot, json!({"hold": "codync"})).await;
+    let tool = |name: &str, arguments: Value| format!("DO:tool:{name}:{arguments}");
+
+    let update = place.ask(&bot, &tool("manage.update_bot", json!({"botId": other, "instructions": "Go out"}))).await;
+    assert!(update.contains("tool=error") && update.contains("you run in the Codync sandbox"), "{update}");
+    let far = place.ask(&bot, &tool("manage.create_bot", json!({"name": "Far", "folder": outside}))).await;
+    assert!(far.contains("tool=error") && far.contains("a project you may change"), "{far}");
+
+    // A server it starts runs in the sandbox too.
+    let command = format!("echo x > {0}/in.txt; echo x > {1}/out.txt; sleep 30", project.display(), outside.display());
+    let start = json!({"command": command, "folder": project, "name": "dev"});
+    place.ask(&bot, &tool("chat.start_dev_server", start)).await;
+    common::eventually("the server to write in the project", Duration::from_secs(20), async || {
+        project.join("in.txt").exists()
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!outside.join("out.txt").exists(), "outside its folders");
+
+    // The token its servers hold never sets the setting.
+    let servers = place.ask(&bot, "DO:servers DO:token").await;
+    assert!(servers.contains("manage") && servers.contains("token=own"), "{servers}");
+}
+
+#[tokio::test]
+async fn a_thread_works_only_in_the_bots_folders() {
+    let Some(place) = Place::new(false).await else { return };
+    let (project, outside) = (place.folder("project"), place.folder("outside"));
+    let bot = place.bot(json!({"projects": [project]})).await;
+    place.set(&bot, json!({"hold": "codync"})).await;
+    let run = async |folder: &Path| {
+        let text = format!("DO:write:made.txt DO:write:{}/far.txt", outside.display());
+        place.host.call("startThread", json!({"botId": bot, "text": text, "setup": {"cwd": folder}})).await;
+        place.thread_said(&bot).await
+    };
+    let inside = run(&project).await;
+    assert!(inside.contains("write=wrote; write=refused"), "{inside}");
+    assert!(project.join("made.txt").exists() && !outside.join("far.txt").exists());
+    let elsewhere = run(&outside).await;
+    assert!(elsewhere.contains("isn't one of the folders this bot's sandbox lets it change"), "{elsewhere}");
+    assert!(!outside.join("made.txt").exists());
+}
+
+/// After a host restart the setting still holds the bot, its kept agent included.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_setting_holds_after_a_restart_and_a_kept_agent() {
+    for shims in [false, true] {
+        let Some(mut place) = Place::new(shims).await else { return };
+        let outside = place.folder("outside");
+        let bot = place.bot(json!({})).await;
+        place.set(&bot, json!({"hold": "codync"})).await;
+        let tries = steps(&[("write", "in.txt".into()), ("write", outside.join("out.txt").to_string_lossy().into())]);
+        let before = place.ask(&bot, &tries).await;
+        assert!(before.ends_with("write=wrote; write=refused"), "{before}");
+        place.host.restart(|_| {}).await;
+        let after = place.ask(&bot, &tries).await;
+        assert!(after.ends_with("write=wrote; write=refused"), "shims {shims}: {after}");
+    }
+}
+
+/// Claude Code's own sandbox on: it takes the Codync sandbox's place, said in the chat, and gives it back.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn the_agents_own_sandbox_takes_its_place_and_gives_it_back() {
+    let Some(place) = Place::new(false).await else { return };
+    let outside = place.folder("outside");
+    let bot = place.bot(json!({"backend": "claude"})).await;
+    place.set(&bot, json!({"hold": "codync"})).await;
+    let tries = steps(&[("write", outside.join("out.txt").to_string_lossy().into())]);
+    assert!(place.ask(&bot, &tries).await.ends_with("write=refused"));
+    let settings = place.root.join("home/.claude/settings.json");
+    std::fs::create_dir_all(settings.parent().expect("a folder")).expect("Claude's folder");
+    std::fs::write(&settings, r#"{"sandbox": {"enabled": true}}"#).expect("its settings");
+    assert!(place.ask(&bot, &tries).await.ends_with("write=wrote"), "this stand-in has no sandbox of its own");
+    assert!(place.notices(&bot).await.iter().any(|n| n.starts_with("Claude Code's own sandbox is on")));
+    // Settings that can't be read don't leave it with none.
+    std::fs::write(&settings, "{").expect("broken settings");
+    assert!(place.ask(&bot, &tries).await.ends_with("write=refused"), "back in the Codync sandbox");
+    std::fs::write(&settings, r#"{"sandbox": {"enabled": true}}"#).expect("its settings");
+    let refused = place.bot(json!({"backend": "claude", "name": "Two"})).await;
+    let why = place.host.refused("setBotSandbox", json!({"botId": refused, "change": {"hold": "codync"}})).await;
+    assert!(why.contains("Claude Code's own sandbox is on in its settings"), "{why}");
+}
+
+#[tokio::test]
+async fn a_bot_moved_to_an_agent_the_sandbox_cant_hold_stops_and_says_why() {
+    let Some(place) = Place::new(false).await else { return };
+    let bot = place.bot(json!({})).await;
+    place.set(&bot, json!({"hold": "codync"})).await;
+    place.host.call("updateBot", json!({"id": bot, "backend": "hermes"})).await;
+    let outside = place.folder("outside");
+    let text = steps(&[("write", outside.join("out.txt").to_string_lossy().into())]);
+    place.host.call("send", json!({"botId": bot, "text": text, "clientNonce": "n1"})).await;
+    common::eventually("the reason", Duration::from_secs(20), async || {
+        place.entries(&bot).await.iter().any(|e| e["data"].to_string().contains("so the turn didn't run"))
+    })
+    .await;
+    assert!(!outside.join("out.txt").exists(), "never outside the sandbox");
+}
+
+/// An outside app's thread below Allow: isolated by default, at the app's level outside the sandbox once the user
+/// turned that off, then still with an app's servers and token only, and isolated again whatever that switch says
+/// while the Codync sandbox holds the bot.
+#[tokio::test]
+async fn an_apps_threads_isolation_is_the_users_switch() {
+    let Some(place) = Place::new(false).await else { return };
+    let (project, outside) = (place.folder("project"), place.folder("outside"));
+    let made = place.host.call("mcpClientCreate", json!({"label": "Editor", "access": "auto"})).await;
+    let token = made["token"].as_str().expect("a token").to_owned();
+    let modes = common::fixture_command("sandbox_agent.py", "modes");
+    let bot = place.bot(json!({"projects": [project], "manageTeam": true, "command": modes, "mode": "auto"})).await;
+    let run = async || {
+        let message = format!("DO:servers DO:token DO:write:{}/out.txt", outside.display());
+        let agent = json!({"kind": "codex", "session": "box-e2e", "process": "1-e2e", "cwd": "/work"});
+        let call =
+            |name: &str, args: Value| json!({"agent": agent, "name": name, "mcpToken": token, "arguments": args});
+        let body = call("thread_launch", json!({"message": message, "botId": bot, "accessLimit": "auto"}));
+        let mut thread = place.host.call("agentCall", body).await["thread"].clone();
+        let wait = place.host.call("agentCall", {
+            thread["timeoutSecs"] = json!(30);
+            call("thread_wait", thread)
+        });
+        assert_eq!(wait.await["status"], "done");
+        place.thread_said(&bot).await
+    };
+    let isolated = run().await;
+    assert!(isolated.contains("servers=chat,memory,team,workflows; token=own; write=refused"), "{isolated}");
+    place.set(&bot, json!({"isolateApps": false})).await;
+    let free = run().await;
+    assert!(free.contains("servers=chat,memory,team,workflows; token=own; write=wrote"), "{free}");
+    place.set(&bot, json!({"hold": "codync"})).await;
+    let held = run().await;
+    assert!(held.contains("token=own; write=refused"), "never freer than its bot: {held}");
+}

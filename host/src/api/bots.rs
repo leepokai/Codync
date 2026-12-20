@@ -422,6 +422,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             )?;
             json!({})
         }
+        // The user's change of the bot's Sandbox setting (`hold`, `writable`, `isolateApps`; one left out stays). Only
+        // their own clients send it: no sandboxed session's token may (`sandbox::Grant`), and no tool does.
+        "setBotSandbox" => {
+            let id = str_arg(&b, "botId")?.to_owned();
+            let change = serde_json::from_value(b["change"].clone()).context("a Sandbox change")?;
+            let hub = hub.clone();
+            json!({"bot": tokio::task::spawn_blocking(move || crate::sandbox::set(&hub, &id, change)).await??})
+        }
         // The user makes this bot the lead, in place of the one before.
         "setLead" => {
             crate::chat::lead::set(hub, str_arg(&b, "botId")?)?;

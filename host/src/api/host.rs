@@ -144,6 +144,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // `notificationLevel`.
             hello["notificationLevels"] = true.into();
             hello["threadAgent"] = true.into();
+            // Bots have a Sandbox setting (`sandbox`, `setBotSandbox`): what this computer's kernel can enforce.
+            hello["sandbox"] = tokio::task::spawn_blocking(crate::sandbox::support_wire).await?;
             // `exportBots` writes this computer's bots to a file Import bots… reads.
             hello["botExport"] = true.into();
             // The user may rename their threads (`renameWork`); a thread's work row carries how full its context is

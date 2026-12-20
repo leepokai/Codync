@@ -326,8 +326,12 @@ pub(crate) struct Conn {
     codex_home: Option<String>,
     /// The locked paths its sandbox can't block writes to (Linux), put back after each turn and when it ends. Some
     /// exactly when the process started in the OS sandbox (empty where the kernel blocks them).
-    #[handoff(live = "a plan thread's agent in the OS sandbox is never handed over (`Tie::Sandbox`)")]
+    #[handoff(live = "an agent with paths to put back is never handed over (`Tie::Sandbox`)")]
     locks: Option<Arc<codync_sandbox::Snapshot>>,
+    /// The sandbox, its folders and the servers' token the process started with (`sandbox::started_under`): its next
+    /// turn needs the same, or starts it again.
+    #[handoff(derived = "a taken-over agent starts again before its next turn under the bot's setting")]
+    under: Option<String>,
 }
 
 impl Conn {
@@ -759,6 +763,7 @@ impl Actor {
             Some(sid) if failed => self.close_reopenable(&sid).await,
             _ => {}
         }
+        self.retire_locked().await;
         self.stop_spent().await;
         self.keep_row().await;
         self.next_in_queue(done_tx).await;

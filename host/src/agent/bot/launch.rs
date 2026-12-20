@@ -45,7 +45,7 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         acp::claude::set_compact_window(&mut settings, tokens);
     }
-    // An agent in Codync's sandbox (a plan thread, always; an outside app's thread) runs none of Claude Code's own
+    // An agent in Codync's sandbox (a plan thread, always; an outside app's thread; a bot's when its user turned it on) runs none of Claude Code's own
     // sandbox (Seatbelt can't run inside Seatbelt); a plan thread keeps the bot's own permission profile.
     if sandboxed {
         codync_agent::footprint::claude_sandbox_off(&mut settings);
@@ -354,6 +354,7 @@ impl Conn {
             on_profile: None,
             codex_home: None,
             locks: None,
+            under: None,
         }
     }
 }

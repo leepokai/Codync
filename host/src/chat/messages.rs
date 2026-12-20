@@ -176,6 +176,11 @@ fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
         return;
     }
     let text = e.data["text"].as_str().unwrap_or_default();
+    if !cfg.is_group() && crate::agent::bot::opens_with_unlisted_skill(hub, cfg, text) {
+        let agent = hub.running_agent(cfg);
+        tracing::warn!(bot = %cfg.id, agent, "the agent didn't list the skill a message opens with; sent as text");
+        analytics::agent_skill_unlisted(hub, &agent);
+    }
     let (enabled, agent) = if cfg.is_group() {
         (crate::chat::group::members_skills(hub, cfg), crate::agent::bot::NamedSkills::default())
     } else {

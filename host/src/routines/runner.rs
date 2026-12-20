@@ -3,7 +3,7 @@
 //! restarting never needs to rerun the work merely to tell the user how it went.
 use super::{
     Arc, Context, EntryKind, Hub, Lane, LockExt, Result, Routine, Routines, Run, Status, Store, Value, cancel_run,
-    default_timeout, json, may_run, new_run, now_ms, retry,
+    default_timeout, json, may_run, new_run, now_ms, retry, setup,
 };
 use crate::prompt::{Element, Tag};
 use crate::remote::push::{AlertKind, AlertSource};
@@ -189,6 +189,7 @@ impl Routines {
         let failed = matches!(status, Status::Failed | Status::Interrupted);
         // A run that hit its time limit could hold the bot that long again.
         let safe = failed && !ran.timed_out && !retry::acted(hub, id, ran.thread);
+        let mut waits = None;
         let (saved_status, withdrawn) = self.change(&hub.store, |s| {
             let i = s.runs.iter().position(|r| r.id == id).context("routine run not found")?;
             let mut withdrawn = Vec::new();
@@ -202,8 +203,19 @@ impl Routines {
                 // reason first): the text stays in the run's trace.
                 r.result = text.filter(|t| !crate::chat::group::ends_in_pass(t));
                 r.report_pending = r.result.is_some() || failed;
-                if failed {
-                    withdrawn = retry::after_failure(s, i, safe, now);
+                match s.runs[i].setup.clone().filter(|_| failed) {
+                    // Its agent needs the user: running it again can't help, its routine waits instead. A delivery
+                    // keeps its event for the user's retry, as one out of retries does; a scheduled fire comes again.
+                    Some(need) => {
+                        let newly = setup::wait(s, i, &need, now);
+                        s.runs[i].left_waiting = newly;
+                        waits = Some((need, !newly, s.runs[i].attempt));
+                        if s.runs[i].event["source"] != "schedule" {
+                            withdrawn = retry::after_failure(s, i, false, now);
+                        }
+                    }
+                    None if failed => withdrawn = retry::after_failure(s, i, safe, now),
+                    None => {}
                 }
                 if !s.runs[i].retryable {
                     s.runs[i].event = Value::Null;
@@ -212,6 +224,9 @@ impl Routines {
             Ok((s.runs[i].status, withdrawn))
         })?;
         retry::withdraw(hub, &withdrawn);
+        if let Some((need, probe, attempt)) = waits {
+            setup::report_wait(hub, &need, probe, attempt);
+        }
         Ok(saved_status)
     }
 
@@ -253,6 +268,25 @@ impl Routines {
         for run in pending {
             let (text, kind, added) = if let Some(text) = run.result {
                 (text, Some(AlertKind::Done), true)
+            } else if let Some(need) = run.setup.as_ref().filter(|_| run.status != Status::Succeeded) {
+                // Told once, as its routine starts waiting. A delivery that failed the same way afterwards took the
+                // retry off the earlier one, so it gets a quiet notice carrying its own; a fire let through to look
+                // again says nothing more.
+                let (text, style, kind) = if run.left_waiting {
+                    (setup::notice(need), "error", Some(AlertKind::NeedsInput))
+                } else if run.retryable {
+                    (setup::waiting_notice(need), "info", None)
+                } else {
+                    (String::new(), "", None)
+                };
+                if text.is_empty() {
+                    (text, None, false)
+                } else {
+                    let data = json!({"text": text, "style": style, "routineId": run.routine_id, "runId": run.id, "retry": run.retryable});
+                    let id = super::result_notice_id(&run.id);
+                    let (_, added) = hub.add_entry_once(&id, &Lane::main(&run.bot_id), EntryKind::Notice, 0, &data)?;
+                    (text, kind, added)
+                }
             } else {
                 let failure =
                     format!("Routine could not finish: {}", run.detail.as_deref().unwrap_or("inspect its run history"));
@@ -336,6 +370,10 @@ impl Routines {
                 if !fired || !routine.enabled {
                     continue;
                 }
+                // Waiting for its agent: skipped, but for one a day that looks again.
+                if !setup::lets_fire(routine, now) {
+                    continue;
+                }
                 // Keep one pending wake while a prior run is active. This also
                 // preserves a one-shot trigger that occurs during a long run.
                 // A retry still waiting is that wake, and it's due now.
@@ -379,6 +417,8 @@ fn tick(hub: &Arc<Hub>) -> Result<()> {
         tracing::error!(error = format!("{error:#}"), "routine result publication will retry");
     }
     let now = now_ms();
+    hub.routines.check_agents(hub, now);
+    hub.routines.report_resumed(hub);
     hub.routines.schedule_due(&hub.store, now)?;
     hub.routines.send_due_follow_ups(hub, now)?;
     for run in hub.routines.due(now) {

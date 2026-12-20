@@ -1755,6 +1755,8 @@
   "Saved on {name} only and given to {other} when it starts.": "Salvato solo su {name} e fornito a {other} all'avvio.",
   "Schedule": "Pianificazione",
   "Schedule needs attention": "La pianificazione richiede attenzione",
+  "Waiting for {agent} sign-in": "In attesa dell'accesso a {agent}",
+  "Waiting for {agent} to be installed": "In attesa dell'installazione di {agent}",
   "Search time zones": "Cerca fusi orari",
   "Send": "Invia",
   "Sent to Composio, which keeps it for {name}.": "Inviato a Composio, che lo conserva per {name}.",

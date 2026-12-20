@@ -7,13 +7,14 @@
 //! launchd has none, so a system SOCKS proxy (Clash, Surge, `V2rayU`) sent that local connection to SOCKS, which fails
 //! without the `python-socks` package: "connecting through a SOCKS proxy requires python-socks" on every session.
 //!
-//! On Windows Node.js, Rust and Go agents don't follow the system proxy by themselves, so behind one that is the only way
-//! out they couldn't reach their provider (#1093).
+//! On Windows, Node.js, Rust and Go agents don't follow the system proxy by themselves, so behind one that is the only
+//! way out they couldn't reach their provider (#1093).
 //!
 //! So: with a proxy in the environment, loopback is added to `no_proxy`. With none, the system proxy of macOS or
-//! Windows is passed on as variables (its HTTP and HTTPS proxies, its bypass list plus loopback), so the agent's traffic
-//! out still goes through it and loopback doesn't. It is read when the agent starts: an agent keeps the proxy it started with until
-//! its process is started again (a new session keeps the process; restarting the host starts it again).
+//! Windows is passed on as variables (its HTTP and HTTPS proxies, its bypass list plus loopback), so the agent's
+//! traffic out still goes through it and loopback doesn't. It is read when the agent starts: an agent keeps the proxy
+//! it started with until its process is started again (a new session keeps the process; restarting the host starts it
+//! again).
 
 use std::ffi::OsStr;
 
@@ -143,8 +144,8 @@ fn system_vars(environment: &[(String, String)], system: &SystemProxy) -> Vec<(S
     out
 }
 
-/// A `<scheme>_proxy` variable with a value (the ones `urllib.request.getproxies` reads), `no_proxy` aside, and Node.js's
-/// switch that only says whether to read them.
+/// A `<scheme>_proxy` variable with a value (the ones `urllib.request.getproxies` reads), `no_proxy` and Node.js's
+/// switch that only says whether to read them aside.
 fn has_proxy(environment: &[(String, String)]) -> bool {
     environment.iter().any(|(name, value)| {
         let name = name.to_ascii_lowercase();

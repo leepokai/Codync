@@ -33,7 +33,7 @@ fn parse(server: &str, overrides: &str) -> SystemProxy {
             None if entry.starts_with("socks") => proxy.socks = true,
             None => {
                 proxy.http = address(entry);
-                proxy.https = address(entry);
+                proxy.https.clone_from(&proxy.http);
             }
             Some((protocol, at)) => match protocol.to_ascii_lowercase().as_str() {
                 "http" => proxy.http = address(at),

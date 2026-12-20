@@ -157,6 +157,21 @@ A [thread](work.md)'s own transcript never enters the chat. Three things of it d
 
 The capsule above the composer isn't an entry: it is the bot's `work`.
 
+## Turns the agent begins by itself
+
+Claude Code begins a turn with no message from the host when work it left in the background ends, or when another of
+the user's sessions messages it ([its own session messaging](bot-collaboration.md#the-agents-own-session-messaging),
+off by default). In the bot's own chat that turn is one of the chat's (`agent/bot/background_tasks.rs`,
+`HostTurn::Own`): the bot reads as working, its steps are in the trace, its approvals are cards, Stop ends it, and
+its last message is a reply that alerts like any other, unless it is `(pass)`. A message the user sends meanwhile waits
+for it. One that begins before the running turn is over goes on as part of that turn.
+
+- The chat's agent is asked only for these turns (`Background::OwnTurns`, `_meta.codync.ownTurns`), not for the list of
+  its background work: that is a thread's ([work](work.md#background-work-its-agent-reports)), whose task waits on it.
+- When such a turn fails, the chat says why; no fallback agent takes it over, since there is no message to send again.
+- `thread_agent_turn` (`chat: bot`) counts them; `own_turn_unshown` is one no chat showed, because it began in another
+  of the bot's sessions (a routine's run) or while a turn of another session ran.
+
 ## While it works
 
 The working line under the last message shows the bot's activity; composing a `send_message`

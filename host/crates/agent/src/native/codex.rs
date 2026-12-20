@@ -13,6 +13,7 @@ mod config;
 mod input;
 mod question;
 mod session;
+mod skills;
 
 use super::{Record, status_update, text};
 use crate::events::{Compaction, Event, ToolCall, ToolContent, TurnEnd, TurnOutcome, Usage};

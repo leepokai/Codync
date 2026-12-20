@@ -4,6 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::pi::ToolsMissing;
 use codync_agent::registry::FirstDownload;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -35,6 +36,8 @@ pub enum TurnSource {
     FollowUp,
     /// The watchdog's look at one of the bot's tasks that seems stuck.
     Watchdog,
+    /// One the agent began by itself in the bot's chat.
+    Agent,
 }
 
 impl TurnSource {
@@ -48,6 +51,7 @@ impl TurnSource {
             Self::Host => "host",
             Self::FollowUp => "follow_up",
             Self::Watchdog => "watchdog",
+            Self::Agent => "agent",
         }
     }
 }
@@ -266,6 +270,7 @@ pub fn agent_fell_back(
 pub enum Missed {
     NoAttempt,
     OwnTurnNoReason,
+    NotResent,
 }
 
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.
@@ -809,6 +814,12 @@ pub fn message_citations(hub: &Hub, agent: &str, via: CitedVia, outcome: Citatio
     capture(hub, Event::MessageCitations, obj(json!({"agent": agent, "via": via, "outcome": outcome})));
 }
 
+/// `agent_skill_unlisted`: the user's message opens with a skill `agent` has on disk but left out of its command list,
+/// so it went as plain text (#1104). Never which: a skill's name can be the user's own.
+pub fn agent_skill_unlisted(hub: &Hub, agent: &str) {
+    capture(hub, Event::AgentSkillUnlisted, obj(json!({"agent": agent})));
+}
+
 /// Why a turn failed, as a category (plus the agent's JSON-RPC error, for its code and own
 /// category): never the error's text, which can hold paths and agent output.
 pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_agent::acp::RpcError>) {
@@ -923,6 +934,11 @@ pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {
         }
     };
     capture(hub, Event::AgentRegistryMissing, obj(p));
+}
+
+/// `agent_tools_missing`: the chat was told its agent runs with none of Codync's tools, and why (#1313).
+pub fn agent_tools_missing(hub: &Hub, agent: &str, why: ToolsMissing) {
+    capture(hub, Event::AgentToolsMissing, obj(json!({"agent": agent, "reason": why})));
 }
 
 #[cfg(test)]

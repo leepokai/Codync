@@ -97,6 +97,8 @@ pub enum Event {
     MessageSteered,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
+    /// A message opens with a skill the bot's agent has on disk but didn't list, so it went as plain text.
+    AgentSkillUnlisted,
     /// As the host started, saved agent command lists had skills marked wrong (saved by an older host, or a skill's
     /// file came or went since), so they were marked again (`agent::bot::commands::remark_saved`).
     AgentSkillsRemarked,
@@ -108,6 +110,8 @@ pub enum Event {
     /// A host without a saved ACP registry couldn't download it: `outcome` `failed` at the first try, `recovered` when
     /// a later one got it (`codync_agent::registry::FirstDownload`). Before 2.64.3 the next try was a day later.
     AgentRegistryMissing,
+    /// An agent runs with none of Codync's tools, and the chat said so (`codync_agent::pi::ToolsMissing`).
+    AgentToolsMissing,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
@@ -439,8 +443,10 @@ pub enum Event {
     ThreadBackground,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
-    /// A thread's agent began a turn by itself, once background work ended (`agent`).
+    /// A thread's agent, or one in a bot's chat, began a turn by itself (`agent`, `chat`).
     ThreadAgentTurn,
+    /// An agent began a turn by itself that no chat shows (`agent`, `why`).
+    OwnTurnUnshown,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
@@ -785,10 +791,12 @@ impl Event {
             Self::MessageCitations => "message_citations",
             Self::MessageSteered => "message_steered",
             Self::AgentCommandSent => "agent_command_sent",
+            Self::AgentSkillUnlisted => "agent_skill_unlisted",
             Self::AgentSkillsRemarked => "agent_skills_remarked",
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::AgentSkillsUnread => "agent_skills_unread",
             Self::AgentRegistryMissing => "agent_registry_missing",
+            Self::AgentToolsMissing => "agent_tools_missing",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
             Self::CommandBubbleUnresolved => "command_bubble_unresolved",
@@ -929,6 +937,7 @@ impl Event {
             Self::ThreadBackground => "thread_background",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
+            Self::OwnTurnUnshown => "own_turn_unshown",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",

@@ -335,6 +335,36 @@ async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
     assert!(!room.contains("what we talked about"), "the chat isn't pasted into the room's turn: {room}");
 }
 
+/// The bot's tools changed since its own chat's session opened (it became the lead, whose `chat` lists `open_plan`), and
+/// that session keeps the ones it has while its cache may hold: a fork of it lists those too, each server answering for
+/// the fork's own chat.
+#[tokio::test]
+async fn a_fork_opens_with_the_servers_its_source_opened_with() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.forking_bot("reviewer").await;
+    host.call("setLead", json!({"botId": lead})).await;
+    host.call("send", json!({"botId": reviewer, "text": "what we talked about"})).await;
+    host.wait_for(&reviewer, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    host.call("setLead", json!({"botId": reviewer})).await;
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+    host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
+    host.wait_finished().await;
+
+    let sessions = host.fixture_log("reviewer", "sessions.jsonl");
+    let chat = |method: &str| {
+        let request = sessions.iter().find(|r| r["method"] == method).expect(method);
+        let servers = request["params"]["mcpServers"].as_array().unwrap();
+        let args = servers.iter().find(|s| s["name"] == "chat").expect("chat")["args"].as_array().unwrap();
+        let at = args.iter().position(|a| a == "--bot").expect("whose it is");
+        (args[at + 1].as_str().unwrap().to_owned(), args.iter().any(|a| a == "--lead"))
+    };
+    assert_eq!(chat("session/new"), (reviewer.clone(), false));
+    let (whose, lead_tools) = chat("session/fork");
+    assert!(!lead_tools, "the tools its source has");
+    assert_ne!(whose, reviewer, "answering for its own chat, never its source's");
+}
+
 #[tokio::test]
 async fn a_conversation_whose_fork_the_agent_refuses_starts_new() {
     let host = Host::start().await;

@@ -18,9 +18,9 @@ export function Field({ label, detail, children }: { label: string; detail?: str
 }
 
 /** An on/off row: title and a short note, the switch on the right. */
-export function SwitchRow({ title, detail, on, onChange }: { title: string; detail?: string | null; on: boolean; onChange: (on: boolean) => void }) {
+export function SwitchRow({ title, detail, on, disabled = false, onChange }: { title: string; detail?: string | null; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
-    <Switch on={on} onChange={onChange}>
+    <Switch on={on} disabled={disabled} onChange={onChange}>
       <RowLabel label={title} detail={detail} />
     </Switch>
   )

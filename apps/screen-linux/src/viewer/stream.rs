@@ -1,0 +1,593 @@
+//! Video: a display's capture source (PipeWire or X11, see `control/`) encoded as H.264
+//! and sent over GStreamer `webrtcbin` with negotiated trickle ICE.
+
+use super::encoding::{Encoding, encoder, set_bitrate};
+use super::negotiation::ice_uri;
+use super::video::{h264_format, h264_payload};
+use crate::Helper;
+use crate::control::{Backend, Display};
+use anyhow::{Context, Result, anyhow, bail};
+use codync_computer::input;
+use codync_screen_protocol::{Answer, Candidates};
+use gst::prelude::*;
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc;
+
+pub struct Session {
+    pub(crate) pipeline: gst::Pipeline,
+    pub(crate) webrtc: gst::Element,
+    /// The phone's candidates so far; `None` for a complete-SDP session.
+    pub(crate) incoming: Option<Mutex<Candidates>>,
+    /// Applies the viewer's messages (`spawn_messages`); None in a bare session.
+    pub(crate) task: Option<tokio::task::JoinHandle<()>>,
+    /// Into that task: the host's `tune`.
+    messages: mpsc::UnboundedSender<Incoming>,
+    /// ICE connected once already (`Sessions::connected`).
+    pub(crate) connected: std::sync::atomic::AtomicBool,
+}
+
+impl Session {
+    /// A session around `pipeline` and `webrtc` with nothing applying messages, for tests.
+    #[cfg(test)]
+    pub(crate) fn bare(
+        pipeline: gst::Pipeline,
+        webrtc: gst::Element,
+        incoming: Option<Mutex<Candidates>>,
+    ) -> Self {
+        Self {
+            pipeline,
+            webrtc,
+            incoming,
+            task: None,
+            messages: mpsc::unbounded_channel().0,
+            connected: std::sync::atomic::AtomicBool::default(),
+        }
+    }
+
+    pub fn new(
+        display: &Display,
+        src: &gst::Element,
+        helper: &Arc<Helper>,
+        config: &Answer,
+    ) -> Result<Self> {
+        let id = config.session.clone();
+        let payload = h264_payload(&config.sdp)?;
+        let pipeline = gst::Pipeline::new();
+        // Capture and keepalive timestamps use the system clock. pipewiresrc only gained a
+        // switch for this (`provide-clock`) in PipeWire 1.6; Ubuntu 24.04 ships 1.0.
+        pipeline.use_clock(Some(&gst::SystemClock::obtain()));
+        let convert = make("videoconvert")?;
+        let crop = make("videocrop")?;
+        let scale = make("videoscale")?;
+        let size = make("capsfilter")?;
+        let rate = make("videorate")?;
+        let encoding = Encoding::new(config.encoding);
+        rate.set_property("max-rate", encoding.fps);
+        rate.set_property("drop-only", true);
+        let convert2 = make("videoconvert")?;
+        let format = h264_format()?;
+        let queue = make("queue")?;
+        queue.set_property_from_str("leaky", "downstream");
+        queue.set_property("max-size-buffers", 2u32);
+        let encoder = encoder(encoding.bitrate_kbps)?;
+        let parse = make("h264parse")?;
+        let pay = make("rtph264pay")?;
+        pay.set_property("config-interval", -1i32);
+        pay.set_property_from_str("aggregate-mode", "zero-latency");
+        pay.set_property("pt", u32::try_from(payload)?);
+        let rtp_caps = make("capsfilter")?;
+        rtp_caps.set_property(
+            "caps",
+            gst::Caps::builder("application/x-rtp")
+                .field("media", "video")
+                .field("encoding-name", "H264")
+                .field("payload", payload)
+                .field("clock-rate", 90000i32)
+                .build(),
+        );
+        let webrtc = make("webrtcbin")?;
+        webrtc.set_property_from_str("bundle-policy", "max-bundle");
+        for server in &config.ice_servers {
+            for url in &server.urls {
+                let uri = ice_uri(
+                    url,
+                    server.username.as_deref(),
+                    server.credential.as_deref(),
+                )?;
+                if url.starts_with("stun:") {
+                    webrtc.set_property("stun-server", &uri);
+                } else if !webrtc.emit_by_name::<bool>("add-turn-server", &[&uri]) {
+                    bail!("couldn't configure screen relay");
+                }
+            }
+        }
+        let chain = [
+            src, &convert, &crop, &scale, &size, &rate, &convert2, &format, &queue, &encoder,
+            &parse, &pay, &rtp_caps, &webrtc,
+        ];
+        pipeline.add_many(chain)?;
+        gst::Element::link_many(chain)?;
+
+        // Input from the phone, applied in order.
+        let (tx, rx) = mpsc::unbounded_channel::<Incoming>();
+        observe_frame(&convert, tx.downgrade())?;
+        let view = View {
+            // Weak: the pipeline holds this task's sender, through webrtcbin's data channels.
+            pipeline: pipeline.downgrade(),
+            src: src.clone(),
+            convert: convert.clone(),
+            crop: crop.clone(),
+            size: size.clone(),
+            display: display.clone(),
+            frame: None,
+            shown: None,
+            fit: None,
+            encoder: encoder.clone(),
+            rate: rate.clone(),
+            encoding,
+        };
+        let channels: Arc<Mutex<Vec<gst_webrtc::WebRTCDataChannel>>> = Arc::default();
+        let task = spawn_messages(helper.clone(), id.clone(), view, channels.clone(), rx);
+        let messages = tx.clone();
+        webrtc.connect("on-data-channel", false, {
+            let channels = channels.clone();
+            move |values| {
+                let channel = values[1].get::<gst_webrtc::WebRTCDataChannel>().ok()?;
+                let tx = tx.clone();
+                channel.connect("on-message-string", false, move |v| {
+                    if let Some(msg) = v[1]
+                        .get::<Option<String>>()
+                        .ok()
+                        .flatten()
+                        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                    {
+                        let _ = tx.send(Incoming::Viewer(msg));
+                    }
+                    None
+                });
+                if let Ok(mut list) = channels.lock() {
+                    list.push(channel);
+                }
+                None
+            }
+        });
+        if config.trickle {
+            super::candidates::observe(&webrtc, &id, helper);
+        }
+        watch_failures(&pipeline, &webrtc, &id, helper);
+        super::connection::observe(&webrtc, id, helper);
+        pipeline
+            .set_state(gst::State::Ready)
+            .context("preparing the video pipeline")?;
+        Ok(Self {
+            pipeline,
+            webrtc,
+            incoming: config.trickle.then(Mutex::default),
+            task: Some(task),
+            messages,
+            connected: std::sync::atomic::AtomicBool::default(),
+        })
+    }
+
+    /// The host's encoding for the path this session found.
+    pub fn tune(&self, encoding: Encoding) {
+        let _ = self.messages.send(Incoming::Tune(encoding));
+    }
+
+    pub fn close(self) {
+        drop(self);
+    }
+}
+
+/// Ends the session when its pipeline fails and tells the host why ([`crate::bus`]). Weak: the pipeline holds this.
+fn watch_failures(pipeline: &gst::Pipeline, webrtc: &gst::Element, id: &str, helper: &Arc<Helper>) {
+    let (helper, peer, id) = (Arc::downgrade(helper), webrtc.downgrade(), id.to_owned());
+    crate::bus::watch(pipeline, move |failure| {
+        if let (Some(helper), Some(peer)) = (helper.upgrade(), peer.upgrade()) {
+            helper.failed(&id, peer, failure);
+        }
+    });
+}
+
+/// Applies the viewer's messages in order. Its data channels' handlers hold its sender and it
+/// holds the channels, so it never ends by itself: it stops with its session, letting go of them
+/// and of the capture source.
+fn spawn_messages(
+    helper: Arc<Helper>,
+    owner: String,
+    mut view: View,
+    channels: Arc<Mutex<Vec<gst_webrtc::WebRTCDataChannel>>>,
+    mut rx: mpsc::UnboundedReceiver<Incoming>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        while let Some(incoming) = rx.recv().await {
+            let msg = match incoming {
+                Incoming::Frame(frame) => {
+                    view.frame = Some(frame);
+                    view.resize();
+                    continue;
+                }
+                Incoming::Tune(encoding) => {
+                    view.tune(encoding);
+                    continue;
+                }
+                Incoming::Viewer(msg) => msg,
+            };
+            let reply = if msg["type"] == "view" {
+                Some(
+                    view.view(&helper, &msg)
+                        .await
+                        .unwrap_or_else(|e| error_msg(&e)),
+                )
+            } else {
+                apply(&helper, &view.display, &owner, &msg)
+                    .await
+                    .err()
+                    .as_ref()
+                    .map(error_msg)
+            };
+            if let Some(reply) = reply {
+                send(&channels, &reply);
+            }
+        }
+    })
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // Negotiation failure must stop capture too, before the session enters the helper's map.
+        let _ = self.pipeline.set_state(gst::State::Null);
+        if let Some(task) = &self.task {
+            task.abort();
+        }
+    }
+}
+
+/// What the session's task handles, in order.
+enum Incoming {
+    /// A message from the viewer.
+    Viewer(Value),
+    /// The capture source's frame size, sent whenever the source (re)negotiates.
+    Frame((f64, f64)),
+    /// The host's encoding for the session's path.
+    Tune(Encoding),
+}
+
+/// Reports each frame size the capture source negotiates into `convert`. Weak: `View` holds
+/// `convert`, so a strong sender here would keep the session's task alive forever.
+fn observe_frame(convert: &gst::Element, tx: mpsc::WeakUnboundedSender<Incoming>) -> Result<()> {
+    let pad = convert
+        .static_pad("sink")
+        .context("videoconvert has no sink")?;
+    pad.add_probe(gst::PadProbeType::EVENT_DOWNSTREAM, move |_, info| {
+        if let Some(gst::PadProbeData::Event(event)) = &info.data
+            && let gst::EventView::Caps(caps) = event.view()
+            && let Some(s) = caps.caps().structure(0)
+            && let (Ok(w), Ok(h)) = (s.get::<i32>("width"), s.get::<i32>("height"))
+            && let Some(tx) = tx.upgrade()
+        {
+            let _ = tx.send(Incoming::Frame((f64::from(w), f64::from(h))));
+        }
+        gst::PadProbeReturn::Ok
+    });
+    Ok(())
+}
+
+/// The display a viewer sees and controls, and the crop and output size it's shown at (see the
+/// iOS `ScreenViewport`).
+struct View {
+    pipeline: gst::glib::WeakRef<gst::Pipeline>,
+    /// The display's capture source, feeding `convert`.
+    src: gst::Element,
+    convert: gst::Element,
+    crop: gst::Element,
+    size: gst::Element,
+    display: Display,
+    /// The source's frame size, larger than the display's logical size on HiDPI; `None` until
+    /// the current source negotiates.
+    frame: Option<(f64, f64)>,
+    /// The display region shown (x, y, width, height in logical points); `None` for all of it.
+    shown: Option<(f64, f64, f64, f64)>,
+    /// The longest and shortest side the viewer shows the picture at, once it said.
+    fit: Option<(f64, f64)>,
+    encoder: gst::Element,
+    rate: gst::Element,
+    encoding: Encoding,
+}
+
+impl View {
+    /// A `view` message: moves to the display it names, else takes its crop; its size, when given, either way.
+    async fn view(&mut self, helper: &Helper, msg: &Value) -> Result<Value> {
+        if let (Some(long), Some(short)) = (msg["long"].as_f64(), msg["short"].as_f64()) {
+            self.fit = Some((long, short));
+        }
+        let display = msg["display"].as_u64();
+        match display
+            .map(|id| u32::try_from(id).unwrap_or(u32::MAX))
+            .filter(|&id| id != self.display.id)
+        {
+            // Shown whole until the viewer crops the new display's picture.
+            Some(id) => self.switch(helper, id).await?,
+            None => {
+                self.shown = msg["crop"].as_array().and_then(|c| {
+                    let v: Vec<f64> = c.iter().filter_map(Value::as_f64).collect();
+                    (v.len() == 4 && v[2] >= 16.0 && v[3] >= 16.0)
+                        .then(|| (v[0].max(0.0), v[1].max(0.0), v[2], v[3]))
+                });
+            }
+        }
+        self.resize();
+        Ok(json!({
+            "type": "view",
+            "display": self.display.id,
+            "crop": self.shown.map(|(x, y, w, h)| json!([x, y, w, h])),
+        }))
+    }
+
+    /// Moves capture and input to display `id`, shown whole.
+    async fn switch(&mut self, helper: &Helper, id: u32) -> Result<()> {
+        let backend = helper.backend().await?;
+        let display = backend.display(Some(id))?;
+        let src = backend.source(&display).await?;
+        let pipeline = self
+            .pipeline
+            .upgrade()
+            .context("the screen session ended")?;
+        replace_source(&pipeline, &self.src, &src, &self.convert)?;
+        self.src = src;
+        self.display = display;
+        self.frame = None;
+        self.shown = None;
+        Ok(())
+    }
+
+    fn tune(&mut self, encoding: Encoding) {
+        self.rate.set_property("max-rate", encoding.fps);
+        set_bitrate(&self.encoder, encoding.bitrate_kbps);
+        self.encoding = encoding;
+        self.resize();
+    }
+
+    /// Sets the crop and output size for the shown region, the frame size, the viewer's size and the
+    /// host's long-edge cap.
+    fn resize(&self) {
+        let (dw, dh) = (self.display.width, self.display.height);
+        let (fw, fh) = self.frame.unwrap_or((dw, dh));
+        let factor = fw / dw;
+        let (x, y, w, h) = self.shown.unwrap_or((0.0, 0.0, dw, dh));
+        let px = |v: f64| to_i32(v * factor);
+        self.crop.set_property("left", px(x));
+        self.crop.set_property("top", px(y));
+        self.crop
+            .set_property("right", (to_i32(fw) - px(x + w)).max(0));
+        self.crop
+            .set_property("bottom", (to_i32(fh) - px(y + h)).max(0));
+        let (width, height) = output_size(
+            (w * factor, h * factor),
+            self.fit,
+            self.encoding.max_long_edge,
+        );
+        self.size.set_property(
+            "caps",
+            gst::Caps::builder("video/x-raw")
+                .field("width", width)
+                .field("height", height)
+                .build(),
+        );
+    }
+}
+
+/// The size a `width`×`height` crop is sent at: within the viewer's `fit` (long, short; 4K until it says),
+/// the host's long-edge `cap` and the crop itself, in even pixels for 4:2:0.
+fn output_size((cw, ch): (f64, f64), fit: Option<(f64, f64)>, cap: Option<f64>) -> (i32, i32) {
+    let (long, short) = fit.unwrap_or((3840.0, 2160.0));
+    let long = long.min(3840.0).min(cap.unwrap_or(f64::INFINITY));
+    let scale = (long / cw.max(ch))
+        .min(short.min(2160.0) / cw.min(ch))
+        .min(1.0);
+    let even = |v: f64| (to_i32(v * scale) / 2 * 2).max(2);
+    (even(cw), even(ch))
+}
+
+/// Swaps `old` for `new` in front of `convert`; on failure the old source is put back.
+fn replace_source(
+    pipeline: &gst::Pipeline,
+    old: &gst::Element,
+    new: &gst::Element,
+    convert: &gst::Element,
+) -> Result<()> {
+    let attach = |src: &gst::Element| -> Result<()> {
+        pipeline.add(src)?;
+        src.link(convert)?;
+        src.sync_state_with_parent()?;
+        Ok(())
+    };
+    // Stopped first, so the old source never pushes into an unlinked pad.
+    old.set_state(gst::State::Null)?;
+    // A source a failed earlier swap couldn't put back is already out.
+    if old.parent().is_some() {
+        pipeline.remove(old)?;
+    }
+    let Err(error) = attach(new) else {
+        return Ok(());
+    };
+    let _ = new.set_state(gst::State::Null);
+    if new.parent().is_some() {
+        pipeline.remove(new)?;
+    }
+    attach(old).with_context(|| format!("{error:#}; couldn't go back to the previous display"))?;
+    Err(error)
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "float to integer, which std can't check: clamped to i32"
+)]
+fn to_i32(v: f64) -> i32 {
+    v.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+}
+
+/// A clipboard or input message from `owner`'s viewer, on the current backend.
+async fn apply(helper: &Helper, display: &Display, owner: &str, msg: &Value) -> Result<()> {
+    let backend = helper.backend().await?;
+    if msg["type"] == "clipboard" {
+        return set_clipboard(&backend, msg["text"].as_str().unwrap_or_default()).await;
+    }
+    helper
+        .input(&backend, display, Some(owner), input::Event::parse(msg)?)
+        .await
+}
+
+fn error_msg(e: &anyhow::Error) -> Value {
+    json!({"type": "error", "message": format!("{e:#}")})
+}
+
+fn send(channels: &Mutex<Vec<gst_webrtc::WebRTCDataChannel>>, msg: &Value) {
+    let Ok(list) = channels.lock() else { return };
+    if let Some(ch) = list.iter().find(|c| c.label().as_deref() == Some("input")) {
+        // `send_string_full`, which says when it fails, needs GStreamer 1.22.
+        ch.send_string(Some(&msg.to_string()));
+    }
+}
+
+/// Wayland first, then X11.
+async fn set_clipboard(backend: &Backend, text: &str) -> Result<()> {
+    use tokio::io::AsyncWriteExt;
+    for (cmd, args) in [
+        ("wl-copy", &[][..]),
+        ("xclip", &["-selection", "clipboard"][..]),
+    ] {
+        let Ok(mut child) = backend
+            .command(cmd)
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+        else {
+            continue;
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(text.as_bytes()).await?;
+        }
+        if child.wait().await?.success() {
+            return Ok(());
+        }
+    }
+    Err(anyhow!(
+        "Install wl-clipboard (or xclip) on this computer to paste from your phone."
+    ))
+}
+
+pub(crate) fn make(name: &str) -> Result<gst::Element> {
+    gst::ElementFactory::make(name)
+        .build()
+        .with_context(|| format!("GStreamer element {name} is missing"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codync_screen_protocol::Candidate;
+
+    #[test]
+    fn the_long_edge_cap_bounds_the_picture_before_the_viewer_says_its_size() {
+        let crop = (2560.0, 1600.0);
+        assert_eq!(output_size(crop, None, None), (2560, 1600));
+        assert_eq!(output_size(crop, None, Some(1600.0)), (1600, 1000));
+        assert_eq!(
+            output_size(crop, Some((1280.0, 800.0)), Some(1600.0)),
+            (1280, 800)
+        );
+        assert_eq!(
+            output_size((1200.0, 750.0), None, Some(1600.0)),
+            (1200, 750),
+            "never scales up"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_dropped_session_stops_its_message_task() {
+        gst::init().unwrap();
+        let held = Arc::new(());
+        let mut session = Session::bare(
+            gst::Pipeline::new(),
+            gst::ElementFactory::make("webrtcbin").build().unwrap(),
+            None,
+        );
+        let guard = held.clone();
+        session.task = Some(tokio::spawn(async move {
+            std::future::pending::<()>().await;
+            drop(guard);
+        }));
+        drop(session);
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while Arc::strong_count(&held) > 1 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the task lets go of what it holds");
+    }
+
+    #[tokio::test]
+    async fn trickle_answer_does_not_wait_for_candidate_gathering() {
+        gst::init().unwrap();
+        let pipeline = gst::parse::launch(
+            "videotestsrc is-live=true ! videoconvert ! video/x-raw,format=I420 \
+             ! x264enc tune=zerolatency ! h264parse ! rtph264pay pt=96 \
+             ! application/x-rtp,media=video,encoding-name=H264,payload=96,clock-rate=90000 \
+             ! webrtcbin name=peer",
+        )
+        .unwrap()
+        .downcast::<gst::Pipeline>()
+        .unwrap();
+        let webrtc = pipeline.by_name("peer").unwrap();
+        pipeline.set_state(gst::State::Ready).unwrap();
+        let session = Session::bare(pipeline, webrtc, Some(Mutex::default()));
+        let offer = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n\
+            m=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\n\
+            a=mid:0\r\na=recvonly\r\na=rtcp-mux\r\na=setup:actpass\r\n\
+            a=ice-ufrag:test\r\na=ice-pwd:testpasswordforthevideooffer\r\n\
+            a=fingerprint:sha-256 00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00\r\n\
+            a=rtpmap:96 H264/90000\r\n\
+            a=fmtp:96 packetization-mode=1;profile-level-id=42e01f\r\n";
+        // A silent local STUN endpoint keeps gathering active deterministically.
+        let silent_stun = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = silent_stun.local_addr().unwrap().port();
+        session
+            .webrtc
+            .set_property("stun-server", format!("stun://127.0.0.1:{port}"));
+        let answer_result =
+            tokio::time::timeout(std::time::Duration::from_secs(2), session.answer(offer)).await;
+        let answer_result = answer_result.expect("the answer must not wait for STUN gathering");
+        let answer = answer_result.unwrap();
+        let sdp = gst_sdp::SDPMessage::parse_buffer(answer.as_bytes()).unwrap();
+        let video = sdp.media(0).unwrap();
+        assert_ne!(video.port(), 0, "the H.264 video offer must be accepted");
+        assert_eq!(video.formats().collect::<Vec<_>>(), ["96"]);
+        assert!(video.attributes().any(|a| a.key() == "sendonly"));
+        assert_eq!(session.pipeline.current_state(), gst::State::Playing);
+        assert_ne!(
+            session
+                .webrtc
+                .property::<gst_webrtc::WebRTCICEGatheringState>("ice-gathering-state"),
+            gst_webrtc::WebRTCICEGatheringState::Complete
+        );
+        assert!(
+            !answer.contains("a=candidate:"),
+            "trickle returns the original SDP, not a gathered snapshot"
+        );
+        let host = Candidate::Candidate {
+            candidate: "candidate:1 1 UDP 1 192.0.2.1 5000 typ host".into(),
+            sdp_m_line_index: 0,
+            sdp_mid: None,
+        };
+        session.candidate(&host).unwrap();
+        session.candidate(&Candidate::Complete).unwrap();
+        assert!(session.candidate(&Candidate::Complete).is_err());
+    }
+}
+
+#[cfg(test)]
+#[path = "video_tests.rs"]
+mod video_tests;

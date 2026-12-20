@@ -351,7 +351,7 @@ def prompt(request):
         if "EMPTY" not in text:
             # Without the instructions Codync adds after the user's words when a session predates them: every
             # session here is named "session", so a bot's own chat can find the ones its conversation saved.
-            added = first(text, "codync_note", kind="instructions")
+            added = first(text, "warm_patch", kind="instructions")
             words = text[: added.span[0]].rstrip("\n") if added else text
             update({"sessionUpdate": "agent_message_chunk", "content": {
                 "type": "text", "text": "reply: " + words.split("\n\n")[-1],

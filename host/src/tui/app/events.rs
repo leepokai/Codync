@@ -156,6 +156,8 @@ impl App {
                 self.memory_moved(&v["bot"]);
             }
             Some("artifact") => self.artifact_changed(&v["artifact"]),
+            // Not a rev event: a bot's other computers changed, which its open Computer page lists again.
+            Some("botComputers") => self.bot_computers_changed(v["botId"].as_str().unwrap_or_default()),
             Some("threadEntry") => self.thread_entries.keep(v["thread"].as_str(), &v["entry"]),
             Some("entry") => {
                 if let Some((bot, e)) = Entry::parse(&v["entry"])

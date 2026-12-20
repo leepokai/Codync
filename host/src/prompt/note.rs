@@ -15,8 +15,6 @@ pub enum NoteKind {
     EachTurn,
     /// What the bot's event box holds now.
     EventBox,
-    /// A paragraph of the instructions a session opened before it never heard (`context::Missing`).
-    Instructions,
     /// The user picked a skill for this message.
     Skill,
     /// The message is about one of the bot's artifacts.
@@ -59,7 +57,6 @@ impl NoteKind {
             Self::ForkedChat => "forked_chat",
             Self::EachTurn => "each_turn",
             Self::EventBox => "event_box",
-            Self::Instructions => "instructions",
             Self::Skill => "skill",
             Self::Artifact => "artifact",
             Self::VoiceCall => "voice_call",

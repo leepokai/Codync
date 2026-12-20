@@ -342,6 +342,14 @@ impl Entry {
         self.kind == Kind::User && self.data["status"] == "queued"
     }
 
+    /// Another computer's bot asking to use this computer (a `remoteGrant` stored action's card, `actionKind`): it
+    /// reads Allow / Decline, answered with `a` / `d`.
+    pub fn is_grant_request(&self) -> bool {
+        use crate::actions::Kind as Action;
+        self.kind == Kind::Permission
+            && self.data["actionKind"].as_str().and_then(Action::parse) == Some(Action::RemoteGrant)
+    }
+
     /// Approval options in the apps' order: allow once, allow always, reject once, reject always.
     pub fn options(&self) -> Vec<(String, String, String)> {
         let rank = |k: &str| match k {

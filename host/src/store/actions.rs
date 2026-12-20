@@ -2,7 +2,7 @@
 //! outlives the host that showed it. Every change of state is a compare-and-set, with the card's entry in the same
 //! transaction, so neither a double tap nor a second host can move one twice.
 
-use super::entries::{ENTRY_COLS, row_entry};
+use super::entries::{ENTRY_COLS, OPEN_CARD, row_entry};
 use super::{Entry, Store, next_rev, now_ms};
 use crate::LockExt;
 use anyhow::Result;
@@ -160,10 +160,15 @@ impl Store {
         Ok(st.query_map([state.as_str()], row)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Links `card` to a pending action. Whether it is the action's card: also when a press that came first linked and
+    /// answered it ([`Self::move_action`]), but not while it still waits on an action that ended.
     pub fn set_action_card(&self, id: &str, card: &str) -> Result<bool> {
         let c = self.db.locked();
         let linked = c.execute(
-            "UPDATE actions SET card = ?2, updated = ?3 WHERE id = ?1 AND state = 'pending'",
+            &format!(
+                "UPDATE actions SET card = ?2, updated = ?3 WHERE id = ?1 AND (state = 'pending' OR
+                   (card = ?2 AND NOT EXISTS (SELECT 1 FROM entries WHERE entries.id = ?2 AND ({OPEN_CARD}))))"
+            ),
             params![id, card, now_ms()],
         )?;
         Ok(linked == 1)
@@ -178,14 +183,22 @@ impl Store {
         )?)
     }
 
-    /// Moves an action from `from` to `to`, and writes its card's entry, in one transaction; nothing when it was no
-    /// longer in `from`. Whether it moved, and the card as written.
+    /// Moves an action from `from` to `to`, and links its card and writes the card's entry, in one transaction; nothing
+    /// when it was no longer in `from`. Whether it moved, and the card as written.
     pub fn move_action(&self, change: &Move<'_>) -> Result<(bool, Option<Entry>)> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
         let moved = tx.execute(
-            "UPDATE actions SET state = ?3, result = COALESCE(?4, result), updated = ?5 WHERE id = ?1 AND state = ?2",
-            params![change.id, change.from.as_str(), change.to.as_str(), change.result.map(Value::to_string), now_ms()],
+            "UPDATE actions SET state = ?3, result = COALESCE(?4, result), updated = ?5, card = COALESCE(?6, card) \
+             WHERE id = ?1 AND state = ?2",
+            params![
+                change.id,
+                change.from.as_str(),
+                change.to.as_str(),
+                change.result.map(Value::to_string),
+                now_ms(),
+                change.card.map(|(id, _)| id)
+            ],
         )? == 1;
         if !moved {
             return Ok((false, None));

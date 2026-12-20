@@ -126,6 +126,9 @@ pub(super) fn tell_closing(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words, c
 /// The field that marks words of a conversation's conclusion (`team::conclusion`) in a thread: they never stop its turn.
 pub const CONCLUDED: &str = "concluded";
 
+/// [`conclude`]'s refusal (its category) when the thread's task ended: the conclusion has no home any more.
+pub const TASK_ENDED: &str = "ended";
+
 /// The conclusion of a conversation thread `thread` was a side of goes home to it (`team::conclusion`): words passed
 /// on (`shown` in its transcript, `told` the agent hears), kept with its task, which it reads at its next step and
 /// which never stop its turn. Refused once its task ended: nothing reopens it for that.
@@ -133,7 +136,7 @@ pub fn conclude(hub: &Arc<Hub>, thread: &BotConfig, shown: &str, told: &str) -> 
     let steer = tasks::change(hub, thread.owner(), |tasks| {
         let working = |task: &&mut Task| matches!(task.status, Status::Working | Status::NeedsYou);
         let task = tasks::of_thread_mut(tasks, &thread.id).filter(working);
-        let task = task.ok_or_else(|| Refused::error("ended", "its task has ended".to_owned()))?;
+        let task = task.ok_or_else(|| Refused::error(TASK_ENDED, "its task has ended".to_owned()))?;
         let mut data = Passed::Told.data(shown);
         data[crate::chat::prompt::TOLD] = told.into();
         data[CONCLUDED] = true.into();
@@ -141,8 +144,11 @@ pub fn conclude(hub: &Arc<Hub>, thread: &BotConfig, shown: &str, told: &str) -> 
         let (entry, queued) = post_to(hub, thread, data)?;
         Ok(queued.then_some(entry.id))
     })?;
-    if let Some(entry_id) = steer {
-        hub.send_cmd(&thread.id, Cmd::Steer { entry_id })?;
+    // It has the words either way: unsteered, it reads them after its turn.
+    if let Some(entry_id) = steer
+        && let Err(error) = hub.send_cmd(&thread.id, Cmd::Steer { entry_id })
+    {
+        tracing::info!(thread = %thread.id, error = format!("{error:#}"), "couldn't steer a thread to a conclusion");
     }
     Ok(())
 }

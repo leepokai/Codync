@@ -88,8 +88,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `takeover agent` (+ `done_so_far`) | Another agent taking over a failed turn, and what the failed ones did | done so far, data |
 | `letter from id` (guarded) | A letter in a network session's mailbox | data |
 | `handoff`, `ledger`, `catch_up` | What a new or returning session needs from the chat ([agent fallbacks](../features/agent-fallback.md)) | quotes and paths, data |
-| `memory_update`, `agent_profile_update` | The bot's memory files or profile changed ([context and memory](../features/context-and-memory.md)) | heading and role, ours; names, descriptions, skills, projects, file names and notes, data |
-| `warm_patch` | What changed since the session's instructions, at a turn's start, its `kind` saying about what: `computers` (what the user's other computers let the bot do now, [remote computers](../features/remote-computers.md#what-the-agent-is-told)); appended, never a rewrite of the instructions | the change, ours; computer names and folders, data |
+| `warm_patch` | What changed since the session's instructions, with a turn's message, its `kind` (`PatchKind` in `host/src/prompt/attrs.rs`) saying about what: `memory` (memory files changed, a change put back), `memory_switch` (shared memory, remembering the user or Codync's memory turned on or off), `profile` (name, description, skills, projects, role: only the parts that changed), `instructions` (paragraphs an older session's instructions lack, `context::Missing`), `computers` (what the user's other computers let the bot do now, [remote computers](../features/remote-computers.md#what-the-agent-is-told)), `connectors` (a connector on, paused, back or off, `market::told`), `settings` (named, not sent yet); appended, never a rewrite of the instructions or the tools ([context and memory](../features/context-and-memory.md)). Given again after a compaction | the heading, role and paragraphs, ours; names, descriptions, skills, projects, file names, notes, computer and connector names, folders, data |
 | `remote_project_instructions` | A thread's folder on another computer: its `AGENTS.md` / `CLAUDE.md` and skills as that computer has them (`computer`, `path`), at a turn's start, again only when they changed | the framing line, ours; the files' text and the skills, data |
 | `chat_snapshot` | The chat's recent messages a `/side` question is asked about, or a new bot is named from | data |
 | `call_transcript` | A voice call's lines, for the job that titles it | data |
@@ -100,8 +99,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `bot_memory` | The bot's `MEMORY.md` files and the index of its notes | data; the sentences around it say it is information, not instructions |
 | `bot_profile` | All of a session's instructions ahead of its first message, for a harness with no system prompt (Claude Code and others that take one get them there) | as inside |
 
-The `codync_note` kinds are `NoteKind` in `host/src/prompt/note.rs`: `each_turn`, `event_box`, `instructions` (a
-paragraph an older session's instructions lack, `context::Missing`), `skill`, `artifact`, `voice_call`, `login`,
+The `codync_note` kinds are `NoteKind` in `host/src/prompt/note.rs`: `each_turn`, `event_box`, `skill`, `artifact`, `voice_call`, `login`,
 `connection`, `task_rules`, `cut_in`, `report_due`, `picked_up`, `in_thread`, `worktree`, `remote_folder` (where a
 thread works on another computer), `task_reports`,
 `bot_replies`, `network`, `overlap`, `restart`.
@@ -112,8 +110,8 @@ Claude Code's `system-reminder`, `task-notification`, `command-name`, `command-m
 general to be Codync's (`task`, `context`, `instructions`, `message`, `system`).
 
 A session's instructions are these in order: `agent_profile` (when the session is told who the bot is),
-`codync_instructions`, `bot_skills`, `bot_memory`. A paragraph the host may tell an older session again
-(`context::Missing`) goes as a `codync_note kind="instructions"` with the same heading.
+`codync_instructions`, `bot_skills`, `bot_memory`. The paragraphs the host may tell an older session again
+(`context::Missing`) go as one `warm_patch kind="instructions"`, each under its heading.
 
 ### The crates
 
@@ -132,7 +130,7 @@ A session's prefix (the agent's tools, then its system prompt, then its history)
 so every turn reads it from the prompt cache. What changes is said after it, as a message.
 
 - **Frozen instructions**: a session's instructions are rendered once (`context::resolve`) and kept for its life,
-  compactions included; what changed later reaches it as an update block (`agent_profile_update`, `memory_update`, a
+  compactions included; what changed later reaches it as an update block (`agent_profile_update`, a `warm_patch`, a
   `codync_note kind="instructions"`). Claude Code keeps the system prompt a session recorded anyway: measured with
   2.1.349, `--resume` and `--resume --fork-session` ignore a new `--append-system-prompt`.
 - **A fork copies its source to the byte** (`Actor::conversation_start`, `context::fork`): the bot's chat in a group
@@ -144,7 +142,9 @@ so every turn reads it from the prompt cache. What changes is said after it, as 
   comes again after a compaction.
 - **One tool list** (`Actor::home`, `mcp::chat_tools`): the bot's chat, its threads (plan threads and outside apps'
   threads too) and its group chats get the same servers with the same tools and server text, built from the bot's
-  own setup, so a fork lists what its source lists. Measured: one tool more or less (or a `permissions.deny` entry)
+  own setup, so a fork lists what its source lists. Where the source's session keeps the servers it opened with while its
+  cache may hold ([warm reopen](../plans/cold-rebase.md#the-rule)), a fork opens with those too, each naming the fork's
+  own chat (`opened_servers::for_chat`), and hears of a connector turned on since as a warm patch. Measured: one tool more or less (or a `permissions.deny` entry)
   and a fork reads 0 tokens from the cache. What a chat may not do there the host refuses at the call
   (`work::refuse_chat_only`, `work::acting_as`, `screen::computer` for a plan thread, the sandbox token's
   `Grant::allows` for Codync's other servers), saying so.
@@ -179,7 +179,7 @@ Moving every prompt over took four changes, all built:
 
 1. **Built**: `host/src/prompt/` (`Tag`, `Element` with `ours`/`data`/`child`/`guard`, `Nonce`, `note`), its tests,
    the lint, and the sites that were already XML (`handoff`, `ledger`, `catch_up`, `memory_update`,
-   `agent_profile_update`) moved onto it with their output unchanged; the network mailbox's letters moved from
+   `agent_profile_update`, since moved onto `warm_patch`) moved onto it with their output unchanged; the network mailbox's letters moved from
    `<<letter-…>>` boundaries to guarded `<letter>` tags, and the restart resume became a `<codync_note
    kind="restart">`.
 2. **Built**: the text injected each turn: user messages and replies, the event box, task briefs and reports, thread

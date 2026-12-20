@@ -530,7 +530,7 @@ async fn failed_message_admission_never_executes_or_leaks_capacity() {
     assert_eq!(history[0].data["conversation"]["status"], "cancelled");
     db.execute_batch("DROP TRIGGER reject_message;").unwrap();
     f.hub.send_cmd("b", Cmd::Shutdown).unwrap();
-    f.until(|| f.hub.send_cmd("b", Cmd::RefreshTools).is_err()).await;
+    f.until(|| f.hub.send_cmd("b", Cmd::RefreshTools(crate::agent::bot::Refresh::Edited)).is_err()).await;
     let result = f.message("recipient actor has exited");
     assert!(result.is_err());
     assert_eq!(f.hub.team.0.locked().messages, 0);

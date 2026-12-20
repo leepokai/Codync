@@ -15,9 +15,10 @@ enum Request {
         return (words.prefix(1).uppercased() + words.dropFirst(), server, false)
     }
 
-    /// How a request reads: the host's sentence for an MCP tool, else its own title as `name` reads it.
+    /// How a request reads: the host's sentence for an MCP tool (with the other computer a remote tool ran on as its
+    /// source), else its own title as `name` reads it.
     static func words(_ d: EntryData) -> (name: String, source: String?, literal: Bool) {
-        ToolLabels.title(d).map { ($0, nil, false) } ?? name(d.title ?? "")
+        ToolLabels.title(d).map { ($0, d.remoteComputer, false) } ?? name(d.title ?? "")
     }
 
     /// The symbol of a request, so one tells from the next: by the tool's kind, and for a tool of no kind (an MCP

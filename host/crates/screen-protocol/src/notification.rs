@@ -51,6 +51,27 @@ pub struct Status {
     /// Both directions support incremental ICE candidates.
     #[serde(default)]
     pub trickle: bool,
+    /// Linux: how the desktop's screen-sharing portals stand, once the helper knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portal: Option<PortalGrant>,
+    /// Linux: the `GStreamer` it runs on, e.g. `1.24`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gstreamer: Option<String>,
+}
+
+/// What became of asking the desktop for screen and control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub enum PortalGrant {
+    /// This session has no such portals, and no X display either.
+    Missing,
+    /// Asking the desktop for what it remembers, without anyone pressing a button.
+    Reopening,
+    /// Granted, and restored without a dialog next time.
+    Remembered,
+    /// Granted until the helper quits: the desktop asks again.
+    Forgotten,
 }
 
 /// What a helper that names no protocol speaks.
@@ -64,11 +85,24 @@ pub struct Display {
     pub id: u32,
     #[serde(default)]
     pub name: String,
-    /// Size in points.
+    /// Size in points: what input events count in.
     pub width: f64,
     pub height: f64,
     #[serde(default)]
     pub main: bool,
+    /// Linux: where the desktop places it, when its windows are measured in other units than its points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<Placement>,
+}
+
+/// A display on the whole desktop, in the desktop's logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Placement {
+    pub x: f64,
+    pub y: f64,
+    /// Points to one logical pixel: 2 on a 200 % monitor whose points are its own pixels.
+    pub scale: f64,
 }
 
 /// How a viewer's session stands.

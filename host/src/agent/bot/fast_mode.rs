@@ -50,9 +50,9 @@ impl Actor {
     }
 
     /// The model the running turn's session is on: as its agent listed it, else the bot's own.
-    pub(super) fn session_model(&self) -> Option<String> {
+    pub(super) fn session_model(&self) -> Option<&str> {
         let listed = self.conn.as_ref().zip(self.turn_session.as_ref()).and_then(|(c, sid)| c.current_model.get(sid));
-        listed.or(self.cfg.model.as_ref()).cloned()
+        listed.or(self.cfg.model.as_ref()).map(String::as_str)
     }
 
     /// Switches a live session's Fast mode to the bot's setting before a turn. Once the agent

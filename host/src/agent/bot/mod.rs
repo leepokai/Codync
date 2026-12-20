@@ -756,8 +756,7 @@ impl Actor {
             done.as_ref().is_ok_and(|r| r["stopReason"] == "end_turn") && unrecognized_end_turn;
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
-        let model = self.session_model();
-        let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, model.as_deref()));
+        let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()));
         if let Err(error) = &done
             && self.fall_back(error, done_tx).await
         {

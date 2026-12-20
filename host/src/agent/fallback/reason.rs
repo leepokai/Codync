@@ -143,8 +143,8 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
     None
 }
 
-/// The agent can't run until the user signs in, installs it or fixes its provider's key, so retrying won't help: the same tests
-/// `analytics::turns::failure_kind` sorts into `not_installed` and `sign_in`.
+/// The agent can't run until the user signs in, installs it or fixes its provider's key, so retrying won't help: the same
+/// tests `analytics::turns::failure_kind` sorts into `not_installed` and `sign_in`.
 pub fn needs_setup(error: &anyhow::Error) -> bool {
     if let Some(f) = error.downcast_ref::<Failure>() {
         return matches!(f.kind, FailureKind::NotSetUp);

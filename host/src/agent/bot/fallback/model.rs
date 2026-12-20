@@ -84,10 +84,11 @@ impl Actor {
 
     /// Whether the turn's failure for `reason` is the model's alone, so the login goes on with another of its models
     /// rather than resting as a whole. A sign-in, credits, a start or a mode are the login's; a model the agent lacks
-    /// or whose provider refused it, the model's. A limit is the model's when the login's usage says so (Claude Code: that model's own window used
-    /// up, the login's not), the login's when the login's own window is used up. When its usage doesn't say (most
-    /// agents count no window per model), the model's while the chain has another model on this login to try, as some
-    /// providers count usage per model: a limit of the whole login then fails there too and rests the login.
+    /// or whose provider refused it, the model's. A limit is the model's when the login's usage says so (Claude Code:
+    /// that model's own window used up, the login's not), the login's when the login's own window is used up. When its
+    /// usage doesn't say (most agents count no window per model), the model's while the chain has another model on this
+    /// login to try, as some providers count usage per model: a limit of the whole login then fails there too and
+    /// rests the login.
     pub(super) fn model_scoped(&self, reason: Reason, now: i64) -> bool {
         match reason {
             Reason::ModelMissing | Reason::ProviderAuth => return true,

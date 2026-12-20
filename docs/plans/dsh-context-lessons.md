@@ -1,6 +1,6 @@
 # Learning from dsh-context
 
-Status: **being built** (2026-12-20). It records what
+Status: **built** (2026-12-20), except currency estimates. It records what
 [dsh-context](https://github.com/bowenliang123/dsh-context) does, what Codync already covers, and which
 mechanisms are worth taking. The maintainer chose to build the whole list below, with the
 decisions in [Open questions](#open-questions).

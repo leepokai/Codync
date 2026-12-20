@@ -15,6 +15,26 @@ conversation and compaction. The design, including what is still to come, is in
 Codync never replays the transcript into a session. Each turn sends only the new message(s); the harness keeps
 its own context and compacts it itself.
 
+## Chat occupancy and the Context sheet
+
+How full a conversation is comes from the agent's own window (`usage_update` `used` / `size`), never from a
+second estimate of the transcript. The host keeps the bot's own chat reading (`chat::insight`, kv
+`bot.context.<bot>`) and each thread's (`work::context_use`) and puts `{used, size}` on the bot or the
+thread's work row when the whole percent or the window changes. A new session forgets it.
+
+Every client shows that percent in the chat header of a bot's own chat (not a group). A tap, or
+`/codync-context`, opens **Context** without a model turn (`sessionContext`). Claude Code's own `/context`
+stays reachable. The sheet lists occupancy, last turn's cache (read / cold / none, and a hit rate when the
+adapter's shape is known: Claude Code and Codex through Codync's adapters), the live cache TTL in minutes,
+compactions, the frozen instruction snapshot size, pending rebase, this session's occupancy series, window
+events, and folds of files and commands the host already owns. A bot's chat also lists its family's occupancy.
+A thread whose plan ring is hidden still shows occupancy: the percent opens the same Context sheet.
+
+**Usage** lists tokens and cache for Today, 7 days and 30 days (`usageInsight`). Currency stays out. The
+turn-usage ledger is kept for 400 days (`store::insight::LEDGER_DAYS`). Opening Context is `context_opened`
+(`detail`); opening those totals is `usage_insight_opened` (`days`). The Context sheet is `screen_viewed`
+`context`.
+
 ## Instruction snapshot (`host/src/chat/context.rs`)
 
 - The bot's instructions are rendered once, in English and kept general: profile (name, description), how to

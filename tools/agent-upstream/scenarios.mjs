@@ -607,6 +607,50 @@ const commands = {
   },
 };
 
+/** Two replies on a voice call in Speech mode, streamed in pieces: each stays the call's, so none shows in the chat
+ * (#1324: a reply lost its call once its text was saved again). */
+const call = {
+  name: "call",
+  latency: { latency: 250, chunkSize: 6 },
+  model: () => ({ content: "Spoken on the call, streamed in several pieces." }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const id = `call-${bot.id}`;
+    await t.api("startCall", { botId: bot.id, callId: id, mode: "device" });
+    const replies = async () => (await t.history(bot.id)).filter((e) => e.kind === "agent").map((e) => e.data);
+    for (const n of [1, 2]) {
+      await t.api("send", { botId: bot.id, text: `${mark}: said on the call, ${n}`, call: id, clientNonce: `${id}-${n}` });
+      await t.until(async () => (await replies()).filter((d) => d.final).length >= n, "the reply to the call");
+    }
+    await t.api("endCall", { botId: bot.id, callId: id, seconds: 5 });
+    const leaked = (await replies()).filter((d) => d.call !== id);
+    if (leaked.length) throw new Error(`replies to the call show in the chat: ${JSON.stringify(leaked)}`);
+    return "both replies are the call's";
+  },
+};
+
+/** Codex's own approval of a user's MCP tool (`default_tools_approval_mode = "prompt"`) waits on a card: allowed, the
+ * tool runs; refused, the model hears so (#822: Codex took it as refused before any card showed). */
+const mcpApproval = {
+  name: "mcp-approval",
+  agents: ["codex"],
+  model: (request, { after }) => doneWith(after) ?? toolCall(request, /demo_echo$/u, { text: "hello" }),
+  async run(t, mark) {
+    for (const [kind, expected] of [["allow_once", /echoed hello/u], ["reject_once", /reject|declin|denied/iu]]) {
+      const bot = await t.bot();
+      const approving = t.answerCards(bot.id, kind);
+      const answer = await t.send(bot.id, `${mark}: echo hello`).done;
+      approving.stop();
+      const entries = await t.history(bot.id);
+      const cards = entries.filter((e) => e.kind === "permission").length;
+      if (cards !== 1) throw new Error(`${cards} cards for the call`);
+      completed(answer, entries);
+      if (!expected.test(answer.reply ?? "")) throw new Error(`${kind}: the model heard ${answer.reply}`);
+    }
+    return "Codex's own approval waited on a card, allowed and refused";
+  },
+};
+
 /** A usage limit from the provider: the turn fails, and the chat names it a usage limit (`fallback/reason.rs`, a row
  * of claude-code.md). Last: the agent rests after it. */
 const limit = {
@@ -695,5 +739,5 @@ function completedReply(answer, entries) {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, warmPatch, rebase, model, mode, thinkingModes, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
+export const SCENARIOS = [turn, call, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, mcpApproval, plan, warmPatch, rebase, model, mode, thinkingModes, question, openingMode, compaction, background, commands, usage, resume, limit, realTurn]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

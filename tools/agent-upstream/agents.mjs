@@ -12,6 +12,19 @@ import { markOf } from "./model.mjs";
 export const CLAUDE_HOOK_RAN = "hook-ran";
 export const CLAUDE_SKILL = "codync-check";
 
+// The smallest MCP server: one tool, `demo_echo`, that answers with the text it got.
+const ECHO_SERVER = `import { createInterface } from "node:readline";
+const tools = [{ name: "demo_echo", description: "Echo text", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } }];
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) continue;
+  const result = method === "initialize" ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "demo", version: "1" } }
+    : method === "tools/list" ? { tools }
+    : method === "tools/call" ? { content: [{ type: "text", text: "echoed " + params.arguments.text }] } : {};
+  console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+}
+`;
+
 /** Environment that points `backend` at the mock on `url`, writing any config it needs under `home`; `env` is the
  * environment the agent starts in, for anything run here. */
 export function pointAtMock(backend, { url, home, env }) {
@@ -57,11 +70,14 @@ const AGENTS = {
 
   // Codex signed in to ChatGPT ignores OPENAI_BASE_URL: a provider of its own, on an API key, points it at the mock.
   codex: ({ url, home }) => {
+    // An MCP server of the user's own whose tools Codex asks about itself, for the `mcp-approval` scenario.
+    const echo = put(home, "echo-server.mjs", ECHO_SERVER);
     put(home, ".codex/config.toml", [
       'model = "gpt-5.1"', 'model_provider = "aimock"', 'preferred_auth_method = "apikey"', "",
       "[model_providers.aimock]", 'name = "aimock"', `base_url = "${url}/v1"`, 'env_key = "OPENAI_API_KEY"', 'wire_api = "responses"', "",
       // Codex offers request_user_input outside Plan mode only with this feature: the `question` scenario needs it.
       "[features]", "default_mode_request_user_input = true", "",
+      "[mcp_servers.demo]", `command = ${JSON.stringify(process.execPath)}`, `args = [${JSON.stringify(echo)}]`, 'default_tools_approval_mode = "prompt"', "",
     ].join("\n"));
     return { CODEX_HOME: path.join(home, ".codex"), OPENAI_API_KEY: "aimock" };
   },

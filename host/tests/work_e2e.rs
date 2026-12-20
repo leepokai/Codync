@@ -677,22 +677,31 @@ async fn a_compacted_fork_hears_where_it_is_again_even_after_a_restart() {
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
     host.reply(&bot, "ADD Docs|Write them").await;
     let done = task(&host, &bot, "Docs", "done").await;
-    let heard = async |host: &Host, words: &str| {
+    let answered = async |host: &Host, words: &str| {
         tell(host, &bot, &done, words).await;
         let reply = format!("Thread {words}:");
         wait("the thread's answer", async || {
             finals(host, &bot, &done["thread"]).await.iter().any(|f| f.starts_with(&reply)).then_some(())
         })
         .await;
-        // The first one with the words is the thread's: its report takes them on to the chat and their conversation.
-        let prompts = host.log(&bot, "prompts.jsonl");
-        let prompt = prompts.iter().filter_map(|p| p["text"].as_str()).find(|t| t.contains(words));
-        prompt.expect("its prompt").contains("kind=\"forked_chat\"")
     };
-    assert!(!heard(&host, "COMPACT").await, "its first message said it");
+    answered(&host, "COMPACT").await;
+    // The first prompt with the words is the thread's: its report takes them on to the chat and their conversation.
+    let asked = |p: &&Value| p["text"].as_str().unwrap_or_default().contains("COMPACT");
+    let session = host.log(&bot, "prompts.jsonl").iter().find(asked).expect("its prompt")["session"].clone();
+    // Whether each prompt of the thread's session says where it is.
+    let says = |host: &Host| -> Vec<bool> {
+        let prompts = host.log(&bot, "prompts.jsonl").into_iter().filter(|p| p["session"] == session);
+        prompts.map(|p| p["text"].as_str().unwrap_or_default().contains("kind=\"forked_chat\"")).collect()
+    };
+    assert_eq!(says(&host), [true, false], "its first message said it");
     host.restart(|_| {}).await;
-    assert!(heard(&host, "and now").await, "owed since the compaction");
-    assert!(!heard(&host, "once more").await, "said again once");
+    answered(&host, "and now").await;
+    answered(&host, "once more").await;
+    // A host killed as the reply showed, its turn not over yet (how Windows stops one), goes on with that turn first.
+    let since = says(&host).split_off(2);
+    assert!(since[0], "owed since the compaction: {since:?}");
+    assert!(since.len() >= 2 && !since[1..].contains(&true), "said again once: {since:?}");
 }
 
 #[tokio::test]

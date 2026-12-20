@@ -223,6 +223,8 @@ data class WorkTask(
     val planOpen: Boolean = false,
     /** The card in its bot's chat it waits on, as its host says; null when none does, and from an older host. */
     val card: TaskCard? = null,
+    /** The folder on another computer its thread works in ([WorkSerializer] reads it); null for one here. */
+    val remote: RemoteFolder? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -310,15 +312,17 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val compaction = fields["compaction"]?.takeUnless { it == JsonNull }
                 ?.let { runCatching { json.json.decodeFromJsonElement(Compaction.serializer(), it) }.getOrNull() }
             val card = fields["card"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(TaskCard.serializer(), JsonObject(it)) }.getOrNull() }
+            // One this app can't read is a folder here.
+            val remote = RemoteFolder.decode(fields["remote"])
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
                 JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "group" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
-                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - "card" - PLAN_FIELDS)) }.getOrNull()
+                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - "card" - "remote" - PLAN_FIELDS)) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, group = group, loginProfile = loginProfile, pr = pr,
                     origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
                     awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
                     fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen,
-                    fastMode = fastMode, compaction = compaction, card = card)
+                    fastMode = fastMode, compaction = compaction, card = card, remote = remote)
         }
     }
 }
@@ -450,8 +454,8 @@ data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title:
 data class ThreadSections<T>(val needsYou: List<ThreadRow<T>>, val groups: List<ThreadGroup<T>>, val recent: List<ThreadRow<T>>,
     val byStatus: List<Pair<StatusGroup, List<ThreadRow<T>>>> = emptyList())
 
-/** Where a task's thread works: its folder, else its worktree's. */
-val WorkTask.wherePath: String? get() = listOfNotNull(folder, worktree?.path).firstOrNull { it.isNotEmpty() }
+/** Where a task's thread works: on another computer `computer:/path`, else its folder, else its worktree's. */
+val WorkTask.wherePath: String? get() = listOfNotNull(remote?.named, folder, worktree?.path).firstOrNull { it.isNotEmpty() }
 
 /** When a thread last moved: it ended, else it started, else it was added. */
 private val WorkTask.lastActive: Long get() = endedAt ?: startedAt ?: createdAt
@@ -605,6 +609,11 @@ data class WhereLine(val kind: WhereKind, val text: String, val path: String?)
 
 /** The branch of a thread in a worktree of its own, else the folder it works in, the computer's [home] as `~` ([homeRelative]); null for a task no thread has taken. */
 fun whereLine(task: WorkTask, home: String): WhereLine? {
+    // On another computer: its name before the path there, as the bot names it (`vps:/srv/app`); never this one's `~`.
+    task.remote?.let { remote ->
+        val kind = if (remote.made != null && remote.made.branch.isNotEmpty()) WhereKind.Branch else WhereKind.Folder
+        return WhereLine(kind, remote.named, remote.named)
+    }
     val path = task.folder ?: task.worktree?.path?.takeIf(String::isNotEmpty)
     task.worktree?.let { return WhereLine(WhereKind.Branch, it.branch, path) }
     // The folder Codync made for it: a phrase the view looks up, not its id.

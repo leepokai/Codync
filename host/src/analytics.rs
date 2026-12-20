@@ -33,13 +33,15 @@ pub use dream::{
     refusal as memory_refusal,
 };
 pub use event::Event;
+#[cfg(any(target_os = "linux", test))]
+pub use lifecycle::computer_use_turned_off;
 #[cfg(unix)]
 pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed, alert_skipped,
-    cloud_keeper_checked, cloud_sleep_asked, computer_refused, device_paired, discovery_failed, handshake_failed,
-    host_started, join_from_phone_answered, login_path_checked, login_typed, phone_connected, push_trimmed,
-    remote_screen_finished,
+    cloud_keeper_checked, cloud_sleep_asked, computer_capability, computer_refused, device_paired, discovery_failed,
+    handshake_failed, host_started, join_from_phone_answered, login_path_checked, login_typed, phone_connected,
+    push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
@@ -57,7 +59,7 @@ pub use turns::{
     fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered, model_fell_back,
     network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend, session_started,
     skill_command_sent, stop_forced, thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished,
-    work_started_late,
+    warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

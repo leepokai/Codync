@@ -56,6 +56,7 @@
     "event:bot.bot.id": "string",
     "event:bot.bot.idleCompaction": "bool",
     "event:bot.bot.idleCompactionFrom": "null",
+    "event:bot.bot.idleCompactionVia": "string",
     "event:bot.bot.kind": "string",
     "event:bot.bot.lastAt": "number",
     "event:bot.bot.lastMessage": "string",

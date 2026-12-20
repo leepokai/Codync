@@ -96,14 +96,19 @@ impl Actor {
         }
     }
 
+    /// The chat whose session this chat's begins as a fork of, when it does: a group chat's home (the bot's own chat,
+    /// or the thread's), a thread's bot's own.
+    pub(super) fn fork_home(&self) -> String {
+        if self.cfg.is_group_chat() { self.side().to_owned() } else { self.cfg.owner().to_owned() }
+    }
+
     /// How this chat's new session starts, and the session to fork when it is a fork: a group chat's copies its home
     /// session (the bot's own chat, or the thread's), a thread's the bot's own chat (docs/features/work.md#how-a-threads-session-begins).
     /// `None` for a chat that always starts new.
     pub(super) fn conversation_start(&mut self) -> Option<(SessionKind, SessionStart, Option<String>)> {
         let failed = std::mem::take(&mut self.fork_failed);
         let kind = self.fork_kind()?;
-        let from = if kind == SessionKind::Thread { self.cfg.owner().to_owned() } else { self.side().to_owned() };
-        let home = self.hub.store.bot(&from).ok().flatten();
+        let home = self.hub.store.bot(&self.fork_home()).ok().flatten();
         let start = if failed {
             SessionStart::Failed
         } else if kind == SessionKind::Thread && home.as_ref().is_some_and(|row| !same_agent(&row.config, &self.cfg)) {

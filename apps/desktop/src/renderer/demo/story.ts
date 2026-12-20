@@ -10,12 +10,12 @@ import type { WorkStatus } from '@shared/work'
 const CWD = '/Users/demo/code/pace'
 
 export type SeedBot = Pick<Bot, 'id' | 'name' | 'description' | 'avatarColor' | 'avatarShape' | 'backend' | 'model'> &
-  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings' | 'compaction' | 'idleCompaction' | 'cacheWarming'>>
+  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings' | 'compaction' | 'idleCompaction' | 'idleCompactionVia' | 'cacheWarming'>>
 
 const bots: SeedBot[] = [
   { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', mode: 'default', status: 'needsYou', activity: 'Needs approval: Edit src/pace.js', unread: 1,
-    // Summarize long chats: Auto, with Compact while idle on (Claude Code's default).
-    compaction: 'off', idleCompaction: true },
+    // Summarize long chats: Auto, with Compact while idle on through Claude Code's own /compact.
+    compaction: 'off', idleCompaction: true, idleCompactionVia: '/compact' },
   { id: 'scout', name: 'Scout', description: 'Finds things in the repo and builds them', avatarColor: 'green', avatarShape: 'cloud', backend: 'codex', model: null, unread: 1 },
   {
     id: 'reviewer', name: 'Reviewer', description: 'Reviews every change before it ships', avatarColor: 'violet', avatarShape: 'blob', backend: 'claude', model: 'sonnet', unread: 1,
@@ -374,6 +374,7 @@ export function agentMcp(backend: string, now: number) {
 /** Codync Screen set up, every permission granted: Settings → Computer access shows it ready. */
 export const screenStatus = {
   permissionApp: 'Codync Screen', enabled: true, connected: true, platform: 'macos', capture: true, input: true, userControl: true, agentBot: null, computerUse: true, viewers: 0,
+  capabilities: [{ feature: 'computerUse', level: 'full', backend: 'driver' }, { feature: 'remoteScreen', level: 'full' }],
   displays: [{ id: 1, name: 'Built-in Retina Display', width: 3024, height: 1964, main: true }],
 }
 

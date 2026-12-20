@@ -798,6 +798,11 @@ pub fn forget_bot(hub: &Hub, bot: &str) {
     drop(hub.team.take_all(|r| r.member() == bot));
 }
 
+/// The open requests `bot` was asked up to `until` (ms), taken out: dropped, each is cancelled and its sender hears so.
+pub fn asked_until(hub: &Hub, bot: &str, until: i64) -> Vec<super::BotRequest> {
+    hub.team.take_all(|r| r.member() == bot && r.asked_at <= until)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

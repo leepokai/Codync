@@ -66,9 +66,31 @@ values! {
 }
 
 values! {
-    /// What a `<warm_patch>` is about.
+    /// What a `<warm_patch>` is about: one kind of what a session opened with, changed since and not yet folded back
+    /// into its instructions (docs/plans/cold-rebase.md#warm-patch).
     PatchKind {
+        /// The bot's memory files changed, or a change of its own was put back (`chat::memory::change_notice`).
+        Memory => "memory",
+        /// A memory switch turned: shared memory, remembering the user, Codync's memory.
+        MemorySwitch => "memory_switch",
+        /// The bot's name, description, skills, projects or role (`chat::context::profile_update`).
+        Profile => "profile",
+        /// Paragraphs of Codync's instructions the session's opening predates (`chat::context::Missing`).
+        Instructions => "instructions",
         /// The user's other computers the bot may work on (`remote_work::notice`).
         Computers => "computers",
+        /// The bot's connectors: turned on, paused or back, with tools that arrive later (`market::told`).
+        Connectors => "connectors",
+        /// A setting the agent reads when it starts. Nothing sends it yet: its changes still restart the agent until
+        /// the rebase can fold them in (docs/plans/cold-rebase.md#every-scenario, rows 15, 16 and 18).
+        #[expect(dead_code, reason = "named in the plan's kinds; sent once the rebase folds settings in")]
+        Settings => "settings",
+    }
+}
+
+impl PatchKind {
+    /// An empty `<warm_patch kind="…">`, for its lines to go in (`Element::ours`, `Element::data`).
+    pub fn element(self) -> super::Element {
+        super::Element::new(super::Tag::WarmPatch).attr("kind", self)
     }
 }

@@ -111,7 +111,7 @@ data class BotDraft(
     /** The cache switches its summarizing menu shows, from [bot] as the host sent them: this draft's value where the user
      *  picks it, the bot's (read only) where its agent's own settings decide. */
     fun cacheSwitches(bot: Bot?): List<CacheSwitch> = listOfNotNull(
-        CacheSwitch.of(CacheSetting.IdleCompaction, idleCompaction, bot?.idleCompaction, bot?.idleCompactionFrom),
+        CacheSwitch.of(CacheSetting.IdleCompaction, idleCompaction, bot?.idleCompaction, bot?.idleCompactionFrom, bot?.idleCompactionVia),
         CacheSwitch.of(CacheSetting.Warming, cacheWarming, bot?.cacheWarming, bot?.cacheWarmingFrom))
     fun withCacheSetting(setting: CacheSetting, on: Boolean): BotDraft = when (setting) {
         CacheSetting.IdleCompaction -> copy(idleCompaction = on)

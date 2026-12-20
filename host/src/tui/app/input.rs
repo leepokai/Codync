@@ -53,6 +53,7 @@ impl App {
             Overlay::Help(e) => Some(e),
             Overlay::NewBot(n) => (n.field == NewBotField::Name).then_some(&mut n.name),
             Overlay::Folder(p) => Some(&mut p.query),
+            Overlay::Computer(p) => p.add.as_mut().filter(|a| a.cursor.is_none()).map(|a| &mut a.path),
             Overlay::Group(g) => match g.field {
                 GroupField::Name => Some(&mut g.name),
                 GroupField::About => Some(&mut g.about),
@@ -272,6 +273,12 @@ impl App {
                 if !roster_page && self.pending_of(Kind::Permission).is_some() =>
             {
                 self.answer_kind(c);
+            }
+            // A grant request's card declines with `d`, as it reads (`a` allows, above).
+            KeyCode::Char('d')
+                if !roster_page && self.pending_of(Kind::Permission).is_some_and(super::Entry::is_grant_request) =>
+            {
+                self.answer_kind('n');
             }
             // A folder trust card, while it's open: before pin and new bot.
             KeyCode::Char(c @ ('y' | 'n')) if !roster_page && self.open_folder_trust().is_some() => {

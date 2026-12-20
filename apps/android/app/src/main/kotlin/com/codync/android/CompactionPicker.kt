@@ -36,13 +36,14 @@ import com.kyant.shapes.Capsule
  * only its [switches] shown), the [bot] for its sizes, and [select]; the bot's cache switches ([switches], [toggle]).
  */
 internal class CompactionControl(val choice: Compaction?, val bot: Bot?, val switches: List<CacheSwitch> = emptyList(),
-    val toggle: (CacheSetting, Boolean) -> Unit = { _, _ -> }, val select: (Compaction) -> Unit)
+    val toggle: (CacheSetting, Boolean) -> Unit = { _, _ -> }, val agent: String = "", val select: (Compaction) -> Unit)
 
-/** A bot's own summarizing menu from its [draft]: none where Codync doesn't summarize it and it has no cache switch. */
-internal fun compactionControl(draft: BotDraft, bot: Bot?, change: (BotDraft) -> Unit): CompactionControl? {
+/** A bot's own summarizing menu from its [draft]: none where Codync doesn't summarize it and it has no cache switch.
+ *  [agent]: the bot's agent's name, which Compact while idle's row says it runs the own command of. */
+internal fun compactionControl(draft: BotDraft, bot: Bot?, agent: String, change: (BotDraft) -> Unit): CompactionControl? {
     val switches = draft.cacheSwitches(bot)
     if (draft.compaction == null && switches.isEmpty()) return null
-    return CompactionControl(draft.compaction, bot, switches, { setting, on -> change(draft.withCacheSetting(setting, on)) }) {
+    return CompactionControl(draft.compaction, bot, switches, { setting, on -> change(draft.withCacheSetting(setting, on)) }, agent) {
         change(draft.copy(compaction = it))
     }
 }
@@ -91,7 +92,7 @@ private fun compactionRows(control: CompactionControl, tokens: CompactionTokens?
     val header = MenuItem("Summarize long chats", detail = EXPLANATION.takeIf { choice != null }, enabled = false)
     val rows = listOf(header) + choice?.let { thresholdRows(it, tokens, control.select, custom) }.orEmpty()
     return rows + control.switches.mapIndexed { index, switch ->
-        MenuItem(switch.setting.title, selected = switch.on, divider = index == 0, enabled = !switch.fromAgent, detail = switch.detail) {
+        MenuItem(switch.setting.title, selected = switch.on, divider = index == 0, enabled = !switch.fromAgent, detail = switch.detail(control.agent)) {
             control.toggle(switch.setting, !switch.on)
         }
     }

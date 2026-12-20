@@ -103,8 +103,13 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
                     || crate::chat::work::reporting_to(&hub.store, &cfg.id, &entry.bot_id)) =>
         {
             lifetime.start();
-            let request =
-                BotRequest { lead: String::new(), member: cfg.id, conversation: entry.bot_id.clone(), lifetime };
+            let request = BotRequest {
+                lead: String::new(),
+                member: cfg.id,
+                conversation: entry.bot_id.clone(),
+                asked_at: entry.created_at,
+                lifetime,
+            };
             hub.team.push(request, true);
         }
         Ok(_) if !started && local.is_some_and(|row| !row.sends()) => lifetime.end(&End::Failed(CLOSED), "failed"),

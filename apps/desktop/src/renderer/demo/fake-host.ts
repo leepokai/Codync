@@ -290,6 +290,24 @@ export class FakeHost {
         this.add({ botId: id, kind: 'notice', data: { text: 'New session', newSession: true } })
         return {}
       }
+      // The demo's network (`demo/network.ts`): mac-mini lets the bot work in a folder, build-box is away.
+      case 'botComputers':
+        return {
+          inNetwork: true,
+          computers: [
+            {
+              computer: 'mac-mini', computerId: 'demo-mac-mini', network: 'home', online: true, reach: 'ready',
+              allowed: { files: true, shell: true, screen: false, folders: ['/Users/demo/projects/site'] },
+              pending: null, computerUse: true, os: 'macos', version: '2.65.0', answeredAt: Date.now(),
+              jobs: [{ job: 'demo-job', command: 'npm run dev', cwd: '/Users/demo/projects/site', running: true, started: Date.now() - 7_200_000 }],
+            },
+            {
+              computer: 'build-box', computerId: 'demo-build-box', network: 'home', online: false, reach: 'away',
+              allowed: null, pending: null, computerUse: false, os: 'linux', version: '2.65.0',
+              answeredAt: Date.now() - 3_600_000, jobs: null,
+            },
+          ],
+        }
       // The demo's bots keep no folder versions: only the chat goes back.
       case 'rewindPoint':
         return { folder: false }

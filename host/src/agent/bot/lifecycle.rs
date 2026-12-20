@@ -9,7 +9,7 @@
 use super::Actor;
 use super::background_work::{background_work, what_holds};
 use crate::analytics::{IdleStop, IdleTimer, Retired};
-use codync_mem::compaction::CacheLife;
+use codync_mem::cache_ttl::CacheTtl;
 use serde_json::json;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -55,14 +55,15 @@ fn test_idle() -> Option<Duration> {
     *SET
 }
 
-/// How long an agent waits unused before it stops: a bot's own (`main`) by its prompt cache (`life`, when known), a
-/// thread's as before, since its task's end already stops it.
-fn idle_stop(main: bool, resume_reads_cache: bool, life: Option<CacheLife>) -> IdleStop {
+/// How long an agent waits unused before it stops: a bot's own (`main`) by its prompt cache's lower bound (`life`,
+/// where it is exact or learned from turns: a provider's guess never holds a process), a thread's as before, since its
+/// task's end already stops it.
+fn idle_stop(main: bool, resume_reads_cache: bool, life: Option<CacheTtl>) -> IdleStop {
     let (timer, after) = match (main, resume_reads_cache, life) {
         (false, ..) | (true, false, None) => (IdleTimer::Fixed, fixed_idle()),
         (true, true, _) => (IdleTimer::ResumeWarm, RESUME_WARM),
         (true, false, Some(life)) => {
-            (IdleTimer::CacheLife, Duration::from_millis(u64::try_from(life.ms()).unwrap_or(0)) + PAST_CACHE)
+            (IdleTimer::CacheLife, Duration::from_millis(u64::try_from(life.warm_for).unwrap_or(0)) + PAST_CACHE)
         }
     };
     IdleStop { timer, after }
@@ -116,7 +117,8 @@ fn plan(
 impl Actor {
     /// How long this bot's agent waits unused before it stops ([`idle_stop`]).
     fn idle_stop(&self) -> IdleStop {
-        idle_stop(!self.cfg.is_thread(), self.adapter().resume_reads_cache(), self.known_cache_life())
+        let ttl = Some(self.held_ttl()).filter(|t| t.known());
+        idle_stop(!self.cfg.is_thread(), self.adapter().resume_reads_cache(), ttl)
     }
 
     /// Runs on the actor's tick: at most every [`CHECK_EVERY`], and only while the bot has nothing
@@ -337,6 +339,7 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codync_mem::cache_ttl::Source;
 
     #[test]
     fn idle_sessions_close_one_by_one_and_an_idle_agent_stops() {
@@ -370,19 +373,17 @@ mod tests {
         let wait = |main, warm, life| idle_stop(main, warm, life);
         let mins = |m| Duration::from_mins(m);
         let fixed = IdleStop { timer: IdleTimer::Fixed, after: IDLE };
+        let hour = Some(CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage));
+        assert_eq!(wait(true, false, hour), IdleStop { timer: IdleTimer::CacheLife, after: mins(65) });
         assert_eq!(
-            wait(true, false, Some(CacheLife::OneHour)),
-            IdleStop { timer: IdleTimer::CacheLife, after: mins(65) }
-        );
-        assert_eq!(
-            wait(true, false, Some(CacheLife::FiveMinutes)),
+            wait(true, false, Some(CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Usage))),
             IdleStop { timer: IdleTimer::CacheLife, after: mins(10) }
         );
         assert_eq!(wait(true, false, None), fixed, "an unknown cache life keeps 30 minutes");
         let warm = IdleStop { timer: IdleTimer::ResumeWarm, after: mins(10) };
-        assert_eq!(wait(true, true, Some(CacheLife::OneHour)), warm, "the cache carries the next message");
+        assert_eq!(wait(true, true, hour), warm, "the cache carries the next message");
         assert_eq!(wait(true, true, None), warm);
-        assert_eq!(wait(false, true, Some(CacheLife::OneHour)), fixed, "threads keep theirs");
+        assert_eq!(wait(false, true, hour), fixed, "threads keep theirs");
     }
 
     #[test]

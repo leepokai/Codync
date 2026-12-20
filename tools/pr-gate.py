@@ -242,8 +242,8 @@ def credit_pause(now):
                 continue
             if "greptile_confidence_score:" in c["body"] or c["body"].startswith(OUTSIDE):
                 return None
-            if CREDIT_PAUSE.match(c["body"]) and c["created_at"] >= since:
-                pause = pause or c
+            if not pause and c["created_at"] >= since and CREDIT_PAUSE.match(c["body"]):
+                pause = c
         if len(comments) < 100:
             return pause
         page += 1
@@ -263,25 +263,25 @@ def writer(login):
 
 
 def unanswered(comments, threads, since):
-    """Our `@greptileai review` comments for the head, oldest first, that Greptile has answered with nothing: no comment
-    or edit on this pull request and no thread reply after them. Only those of people who can write count."""
+    """Our oldest `@greptileai review` comment for the head that Greptile has answered with nothing: no comment or edit
+    on this pull request and no thread reply after it; else None. Only one of someone who can write counts."""
     if not since:
-        return []
+        return None
     heard = [c["updated_at"] for c in comments if c["user"]["login"] == GREPTILE]
     heard += [c["createdAt"] for t in threads for c in t["comments"]["nodes"]
               if bot((c["author"] or {}).get("login")) == bot(GREPTILE)]
-    return [c for c in comments if c["created_at"] > since and not any(h >= c["created_at"] for h in heard)
-            and ASK.match(c["body"]) and c["author_association"] in ("OWNER", "MEMBER", "COLLABORATOR")
-            and writer(c["user"]["login"])]
+    return next((c for c in comments if c["created_at"] > since and not any(h >= c["created_at"] for h in heard)
+                 and ASK.match(c["body"]) and c["author_association"] in ("OWNER", "MEMBER", "COLLABORATOR")
+                 and writer(c["user"]["login"])), None)
 
 
 def out_of_credits(comments, threads, since, now):
     """Why Greptile counts as out of credits, or None: its own notice, else an ask left unanswered for ASK_WAIT."""
     if pause := credit_pause(now):
         return {"reason": "credits_used_up", "url": pause["html_url"], "since": pause["created_at"]}
-    for c in unanswered(comments, threads, since)[:1]:
-        if (now - datetime.datetime.fromisoformat(c["created_at"].replace("Z", "+00:00"))).total_seconds() >= ASK_WAIT:
-            return {"reason": "no_answer", "url": c["html_url"], "since": c["created_at"]}
+    ask = unanswered(comments, threads, since)
+    if ask and (now - datetime.datetime.fromisoformat(ask["created_at"].replace("Z", "+00:00"))).total_seconds() >= ASK_WAIT:
+        return {"reason": "no_answer", "url": ask["html_url"], "since": ask["created_at"]}
     return None
 
 
@@ -522,7 +522,8 @@ def decide(s):
     # Runs approved by this call haven't started yet, whatever the rollup says.
     if s["approved"]:
         return False, False
-    ci_done = finished(s) and s["ci"] == "pass" and not s["missing"] and s["mergeable"] == "MERGEABLE"
+    checks_in = finished(s)
+    ci_done = checks_in and s["ci"] == "pass" and not s["missing"] and s["mergeable"] == "MERGEABLE"
     g = s["greptile"]
     # Out of credits, its report won't come: waited for no longer, also where the score stays required. A score for this
     # head always decides, however it came.
@@ -531,7 +532,7 @@ def decide(s):
     reviews_in = (reported and not s["codex_pending"]) or s["waited_out"]
     ready = (ci_done and reviews_in and passes and not s["unhandled"]
              and (s["proven"] or not s["require_proven"]))
-    return ready, reviews_in and ((ci_done and reported) or (finished(s) and s["ci"] == "fail"))
+    return ready, reviews_in and ((ci_done and reported) or (checks_in and s["ci"] == "fail"))
 
 
 def exit_code(s):

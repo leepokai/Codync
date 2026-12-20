@@ -16,6 +16,7 @@ pub(super) fn routine() -> Routine {
         last_error: None,
         progress: None,
         folder: None,
+        setup_wait: None,
     }
 }
 /// An in-memory store and `Routines` holding `routine()`.

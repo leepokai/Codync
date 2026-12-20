@@ -174,3 +174,42 @@ async fn a_session_cut_short_by_the_time_limit_is_not_left_open() {
     assert_eq!(retried["status"], "succeeded", "{retried}");
     assert_eq!(agent_events(&host, &bot, "late"), 0, "the agent opened a session the host never learned of");
 }
+
+/// The routine `id` as the listing shows it.
+async fn listed(host: &Host, bot: &str, id: &str) -> Value {
+    let listing = host.call("routines", json!({"botId": bot})).await;
+    listing["routines"].as_array().expect("routines is a list").iter().find(|r| r["id"] == id).cloned().expect("listed")
+}
+
+/// A run whose agent needs a sign-in can't do better a minute later: it isn't tried again, its routine waits for the
+/// agent and says so once, and a turn of that agent that goes through (the user signed in) lets it run again.
+#[tokio::test]
+async fn a_run_whose_agent_needs_a_sign_in_waits_for_it_instead_of_retrying() {
+    let host = Host::start().await;
+    let (bot, id) = routine(&host, "signed-out", "", "SIGNED_OUT", 30).await;
+    deliver(&host, &bot, &id, "payload").await;
+    let failed = run(&host, &bot, &id, "failed").await;
+    assert!(failed["retryAt"].is_null(), "not tried again on its own: {failed}");
+    let listing = host.call("routines", json!({"botId": bot})).await;
+    assert!(!listing["runs"].as_array().unwrap().iter().any(|r| r["status"] == "pending"), "no automatic retry");
+    let routine = listed(&host, &bot, &id).await;
+    assert_eq!(
+        (&routine["needsSetup"]["agent"], &routine["needsSetup"]["setup"]),
+        (&json!("custom"), &json!("sign_in"))
+    );
+    assert!(routine["nextRunAt"].is_null(), "{routine}");
+    let notice = outcome(&host, &bot, failed["id"].as_str().unwrap()).await;
+    assert!(
+        notice["text"].as_str().unwrap().starts_with("Routine paused: Custom command needs you to sign in"),
+        "{notice}"
+    );
+    assert_eq!(notice["style"], "error");
+
+    // Signed in: the bot's next turn goes through, and the routine runs again.
+    std::fs::write(host.workspace(&bot).join("signed-in"), "").expect("sign the agent in");
+    host.reply(&bot, "hello").await;
+    common::eventually("the routine stops waiting", Duration::from_secs(10), async || {
+        listed(&host, &bot, &id).await["needsSetup"].is_null()
+    })
+    .await;
+}

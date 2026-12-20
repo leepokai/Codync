@@ -631,6 +631,7 @@ impl Actor {
         };
         match (&done, stop_reason.as_str()) {
             (Err(e), _) if !self.stop_requested => {
+                self.note_routine_setup(e);
                 let tail = self.exit_tail.take().filter(|t| !t.is_empty());
                 if !self.invite_folder_trust(e) && !self.invite_sign_in(e) {
                     let detail = tail.map(|t| format!("\n\n{}", acp::truncate(&t, 1200))).unwrap_or_default();

@@ -1,0 +1,301 @@
+//! A routine whose agent needs the user (a sign-in, an install) waits for it. Running it again can't help until
+//! the user acts, so its run isn't retried on its own, its scheduled fires are skipped (one goes through a day, to
+//! notice a sign-in done outside Codync), and the user is told once. It runs again as soon as its agent works: a
+//! sign-in finished in Codync, any turn of that agent that went through, the bot moved to another agent, or the user
+//! running, switching or saving the routine.
+use super::{Hub, LockExt, Routine, Routines, State, Status, cancel_run, now_ms};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+/// How long a waiting routine skips its scheduled fires before letting one through to look again.
+pub const PROBE_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// What the user has to do before the agent can run.
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Setup {
+    SignIn,
+    Install,
+}
+
+impl Setup {
+    /// `error` stopped the agent until the user acts (`fallback::reason::needs_setup`): which of the two.
+    pub fn of(error: &anyhow::Error) -> Option<Self> {
+        if !crate::agent::fallback::reason::needs_setup(error) {
+            return None;
+        }
+        let missing = error
+            .downcast_ref::<codync_agent::acp::Failure>()
+            .is_some_and(|f| f.kind == codync_agent::acp::FailureKind::NotSetUp);
+        Some(if missing { Self::Install } else { Self::SignIn })
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::SignIn => "sign_in",
+            Self::Install => "install",
+        }
+    }
+}
+
+/// The agent a run's turn needed set up.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Need {
+    pub agent: String,
+    pub setup: Setup,
+}
+
+/// A routine waiting for its agent.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Wait {
+    pub agent: String,
+    pub setup: Setup,
+    pub since: i64,
+    /// When a scheduled fire last went through to look again.
+    #[serde(default)]
+    pub probed_at: Option<i64>,
+    /// Scheduled fires skipped meanwhile.
+    #[serde(default)]
+    pub skipped: u32,
+}
+
+/// Why a waiting routine runs again (`routine_setup_resumed`'s `via`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Via {
+    /// A sign-in finished in Codync.
+    SignedIn,
+    /// A turn of its agent went through.
+    Answered,
+    /// The user ran, switched or saved it.
+    User,
+    /// Its bot no longer runs that agent.
+    AgentChanged,
+}
+
+impl Via {
+    fn name(self) -> &'static str {
+        match self {
+            Self::SignedIn => "signed_in",
+            Self::Answered => "answered",
+            Self::User => "user",
+            Self::AgentChanged => "agent_changed",
+        }
+    }
+}
+
+/// A routine that stopped waiting, for its analytics event.
+pub struct Resumed {
+    pub(super) wait: Wait,
+    pub(super) via: Via,
+}
+
+/// What the wire says of a waiting routine: `needsSetup` on the routine.
+pub(super) fn public(wait: Option<&Wait>) -> serde_json::Value {
+    wait.map_or(serde_json::Value::Null, |w| {
+        json!({"agent": w.agent, "name": crate::agent::fallback::name(&w.agent), "setup": w.setup, "since": w.since})
+    })
+}
+
+/// The failed run at `failed` needed `need`: its routine waits for the agent, and its scheduled work still queued
+/// leaves. Whether the routine started waiting just now (else a fire let through to look again failed the same way).
+pub(super) fn wait(s: &mut State, failed: usize, need: &Need, now: i64) -> bool {
+    let routine_id = s.runs[failed].routine_id.clone();
+    let Some(routine) = s.routines.iter_mut().find(|r| r.id == routine_id && !r.deleted) else { return false };
+    let newly = match &mut routine.setup_wait {
+        Some(wait) if wait.agent == need.agent => {
+            wait.setup = need.setup;
+            false
+        }
+        _ => {
+            routine.setup_wait =
+                Some(Wait { agent: need.agent.clone(), setup: need.setup, since: now, probed_at: None, skipped: 0 });
+            true
+        }
+    };
+    for run in s.runs.iter_mut().filter(|r| {
+        r.routine_id == routine_id
+            && r.status == Status::Pending
+            && r.delivery_id.is_none()
+            && r.event["source"] != "test"
+    }) {
+        cancel_run(run);
+    }
+    newly
+}
+
+/// A scheduled fire of `routine` came: whether it runs. A waiting routine skips it, except once a day.
+pub(super) fn lets_fire(routine: &mut Routine, now: i64) -> bool {
+    let Some(wait) = &mut routine.setup_wait else { return true };
+    if now - wait.probed_at.unwrap_or(wait.since) >= PROBE_EVERY_MS {
+        wait.probed_at = Some(now);
+        return true;
+    }
+    wait.skipped += 1;
+    false
+}
+
+/// The notice a run that left its routine waiting posts, and its alert.
+pub(super) fn notice(need: &Need) -> String {
+    let name = crate::agent::fallback::name(&need.agent);
+    let what = match need.setup {
+        Setup::SignIn => format!("{name} needs you to sign in"),
+        Setup::Install => format!("{name} isn't installed on this computer"),
+    };
+    format!("Routine paused: {what}. It runs again once {name} works.")
+}
+
+impl Routines {
+    /// Run `run`'s turn failed because its agent needs `need`: the run's end reads it (`complete`).
+    pub fn needs_setup(&self, store: &crate::store::Store, run: &str, need: Need) {
+        let noted = self.change(store, |s| {
+            if let Some(r) = s.runs.iter_mut().find(|r| r.id == run && r.status.active()) {
+                r.setup = Some(need);
+            }
+            Ok(())
+        });
+        if let Err(error) = noted {
+            tracing::warn!(run, error = format!("{error:#}"), "couldn't note that a run's agent needs setup");
+        }
+    }
+
+    /// Agent `agent` works now (`via`): routines waiting for it run again from their next fire.
+    pub fn agent_ready(&self, store: &crate::store::Store, agent: &str, via: Via) {
+        self.stop_waiting(store, via, |r| r.setup_wait.as_ref().is_some_and(|w| w.agent == agent));
+    }
+
+    /// Ends the waits of the routines `matches` picks.
+    pub(super) fn stop_waiting(&self, store: &crate::store::Store, via: Via, matches: impl Fn(&Routine) -> bool) {
+        if !self.state.locked().routines.iter().any(|r| r.setup_wait.is_some() && matches(r)) {
+            return;
+        }
+        let ended = self.change(store, |s| Ok(resume(&mut s.routines, via, |r| matches(r))));
+        match ended {
+            Ok(ended) => self.resumed.locked().extend(ended),
+            Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't resume routines waiting for setup"),
+        }
+    }
+
+    /// Waiting routines whose bot runs none of the agent they wait for any more run again. Looked at once a minute.
+    pub(super) fn check_agents(&self, hub: &Hub, now: i64) {
+        let last = self.agents_checked_at.load(std::sync::atomic::Ordering::Relaxed);
+        if now - last < 60_000 {
+            return;
+        }
+        self.agents_checked_at.store(now, std::sync::atomic::Ordering::Relaxed);
+        let waiting: Vec<(String, String)> = self
+            .state
+            .locked()
+            .routines
+            .iter()
+            .filter_map(|r| r.setup_wait.as_ref().map(|w| (r.bot_id.clone(), w.agent.clone())))
+            .collect();
+        for (bot, agent) in waiting {
+            let runs_it =
+                hub.store.bot(&bot).ok().flatten().is_some_and(|b| {
+                    b.config.backend == agent || b.config.fallbacks.iter().any(|f| f.backend == agent)
+                });
+            if !runs_it {
+                self.stop_waiting(&hub.store, Via::AgentChanged, |r| {
+                    r.bot_id == bot && r.setup_wait.as_ref().is_some_and(|w| w.agent == agent)
+                });
+            }
+        }
+    }
+
+    /// Reports the waits that ended since the last call.
+    pub(super) fn report_resumed(&self, hub: &Hub) {
+        let ended = std::mem::take(&mut *self.resumed.locked());
+        for Resumed { wait, via } in ended {
+            let hours = (now_ms() - wait.since) / 3_600_000;
+            let p = json!({"agent": wait.agent, "setup": wait.setup.name(), "via": via.name(), "hours": hours,
+                "skipped": wait.skipped});
+            crate::analytics::capture(
+                hub,
+                crate::analytics::Event::RoutineSetupResumed,
+                p.as_object().cloned().unwrap_or_default(),
+            );
+        }
+    }
+}
+
+/// Reports a run that left its routine waiting (`probe`: a fire let through to look again, which failed the same).
+pub(super) fn report_wait(hub: &Hub, need: &Need, probe: bool, attempt: u32) {
+    let p = json!({"agent": need.agent, "setup": need.setup.name(), "probe": probe, "attempt": attempt});
+    crate::analytics::capture(
+        hub,
+        crate::analytics::Event::RoutineWaitingForSetup,
+        p.as_object().cloned().unwrap_or_default(),
+    );
+}
+
+/// Ends the waits of `routines` that `matches` picks.
+pub(super) fn resume(routines: &mut [Routine], via: Via, matches: impl Fn(&Routine) -> bool) -> Vec<Resumed> {
+    let mut ended = Vec::new();
+    for routine in routines.iter_mut().filter(|r| matches(r)) {
+        if let Some(wait) = routine.setup_wait.take() {
+            ended.push(Resumed { wait, via });
+        }
+    }
+    ended
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{new_run, tests::routine};
+    use super::*;
+
+    fn need() -> Need {
+        Need { agent: "claude".into(), setup: Setup::SignIn }
+    }
+
+    fn failed_with_queued_fire() -> State {
+        let r = routine();
+        let mut failed = new_run(&r, json!({"source": "schedule"}), None);
+        failed.status = Status::Failed;
+        let queued = new_run(&r, json!({"source": "schedule"}), None);
+        let delivery = new_run(&r, json!({"source": "webhook"}), Some("d1".into()));
+        State { routines: vec![r], runs: vec![failed, queued, delivery], follow_ups: Vec::new() }
+    }
+
+    #[test]
+    fn a_routine_waits_once_and_its_queued_fires_leave_but_a_delivery_stays() {
+        let mut s = failed_with_queued_fire();
+        assert!(wait(&mut s, 0, &need(), 1_000), "it starts waiting");
+        assert!(s.runs[1].status == Status::Cancelled, "the queued fire leaves");
+        assert!(s.runs[2].status == Status::Pending, "a webhook delivery still runs its own event");
+        assert!(!wait(&mut s, 0, &need(), 2_000), "failing the same way again says nothing new");
+        assert_eq!(s.routines[0].setup_wait.as_ref().map(|w| w.since), Some(1_000));
+    }
+
+    #[test]
+    fn a_waiting_routine_skips_its_fires_but_one_a_day() {
+        let mut s = failed_with_queued_fire();
+        wait(&mut s, 0, &need(), 0);
+        let r = &mut s.routines[0];
+        assert!(!lets_fire(r, 60_000));
+        assert!(!lets_fire(r, PROBE_EVERY_MS - 1));
+        assert!(lets_fire(r, PROBE_EVERY_MS), "a day on, one looks again");
+        assert!(!lets_fire(r, PROBE_EVERY_MS + 60_000), "and the day counts from there");
+        assert_eq!(r.setup_wait.as_ref().map(|w| w.skipped), Some(3));
+        let ended =
+            resume(&mut s.routines, Via::Answered, |r| r.setup_wait.as_ref().is_some_and(|w| w.agent == "claude"));
+        assert_eq!(ended.len(), 1);
+        assert!(lets_fire(&mut s.routines[0], PROBE_EVERY_MS + 120_000), "running again, every fire goes");
+    }
+
+    #[test]
+    fn a_sign_in_and_a_missing_agent_read_apart() {
+        use codync_agent::acp::{Failure, FailureKind, RpcError};
+        let signed_out: anyhow::Error =
+            RpcError { code: codync_agent::acp::AUTH_REQUIRED, message: "x".into(), kind: None }.into();
+        assert_eq!(Setup::of(&signed_out), Some(Setup::SignIn));
+        assert_eq!(Setup::of(&Failure::error(FailureKind::NotSetUp, "Codex isn't set up")), Some(Setup::Install));
+        assert_eq!(Setup::of(&Failure::error(FailureKind::Exited, "agent process exited")), None);
+        assert_eq!(
+            notice(&need()),
+            "Routine paused: Claude Code needs you to sign in. It runs again once Claude Code works."
+        );
+    }
+}

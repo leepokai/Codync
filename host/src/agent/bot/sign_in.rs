@@ -99,6 +99,16 @@ impl Actor {
         true
     }
 
+    /// A routine run's turn failed with `e` because its agent needs the user (a sign-in, an install): its routine
+    /// waits for that agent instead of trying again (`routines::setup`).
+    pub(super) fn note_routine_setup(&self, e: &anyhow::Error) {
+        let crate::chat::work::Source::Routine { run, .. } = &self.task_source else { return };
+        if let Some(setup) = crate::routines::setup::Setup::of(e) {
+            let need = crate::routines::setup::Need { agent: self.cfg.backend.clone(), setup };
+            self.hub.routines.needs_setup(&self.hub.store, run, need);
+        }
+    }
+
     /// After a thread's turn ended (its runtime reads `held.needs()`): a task that waits for a sign-in needs the
     /// user, who is told so in its bot's chat.
     pub(super) fn wait_for_sign_in(&self, held: Option<&Held>) {

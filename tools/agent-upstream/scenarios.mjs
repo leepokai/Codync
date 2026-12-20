@@ -6,7 +6,7 @@
 // `agents` limits a scenario to the agents it applies to (by backend); without it every agent runs it, and an agent
 // known not to pass it says so in accepted.json (`known`). They run in SCENARIOS' order.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, LOCKED, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed } from "./driver.mjs";
@@ -711,8 +711,12 @@ const ownTurn = {
   },
 };
 
-// The woken bot's folder: Claude Code names a session `<folder>-<two hex digits>`, so its name is like no other bot's.
-const WOKEN_FOLDER = "codync-woken";
+/** The session in a `ListAgents` answer that started last, as `<name> [<id>]`: each row reads `<name> [<id>]  ·  …  ·
+ * started <n>s ago`, and two sessions can have one name, which Claude Code then refuses (an id alone is no name). */
+function newestPeer(listing) {
+  const rows = [...listing.slice(listing.indexOf("Peer sessions")).matchAll(/^\s*(\S+ \[\w+\]).*started (\d+)s ago/gmu)];
+  return rows.sort((a, b) => a[2] - b[2])[0]?.[1];
+}
 
 /** Two bots allowed Claude Code's own session messaging: the turn one's `SendMessage` wakes in the other shows there. */
 const peer = {
@@ -727,7 +731,7 @@ const peer = {
     const loaded = has(request, "ListAgents") && has(request, "SendMessage");
     if (!loaded && !results.length) return toolCall(request, /^ToolSearch$/u, { query: "select:ListAgents,SendMessage" });
     if (!listing && results.length < 2) return toolCall(request, /^ListAgents$/u, {});
-    const to = listing?.match(new RegExp(`^\\s*(${WOKEN_FOLDER}\\S*) \\[`, "mu"))?.[1];
+    const to = listing && newestPeer(listing);
     if (!to || results.at(-1) !== listing) return { content: `sent: ${JSON.stringify(results)}`.slice(0, 2000) };
     const schema = request.tools.find((x) => x.function.name === "SendMessage")?.function.parameters;
     return toolCall(request, /^SendMessage$/u, { to, message: `${mark}-WOKEN: wake up`, ...("summary" in (schema?.properties ?? {}) ? { summary: "wake up" } : {}) });
@@ -735,9 +739,7 @@ const peer = {
   async run(t, mark) {
     const sender = await t.bot({ agentMessaging: true });
     completed(await t.send(sender.id, `${mark}-FIRST: hello`).done);
-    const cwd = path.join(t.home, WOKEN_FOLDER);
-    mkdirSync(cwd, { recursive: true });
-    const woken = await t.bot({ agentMessaging: true, cwd });
+    const woken = await t.bot({ agentMessaging: true });
     completed(await t.send(woken.id, `${mark}-FIRST: hello`).done);
     const approving = t.answerCards(sender.id, "allow_once");
     const answer = await t.send(sender.id, `${mark}: message the other session`).done;

@@ -1,20 +1,50 @@
-//! A bot's Computer page: the computer's name and connection, then Use the computer and what the
-//! computer can do for bots and for people viewing it, and why not (shown only when it reports a screen).
+//! A bot's Computer page: the computer's name and connection, Use the computer and what the computer can do for bots and
+//! for people viewing it, and why not (shown only when it reports a screen), who uses it now, then Other computers
+//! (`other_computers_view`).
 
-use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, rput, theme};
-use crate::tui::l10n::tr;
-use crate::tui::manage::Page;
+use super::other_computers_view::{self, Shown};
+use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, row, rput, theme, u, window};
+use crate::tui::l10n::{fill, tr};
+use crate::tui::manage::{ComputerLine, ComputerPage, Page};
 use crate::tui::md::truncate;
 use crate::tui::view::computer_access;
 
-pub fn draw(buf: &mut Buffer, area: Rect, app: &App, bot: &str) {
+pub fn draw(buf: &mut Buffer, area: Rect, app: &App, page: &ComputerPage) {
     let t = theme();
-    let r = centered(area, 90, 28);
-    let title = name_of(app, bot);
+    let r = centered(area, 90, 32);
+    let title = name_of(app, &page.bot);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Computer);
+    let mut rows = own_rows(app, &page.bot);
+    rows.extend(other_computers_view::rows(app, page));
+    let lines = page.lines();
+    let picked = rows.iter().position(|r| r.line.is_some_and(|l| lines.get(page.cursor) == Some(&l))).unwrap_or(0);
+    let h = usize::from(inner.height.saturating_sub(3));
+    let width = usize::from(inner.width);
+    for (y, shown) in (inner.y..).zip(rows.iter().skip(window(picked, h)).take(h)) {
+        let base = if shown.line.is_some() {
+            row(buf, inner, y, shown.line == lines.get(page.cursor).copied())
+        } else {
+            t.panel
+        };
+        let right = if shown.right.is_empty() {
+            inner.right()
+        } else {
+            rput(buf, inner.right(), y, &shown.right, shown.right_style.patch(base))
+        };
+        let room = usize::from(right.saturating_sub(inner.x + 1)).min(width);
+        put(buf, inner.x, y, u(room), &truncate(&shown.left, room), shown.style.patch(base));
+    }
+    footer(buf, inner, page.error.as_deref(), &keys(app, page));
+    if let Some(add) = &page.add {
+        other_computers_view::add_folder(buf, area, app, add);
+    }
+}
+
+/// The bot's own computer: its name and connection, then Use the computer when it has a screen.
+fn own_rows(app: &App, bot: &str) -> Vec<Shown> {
+    let t = theme();
     let host = if app.host.is_empty() { "codync" } else { &app.host };
-    put(buf, inner.x, inner.y, inner.width, host, t.bold.patch(t.panel));
     let (state, style) = if !app.online {
         ("Offline", t.amber)
     } else if app.mismatch.is_some() {
@@ -22,40 +52,68 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, bot: &str) {
     } else {
         ("Connected", t.secondary)
     };
-    rput(buf, inner.right(), inner.y, &tr(state), style.patch(t.panel));
-    if !app.screen.is_null() {
-        let y = inner.y + 2;
-        let on = app.bots.get(bot).is_some_and(|b| b.computer);
-        put(buf, inner.x, y, inner.width, &tr("Use the computer"), t.text.patch(t.panel));
-        let hint = if on || !computer_access::impossible(&app.screen) { "  u switches" } else { "" };
-        let x = rput(buf, inner.right(), y, hint, t.dim.patch(t.panel));
-        rput(buf, x, y, if on { "◉ On" } else { "○ Off" }, if on { t.text } else { t.secondary }.patch(t.panel));
-        let mut y = y + 2;
-        for (feature, title) in [("computerUse", "Computer use"), ("remoteScreen", "Remote screen")] {
-            let Some(line) = computer_access::line(&app.screen, feature) else { continue };
-            put(buf, inner.x, y, inner.width, &tr(title), t.text.patch(t.panel));
-            rput(buf, inner.right(), y, &line.value, t.secondary.patch(t.panel));
-            y += 1;
-            if let Some(why) = line.why {
-                let why = truncate(&why, usize::from(inner.width));
-                put(buf, inner.x, y, inner.width, &why, t.secondary.patch(t.panel));
-                y += 1;
-            }
+    let mut rows = vec![Shown::line(ComputerLine::Own, host.to_owned(), t.bold).right(tr(state).into_owned(), style)];
+    if app.screen.is_null() {
+        return rows;
+    }
+    let on = app.bots.get(bot).is_some_and(|b| b.computer);
+    let (mark, mark_style) = if on { ("◉ On", t.text) } else { ("○ Off", t.secondary) };
+    rows.push(Shown::text(format!("  {}", tr("Use the computer")), t.text).right(mark.to_owned(), mark_style));
+    for (feature, title) in [("computerUse", "Computer use"), ("remoteScreen", "Remote screen")] {
+        let Some(line) = computer_access::line(&app.screen, feature) else { continue };
+        rows.push(Shown::text(format!("  {}", tr(title)), t.text).right(line.value, t.secondary));
+        if let Some(why) = line.why {
+            rows.push(Shown::text(format!("    {why}"), t.secondary));
         }
     }
-    footer(buf, inner, None, "esc close");
+    if let Some(holder) = holder(app) {
+        rows.push(Shown::text(
+            format!("  {}", fill(&tr("{name} is using the computer"), &[("name", &holder)])),
+            t.amber,
+        ));
+    }
+    rows
+}
+
+/// Use the computer can be switched: a computer that can't do it at all only lets it be turned off.
+fn switchable(app: &App, bot: &str) -> bool {
+    app.bots.get(bot).is_some_and(|b| b.computer) || !computer_access::impossible(&app.screen)
+}
+
+/// Who holds this computer's screen now: a bot here by its name, another computer's by the name the host gives it.
+fn holder(app: &App) -> Option<String> {
+    let bot = app.screen["agentBot"].as_str()?;
+    let name = app.bots.get(bot).map(|b| b.name.clone());
+    name.or_else(|| app.screen["agentName"].as_str().map(str::to_owned)).or_else(|| Some(bot.to_owned()))
+}
+
+/// The keys the picked line takes.
+fn keys(app: &App, page: &ComputerPage) -> String {
+    if page.add.is_some() {
+        return String::new();
+    }
+    let keys = match page.line() {
+        ComputerLine::Own if app.screen.is_null() => "j/k move · esc close",
+        ComputerLine::Own if switchable(app, &page.bot) => "space use the computer · j/k move · esc close",
+        ComputerLine::Own => "j/k move · esc close",
+        ComputerLine::Computer(_) => "space switch · f files · s shell · u use the computer · a add folder · esc",
+        ComputerLine::Folder(..) => "x remove folder · a add folder · j/k move · esc",
+        ComputerLine::Job(..) => "x stop · j/k move · esc",
+    };
+    let network = page.others.as_ref().is_some_and(|o| !o.in_network);
+    tr(keys).into_owned() + if network { " · n network" } else { "" }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::tui::app::{Bot, test_app};
     use serde_json::json;
 
-    fn shown(app: &App) -> String {
-        let area = Rect::new(0, 0, 100, 30);
+    pub(in crate::tui::sheets) fn shown(app: &App, page: &ComputerPage) -> String {
+        let area = Rect::new(0, 0, 100, 34);
         let mut buf = Buffer::empty(area);
-        draw(&mut buf, area, app, "b");
+        draw(&mut buf, area, app, page);
         buf.content().iter().map(ratatui::buffer::Cell::symbol).collect()
     }
 
@@ -64,7 +122,8 @@ mod tests {
         let mut app = test_app();
         app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B", "computer": true})).expect("a bot"));
         (app.host, app.online) = ("studio".into(), true);
-        let text = shown(&app);
+        let page = ComputerPage::new("b".into());
+        let text = shown(&app, &page);
         assert!(text.contains("studio") && text.contains("Connected"), "{text}");
         assert!(!text.contains("Use the computer"), "no screen reported: {text}");
 
@@ -72,12 +131,24 @@ mod tests {
             {"feature": "computerUse", "level": "partial", "reason": "asksAfterRestart"},
             {"feature": "remoteScreen", "level": "full"},
         ]});
-        let text = shown(&app);
+        let text = shown(&app, &page);
         assert!(text.contains("Use the computer") && text.contains("◉ On"), "{text}");
         assert!(text.contains("Partial") && text.contains("Asks for approval again after each restart"), "{text}");
         assert!(text.contains("Remote screen") && text.contains("Ready"), "{text}");
 
         app.online = false;
-        assert!(shown(&app).contains("Offline"));
+        assert!(shown(&app, &page).contains("Offline"));
+    }
+
+    #[tokio::test]
+    async fn another_computers_bot_using_the_screen_is_named_as_its_host_says() {
+        let mut app = test_app();
+        app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B"})).expect("a bot"));
+        app.screen =
+            json!({"platform": "linux", "computerUse": true, "agentBot": "lead@laptop", "agentName": "lead on laptop"});
+        let page = ComputerPage::new("b".into());
+        assert!(shown(&app, &page).contains("lead on laptop is using the computer"));
+        app.screen["agentBot"] = "b".into();
+        assert!(shown(&app, &page).contains("B is using the computer"), "a bot here, by its own name");
     }
 }

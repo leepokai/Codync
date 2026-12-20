@@ -210,3 +210,7 @@ button.decision-option:hover:not(:disabled),
 .request-detail {
   padding: 2px 0 6px 20px;
 }
+/* A grant request's lines, one per grant it asks for, as the host wrote them. */
+.grant-card-lines {
+  white-space: pre-line;
+}

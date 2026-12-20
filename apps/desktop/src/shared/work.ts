@@ -87,6 +87,9 @@ export interface WorkTask extends PlanFields {
   folder: string | null
   /** `folder` is the one Codync made for a thread without a bot, shown as "Own folder"; false from an older host. */
   ownFolder: boolean
+  /** A folder on another computer its thread works in (the thread itself runs here); absent for one here, and from an
+   *  older host. */
+  remote?: RemoteFolder | null
   /** Its thread takes the user's messages, as the host says: the bot's own task whose thread still exists. */
   talk: boolean
   /** The agent a thread the user started runs on, where it isn't its bot's (always without a bot). */
@@ -297,6 +300,32 @@ export type ThreadPlace = 'here' | 'worktree'
 
 /** What a thread the user starts changes from its bot's setup, for its own task (`startThread`'s `setup`): the folder
  * it works in, its model with that model's settings, and how it is approved. What it leaves out is the bot's. */
+/** A thread's folder on another computer (`startThread`'s `setup.remote`, a task's `remote`): `computer:path` to the
+ *  agent; `made` once that computer made the worktree it asked for (`place: worktree`). */
+export interface RemoteFolder {
+  computer: string
+  path: string
+  worktree?: boolean
+  made?: { path: string; cwd: string; branch: string }
+}
+
+/** Where a remote folder's thread works there, as everything names it: `vps:/srv/app`. */
+export const remoteNamed = (remote: RemoteFolder) => `${remote.computer}:${remote.made?.cwd || remote.path}`
+
+/** A task's `remote`, read defensively: none without a computer and a path. */
+export function parseRemoteFolder(raw: unknown): RemoteFolder | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.computer !== 'string' || !r.computer || typeof r.path !== 'string' || !r.path) return null
+  const made = r.made && typeof r.made === 'object' ? r.made as Record<string, unknown> : null
+  return {
+    computer: r.computer,
+    path: r.path,
+    ...(r.worktree === true ? { worktree: true } : {}),
+    ...(made && typeof made.cwd === 'string' ? { made: { path: String(made.path ?? ''), cwd: made.cwd, branch: String(made.branch ?? '') } } : {}),
+  }
+}
+
 export interface ThreadSetup {
   /** The agent: a thread without a bot names it. */
   backend?: string
@@ -309,6 +338,8 @@ export interface ThreadSetup {
   approval?: { mode: string | null }
   /** A thread opened beside a workflow to build it by talking: its workflow tools reach that one only. */
   workflow?: string
+  /** A folder on another computer it works in, in place of `cwd` (the thread still runs here, in the bot's folder). */
+  remote?: { computer: string; path: string }
 }
 
 /** A new thread without a bot once its last choice (`lastPlainThread`) is in: that choice, unless the user picked an
@@ -319,7 +350,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | 'permissions' | 'fastMode' | 'compaction' | 'card' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown; permissions?: unknown; fastMode?: unknown; compaction?: unknown; card?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'remote' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | 'permissions' | 'fastMode' | 'compaction' | 'card' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown; permissions?: unknown; fastMode?: unknown; compaction?: unknown; card?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { remote?: unknown } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -344,6 +375,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           source: t.source?.kind === 'routine' || t.source?.kind === 'request' ? { kind: t.source.kind, id: t.source.id ?? null } : null,
           folder: t.folder || null,
           ownFolder: t.ownFolder === true,
+          remote: parseRemoteFolder(t.remote),
           talk: t.talk ?? false,
           agent: typeof t.agent === 'string' ? t.agent : null,
           talkFiles: t.talkFiles ?? false,
@@ -856,14 +888,17 @@ export interface WhereLine {
 
 /** The branch when the task has a worktree of its own, else its folder with the home folder as `~` ("Own folder" for
  * the one Codync made for it). Null for a task no thread has taken. */
-export function whereLine(task: Pick<WorkTask, 'folder' | 'worktree' | 'ownFolder'>, home: string): WhereLine | null {
+export function whereLine(task: Pick<WorkTask, 'folder' | 'worktree' | 'ownFolder' | 'remote'>, home: string): WhereLine | null {
+  // On another computer: `vps:/srv/app`, never relative to this computer's home.
+  if (task.remote) return { kind: 'folder', text: remoteNamed(task.remote) }
   if (task.worktree) return { kind: 'branch', text: task.worktree.branch }
   if (task.folder && task.ownFolder) return { kind: 'own', text: 'Own folder' }
   return task.folder ? { kind: 'folder', text: homeRelative(task.folder, home) } : null
 }
 
 /** The full path the where line copies: the thread's folder, or its worktree's from a host that names no folder. */
-export const wherePath = (task: Pick<WorkTask, 'folder' | 'worktree'>): string | null => task.folder ?? (task.worktree?.path || null)
+export const wherePath = (task: Pick<WorkTask, 'folder' | 'worktree' | 'remote'>): string | null =>
+  (task.remote ? remoteNamed(task.remote) : null) ?? task.folder ?? (task.worktree?.path || null)
 
 /** `path` with the home folder as `~`, on either kind of separator; unchanged outside the home folder or without one. */
 function homeRelative(path: string, home: string): string {

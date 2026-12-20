@@ -1068,12 +1068,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_request_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_request_boundary(Access::Ask).await;
+        Box::pin(assert_request_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_request_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_request_boundary(Access::Auto).await;
+        Box::pin(assert_request_boundary(Access::Auto)).await;
     }
 
     async fn assert_reply_boundary(access: Access) {
@@ -1174,12 +1174,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_thread_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_thread_boundary(Level::Ask).await;
+        Box::pin(assert_thread_boundary(Level::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_thread_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_thread_boundary(Level::Auto).await;
+        Box::pin(assert_thread_boundary(Level::Auto)).await;
     }
 
     #[tokio::test]

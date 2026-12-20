@@ -63,6 +63,12 @@ onFlowComplete:
                 speed: 20
             - waitForAnimationToEnd
             - tapOn: "Add domain"
+            - runFlow:
+                when:
+                  platform: Android
+                commands:
+                  - tapOn: "registry.npmjs.org"
+                  - waitForAnimationToEnd
             - inputText: "registry.npmjs.org"
             # On iOS typing hides the keyboard and the next touch brings it back, lifting the prompt so that touch lands
             # outside it and closes it: Return adds there.
@@ -75,7 +81,7 @@ onFlowComplete:
                 when:
                   platform: Android
                 commands:
-                  - tapOn: "registry.npmjs.org"
+                  - hideKeyboard
                   - waitForAnimationToEnd
                   - tapOn: "Add"
             - extendedWaitUntil:
@@ -85,6 +91,12 @@ onFlowComplete:
             - takeScreenshot: bot-sandbox-network
             # One the host won't take says why, and comes back to be corrected.
             - tapOn: "Add domain"
+            - runFlow:
+                when:
+                  platform: Android
+                commands:
+                  - tapOn: "registry.npmjs.org"
+                  - waitForAnimationToEnd
             - inputText: "not a domain"
             - runFlow:
                 when:
@@ -95,7 +107,7 @@ onFlowComplete:
                 when:
                   platform: Android
                 commands:
-                  - tapOn: "not a domain"
+                  - hideKeyboard
                   - waitForAnimationToEnd
                   - tapOn: "Add"
             - extendedWaitUntil:

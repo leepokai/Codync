@@ -63,7 +63,7 @@ impl Answers {
     }
 
     /// Whether the user can be asked now.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn asks(&self) -> bool {
         self.0.locked().asking
     }

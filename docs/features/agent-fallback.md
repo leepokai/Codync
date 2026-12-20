@@ -223,8 +223,9 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   What the agents before the restart had done is not kept: the takeover summary of a resumed turn covers what happened
   since. A turn that waits to go out again (for a limit's reset or the network) is not resumed too: the write that keeps
   it also clears its running turn's row (`Inflight`), before its notice shows, so a host killed there sends it once.
-- **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it fails
-  with a reason, the next agent is asked to check what was left and report. Codync's Claude adapter puts the reason on
+- **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when a
+  thread's fails with a reason, the next agent is asked to check what was left and report; a bot's chat shows why it
+  failed and stays where it is. Codync's Claude adapter puts the reason on
   that turn's end (`error` on `async_task_state_update`, as a prompt's error answer).
 - **Sessions per agent.** `bots.session_id` is always the session of the agent the bot is on. Moving to another agent
   parks it (`kv` `fallback.session.<bot>.<agent>`) and resumes that agent's own parked session, if any. `newSession`

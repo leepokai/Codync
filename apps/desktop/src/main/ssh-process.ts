@@ -28,19 +28,19 @@ export function missingTools(): string | null {
   return process.platform === 'win32' ? 'Install OpenSSH Client in Windows Settings → Optional features, then connect again.' : 'Install OpenSSH, then connect again.'
 }
 
-let supportedKex: string | undefined
+/** What `ssh -Q kex` printed, null when it failed. */
+let supportedKex: Promise<string | null> | undefined
 
 /**
  * The `KexAlgorithms` every sign-in to a host uses (`pqKexAlgorithms`), from what `ssh -G` resolved for it; `gap` hears
  * why there are none. This computer's ssh says which it has once per run of the app, and is asked again if it didn't answer.
  */
 export async function signInKex(resolved: Resolved | null, gap: (reason: SSHKexGap) => void, ask = () => run(SSH, ['-Q', 'kex'])) {
-  if (supportedKex === undefined) {
-    const asked = await ask()
-    if (asked.status === 0) supportedKex = asked.stdout
-  }
-  const kex = pqKexAlgorithms(supportedKex ?? '', resolved?.kexAlgorithms ?? null)
-  if (kex === null) gap(supportedKex === undefined ? 'unanswered' : 'unsupported')
+  supportedKex ??= ask().then((r) => r.status === 0 ? r.stdout : null)
+  const supported = await supportedKex
+  if (supported === null) supportedKex = undefined
+  const kex = pqKexAlgorithms(supported ?? '', resolved?.kexAlgorithms ?? null)
+  if (kex === null) gap(supported === null ? 'unanswered' : 'unsupported')
   return kex
 }
 

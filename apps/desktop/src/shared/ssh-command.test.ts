@@ -187,8 +187,9 @@ test('each copy of the app clears only its own leftover tunnels', () => {
   assert.doesNotMatch(tunnel('/Users/me/.codync-dev'), new RegExp(orphanTunnelPattern('/usr/bin/ssh', '/Users/me/.codync-dev-feat-x')))
 })
 
+const sntrup = 'sntrup761x25519-sha512@openssh.com'
+
 test('the post-quantum key exchanges this ssh has go first, best first, and no other name is added', () => {
-  const sntrup = 'sntrup761x25519-sha512@openssh.com'
   // OpenSSH 9.9+, 8.9 (which puts classical X25519 first by itself) and one with neither.
   const both = `curve25519-sha256\n${sntrup}\n${PQ_KEX}\n`
   const older = `ecdh-sha2-nistp256\r\ncurve25519-sha256\r\n${sntrup}\r\n`
@@ -222,7 +223,7 @@ test('an ssh that did not say which key exchanges it has is asked again at the n
 for (const hostLines of ['', '  KexAlgorithms diffie-hellman-group14-sha1\n', '  KexAlgorithms +diffie-hellman-group14-sha1\n']) {
   test(`the PQ key exchange leads every connection with ${JSON.stringify(hostLines.trim())}`, { skip: process.platform === 'win32' }, () => {
     const ssh = spawnSync('/usr/bin/ssh', ['-Q', 'kex'], { encoding: 'utf8' })
-    const pq = [PQ_KEX, 'sntrup761x25519-sha512@openssh.com'].filter((k) => ssh.stdout.split('\n').includes(k))
+    const pq = [PQ_KEX, sntrup].filter((k) => ssh.stdout.split('\n').includes(k))
     if (pq.length === 0) return
     withConfig('auto', (config, home) => {
       const own = resolved(config, resolveArguments(profile)).get('kexalgorithms') ?? null

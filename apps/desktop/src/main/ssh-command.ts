@@ -123,8 +123,9 @@ const PQ_FIRST = [PQ_KEX, 'sntrup761x25519-sha512@openssh.com']
  * The `KexAlgorithms` to sign in with: the post-quantum key exchanges this ssh has (`supported`: what `ssh -Q kex`
  * printed; it rejects a name it doesn't know) first, then the list `ssh -G` resolved for the host. Null when it has
  * none, as Windows' built-in one. The client's order decides, and not every ssh puts them first by itself: macOS'
- * `/etc/ssh/crypto.conf` starts with classical P-256, OpenSSH 8.9 with classical X25519. A command-line option replaces the config's own list, so that list is carried in
- * whole: a key exchange the user's config enables for an older server stays. `^` only when nothing was resolved.
+ * `/etc/ssh/crypto.conf` starts with classical P-256, OpenSSH 8.9 with classical X25519. A command-line option replaces
+ * the config's own list, so that list is carried in whole: a key exchange the user's config enables for an older server
+ * stays. `^` only when nothing was resolved.
  */
 export function pqKexAlgorithms(supported: string, resolved: string | null): string | null {
   const known = new Set(supported.split(/\r?\n/).map((line) => line.trim()))

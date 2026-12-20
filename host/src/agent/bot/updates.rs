@@ -7,11 +7,13 @@ use super::tool_entry::{
 };
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
+use crate::analytics::{Citations, CitedVia};
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
 use codync_agent::events::{Event, ToolCall, Update};
+use codync_agent::native::codex::citations;
 use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -240,6 +242,9 @@ impl Actor {
     fn change_tool(&mut self, call: ToolCall) {
         self.flush_pending_limit_notice();
         self.last_chunk_unrecognized_limit = false;
+        if let Some(conn) = self.conn.as_mut() {
+            conn.sources.extend(call.sources);
+        }
         let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
         let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
         for (value, key) in [(call.title, "title"), (call.kind, "toolKind"), (call.status, "status")] {
@@ -476,6 +481,7 @@ impl Actor {
     /// group's (where the room reads it as the bot's message); a routine reads the turn's reply.
     /// `quote`: the message it answers.
     pub(super) fn send_to_user(&mut self, text: String, quote: Option<Value>) -> anyhow::Result<()> {
+        let text = self.cited(text);
         let data = crate::chat::replies::with_quote(json!({"text": text, "final": true}), quote);
         let Some(turn) = self.turn else { return self.send_between_turns(&text, data) };
         // A background result can't be told from this turn's own send (no session in the call): it may try again later.
@@ -487,6 +493,25 @@ impl Actor {
         self.record_sent(saved, text)?;
         self.set_activity("Working…");
         Ok(())
+    }
+
+    /// `text` the agent sent through a tool of Codync's, with the web citations in it as links: it comes straight from
+    /// the model, past the adapter that does this for what the agent writes.
+    pub(super) fn cited(&self, text: String) -> String {
+        if !citations::raw(&text) {
+            return text;
+        }
+        let unknown = citations::Sources::default();
+        let cited = self.conn.as_ref().map_or(&unknown, |conn| &conn.sources).cite(&text);
+        let outcome = if citations::raw(&cited.text) {
+            Citations::Raw
+        } else if cited.dropped > 0 {
+            Citations::Dropped
+        } else {
+            Citations::Linked
+        };
+        crate::analytics::message_citations(&self.hub, &self.cfg.backend, CitedVia::Sent, outcome);
+        cited.text
     }
 
     /// Saves a message the agent sent the user this turn (`send_message`, a voice note) and counts it as the turn's
@@ -606,6 +631,12 @@ impl Actor {
 
     pub(super) fn close_seg(&mut self) {
         self.flush(true);
+        if let Seg::Open { kind: SegKind::Text, buf, .. } = &self.seg
+            && citations::raw(buf)
+        {
+            tracing::warn!(bot = %self.id(), agent = %self.cfg.backend, "a reply holds the agent's own citation markers");
+            crate::analytics::message_citations(&self.hub, &self.cfg.backend, CitedVia::Written, Citations::Raw);
+        }
         self.seg = Seg::None;
     }
 }
@@ -664,5 +695,33 @@ mod tests {
             card["options"].as_array().unwrap().iter().map(|o| o["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["allow_once", "reject_once"]);
         assert_eq!(card["ceiling"], "ask");
+    }
+
+    /// What an agent sends through `send_message` comes as its model wrote it: a citation links the page a search of
+    /// the session found, or goes.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sent_messages_citations_are_links_to_the_pages_its_searches_found() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::events::Event;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-cited-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("cited", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        let marked = "One.\u{e200}cite\u{e202}turn0search0\u{e201} Two.";
+        let search = json!({"sessionUpdate": "tool_call_update", "toolCallId": "s", "status": "completed",
+            "_meta": {"codync": {"sources": {"turn0search0": "https://example.com/a"}}}});
+
+        actor.send_to_user(marked.into(), None).expect("sent");
+        actor.on_update(Event::parse(&search));
+        actor.send_to_user(marked.into(), None).expect("sent");
+        let shown = ["One. Two.", "One. ([example.com](https://example.com/a)) Two."];
+        assert_eq!(actor.sent, shown);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

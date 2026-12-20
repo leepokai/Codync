@@ -754,9 +754,10 @@ const ownTurn = {
   },
 };
 
-/** The session in a `ListAgents` answer that started last: each row reads `<name> [<id>]  ·  …  ·  started <n>s ago`. */
+/** The session in a `ListAgents` answer that started last, as `<name> [<id>]`: each row reads `<name> [<id>]  ·  …  ·
+ * started <n>s ago`, and two sessions can have one name, which Claude Code then refuses (an id alone is no name). */
 function newestPeer(listing) {
-  const rows = [...listing.slice(listing.indexOf("Peer sessions")).matchAll(/^\s*(\S+) \[\w+\].*started (\d+)s ago/gmu)];
+  const rows = [...listing.slice(listing.indexOf("Peer sessions")).matchAll(/^\s*(\S+ \[\w+\]).*started (\d+)s ago/gmu)];
   return rows.sort((a, b) => a[2] - b[2])[0]?.[1];
 }
 
@@ -840,6 +841,32 @@ const mcpApproval = {
       if (!expected.test(answer.reply ?? "")) throw new Error(`${kind}: the model heard ${answer.reply}`);
     }
     return "Codex's own approval waited on a card, allowed and refused";
+  },
+};
+
+/** Codex's models cite web pages with markers of their own, which no message shows: not the reply, streamed in pieces,
+ * nor what they send through Codync's `send_message` (`native/codex/citations.rs`, a row of codex.md). */
+const MARKED = "Fact one.\u{e200}cite\u{e202}turn968886319view0\u{e202}turn1search2\u{e201} Fact two.";
+const citations = {
+  name: "citations",
+  agents: ["codex"],
+  latency: { latency: 100, chunkSize: 5 },
+  model: (request, { mark, after }) => {
+    if (!mark.endsWith("-SENT")) return { content: MARKED };
+    return toolResult(after) ? { content: "sent" } : mcpCall(request, "chat", "send_message", { text: MARKED });
+  },
+  async run(t, mark) {
+    for (const how of ["WRITTEN", "SENT"]) {
+      const bot = await t.bot();
+      const approving = t.answerCards(bot.id, "allow_once");
+      const answer = await t.send(bot.id, `${mark}-${how}: cite`).done;
+      approving.stop();
+      const entries = await t.history(bot.id);
+      completed(answer, entries);
+      const shown = entries.filter((e) => e.kind === "agent" && e.data.final).map((e) => e.data.text);
+      if (shown.length !== 1 || shown[0] !== "Fact one. Fact two.") throw new Error(`${how}: the chat shows ${JSON.stringify(shown)}`);
+    }
+    return "no marker in a reply or a sent message";
   },
 };
 
@@ -993,6 +1020,7 @@ export const SCENARIOS = [
   ownTurn,
   peer,
   commands,
+  citations,
   skill,
   usage,
   resume,

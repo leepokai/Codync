@@ -68,8 +68,15 @@ fn tool_call(kind: &str, call: &ToolCall) -> Value {
             claude.insert("toolResponse".into(), response.into());
         }
     }
+    let mut meta = Map::new();
     if !claude.is_empty() {
-        u.insert("_meta".into(), json!({"claudeCode": claude}));
+        meta.insert("claudeCode".into(), claude.into());
+    }
+    if !call.sources.is_empty() {
+        meta.insert("codync".into(), json!({"sources": call.sources.to_value()}));
+    }
+    if !meta.is_empty() {
+        u.insert("_meta".into(), meta.into());
     }
     u.into()
 }

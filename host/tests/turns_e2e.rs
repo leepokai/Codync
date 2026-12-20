@@ -537,6 +537,28 @@ async fn a_bot_never_works_in_a_mode_its_agent_refused_to_switch_to() {
 }
 
 #[tokio::test]
+async fn a_tool_call_sent_again_while_it_runs_keeps_its_one_card() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Repeats", "tests/fixtures/repeated_tool_call_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "run it twice"})).await;
+    host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["text"] == "done").await;
+    let cards: Vec<Value> = host.entries(&bot).await.into_iter().filter(|e| e["kind"] == "tool").collect();
+    let shown: Vec<_> =
+        cards.iter().map(|e| (&e["data"]["title"], &e["data"]["status"], &e["data"]["output"])).collect();
+    // The call sent twice is one card; the id used again once that call had ended is another call.
+    assert_eq!(
+        shown,
+        [
+            (&json!("printf beta"), &json!("completed"), &json!("beta")),
+            (&json!("printf gamma"), &json!("completed"), &json!("")),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_session_that_ended_in_the_agent_is_closed_and_loaded_again() {
     if common::python_missing() {
         return;

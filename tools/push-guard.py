@@ -5,11 +5,12 @@ reviewer or a check on the head GitHub has (tools/pr-gate.py exit 2), so the fix
 python3 tools/push-guard.py <remote> <url> < <git's pre-push lines>
 
 Each push to a pull request's branch cancels its CI runs in progress (their `concurrency`) and starts every reviewer
-again, so fixing the first finding that comes in, then the next, reruns the whole CI each time (#1352: three runs of
-21 minutes cancelled). The batch rule (docs/guides/after-code-change.md#one-push-a-round): wait until every check and
-reviewer has reported on the head (`pr-gate.py <n> --watch` settles), fix everything, push once. A branch with no open
-pull request, a push to another repository or a deletion passes; so does a push the gate can't be read for (no `gh`,
-offline): the hook never stands in for the gate. CODYNC_PUSH_UNSETTLED=<why> pushes anyway (a conflict with dev, a CI
+again, so a fix pushed before the other checks are in throws their runs away (#1352: a fix pushed 21 minutes into
+the runs, then a docs commit a minute later, cancelled three of them). The batch rule
+(docs/guides/after-code-change.md#one-push-a-round): wait until every check and reviewer has reported on the head
+(`pr-gate.py <n> --watch` settles), fix everything, push once. A branch with no open pull request, a push to another
+repository or a deletion passes; so does a push the gate can't be read for (no `gh`, offline), or one that only waits
+on GitHub computing mergeability: the hook never stands in for the gate. CODYNC_PUSH_UNSETTLED=<why> pushes anyway (a conflict with dev, a CI
 fix the other checks don't depend on), printing the reason.
 """
 
@@ -67,6 +68,9 @@ def check(url, lines, env, find=open_pr, read=gate.state):
         if not s or gate.exit_code(s) != 2:
             continue
         waiting = gate.waiting_on(s)
+        # GitHub still computing mergeability (dev just moved) is no run or reviewer a push would cut short.
+        if waiting == "mergeable":
+            continue
         if env.get(OVERRIDE):
             notes.append(f"push-guard: pushing to #{pr} while it waits on {waiting}: {env[OVERRIDE]}")
             continue

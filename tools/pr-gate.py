@@ -688,7 +688,7 @@ def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, h
             s = {"pr": pr, "error": (e.stderr or str(e)).strip()}
         code = exit_code(s)
         left = deadline - time.monotonic()
-        if hold and code in (0, 1) and not events.heard and left > 0:
+        if hold and code in (0, 1, 6) and not events.heard and left > 0:
             # A stream that drops is no answer: wait out the rest of the hold.
             while not events.heard and (left := deadline - time.monotonic()) > 0:
                 events.wait(left)

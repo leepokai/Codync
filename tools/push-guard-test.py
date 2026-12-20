@@ -46,6 +46,8 @@ code, message = run(gate_state(2), env={"CODYNC_PUSH_UNSETTLED": "conflict with 
 assert code == 0 and "conflict with dev" in message, message
 # The final run in progress is a wait like any other: a push would cancel it.
 assert run(gate_state(2, ci="pass", running=[], deferred=["Android e2e"], labeled=True))[0] == 1
+# Only GitHub's mergeability still being computed: nothing a push would cancel.
+assert run(gate_state(2, ci="pass", running=[], greptile={"score": 5, "commit": sha, "current": True}, mergeable="UNKNOWN")) == (0, "")
 # No pull request, another repository, a deletion or a tag: nothing to guard.
 assert run(gate_state(2), pr=None) == (0, "")
 assert run(gate_state(2), url="git@github.com:someone/Codync.git") == (0, "")

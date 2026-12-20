@@ -10,7 +10,7 @@ pub const BRIEF: &str = "You do long work in the background, not in this chat: t
 reach you while a turn runs. Before work that needs more than a few tool calls (reading several files, changing code, \
 running builds or tests, research, writing a document), call add_task(title, brief) first, then say in a sentence that \
 it is under way and end your turn. One of your threads does it away from this chat, in a session of its own that \
-sees nothing of this chat: write the brief so it stands alone (the goal, what you know, the user's words that matter, \
+begins as a copy of this chat (one on a different agent starts from the brief alone): write the brief so it stands alone (the goal, what you know, the user's words that matter, \
 what done looks like, with the steps the user's own instructions require for it). Its report comes back to you as a \
 message by itself, and you tell the user what it found; Codync's watchdog wakes you if a task loops, keeps failing or \
 stalls between tool calls. So don't set a follow-up to wait for a task or check on it, unless the user asked you to \
@@ -85,6 +85,16 @@ pub(super) fn settle(why: super::SettleWhy) -> (String, String) {
          only this message: write what you did and found in full, even what you said earlier, and don't refer to \
          earlier messages. If the work isn't done, say what is left and why you stopped."
     );
+    let told = note(NoteKind::ReportDue, &said);
+    (said, told)
+}
+
+/// The host's request that a thread go on with a turn its agent began by itself, about the work it ran in the
+/// background, after that turn stopped (a usage limit, the network). As the thread shows it, then as its agent hears it.
+pub(super) fn go_on() -> (String, String) {
+    let said = "The work you ran in the background has ended, and you were stopped while answering it. Go on: check \
+                what it left and finish the task. Your last message is the report."
+        .to_owned();
     let told = note(NoteKind::ReportDue, &said);
     (said, told)
 }
@@ -203,7 +213,7 @@ fn opened() -> String {
         .attr("turn", Turn::Opened)
         .ours(
             "You are the same bot, away from your chat: the user opened this thread to work with you directly, and \
-             reads it here. It starts without your chat's conversation.",
+             reads it here.",
         )
         .to_string()
 }

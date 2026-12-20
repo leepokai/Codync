@@ -5,6 +5,7 @@
 
 use super::{Failed, InstallError, Why as _, run_installer, safe_component};
 use crate::shell;
+use anyhow::anyhow;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -63,7 +64,7 @@ pub(super) async fn install(dir: &Path, spec: Spec<'_>) -> Result<(), Failed> {
     bin(dir, spec)
         .await
         .map(drop)
-        .ok_or_else(|| anyhow::anyhow!("{} has no command to run", spec.name))
+        .ok_or_else(|| anyhow!("{} has no command to run", spec.name))
         .why(InstallError::NoBin)
 }
 

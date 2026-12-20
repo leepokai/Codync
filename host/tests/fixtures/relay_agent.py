@@ -13,6 +13,7 @@ exists, it streams the same chunk in the middle of a reply discussing the bug an
 While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.
 While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34) ends a turn whose model request
 failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
+While `<name>.toolless` exists, every reply is followed by that extension's notification that pi's MCP support is off.
 Sessions load (`<name>-s<n>`) unless `<name>.noload` exists; while `<name>.commands` exists, a new session lists the
 agent's `/review` command. It takes any model but `missing` (`session/set_model`); while `<name>.limit.<model>`
 exists, a prompt on that model reports that model's own weekly limit used up (Claude's adapter's `_claude/rateLimit`,
@@ -124,6 +125,12 @@ for line in sys.stdin:
             update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": error}, **notify})
             update(sid, {"sessionUpdate": "usage_update", "used": 7611, "size": 128000})
             update(sid, {"sessionUpdate": "session_info_update", "_meta": {"piAcp": {"queueDepth": 0, "running": False}}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        elif os.path.exists(f"{NAME}.toolless"):
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"{NAME} answered"}})
+            notify = {"_meta": {"piAcp": {"notify": {"level": "error"}}}}
+            text = {"type": "text", "text": "[codync: tools missing] off"}
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": text, **notify})
             send({"id": message["id"], "result": {"stopReason": "end_turn"}})
         elif model and os.path.exists(f"{NAME}.limit.{model}"):
             resets = int(time.time()) + WEEK

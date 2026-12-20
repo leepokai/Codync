@@ -25,7 +25,7 @@ its own context and compacts it itself.
   bot may work, its permissions or its Codync settings; a session whose snapshot predates it hears it with each
   message instead, in its own chat, groups and threads alike: `context::precedence_reminder`), other conversations, workspace, skills, plus the memory section. The bot's chat in a group gets the same instructions (`context::render_bot`) with the `GROUP` paragraph in place of "Other conversations" (`OWN_CHAT`): what that chat is, what it sees, and what to keep in memory there (**From a group chat** below). How to use each tool
   lives with the tool (MCP server instructions, tool descriptions), not here. They're stored as a snapshot in `kv` under `context.<bot>`, one per **session**,
-  and don't change for as long as it lasts, compactions included. This keeps the prompt byte-identical so the prompt
+  and don't change for as long as it lasts, the agent's own compactions included, until a rebase. This keeps the prompt byte-identical so the prompt
   cache stays warm. They're written as XML tags around Markdown: `<agent_profile>`, `<codync_instructions>` (one
   `# Heading` section per paragraph), `<bot_skills>`, `<bot_memory>`, with names, descriptions, skills and memory
   escaped so they can't close a tag ([prompt format](../architecture/prompt-format.md)).
@@ -36,8 +36,10 @@ its own context and compacts it itself.
     (`append`) on `session/new` and `session/load`, and keeps it across compaction.
   - **Every other harness** receives it in the first message of each session (`<bot_profile>…</bot_profile>`; repeated with each message until one carrying it succeeds, the snapshot's `unprompted`, kept across a host restart),
     and once more, marked as replacing the earlier one, on the first message after a compaction.
-- A [thread](work.md) starts in a new session of its own, never a fork of the bot's main one, with a fresh
-  snapshot rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
+- A [thread](work.md#how-a-threads-session-begins) begins as a fork of the bot's chat, keeping that chat's snapshot
+  ([append-only](../architecture/prompt-format.md#append-only)), and hears its own instructions as a note after the
+  copied history; one that starts new (another agent, model or login) gets a fresh snapshot
+  rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
   alone (no name, description or memory, so no memory-change notice or profile update either); a thread the user
   started, a routine's run is told who the bot is, without the chat's own paragraphs. Its
   snapshots are kept with its bot's (`context.<bot>` under `BotConfig::owner`).
@@ -558,7 +560,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   model of the new tools itself, and the cached prefix stays), or once the session's cache is gone; on an agent that
   loads its tools upfront while the cache is warm, there is no restart: a `<warm_patch kind="connectors">` says the
   connector is on and its tools arrive at the next rebase, where one can come (`Actor::can_rebase`: *Compact while
-  idle* on, a TTL that can hold its condition, an agent that can reopen its session); else it restarts now as well
+  idle* on, a TTL that can hold its condition, an agent that can reopen its session), or in a thread or group chat once
+  its cache is gone (`Actor::tools_wait`); else it restarts now as well
   (`agent::bot::tools_change`,
   `market::told`). A Composio app turned on restarts it at once on every agent: no warm patch lists apps. A connection the bot asked for (`request_connection`) comes at once on every agent. An edit to a
   connector the bot has on restarts that one too, once its turn ends, told the conversation so far ([connector
@@ -569,7 +572,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   its `.mcp.json` says now), not the set as it is now: a server added since waits, and one taken away never comes
   back. One whose tool list changes anyway, a server it opened with gone by then (a connector paused), opens with
   the current set and records it. A session whose cache is gone (its TTL's upper bound passed, [live TTL](../plans/cold-rebase.md#live-ttl)),
-  a session no rebase can come to (`Actor::can_rebase`), or a restart it is due for, opens with the current set; an
+  a bot's own chat no rebase can come to (`Actor::can_rebase`), or a restart it is due for, opens with the current set; an
   unknown TTL counts as warm (`agent::bot::opened_servers`).
 - *New session* (`newSession`, from the bot's menu after a confirm, or `/new` sent alone in its chat with none,
   `via: "command"`; never a group's) cancels the running turn as Stop does (tasks that

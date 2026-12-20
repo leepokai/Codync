@@ -448,7 +448,8 @@ a proxy in the host (`host/src/sandbox/proxy/`), one per started agent, on a ran
 `CONNECT` and plain HTTP requests, looks the name up itself and connects to the address it checked, so a name can't
 change between the check and the connection; each redirect is a connection of its own, checked again. The agent gets it
 through `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (both cases), npm's and Node's (`NODE_USE_ENV_PROXY`). A proxy the user
-runs themselves (`HTTPS_PROXY` in the agent's environment) carries what Codync's lets through.
+runs themselves (`HTTPS_PROXY` in the agent's environment) carries what Codync's lets through, and looks the name up
+once more itself, so where an allowed name leads is then that proxy's to decide.
 
 - **Always open**: the agent's model and sign-in domains (`codync_agent::network`, with the address a custom endpoint
   names, such as `ANTHROPIC_BASE_URL`) and the host's port. An agent's own telemetry is refused without a card.

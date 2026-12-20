@@ -242,7 +242,10 @@ extension it loads, `lefthook.yml` to `.config/lefthook-local.toml`, and its `.l
 folders, editors' and agents' project settings; in the git folder: `hooks`, `config`, `config.worktree` and lefthook's
 `info/lefthook-remotes`), each submodule's `modules` too, and what the repository's git config names (above). The user can turn that
 off for a bot ([below](#a-bots-sandbox-setting)). Its token is of kind `app` (`sandbox::Grant`, signed with its kind), which
-also takes `workflowCall`; it gets no connectors, `composio`, `manage`, `team` or `routines` server. Where
+also takes `workflowCall`, and `teamCall` as its app. It lists its chat's servers (it is a fork of that chat), but a
+connector or a project's server answers there with the listing the chat got (`sandbox::listed_only`, `mcp::listed`),
+so neither runs in the sandbox nor gets its keys there, and the token refuses `composio`, `manage` and `routines`
+calls. Where
 `unavailable_for` names a reason, or its locked paths are too large to copy where the kernel can't lock them
 (Landlock, Windows), the thread runs unsandboxed and an Auto thread's turns run at Ask
 (`work::ceiling_of`, `app_thread_ask_without_sandbox`). Walked on macOS (Seatbelt): the data folder and its token
@@ -403,7 +406,8 @@ choices ([decided 9, 13, 14 and 15](../plans/codync-sandbox.md#decided)), saved 
 
 **Threads outside apps start here** (`isolateApps`, on by default) is the #1036 isolation [above](#host-integration).
 Off, an app's thread below Allow runs at the app's level outside the sandbox, so it can read what the account can,
-Codync's sign-in files included; it keeps its own thread-bound token and gets no connectors. Turning it off names that
+Codync's sign-in files included; it keeps its own thread-bound token, and the connectors its chat lists
+still answer it with their listing alone. Turning it off names that
 and asks again, and the settings then show *Not isolated*. While Codync's sandbox holds the bot, the switch is locked
 on; while the agent's own does, it isn't, since that one doesn't hold apps' threads.
 

@@ -25,7 +25,10 @@ onFlowComplete:
 - scrollUntilVisible:
     element: "Codync sandbox.*"
     centerElement: true
+    # A fast scroll runs on past it, under the page tabs, where the tap would hit those.
+    speed: 20
     timeout: 60000
+- waitForAnimationToEnd
 - assertVisible: ".*Can change every file your account can.*"
 - takeScreenshot: bot-sandbox-off
 - runFlow:
@@ -48,6 +51,8 @@ onFlowComplete:
             - scrollUntilVisible:
                 element: "Allowlist"
                 centerElement: true
+                speed: 20
+            - waitForAnimationToEnd
             - tapOn: "Allowlist"
             - runScript:
                 file: bot-sandbox.js
@@ -56,21 +61,30 @@ onFlowComplete:
             - scrollUntilVisible:
                 element: "Add domain"
                 centerElement: true
+                speed: 20
+            - waitForAnimationToEnd
             - tapOn: "Add domain"
             - inputText: "registry.npmjs.org"
+            # The prompt moves up with the keyboard.
+            - waitForAnimationToEnd
             - tapOn: "Add"
             - extendedWaitUntil:
-                visible: "registry.npmjs.org"
+                notVisible: "Cancel"
                 timeout: 10000
+            - assertVisible: "registry.npmjs.org"
             - takeScreenshot: bot-sandbox-network
       - scrollUntilVisible:
           element: ".*so they always are too.*"
           centerElement: true
+          speed: 20
+      - waitForAnimationToEnd
       - takeScreenshot: bot-sandbox-on
       - scrollUntilVisible:
           element: ".*Can change every file your account can.*"
           direction: UP
           centerElement: true
+          speed: 20
+      - waitForAnimationToEnd
       - tapOn: ".*Can change every file your account can.*"
       - runScript:
           file: bot-sandbox.js
@@ -79,6 +93,7 @@ onFlowComplete:
 - scrollUntilVisible:
     element: ".*Run in a sandbox.*"
     centerElement: true
+    speed: 20
 - waitForAnimationToEnd
 - tapOn: ".*Run in a sandbox.*"
 - assertVisible: "Run outside apps' threads without a sandbox\\?"

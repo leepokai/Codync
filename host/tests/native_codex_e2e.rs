@@ -52,12 +52,18 @@ impl Adapter {
         adapter
     }
 
-    /// Sends a request and waits for its answer.
-    fn call(&mut self, method: &str, params: &Value) -> Value {
+    /// Sends a request; its id.
+    fn send(&mut self, method: &str, params: &Value) -> u64 {
         self.next += 1;
         let id = self.next;
         writeln!(self.stdin, "{}", json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
             .expect("the adapter reads");
+        id
+    }
+
+    /// Sends a request and waits for its answer.
+    fn call(&mut self, method: &str, params: &Value) -> Value {
+        let id = self.send(method, params);
         self.read_until(|l| l["id"] == id)
     }
 
@@ -74,14 +80,13 @@ impl Adapter {
     /// The names in the next command list.
     fn commands(&self) -> Vec<String> {
         let line = self.read_until(|l| l["params"]["update"]["sessionUpdate"] == "available_commands_update");
-        let listed = line["params"]["update"]["availableCommands"].as_array().expect("a list").clone();
+        let listed = line["params"]["update"]["availableCommands"].as_array().expect("a list");
         listed.iter().map(|c| c["name"].as_str().expect("a name").to_owned()).collect()
     }
 
-    /// Runs a turn on `text` without waiting past its answer.
+    /// Runs a turn on `text` to its end.
     fn prompt(&mut self, text: &str) {
-        let prompt = json!({"sessionId": "t1", "prompt": [{"type": "text", "text": text}]});
-        assert_eq!(self.call("session/prompt", &prompt)["result"]["stopReason"], "end_turn");
+        assert_eq!(self.call("session/prompt", &prompt(text))["result"]["stopReason"], "end_turn");
     }
 
     /// What Codex got as the last turn's input.
@@ -98,6 +103,11 @@ impl Drop for Adapter {
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(&self.cwd);
     }
+}
+
+/// `session/prompt`'s params for `text`.
+fn prompt(text: &str) -> Value {
+    json!({"sessionId": "t1", "prompt": [{"type": "text", "text": text}]})
 }
 
 fn skill(name: &str) -> Value {
@@ -123,9 +133,8 @@ fn skills_that_change_while_codex_runs_are_listed_again() {
     let mut adapter = Adapter::start(Some(&json!([skill("tidy")])));
     assert_eq!(adapter.commands(), ["compact", "tidy"]);
     std::fs::write(adapter.cwd.join("changed.json"), json!([skill("notes")]).to_string()).expect("the change");
-    let prompt = json!({"jsonrpc": "2.0", "id": 99, "method": "session/prompt",
-        "params": {"sessionId": "t1", "prompt": [{"type": "text", "text": "change skills"}]}});
-    writeln!(adapter.stdin, "{prompt}").expect("the adapter reads");
+    // Not `Adapter::prompt`, which would read past the new list on the way to the turn's answer.
+    adapter.send("session/prompt", &prompt("change skills"));
     assert_eq!(adapter.commands(), ["compact", "notes"]);
 }
 

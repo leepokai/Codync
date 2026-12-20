@@ -294,6 +294,12 @@ const mcp = {
     if (!tool) throw new Error(`no tool call (the model said: ${answer.reply})`);
     if (tool.data.status !== "completed") throw new Error(`the MCP call ended ${tool.data.status}`);
     if (!/done: memory read/u.test(answer.reply ?? "")) throw new Error(`the call didn't bring the memory back: ${answer.reply}`);
+    // Each agent titles the call its own way: the host still shows it as Codync's own (host/src/agent/bot/own_tool.rs).
+    const calls = entries.filter((e) => e.kind === "tool").map((e) => e.data);
+    if (!calls.some((call) => call.tool?.server === "memory" && call.tool.name === "read_memory")) {
+      const seen = calls.map(({ title, toolCallId, input }) => ({ title, id: toolCallId, input }));
+      throw new Error(`the host didn't read the call as Codync's read_memory: ${JSON.stringify(seen)}`);
+    }
     return `${tool.data.title ?? "read_memory"} ${tool.data.status}`;
   },
 };

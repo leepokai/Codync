@@ -585,12 +585,21 @@ pub(crate) struct Guarded {
     private: Vec<PathBuf>,
 }
 
+/// The data folders of every Codync under `home`: a development one can run beside the released one, and each holds its
+/// own host's token.
+fn data_folders(home: &Path) -> Vec<PathBuf> {
+    let folders = std::fs::read_dir(home).into_iter().flatten().flatten().map(|entry| entry.path());
+    let codyncs = |path: &PathBuf| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(".codync"));
+    folders.filter(|path| codyncs(path) && path.join("token").is_file()).collect()
+}
+
 impl Guarded {
     /// This computer's.
     pub(crate) fn here() -> Self {
         let home = dirs::home_dir().unwrap_or_default();
         let mut private = policy::private_paths(&home);
         private.push(crate::service::data_dir());
+        private.extend(data_folders(&home));
         for agent in codync_agent::backends::list() {
             private.extend(agent["id"].as_str().into_iter().flat_map(|id| footprint::footprint(id, &[]).state));
         }
@@ -678,6 +687,16 @@ mod tests {
         };
         assert_eq!(with(&["A.com", "a.com"]).network_checked().expect("its domains alone").domains, ["a.com"]);
         assert!(with(&["not a domain"]).network_checked().is_err());
+    }
+
+    #[test]
+    fn another_codyncs_data_folder_is_guarded_too() {
+        let home = Home::new();
+        for folder in [".codync-dev", ".codync-notes"] {
+            std::fs::create_dir_all(home.0.join(folder)).expect("a folder");
+        }
+        std::fs::write(home.0.join(".codync-dev/token"), "x").expect("its host's token");
+        assert_eq!(data_folders(&home.0), [home.0.join(".codync-dev")]);
     }
 
     #[test]

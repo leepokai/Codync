@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { animationsDone, api, attach, openDetails, rosterRow, setPref, sidePanel } from './sandbox.ts'
+import { animationsDone, api, attach, openDetails, openPage, rosterRow, setPref, sidePanel } from './sandbox.ts'
 
 // A bot's Sandbox section (docs/features/codync-sandbox.md): the Codync sandbox holds a bot that asks nothing to its
 // own folders and the added ones, a removed folder is closed again at its next turn, a limited network asks about a
@@ -192,6 +192,33 @@ test('a limited network lists domains and ports, and a card asks about any other
     await expect(card).toHaveCount(0)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("a thread outside the bot's folders says why it stopped, and its button opens the Sandbox settings", async () => {
+  test.setTimeout(60_000)
+  const { browser, page } = await attach()
+  const name = `Sandbox thread e2e ${Date.now()}`
+  mkdirSync(join(root, 'build'), { recursive: true })
+  const outside = realpathSync(mkdtempSync(join(root, 'build/sandbox-e2e-')))
+  let botId: string | undefined
+  try {
+    const bot = await makeBot(page, name)
+    botId = bot.id
+    test.skip(!!bot.sandbox.unavailable, "this computer can't hold a bot")
+    await api(page, 'setBotSandbox', { botId, change: { hold: 'codync' } })
+    await api(page, 'startThread', { botId, text: name, setup: { cwd: outside } })
+    await openPage(page, 'Threads')
+    await page.locator(`[data-thread-row="${name}"]`).click()
+    const fix = page.getByRole('button', { name: 'Open Sandbox settings' })
+    await expect(fix).toBeVisible({ timeout: 30_000 })
+    await fix.click()
+    await expect(sidePanel(page).getByRole('button', { name: /^Sandbox/ })).toBeVisible()
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    rmSync(outside, { recursive: true, force: true })
+    await openPage(page, 'Bots')
     await browser.close()
   }
 })

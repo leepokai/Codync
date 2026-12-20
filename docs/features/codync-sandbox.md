@@ -424,7 +424,7 @@ the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `rea
 | --- | --- |
 | macOS | Yes |
 | Linux with bubblewrap | Yes, where bubblewrap lists no gap |
-| Linux with Landlock only | Yes, marked *Partly supported*, with its gaps listed: locked files are put back after the turn rather than refused, and the agent starts again each turn |
+| Linux with Landlock only | Yes, marked *Partly supported*, with its gaps listed: locked files are put back after the turn rather than refused, the agent starts again each turn, and `start_dev_server` is refused, since a server has no turn to put them back after |
 | Windows | No: a bot's own folder is in Codync's data folder, where PowerShell can't start inside the container (`data_folder`). The choice is disabled with the reason. Outside apps' threads in a project of their own are isolated |
 
 **Known limits**: the [network's](#a-bots-network), and these. The sandbox holds the bot's own processes, so what it asks others to

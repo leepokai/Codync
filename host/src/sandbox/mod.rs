@@ -653,6 +653,14 @@ pub(crate) fn bots_shell(store: &Store, cfg: &BotConfig, folder: &Path) -> Resul
     if let Support::Unsupported(reason) = support() {
         bail!("this bot's sandbox can't run here ({reason}), so it didn't start");
     }
+    // An agent's locked files are put back after each turn there; a server runs on for days, with nobody to tell its
+    // changes from the user's.
+    if codync_sandbox::backend() == codync_sandbox::Backend::Landlock {
+        bail!(
+            "this bot's sandbox can't keep a project's git hooks and settings locked while a server runs on this \
+             computer, so it didn't start: installing bubblewrap fixes that"
+        );
+    }
     // A worktree is its thread's.
     let threads = store.thread_bots_of(&cfg.id)?;
     let runs = threads.into_iter().map(|row| row.config).find(|thread| folder.starts_with(&thread.cwd));

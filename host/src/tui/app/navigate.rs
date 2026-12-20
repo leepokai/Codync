@@ -193,6 +193,7 @@ impl App {
                         || e.retries()
                         || e.continues()
                         || e.adds_fallback()
+                        || e.opens_sandbox()
                         || e.plan_thread().is_some()
                         || e.thread_ask().is_some() =>
                 {

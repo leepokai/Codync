@@ -89,3 +89,13 @@ private extension BotSandbox {
 @Test func onlyAPortTheHostTakesCanBeAdded() {
     #expect(["11434", " 3000 ", "80", "70000", "12ab", ""].map(BotSandbox.typedPort) == [11434, 3000, nil, nil, nil, nil])
 }
+
+@Test func aFolderTakenOutGoesAtOnceSoASecondChangeLeavesItOut() {
+    let two = BotSandbox(folders: folders + [.init(path: "/code/api", kind: "added")])
+    let first = two.whileSaving(SandboxChange(writable: two.added.filter { $0 != "/code/lib" }))
+    #expect(first.added == ["/code/api"] && first.folders.count == 3)
+    #expect(two.whileSaving(SandboxChange(writable: two.added + ["/code/new"])).folders == two.folders)
+    let held = BotSandbox(folders: folders).whileSaving(SandboxChange(hold: .codync))
+    #expect(held.hold == .codync && held.inEffect == .codync)
+    #expect(BotSandbox(inEffect: .agent).whileSaving(SandboxChange(hold: .codync, isolateApps: false)).inEffect == .agent)
+}

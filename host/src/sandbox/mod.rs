@@ -641,9 +641,11 @@ fn inside_writable(folder: &Path, writable: &[PathBuf]) -> Option<String> {
 }
 
 /// The sandbox a command line runs in that bot `cfg` started outside its agent (a dev server), working in `folder`: its
-/// bot's folders writable, as for the agent itself. None where Codync's sandbox doesn't hold the bot.
+/// bot's folders writable, as for the agent itself. None for a bot whose user didn't choose Codync's sandbox. By the
+/// choice, not by what holds the bot's own agent now: the server may be a thread's or a fallback's on another agent,
+/// which Codync's sandbox holds while the bot's agent runs in its own, and that one holds no command of the host's.
 pub(crate) fn bots_shell(store: &Store, cfg: &BotConfig, folder: &Path) -> Result<Option<Policy>> {
-    if held(store, cfg) != Held::Codync {
+    if setting_of(store, cfg).hold != Hold::Codync {
         return Ok(None);
     }
     if let Support::Unsupported(reason) = support() {
@@ -655,10 +657,20 @@ pub(crate) fn bots_shell(store: &Store, cfg: &BotConfig, folder: &Path) -> Resul
     let runs =
         runs.filter(|_| crate::chat::work::is_worktree(&folder.to_string_lossy())).unwrap_or_else(|| cfg.clone());
     let folders = folders(store, &BotConfig { cwd: folder.to_string_lossy().into_owned(), ..runs })?;
+    Ok(Some(shell_policy(cfg, folders)))
+}
+
+/// The policy of [`bots_shell`] for bot `cfg`, once the `folders` it may change are known. As for its agent
+/// (`policy::build`), the other agents' sign-in files stay out of sight, and a folder that is no git repository can't
+/// be made one, whose hooks would run outside the sandbox later.
+fn shell_policy(cfg: &BotConfig, folders: Vec<PathBuf>) -> Policy {
+    use codync_agent::footprint;
     let mut policy = remote_shell(&folders);
+    policy.hidden.extend(footprint::others_credentials(&cfg.backend, &footprint::footprint(&cfg.backend, &[]).state));
+    policy.locked.extend(folders.iter().map(|folder| folder.join(".git")).filter(|git| !git.is_dir()));
     policy.readable.extend(folders);
     policy::lock_missing(&mut policy);
-    Ok(Some(policy))
+    policy
 }
 
 /// `path` with its links resolved, as is where it doesn't exist.
@@ -769,6 +781,38 @@ mod tests {
 
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_sandboxed_bots_dev_server_sees_and_changes_no_more_than_its_agent() {
+        let root = std::env::temp_dir().join(format!("codync-shell-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("repo/.git")).unwrap();
+        std::fs::create_dir_all(root.join("plain")).unwrap();
+        let root = root.canonicalize().unwrap();
+        let (plain, repo) = (root.join("plain"), root.join("repo"));
+        let mut cfg = crate::chat::calls::context::tests::bot("b1", "Mika", &plain.to_string_lossy());
+        cfg.backend = "claude".into();
+        let policy = shell_policy(&cfg, vec![plain.clone(), repo.clone()]);
+        let codex = dirs::home_dir().unwrap().join(".codex/auth.json");
+        assert!(policy.hidden.contains(&codex) || policy.locked.contains(&codex), "another agent's sign-in file");
+        assert!(policy.locked.contains(&plain.join(".git")), "no repository can be made there, hooks and all");
+        assert!(!policy.locked.contains(&repo.join(".git")) && policy.locked.contains(&repo.join(".git/hooks")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_dev_server_follows_the_users_choice_while_the_agents_own_sandbox_holds_the_bot() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let folder = std::env::temp_dir();
+        let mut bot = crate::chat::calls::context::tests::bot("b1", "Mika", &folder.to_string_lossy());
+        (bot.backend, bot.mode) = ("codex".into(), Some("agent".into()));
+        hub.store.save_bot(&bot).expect("saved");
+        assert!(bots_shell(&hub.store, &bot, &folder).expect("free").is_none(), "not chosen: as before");
+        bot.sandbox.hold = Hold::Codync;
+        hub.store.save_bot(&bot).expect("saved");
+        assert_eq!(held(&hub.store, &bot), Held::Agent, "Codex's own is on in this mode");
+        // No unit test's host can run the sandbox, so being refused is how one in it shows here.
+        assert!(bots_shell(&hub.store, &bot, &folder).is_err(), "never outside it");
+    }
 
     #[test]
     fn an_agent_with_only_a_token_of_its_own_isnt_in_the_sandbox() {

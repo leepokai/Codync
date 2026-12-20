@@ -124,7 +124,7 @@ impl Durable for Kept {
                 value["model"] = Value::Null;
                 Ok(value)
             }
-            // Its sandbox isn't known: read as none, so an agent that needs one starts again.
+            // Version 4 didn't keep the sandbox the agent started in: read as none, so an agent that needs one starts again.
             4 => {
                 let mut value = value;
                 value["under"] = Value::Null;

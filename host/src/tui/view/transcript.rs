@@ -423,6 +423,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 || e.retries()
                 || e.continues()
                 || e.adds_fallback()
+                || e.opens_sandbox()
                 || e.plan_thread().is_some()
             {
                 out.messages.push((e.id.clone(), from, out.lines.len()));

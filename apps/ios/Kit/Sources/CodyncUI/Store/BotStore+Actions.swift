@@ -358,12 +358,7 @@ extension BotStore {
     /// `onRefused` shows the reason itself, in place of the app's notice.
     public func setBotSandbox(_ bot: Bot, _ change: SandboxChange, onRefused: ((String) -> Void)? = nil) {
         let before = bots[bot.id]?.sandbox
-        // Folders show once the host has checked them.
-        if let isolateApps = change.isolateApps { bots[bot.id]?.sandbox?.isolateApps = isolateApps }
-        if let hold = change.hold {
-            bots[bot.id]?.sandbox?.hold = hold
-            if before?.inEffect != .agent { bots[bot.id]?.sandbox?.inEffect = hold }
-        }
+        if let before { bots[bot.id]?.sandbox = before.whileSaving(change) }
         Task {
             await attempt(replay: true, undo: { self.bots[bot.id]?.sandbox = before }, refused: onRefused) {
                 self.putHostBot(try await $0.setBotSandbox(bot.id, change))

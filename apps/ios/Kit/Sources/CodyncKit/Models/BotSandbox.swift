@@ -201,6 +201,9 @@ public extension BotSandbox {
         if let writable = change.writable {
             shown.folders.removeAll { $0.kind == "added" && !writable.contains($0.path) }
         }
+        if let network = change.network { shown.network = network }
+        if let domains = change.domains { shown.domains?.removeAll { !domains.contains($0) } }
+        if let localPorts = change.localPorts { shown.localPorts?.removeAll { !localPorts.contains($0) } }
         return shown
     }
 

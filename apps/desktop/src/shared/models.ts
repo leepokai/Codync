@@ -443,10 +443,12 @@ export interface SandboxChange {
 
 /** `sandbox` as it shows while `change` is being saved. A folder taken out goes at once, so a second change made before
  * the host answers doesn't send it back; one added shows once the host has checked it. */
-export function sandboxWhileSaving(sandbox: BotSandbox, { writable, ...shown }: SandboxChange): BotSandbox {
+export function sandboxWhileSaving(sandbox: BotSandbox, { writable, domains, localPorts, ...shown }: SandboxChange): BotSandbox {
   return {
     ...sandbox,
     ...shown,
+    domains: domains ? sandbox.domains?.filter((d) => domains.includes(d)) : sandbox.domains,
+    localPorts: localPorts ? sandbox.localPorts?.filter((p) => localPorts.includes(p)) : sandbox.localPorts,
     inEffect: sandbox.inEffect === 'agent' ? 'agent' : shown.hold ?? sandbox.inEffect,
     folders: writable ? sandbox.folders.filter((f) => f.kind !== 'added' || writable.includes(f.path)) : sandbox.folders,
   }

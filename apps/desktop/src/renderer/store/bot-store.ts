@@ -835,15 +835,24 @@ export class BotStore extends BotSync {
     this.changed()
   }
 
-  /** The bot's Sandbox setting, saved at once; the host refuses what can't be held, with the reason. */
+  /** The bots whose Sandbox change the host hasn't answered yet. */
+  readonly sandboxSaving = new Set<string>()
+
+  /** The bot's Sandbox setting, saved at once; the host refuses what can't be held, with the reason. One change at a
+   *  time: each list goes out whole, so a second one made of a list still being saved would undo or repeat the first. */
   setBotSandbox(bot: Bot, change: SandboxChange, onRefused?: () => void) {
+    if (this.sandboxSaving.has(bot.id)) return
+    this.sandboxSaving.add(bot.id)
     const before = bot.sandbox
     if (before) this.showSandbox(bot.id, sandboxWhileSaving(before, change))
     void this.perform(async (c) => {
       const res = await c.call<{ bot: Bot }>('setBotSandbox', { botId: bot.id, change })
       this.putHostBot(normalizeBot(res.bot))
       this.changed()
-    }, true, () => { this.showSandbox(bot.id, before); onRefused?.() })
+    }, true, () => { this.showSandbox(bot.id, before); onRefused?.() }).finally(() => {
+      this.sandboxSaving.delete(bot.id)
+      this.changed()
+    })
   }
 
   /** The bot's sandbox as it is now: the agent's own settings change without the host knowing. */

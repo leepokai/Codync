@@ -76,6 +76,8 @@ test('a folder taken out goes at once, so taking out a second before the host an
   assert.deepEqual(first.folders.map((f) => f.kind), ['own', 'project', 'added'])
   const adding = sandboxWhileSaving(two, { writable: withFolder(two, '/code/new') ?? [] })
   assert.deepEqual(adding.folders, two.folders, 'one added shows once the host has checked it')
+  const limited = sandboxWhileSaving(sandbox({ network: 'allowlist', domains: ['a.com', 'b.com'] }), { domains: ['a.com', 'c com'] })
+  assert.deepEqual(limited.domains, ['a.com'], 'nor does a domain the host may refuse show before it is checked')
   const held = sandboxWhileSaving(sandbox(), { hold: 'codync' })
   assert.deepEqual([held.hold, held.inEffect], ['codync', 'codync'])
   assert.equal(sandboxWhileSaving(sandbox({ inEffect: 'agent' }), { hold: 'codync' }).inEffect, 'agent')

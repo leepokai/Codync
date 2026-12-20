@@ -194,6 +194,8 @@ pub struct App {
     pub reply: Option<String>,
     /// When Esc was last pressed outside every overlay: a second one soon after stops the running turn (`double_esc`).
     pub esc_at: Option<Instant>,
+    /// A bot's Sandbox change the host hasn't answered yet: another waits for it.
+    pub sandbox_saving: bool,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,
     /// The chat the conversation of two bots on screen was opened from: where `esc` goes back to.
@@ -301,6 +303,7 @@ impl App {
             error: None,
             mismatch: None,
             bots: HashMap::new(),
+            sandbox_saving: false,
             entries: HashMap::new(),
             usage: Value::Null,
             screen: Value::Null,

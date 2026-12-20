@@ -5,6 +5,7 @@ import SwiftUI
 struct BotSandboxNetwork: View {
     let bot: Bot
     let sandbox: BotSandbox
+    let saving: Bool
     @Environment(BotStore.self) private var model
     @State private var asking: Asking?
     @State private var typed = ""
@@ -47,6 +48,7 @@ struct BotSandboxNetwork: View {
                 }
             }
         }
+        .disabled(saving)
         .textPrompt(asking == .port ? "Add port" : "Add domain",
                     isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                     message: refusal ?? (asking == .port

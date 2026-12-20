@@ -289,6 +289,9 @@ impl App {
             self.pair_reply(&after, r);
             return;
         }
+        if matches!(after, After::SandboxSaved | After::SandboxItem(..)) {
+            self.sandbox_saving = false;
+        }
         let v = match r {
             Ok(v) => v,
             Err(e) => {
@@ -342,7 +345,7 @@ impl App {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Rewound(bot) => self.rewound(&bot, &v),
             After::Recalled(to) => self.recalled(&to, &v),
-            After::BotSandbox | After::SandboxItem(..) => self.sandbox_answered(&v),
+            After::BotSandbox | After::SandboxSaved | After::SandboxItem(..) => self.sandbox_answered(&v),
             After::Nothing
             | After::Read(_)
             | After::Tracked

@@ -20,9 +20,10 @@ struct BotSandboxSection: View {
                            options: choices.map { ($0.id, $0.label.shown, $0.caption.shown) },
                            disabled: Set(choices.filter(\.disabled).map(\.id)))
             }
+            .disabled(saving)
             if sandbox.inEffect == .codync {
-                folders.transition(.opacity)
-                if sandbox.network != nil { BotSandboxNetwork(bot: bot, sandbox: sandbox).transition(.opacity) }
+                folders.disabled(saving).transition(.opacity)
+                if sandbox.network != nil { BotSandboxNetwork(bot: bot, sandbox: sandbox, saving: saving).transition(.opacity) }
             }
             VStack(alignment: .leading, spacing: 14) {
                 heading("Threads outside apps start here")
@@ -45,6 +46,8 @@ struct BotSandboxSection: View {
             }
         }
     }
+
+    private var saving: Bool { model.sandboxSaving.contains(bot.id) }
 
     private func heading(_ title: String) -> some View {
         Text(L10n.tr(title)).font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
@@ -105,7 +108,7 @@ struct BotSandboxSection: View {
             }
         }
         .toggleStyle(.codync)
-        .disabled(sandbox.appsLocked)
+        .disabled(sandbox.appsLocked || saving)
         .confirmation("Run outside apps' threads without a sandbox?", isPresented: $confirming, message: [
             L10n.tr("Levels below Allow then act on your computer directly too. For example:"),
             "• " + L10n.tr("A thread Cursor started reads a harmful web page, and follows it to your SSH keys."),

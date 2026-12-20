@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -149,7 +150,7 @@ import kotlinx.coroutines.delay
         delay(700)
         reportFind(matches.isNotEmpty())
     }
-    GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
+    GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
         // Down to just above the header's bottom; the bottom one stops under Jump to latest.
         ScrollEdge(Edge.Top, top + 84.dp)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
@@ -255,8 +256,9 @@ import kotlinx.coroutines.delay
 @Composable private fun ContextHeaderButton(context: WorkContext?, action: () -> Unit) {
     val (source, pressed) = rememberPress()
     val label = context?.let { "${tr("Context")} ${fill(tr("{percent}%"), "percent" to it.percent.toString())}" } ?: tr("Context")
-    Box(Modifier.size(44.dp).glass(Capsule(), pressed = pressed).testTag("chat-usage")
-        .clickable(source, null, role = Role.Button, onClick = action).semantics { contentDescription = label },
+    Box(Modifier.size(44.dp).glass(Capsule(), pressed = pressed)
+        .semantics { contentDescription = label; testTagsAsResourceId = true }.testTag("chat-usage")
+        .clickable(source, null, role = Role.Button, onClick = action),
         contentAlignment = Alignment.Center) {
         if (context != null) Text(fill(tr("{percent}%"), "percent" to context.percent.toString()),
             style = Type.system(12f).semibold.monospacedDigit, color = Palette.text)

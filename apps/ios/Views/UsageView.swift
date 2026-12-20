@@ -11,12 +11,43 @@ struct UsageView: View {
     @State private var arranging = false
     /// The order just dropped: on screen until the host answers, so the row doesn't jump back.
     @State private var sentOrder: [String]?
+    /// Tokens and cache of the last 1, 7 or 30 days.
+    @State private var insightDays = 7
+    @State private var insight: UsageInsight?
 
     var body: some View {
         let usage = model.usage
         let services = usage.services(in: sentOrder)
         let editing = arranging && !services.isEmpty
         List {
+            if let insight {
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(L10n.tr("Tokens")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
+                            Spacer()
+                            ChoicePicker(selection: $insightDays, options: [
+                                (1, L10n.tr("Today")), (7, L10n.tr("7 days")), (30, L10n.tr("30 days")),
+                            ])
+                        }
+                        Text(L10n.fill(L10n.tr("{count} turns"), ["count": String(insight.turns)]))
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.text)
+                        Text(L10n.fill(L10n.tr("{used} billed input"), ["used": insight.billedLine]))
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(Palette.secondary)
+                        if let rate = insight.hitRate {
+                            Text(L10n.fill(L10n.tr("{percent}% cache hit"), ["percent": String(Int((rate * 100).rounded()))]))
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(Palette.secondary)
+                        }
+                    }
+                    .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+                }
+                .listRowBackground(Palette.surface)
+                .listRowSeparator(.hidden)
+                .environment(\.layoutDirection, .leftToRight)
+            }
             Section {
                 if editing {
                     ForEach(services) { service in
@@ -61,7 +92,13 @@ struct UsageView: View {
         .environment(\.editMode, .constant(editing ? .active : .inactive))
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: usage.providers.map(\.id))
         .background(Palette.background)
-        .refreshable { await model.refreshUsage() }
+        .refreshable { await model.refreshUsage(); await loadInsight() }
+        .task(id: insightDays) { await loadInsight() }
+    }
+
+    private func loadInsight() async {
+        guard let client = model.client else { return }
+        insight = try? await client.usageInsight(days: insightDays)
     }
 
     private func heading(canArrange: Bool, editing: Bool) -> some View {

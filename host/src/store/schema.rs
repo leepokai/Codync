@@ -475,6 +475,7 @@ impl Store {
              CREATE INDEX IF NOT EXISTS bots_thread_of ON bots({thread_of}) WHERE {thread_of} IS NOT NULL;"
         ))?;
         c.execute_batch(super::archive::TABLES)?;
+        c.execute_batch(super::insight::TABLES)?;
         c.execute_batch(super::plans::TABLES)?;
         c.execute_batch(super::remote_activity::TABLES)?;
         c.execute_batch(super::actions::TABLES)?;

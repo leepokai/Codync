@@ -171,6 +171,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     var question by remember { mutableStateOf<WorkQuestion?>(null) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     var showingUsage by remember { mutableStateOf(false) }
+    /** The Context sheet of this thread. */
+    var showingContext by remember { mutableStateOf(false) }
     // The plan sheet, on a version (null: the latest).
     var planShown by remember { mutableStateOf<PlanOpen?>(null) }
     var headerHeight by remember { mutableIntStateOf(0) }
@@ -212,10 +214,11 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }
         ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true },
+            showContext = { showingContext = true },
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
-            ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }
+            ThreadFooter(bot, task, state, store, talks, queued, online, openContext = { showingContext = true }) { confirming = true }
         }
     }) {
             // In the thread's own chat, the "Work · <title>" line under its cards says nothing new (iOS `WorkThreadLine`).
@@ -258,7 +261,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     RewindDialog(rewinding, store) { rewinding = null }
     WorkQuestionDialogs(question) { question = null }
     NameDialog(naming, "Thread name", { naming = null })
-    CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state) }
+    CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state, store) }
+    CodyncSheet(showingContext, { showingContext = false }) { ContextSheet(bot.id, task.thread, store) }
     CodyncSheet(planShown, { planShown = null }) { PlanSheet(bot.id, task.id, it.version, task.planDoc?.version, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
@@ -270,20 +274,21 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
  * while it runs. [stop] asks first.
  */
 @Composable private fun ThreadFooter(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
-    online: Boolean, stop: () -> Unit) = Column {
+    online: Boolean, openContext: () -> Unit, stop: () -> Unit) = Column {
     BackgroundCapsule(task)
-    ThreadBox(bot, task, state, store, talks, queued, online, stop)
+    ThreadBox(bot, task, state, store, talks, queued, online, openContext, stop)
 }
 
 @Composable private fun ThreadBox(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
-    online: Boolean, stop: () -> Unit) {
+    online: Boolean, openContext: () -> Unit, stop: () -> Unit) {
     val live = task.status.live
     val readOnly = readOnlyLine(task, state.routineRunsTalk)
     val draftKey = threadDraftKey(bot.id, task.id)
     if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, edit = { store.recallQueued(it, draftKey, bot.id, task.id) },
         working = live, stop = stop,
-        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
+        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot,
+        onContext = openContext) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
     else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         Text(tr(readOnly), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
@@ -351,10 +356,11 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
  * Back, the bot (a thread without a bot: the agent it runs on) and the task's title over one quiet line (its status and
  * how long its thread has run, then where it works when the composer's row doesn't say: [showsWhere]), its pull request
  * (a tap opens it), and one glass capsule (Claude's header): Try again once it failed or was stopped, the ring of its
- * plan's usage (when the computer reads that plan; a tap opens [showUsage]), and ⋯ with the rest ([threadMenuItems] on [actions]).
+ * plan's usage (when the computer reads that plan; a tap opens [showUsage]), occupancy when that ring is hidden ([showContext]),
+ * and ⋯ with the rest ([threadMenuItems] on [actions]).
  */
 @Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, back: () -> Unit,
-    actions: ThreadMenuActions, showUsage: () -> Unit, modifier: Modifier, showPlan: () -> Unit, openThread: (String) -> Unit) {
+    actions: ThreadMenuActions, showUsage: () -> Unit, showContext: () -> Unit, modifier: Modifier, showPlan: () -> Unit, openThread: (String) -> Unit) {
     Row(modifier.fillMaxWidth().padding(top = 6.dp).padding(horizontal = 16.dp).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GlassBackButton(back)
@@ -377,12 +383,12 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
             PlanLines(task.kind == TaskKind.Plan, task.planHoldExplanation, planLinks(task, bot.work), openThread)
         }
         pr?.let { PullChip(it) }
-        ThreadBarActions(bot, task, actions, showUsage, showPlan)
+        ThreadBarActions(bot, task, actions, showUsage, showContext, showPlan)
     }
 }
 
-/** The header's capsule: a plan thread's plan, Try again after a failure, the ring of how much of its plan its account has used, and ⋯. */
-@Composable private fun ThreadBarActions(bot: Bot, task: WorkTask, actions: ThreadMenuActions, showUsage: () -> Unit, showPlan: () -> Unit) {
+/** The header's capsule: a plan thread's plan, Try again after a failure, the ring of how much of its plan its account has used (or occupancy when that ring is hidden), and ⋯. */
+@Composable private fun ThreadBarActions(bot: Bot, task: WorkTask, actions: ThreadMenuActions, showUsage: () -> Unit, showContext: () -> Unit, showPlan: () -> Unit) {
     Row(Modifier.height(44.dp).glass(Capsule()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         // A plan thread's plan, once it saved one.
         task.planDoc?.let { PlanButton(it, showPlan) }
@@ -393,9 +399,17 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                 Symbol(quick.symbol, size = 20.dp, tint = Palette.text)
             }
         }
-        task.plan?.let { plan ->
+        val plan = task.plan
+        if (plan != null) {
             Box(Modifier.size(40.dp).testTag("thread-usage").clickable(role = Role.Button, onClick = showUsage), contentAlignment = Alignment.Center) {
                 UsageRing(plan)
+            }
+        } else task.context?.let { context ->
+            val label = "${tr("Context")} ${fill(tr("{percent}%"), "percent" to context.percent.toString())}"
+            Box(Modifier.size(40.dp).testTag("thread-context").clickable(role = Role.Button, onClick = showContext)
+                .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                Text(fill(tr("{percent}%"), "percent" to context.percent.toString()),
+                    style = Type.system(12f).semibold.monospacedDigit, color = Palette.text)
             }
         }
         DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(40.dp).testTag("thread-more"), label = tr("More")) {

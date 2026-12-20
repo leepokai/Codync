@@ -32,9 +32,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.LinkState
+import com.codync.android.core.UsageInsight
 import com.codync.android.core.UsageProvider
 import com.codync.android.core.UsageReport
 import com.codync.android.core.UsageWindow
+import com.codync.android.core.cacheHitLine
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
@@ -45,7 +48,8 @@ import kotlinx.serialization.json.JsonObject
  * have used, and behind a button which agents show and in what order. Pull down to refresh.
  */
 @Composable fun UsageScreen(state: AppState?, refresh: (force: Boolean) -> Unit, reload: suspend () -> Unit,
-    setShown: (id: String, shown: Boolean) -> Unit, setOrder: suspend (ids: List<String>) -> Unit, trailing: @Composable () -> Unit = {}) {
+    setShown: (id: String, shown: Boolean) -> Unit, setOrder: suspend (ids: List<String>) -> Unit,
+    loadInsight: suspend (days: Int) -> UsageInsight? = { null }, trailing: @Composable () -> Unit = {}) {
     val dismiss = LocalDismissModal.current
     val report = rememberUsageReport(state?.usage)
     val online = state?.actualConnection is LinkState.Ready
@@ -58,25 +62,48 @@ import kotlinx.serialization.json.JsonObject
             EmptyState("chart.bar", "No computer yet", Modifier.fillMaxWidth().padding(top = 60.dp), "Usage shows up once a computer is connected.")
             return@Column
         }
-        PullToRefresh({ if (online) reload() }, Modifier.weight(1f)) { UsageSection(state, report, setShown, setOrder) }
+        PullToRefresh({ if (online) reload() }, Modifier.weight(1f)) { UsageSection(state, report, setShown, setOrder, loadInsight, online) }
     }
 }
 
-@Composable private fun UsageSection(state: AppState, report: UsageReport, setShown: (id: String, shown: Boolean) -> Unit, setOrder: suspend (ids: List<String>) -> Unit) {
+@Composable private fun UsageSection(state: AppState, report: UsageReport, setShown: (id: String, shown: Boolean) -> Unit,
+    setOrder: suspend (ids: List<String>) -> Unit, loadInsight: suspend (days: Int) -> UsageInsight?, online: Boolean) {
     var arranging by rememberSaveable { mutableStateOf(false) }
     val canArrange = report.services.isNotEmpty()
     val editing = arranging && canArrange
     val list = rememberLazyListState()
     val reorder = rememberUsageReorder(report, list, setOrder)
     val services = report.servicesIn(reorder.shown)
+    var insightDays by rememberSaveable { mutableStateOf(7) }
+    var insight by remember { mutableStateOf<UsageInsight?>(null) }
+    LaunchedEffect(insightDays, online, state.usage) { if (online) insight = loadInsight(insightDays) }
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(16.dp)) {
         item(key = "heading") { UsageHeading(state, canArrange, editing) { arranging = !editing } }
+        if (!editing) insight?.let { shown ->
+            item(key = "tokens") { UsageTokens(shown, insightDays) { insightDays = it } }
+        }
         when {
             editing -> chooserRows(report, services, reorder, setShown)
             report.providers.isEmpty() -> item(key = "none") {
                 Text(tr("No usage information yet."), trading().padding(start = 16.dp, top = 8.dp), style = Type.subheadline, color = Palette.secondary)
             }
             else -> item(key = "limits") { UsageLimits(report.providers, trading()) }
+        }
+    }
+}
+
+/** Tokens and cache of the last 1, 7 or 30 days, beside the plan limits. No currency. */
+@Composable private fun UsageTokens(insight: UsageInsight, days: Int, pick: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedRectangle(20.dp)).background(Palette.surface)
+        .padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Tokens"), Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.text)
+            ChoicePicker(days, listOf(1 to tr("Today"), 7 to tr("7 days"), 30 to tr("30 days")), pick)
+        }
+        Text(fill(tr("{count} turns"), "count" to insight.turns.toString()), style = Type.subheadline, color = Palette.text)
+        Text(fill(tr("{used} billed input"), "used" to insight.billedLine), style = Type.footnote.monospacedDigit, color = Palette.secondary)
+        insight.hitRate?.let { rate ->
+            Text(cacheHitLine(rate, translator()), style = Type.footnote.monospacedDigit, color = Palette.secondary)
         }
     }
 }

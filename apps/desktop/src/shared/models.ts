@@ -1,6 +1,7 @@
 import type { NotificationLevel } from './alerts'
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
+import { cacheTtlOf, occupancyOf, turnUsageOf, type CacheTtlHead, type ContextOccupancy, type TurnUsage } from './context-insight.ts'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
@@ -121,6 +122,12 @@ export interface Bot {
   compactionTokens: CompactionSizes | null
   /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
   agentCompactSize: number | null
+  /** How full the bot's own chat is; null until its agent reports a window, and from an older host. */
+  context: ContextOccupancy | null
+  /** Last turn's cache; null until a turn ends, and from an older host. */
+  lastTurn: TurnUsage | null
+  /** The live cache TTL of the current session; null from an older host. */
+  cacheTtl: CacheTtlHead | null
   /** *Compact while idle*: summarizes a long chat before its cache expires; null where it isn't shown (exactly when
    *  `compaction` is null). */
   idleCompaction: boolean | null
@@ -271,6 +278,9 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     compaction: raw.compaction ?? null,
     compactionTokens: raw.compactionTokens ?? null,
     agentCompactSize: raw.agentCompactSize ?? null,
+    context: occupancyOf(raw.context),
+    lastTurn: turnUsageOf(raw.lastTurn),
+    cacheTtl: cacheTtlOf(raw.cacheTtl),
     idleCompaction: raw.idleCompaction ?? null,
     idleCompactionFrom: raw.idleCompactionFrom === 'agent' ? 'agent' : null,
     idleCompactionVia: typeof raw.idleCompactionVia === 'string' ? raw.idleCompactionVia : null,

@@ -91,6 +91,10 @@ pub struct ThreadSheet {
     pub pick: Option<String>,
     /// The heading's link `↵` opens (`l` picks one): its place among [`App::thread_links`].
     pub link: Option<usize>,
+    /// The `/` list's highlighted row and the draft it was picked for.
+    pub slash_pick: (String, usize),
+    /// The draft Esc closed the `/` list on: it stays closed until that draft changes.
+    pub slash_closed: Option<String>,
     /// When its pull request was last looked up again (`refreshThreadPr`).
     pub pr_asked: Instant,
     /// What the last look answered, with its task's `pr` when it was asked.
@@ -123,6 +127,8 @@ impl ThreadSheet {
             sending: None,
             pick: None,
             link: None,
+            slash_pick: (String::new(), 0),
+            slash_closed: None,
             pr_asked: Instant::now(),
             pr_answer: None,
         }
@@ -370,6 +376,11 @@ impl App {
         if text.is_empty() && s.files.is_empty() && s.uploaded.is_empty() {
             return;
         }
+        if s.files.is_empty() && s.uploaded.is_empty() && text == "/codync-context" {
+            s.draft = Editor::default();
+            self.open_context(&s.bot, Some(&s.thread));
+            return;
+        }
         if s.sending.is_some() {
             self.flash("Sending…");
             return;
@@ -440,6 +451,9 @@ impl App {
 
     /// A key while the thread's composer has the keys.
     fn thread_typing(&mut self, s: &mut ThreadSheet, k: KeyEvent) {
+        if self.thread_slash_key(s, k) {
+            return;
+        }
         let newline = k.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
         match k.code {
             KeyCode::Esc => s.typing = false,

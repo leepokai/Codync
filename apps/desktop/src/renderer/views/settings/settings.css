@@ -143,6 +143,9 @@
 .settings-usage-provider {
   padding: 14px 16px;
 }
+.settings-usage-tokens {
+  padding: 14px 16px;
+}
 .settings-usage-note {
   text-align: right;
 }

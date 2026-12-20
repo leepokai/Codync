@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -51,9 +52,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -106,6 +110,8 @@ import kotlinx.coroutines.delay
     val reply = { entry: Entry, part: String? -> replyId = entry.id; replyPart = part }
     // The message whose text is open to select a part of.
     var selecting by remember(bot.id) { mutableStateOf<Entry?>(null) }
+    /** The Context sheet of the bot's own chat. */
+    var showingContext by remember(bot.id) { mutableStateOf(false) }
     // The message a rewind waits to be confirmed for; a bot's own chat on a computer that rewinds offers it.
     var rewinding by remember(bot.id) { mutableStateOf<RewindTarget?>(null) }
     val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, taskId = null, draftKey = bot.id) }.takeIf {
@@ -144,12 +150,13 @@ import kotlinx.coroutines.delay
         delay(700)
         reportFind(matches.isNotEmpty())
     }
-    GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
+    GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
         // Down to just above the header's bottom; the bottom one stops under Jump to latest.
         ScrollEdge(Edge.Top, top + 84.dp)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
         val openTitle = { if (bot.kind == "group") editGroup(bot) else details = DetailsRequest() }
-        ChatHeader(bot, state, store, openFind, openTitle.takeIf { bot.conversation == null })
+        ChatHeader(bot, state, store, openFind, openTitle.takeIf { bot.conversation == null },
+            openContext = { showingContext = true }.takeIf { bot.kind != "group" })
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
         Column(Modifier.padding(top = top + 54.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AnimatedVisibility(state.voice != null,
@@ -178,7 +185,8 @@ import kotlinx.coroutines.delay
                 onInterrupt = if (state.voice?.botId == bot.id && state.voice.state.phase == VoicePhase.Speaking) store::interruptVoice else null,
                 replyTo = replyTo, cancelReply = { replyId = null; replyPart = null },
                 queued = queuedMessages(state.chatEntries(bot), bot.isWorking),
-                restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } })
+                restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } },
+                onContext = { showingContext = true }.takeIf { bot.kind != "group" })
         }
     }) {
         Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
@@ -196,13 +204,17 @@ import kotlinx.coroutines.delay
         AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Trace))
         TraceView(bot, state)
     }
+    CodyncSheet(showingContext, { showingContext = false }) { ContextSheet(bot.id, null, store) }
     CodyncSheet(details, { details = null }) { request ->
         val shown = state.bots.firstOrNull { it.id == (request.botId ?: bot.id) }
         // A card is in this chat: another bot's details (a group member's) have none to go to.
         if (shown != null) BotDetailsView(shown, request, state, store, openCard = { task: WorkTask -> details = null; store.openCard(bot.id, task) }.takeIf { shown.id == bot.id }) { viewing = it }
     }
     ArtifactLayer(viewing) { open ->
-        state.bots.firstOrNull { it.id == open.botId }?.let { owner -> ArtifactViewer(open, owner, state, store) { viewing = null } }
+        state.bots.firstOrNull { it.id == open.botId }?.let { owner ->
+            ArtifactViewer(open, owner, state, store, { viewing = null },
+                onContext = { showingContext = true }.takeIf { owner.kind != "group" })
+        }
     }
     CodyncSheet(selecting, { selecting = null }) { entry -> SelectTextSheet(entry.text) { selecting = null; reply(entry, it) } }
     RewindDialog(rewinding, store) { rewinding = null }
@@ -212,7 +224,8 @@ import kotlinx.coroutines.delay
 }
 
 /** The glass back button, the title (tapping it opens the bot's details; null: nothing to open) and the connection under it. */
-@Composable private fun ChatHeader(bot: Bot, state: AppState, store: AppStore, openFind: () -> Unit, openDetails: (() -> Unit)?) {
+@Composable private fun ChatHeader(bot: Bot, state: AppState, store: AppStore, openFind: () -> Unit, openDetails: (() -> Unit)?,
+    openContext: (() -> Unit)?) {
     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp).padding(horizontal = 16.dp).height(44.dp)) {
         Box(Modifier.align(Alignment.CenterStart)) { GlassBackButton { store.openBot(state.backTo) } }
         val label = tr("{name}, view details").replace("{name}", bot.name)
@@ -227,6 +240,7 @@ import kotlinx.coroutines.delay
             }
         }
         Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            openContext?.let { open -> ContextHeaderButton(bot.context, open) }
             HeaderButton("magnifyingglass", "Find in conversation", action = openFind)
             // The corner is the computer: it pulses while this bot is operating it (watch, then take over).
             val screen = state.screen
@@ -235,6 +249,20 @@ import kotlinx.coroutines.delay
                 ComputerButton(operating, Modifier) { store.openScreen(bot.id.takeIf { operating }) }
             }
         }
+    }
+}
+
+/** Occupancy of the bot's own chat, or a chart when the agent hasn't reported a window; a tap opens the Context sheet. */
+@Composable private fun ContextHeaderButton(context: WorkContext?, action: () -> Unit) {
+    val (source, pressed) = rememberPress()
+    val label = context?.let { "${tr("Context")} ${fill(tr("{percent}%"), "percent" to it.percent.toString())}" } ?: tr("Context")
+    Box(Modifier.size(44.dp).glass(Capsule(), pressed = pressed)
+        .semantics { contentDescription = label; testTagsAsResourceId = true }.testTag("chat-usage")
+        .clickable(source, null, role = Role.Button, onClick = action),
+        contentAlignment = Alignment.Center) {
+        if (context != null) Text(fill(tr("{percent}%"), "percent" to context.percent.toString()),
+            style = Type.system(12f).semibold.monospacedDigit, color = Palette.text)
+        else Symbol("chart.bar", size = 22.dp, tint = Palette.text)
     }
 }
 

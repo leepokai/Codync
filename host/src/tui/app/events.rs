@@ -300,7 +300,8 @@ impl App {
                         }
                         self.flash(&e);
                     }
-                    After::Tracked | After::ThreadPr { .. } => {}
+                    After::Tracked | After::ThreadPr { .. } | After::UsageInsight => {}
+                    After::SessionContext => self.session_context_answered(Err(e)),
                     After::History(id) => {
                         self.history_busy.remove(&id);
                     }
@@ -335,6 +336,8 @@ impl App {
             }
         };
         match after {
+            After::SessionContext => self.session_context_answered(Ok(v)),
+            After::UsageInsight => self.usage_insight = v,
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Rewound(bot) => self.rewound(&bot, &v),
             After::Recalled(to) => self.recalled(&to, &v),

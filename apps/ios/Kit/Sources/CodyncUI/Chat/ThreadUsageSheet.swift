@@ -9,6 +9,7 @@ struct ThreadUsageSheet: View {
     /// The task as its page has it; the bot's own copy is read while it carries one.
     let task: WorkTask
     @Environment(BotStore.self) private var model
+    @State private var insight: SessionContext?
 
     var body: some View {
         let bot = model.bots[botId]
@@ -27,7 +28,7 @@ struct ThreadUsageSheet: View {
                         .accessibilityIdentifier("thread-usage-plan")
                     }
                 }
-                if let context = task.context {
+                if let context = task.context ?? insight?.occupancy {
                     CardSection("Context") {
                         HStack {
                             Text(L10n.fill(L10n.tr("{percent}% full"), ["percent": String(context.percent)]))
@@ -38,6 +39,21 @@ struct ThreadUsageSheet: View {
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("thread-usage-context")
+                    }
+                }
+                if let insight {
+                    CardSection("Cache") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L10n.tr(insight.lastTurn?.cacheLine ?? "No cache reading"))
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Palette.text)
+                            if let rate = insight.sessionHitRate ?? insight.lastTurn?.hitRate {
+                                Text(L10n.fill(L10n.tr("{percent}% cache hit"), ["percent": String(Int((rate * 100).rounded()))]))
+                                    .font(.footnote.monospacedDigit())
+                                    .foregroundStyle(Palette.secondary)
+                            }
+                        }
+                        .accessibilityIdentifier("thread-usage-cache")
                     }
                 }
                 if bot?.work.heldByUsage == true {
@@ -52,6 +68,10 @@ struct ThreadUsageSheet: View {
         .background(Palette.background)
         .presentationDetents([.medium])
         .tracked(.screenViewed(.threadUsage))
+        .task {
+            guard let thread = task.thread, let client = model.client else { return }
+            insight = try? await client.sessionContext(botId: botId, threadId: thread, detail: false)
+        }
     }
 }
 

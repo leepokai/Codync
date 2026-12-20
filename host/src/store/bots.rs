@@ -180,8 +180,14 @@ impl Store {
                 format!("compaction.longKept.{id}"),
             ],
         )?;
-        // A thread's context use (`chat::work::context_use`).
-        c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
+        // A thread's context use (`chat::work::context_use`) and the bot chat's own (`chat::insight`).
+        c.execute(
+            "DELETE FROM kv WHERE k = ?1 OR k = ?2",
+            [format!("thread.context.{id}"), format!("bot.context.{id}")],
+        )?;
+        c.execute("DELETE FROM turn_usage WHERE bot = ?1 OR chat = ?1", [id])?;
+        c.execute("DELETE FROM occupancy_series WHERE chat = ?1", [id])?;
+        c.execute("DELETE FROM context_events WHERE chat = ?1", [id])?;
         // The versions of its folder its turns started from (`agent::versions::at_key`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
         // Its artifacts' details (`chat::artifacts`).

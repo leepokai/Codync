@@ -413,6 +413,11 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     for (i, l) in lines.iter().skip(start).take(h).enumerate() {
         put_line(buf, body.x, body.y + u(i), body.width, l);
     }
+    if s.typing {
+        let commands = app.thread_slash_commands(s);
+        let sel = if s.slash_pick.0 == s.draft.text { s.slash_pick.1.min(commands.len().saturating_sub(1)) } else { 0 };
+        super::chat::command_menu(buf, body, app, &commands, sel);
+    }
     if let Some(at) = picked.filter(|&at| at >= start && at < start + h) {
         put(buf, body.x, body.y + u(at - start), 1, "▌", t.amber.patch(t.panel));
     }
@@ -853,6 +858,26 @@ mod tests {
         assert_eq!(full, "◷ Working · Opus 100% used");
         assert_eq!(fg, t.dot_failed.patch(t.panel).fg, "coral once used up");
         assert_eq!(heading("none").0, "◷ Working", "no reading shows nothing");
+    }
+
+    #[tokio::test]
+    async fn the_heading_shows_context_even_without_a_plan_ring() {
+        let mut app = test_app();
+        bot(
+            &mut app,
+            &json!([{"id": "ctx", "title": "Fix login", "status": "working", "thread": "ctx",
+                "context": {"used": 176_000, "size": 200_000}}]),
+        );
+        let area = Rect::new(0, 0, 100, 20);
+        let sheet = ThreadSheet::new("a".into(), "ctx".into(), "ctx".into());
+        let mut buf = Buffer::empty(area);
+        thread_details(&mut buf, area, &app, &sheet);
+        let row = (0..area.height)
+            .map(|y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .find(|row| row.contains("Working"))
+            .expect("how it stands");
+        assert!(row.contains("Context 88% full"), "occupancy stands without a plan: {row}");
+        assert!(!row.contains("% used"), "no plan ring: {row}");
     }
 
     #[tokio::test]

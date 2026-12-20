@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use serde_json::Value;
 
 use super::super::app::App;
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::super::md::truncate;
 use super::buffer::{centered, frame_box, put, rput, u};
 use super::filled;
@@ -18,15 +18,21 @@ enum Line<'a> {
     /// A login of an agent that has several, by what it's called: the default login may have no name.
     Login(Option<&'a str>),
     Window(&'a Value),
+    /// Tokens and cache of the last 1, 7 or 30 days.
+    Insight(&'a Value),
     /// A quiet line under a login: **No reading yet**, or **Out of date** when its last check failed.
     Note(&'static str),
     Gap,
 }
 
-/// Each provider's name, its windows and a gap. One with login profiles lists each login's windows under its name,
-/// the default login first.
-fn lines(providers: &[Value]) -> Vec<Line<'_>> {
+/// Tokens and cache of the range, then each provider's name, its windows and a gap. One with login profiles lists
+/// each login's windows under its name, the default login first.
+fn lines<'a>(providers: &'a [Value], insight: &'a Value) -> Vec<Line<'a>> {
     let mut lines = Vec::new();
+    if insight.get("turns").is_some() {
+        lines.push(Line::Insight(insight));
+        lines.push(Line::Gap);
+    }
     for p in providers {
         lines.push(Line::Provider(p["name"].as_str().unwrap_or_default()));
         match p["loginProfiles"].as_array().filter(|profiles| !profiles.is_empty()) {
@@ -81,7 +87,7 @@ pub(in crate::tui) fn usage_services(app: &App) -> &[Value] {
 /// How far the list scrolls on a screen `height` rows tall: more providers than fit scroll with ↑↓.
 pub(in crate::tui) fn usage_scroll_max(app: &App, height: u16) -> usize {
     let providers = app.usage["providers"].as_array().cloned().unwrap_or_default();
-    let rows = lines(&providers).len();
+    let rows = lines(&providers, &app.usage_insight).len();
     let (_, fits) = sheet(Rect::new(0, 0, 80, height), rows);
     rows.saturating_sub(fits)
 }
@@ -89,16 +95,17 @@ pub(in crate::tui) fn usage_scroll_max(app: &App, height: u16) -> usize {
 pub(super) fn usage(buf: &mut Buffer, area: Rect, app: &App, scroll: usize) {
     let t = theme();
     let providers = app.usage["providers"].as_array().cloned().unwrap_or_default();
-    let lines = lines(&providers);
+    let lines = lines(&providers, &app.usage_insight);
     let (r, fits) = sheet(area, lines.len());
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Usage").as_ref(), t.text)));
     let top = inner.y + 1;
-    if providers.is_empty() {
+    if providers.is_empty() && app.usage_insight.get("turns").is_none() {
         put(buf, inner.x, top, inner.width, "No usage numbers yet.", t.secondary.patch(t.panel));
     }
     let scroll = scroll.min(lines.len().saturating_sub(fits));
     for (y, line) in (top..).zip(lines.iter().skip(scroll).take(fits)) {
         match line {
+            Line::Insight(insight) => insight_block(buf, inner, y, insight),
             Line::Provider(name) => {
                 put(buf, inner.x, y, inner.width, name, t.bold.patch(t.panel));
             }
@@ -115,7 +122,8 @@ pub(super) fn usage(buf: &mut Buffer, area: Rect, app: &App, scroll: usize) {
     }
     let choose = if usage_services(app).is_empty() { "" } else { "s choose · " };
     let scrolls = if lines.len() > fits { "↑↓ scroll · " } else { "" };
-    let footer = format!("Read from the agents on this computer. {choose}{scrolls}esc close");
+    let range = if app.usage_insight.get("turns").is_some() { "1 today · 7 days · 0 30 days · " } else { "" };
+    let footer = format!("Read from the agents on this computer. {choose}{range}{scrolls}esc close");
     put(buf, inner.x, inner.bottom() - 1, inner.width, &footer, t.dim.patch(t.panel));
 }
 
@@ -151,6 +159,30 @@ pub(super) fn usage_chooser(buf: &mut Buffer, area: Rect, app: &App, row: usize)
     put(buf, inner.x, inner.bottom() - 2, inner.width, note.as_ref(), t.dim.patch(t.panel));
     let keys = tr("↑↓ select · J K arrange · space toggle · esc close");
     put(buf, inner.x, inner.bottom() - 1, inner.width, keys.as_ref(), t.dim.patch(t.panel));
+}
+
+/// Tokens and cache of the range: turns, billed input, cache-hit rate. No currency.
+fn insight_block(buf: &mut Buffer, inner: Rect, y: u16, insight: &Value) {
+    let t = theme();
+    let days = insight["days"].as_i64().unwrap_or(7);
+    let range = match days {
+        1 => tr("Today"),
+        30 => tr("30 days"),
+        _ => tr("7 days"),
+    };
+    let turns = insight["turns"].as_u64().unwrap_or(0);
+    let billed = insight["billedInput"].as_u64().unwrap_or(0);
+    let billed = format!("{} billed input", super::context::compact_count(billed));
+    let mut line = format!("{} · {} · {billed}", range, fill_count("{count} turns", turns));
+    if let Some(rate) = insight["hitRate"].as_f64() {
+        line.push_str(" · ");
+        line.push_str(&fill(&tr("{percent}% cache hit"), &[("percent", &format!("{:.0}", rate * 100.0))]));
+    }
+    put(buf, inner.x, y, inner.width, &truncate(&line, usize::from(inner.width)), t.secondary.patch(t.panel));
+}
+
+fn fill_count(phrase: &str, n: u64) -> String {
+    fill(&tr(phrase), &[("count", &n.to_string())])
 }
 
 /// One limit: its label, a bar with the percent and when it resets; or its note.
@@ -288,6 +320,46 @@ mod tests {
         // 25 lines (each name, three windows, a gap); a 24-row screen shows 18 of them.
         assert_eq!(usage_scroll_max(&app, 24), 7);
         assert_eq!(usage_scroll_max(&app, 60), 0);
+    }
+
+    #[tokio::test]
+    async fn tokens_and_cache_of_the_range_show_beside_plan_limits() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new("http://127.0.0.1:1", None), tx, String::new());
+        app.usage =
+            json!({"providers": [{"id": "claude", "name": "Claude", "windows": [{"label": "Weekly", "percent": 10}]}]});
+        app.usage_insight = json!({
+            "days": 7, "turns": 4, "billedInput": 176_000, "hitRate": 0.8,
+        });
+        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        super::usage(&mut buf, area, &app, 0);
+        let text: String = buf.content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        assert!(text.contains("7 days"), "{text}");
+        assert!(text.contains("4 turns"), "{text}");
+        assert!(text.contains("176k billed input"), "{text}");
+        assert!(text.contains("80% cache hit"), "{text}");
+        assert!(!text.contains('$'), "no currency: {text}");
+        assert!(text.contains("10% used"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn an_empty_range_still_offers_the_other_ranges() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new("http://127.0.0.1:1", None), tx, String::new());
+        app.usage =
+            json!({"providers": [{"id": "claude", "name": "Claude", "windows": [{"label": "Weekly", "percent": 10}]}]});
+        app.usage_insight = json!({
+            "days": 1, "turns": 0, "billedInput": 0,
+        });
+        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        super::usage(&mut buf, area, &app, 0);
+        let text: String = buf.content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        assert!(text.contains("Today"), "{text}");
+        assert!(text.contains("0 turns"), "{text}");
+        assert!(text.contains("1 today · 7 days · 0 30 days"), "{text}");
+        assert!(text.contains("10% used"), "{text}");
     }
 
     #[test]

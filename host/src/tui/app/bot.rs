@@ -96,6 +96,12 @@ pub struct Bot {
     pub dream_models: BTreeMap<String, String>,
     pub dream_idle_minutes: Option<u64>,
     pub dream_batch: Option<u64>,
+    /// How full the bot's own chat is; `None` until its agent reports a window, and from an older host.
+    pub context: Option<(u64, u64)>,
+    /// Last turn's cache; `None` until a turn ends, and from an older host.
+    pub last_turn: Option<LastTurn>,
+    /// The live cache TTL of the current session; `None` from an older host.
+    pub cache_ttl: Option<CacheTtl>,
     /// When Codync summarizes its chat; `None` where it doesn't.
     pub compaction: Option<codync_mem::compaction::Threshold>,
     /// The sizes it may take; `None` until the agent has told its window.
@@ -197,6 +203,64 @@ pub struct Bot {
     pub project_settings: Option<ProjectSettings>,
     /// Why its chat has no plan mode on this computer (`planUnavailable`); `None` where it has, and from an older host.
     pub plan_unavailable: Option<PlanUnavailable>,
+}
+
+/// Last turn's cache, as the bot wire carries it (`lastTurn`). Counts stay on the computer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LastTurn {
+    pub cache: String,
+    pub hit_rate: Option<f64>,
+    pub input: u64,
+    pub cached_read: u64,
+    pub cached_write: u64,
+    pub output: u64,
+}
+
+impl LastTurn {
+    fn parse(v: &Value) -> Option<Self> {
+        v.as_object()?;
+        Some(Self {
+            cache: v["cache"].as_str().unwrap_or("none").to_owned(),
+            hit_rate: v["hitRate"].as_f64(),
+            input: v["inputTokens"].as_u64().unwrap_or(0),
+            cached_read: v["cachedReadTokens"].as_u64().unwrap_or(0),
+            cached_write: v["cachedWriteTokens"].as_u64().unwrap_or(0),
+            output: v["outputTokens"].as_u64().unwrap_or(0),
+        })
+    }
+
+    /// The cache in words, as the Context sheet says it.
+    pub fn cache_line(&self) -> &'static str {
+        match self.cache.as_str() {
+            "read" => "Cache read",
+            "cold" => "Cache cold",
+            _ => "No cache reading",
+        }
+    }
+}
+
+/// The live cache TTL of the bot's current session (`cacheTtl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CacheTtl {
+    pub warm_for: Option<u64>,
+    pub cold_after: Option<u64>,
+    pub source: Option<String>,
+}
+
+impl CacheTtl {
+    fn parse(v: &Value) -> Option<Self> {
+        v.as_object()?;
+        Some(Self {
+            warm_for: v["warmFor"].as_u64(),
+            cold_after: v["coldAfter"].as_u64(),
+            source: v["source"].as_str().map(str::to_owned),
+        })
+    }
+}
+
+/// `{used, size}` of a conversation, when the window is known.
+pub fn occupancy(v: &Value) -> Option<(u64, u64)> {
+    v["used"].as_u64().zip(v["size"].as_u64().filter(|&size| size > 0))
 }
 
 /// Why a bot's chat has no plan mode here (`planUnavailable`): the OS sandbox can't hold its agent in its folder.
@@ -318,6 +382,11 @@ impl Bot {
         })
     }
 
+    /// The share of its chat's context window in use, 0 to 100, when its agent says.
+    pub fn context_percent(&self) -> Option<u64> {
+        self.context.map(|(used, size)| crate::chat::work::context_use::percent(used, size))
+    }
+
     /// Where it works: its default project, else (None) its own folder, else (an older host) its project folder.
     pub fn work_folder(&self) -> Option<&str> {
         match self.projects.first() {
@@ -387,6 +456,9 @@ impl Bot {
             dream_models: serde_json::from_value(v["dreamModels"].clone()).unwrap_or_default(),
             dream_idle_minutes: v["dreamIdleMinutes"].as_u64(),
             dream_batch: v["dreamBatch"].as_u64(),
+            context: occupancy(&v["context"]),
+            last_turn: LastTurn::parse(&v["lastTurn"]),
+            cache_ttl: CacheTtl::parse(&v["cacheTtl"]),
             compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
             compaction_sizes: serde_json::from_value(v["compactionTokens"].clone()).ok().flatten(),
             agent_compact_size: v["agentCompactSize"].as_u64(),
@@ -644,5 +716,26 @@ mod tests {
         assert_eq!([read("needsYou"), read("needsInput")], [Some(Status::NeedsYou); 2]);
         assert_eq!([read("failed"), read("error")], [Some(Status::Failed); 2]);
         assert_eq!([read("idle"), read("working"), read("napping")], [Some(Status::Idle), Some(Status::Working), None]);
+    }
+
+    #[test]
+    fn a_bot_reads_its_chat_occupancy_last_turn_and_cache_ttl() {
+        let bot = Bot::parse(&json!({
+            "id": "b",
+            "name": "Bot",
+            "context": {"used": 176_000, "size": 200_000},
+            "lastTurn": {"cache": "read", "hitRate": 0.8, "cachedReadTokens": 80, "inputTokens": 10, "cachedWriteTokens": 10, "outputTokens": 4},
+            "cacheTtl": {"warmFor": 5, "coldAfter": 60, "source": "live"},
+        }))
+        .expect("a bot parses");
+        assert_eq!(bot.context, Some((176_000, 200_000)));
+        assert_eq!(bot.context_percent(), Some(88));
+        assert_eq!(bot.last_turn.as_ref().map(LastTurn::cache_line), Some("Cache read"));
+        assert_eq!(bot.last_turn.as_ref().and_then(|t| t.hit_rate), Some(0.8));
+        assert_eq!(bot.cache_ttl.as_ref().and_then(|t| t.warm_for), Some(5));
+        let older = Bot::parse(&json!({"id": "b", "name": "Bot"})).expect("an older host");
+        assert_eq!((older.context, older.last_turn, older.cache_ttl), (None, None, None));
+        let empty = Bot::parse(&json!({"id": "b", "context": {"used": 1, "size": 0}})).expect("no window");
+        assert_eq!(empty.context, None);
     }
 }

@@ -31,8 +31,10 @@ test("a thread's panel puts its buttons in the window's bar as a bot's chat does
     await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
     const panel = sidePanel(page)
     await expect(panel).toBeVisible()
-    await expect.poll(() => barButtons(page)).toEqual(botBar)
-    expect(botBar).toEqual(['Create template', 'Maximize panel', 'Split panel', 'Conversation details'])
+    // The bot's chat puts Context in the bar; a thread's occupancy sits in its title, so the panel buttons match without it.
+    await expect.poll(() => barButtons(page)).toEqual(botBar.filter((name) => !name?.startsWith('Context')))
+    expect(botBar[0]?.startsWith('Context')).toBe(true)
+    expect(botBar.slice(1)).toEqual(['Create template', 'Maximize panel', 'Split panel', 'Conversation details'])
     // The tabs row has the tabs and + only.
     const tabs = panel.locator('.panel-tabs').first()
     await expect(tabs.getByRole('button', { name: 'Open a view', exact: true })).toBeVisible()

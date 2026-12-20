@@ -11,7 +11,7 @@ import type { AgentCommand, AgentCommandSource, Bot } from '../../../shared/mode
 import type { PlanUnavailable } from '../../../shared/plans.ts'
 import type { Capsule, SlashPlace } from './command-capsules.ts'
 
-export type SlashAction = { kind: 'side' } | { kind: 'new' } | { kind: 'plan' } | { kind: 'skill'; id: string } | { kind: 'agent'; agent: string; skill: boolean }
+export type SlashAction = { kind: 'side' } | { kind: 'new' } | { kind: 'plan' } | { kind: 'context' } | { kind: 'skill'; id: string } | { kind: 'agent'; agent: string; skill: boolean }
 
 export interface SlashCommand {
   /** What follows the `/`. */
@@ -73,6 +73,8 @@ function builtIn(bot: Bot, planThreads: boolean): SlashCommand[] {
   // `/new`: the bot menu's New session, typed. Only a bot's own chat, as the menu.
   const newSession = bot.kind !== 'group'
   const newCommand = newSession ? [{ name: 'new', icon: 'arrow.counterclockwise', title: 'New session', detail: 'Start over with a fresh context; the messages above stay in the chat', action: { kind: 'new' as const } }] : []
+  // `/codync-context`: the Context sheet, without a model turn. Claude Code's own `/context` stays reachable.
+  const contextCommand = newSession ? [{ name: 'codync-context', icon: 'chart.bar', title: 'Context', detail: 'What this chat is carrying, without a model turn', action: { kind: 'context' as const } }] : []
   // `/plan` is one too: a plan thread on the topic, opened from the chat. A bot's own chat, on a host with plan threads;
   // listed where the bot has no plan mode here too, as unavailable, so picking it says why.
   const unavailable = bot.planUnavailable
@@ -81,7 +83,7 @@ function builtIn(bot: Bot, planThreads: boolean): SlashCommand[] {
     ...(unavailable ? { detail: PLAN_UNAVAILABLE_DETAIL, unavailable } : { detail: 'Plan it in a read-only thread before any work starts' }),
   }
   const planCommand = bot.kind !== 'group' && planThreads ? [plan] : []
-  return [...sideCommand, ...newCommand, ...planCommand]
+  return [...sideCommand, ...newCommand, ...contextCommand, ...planCommand]
 }
 
 /** The commands the agent a bot runs on lists, each with its source's symbol. */
@@ -111,10 +113,10 @@ export function slashCommands(bot: Bot | null, query: string, installedSkills: {
 
 /**
  * The commands a chat offers: all of them, except in a thread, where Codync's own (`/side`, `/new`, `/plan`) don't run
- * (they are the bot's own chat's), so it offers only skills and its agent's commands.
+ * (they are the bot's own chat's). `/codync-context` still does, so the thread can open its Context sheet.
  */
 export function chatCommands(commands: SlashCommand[], inThread: boolean): SlashCommand[] {
-  return inThread ? commands.filter((c) => c.action.kind === 'skill' || c.action.kind === 'agent') : commands
+  return inThread ? commands.filter((c) => c.action.kind === 'skill' || c.action.kind === 'agent' || c.action.kind === 'context') : commands
 }
 
 /** The commands whose name (or, for Codync's, title: an agent command's is its agent's name) holds `query`. */
@@ -124,10 +126,12 @@ export function matching(commands: SlashCommand[], query: string): SlashCommand[
 }
 
 /** A draft that is just a built-in command (`/new`): sending it runs the command. One unavailable here (`/plan` without
- * plan mode) is sent as typed: the host says why. */
-export function builtInCommand(bot: Bot | null, draft: string, planThreads = false): SlashCommand | null {
+ * plan mode) is sent as typed: the host says why. In a thread only `/codync-context` runs. */
+export function builtInCommand(bot: Bot | null, draft: string, planThreads = false, inThread = false): SlashCommand | null {
   const name = slashQuery(draft.trim())
-  return bot && name !== null ? (builtIn(bot, planThreads).find((c) => c.name === name && !c.unavailable) ?? null) : null
+  if (!bot || name === null) return null
+  if (inThread) return bot.kind === 'group' ? null : (builtIn(bot, planThreads).find((c) => c.name === name && c.action.kind === 'context') ?? null)
+  return builtIn(bot, planThreads).find((c) => c.name === name && !c.unavailable) ?? null
 }
 
 /**
@@ -153,7 +157,7 @@ export function capsules(commands: SlashCommand[]): Map<string, Capsule> {
  * whose name is already typed out, which sends.
  */
 export function returnRuns(picked: SlashCommand, query: string): boolean {
-  return picked.action.kind === 'new' || isChatCommand(picked) || query !== picked.name
+  return picked.action.kind === 'new' || picked.action.kind === 'context' || isChatCommand(picked) || query !== picked.name
 }
 
 /** A host command that fills in `/<name> ` and works only in a bot's own chat, never in a thread: `/side`, `/plan`. */

@@ -30,6 +30,7 @@ export type Screen =
   | 'remote_screen'
   | 'thread'
   | 'thread_usage'
+  | 'context'
   | 'all_work'
   | 'workflows'
   | 'workflow'

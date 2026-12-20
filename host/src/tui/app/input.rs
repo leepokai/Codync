@@ -380,7 +380,7 @@ impl App {
                 }
             }
             KeyCode::Char('b') => self.compact = !self.compact,
-            KeyCode::Char('U') => self.overlays.push(Overlay::Usage(0)),
+            KeyCode::Char('U') => self.open_usage(),
             KeyCode::Char('M') => self.open_memory(),
             // `B` is the same page from the chat, where the line over the composer names it.
             KeyCode::Char('R' | 'B') => self.open_details(),

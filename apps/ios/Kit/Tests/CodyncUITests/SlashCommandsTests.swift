@@ -61,7 +61,7 @@ private func trigger(_ marked: String) -> SlashTrigger? {
 @Test func midTextListsOnlyTheBotsSkills() throws {
     let commands = #"[{"name":"review","description":"Review the changes"}]"#
     let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf","code-review"],"fastModeSupport":"offered","agentCommands":\#(commands)}"#)
-    #expect(SlashCommands.list(for: claude, query: "", skills: installed).map(\.name) == ["side", "new", "pdf", "code-review", "review"])
+    #expect(SlashCommands.list(for: claude, query: "", skills: installed).map(\.name) == ["side", "new", "codync-context", "pdf", "code-review", "review"])
     #expect(SlashCommands.list(for: claude, query: "", place: .midText, skills: installed).map(\.name) == ["pdf", "code-review"])
     #expect(SlashCommands.list(for: claude, query: "Review", place: .midText, skills: installed).map(\.name) == ["code-review"], "by title too")
     let group = try bot(#"{"id":"g","kind":"group","members":["b"]}"#)
@@ -72,7 +72,7 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     // A thread's box and its sent bubbles: `/side`, `/new` and `/plan` are the bot's own chat's.
     let commands = #"[{"name":"ego-browser","skill":true},{"name":"review"}]"#
     let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf"],"agentCommands":\#(commands)}"#)
-    #expect(SlashCommands.list(for: claude, query: "", skills: installed, plans: true, inThread: true).map(\.name) == ["pdf", "ego-browser", "review"])
+    #expect(SlashCommands.list(for: claude, query: "", skills: installed, plans: true, inThread: true).map(\.name) == ["codync-context", "pdf", "ego-browser", "review"])
     let thread = SlashCommands.list(for: claude, query: "", skills: installed, inThread: true)
     #expect(SlashCommands.capsuleWords("/ego-browser 看我的 e2b", commands: thread, later: true) == [0..<12])
 }
@@ -101,7 +101,7 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.list(for: claude, query: "ti", place: .midText, skills: installed).map(\.name) == ["tidy"])
     #expect(SlashCommands.list(for: claude, query: "comp", place: .midText, skills: installed).isEmpty, "/compact only at the start")
     let all = SlashCommands.list(for: claude, query: "", skills: installed)
-    #expect(all.map(\.name) == ["side", "new", "pdf", "tidy", "review", "compact"], "at the start, every command as before")
+    #expect(all.map(\.name) == ["side", "new", "codync-context", "pdf", "tidy", "review", "compact"], "at the start, every command as before")
     #expect(SlashCommands.capsuleWords("fix /tidy now", commands: all, later: true) == [4..<9], "the agent's skill is a capsule anywhere")
     #expect(SlashCommands.capsuleWords("fix /compact now", commands: all, later: true).isEmpty, "its other commands only leading")
     #expect(SlashCommands.wholeCommandDeleted(old: "fix /tidy now", new: "fix /tid now", caret: 8, commands: all, later: true)! == ("fix  now", 4))
@@ -132,7 +132,7 @@ private func trigger(_ marked: String) -> SlashTrigger? {
 
 @Test func builtInCommandsComeFirstThenOnlyTheBotsOwnSkills() throws {
     let offered = try bot(#"{"id":"b","skills":["pdf","code-review"],"fastModeSupport":"offered"}"#)
-    #expect(SlashCommands.list(for: offered, query: "", skills: installed).map(\.name) == ["side", "new", "pdf", "code-review"])
+    #expect(SlashCommands.list(for: offered, query: "", skills: installed).map(\.name) == ["side", "new", "codync-context", "pdf", "code-review"])
     #expect(SlashCommands.list(for: offered, query: "review", skills: installed).map(\.name) == ["code-review"])
     #expect(SlashCommands.list(for: offered, query: "new", skills: installed).map(\.name) == ["new"], "the bot menu's New session, typed")
     #expect(SlashCommands.list(for: try bot(#"{"id":"b","skills":["pdf"]}"#), query: "xl", skills: installed).isEmpty)
@@ -143,16 +143,16 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     let commands = #"[{"name":"review","description":"Review the changes"},{"name":"compact","hint":"what to keep"}]"#
     let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf"],"fastModeSupport":"unsupported","agentCommands":\#(commands)}"#)
     let list = SlashCommands.list(for: claude, query: "", skills: installed)
-    #expect(list.map(\.name) == ["side", "new", "pdf", "review", "compact"])
-    #expect(list[3].action == .agent(name: "review", agent: "claude", skill: false))
-    #expect(list[4].detail == "what to keep", "the hint stands in for a missing description")
+    #expect(list.map(\.name) == ["side", "new", "codync-context", "pdf", "review", "compact"])
+    #expect(list[4].action == .agent(name: "review", agent: "claude", skill: false))
+    #expect(list[5].detail == "what to keep", "the hint stands in for a missing description")
     #expect(SlashCommands.list(for: claude, query: "rev", skills: installed).map(\.name) == ["review"])
     let fallback = #"{"step":1,"agent":"codex","since":0}"#
     let onFallback = try bot(#"{"id":"b","backend":"claude","fastModeSupport":"unsupported","agentStep":\#(fallback),"agentCommands":\#(commands)}"#)
     #expect(SlashCommands.list(for: onFallback, query: "rev", skills: []).first?.action == .agent(name: "review", agent: "codex", skill: false))
     let groups = SlashCommands.groups(list)
     #expect(groups.map(\.agent) == [nil, "claude"], "Codync's, then the agent's")
-    #expect(groups.map { $0.commands.map(\.name) } == [["side", "new", "pdf"], ["review", "compact"]])
+    #expect(groups.map { $0.commands.map(\.name) } == [["side", "new", "codync-context", "pdf"], ["review", "compact"]])
     let group = try bot(#"{"id":"g","kind":"group","members":["b"],"agentCommands":\#(commands)}"#)
     #expect(SlashCommands.list(for: group, members: [claude], query: "", skills: installed).map(\.name) == ["pdf"],
             "a group has no agent of its own")
@@ -174,6 +174,8 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.builtIn(for: offered, draft: "/new")?.action == .newSession, "a bare /new starts a new session, with no confirm")
     #expect(SlashCommands.builtIn(for: offered, draft: "/fast") == nil, "no longer a command: it reaches the agent")
     #expect(SlashCommands.builtIn(for: offered, draft: "/side")?.action == .side, "a bare /side fills in the question")
+    #expect(SlashCommands.builtIn(for: offered, draft: "/codync-context")?.action == .context, "a bare /codync-context opens the sheet")
+    #expect(SlashCommands.builtIn(for: offered, draft: "/context") == nil, "Claude Code's own /context stays reachable")
     let group = try bot(#"{"id":"g","kind":"group","members":["b"]}"#)
     #expect(SlashCommands.list(for: group, members: [offered], query: "side", skills: []).isEmpty, "not in a group")
     #expect(SlashCommands.builtIn(for: group, draft: "/new") == nil, "a group has no session of its own")
@@ -181,8 +183,8 @@ private func trigger(_ marked: String) -> SlashTrigger? {
 
 @Test func planIsListedBesideSideOnlyOnAHostWithPlanThreads() throws {
     let offered = try bot(#"{"id":"b","fastModeSupport":"offered"}"#)
-    #expect(SlashCommands.list(for: offered, query: "", skills: []).map(\.name) == ["side", "new"], "an older host has none")
-    #expect(SlashCommands.list(for: offered, query: "", skills: [], plans: true).map(\.name) == ["side", "new", "plan"])
+    #expect(SlashCommands.list(for: offered, query: "", skills: []).map(\.name) == ["side", "new", "codync-context"], "an older host has none")
+    #expect(SlashCommands.list(for: offered, query: "", skills: [], plans: true).map(\.name) == ["side", "new", "codync-context", "plan"])
     #expect(SlashCommands.list(for: offered, query: "pla", skills: [], plans: true).map(\.action) == [.plan])
     #expect(SlashCommands.builtIn(for: offered, draft: "/plan", plans: true)?.action == .plan, "a bare /plan fills in the topic")
     #expect(SlashCommands.builtIn(for: offered, draft: "/plan") == nil, "an older host would send it to the agent")

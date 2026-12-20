@@ -140,6 +140,7 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
         Overlay::ProjectFiles(s) => super::project_files::project_files(buf, area, app, s),
         Overlay::Group(g) => group_view(buf, area, app, g),
         Overlay::Usage(scroll) => usage(buf, area, app, *scroll),
+        Overlay::Context(sheet) => super::context::context(buf, area, app, sheet),
         Overlay::UsageChooser { row, .. } => usage_chooser(buf, area, app, *row),
         Overlay::Pair(code) => pair(buf, area, app, code),
         Overlay::Memory(m) => super::super::sheets::memory(buf, area, app, m),

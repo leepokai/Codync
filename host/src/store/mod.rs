@@ -11,6 +11,7 @@ mod bots;
 mod devices;
 mod durable;
 mod entries;
+pub(crate) mod insight;
 mod limits;
 mod memory;
 mod model;
@@ -25,6 +26,7 @@ pub use bots::Badge;
 pub use devices::{Device, DeviceAccount, DeviceSource, Scope};
 pub(crate) use durable::{Durable, Put, Reason, Unreadable, no_upgrade};
 pub use entries::INTERRUPTED;
+pub use insight::TurnUsage;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{
     AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, Conversation, DreamModelRule,

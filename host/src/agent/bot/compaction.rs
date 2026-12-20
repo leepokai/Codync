@@ -229,7 +229,9 @@ impl Actor {
         let Some(sid) = self.turn_session.clone() else { return };
         // A thread's header shows how full its conversation is.
         if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid.as_str()) {
-            crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
+            crate::chat::insight::record_thread_use(&self.hub, &self.cfg.id, &sid, used, size);
+        } else if !crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid.as_str()) {
+            crate::chat::insight::record_bot(&self.hub, &self.cfg.id, &sid, used, size);
         }
         let Some(conn) = self.conn.as_mut() else { return };
         let inferred = record_usage(&mut conn.usage, &sid, used, size);
@@ -262,9 +264,11 @@ impl Actor {
             }
         }
         // Its last reading is from before the summary: the next one gives what the compaction left.
+        let before = self.conn.as_ref().and_then(|conn| conn.usage.get(&sid).copied());
         if let Some(conn) = self.conn.as_mut() {
             conn.usage.remove(&sid);
         }
+        crate::chat::insight::record_event(&self.hub.store, &self.cfg.id, &sid, "compaction", before, None);
         if let Err(error) = memory::compacted(&self.hub.store, self.cfg.owner(), &sid) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
         }
@@ -318,6 +322,19 @@ impl Actor {
             }
             _ => None,
         };
+        if compacting.is_none()
+            && let Some(sid) = self.turn_session.as_deref()
+        {
+            let usage = done.as_ref().ok().map(|answer| &answer["usage"]);
+            crate::chat::insight::record_turn(
+                &self.hub.store,
+                self.cfg.owner(),
+                &self.cfg.id,
+                sid,
+                &self.cfg.backend,
+                usage.filter(|u| u.is_object()),
+            );
+        }
         if let Ok(answer) = done
             && answer["usage"].is_object()
         {

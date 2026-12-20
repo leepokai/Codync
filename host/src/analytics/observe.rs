@@ -213,6 +213,18 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             Event::TurnStopped
         }
         "unqueue" => Event::QueuedMessageRemoved,
+        "sessionContext" => {
+            p.insert("detail".into(), b["detail"].as_bool().unwrap_or(true).into());
+            Event::ContextOpened
+        }
+        "usageInsight" => {
+            let days = match b["days"].as_i64().unwrap_or(7) {
+                1 | 7 | 30 => b["days"].as_i64().unwrap_or(7),
+                _ => 7,
+            };
+            p.insert("days".into(), days.into());
+            Event::UsageInsightOpened
+        }
         "newSession" => {
             // Where the user started it: the bot's menu, or `/new` typed in its chat. A fixed name only.
             let via = if b["via"] == "command" { "command" } else { "menu" };

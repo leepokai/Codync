@@ -308,6 +308,17 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let pr = work::pull::shown(hub, str_arg(&b, "botId")?, str_arg(&b, "threadId")?).await;
             json!({"pr": pr})
         }
+        // A chat's Context sheet: occupancy, last turn, and with `detail` the series, events and folds.
+        "sessionContext" => {
+            let bot = str_arg(&b, "botId")?.to_owned();
+            let thread = b["threadId"].as_str().map(str::to_owned);
+            let detail = b["detail"].as_bool().unwrap_or(true);
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::chat::insight::session_context(&hub, &bot, thread.as_deref(), detail)
+            })
+            .await??
+        }
         "history" => {
             let bot = str_arg(&b, "botId")?;
             let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);

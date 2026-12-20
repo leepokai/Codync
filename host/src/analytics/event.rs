@@ -257,6 +257,10 @@ pub enum Event {
     /// (`unavailable` / `failed`), `servers`, `account_servers`, `background`, `seconds`.
     AgentMcpRead,
     SessionReset,
+    /// A Context sheet opened (`sessionContext`): `detail` whether the series and folds were asked for.
+    ContextOpened,
+    /// The Usage area asked for token and cache totals (`usageInsight`): `days`.
+    UsageInsightOpened,
     /// The user rewound a chat to one of their messages (`agent::bot::rewind`): `outcome` (`rewound` / `failed` with a
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
@@ -845,6 +849,8 @@ impl Event {
             Self::ModelListFetched => "model_list_fetched",
             Self::AgentMcpRead => "agent_mcp_read",
             Self::SessionReset => "session_reset",
+            Self::ContextOpened => "context_opened",
+            Self::UsageInsightOpened => "usage_insight_opened",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
             Self::DecisionAsked => "decision_asked",

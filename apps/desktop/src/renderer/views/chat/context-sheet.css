@@ -1,0 +1,19 @@
+/* Occupancy in the chat or thread header (ContextSheet.tsx): a percent, or the Context mark, that opens the sheet. */
+.chat-usage {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--radius-s);
+  color: var(--text);
+  transition: background-color var(--hover);
+}
+.chat-usage:hover {
+  background: var(--bubble-agent);
+}
+.context-sheet-loading {
+  display: flex;
+  justify-content: center;
+  padding: 24px 0;
+}

@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, expectPlanUnavailable, planUnavailable } from './sandbox.ts'
+import { api, attach, expectPlanUnavailable, planUnavailable, useEnglish } from './sandbox.ts'
+
+useEnglish()
 
 test('typing / lists the bot\'s commands, and the keyboard moves, picks and hides', async () => {
   const { browser, page } = await attach()
@@ -20,16 +22,18 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
 
-    // Side question, New session and Plan (a host with plan threads), then the bot's skill; no Fast mode (it is set in
+    // Side question, New session, Context and Plan (a host with plan threads), then the bot's skill; no Fast mode (it is set in
     // the run options), and each row's symbol says where it comes from.
     await field.fill('/')
-    await expect(rows).toHaveCount(4)
+    await expect(rows).toHaveCount(5)
     await expect(rows.nth(0)).toContainText('Side question')
     await expect(rows.nth(1)).toContainText('New session')
-    await expect(rows.nth(2)).toContainText('Plan')
-    await expect(rows.nth(2).locator('[data-symbol="list.bullet.clipboard"]')).toHaveCount(1)
-    await expect(rows.nth(3)).toContainText('Checks the list')
-    await expect(rows.nth(3).locator('[data-symbol="book.pages"]')).toHaveCount(1)
+    await expect(rows.nth(2)).toContainText('Context')
+    await expect(rows.nth(2).locator('[data-symbol="chart.bar"]')).toHaveCount(1)
+    await expect(rows.nth(3)).toContainText('Plan')
+    await expect(rows.nth(3).locator('[data-symbol="list.bullet.clipboard"]')).toHaveCount(1)
+    await expect(rows.nth(4)).toContainText('Checks the list')
+    await expect(rows.nth(4).locator('[data-symbol="book.pages"]')).toHaveCount(1)
     // The outline every floating layer has.
     expect(await page.locator('.composer-menu').evaluate((el) => getComputedStyle(el, '::after').borderTopWidth)).toBe('1px')
 
@@ -40,14 +44,15 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     await field.press('ArrowDown')
     await field.press('ArrowDown')
     await field.press('ArrowDown')
+    await field.press('ArrowDown')
     await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
     await field.press('ArrowUp')
-    await expect(rows.nth(3)).toHaveAttribute('aria-selected', 'true')
+    await expect(rows.nth(4)).toHaveAttribute('aria-selected', 'true')
 
     // Off the end of the draft, they move the caret and leave the highlight.
     await field.press('Home')
     await field.press('ArrowDown')
-    await expect(rows.nth(3)).toHaveAttribute('aria-selected', 'true')
+    await expect(rows.nth(4)).toHaveAttribute('aria-selected', 'true')
     await field.press('End')
 
     // Return fills in the skill and sends nothing.
@@ -84,13 +89,13 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
 
     // Escape hides the list and leaves the draft, until the draft changes.
     await field.fill('/')
-    await expect(rows).toHaveCount(4)
+    await expect(rows).toHaveCount(5)
     await field.press('Escape')
     await expect(list).toHaveCount(0)
     await expect(field).toHaveAttribute('data-value', '/')
     await field.fill('')
     await field.fill('/')
-    await expect(rows).toHaveCount(4)
+    await expect(rows).toHaveCount(5)
 
     // `/fast` lists nothing: Fast mode is no command.
     await field.fill('/fa')

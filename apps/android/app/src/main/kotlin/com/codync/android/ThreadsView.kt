@@ -156,6 +156,7 @@ private data object ThreadsPage
     if (of == null || store == null) return
     var details by remember(ref) { mutableStateOf<DetailsRequest?>(null) }
     var viewing by remember(ref) { mutableStateOf<OpenArtifact?>(null) }
+    var showingContext by remember(ref) { mutableStateOf(false) }
     // They draw over the whole app, so they close with the tab (a notification opens another bot's chat on the Bots tab).
     val onScreen = LocalTabShown.current
     LaunchedEffect(onScreen) { if (!onScreen) { details = null; viewing = null } }
@@ -165,7 +166,12 @@ private data object ThreadsPage
     CodyncSheet(details, { details = null }) { request ->
         BotDetailsView(of.bot, request, of.state, store, openCard = null) { viewing = it }
     }
-    ArtifactLayer(viewing) { open -> ArtifactViewer(open, of.bot, of.state, store) { viewing = null } }
+    ArtifactLayer(viewing) { open ->
+        ArtifactViewer(open, of.bot, of.state, store, { viewing = null }, onContext = { showingContext = true })
+    }
+    CodyncSheet(showingContext, { showingContext = false }) {
+        ContextSheet(of.bot.id, of.bot.work.firstOrNull { it.id == ref.taskId }?.thread, store)
+    }
 }
 
 @Composable private fun ThreadsList(app: AccountContext, account: () -> Unit, roster: List<WorkingBot>, filter: ComputerFilter, accounts: AccountStore, bottomInset: Dp,

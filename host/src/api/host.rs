@@ -211,6 +211,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             usage::login_profiles_changed(hub);
             json!({"backends": agents(hub).await?})
         }
+        // Tokens and cache of the last `days` (1, 7 or 30), beside plan limits. Never a path or a prompt.
+        "usageInsight" => {
+            let days = b["days"].as_i64().unwrap_or(7);
+            let bot = b["botId"].as_str().map(str::to_owned);
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || crate::chat::insight::usage_insight(&hub.store, days, bot.as_deref()))
+                .await??
+        }
         "usage" => {
             if b["refresh"].as_bool().unwrap_or(false) {
                 usage::refresh(hub).await;

@@ -1423,8 +1423,9 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   100%. `outOfDate` (the agent's checks fail since that reading, the Usage tab's **Out of date**) greys the ring and
   dashes its track. No reading of that login's plan (an agent Codync doesn't read, a custom one, an older host), or an
   agent whose usage the user turned off in the Usage tab (still read for the guard, but shown nowhere): no ring, and
-  with it no Usage sheet or tooltip, so the phones and the desktop show such a thread's context nowhere (the terminal
-  still says it in the heading). An older thread's row (`olderThreads`, paged once and kept by the apps) carries no
+  with it no Usage sheet or tooltip. Occupancy does not depend on a plan reading: when the agent has reported a
+  window, the header shows the percent and a tap opens **Context** ([chat occupancy](context-and-memory.md#chat-occupancy-and-the-context-sheet);
+  the terminal still says it in the heading). An older thread's row (`olderThreads`, paged once and kept by the apps) carries no
   ring, since no reading could move it; it shows one again once it works again, back in its bot's `work`. The rows
   follow the readings: when one lands (`Hub::update_usage`), and on each poll
   (a window that resets drops out with no new reading), each bot one of whose rows' ring now reads otherwise sends its
@@ -1453,7 +1454,7 @@ The desktop shows the same ring after the pull request at the end of the thread'
 window (`Weekly · 42% used`) and then the thread's context; a click opens **Usage** (`ThreadUsage`, a `Sheet`,
 `screen_viewed` `thread_usage`), the phones' sheet part for part: the same header, the plan's card with its windows'
 ticks in the ring's colors and when each resets, **Out of date** under it, the **Context** card, and the
-one-thread-at-a-time line. The
+one-thread-at-a-time line. With no ring, occupancy is a percent button that opens **Context**. The
 status reads in two parts, as at the phones' top right: what the thread is (its mark, status, time, who started it,
 its group) leads, and what a click reaches (its pull request, the ring, a plan thread's `v8` button) ends it. In the
 window's bar both follow the title at the bar's right; as a tab of a bot's panel the status row spans the tab, its

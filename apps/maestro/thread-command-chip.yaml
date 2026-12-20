@@ -46,6 +46,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ${output.skill.name}
     timeout: 20000
+- assertVisible: "Context"
 - assertNotVisible: "Side question"
 - assertNotVisible: "New session"
 - takeScreenshot: thread-command-list

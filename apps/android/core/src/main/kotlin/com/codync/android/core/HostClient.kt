@@ -6,10 +6,12 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -79,6 +81,15 @@ data class Bot(
     val compactionTokens: CompactionTokens? = null,
     /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
     val agentCompactSize: Long? = null,
+    /** How full the bot's own chat is; null until its agent reports a window, and from an older host. */
+    @Serializable(with = BotContextSerializer::class)
+    val context: WorkContext? = null,
+    /** Last turn's cache; null until a turn ends, and from an older host. */
+    @Serializable(with = BotLastTurnSerializer::class)
+    val lastTurn: TurnUsage? = null,
+    /** The live cache TTL of the current session; null from an older host. */
+    @Serializable(with = BotCacheTtlSerializer::class)
+    val cacheTtl: CacheTtlHead? = null,
     /** Compact while idle, beside [compaction] (null exactly where that is); [idleCompactionFrom] `agent` where the user's
      *  own agent settings decide it ([CacheSetting]). */
     val idleCompaction: Boolean? = null,
@@ -266,5 +277,24 @@ object HostClient {
         val bot = json.decodeFromJsonElement<Bot>(value)
         require(bot.id.isNotBlank() && bot.rev >= 0 && (bot.deleted || bot.name.isNotBlank())) { "The computer sent an invalid bot update." }
         return bot
+    }
+
+    /** A chat's Context sheet: occupancy, last turn, and with [detail] the series and folds. */
+    suspend fun sessionContext(channel: EncryptedChannel, botId: String, threadId: String? = null, detail: Boolean = true): SessionContext {
+        val body = buildJsonObject {
+            put("botId", botId)
+            threadId?.let { put("threadId", it) }
+            put("detail", detail)
+        }
+        return SessionContext.decode(channel.call("sessionContext", body))
+    }
+
+    /** Tokens and cache of the last [days] (1, 7 or 30). */
+    suspend fun usageInsight(channel: EncryptedChannel, days: Int = 7, botId: String? = null): UsageInsight {
+        val body = buildJsonObject {
+            put("days", days)
+            botId?.let { put("botId", it) }
+        }
+        return UsageInsight.decode(channel.call("usageInsight", body))
     }
 }

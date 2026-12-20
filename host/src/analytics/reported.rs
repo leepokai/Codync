@@ -750,6 +750,8 @@ pub enum Screen {
     AllWork,
     /// A thread's Usage, from its header's plan usage ring.
     ThreadUsage,
+    /// What a chat or a thread is carrying (`/codync-context`).
+    Context,
     #[serde(other)]
     Other,
 }

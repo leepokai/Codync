@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { normalizeBot } from '../../../shared/models.ts'
-import { agentMark, builtInCommand, capsules, isChatCommand, markedAgent, offeredAt, PLAN_UNAVAILABLE_DETAIL, returnRuns, slashCommands } from './slash-commands.ts'
+import { agentMark, builtInCommand, capsules, chatCommands, isChatCommand, markedAgent, offeredAt, PLAN_UNAVAILABLE_DETAIL, returnRuns, slashCommands } from './slash-commands.ts'
 
 const installed = [
   { id: 'pdf', name: 'PDF', description: 'PDFs' },
@@ -12,7 +12,7 @@ const installed = [
 test('a slash later in the text offers only the skills', () => {
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'offered', agentCommands: [{ name: 'review', description: '' }] })
   const all = slashCommands(bot, '', installed)
-  assert.deepEqual(offeredAt(all, 'wholeDraft').map((c) => c.name), ['side', 'new', 'pdf', 'review'])
+  assert.deepEqual(offeredAt(all, 'wholeDraft').map((c) => c.name), ['side', 'new', 'codync-context', 'pdf', 'review'])
   assert.deepEqual(offeredAt(all, 'midText').map((c) => c.name), ['pdf'])
 })
 
@@ -32,6 +32,7 @@ test('every command is a capsule with its source\'s symbol; a skill reaches past
   assert.deepEqual(shown(capsules(all)), [
     ['side', 'questionmark.circle', 'start'],
     ['new', 'arrow.counterclockwise', 'start'],
+    ['codync-context', 'chart.bar', 'start'],
     ['plan', 'list.bullet.clipboard', 'start'],
     ['pdf', 'book.pages', 'codync'],
     ['review', 'agent:claude', 'start'],
@@ -58,25 +59,26 @@ test('the agent\'s own skills the host hands over by file are offered later in t
 
 test('built-in commands come first, then only the bot\'s own skills, by name or title', () => {
   const bot = normalizeBot({ id: 'b', skills: ['pdf', 'code-review'], fastModeSupport: 'offered' })
-  assert.deepEqual(slashCommands(bot, '', installed).map((c) => c.name), ['side', 'new', 'pdf', 'code-review'])
+  assert.deepEqual(slashCommands(bot, '', installed).map((c) => c.name), ['side', 'new', 'codync-context', 'pdf', 'code-review'])
   assert.deepEqual(slashCommands(bot, 'review', installed).map((c) => c.name), ['code-review'])
   assert.deepEqual(slashCommands(bot, 'new', installed).map((c) => c.name), ['new'], 'the bot menu\'s New session, typed')
+  assert.deepEqual(slashCommands(bot, 'codync-context', installed).map((c) => c.name), ['codync-context'])
   assert.deepEqual(slashCommands(normalizeBot({ id: 'b', skills: ['pdf'] }), 'xl', installed), [])
-  assert.deepEqual(slashCommands(normalizeBot({ id: 'b', fastModeSupport: 'offered' }), '', []).map((c) => c.name), ['side', 'new'], 'Fast mode lives in the run options, not here')
+  assert.deepEqual(slashCommands(normalizeBot({ id: 'b', fastModeSupport: 'offered' }), '', []).map((c) => c.name), ['side', 'new', 'codync-context'], 'Fast mode lives in the run options, not here')
 })
 
 test('a bot\'s agent commands follow its skills, matched by name, and fill in like a skill', () => {
   const agentCommands = [{ name: 'review', description: 'Review the changes' }, { name: 'compact', description: '', hint: 'what to keep' }]
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'unsupported', agentCommands })
   const listed = slashCommands(bot, '', installed)
-  assert.deepEqual(listed.map((c) => c.name), ['side', 'new', 'pdf', 'review', 'compact'])
-  assert.deepEqual(listed[3].action, { kind: 'agent', agent: 'claude', skill: false })
-  assert.equal(listed[4].detail, 'what to keep', 'the hint stands in for a missing description')
+  assert.deepEqual(listed.map((c) => c.name), ['side', 'new', 'codync-context', 'pdf', 'review', 'compact'])
+  assert.deepEqual(listed[4].action, { kind: 'agent', agent: 'claude', skill: false })
+  assert.equal(listed[5].detail, 'what to keep', 'the hint stands in for a missing description')
   assert.deepEqual(slashCommands(bot, 'rev', installed).map((c) => c.name), ['review'])
   const onFallback = normalizeBot({ ...bot, agentStep: { step: 1, agent: 'codex', model: null, since: 0, reason: null } })
   assert.deepEqual(slashCommands(onFallback, 'rev', installed)[0].action, { kind: 'agent', agent: 'codex', skill: false }, 'the agent answering now')
-  assert.equal(returnRuns(listed[3], 'rev'), true)
-  assert.equal(returnRuns(listed[3], 'review'), false, 'typed out, Return sends it')
+  assert.equal(returnRuns(listed[4], 'rev'), true)
+  assert.equal(returnRuns(listed[4], 'review'), false, 'typed out, Return sends it')
   const group = normalizeBot({ id: 'g', kind: 'group', members: ['b'], agentCommands })
   assert.deepEqual(slashCommands(group, '', installed, [bot]).map((c) => c.name), ['pdf'], 'a group has no agent of its own')
 })
@@ -93,6 +95,8 @@ test('sending just a built-in command runs it; anything else is a message', () =
   const bot = normalizeBot({ id: 'b', fastModeSupport: 'offered' })
   assert.equal(builtInCommand(bot, '/fast'), null, 'Fast mode is no command: it goes as typed')
   assert.equal(builtInCommand(bot, '/new')?.action.kind, 'new', 'a bare /new starts a new session, with no confirm')
+  assert.equal(builtInCommand(bot, '/codync-context')?.action.kind, 'context', 'a bare /codync-context opens the sheet')
+  assert.equal(builtInCommand(bot, '/context'), null, "Claude Code's own /context stays a message")
   assert.equal(builtInCommand(normalizeBot({ id: 'g', kind: 'group' }), '/new'), null, 'a group has no session of its own')
   assert.equal(builtInCommand(bot, '/new please'), null)
 })
@@ -128,7 +132,7 @@ test('side question says why where no OS sandbox holds the bot, still filling th
 
 test('plan is listed beside side only on a host with plan threads, in a bot chat, and fills the draft', () => {
   const bot = normalizeBot({ id: 'b', fastModeSupport: 'unsupported' })
-  assert.deepEqual(slashCommands(bot, '', [], [], true).map((c) => c.name), ['side', 'new', 'plan'])
+  assert.deepEqual(slashCommands(bot, '', [], [], true).map((c) => c.name), ['side', 'new', 'codync-context', 'plan'])
   assert.equal(slashCommands(bot, 'plan', [], []).length, 0, 'an older host has no plan threads')
   const plan = slashCommands(bot, 'plan', [], [], true)[0]!
   assert.equal(plan.action.kind, 'plan')
@@ -150,4 +154,16 @@ test('without plan mode here, plan is still listed but unavailable, says why, an
   assert.equal(capsules([plan]).get('plan')?.title, 'Plan', 'a sent /plan still draws its capsule')
   assert.equal(builtInCommand(bot, '/plan', true), null, 'sent as typed: the host refuses it with its notice')
   assert.equal(slashCommands(normalizeBot({ id: 'b' }), 'plan', [], [], true)[0]!.unavailable, undefined, 'available elsewhere')
+})
+
+test('a thread lists /codync-context and still drops side, new and plan', () => {
+  const bot = normalizeBot({ id: 'b', skills: ['pdf'], agentCommands: [{ name: 'review', description: '' }] })
+  const all = slashCommands(bot, '', installed, [], true)
+  assert.deepEqual(chatCommands(all, true).map((c) => c.name), ['codync-context', 'pdf', 'review'])
+  assert.equal(builtInCommand(bot, '/codync-context', true, true)?.action.kind, 'context')
+  assert.equal(builtInCommand(bot, '/new', true, true), null)
+  assert.equal(builtInCommand(bot, '/side', true, true), null)
+  assert.equal(builtInCommand(bot, '/plan', true, true), null)
+  const context = all.find((c) => c.name === 'codync-context')!
+  assert.equal(returnRuns(context, 'codync-context'), true, 'typed out, Return opens the sheet')
 })

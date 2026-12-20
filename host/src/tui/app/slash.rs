@@ -37,6 +37,8 @@ pub enum SlashAction {
     NewSession,
     /// A plan thread on a topic (`chat::work::plan`), filled in as `/plan `.
     Plan,
+    /// What this chat is carrying (`sessionContext`), without a model turn.
+    Context,
     Skill,
     /// One of the agent's own commands; `title` names the agent. `skill`: one of its skills the host hands over by
     /// file, which counts later in the text too. `source`: where it comes from, which its row names.
@@ -79,7 +81,8 @@ impl SlashCommand {
             | SlashAction::DevServers
             | SlashAction::Side
             | SlashAction::NewSession
-            | SlashAction::Plan => self.title.as_str(),
+            | SlashAction::Plan
+            | SlashAction::Context => self.title.as_str(),
             SlashAction::Agent { source: CommandSource::Plugin, .. } => "plugin",
             SlashAction::Agent { source: CommandSource::Mcp, .. } => "MCP",
         };
@@ -181,7 +184,14 @@ impl App {
             .into(),
             action: SlashAction::Plan,
         });
-        servers.into_iter().chain(side).chain(new_session).chain(plan).collect()
+        // `/codync-context`: Claude Code's own `/context` stays reachable.
+        let context = self.bot().filter(|bot| !bot.group).map(|_| SlashCommand {
+            name: "codync-context".into(),
+            title: "Context".into(),
+            detail: "What this chat is carrying, without a model turn".into(),
+            action: SlashAction::Context,
+        });
+        servers.into_iter().chain(side).chain(new_session).chain(context).chain(plan).collect()
     }
 
     /// Built-in commands, then the skills the bot (or any member of a group) has on, whose name
@@ -217,15 +227,51 @@ impl App {
         self.pieces(text, words, &self.all_commands())
     }
 
-    /// [`Self::capsule_pieces`] for a message in one of `bot`'s threads: its skills and its agent's commands, not
-    /// Codync's own (`/side`, `/new`, `/plan`: its chat's), as the apps' thread bubbles draw them.
+    /// [`Self::capsule_pieces`] for a message in one of `bot`'s threads: `/codync-context`, its skills and its agent's
+    /// commands, not the chat's own (`/side`, `/new`, `/plan`), as the apps' thread bubbles draw them.
     pub fn thread_capsule_pieces<'a>(
         &self,
         bot: &Bot,
         text: &'a str,
         words: crate::market::Words,
     ) -> Vec<(bool, &'a str)> {
-        self.pieces(text, words, &self.chat_commands(bot, &[]))
+        self.pieces(text, words, &self.thread_commands(bot))
+    }
+
+    /// Commands a thread lists: `/codync-context`, then the bot's skills and its agent's commands.
+    pub fn thread_commands(&self, bot: &Bot) -> Vec<SlashCommand> {
+        let mut commands = Vec::new();
+        if !bot.group {
+            commands.push(SlashCommand {
+                name: "codync-context".into(),
+                title: "Context".into(),
+                detail: "What this chat is carrying, without a model turn".into(),
+                action: SlashAction::Context,
+            });
+        }
+        commands.extend(self.chat_commands(bot, &commands));
+        commands
+    }
+
+    /// The `/` list for a thread's draft, filtered as the chat's is.
+    pub fn thread_slash_commands(&self, sheet: &crate::tui::manage::ThreadSheet) -> Vec<SlashCommand> {
+        if sheet.slash_closed.as_ref().is_some_and(|text| text == &sheet.draft.text) {
+            return vec![];
+        }
+        let Some(bot) = self.bots.get(&sheet.bot) else { return vec![] };
+        let Some(trigger) = slash_trigger(&sheet.draft.text, sheet.draft.cursor) else { return vec![] };
+        let (query, place) = (trigger.query.to_lowercase(), trigger.place);
+        self.thread_commands(bot)
+            .into_iter()
+            .filter(|c| {
+                place == SlashPlace::WholeDraft
+                    || (c.is_skill() && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE))
+            })
+            .filter(|c| {
+                c.name.to_lowercase().contains(&query)
+                    || (!matches!(c.action, SlashAction::Agent { .. }) && c.title.to_lowercase().contains(&query))
+            })
+            .collect()
     }
 
     fn pieces<'a>(
@@ -404,6 +450,46 @@ impl App {
         true
     }
 
+    /// Keys while a thread's `/` list is up, as [`Self::slash_key`] does for a chat. Returns whether it took the key.
+    pub(in crate::tui) fn thread_slash_key(
+        &mut self,
+        sheet: &mut crate::tui::manage::ThreadSheet,
+        k: KeyEvent,
+    ) -> bool {
+        if !k.modifiers.is_empty() {
+            return false;
+        }
+        let commands = self.thread_slash_commands(sheet);
+        let Some(n) = std::num::NonZeroUsize::new(commands.len()).map(usize::from) else { return false };
+        let typed = sheet.draft.text.clone();
+        let Some(trigger) = slash_trigger(&sheet.draft.text, sheet.draft.cursor) else { return false };
+        let (query, place) = (trigger.query.to_owned(), trigger.place);
+        let sel = if sheet.slash_pick.0 == typed { sheet.slash_pick.1.min(n - 1) } else { 0 };
+        match k.code {
+            KeyCode::Down => sheet.slash_pick = (typed, (sel + 1) % n),
+            KeyCode::Up => sheet.slash_pick = (typed, (sel + n - 1) % n),
+            KeyCode::Esc => sheet.slash_closed = Some(typed),
+            KeyCode::Tab | KeyCode::Enter => {
+                let picked = &commands[sel];
+                let fills = matches!(picked.action, SlashAction::Skill | SlashAction::Agent { .. });
+                if k.code == KeyCode::Enter && (place == SlashPlace::MidText || fills && query == picked.name) {
+                    return false;
+                }
+                if picked.action == SlashAction::Context {
+                    sheet.draft = Editor::default();
+                    self.open_context(&sheet.bot, Some(&sheet.thread));
+                } else {
+                    sheet.draft = slash_trigger(&sheet.draft.text, sheet.draft.cursor).map_or_else(
+                        || Editor::with(&format!("/{} ", picked.name)),
+                        |t| t.fill(&sheet.draft.text, &picked.name),
+                    );
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// A draft that is just a built-in command (`/new`) runs it instead of being sent; a `/plan` the bot has no plan
     /// mode for goes to the host, which says why. Returns whether it did.
     pub(super) fn built_in_command(&mut self, text: &str) -> bool {
@@ -424,6 +510,12 @@ impl App {
             SlashAction::NewSession => {
                 if let Some(bot) = self.bot().map(|b| b.id.clone()) {
                     self.call("newSession", json!({"botId": bot, "via": "command"}), After::Nothing);
+                }
+                Editor::default()
+            }
+            SlashAction::Context => {
+                if let Some(bot) = self.bot().map(|b| b.id.clone()) {
+                    self.open_context(&bot, None);
                 }
                 Editor::default()
             }
@@ -511,7 +603,11 @@ mod tests {
         let mut app =
             app_with(&json!({"id": "b", "name": "Bot", "skills": ["pdf", "docx"], "fastModeSupport": "offered"}));
         app.drafts.insert("b".into(), super::Editor::with("/"));
-        assert_eq!(names(&app), ["side", "new", "pdf", "docx"], "only skills the bot has on, no Fast mode row");
+        assert_eq!(
+            names(&app),
+            ["side", "new", "codync-context", "pdf", "docx"],
+            "only skills the bot has on, no Fast mode row"
+        );
         app.drafts.insert("b".into(), super::Editor::with("/new"));
         assert_eq!(names(&app), ["new"], "the bot menu's New session, as a command");
         app.drafts.insert("b".into(), super::Editor::with("/fa"));
@@ -582,7 +678,7 @@ mod tests {
         let mut app = app_with(&json!({"id": "b", "name": "Bot", "skills": ["pdf"], "fastModeSupport": "offered"}));
         app.drafts.insert("b".into(), super::Editor::with("/"));
         assert!(app.slash_key(key(KeyCode::Up)), "up wraps to the last row");
-        assert_eq!(app.slash_selected(3), 2);
+        assert_eq!(app.slash_selected(4), 3);
         assert!(app.slash_key(key(KeyCode::Enter)), "Return on a skill fills it in");
         assert_eq!(app.draft().text, "/pdf ");
         assert!(names(&app).is_empty(), "the list closes once the name is done");
@@ -601,8 +697,8 @@ mod tests {
             &json!({"id": "b", "name": "Bot", "backend": "custom", "skills": ["pdf"], "fastModeSupport": "unsupported", "agentCommands": commands}),
         );
         app.drafts.insert("b".into(), super::Editor::with("/"));
-        assert_eq!(names(&app), ["side", "new", "pdf", "review", "compact", "plan"]);
-        let about: Vec<String> = app.slash_commands().iter().skip(3).map(super::SlashCommand::about).collect();
+        assert_eq!(names(&app), ["side", "new", "codync-context", "pdf", "review", "compact", "plan"]);
+        let about: Vec<String> = app.slash_commands().iter().skip(4).map(super::SlashCommand::about).collect();
         assert_eq!(about, ["custom · Review the changes", "custom", "custom · what to plan"], "marked with the agent");
         app.drafts.insert("b".into(), super::Editor::with("/cust"));
         assert!(names(&app).is_empty(), "the agent's name isn't a command's");
@@ -615,7 +711,7 @@ mod tests {
         // A host with plan threads: `/plan` is Codync's, beside `/side`, and the agent's own `plan` is hidden.
         app.plan_threads = true;
         app.drafts.insert("b".into(), super::Editor::with("/"));
-        assert_eq!(names(&app), ["side", "new", "plan", "pdf", "review", "compact"]);
+        assert_eq!(names(&app), ["side", "new", "codync-context", "plan", "pdf", "review", "compact"]);
         app.drafts.insert("b".into(), super::Editor::with("/pla"));
         assert!(app.slash_key(key(KeyCode::Enter)), "Return fills it in");
         assert_eq!(app.draft().text, "/plan ");
@@ -632,7 +728,7 @@ mod tests {
             &json!({"id": "b", "name": "Bot", "backend": "custom", "skills": ["pdf"], "agentCommands": commands}),
         );
         app.drafts.insert("b".into(), super::Editor::with("/"));
-        let about: Vec<String> = app.slash_commands().iter().skip(2).map(super::SlashCommand::about).collect();
+        let about: Vec<String> = app.slash_commands().iter().skip(3).map(super::SlashCommand::about).collect();
         assert_eq!(
             about,
             ["Codync · PDFs", "custom · Shrink", "custom · Explain", "plugin", "MCP · A PR", "custom"],
@@ -789,6 +885,10 @@ mod tests {
         assert!(!app.built_in_command("/fast"), "Fast mode isn't a command: it reaches the agent");
         assert!(app.built_in_command("/new"), "a bare /new starts a new session, with no confirm");
         assert_eq!(app.draft().text, "");
+        assert!(app.built_in_command("/codync-context"), "a bare /codync-context opens the sheet");
+        assert!(matches!(app.overlays.last(), Some(super::super::Overlay::Context(_))));
+        app.overlays.clear();
+        assert!(!app.built_in_command("/context"), "Claude Code's own /context stays reachable");
         app.drafts.insert("b".into(), super::Editor::with("/si"));
         assert!(app.slash_commands().iter().any(|c| c.name == "side"), "a side question is listed");
         assert!(app.built_in_command("/side"), "a bare /side fills in the question");
@@ -865,5 +965,16 @@ mod tests {
         assert_eq!(app.thread_capsule_pieces(&bot, "/review it", user), [(true, "/review"), (false, " it")]);
         assert_eq!(app.thread_capsule_pieces(&bot, "/plan x", user), [(false, "/plan x")], "the bot's own chat's");
         assert_eq!(app.thread_capsule_pieces(&bot, "/new", user), [(false, "/new")]);
+        assert_eq!(
+            app.thread_capsule_pieces(&bot, "/codync-context", user),
+            [(true, "/codync-context")],
+            "a thread lists Context"
+        );
+        app.selected = None;
+        let mut sheet = crate::tui::manage::ThreadSheet::new("b".into(), "i".into(), "thread-1".into());
+        sheet.draft = crate::tui::app::Editor::with("/");
+        let names: Vec<String> = app.thread_slash_commands(&sheet).into_iter().map(|c| c.name).collect();
+        assert!(names.contains(&"codync-context".into()), "{names:?}");
+        assert!(!names.iter().any(|n| n == "side" || n == "new" || n == "plan"), "{names:?}");
     }
 }
